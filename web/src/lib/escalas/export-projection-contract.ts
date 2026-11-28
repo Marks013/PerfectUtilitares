@@ -2,7 +2,7 @@ import { z } from "zod";
 import { canonicalBranchCode } from "./branch-code";
 
 /** Change whenever projection rules or the meaning of a cache identity change. */
-export const ESCALA_EXPORT_PROJECTION_CONTRACT_VERSION = 1;
+export const ESCALA_EXPORT_PROJECTION_CONTRACT_VERSION = 2;
 const identifier = z.string().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u);
 const visible = (value: string) => !/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(value);
 const metadataSchema = z.strictObject({
@@ -14,9 +14,8 @@ const metadataSchema = z.strictObject({
   mode: z.enum(["rest", "hours", "both"]),
   projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]),
   contentVersion: z.string().min(1).max(128).refine(value => visible(value) && value.trim() === value),
-  // Current product decision: keep sector/role/time/name ordering without separate sector sections.
-  separateSectors: z.literal(false),
-});
+  separateSectors: z.boolean(),
+}).refine(value => value.format === "pdf" || !value.separateSectors);
 
 /**
  * Candidate content/cache contract, NOT an authorization result or a request-body parser.

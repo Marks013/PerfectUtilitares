@@ -1,6 +1,6 @@
 import { addDays, dateRange, monthBounds, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
-import { isDecember2026Cutover, planningMonthPeriod, planningWeekStart, planningWeekStartsOn } from "./planning-calendar";
+import { isCivilMonthPeriod, planningWeekStart, planningWeekStartsOn } from "./planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 function sameDay(a: EscalaAssignment, b: EscalaAssignment): boolean {
@@ -66,8 +66,7 @@ function calendarMonth(input: EscalaInput): string | undefined {
 }
 
 export function canUpgradePlanningCalendar(input: EscalaInput): boolean {
-  return planningWeekStartsOn(input) !== "SUNDAY"
-    || (calendarMonth(input) === "2026-12" && !isDecember2026Cutover(input));
+  return planningWeekStartsOn(input) !== "SUNDAY" || Boolean(calendarMonth(input) && !isCivilMonthPeriod(input));
 }
 
 /** Create a new dated proposal; never move dates or reinterpret the saved source in place. */
@@ -76,7 +75,7 @@ export function sundayCalendarDraft(source: EscalaInput, origin: { workspaceId: 
   const month = calendarMonth(source);
   const calendar = { planningWeekStartsOn: "SUNDAY" as const };
   const startDate = planningWeekStart(source.startDate, calendar);
-  const period = month ? planningMonthPeriod(month, calendar)
+  const period = month ? monthBounds(month)
     : { startDate, endDate: addDays(startDate, dateRange(source.startDate, source.endDate).length - 1) };
   const inside = (date: string) => date >= period.startDate && date <= period.endDate;
   const assignments = new Map(source.assignments.filter(day => inside(day.date)).map(day => [JSON.stringify([day.employeeId, day.date]), structuredClone(day)]));

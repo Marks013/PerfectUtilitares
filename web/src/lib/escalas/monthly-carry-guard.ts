@@ -1,5 +1,6 @@
 import { assignmentKey } from "./manual-absence";
 import { EscalaError } from "./errors";
+import { isCivilMonthPeriod, isDecember2026Cutover } from "./planning-calendar";
 import type { EscalaInput, EscalaAssignment } from "./types";
 
 const geometry = (shift: EscalaInput["shifts"][number]) =>
@@ -24,8 +25,13 @@ export function retainMonthlyCarry(previous: EscalaInput | undefined, next: Esca
   }) };
 }
 
+export function usesSoftMonthlyCarry(input: EscalaInput): boolean {
+  return isCivilMonthPeriod(input) && !isDecember2026Cutover(input) && input.generationMode !== "HOURS_ONLY";
+}
+
 /** Prepare against the inherited geometry without turning it into a permanent user lock. */
 export function prepareWithMonthlyCarry<T extends { input: EscalaInput }>(input: EscalaInput, prepare: (input: EscalaInput) => T): T {
+  if (usesSoftMonthlyCarry(input)) return prepare(input);
   const pinned = new Map(input.assignments.filter(day => day.monthlyCarry && day.kind !== "HOLIDAY").map(day => [assignmentKey(day), day]));
   if (!pinned.size) return prepare(input);
   const result = prepare({ ...input, assignments: input.assignments.map(day => pinned.has(assignmentKey(day)) ? { ...day, locked: true } : day) });

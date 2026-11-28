@@ -343,6 +343,13 @@ describe("canonical scheduling branch service", () => {
     expect(saved.input.needsRegeneration).not.toBe(true);
     expect(saved.validation.valid).toBe(true);
   });
+  it("requires converting an expanded January draft before solving without changing its records", async () => {
+    const value = { ...period("2026-12-27", 6), visibleMonth: "2027-01", planningWeekStartsOn: "SUNDAY" as const };
+    useCurrent(value);
+    await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_CIVIL_MONTH_REQUIRED" });
+    expect(mocks.solve).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
   it("rejects incomplete HOURS_ONLY baselines before calling the solver", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.assignments.pop(); useCurrent(value);
     await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_HOURS_BASELINE_INCOMPLETE" });

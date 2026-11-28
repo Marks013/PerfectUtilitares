@@ -17,7 +17,7 @@ function sample() {
 }
 
 describe("monthly roster editing and operational feedback", () => {
-  it("keeps the civil month visible and technical boundary days intact", () => {
+  it("keeps the whole visible month without generating technical days", () => {
     const input = sample();
     input.assignments.push({ employeeId: "1", date: "2026-12-05", kind: "OFF", locked: true });
     const before = structuredClone(input);
@@ -27,7 +27,7 @@ describe("monthly roster editing and operational feedback", () => {
     expect(visibleDates(input).at(-1)).toBe("2026-11-30");
     expect(input.planningWeekStartsOn).toBe("SUNDAY");
     expect(input.startDate).toBe("2026-11-01");
-    expect(input.endDate).toBe("2026-12-05");
+    expect(input.endDate).toBe("2026-11-30");
     expect(visibleDates(input)).not.toContain("2026-12-05");
     expect(input).toEqual(before);
   });

@@ -283,7 +283,7 @@ test("the December upgrade limits the draft to the month and preserves its legac
   try {
     await page.reload();
     await selectEscalasWorkspace(page, original);
-    const action = page.getByRole("button", { name: "Criar rascunho de dezembro", exact: true });
+    const action = page.getByRole("button", { name: "Criar rascunho só deste mês", exact: true });
     await expect(action).toBeEnabled();
     const responsePromise = page.waitForResponse(response => response.request().method() === "POST"
       && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "UPGRADE_CALENDAR"

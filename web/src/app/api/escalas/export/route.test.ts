@@ -385,7 +385,7 @@ describe("export availability and authorization on cache reuse", () => {
     if (format === "pdf") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
     else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Horarios"');
   });
-  it("uses the scoped compact layout consistently and leaves XLSX unaffected", async () => {
+  it("starts each sector on its own page in one PDF and leaves XLSX unaffected", async () => {
     const url = "http://localhost/api/escalas/export?id=w1&mode=rest";
     const grouped = await GET(new Request(url + "&format=pdf"));
     const explicit = await GET(new Request(url + "&format=pdf&separateSectors=true"));
@@ -393,14 +393,25 @@ describe("export availability and authorization on cache reuse", () => {
     expect([grouped.status, explicit.status, compact.status]).toEqual([200, 200, 200]);
     const bytes = Buffer.from(await grouped.arrayBuffer());
     expect(Buffer.from(await explicit.arrayBuffer())).toEqual(bytes);
-    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument(pdfJsServerDocumentOptions(new Uint8Array(bytes)));
+    try {
+      const document = await task.promise;
+      expect(document.numPages).toBe(2);
+      const pages = await Promise.all([1, 2].map(async index => {
+        const content = await (await document.getPage(index)).getTextContent();
+        return content.items.flatMap(item => "str" in item ? [item.str] : []).join(" ");
+      }));
+      expect(pages.filter(page => page.includes("Açougue") && !page.includes("Reposição"))).toHaveLength(1);
+      expect(pages.filter(page => page.includes("Reposição") && !page.includes("Açougue"))).toHaveLength(1);
+    } finally { await task.destroy(); }
     expect((await PDFDocument.load(await compact.arrayBuffer())).getPageCount()).toBe(1);
-    expect(mocks.capacity).toHaveBeenCalledTimes(1);
+    expect(mocks.capacity).toHaveBeenCalledTimes(2);
     const xlsx = await GET(new Request(url + "&format=xlsx"));
     const xlsxFlag = await GET(new Request(url + "&format=xlsx&separateSectors=false"));
     expect([xlsx.status, xlsxFlag.status]).toEqual([200, 200]);
     expect(Buffer.from(await xlsx.arrayBuffer())).toEqual(Buffer.from(await xlsxFlag.arrayBuffer()));
-    expect(mocks.capacity).toHaveBeenCalledTimes(2);
+    expect(mocks.capacity).toHaveBeenCalledTimes(3);
     expect((await GET(new Request(url + "&format=pdf&separateSectors=1"))).status).toBe(400);
     expect(mocks.get).toHaveBeenCalledTimes(5);
   });

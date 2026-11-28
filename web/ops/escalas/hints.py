@@ -6,13 +6,13 @@ from datetime import date, timedelta
 from itertools import combinations
 from rest_quality import visible_month
 from rest_configuration import repeated_variable_pattern
-from planning_calendar import is_december_cutover, planning_weeks
+from planning_calendar import ICARAIMA_DECEMBER_CLOSING_WEEK, is_civil_month_period, planning_weeks
 
 
 def _calendar_blocks(dates, policy):
     calendar = {'startDate': dates[0], 'endDate': dates[-1],
                 'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')} if dates else {}
-    if calendar and is_december_cutover(calendar):
+    if calendar and is_civil_month_period(calendar):
         return [week['dates'] for week in planning_weeks(calendar)]
     return [dates[index:index + 7] for index in range(0, len(dates), 7)]
 
@@ -37,6 +37,28 @@ def holiday_rest_forbidden(policy, day):
     return (day in policy.get("holidayDates", []) and date.fromisoformat(day).weekday() != 6
             and (not policy.get("holidayRestAllowed", False)
                  or policy.get("normativeProfile") == "SINDECOMU_SUPERMARKETS_2026_2027"))
+
+
+@lru_cache(maxsize=1024)
+def _december_holiday_neighbor(day, holidays):
+    if day[5:7] != '12':
+        return False
+    if day[5:] in ('12-24', '12-26', '12-31'):
+        return True
+    current = date.fromisoformat(day)
+    return any((current + timedelta(days=delta)).isoformat() in holidays for delta in (-1, 1))
+
+
+def december_holiday_rest_forbidden(policy, person, day, old=None):
+    if not _december_holiday_neighbor(day, tuple(policy.get('holidayDates', ()))):
+        return False
+    current = date.fromisoformat(day)
+    if day in policy['closedDates'] or current.weekday() in person['fixedOffDays']:
+        return False
+    following = (current + timedelta(days=1)).isoformat()
+    if current.weekday() == 5 and person['offPattern'] == 'CONSECUTIVE' and following in paid_holiday_dates(policy):
+        return False
+    return not (old and old['kind'] == 'OFF' and (old.get('locked') or policy.get('_generationMode') == 'HOURS_ONLY'))
 
 
 def saturday_rest_forbidden(policy, day, old=None):
@@ -123,6 +145,7 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
     forbidden = {day for day in group if day in absent | holidays
         or baseline.get((pid, day), {}).get('locked') and baseline[pid, day]['kind'] in ('WORK', 'DUTY')
         or holiday_rest_forbidden(policy, day)
+        or december_holiday_rest_forbidden(policy, person, day, baseline.get((pid, day)))
         or saturday_rest_forbidden(policy, day, baseline.get((pid, day)))}
     if preserve_rest_pattern:
         saved_rests = {day for day in group if baseline.get((pid, day), {}).get('kind') == 'OFF'}
@@ -130,6 +153,10 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         forbidden.update(set(group) - saved_rests)
     complete = len(group) == 7 and not absent
     rest_target = max(0, 2 - closed_sundays)
+    closing_rests = (set(policy.get('_icaraimaDecemberRestDates', ()))
+                     if tuple(group) == ICARAIMA_DECEMBER_CLOSING_WEEK and not absent else set())
+    if closing_rests:
+        rest_target = max(rest_target, len(forced - closing_rests) + 1)
     sizes = (rest_target,) if complete or (cutover_first and not absent) else range(min(rest_target, len(group)), -1, -1)
     masks = (known_rests,) if known_rests is not None else (
         pair for size in sizes for pair in combinations([d for d in group if d not in forbidden], size))
@@ -138,6 +165,7 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         work_days = len(group) - len(absent) - len(holidays) - len(rests)
         if (not rests <= set(group) or len(rests) not in sizes or not forced <= rests
                 or rests & forbidden or work_days > 5
+                or closing_rests and len(rests & closing_rests) != 1
                 or complete and work_days != max(0, 5 - closed_weekdays)):
             continue
         entries = {day: {'kind': 'ABSENCE' if day in absent else 'HOLIDAY' if day in holidays
@@ -568,7 +596,8 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
         if day in proposed and entry["kind"] == "OFF" and holiday_rest_forbidden(policy, day):
             return False
         if (day in proposed and entry['kind'] == 'OFF'
-                and saturday_rest_forbidden(policy, day, (baseline or {}).get((person['id'], day)))):
+                and (saturday_rest_forbidden(policy, day, (baseline or {}).get((person['id'], day)))
+                     or december_holiday_rest_forbidden(policy, person, day, (baseline or {}).get((person['id'], day))))):
             return False
         if day in proposed and regular_rest(day) and person["offPattern"] == "CONSECUTIVE":
             adjacent = [(date.fromisoformat(day) + timedelta(days=delta)).isoformat() for delta in (-1, 1)]

@@ -7,6 +7,8 @@ _FIRST_PLANNING_DATE = date(2000, 1, 1)
 _LAST_PLANNING_DATE = date(2099, 12, 31)
 _DECEMBER_CUTOVER_START = "2026-12-01"
 _DECEMBER_CUTOVER_END = "2026-12-31"
+ICARAIMA_DECEMBER_CLOSING_WEEK = ('2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31')
+_ICARAIMA_DECEMBER_REST_DATES = ICARAIMA_DECEMBER_CLOSING_WEEK[1:4]
 
 
 def planning_week_starts_on(data=_MISSING):
@@ -51,17 +53,34 @@ def _horizon_length(first, last, convention):
     return length
 
 
+def is_civil_month_period(data):
+    first, last = _civil(data.get('startDate')), _civil(data.get('endDate'))
+    return (_FIRST_PLANNING_DATE <= first <= last <= _LAST_PLANNING_DATE
+            and first.day == 1 and first.year == last.year and first.month == last.month
+            and (last + timedelta(days=1)).day == 1)
+
+
 def is_december_cutover(data):
     return (planning_week_starts_on(data) == 'SUNDAY'
             and data.get('startDate') == _DECEMBER_CUTOVER_START
             and data.get('endDate') == _DECEMBER_CUTOVER_END)
 
 
+def icaraima_december_rest_dates(data):
+    """The additional regular rest applies only after Icaraíma's closed Sunday."""
+    branch = data.get('branchCode')
+    if (isinstance(branch, str) and branch.strip().lstrip('0') == '2'
+            and is_december_cutover(data) and data.get('generationMode') != 'HOURS_ONLY'
+            and ICARAIMA_DECEMBER_CLOSING_WEEK[0] in data['policy']['closedDates']):
+        return _ICARAIMA_DECEMBER_REST_DATES
+    return ()
+
+
 def planning_weeks(data):
-    """Aligned weeks, with partial weeks only in the December 2026 cutover."""
+    """Aligned weeks, clipping the edges of a complete civil month."""
     convention = planning_week_starts_on(data)
     first, last = _civil(data.get('startDate')), _civil(data.get('endDate'))
-    if not is_december_cutover(data):
+    if not is_civil_month_period(data):
         _horizon_length(first, last, convention)
     weeks = []
     while first <= last:

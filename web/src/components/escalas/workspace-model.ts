@@ -2,10 +2,10 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, Escala
 import { CCT_FROM, CCT_UNTIL, effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, SUPERMARKET_CCT, usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/preparation";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
-import { planningWeekDates } from "@/lib/escalas/dates";
+import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
 import { storeClosingMinutes } from "@/lib/escalas/store-hours";
 import { reconcileImport, type ImportChoices } from "./import-reconciliation";
-import { planningMonthPeriod, planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
+import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
 
 export const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 export const HOURS: WeeklyHours[] = [40, 42, 44];
@@ -23,7 +23,8 @@ export function datesBetween(start: string, end: string) {
 }
 
 export function monthPeriod(month: string) {
-  return planningMonthPeriod(month, { planningWeekStartsOn: "SUNDAY" });
+  if (month < "2000-02" || month > "2099-11") throw new Error("Mês de planejamento inválido.");
+  return monthBounds(month);
 }
 
 export function displayDate(date: string) {

@@ -59,6 +59,8 @@ export function toEscalaProblem(cause: unknown): EscalaProblem {
     "Não foi possível confirmar que a proposta mantém a cobertura protegida.",
     "A grade salva ficou intacta. Confira a cobertura por setor e horário antes de tentar outra proposta. Nenhum mínimo, bloqueio ou afastamento foi alterado.",
     "coverage", "Conferir cobertura");
+  if (code === "ESCALA_CIVIL_MONTH_REQUIRED") return problem("Esta escala inclui dias de outro mês.",
+    "Use Criar rascunho só deste mês, ou peça ao administrador para converter o rascunho. A escala original foi preservada.");
   if (code === "ESCALA_OPERATION_CHANGED") return problem("O estado deste cálculo mudou.", "Confira a revisão atual antes de iniciar uma nova proposta. A escala salva foi preservada.", "reload", "Conferir revisão atual");
   if (code === "SOLVER_TIMED_OUT") return problem("O prazo deste cálculo terminou.", "A escala salva foi preservada. Gere novamente quando estiver pronto.", "generate", "Gerar novamente");
   if (code === "SOLVER_INVALID_RESPONSE") return problem("O cálculo não passou pela conferência de segurança.", "A resposta recebida não foi aplicada. Tente gerar novamente; se o problema continuar, informe ao suporte. Sua proposta anterior foi preservada.", "generate", "Gerar novamente");

@@ -25,6 +25,9 @@ import { signEscalaProposal } from "./proposal-proof";
 import { preserveManualAbsences } from "./manual-absence";
 import { preserveLockedAssignments } from "./draft-save-policy";
 import { prepareWithMonthlyCarry } from "./monthly-carry-guard";
+import { scheduledMonth } from "./monthly-creation";
+import { isCivilMonthPeriod } from "./planning-calendar";
+import { decemberHolidayRestConflict, hasBlockingDecemberHolidayRest } from "./holiday-rest";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -52,6 +55,9 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   assertRevision(current, expectedRevision);
   await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode);
   if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de gerar uma proposta.");
+  if (scheduledMonth(current.input) && !isCivilMonthPeriod(current.input)) {
+    throw new EscalaError(409, "ESCALA_CIVIL_MONTH_REQUIRED", "Este rascunho inclui dias de outro mês. Crie um rascunho só deste mês antes de gerar uma proposta. O original foi preservado.");
+  }
   checkWorkforceReady(current);
   let currentApprovalVerified = false;
   if (!actor.admin) {
@@ -88,7 +94,10 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   const { contextual, origin } = await prepareDecemberCoverage(actor, id, qualityReference, context, currentApprovalVerified);
   const closingConflict = workAfterStoreClosing(contextual).find(day => day.locked);
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);
-  const admission = admitDecemberCandidate(admitCandidateReference(comparisonReference, scope, qualityReference, contextual), origin);
+  const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual);
+  const admission: ReturnType<typeof admitCandidateReference> = offeredReference.input && hasBlockingDecemberHolidayRest(contextual, offeredReference.input, !actor.admin)
+    ? { comparison: { admission: "INCOMPATIBLE" as const, selection: "NOT_USED" as const, reason: "REFERENCE_NOT_REUSABLE" } }
+    : admitDecemberCandidate(offeredReference, origin);
   let protectedRestSpacing = false;
   const { calculation, fallbackReason } = await calculateWithDecemberFallback(
     solveEscala(contextual, { ...solverOptions, qualityReference, admittedDecemberOrigin: origin, preserveImplicitLocks: !actor.admin,
@@ -145,6 +154,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
           : "A nova alternativa perderia uma condição protegida. A proposta anterior verificada foi mantida integralmente. Confira a qualidade operacional antes de aplicar." };
     }
   }
+  if ((result.status === "FEASIBLE" || result.status === "OPTIMAL")
+    && hasBlockingDecemberHolidayRest(contextual, proposalInput, !actor.admin)) throw decemberHolidayRestConflict();
   // Recheck after selection, even for a terminal result with no proposal proof.
   const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
   const extra: EscalaCandidateResponse = { comparison };

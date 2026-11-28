@@ -1,7 +1,6 @@
 import { expect, test, type Page } from "./fixtures";
 import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newInput } from "../src/components/escalas/workspace-model";
-import { newLegacyInput } from "../src/lib/escalas/legacy-calendar-test-fixture";
 import { dateRange } from "../src/lib/escalas/dates";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
@@ -14,11 +13,10 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function fixture(page: Page, locked = false) {
-  // The locked padding scenario intentionally preserves its historical Monday calendar.
-  const createInput = locked ? newLegacyInput : newInput;
-  const input = createInput("REC-" + Date.now().toString(36) + (locked ? "-L" : "-C"), "Recuperação sintética", "2026-11", 40);
-  input.employees = [{ id: "p1", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHours: 40, shiftIds: [input.shifts[0].id], activeFrom: "", offMode: locked ? "FIXED" : "VARIABLE", fixedOffDays: locked ? [5, 6] : [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }];
-  if (locked) input.assignments = [{ employeeId: "p1", date: "2026-10-31", kind: "WORK", shiftId: input.shifts[0].id, locked: true }];
+  const input = newInput("REC-" + Date.now().toString(36) + (locked ? "-L" : "-C"), "Recuperação sintética", "2026-11", 40);
+  if (locked) delete input.planningWeekStartsOn;
+  input.employees = [{ id: "p1", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Repositor", weeklyHours: 40, shiftIds: [input.shifts[0].id], activeFrom: "", offMode: locked ? "FIXED" : "VARIABLE", fixedOffDays: locked ? [2, 6] : [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }];
+  if (locked) input.assignments = [{ employeeId: "p1", date: "2026-11-04", kind: "WORK", shiftId: input.shifts[0].id, locked: true }];
   else input.demands = dateRange(input.startDate, input.endDate).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
   const origin = new URL(page.url()).origin;
   const response = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "CREATE", input } });
@@ -47,7 +45,7 @@ async function generate(page: Page, workspaceId: string) {
 
 test("real infeasible coverage explains the budget, opens the correct filters and recovers only after explicit confirmation", async ({ page }) => {
   const workspace = await fixture(page);
-  expect(workspace.input).toMatchObject({ planningWeekStartsOn: "SUNDAY", startDate: "2026-11-01", endDate: "2026-12-05" });
+  expect(workspace.input).toMatchObject({ planningWeekStartsOn: "SUNDAY", startDate: "2026-11-01", endDate: "2026-11-30" });
   try {
     const failed = await generate(page, workspace.id);
     expect(failed.result.status).toBe("INFEASIBLE");
@@ -89,20 +87,20 @@ test("real infeasible coverage explains the budget, opens the correct filters an
     expect((await saving).status()).toBe(200);
     const saved: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(saved.input.demands.every(demand => demand.estimated === true)).toBe(true);
-    expect(saved.input.assignments).toHaveLength(35);
+    expect(saved.input.assignments).toHaveLength(30);
   } finally { await removeFixture(page, workspace.id); }
 });
 
 test("Conferir equipe e restrições opens the actual employee editor after a genuine locked-rest conflict", async ({ page }) => {
   const workspace = await fixture(page, true);
-  expect(workspace.input.startDate).toBe("2026-10-26");
-  expect(workspace.input.endDate).toBe("2026-12-06");
+  expect(workspace.input.startDate).toBe("2026-11-01");
+  expect(workspace.input.endDate).toBe("2026-11-30");
   expect(workspace.input.planningWeekStartsOn).toBeUndefined();
   try {
     const failed = await generate(page, workspace.id);
     expect(failed.result.status).toBe("INFEASIBLE");
-    expect(failed.result.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ code: "LOCKED_WORK_ON_FIXED_REST", employeeId: "p1", date: "2026-10-31" })]));
-    await page.getByRole("listitem").filter({ hasText: "Há trabalho bloqueado em 31/10/2026" }).getByRole("button", { name: "Conferir equipe e restrições", exact: true }).click();
+    expect(failed.result.conflicts).toEqual(expect.arrayContaining([expect.objectContaining({ code: "LOCKED_WORK_ON_FIXED_REST", employeeId: "p1", date: "2026-11-04" })]));
+    await page.getByRole("listitem").filter({ hasText: "Há trabalho bloqueado em 04/11/2026" }).getByRole("button", { name: "Conferir equipe e restrições", exact: true }).click();
     await expect(page.locator("#escala-team-restrictions")).toHaveAttribute("open", "");
     const editor = page.locator("#escala-employee-editor");
     await expect(editor).toBeVisible();
@@ -111,7 +109,7 @@ test("Conferir equipe e restrições opens the actual employee editor after a ge
     const unchanged: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(unchanged.revision).toBe(workspace.revision);
     expect(unchanged.input.assignments).toEqual(workspace.input.assignments);
-    expect(unchanged.input.employees[0].fixedOffDays).toEqual([5, 6]);
+    expect(unchanged.input.employees[0].fixedOffDays).toEqual(workspace.input.employees[0].fixedOffDays);
   } finally { await removeFixture(page, workspace.id); }
 });
 

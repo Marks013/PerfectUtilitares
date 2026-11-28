@@ -51,11 +51,11 @@ describe("guided scheduling workspace", () => {
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
     html = renderToStaticMarkup(<EscalasWorkspace />);
     expect(html).toContain("segunda a domingo (planejamento anterior).");
-    expect(html).toContain("Usar semana de domingo a sábado");
-    expect(html).toContain("crie um novo rascunho a partir deste");
+    expect(html).toContain("Criar rascunho só deste mês");
+    expect(html).toContain("A escala original, os afastamentos e os bloqueios serão preservados.");
     workspace.canEdit = false;
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
-    expect(renderToStaticMarkup(<EscalasWorkspace />)).not.toContain("Usar semana de domingo a sábado");
+    expect(renderToStaticMarkup(<EscalasWorkspace />)).not.toContain("Criar rascunho só deste mês");
   });
 
   it("directs an operator to approved employee registration and hides administrative actions", () => {

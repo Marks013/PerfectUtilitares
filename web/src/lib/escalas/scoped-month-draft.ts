@@ -1,6 +1,6 @@
 import { canonicalBranchCode } from "./branch-code";
 import { EscalaError } from "./errors";
-import { planningMonthPeriod } from "./planning-calendar";
+import { monthBounds } from "./dates";
 import type { EscalaInput } from "./types";
 
 /** A new month may be prepared without claiming administrative approval. */
@@ -13,7 +13,7 @@ export function scopedMonthDraft(branch: string, month: string): EscalaInput {
     throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Informe um mês válido para o planejamento.");
   }
   const calendar = { planningWeekStartsOn: "SUNDAY" as const };
-  const period = planningMonthPeriod(month, calendar);
+  const period = monthBounds(month);
   return {
     ...calendar, ...period, schemaVersion: 1, branchCode, branchName: `Filial ${branchCode}`,
     visibleMonth: month, defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",

@@ -241,6 +241,33 @@ describe("/api/escalas", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it("saves a regular December rest but rejects moving it to New Year's Eve without appending a revision", async () => {
+    const { saveEscala } = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const value = newInput("02", "Filial sintética", "2026-12", 42);
+    value.employees = [{ ...newEmployee(42), id: "employee", registration: "001", name: "Pessoa sintética",
+      role: "Caixa", sector: "Frente de Caixa", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" }];
+    const current = { id: "w1", tenantId: "t1", branchCode: "02", branchName: value.branchName, startDate: value.startDate,
+      endDate: value.endDate, revision: 1, status: "DRAFT", updatedAt: new Date("2026-12-01") };
+    candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
+    candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
+    candidateDb.row.mockResolvedValue(current);
+    candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: current.updatedAt });
+    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    candidateDb.peers.mockResolvedValue([]);
+    mocks.save.mockImplementation(saveEscala);
+
+    const save = (date: string) => POST(command({ action: "SAVE", id: "w1", expectedRevision: 1,
+      input: { ...value, assignments: [{ employeeId: "employee", date, kind: "OFF" }] } }));
+    const blocked = await save("2026-12-31");
+    expect(blocked.status).toBe(422);
+    expect(await blocked.json()).toMatchObject({ error: { code: "ESCALA_DECEMBER_HOLIDAY_REST" } });
+    expect(candidateDb.appendRevision).not.toHaveBeenCalled();
+    const saved = await save("2026-12-30");
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ revision: 2, input: { assignments: [{ date: "2026-12-30", kind: "OFF" }] } });
+    expect(candidateDb.appendRevision).toHaveBeenCalledOnce();
+  });
+
   it("returns a saved REST_ONLY scenario and generates that persisted mode without hiding it in exports", async () => {
     const restInput = { ...input, generationMode: "REST_ONLY" };
     mocks.save.mockResolvedValue({ ...workspace, revision: 2, input: restInput });

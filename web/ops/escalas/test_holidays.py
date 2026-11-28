@@ -59,6 +59,32 @@ class HolidayTests(unittest.TestCase):
                 self.assertEqual(sum(solver.shift_metrics(shifts[a["shiftId"]])[0] for a in entries if a["kind"] == "WORK"), 2016)
                 self.assertEqual(data, before)
 
+    def test_december_holiday_neighbors_keep_work_and_move_unlocked_rest(self):
+        for start, holiday, protected_days in (
+            ('2026-12-21', '2026-12-25', ('2026-12-24', '2026-12-26')),
+            ('2026-12-28', '2027-01-01', ('2026-12-31',)),
+        ):
+            with self.subTest(holiday=holiday):
+                data = holiday_data(holiday, start)
+                data['assignments'] = [{'employeeId': 'p0', 'date': day, 'kind': 'OFF'} for day in protected_days]
+                entries = self.feasible(solver, data)
+                self.assertTrue(all(entry['kind'] == 'WORK' for entry in entries if entry['date'] in protected_days))
+                self.assertEqual(sum(entry['kind'] == 'OFF' for entry in entries), 2)
+
+    def test_december_holiday_neighbor_keeps_protected_rest(self):
+        for protection in ('locked', 'fixed', 'closed'):
+            with self.subTest(protection=protection):
+                data = holiday_data()
+                day = {'employeeId': 'p0', 'date': '2026-12-24', 'kind': 'OFF'}
+                if protection == 'locked':
+                    data['assignments'] = [{**day, 'locked': True}]
+                elif protection == 'fixed':
+                    data['employees'][0]['fixedOffDays'] = [3]
+                else:
+                    data['policy']['closedDates'].append(day['date'])
+                entries = self.feasible(solver, data)
+                self.assertEqual(next(a['kind'] for a in entries if a['date'] == day['date']), 'OFF')
+
     def test_closed_sunday_counts_as_one_of_the_two_regular_rests(self):
         for module in self.models():
             with self.subTest(model=module.__name__):

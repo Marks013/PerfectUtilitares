@@ -1,10 +1,14 @@
 """Exercise the December 2026 cutover without production data or outside dates."""
 from collections import Counter
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+
+from ortools.sat.python import cp_model
 
 from model_input import ModelInputError, validate_model_input, validate_planning_horizon
 from planning_calendar import is_december_cutover, planning_month_period, planning_weeks
-from solver import solve
+from solver import _rest_distribution, solve
 
 DECEMBER = {
     'planningWeekStartsOn': 'SUNDAY', 'visibleMonth': '2026-12',
@@ -41,6 +45,30 @@ def fixture(untimed=False):
 
 
 class DecemberCutoverTests(unittest.TestCase):
+    def test_severe_rest_concentration_is_an_objective_not_a_staffing_floor(self):
+        day = '2026-12-23'
+        employees = [{'id': f'p{index}', 'sector': 'Caixa', 'role': 'Operador'} for index in range(4)]
+        active = {person['id']: [day] for person in employees}
+        history = {person['id']: {} for person in employees}
+        for enabled, rests, expected in ((False, 3, 13), (True, 2, 6), (True, 3, 34), (True, 4, 97)):
+            with self.subTest(enabled=enabled, rests=rests):
+                model = cp_model.CpModel()
+                off = {(person['id'], day): model.new_bool_var('') for person in employees}
+                values = {}
+                for index, variable in enumerate(off.values()):
+                    value = int(index < rests)
+                    model.add(variable == value)
+                    values[variable.index] = value
+                concentration, _ = _rest_distribution(
+                    model, employees, [day], off, active, {}, history, {'closedDates': []},
+                    values, prioritize_severe=enabled)
+                self.assertEqual(len(concentration), 1)
+                solver = cp_model.CpSolver()
+                self.assertEqual(solver.solve(model), cp_model.OPTIMAL)
+                score = concentration[0]
+                self.assertEqual(solver.value(score), expected)
+                self.assertEqual(values[score.index], expected)
+
     def get_assignments(self, data):
         validate_model_input(data)
         result = solve(data)
@@ -49,7 +77,20 @@ class DecemberCutoverTests(unittest.TestCase):
         self.assertEqual(days.keys(), {d for week in planning_weeks(data) for d in week['dates']})
         return days
 
-    def test_only_exact_sunday_cutover_allows_partial_edges(self):
+    def test_january_does_not_generate_december_and_counts_known_work(self):
+        data = fixture(untimed=True)
+        data.update(visibleMonth='2027-01', startDate='2027-01-01', endDate='2027-01-31')
+        person = data['employees'][0]
+        person.update(activeFrom='2026-12-01', historyKnown=True, history=[
+            {'employeeId': 'p0', 'date': f'2026-12-{day}', 'kind': 'DUTY' if day < 31 else 'OFF'}
+            for day in range(27, 32)
+        ])
+        result = self.get_assignments(data)
+        self.assertEqual((min(result), max(result), len(result)), ('2027-01-01', '2027-01-31', 31))
+        self.assertEqual(result['2027-01-01']['kind'], 'OFF')
+        self.assertEqual(result['2027-01-02']['kind'], 'DUTY')
+
+    def test_december_sunday_cutover_and_other_civil_months_allow_partial_edges(self):
         self.assertTrue(is_december_cutover(DECEMBER))
         self.assertEqual(planning_month_period('2026-12', DECEMBER),
                          {'startDate': '2026-12-01', 'endDate': '2026-12-31'})
@@ -58,8 +99,10 @@ class DecemberCutoverTests(unittest.TestCase):
                           ('2026-12-13', '2026-12-19'), ('2026-12-20', '2026-12-26'),
                           ('2026-12-27', '2026-12-31')])
         validate_planning_horizon(DECEMBER)
-        for override in ({'startDate': '2026-12-02'}, {'endDate': '2026-12-30'},
-                         {'planningWeekStartsOn': 'MONDAY'}):
+        monday = {**DECEMBER, 'planningWeekStartsOn': 'MONDAY'}
+        self.assertFalse(is_december_cutover(monday))
+        validate_planning_horizon(monday)
+        for override in ({'startDate': '2026-12-02'}, {'endDate': '2026-12-30'}):
             with self.subTest(override=override), self.assertRaises(ModelInputError):
                 validate_planning_horizon({**DECEMBER, **override})
         aligned = {**DECEMBER, 'startDate': '2026-12-06', 'endDate': '2026-12-12'}
@@ -88,6 +131,8 @@ class DecemberCutoverTests(unittest.TestCase):
     def test_closed_holiday_does_not_consume_one_of_the_first_rests(self):
         data = fixture()
         holiday = '2026-12-03'
+        data['assignments'] = [{'employeeId': 'p0', 'date': day, 'kind': 'OFF', 'locked': True}
+                               for day in ('2026-12-02', '2026-12-04')]
         for field in ('closedDates', 'holidayDates', 'paidHolidayDates'):
             data['policy'][field] = [holiday]
         result = self.get_assignments(data)
@@ -121,3 +166,67 @@ class DecemberCutoverTests(unittest.TestCase):
             for day in ('2026-12-01', '2026-12-02', '2026-12-04')
         ]
         self.assertEqual(solve(data)['status'], 'INFEASIBLE')
+
+    def test_icaraima_distributes_one_closing_rest_without_opening_sunday(self):
+        for untimed in (False, True):
+            with self.subTest(untimed=untimed):
+                data = fixture(untimed)
+                data['branchCode'] = '02'
+                data['policy']['closedDates'] = ['2026-12-27']
+                result = self.get_assignments(data)
+                self.assertEqual(result['2026-12-27']['kind'], 'OFF')
+                self.assertEqual(sum(result[day]['kind'] == 'OFF'
+                                     for day in ('2026-12-28', '2026-12-29', '2026-12-30')), 1)
+                self.assertEqual(result['2026-12-31']['kind'], 'DUTY' if untimed else 'WORK')
+
+    def test_icaraima_closing_rest_reports_a_conflict_instead_of_removing_locks(self):
+        data = fixture()
+        data['policy']['closedDates'] = ['2026-12-27']
+        data['assignments'] = [
+            {'employeeId': 'p0', 'date': day, 'kind': 'WORK', 'shiftId': 'day', 'locked': True}
+            for day in ('2026-12-28', '2026-12-29', '2026-12-30')
+        ]
+        self.assertEqual(self.get_assignments(data)['2026-12-27']['kind'], 'OFF')
+        data['branchCode'] = '02'
+        self.assertEqual(solve(data)['status'], 'INFEASIBLE')
+
+    def test_elective_coverage_conflict_retries_once_with_all_demands(self):
+        elective = {
+            '_restPairTarget': 20,
+            '_coverageComparison': {'sectors': [], 'bands': []},
+            '_coverageServiceProtection': {'days': [{}], 'bands': [{}]},
+        }
+        initial = fixture()
+        initial['demands'] = [{'date': '2026-12-30', 'sector': 'Reposição',
+                               'start': 480, 'end': 540, 'minimum': 1}]
+        data = {**initial, **elective}
+        control = SimpleNamespace(deadline=127)
+        for final_status in ('FEASIBLE', 'INFEASIBLE', 'UNKNOWN'):
+            with self.subTest(final_status=final_status):
+                with (patch('solver.time.monotonic', side_effect=[100, 103, 112]),
+                      patch('solver._solve', side_effect=[
+                          {'status': 'INFEASIBLE', 'rejectionStage': 'COVERAGE_CHECK'},
+                          {'status': final_status, 'wallTimeSeconds': 9},
+                      ]) as engine):
+                    response = solve(data, control)
+                self.assertEqual(engine.call_count, 2)
+                self.assertEqual(engine.call_args_list[0].args, (data, control, 100))
+                self.assertEqual(engine.call_args_list[1].args, (initial, control, 103))
+                self.assertEqual(response, {'status': final_status, 'wallTimeSeconds': 12,
+                                            'coverageReferenceAdvisory': True})
+                self.assertEqual(data, {**initial, **elective})
+
+    def test_coverage_retry_does_not_remove_explicit_floors_or_exceed_deadline(self):
+        elective = {'_restPairTarget': 20, '_coverageComparison': {},
+                    '_coverageServiceProtection': {}}
+        for fields, deadline in (
+            ({**elective, '_coverageProtection': []}, 127),
+            ({**elective}, 115),
+            ({'_coverageComparison': {}, '_coverageServiceProtection': {}}, 127),
+        ):
+            with self.subTest(fields=fields, deadline=deadline):
+                first = {'status': 'INFEASIBLE', 'wallTimeSeconds': 3}
+                with (patch('solver.time.monotonic', side_effect=[100, 103]),
+                      patch('solver._solve', return_value=first) as engine):
+                    self.assertEqual(solve({**fixture(), **fields}, SimpleNamespace(deadline=deadline)), first)
+                engine.assert_called_once()

@@ -155,9 +155,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   await loginAsAdmin(page);
   const origin = new URL(page.url()).origin;
   const input = newInput("E2E-ABS-" + Date.now().toString(36), "Afastamentos sintéticos", "2026-12", 40);
-  // Exercise an existing full-week plan with assignments outside the import's civil scope.
-  input.startDate = "2026-11-29";
-  input.endDate = "2027-01-02";
+  // Keep two protected days outside the import scope, but inside the civil schedule.
   input.policy.validFrom = input.startDate;
   input.policy.validUntil = input.endDate;
   input.employees = ["a", "b"].map((id, index) => ({ id, registration: "000" + (index + 1), name: index ? "Bruno Sintético" : "Ana Sintética", sector: "Loja", role: "Repositor", weeklyHours: 40, weeklyHoursMode: "BRANCH", shiftIds: [input.shifts[0].id], activeFrom: "", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }));
@@ -176,13 +174,13 @@ test("replacement blocks protected collisions, then preserves borders and locked
   await page.goto("/escala");
   await selectEscalasWorkspace(page, created);
   const csvRows = [
-    ["Período", "01/12/2026", "a", "31/12/2026"],
+    ["Período", "02/12/2026", "a", "30/12/2026"],
     ["Empresa", "Tipo", "Cadastro", "Nome", "Função", "Admissão", "Afastamento", "CID", "Situação", "Término", "Dias"],
     ["0001", "1", "0001", "Nome não utilizado", "Função não utilizada", "01/01/2020", "03/12/2026", "MEDICAL-DO-NOT-KEEP", "PRIVATE", "2", "Férias", "06/12/2026", "4"],
     ["0001", "1", "0002", "Nome não utilizado", "Função não utilizada", "01/01/2020", "09/12/2026", "", "", "2", "Férias", "11/12/2026", "3"],
   ];
   const csv = csvRows.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(",")).join("\r\n");
-  const scope = { startDate: "2026-12-01", endDate: "2026-12-31" };
+  const scope = { startDate: "2026-12-02", endDate: "2026-12-30" };
   const blocked = await previewReplacement(page, "ABSENCES", { name: "FPHI105-conflito.csv", mimeType: "text/csv", buffer: Buffer.from(csv) }, scope);
   expect(blocked.preview.canApply).toBe(false);
   expect(blocked.preview.blockers.some(problem => problem.code === "PROTECTED_ASSIGNMENT")).toBe(true);
