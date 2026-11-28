@@ -29,7 +29,11 @@ RUN apk add --no-cache bash coreutils findutils gzip xz zstd libssl3 libcrypto3 
 COPY --from=build /opt/postgresql /opt/postgresql
 COPY --from=upstream-entrypoint /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 ENV PATH=/opt/postgresql/bin:/usr/local/bin:/usr/bin:/bin:/sbin LANG=en_US.utf8 PGDATA=/var/lib/postgresql/data
-RUN postgres --version && pg_dump --version && test "$(gosu postgres id -u)" = 999
+# The database speaks TCP on its Compose network; no host port is published.
+RUN config="$(pg_config --sharedir)/postgresql.conf.sample" \
+    && sed -Ei "s/^#(listen_addresses)[[:space:]]*=.*/\1 = '*'/" "$config" \
+    && grep -Fx "listen_addresses = '*'" "$config" \
+    && postgres --version && pg_dump --version && test "$(gosu postgres id -u)" = 999
 ARG SOURCE_REVISION
 ARG BUILD_DATE
 LABEL org.opencontainers.image.title="PerfectUtilitares PostgreSQL" \

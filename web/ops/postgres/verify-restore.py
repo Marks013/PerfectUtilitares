@@ -81,8 +81,9 @@ if actual != expected_image:
     raise SystemExit("The local PostgreSQL tag does not match the approved image ID")
 docker("network", "create", "--internal", "--label", label, network)
 try:
+    target_name = "pu-pg-target-" + nonce
     with cluster("pu-pg-source-"+nonce, reference, "proof_source_admin", network) as src, \
-         cluster("pu-pg-target-"+nonce, candidate, "proof_target_admin", network) as dst:
+         cluster(target_name, candidate, "proof_target_admin", network) as dst:
         synthetic_password = secrets.token_hex(32)
         psql(src, "proof_source_admin", "postgres", "CREATE ROLE proof_runtime LOGIN PASSWORD '" + synthetic_password + "';\n" + fixture)
         globals_sql = docker("exec", src, "pg_dumpall", "--roles-only", "--username", "proof_source_admin")
@@ -94,7 +95,7 @@ try:
         assert before == after
         assert psql(dst, "proof_target_admin", "app_proof", "SELECT datcollversion IS NOT DISTINCT FROM pg_database_collation_actual_version(oid) FROM pg_database WHERE datname=current_database()") == "t"
         env = dict(os.environ, PGPASSWORD=synthetic_password)
-        out = docker("exec", "--env", "PGPASSWORD", dst, "psql", "-h", "127.0.0.1", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "proof_runtime", "-d", "app_proof", "-c", "BEGIN; INSERT INTO pgboss.job(label) VALUES ('role-check'); SELECT count(*) FROM public.crew; ROLLBACK;", env=env)
+        out = docker("exec", "--env", "PGPASSWORD", src, "psql", "-h", target_name, "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "proof_runtime", "-d", "app_proof", "-c", "BEGIN; INSERT INTO pgboss.job(label) VALUES ('role-check'); SELECT count(*) FROM public.crew; ROLLBACK;", env=env)
         assert out.decode().strip() == "10"
         print("Source version and collation:", psql(src, "proof_source_admin", "app_proof", metadata))
         print("Target version and collation:", psql(dst, "proof_target_admin", "app_proof", metadata))
