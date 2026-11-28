@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseImageTargets, validImageMetadata } from "./audit-container-images.mjs";
+import { parseImageTargets, trivyArchiveArgs, validImageMetadata } from "./audit-container-images.mjs";
+import { releasePostgresImage } from "./release-test-postgres.mjs";
 
 const current = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -13,13 +14,23 @@ const labels = {
   "org.opencontainers.image.created": "2026-11-05T18:00:00Z",
 };
 
-test("audits all four production images including Solver by default", () => {
+test("audits the four application images and the pinned PostgreSQL image by default", () => {
   assert.deepEqual(parseImageTargets([], current), [
     { image: "web-app", revision: current },
     { image: "web-pdf-worker", revision: current },
     { image: "web-migrate", revision: current },
     { image: "web-escalas-solver", revision: current },
+    { image: releasePostgresImage, revision: null },
   ]);
+});
+
+test("scans a read-only image archive without exposing the container daemon", () => {
+  const args = trivyArchiveArgs("/tmp/audit/image.tar", "/tmp/audit-cache");
+  assert.ok(args.includes("/tmp/audit/image.tar:/image.tar:ro"));
+  assert.equal(args[args.indexOf("--input") + 1], "/image.tar");
+  assert.equal(args[args.indexOf("--exit-code") + 1], "1");
+  assert.ok(args.every(arg => !arg.includes("docker.sock")));
+  assert.throws(() => parseImageTargets([releasePostgresImage + "=" + current], current));
 });
 
 test("component releases require explicit full revisions, never auto-trust labels", () => {

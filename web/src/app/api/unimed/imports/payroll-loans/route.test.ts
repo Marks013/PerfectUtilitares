@@ -180,4 +180,16 @@ describe("Unimed payroll loan import route", () => {
     expect(response.status).toBe(400);
     expect(mocks.publishPayrollLoanImport).not.toHaveBeenCalled();
   });
+
+  it("rejects a valid worksheet with no usable installments before publishing", async () => {
+    mocks.parsePayrollLoanRows.mockReturnValue({ ...parsedSource, rows: [], skippedCount: 2 });
+
+    const response = await POST(requestWith());
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "UNIMED_PAYROLL_LOAN_EMPTY" },
+    });
+    expect(mocks.publishPayrollLoanImport).not.toHaveBeenCalled();
+  });
 });

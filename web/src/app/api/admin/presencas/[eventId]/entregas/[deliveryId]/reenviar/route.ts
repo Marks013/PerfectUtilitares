@@ -49,6 +49,9 @@ export async function POST(request: Request, context: RouteContext) {
   if (result.kind === "DELIVERY_BUSY") {
     return jsonError(409, "DELIVERY_BUSY", "Este envio ainda está em andamento.");
   }
+  if (result.kind === "DELIVERY_UNCONFIRMED") {
+    return jsonError(409, "DELIVERY_UNCONFIRMED", "O provedor pode ter aceitado este envio. Confira o status antes de enviar outro convite.");
+  }
 
   return NextResponse.json(result, {
     headers: { "Cache-Control": "private, no-store" },

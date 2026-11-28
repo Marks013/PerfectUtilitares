@@ -1,7 +1,8 @@
-import type { PgBoss } from "pg-boss";
+import { fromPrisma, type PgBoss } from "pg-boss";
 import { getWorkQueue, stopWorkQueue } from "@/lib/jobs/queue";
 import { createHash } from "node:crypto";
 import type { PdfPrincipal } from "@/lib/pdf/access";
+import type { Prisma } from "@/generated/prisma/client";
 
 export const PDF_PROCESSING_QUEUE = "perfect-pdf-processing";
 export const PDF_RECOVERY_ATTEMPT = 1;
@@ -54,8 +55,19 @@ export function getPdfQueueJobId(jobId: string, recoveryAttempt = 0) {
   ].join("-");
 }
 
-export async function enqueuePdfJob(jobId: string, principal: PdfPrincipal) {
-  const boss = await getPdfQueue();
+export class PdfQueueUnavailableError extends Error {
+  constructor(cause: unknown) {
+    super("PDF_QUEUE_UNAVAILABLE", { cause });
+    this.name = "PdfQueueUnavailableError";
+  }
+}
+
+export async function enqueuePdfJob(
+  jobId: string,
+  principal: PdfPrincipal,
+  delivery?: { boss: PgBoss; tx: Prisma.TransactionClient },
+) {
+  const boss = delivery?.boss ?? await getPdfQueue();
   return boss.send(
     PDF_PROCESSING_QUEUE,
     { jobId },
@@ -64,6 +76,7 @@ export async function enqueuePdfJob(jobId: string, principal: PdfPrincipal) {
       id: getPdfQueueJobId(jobId),
       singletonKey: jobId,
       singletonSeconds: 24 * 60 * 60,
+      ...(delivery ? { db: fromPrisma(delivery.tx) } : {}),
     },
   );
 }

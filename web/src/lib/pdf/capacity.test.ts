@@ -5,6 +5,7 @@ import {
   reservePdfJobForQueue,
 } from "@/lib/pdf/capacity";
 import { ResourceCapacityError } from "@/lib/system/resource-capacity";
+import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 
 const mocks = vi.hoisted(() => {
   const tx = {
@@ -19,6 +20,8 @@ const mocks = vi.hoisted(() => {
   };
   return {
     assertResourceCapacity: vi.fn(),
+    getQueue: vi.fn(),
+    enqueue: vi.fn(),
     prisma: {
       $transaction: vi.fn(async (callback: (value: typeof tx) => unknown) =>
         callback(tx),
@@ -30,6 +33,12 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
+vi.mock("@/lib/pdf/queue", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/pdf/queue")>(),
+  getPdfQueue: mocks.getQueue,
+  getPdfQueueJobId: () => "queue-id",
+  enqueuePdfJob: mocks.enqueue,
+}));
 vi.mock("@/lib/system/resource-capacity", async (importOriginal) => {
   const original = await importOriginal<
     typeof import("@/lib/system/resource-capacity")
@@ -40,6 +49,8 @@ vi.mock("@/lib/system/resource-capacity", async (importOriginal) => {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.tx.$queryRaw.mockResolvedValue([{ pg_advisory_xact_lock: null }]);
+  mocks.getQueue.mockResolvedValue({ name: "queue" });
+  mocks.enqueue.mockResolvedValue("queue-id");
 });
 
 const draftRequest = {
@@ -115,6 +126,41 @@ describe("reservePdfJobForQueue", () => {
         id: "job-1", status: "DRAFT", expiresAt: { gt: expect.any(Date) },
       },
     }));
+    expect(mocks.getQueue).toHaveBeenCalledBefore(mocks.prisma.$transaction);
+    expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledBefore(mocks.enqueue);
+    expect(mocks.enqueue).toHaveBeenCalledWith(
+      "job-1",
+      { key: draftRequest.principalKey, tier: "public" },
+      { boss: { name: "queue" }, tx: mocks.tx },
+    );
+  });
+
+  it.each(["error", "no inserted row"])("rolls back admission on %s", async (failure) => {
+    let committedStatus = "DRAFT";
+    let stagedStatus = committedStatus;
+    mocks.prisma.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, operation: "COMPRESS" });
+    mocks.tx.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, status: "DRAFT" });
+    mocks.tx.pdfJob.count.mockResolvedValue(0);
+    mocks.tx.pdfJob.aggregate.mockResolvedValue({ _sum: { inputBytes: 0n } });
+    mocks.tx.pdfJob.updateMany.mockImplementationOnce(async ({ data }) => {
+      stagedStatus = data.status;
+      return { count: 1 };
+    });
+    mocks.prisma.$transaction.mockImplementationOnce(async (callback) => {
+      const result = await callback(mocks.tx);
+      committedStatus = stagedStatus;
+      return result;
+    });
+    if (failure === "error") mocks.enqueue.mockRejectedValueOnce(new Error("unavailable"));
+    else mocks.enqueue.mockResolvedValueOnce(null);
+
+    await expect(reservePdfJobForQueue({
+      isAuthenticated: true,
+      jobId: "job-1",
+      principalKey: draftRequest.principalKey,
+    })).rejects.toBeInstanceOf(PdfQueueUnavailableError);
+    expect(stagedStatus).toBe("QUEUED");
+    expect(committedStatus).toBe("DRAFT");
   });
 
   it("does not claim a job when the global queue is full", async () => {

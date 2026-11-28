@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
 import { loginAction } from "./actions";
+import { LoginError } from "./login-error";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -73,6 +74,7 @@ export default async function LoginPage({
       </section>
       <form
         action={loginAction}
+        aria-describedby={errorMessage ? "login-error" : undefined}
         className="login-gateway__form w-full max-w-sm app-radius-lg border app-border app-bg-card p-6 app-shadow"
       >
         <div className="flex items-center gap-2">
@@ -84,11 +86,7 @@ export default async function LoginPage({
         </p>
         <input type="hidden" name="callbackUrl" value={callbackUrl} />
 
-        {errorMessage ? (
-          <div className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
-            {errorMessage}
-          </div>
-        ) : null}
+        {errorMessage && <LoginError key={errorMessage} message={errorMessage} />}
 
         <label className="mt-5 block text-sm font-medium app-text">
           E-mail

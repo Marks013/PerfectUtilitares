@@ -46,6 +46,16 @@ describe("presence delivery retry route", () => {
     });
   });
 
+  it("explains why an unconfirmed delivery cannot be resent automatically", async () => {
+    retryMock.mockResolvedValue({ kind: "DELIVERY_UNCONFIRMED" });
+    const response = await POST(
+      new Request(`https://perfect.example.test${routePath}`, { method: "POST", headers: { origin: "https://perfect.example.test" } }),
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "DELIVERY_UNCONFIRMED" } });
+  });
+
   it.each([
     { method: "GET", handler: GET },
     { method: "PATCH", handler: PATCH },

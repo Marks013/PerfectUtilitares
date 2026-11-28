@@ -23,6 +23,7 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
   const [endDate, setEnd] = useState("");
   const [confirmation, confirmRemoval] = useState<Range | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [removalFailed, setRemovalFailed] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const confirmationTitle = useId();
@@ -66,9 +67,15 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
   async function remove() {
     if (!confirmation || disabled || removing) return;
     setRemoving(true);
+    setRemovalFailed(false);
     try {
-      await changeAbsence({ action: "REMOVE_ABSENCE", ...confirmation });
-      dialog.current?.close();
+      if (await changeAbsence({ action: "REMOVE_ABSENCE", ...confirmation })) {
+        dialog.current?.close();
+      } else {
+        setRemovalFailed(true);
+      }
+    } catch {
+      setRemovalFailed(true);
     } finally {
       setRemoving(false);
     }
@@ -116,10 +123,11 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
           })}</ul>
         </li>)}</ul>}
       </div>
-      <dialog ref={dialog} onClose={() => confirmRemoval(null)} onCancel={event => { if (removing) event.preventDefault(); }} aria-labelledby={confirmationTitle} aria-describedby={confirmationDescription}
+      <dialog ref={dialog} onClose={() => { confirmRemoval(null); setRemovalFailed(false); }} onCancel={event => { if (removing) event.preventDefault(); }} aria-labelledby={confirmationTitle} aria-describedby={confirmationDescription}
         className="m-auto w-[calc(100%_-_2rem)] max-w-lg app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-6 text-[color:var(--app-fg)] backdrop:bg-black/50">
         <h3 id={confirmationTitle} className="text-lg font-bold">Excluir afastamento?</h3>
         <p id={confirmationDescription} className="my-4 text-sm">{confirmation && <><strong>{people.find(entry => entry.id === confirmation.employeeId)?.name}</strong><br />{displayDate(confirmation.startDate)} a {displayDate(confirmation.endDate)}.<br />Para preencher os dias liberados, gere uma proposta em Só folgas ou Folgas e horários.</>}</p>
+        {removalFailed && <p role="alert" className={styles.errorText}>A exclusão não foi confirmada. Tente novamente ou mantenha o afastamento para conferir a orientação do planejamento.</p>}
         <div className={styles.actions}>
           <button type="button" className={buttonClass} disabled={removing} onClick={() => dialog.current?.close()}>Manter afastamento</button>
           <button type="button" className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-coral)]`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { frozenCoverageService } from "./coverage-protection";
+import * as coveragePresence from "./coverage-presence";
 import { dateRange } from "./dates";
 import { compareRosterCoverage, frozenCoverageComparison } from "./roster-quality";
 import type { EscalaInput } from "./types";
@@ -30,6 +31,28 @@ function fixture(): EscalaInput {
 }
 
 describe("frozen coverage service", () => {
+  it("shares one presence index and one general gap calculation per roster, scoped to the comparison", () => {
+    const reference = fixture();
+    reference.employees = [{ ...reference.employees[0], activeFrom: "2026-12-01", activeUntil: "2026-12-01" }];
+    reference.assignments = [reference.assignments[0]];
+    reference.demands = reference.demands.filter(demand => demand.estimated);
+    const proposal = structuredClone(reference);
+    const index = vi.spyOn(coveragePresence, "buildCoveragePresence");
+    const gaps = vi.spyOn(coveragePresence, "sectorCoverageGaps");
+    try {
+      expect(compareRosterCoverage(reference, proposal)).toMatchObject({ comparable: true, reason: "ACCEPTED" });
+      expect(index).toHaveBeenCalledTimes(2);
+      expect(gaps).toHaveBeenCalledTimes(2);
+      proposal.assignments[0] = { employeeId: "timed", date: "2026-12-01", kind: "OFF" };
+      expect(compareRosterCoverage(reference, proposal)).toMatchObject({ comparable: true, regressed: true });
+      expect(index).toHaveBeenCalledTimes(4);
+      expect(gaps).toHaveBeenCalledTimes(4);
+    } finally {
+      index.mockRestore();
+      gaps.mockRestore();
+    }
+  });
+
   it("counts only actual operational WORK spans, not a meal, DUTY or administrative attendance", () => {
     const input = fixture(), date = "2026-12-01", original = structuredClone(input);
     const guard = frozenCoverageService(input);
@@ -107,11 +130,12 @@ describe("frozen coverage service", () => {
     });
   });
 
-  it.each([undefined, "DECEMBER_DEMAND"] as const)("keeps 01–05 advisory in comparison mode %s and protects December 06", mode => {
+  it.each([undefined, "DECEMBER_DEMAND", "DECEMBER_PRESENCE_PRIORITY"] as const)("keeps 01–05 estimates advisory in comparison mode %s", mode => {
     const original = fixture(), early = "2026-12-01", later = "2026-12-06";
     Object.assign(original, { startDate: early, endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" });
     original.employees = [original.employees[0]];
     original.employees[0].activeFrom = early;
+    original.shifts.push({ id: "later", name: "Tarde", segments: [{ start: 720, end: 780, kind: "WORK" }] });
     original.assignments = dateRange(early, original.endDate).map(date => date === early || date === later
       ? { employeeId: "timed", date, kind: "WORK", shiftId: "day" }
       : { employeeId: "timed", date, kind: "OFF" });
@@ -119,15 +143,41 @@ describe("frozen coverage service", () => {
       start: 660, end: 690, minimum: 1, estimated: true }));
     const drop = (date: string): EscalaInput => ({ ...original, assignments: original.assignments.map(row =>
       row.date === date ? { employeeId: row.employeeId, date, kind: "OFF" } : row) });
-    expect(compareRosterCoverage(original, drop(early), original, mode)).toMatchObject({ comparable: true, regressed: false });
+    const changeEarlyClock = { ...original, assignments: original.assignments.map(row => row.date === early ? { ...row, shiftId: "later" } : row) };
+    expect(compareRosterCoverage(original, changeEarlyClock, original, mode)).toMatchObject({ comparable: true, regressed: false });
     expect(compareRosterCoverage(original, drop(later), original, mode)).toMatchObject({ comparable: true, regressed: true });
-    expect(validateCoverage(drop(early)).issues).toContainEqual(expect.objectContaining({
+    expect(validateCoverage(changeEarlyClock).issues).toContainEqual(expect.objectContaining({
       code: "ESTIMATED_COVERAGE_GAP", severity: "WARNING", date: early,
     }));
     original.demands[0].estimated = false;
-    expect(compareRosterCoverage(original, drop(early), original, mode)).toMatchObject({ regressed: true, regression: { date: early } });
-    expect(validateCoverage(drop(early)).issues).toContainEqual(expect.objectContaining({
+    expect(compareRosterCoverage(original, changeEarlyClock, original, mode))
+      .toMatchObject({ regressed: true, reason: "SECTOR_COVERAGE", regression: { date: early } });
+    expect(validateCoverage(changeEarlyClock).issues).toContainEqual(expect.objectContaining({
       code: "COVERAGE_DEFICIT", severity: "ERROR", date: early,
     }));
   });
+
+  it.each([undefined, "DECEMBER_DEMAND", "DECEMBER_PRESENCE_PRIORITY"] as const)(
+    "vetoes swapping away the only actual presence in the first block, mode %s", mode => {
+      const original = fixture(), donor = "2026-12-02", receiver = "2026-12-03";
+      Object.assign(original, { startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" });
+      original.employees = [{ ...original.employees[0], activeFrom: original.startDate, activeUntil: "2026-12-05" }];
+      original.demands = [];
+      original.assignments = dateRange(original.startDate, "2026-12-05").map(date =>
+        date === original.startDate || date === receiver
+          ? { employeeId: "timed", date, kind: "OFF" }
+          : { employeeId: "timed", date, kind: "WORK", shiftId: "day" });
+      const proposal = { ...original, assignments: original.assignments.map(row => row.date === donor
+        ? { employeeId: "timed", date: donor, kind: "OFF" as const }
+        : row.date === receiver ? { ...row, kind: "WORK" as const, shiftId: "day" } : row) };
+      for (const roster of [original, proposal]) expect(roster.assignments.filter(row => row.kind === "OFF")).toHaveLength(2);
+      expect(compareRosterCoverage(original, proposal, original, mode)).toMatchObject({
+        comparable: true, regressed: true, reason: "DAILY_PRESENCE",
+        regression: { date: donor, sector: "Loja", metric: "DAILY_PRESENCE", before: 1, after: 0 },
+      });
+      const guards = frozenCoverageService(original, dateRange(original.startDate, "2026-12-05"));
+      expect(guards?.days).toContainEqual({ date: donor, sector: "Loja" });
+      expect(guards?.bands).toEqual([]);
+    },
+  );
 });

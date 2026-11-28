@@ -242,10 +242,7 @@ export function UnimedBeneficiarySearch({
             onKeyDown={handleKeyDown}
             placeholder="Nome, CPF ou matrícula"
             autoComplete="off"
-            role="combobox"
-            aria-autocomplete="list"
             aria-controls={results.length > 0 ? listId : undefined}
-            aria-expanded={results.length > 0}
             aria-busy={isSearching}
             aria-describedby={statusId}
             className="min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] py-2.5 pr-3 pl-10 text-sm font-semibold text-[color:var(--app-fg)] transition focus:border-[color:var(--app-teal)]"
@@ -302,11 +299,12 @@ export function UnimedBeneficiarySearch({
       </div>
 
       {results.length > 0 ? (
-        <ul
-          id={listId}
-          className="mt-3 max-h-72 space-y-2 overflow-y-auto pr-1"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to reach and scroll the results region.
+        <section id={listId} tabIndex={0}
+          className="mt-3 max-h-72 overflow-y-auto pr-1 focus-visible:outline-2 focus-visible:outline-[color:var(--app-teal)]"
           aria-label="Resultados da pesquisa"
         >
+          <ul className="space-y-2">
           {results.map((beneficiary) => {
             const isSelected = selected?.id === beneficiary.id;
             return (
@@ -350,23 +348,24 @@ export function UnimedBeneficiarySearch({
                         : ""}
                     </span>
                     {beneficiary.dependents.length > 0 ? (
-                      <ul className="mt-2 space-y-1 text-xs text-[color:var(--app-muted)]">
+                      <span className="mt-2 block space-y-1 text-xs text-[color:var(--app-muted)]">
                         {beneficiary.dependents.map((dependent) => (
-                          <li key={dependent.id} className="break-words">
+                          <span key={dependent.id} className="block break-words">
                             <span className="font-bold text-[color:var(--app-fg)]">
                               Dependente:
                             </span>{" "}
                             {dependent.fullName}
-                          </li>
+                          </span>
                         ))}
-                      </ul>
+                      </span>
                     ) : null}
                   </span>
                 </button>
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </section>
       ) : null}
 
       {selected ? (

@@ -618,10 +618,26 @@ test("nominal operator records and removes only an authorized draft's manual abs
     await remove.click();
     const dialog = page.getByRole("dialog", { name: "Excluir afastamento?", exact: true });
     await expect(dialog).toBeVisible();
+    const rejectRemoval = async (route: import("@playwright/test").Route) => {
+      const request = route.request();
+      if (request.method() !== "POST" || request.postDataJSON()?.action !== "REMOVE_ABSENCE") return route.continue();
+      return route.fulfill({ status: 409, json: { error: { code: "ESCALA_STALE_REVISION", message: "A revisão mudou." } } });
+    };
+    await page.route("**/api/escalas", rejectRemoval);
+    const rejected = waitForAction("REMOVE_ABSENCE");
+    const confirm = dialog.getByRole("button", { name: "Confirmar exclusão", exact: true });
+    await confirm.click();
+    expect((await rejected).status()).toBe(409);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("alert")).toContainText("A exclusão não foi confirmada");
+    await expect(dialog).toContainText("10/12/2026 a 11/12/2026");
+    await expect(confirm).toBeEnabled();
+    await page.unroute("**/api/escalas", rejectRemoval);
     const removing = waitForAction("REMOVE_ABSENCE");
-    await dialog.getByRole("button", { name: "Confirmar exclusão", exact: true }).click();
+    await confirm.click();
     const removedResponse = await removing;
     expect(removedResponse.status()).toBe(200);
+    await expect(dialog).toBeHidden();
     const saved = await readWorkspace(page, added.id);
     expect(saved).toMatchObject({ revision: added.revision + 1, status: "DRAFT" });
     expect(saved.input.assignments.filter(day => day.employeeId === range.employeeId && days.includes(day.date))).toEqual([]);

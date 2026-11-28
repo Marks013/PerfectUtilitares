@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParsedPayrollLoan } from "@/lib/unimed/importer";
-import { matchPayrollLoanRows } from "@/lib/unimed/payroll-loan-publisher";
+import {
+  matchPayrollLoanRows,
+  publishPayrollLoanImport,
+} from "@/lib/unimed/payroll-loan-publisher";
+
+const { transaction } = vi.hoisted(() => ({ transaction: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: transaction } }));
 
 function loan(overrides: Partial<ParsedPayrollLoan> = {}): ParsedPayrollLoan {
   return {
@@ -63,5 +69,75 @@ describe("payroll loan matching", () => {
     );
     expect(result.unmatched).toBe(1);
     expect(result.rows[0].beneficiary).toBeUndefined();
+  });
+});
+
+describe("payroll loan replacement", () => {
+  const input = {
+    tenantId: "tenant-1",
+    moduleSessionId: "session-1",
+    year: 2026,
+    month: 8,
+    loans: {
+      checksum: "digest",
+      diagnostics: [],
+      fileCount: 1,
+      rejectedCount: 0,
+      rows: [loan()],
+      skippedCount: 0,
+      sourceSheet: "Planilha1",
+    },
+  };
+
+  beforeEach(() => {
+    transaction.mockReset();
+  });
+
+  it("refuses a direct call with no usable rows before touching the existing base", async () => {
+    await expect(publishPayrollLoanImport({
+      ...input,
+      loans: { ...input.loans, rows: [], skippedCount: 2 },
+    })).rejects.toMatchObject({ code: "IMPORT_REJECTED" });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it("still replaces and publishes scoped installments when the source has rows", async () => {
+    const tx = {
+      $queryRaw: vi.fn(),
+      unimedModuleSession: { findFirst: vi.fn().mockResolvedValue({ id: "session-1", level: "MANAGER" }) },
+      unimedImportBatch: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "batch-1" }),
+        update: vi.fn(),
+        deleteMany: vi.fn(),
+      },
+      unimedCompetency: { upsert: vi.fn().mockResolvedValue({ id: "competency-1" }) },
+      unimedBeneficiary: { findMany: vi.fn().mockResolvedValue([]) },
+      unimedPayrollLoan: { deleteMany: vi.fn(), createMany: vi.fn() },
+      unimedImportSourceResult: { create: vi.fn() },
+      auditLog: { create: vi.fn() },
+    };
+    transaction.mockImplementation(async (callback) => callback(tx));
+
+    await expect(publishPayrollLoanImport(input)).resolves.toMatchObject({
+      idempotent: false,
+      batchId: "batch-1",
+      summary: { payrollLoans: 1, totalInstallmentAmount: 100 },
+    });
+    expect(tx.unimedPayrollLoan.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { tenantId: "tenant-1", competencyId: "competency-1" },
+    });
+    expect(tx.unimedPayrollLoan.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [expect.objectContaining({
+        tenantId: "tenant-1",
+        competencyId: "competency-1",
+        importBatchId: "batch-1",
+        sourceKey: "loan-1",
+      })],
+    });
+    expect(tx.unimedImportBatch.update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "batch-1" },
+      data: expect.objectContaining({ status: "PUBLISHED" }),
+    });
   });
 });

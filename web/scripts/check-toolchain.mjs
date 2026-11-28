@@ -10,7 +10,8 @@ function versionParts(value) {
 
 export function checkVersions(nodeVersion, npmVersion) {
   const node = versionParts(nodeVersion), npm = versionParts(npmVersion);
-  const nodeOk = Boolean(node && node[0] === 24 && node[1] >= 19);
+  const nodeOk = Boolean(node && node[0] === 24 &&
+    (node[1] > 22 || (node[1] === 22 && node[2] >= 3)));
   const npmOk = Boolean(npm && npm[0] >= 11 && npm[0] < 13);
   return { ok: nodeOk && npmOk, nodeOk, npmOk };
 }
@@ -29,7 +30,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const result = checkVersions(nodeVersion, npmVersion);
   if (!result.ok) {
     console.error("Toolchain incompatível: Node " + nodeVersion + ", npm " + npmVersion +
-      ". Use Node >=24.19.0 <25 e npm >=11 <13 (web/.nvmrc). Não alteramos seu Node automaticamente.");
+      ". Use Node >=24.22.3 <25 e npm >=11 <13 (web/.nvmrc). Não alteramos seu Node automaticamente.");
     process.exitCode = 1;
   } else {
     console.log("Toolchain compatível: Node " + nodeVersion + ", npm " + npmVersion + ".");

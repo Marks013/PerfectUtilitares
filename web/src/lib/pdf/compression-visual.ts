@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { degrees, PDFDocument, type PDFPage } from "pdf-lib";
 import sharp from "sharp";
-import { renderPdfPageToPng, renderPdfPagesToPng } from "@/lib/pdf/render";
+import { openPdfPageRenderer, renderPdfPagesToPng } from "@/lib/pdf/render";
 import { ensureServerLocalStorage } from "@/lib/pdf/server-runtime";
 import {
   PdfToolError,
@@ -178,10 +178,12 @@ export async function validateStructuralCandidate(
   inputPath: string,
   candidatePath: string,
 ) {
-  const [source, candidate] = await Promise.all([
-    PDFDocument.load(await readFile(inputPath), { updateMetadata: false }),
-    PDFDocument.load(await readFile(candidatePath), { updateMetadata: false }),
+  const [sourceRenderer, candidateRenderer] = await Promise.all([
+    openPdfPageRenderer(inputPath),
+    openPdfPageRenderer(candidatePath),
   ]);
+  const source = sourceRenderer.document;
+  const candidate = candidateRenderer.document;
   const pageCount = source.getPageCount();
   if (pageCount !== candidate.getPageCount()) {
     throw new PdfToolError(
@@ -203,9 +205,11 @@ export async function validateStructuralCandidate(
     }
   }
   for (const pageIndex of selectValidationPageIndexes(pageCount)) {
+    throwIfPdfExecutionAborted();
+    const options = { dpi: 72, pageNumber: pageIndex + 1 };
     const [sourcePage, candidatePage] = await Promise.all([
-      renderPdfPageToPng({ dpi: 72, inputPath, pageNumber: pageIndex + 1 }),
-      renderPdfPageToPng({ dpi: 72, inputPath: candidatePath, pageNumber: pageIndex + 1 }),
+      sourceRenderer.renderPage(options),
+      candidateRenderer.renderPage(options),
     ]);
     await assertVisualEquivalence(sourcePage, candidatePage);
   }

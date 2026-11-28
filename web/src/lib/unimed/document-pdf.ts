@@ -7,7 +7,7 @@ import {
   reservePdfJobForQueue,
 } from "@/lib/pdf/capacity";
 import { getPdfJobExpiry } from "@/lib/pdf/constants";
-import { enqueuePdfJob } from "@/lib/pdf/queue";
+import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import {
   removePdfJobFiles,
   resolvePdfStorageKey,
@@ -192,29 +192,6 @@ export async function queueUnimedDocumentPdf({
       );
     }
 
-    try {
-      await enqueuePdfJob(job.id, { key: principal, tier: "authenticated" });
-    } catch {
-      const current = await prisma.pdfJob
-        .findFirst({
-          where: { id: job.id, principalKey: principal, tenantId },
-          select: { progress: true, status: true },
-        })
-        .catch(() => null);
-      if (current?.status === "RUNNING" || current?.status === "SUCCEEDED") {
-        return {
-          id: job.id,
-          progress: current.progress,
-          status: "RUNNING",
-        };
-      }
-      throw new UnimedDocumentPdfError(
-        "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
-        503,
-        "A conversão do documento está temporariamente indisponível. Tente novamente.",
-      );
-    }
-
     return { id: job.id, progress: 0, status: "QUEUED" };
   } catch (error) {
     if (error instanceof UnimedDocumentPdfError) {
@@ -222,6 +199,13 @@ export async function queueUnimedDocumentPdf({
       throw error;
     }
     await markFailedAndRemove(tenantId, moduleSessionId, job.id);
+    if (error instanceof PdfQueueUnavailableError) {
+      throw new UnimedDocumentPdfError(
+        "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
+        503,
+        "A conversão do documento está temporariamente indisponível. Tente novamente.",
+      );
+    }
     throw new UnimedDocumentPdfError(
       "UNIMED_DOCUMENT_PDF_STORAGE_FAILED",
       503,

@@ -140,6 +140,17 @@ export function EscalasWorkspace() {
   const [area, setArea] = useState<Area>("team");
   const [visited, setVisited] = useState<Set<Area>>(() => new Set(["team"]));
   const [swapId, setSwapId] = useState<string | null>(null);
+  const swapTrigger = useRef<HTMLButtonElement | null>(null);
+  const teamHeading = useRef<HTMLDivElement>(null);
+  function closeSwap() {
+    const trigger = swapTrigger.current;
+    swapTrigger.current = null;
+    setSwapId(null);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+      else teamHeading.current?.focus();
+    });
+  }
   const planPicker = useRef<HTMLDetailsElement>(null);
   const definitions = useRef<HTMLDetailsElement>(null);
   const [definitionTarget, setDefinitionTarget] = useState<string | null>(null);
@@ -166,6 +177,7 @@ export function EscalasWorkspace() {
   useEffect(() => {
     if (openedWorkspace.current === workspace?.id) return;
     openedWorkspace.current = workspace?.id;
+    swapTrigger.current = null;
     setSwapId(null);
     setDefinitionTarget(null);
     setDiscardTarget(null);
@@ -367,7 +379,7 @@ export function EscalasWorkspace() {
       </details>
 
       {visited.has("team") && <section hidden={area !== "team"} inert={area !== "team"} id="escala-area-team" aria-labelledby="escala-team-title" className={styles.stackSmall}>
-        <div id="escala-team" tabIndex={-1}><h2 id="escala-team-title" className={styles.sectionTitle}>Equipe da filial</h2><p className={styles.muted}>{included ? `${included} colaboradores incluídos. Confira os dados antes de montar a escala.` : emptyTeamHelp}</p></div>
+        <div ref={teamHeading} id="escala-team" tabIndex={-1}><h2 id="escala-team-title" className={styles.sectionTitle}>Equipe da filial</h2><p className={styles.muted}>{included ? `${included} colaboradores incluídos. Confira os dados antes de montar a escala.` : emptyTeamHelp}</p></div>
         {importTeam && !globalTeam && workspace.status === "DRAFT" && <details className={styles.disclosure} open={!included || undefined}><summary className={styles.disclosureTrigger}>Importar ou atualizar arquivos da equipe</summary><div className={styles.stackSmall}>
           <ImportEmployees workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
           <AbsenceImport workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
@@ -380,8 +392,8 @@ export function EscalasWorkspace() {
           <div id="escala-team-review" tabIndex={-1} className="scroll-mt-24 rounded-md p-2 focus:outline-2 focus:outline-[color:var(--app-action-blue)]">
             {reviewContext?.target === "team" && <p className={styles.muted}>Localize o colaborador indicado e use Editar para conferir folgas fixas e horários permitidos. Dias bloqueados e ausências aparecem na área Escala. Nada será alterado apenas por abrir esta conferência.</p>}
           </div>
-          <Employees input={input} disabled={!editTeam} managedTeam={globalTeam} swapDisabled={swapDisabled} onSwap={canSwapShift ? person => setSwapId(person.id) : undefined} onRemoveEmployee={globalTeam ? undefined : model.removeEmployee} onChange={(next) => model.update(manageSettings ? pruneMixed42Sectors(next) : next)} review={reviewContext?.target === "team" ? reviewContext : undefined} />
-          {canSwapShift && swapEmployee && generationMode !== "REST_ONLY" && <ShiftSwap key={workspace.id + ":" + workspace.revision + ":" + swapEmployee.id} workspace={workspace} employee={swapEmployee} disabled={swapDisabled} onClose={() => setSwapId(null)} onApplied={() => { setSwapId(null); if (latestModel.current.workspace?.id === workspace.id) latestModel.current.open(workspace.id); }} />}
+          <Employees input={input} disabled={!editTeam} managedTeam={globalTeam} swapDisabled={swapDisabled} onSwap={canSwapShift ? (person, trigger) => { swapTrigger.current = trigger; setSwapId(person.id); } : undefined} onRemoveEmployee={globalTeam ? undefined : model.removeEmployee} onChange={(next) => model.update(manageSettings ? pruneMixed42Sectors(next) : next)} review={reviewContext?.target === "team" ? reviewContext : undefined} />
+          {canSwapShift && swapEmployee && generationMode !== "REST_ONLY" && <ShiftSwap key={workspace.id + ":" + workspace.revision + ":" + swapEmployee.id} workspace={workspace} employee={swapEmployee} disabled={swapDisabled} onClose={closeSwap} onApplied={() => { closeSwap(); if (latestModel.current.workspace?.id === workspace.id) latestModel.current.open(workspace.id); }} />}
         </details>}
         {input.employees.length === 0 && unrestricted && !globalTeam && <Employees input={input} disabled={!editTeam} onChange={model.update} />}
         {!globalTeam && can("employee.manage") && <ApprovedEmployeeForm key={workspace.id} workspace={workspace} disabled={!editTeam || Boolean(model.generated)} add={model.addEmployee} />}

@@ -39,7 +39,8 @@ vi.mock("@/lib/pdf/capacity", () => ({
   reservePdfJobForQueue: mocks.reserve,
 }));
 
-vi.mock("@/lib/pdf/queue", () => ({
+vi.mock("@/lib/pdf/queue", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/pdf/queue")>(),
   enqueuePdfJob: mocks.enqueue,
 }));
 
@@ -77,6 +78,7 @@ vi.mock("@/lib/usage/record", () => ({
 }));
 
 import { POST } from "@/app/api/pdf/jobs/[id]/queue/route";
+import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 
 const context = { params: Promise.resolve({ id: "job-12345678" }) };
 const request = () =>
@@ -92,6 +94,7 @@ const draftJob = {
     },
   ],
   id: "job-12345678",
+  errorCode: null,
   inputBytes: 100n,
   operation: "WORD_TO_PDF",
   options: null,
@@ -125,19 +128,73 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(202);
-    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    expect(mocks.reserve).toHaveBeenCalledExactlyOnceWith({
+      isAuthenticated: true,
+      jobId: draftJob.id,
+      principalKey: draftJob.principalKey,
+    });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
     expect(mocks.captureException).toHaveBeenCalledTimes(2);
   });
 
-  it("returns the current job for an idempotent queued request", async () => {
+  it("returns an already admitted job when the queue is temporarily unavailable", async () => {
+    const firstResponse = await POST(request(), context);
+    expect(firstResponse.status).toBe(202);
+
+    mocks.enqueue.mockRejectedValue(new Error("queue unavailable"));
     mocks.findFirst.mockResolvedValueOnce({ ...draftJob, status: "QUEUED" });
     mocks.findUnique.mockResolvedValueOnce({ ...draftJob, status: "QUEUED" });
 
     const response = await POST(request(), context);
 
     expect(response.status).toBe(202);
-    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    await expect(response.json()).resolves.toMatchObject({
+      job: { id: draftJob.id, status: "QUEUED", errorCode: null },
+    });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.reserve).toHaveBeenCalledOnce();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.auditCreate).toHaveBeenCalledOnce();
+  });
+
+  it("repairs the explicit legacy publication error using the original job ID", async () => {
+    const legacy = { ...draftJob, status: "QUEUED", errorCode: "QUEUE_UNAVAILABLE" };
+    mocks.findFirst.mockResolvedValueOnce(legacy);
+    mocks.findUnique.mockResolvedValueOnce({ ...legacy, errorCode: null });
+    // pg-boss can decline a duplicate when a legacy delivery already exists.
+    mocks.enqueue.mockResolvedValueOnce(null);
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(202);
+    expect(mocks.enqueue).toHaveBeenCalledExactlyOnceWith(
+      draftJob.id,
+      { key: draftJob.principalKey, tier: "authenticated" },
+    );
+    expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: draftJob.id, status: "QUEUED", recoveryAttempt: 0, errorCode: "QUEUE_UNAVAILABLE" },
+      data: { errorCode: null, errorMessage: null },
+    });
     expect(mocks.reserve).not.toHaveBeenCalled();
+  });
+
+  it("leaves an existing legacy error intact if opportunistic repair fails", async () => {
+    const legacy = { ...draftJob, status: "QUEUED", errorCode: "QUEUE_UNAVAILABLE" };
+    mocks.findFirst.mockResolvedValueOnce(legacy);
+    mocks.findUnique.mockResolvedValueOnce(legacy);
+    const outage = new Error("queue unavailable");
+    mocks.enqueue.mockRejectedValueOnce(outage);
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(202);
+    await expect(response.json()).resolves.toMatchObject({
+      job: { id: draftJob.id, status: "QUEUED", errorCode: "QUEUE_UNAVAILABLE" },
+    });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.captureException).toHaveBeenCalledWith(
+      outage, { tags: { pdfJobId: draftJob.id } },
+    );
   });
 
   it("returns the queued recovery without publishing a second original delivery", async () => {
@@ -153,7 +210,7 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     expect(mocks.recordUsage).not.toHaveBeenCalled();
   });
 
-  it("uses idempotent publication attempts when two queue requests race", async () => {
+  it("returns the same job without republishing when two queue requests race", async () => {
     mocks.reserve.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     mocks.findUnique.mockResolvedValue({ ...draftJob, status: "QUEUED" });
 
@@ -164,36 +221,20 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
 
     expect([first.status, second.status]).toEqual([202, 202]);
     expect(mocks.reserve).toHaveBeenCalledTimes(2);
-    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
+    expect(mocks.enqueue).not.toHaveBeenCalled();
     expect(mocks.auditCreate).toHaveBeenCalledOnce();
     expect(mocks.recordUsage).toHaveBeenCalledOnce();
   });
 
-  it("keeps QUEUED recoverable when the winning publication rejects", async () => {
-    let rejectFirstPublication: (reason: Error) => void = () => undefined;
-    const firstPublication = new Promise<never>((_resolve, reject) => {
-      rejectFirstPublication = reject;
-    });
-    mocks.reserve.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    mocks.enqueue
-      .mockImplementationOnce(() => firstPublication)
-      .mockResolvedValueOnce(null);
-    mocks.findUnique.mockResolvedValue({ ...draftJob, status: "QUEUED" });
+  it("returns a retryable 503 when atomic admission fails to publish", async () => {
+    mocks.reserve.mockRejectedValueOnce(new PdfQueueUnavailableError(new Error("queue connection lost")));
 
-    const firstResponsePromise = POST(request(), context);
-    await vi.waitFor(() => expect(mocks.enqueue).toHaveBeenCalledOnce());
+    const response = await POST(request(), context);
 
-    const secondResponse = await POST(request(), context);
-    rejectFirstPublication(new Error("queue connection lost"));
-    const firstResponse = await firstResponsePromise;
-
-    expect(firstResponse.status).toBe(503);
-    expect(secondResponse.status).toBe(202);
-    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
-    expect(mocks.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ status: "DRAFT" }),
-      }),
-    );
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "PDF_QUEUE_UNAVAILABLE" } });
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
+    expect(mocks.recordUsage).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { isIPv4 } from "node:net";
 
-export const releasePostgresImage = "postgres:17.10@sha256:a426e44bac0b759c95894d68e1a0ac03ecc20b619f498a91aae373bf06d8508d";
+export const releasePostgresImage = "postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9";
 const releasePostgresDatabase = "perfectutilitares_release_test";
 
 export function releaseTestPostgresId(env = process.env) {

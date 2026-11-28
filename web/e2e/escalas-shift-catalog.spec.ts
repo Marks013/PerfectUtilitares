@@ -282,12 +282,32 @@ test("global initial catalog is atomic and stale pagination cannot pollute a new
     await expect(teamToggle).toBeVisible();
     await teamToggle.click();
     await expect(team).toHaveAttribute("open", "");
+    const originalViewport = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 640 });
+    const editTrigger = team.getByRole("button", { name: "Editar Pessoa 0", exact: true });
+    await editTrigger.press("Enter");
+    const editorHeading = team.getByRole("heading", { name: "Editar colaborador", exact: true });
+    await expect(editorHeading).toBeFocused();
+    await expect(editorHeading).toBeInViewport();
+    await team.getByRole("button", { name: "Cancelar edição", exact: true }).press("Enter");
+    await expect(editTrigger).toBeFocused();
+
+    const swapTrigger = team.getByRole("button", { name: "Trocar turno de Pessoa 0", exact: true });
+    await swapTrigger.press("Enter");
+    const swapHeading = team.getByRole("heading", { name: "Trocar turno · Pessoa 0", exact: true });
+    await expect(swapHeading).toBeFocused();
+    await expect(swapHeading).toBeInViewport();
+    const swapClose = team.getByRole("button", { name: "Fechar", exact: true });
+    await expect(swapClose).toBeEnabled();
+    await swapClose.press("Enter");
+    await expect(swapTrigger).toBeFocused();
+    if (originalViewport) await page.setViewportSize(originalViewport);
     const initialOptionsResponse = page.waitForResponse(response => {
       const url = new URL(response.url());
       return url.pathname === "/api/escalas/turnos/opcoes" && url.searchParams.get("workspaceId") === workspaces[0].id
         && url.searchParams.get("employeeId") === "person-0" && url.searchParams.get("cursor") === "0";
     });
-    await team.getByRole("button", { name: "Trocar turno de Pessoa 0", exact: true }).click();
+    await swapTrigger.click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa 0", exact: true });
     const initialOptions = await initialOptionsResponse; expect(initialOptions.status()).toBe(200);
     const initialPage: TurnoCatalogOptionsDto = await initialOptions.json();

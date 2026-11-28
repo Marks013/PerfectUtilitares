@@ -901,10 +901,18 @@ describe("Escalas revision service", () => {
       { branchCode: "11", originWorkspaceId: "legacy-11", revokedAt },
     ]);
 
-    const visible = (await listEscalas(viewer)).map(workspace => workspace.id);
+    const result = await listEscalas(viewer);
+    const visible = result.map(workspace => workspace.id);
     expect(visible).not.toContain("legacy-07");
     expect(visible).toHaveLength(rows.length - 1);
     expect(visible).toEqual(expect.arrayContaining(["current-07", "legacy-06", "legacy-08", "legacy-11", "legacy-18"]));
+    expect(mocks.workspace.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      select: { id: true, branchCode: true, branchName: true, startDate: true, endDate: true, revision: true, status: true, updatedAt: true },
+    }));
+    expect(result.find(workspace => workspace.id === "current-07")).toEqual({
+      id: "current-07", revision: 1, status: "DRAFT", updatedAt: replacement("07").updatedAt.toISOString(),
+      input: { branchCode: "07", branchName: replacement("07").branchName, ...current, planningWeekStartsOn: "SUNDAY", visibleMonth: "2026-12" },
+    });
     expect(mocks.periodApprovals).toHaveBeenCalledExactlyOnceWith({
       where: { tenantId: actor.tenantId, ...old, branchCode: { in: ["06", "07", "11", "18"] } },
       select: { branchCode: true, originWorkspaceId: true, revokedAt: true },

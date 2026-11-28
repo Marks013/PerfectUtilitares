@@ -7,6 +7,7 @@ import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-co
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { visibleDates } from "@/lib/escalas/dates";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
+import { revealRecoveryElement } from "../recovery-navigation";
 import { clock, displayDate } from "../workspace-model";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
 import styles from "../escalas.module.css";
@@ -35,6 +36,8 @@ function SwapSession({ workspace, employee, disabled, onApplied, onClose }: Prop
   const task = useCatalogTask();
   const fromRef = useRef<HTMLInputElement>(null), untilRef = useRef<HTMLInputElement>(null), searchRef = useRef<HTMLInputElement>(null);
   const dateDetails = useRef<HTMLDetailsElement>(null), reviewHeading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (heading.current) revealRecoveryElement(heading.current); }, []);
   const minDate = employee.activeFrom && employee.activeFrom > workspace.input.startDate ? employee.activeFrom : workspace.input.startDate;
   const maxDate = employee.activeUntil && employee.activeUntil < workspace.input.endDate ? employee.activeUntil : workspace.input.endDate;
   const optionsValidation = turnoCatalogOptionsSchema.safeParse({ workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, effectiveFrom: from, effectiveUntil: until, search, cursor: "0", limit: 30 });
@@ -112,7 +115,7 @@ function SwapSession({ workspace, employee, disabled, onApplied, onClose }: Prop
   }
   const original = employee.shiftIds.flatMap(id => { const shift = workspace.input.shifts.find(item => item.id === id); return shift ? [shift.segments.map(segment => `${clock(segment.start)}–${clock(segment.end)}${segment.kind === "BREAK" ? " (intervalo)" : segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`).join(" / ")] : []; });
   return <section className={panelClass} aria-label={`Atribuir turno cadastrado a ${employee.name}`}>
-    <div className={styles.header}><h3 className={styles.sectionTitle}>Trocar turno · {employee.name}</h3><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={onClose}>Fechar</button></div>
+    <div className={styles.header}><h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Trocar turno · {employee.name}</h3><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={onClose}>Fechar</button></div>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} aria-label="Problemas na atribuição de turno" className={`${styles.errorText} ${styles.feedbackFocus}`}><p><strong>Confira a atribuição de turno</strong></p><p>{task.error}</p></div>}
     <p className={styles.muted}><strong>Horário de referência</strong> {original.join(" · ") || "Sem horário informado"}</p>
     {enabled && <p className={styles.muted}><strong>Período da troca</strong> {from && until ? `${displayDate(from)} a ${displayDate(until)}` : "Preencha as duas datas"}.</p>}

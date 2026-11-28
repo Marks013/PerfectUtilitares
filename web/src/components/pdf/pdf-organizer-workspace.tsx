@@ -523,12 +523,19 @@ export function usePdfOrganizerWorkspaceController({
     setActiveId(null);
     if (!event.over || event.active.id === event.over.id) return;
 
-    const overId = event.over.id;
+    movePage(String(event.active.id), String(event.over.id));
+  }
 
+  function movePage(id: string, destination: string | number) {
+    if (processingLocked) return;
     commitPages((current) => {
-      const from = current.findIndex((page) => page.id === event.active.id);
-      const to = current.findIndex((page) => page.id === overId);
-      return from < 0 || to < 0 ? current : arrayMove(current, from, to);
+      const from = current.findIndex((page) => page.id === id);
+      const to = typeof destination === "number"
+        ? destination - 1
+        : current.findIndex((page) => page.id === destination);
+      return from < 0 || !Number.isInteger(to) || to < 0 || to >= current.length || from === to
+        ? current
+        : arrayMove(current, from, to);
     });
   }
 
@@ -648,7 +655,7 @@ export function usePdfOrganizerWorkspaceController({
     setCropPending(true);
   }
 
-    return { jpgOptions, setJpgOptions, Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPending, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins: updateCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload };
+    return { jpgOptions, setJpgOptions, Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPending, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins: updateCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload };
 }
 
 function OrganizerContent(props: Parameters<typeof usePdfOrganizerWorkspaceController>[0]) {

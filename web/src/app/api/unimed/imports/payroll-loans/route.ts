@@ -155,6 +155,13 @@ export async function POST(request: Request) {
         loans.diagnostics.slice(0, 25),
       );
     }
+    if (loans.rows.length === 0) {
+      return jsonError(
+        422,
+        "UNIMED_PAYROLL_LOAN_EMPTY",
+        "A planilha de consignado não contém parcelas válidas para a competência informada.",
+      );
+    }
     const published = await publishPayrollLoanImport({
       tenantId: access.tenantId,
       moduleSessionId: access.moduleSessionId,

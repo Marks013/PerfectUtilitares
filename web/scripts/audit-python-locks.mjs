@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 const lockfiles = [
   "ops/escalas/requirements.txt",
+  "ops/escalas/development-requirements.txt",
   "ops/pdf-worker/runtime-requirements.txt",
   "ops/pdf-worker/office-requirements.txt",
 ];

@@ -96,6 +96,7 @@ export async function listEscalas(actor: EscalaActor) {
   const branches = await allowedBranches(actor);
   let rows = await prisma.escalaWorkspace.findMany({
     where: { tenantId: actor.tenantId, ...(branches ? { branchCode: { in: branches } } : {}) },
+    select: { id: true, branchCode: true, branchName: true, startDate: true, endDate: true, revision: true, status: true, updatedAt: true },
     orderBy: [{ branchCode: "asc" }, { startDate: "desc" }, { id: "asc" }],
   });
   if (!actor.admin && rows.length) {

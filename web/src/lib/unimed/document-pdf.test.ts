@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   createDraft: vi.fn(),
   deleteMany: vi.fn(),
-  enqueue: vi.fn(),
   findFirst: vi.fn(),
   generate: vi.fn(),
   loadPdf: vi.fn(),
@@ -31,8 +30,6 @@ vi.mock("@/lib/pdf/capacity", () => ({
 vi.mock("@/lib/pdf/constants", () => ({
   getPdfJobExpiry: vi.fn(() => new Date("2026-08-03T20:00:00Z")),
 }));
-
-vi.mock("@/lib/pdf/queue", () => ({ enqueuePdfJob: mocks.enqueue }));
 
 vi.mock("@/lib/pdf/storage", () => ({
   removePdfJobFiles: mocks.removeJobFiles,
@@ -62,6 +59,7 @@ import {
   queueUnimedDocumentPdf,
   type UnimedDocumentPdfError,
 } from "@/lib/unimed/document-pdf";
+import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 
 const tenantId = "tenant-test-123";
 const moduleSessionId = "module-session-test-123";
@@ -90,7 +88,6 @@ beforeEach(() => {
     Promise.all(operations),
   );
   mocks.reserve.mockResolvedValue(true);
-  mocks.enqueue.mockResolvedValue("queue-message-123");
   mocks.updateMany.mockResolvedValue({ count: 1 });
   mocks.removeJobFiles.mockResolvedValue(undefined);
   mocks.deleteMany.mockResolvedValue({ count: 1 });
@@ -144,15 +141,10 @@ describe("Unimed document PDF orchestration", () => {
       jobId,
       principalKey: documentPrincipal,
     });
-    expect(mocks.enqueue).toHaveBeenCalledWith(jobId, {
-      key: documentPrincipal,
-      tier: "authenticated",
-    });
   });
 
   it("fails safely and removes staged data when the queue is unavailable", async () => {
-    mocks.enqueue.mockRejectedValue(new Error("pg-boss unavailable"));
-    mocks.findFirst.mockResolvedValue({ progress: 0, status: "QUEUED" });
+    mocks.reserve.mockRejectedValueOnce(new PdfQueueUnavailableError(new Error("pg-boss unavailable")));
 
     await expect(
       queueUnimedDocumentPdf({

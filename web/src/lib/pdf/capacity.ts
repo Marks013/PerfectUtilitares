@@ -1,6 +1,12 @@
 import type { PdfOperation, Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
+  enqueuePdfJob,
+  getPdfQueue,
+  getPdfQueueJobId,
+  PdfQueueUnavailableError,
+} from "@/lib/pdf/queue";
+import {
   assertResourceCapacity,
   ResourceCapacityError,
 } from "@/lib/system/resource-capacity";
@@ -129,6 +135,9 @@ export async function reservePdfJobForQueue(request: {
     inputBytes: Number(job.inputBytes),
     multiplier: getPdfWorkingSetMultiplier(job.operation),
   });
+  const boss = await getPdfQueue().catch((error) => {
+    throw new PdfQueueUnavailableError(error);
+  });
 
   const limits = getQueueLimits();
   return prisma.$transaction(
@@ -190,7 +199,23 @@ export async function reservePdfJobForQueue(request: {
           status: "QUEUED",
         },
       });
-      return claimed.count === 1;
+      if (claimed.count !== 1) return false;
+      try {
+        const published = await enqueuePdfJob(
+          request.jobId,
+          {
+            key: request.principalKey,
+            tier: request.isAuthenticated ? "authenticated" : "public",
+          },
+          { boss, tx },
+        );
+        if (published !== getPdfQueueJobId(request.jobId)) {
+          throw new Error("PDF_JOB_NOT_ENQUEUED");
+        }
+      } catch (error) {
+        throw new PdfQueueUnavailableError(error);
+      }
+      return true;
     },
     { maxWait: 5_000, timeout: 15_000 },
   );

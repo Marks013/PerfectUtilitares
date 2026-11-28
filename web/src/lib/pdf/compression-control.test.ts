@@ -47,6 +47,11 @@ vi.mock("sharp", () => ({
 }));
 
 vi.mock("@/lib/pdf/render", () => ({
+  openPdfPageRenderer: async (inputPath: string) => ({
+    document: await mocks.pdfLoad(await mocks.readFile(inputPath), { updateMetadata: false }),
+    renderPage: (options: { dpi: number; pageNumber: number }) =>
+      mocks.render({ ...options, inputPath }),
+  }),
   renderPdfPageToPng: mocks.render,
   renderPdfPagesToPng: mocks.render,
 }));

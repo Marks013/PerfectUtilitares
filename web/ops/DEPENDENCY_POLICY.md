@@ -13,3 +13,19 @@ Production release also requires the browser authentication smoke suite.
 
 Replace this exception when a stable Auth.js v5 release compatible with the
 current Next.js version is available and validated.
+
+Use the pinned Node 24 version in `.nvmrc` for local checks and CI. Keep the
+PostgreSQL digest in Compose, the CI services and the release test harness
+aligned so every environment checks the same patch release. Review the vendor's
+minor-upgrade notes and test recovery before replacing the production database image.
+
+CI audits the npm locks and the Python runtime and development pins. The image
+job scans the exact local build IDs and the pinned PostgreSQL image for high
+and critical findings using archives, with no Docker socket in the scanner.
+The PR build works without the Sentry upload token. Sourcemap upload belongs
+to the separate release process.
+
+Before distributing runtime artifacts, check their actual dependency license
+notices, including the FSL terms for the Sentry CLI dependency where included
+and the LGPL notices for Sharp/libvips. Retain the applicable notices with the
+distributed artifact.

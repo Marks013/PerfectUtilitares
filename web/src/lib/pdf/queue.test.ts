@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { PgBoss } from "pg-boss";
+import type { Prisma } from "@/generated/prisma/client";
 
 const mocks = vi.hoisted(() => ({
   createQueue: vi.fn().mockResolvedValue(undefined),
+  fromPrisma: vi.fn().mockReturnValue({ executeSql: vi.fn() }),
   getQueue: vi.fn().mockResolvedValue({ name: "perfect-pdf-processing" }),
   on: vi.fn(),
   send: vi.fn().mockResolvedValueOnce("queue-row").mockResolvedValueOnce(null),
@@ -10,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("pg-boss", () => ({
+  fromPrisma: mocks.fromPrisma,
   PgBoss: class {
     createQueue = mocks.createQueue;
     getQueue = mocks.getQueue;
@@ -58,6 +62,20 @@ describe("PDF queue publication", () => {
     );
     expect(mocks.send.mock.calls[1]?.[2]).toEqual(
       expect.objectContaining({ id: expectedId, singletonKey: "job-12345678" }),
+    );
+  });
+  it("routes transactional publication through the Prisma adapter", async () => {
+    const tx = {} as Prisma.TransactionClient;
+    const boss = { send: mocks.send } as unknown as PgBoss;
+    const principal = { key: "principal-1", tier: "public" } as const;
+
+    await enqueuePdfJob("job-12345678", principal, { boss, tx });
+
+    expect(mocks.fromPrisma).toHaveBeenCalledExactlyOnceWith(tx);
+    expect(mocks.send).toHaveBeenLastCalledWith(
+      "perfect-pdf-processing",
+      { jobId: "job-12345678" },
+      expect.objectContaining({ db: mocks.fromPrisma.mock.results[0].value }),
     );
   });
 });

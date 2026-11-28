@@ -30,6 +30,7 @@ export async function reconcileInterruptedPdfJobs(
       expiresAt: true,
       recoveryAttempt: true,
       principalKey: true,
+      userId: true,
       artifacts: { where: { kind: "INPUT" }, select: { id: true }, take: 1 },
     },
     take: BATCH_SIZE,
@@ -39,13 +40,15 @@ export async function reconcileInterruptedPdfJobs(
     const [delivery] = await queue.findJobs<{ jobId: string }>(PDF_PROCESSING_QUEUE, {
       id: getPdfQueueJobId(job.id, job.recoveryAttempt),
     });
+    const recoverableQueued = !delivery && job.status === "QUEUED" &&
+      job.recoveryAttempt === 0 && job.expiresAt > now && job.artifacts.length > 0;
     if (delivery) {
       const terminal = delivery.state === "failed" ||
         delivery.state === "cancelled" || delivery.state === "completed";
       if (!terminal || !delivery.completedOn || delivery.completedOn > settledBefore) {
         continue;
       }
-    } else if (now.getTime() - job.updatedAt.getTime() < MISSING_DELIVERY_GRACE_MS) {
+    } else if (!recoverableQueued && now.getTime() - job.updatedAt.getTime() < MISSING_DELIVERY_GRACE_MS) {
       continue;
     }
 
@@ -55,13 +58,14 @@ export async function reconcileInterruptedPdfJobs(
       updatedAt: job.updatedAt,
       recoveryAttempt: job.recoveryAttempt,
     };
-    const tier = delivery?.groupTier;
+    const tier = recoverableQueued
+      ? job.userId ? "authenticated" : "public"
+      : delivery?.groupTier;
+    const failedRunning = job.status === "RUNNING" && delivery?.state === "failed" &&
+      delivery.data.jobId === job.id && delivery.groupId === job.principalKey;
     if (
-      delivery?.state === "failed" &&
-      delivery.data.jobId === job.id &&
-      delivery.groupId === job.principalKey &&
+      (recoverableQueued || failedRunning) &&
       (tier === "public" || tier === "authenticated") &&
-      job.status === "RUNNING" &&
       job.recoveryAttempt === 0 &&
       job.expiresAt > now &&
       job.artifacts.length > 0
@@ -82,7 +86,7 @@ export async function reconcileInterruptedPdfJobs(
         });
         if (claimed.count !== 1) return;
 
-        // A new queue ID isolates acknowledgments and failures from the old delivery.
+        // A new attempt fences any late publication of the original legacy delivery.
         // Both mutations commit together or neither does.
         const published = await queue.send(
           PDF_PROCESSING_QUEUE,

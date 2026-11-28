@@ -20,12 +20,18 @@ function missing(gap: SectorCoverageGap): number {
   return Math.max(0, gap.minimum - gap.present, [...roles.values()].reduce((sum, count) => sum + count, 0));
 }
 
-/** Exact report semantics, but across the complete technical horizon. */
-export function coverageQuality(input: EscalaInput, dates = dateRange(input.startDate, input.endDate)) {
-  const presence = buildCoveragePresence(input), daily = new Map<string, number>(), closing = new Map<string, number>();
+function coverageFacts(input: EscalaInput, dates: string[]) {
+  const presence = buildCoveragePresence(input);
+  return { presence, gaps: sectorCoverageGaps(input, presence, dates) };
+}
+
+type CoverageFacts = ReturnType<typeof coverageFacts>;
+
+function summarizeCoverage(input: EscalaInput, { presence, gaps }: CoverageFacts, presenceDates: string[]) {
+  const daily = new Map<string, number>(), closing = new Map<string, number>();
   const peaks = new Map<string, number>();
-  const end = storeClosingMinutes(input), scope = new Set(dates);
-  for (const gap of sectorCoverageGaps(input, presence, dates)) {
+  const end = storeClosingMinutes(input), scope = new Set(presenceDates);
+  for (const gap of gaps) {
     const key = `${gap.sector}\0${gap.date}`, count = missing(gap);
     peaks.set(gap.sector, Math.max(peaks.get(gap.sector) ?? 0, count));
     daily.set(key, (daily.get(key) ?? 0) + count * (gap.end - gap.start));
@@ -34,6 +40,11 @@ export function coverageQuality(input: EscalaInput, dates = dateRange(input.star
   return { daily, closing, peaks, present: new Set([...presence.keys()].filter(key => {
     return scope.has(key.slice(0, key.indexOf("\0")));
   })) };
+}
+
+/** Exact report semantics, but across the complete technical horizon. */
+export function coverageQuality(input: EscalaInput, dates = dateRange(input.startDate, input.endDate)) {
+  return summarizeCoverage(input, coverageFacts(input, dates), dates);
 }
 /** Dates may rotate inside each protected scope; role and clock dimensions remain distinct. */
 function sectorTotals(values: Map<string, number>, dates?: Set<string>): Map<string, number> {
@@ -129,20 +140,16 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
 }
 
 /** Exact civil boundaries shared by both candidates. Dates rotate inside each scope, not across roles or clocks. */
-function roleTimeQuality(reference: EscalaInput, proposal: EscalaInput, coverageReference: EscalaInput, includeService = true,
-  dates = dateRange(coverageReference.startDate, coverageReference.endDate)) {
+function roleTimeQuality(facts: readonly CoverageFacts[], coverageReference: EscalaInput, includeService: boolean, dates: string[]) {
   const visible = new Set(visibleDates(coverageReference));
   const byDate = new Map(dates.map(date => [date, coverageServiceScopes(date, visible)]));
-  const inputs = (includeService ? [reference, proposal] : [reference]).map(input => ({ ...input, demands: coverageReference.demands }));
-  const presences = inputs.map(input => buildCoveragePresence(input));
-  const gaps = inputs.map((input, index) => sectorCoverageGaps(input, presences[index], dates));
   const boundaries = new Map<string, Set<number>>();
   const add = (sector: string, start: number, end: number) => {
     const points = boundaries.get(sector) ?? new Set<number>();
     points.add(start); points.add(end); boundaries.set(sector, points);
   };
   for (const demand of coverageReference.demands) if (byDate.has(demand.date)) add(demand.sector, demand.start, demand.end);
-  for (const presence of presences) for (const [key, intervals] of presence) {
+  for (const { presence } of facts) for (const [key, intervals] of presence) {
     const date = key.slice(0, key.indexOf("\0"));
     if (!byDate.has(date)) continue;
     for (const interval of intervals) add(interval.employee.sector, interval.start, interval.end);
@@ -152,10 +159,10 @@ function roleTimeQuality(reference: EscalaInput, proposal: EscalaInput, coverage
     points.add(Math.max(0, closing - 60)); points.add(closing);
     return [sector, [...points].sort((a, b) => a - b)] as const;
   }));
-  return inputs.map((_, index) => {
+  return facts.map(({ presence, gaps }) => {
     const deficit = new Map<string, number>(), peak = new Map<string, number>(), service = new Map<string, number>();
     const sum = (values: Map<string, number>, key: string, value: number) => values.set(key, (values.get(key) ?? 0) + value);
-    for (const gap of gaps[index]) {
+    for (const gap of gaps) {
       const points = bands.get(gap.sector) ?? [];
       const roles = new Map<string | null, number>([[null, missing(gap)]]);
       for (const role of gap.roles) roles.set(role.role, Math.max(roles.get(role.role) ?? 0, role.minimum - role.present, 0));
@@ -170,14 +177,14 @@ function roleTimeQuality(reference: EscalaInput, proposal: EscalaInput, coverage
     }
     // Actual service is a fact even when a reference is absent or explicitly zero; it is not a fabricated minimum.
     if (!includeService) return { deficit, peak, service };
-    for (const [key] of presences[index]) {
+    for (const [key] of presence) {
       const split = key.indexOf("\0"), date = key.slice(0, split), sector = key.slice(split + 1);
       if (!byDate.has(date)) continue;
       const points = bands.get(sector) ?? [];
       for (let point = 0; point < points.length - 1; point++) {
         const start = points[point], end = points[point + 1];
         const roles = new Map<string, number>();
-        for (const person of coverageAt(presences[index], date, sector, start)) roles.set(person.role, (roles.get(person.role) ?? 0) + 1);
+        for (const person of coverageAt(presence, date, sector, start)) roles.set(person.role, (roles.get(person.role) ?? 0) + 1);
         for (const scope of byDate.get(date) ?? []) for (const [role, count] of roles)
           sum(service, JSON.stringify([scope, sector, role, start, end]), count * (end - start));
       }
@@ -245,11 +252,12 @@ function protectedDates(input: EscalaInput, advisoryDates: readonly string[]) {
 }
 
 /** Store positive headcount gaps; absence of a band means zero allowable deficit. */
-function datedDeficitBands(input: EscalaInput, ruler: EscalaInput, estimated: boolean, dates = dateRange(ruler.startDate, ruler.endDate)) {
+function datedDeficitBands(input: EscalaInput, ruler: EscalaInput, estimated: boolean,
+  dates = dateRange(ruler.startDate, ruler.endDate), presence?: CoverageFacts["presence"]) {
   const demands = ruler.demands.filter(demand => (demand.estimated === true) === estimated);
   const groups = new Map<string, DatedDeficitBand[]>();
   if (!demands.length) return groups;
-  for (const gap of sectorCoverageGaps({ ...input, demands }, undefined, dates)) {
+  for (const gap of sectorCoverageGaps({ ...input, demands }, presence, dates)) {
     const counts = new Map<string | null, number>([[null, missing(gap)]]);
     for (const role of gap.roles) counts.set(role.role, Math.max(counts.get(role.role) ?? 0, role.minimum - role.present));
     for (const [role, maximum] of counts) {
@@ -266,11 +274,11 @@ function datedDeficitBands(input: EscalaInput, ruler: EscalaInput, estimated: bo
 }
 
 function datedDeficitRegression(reference: EscalaInput, proposal: EscalaInput, ruler: EscalaInput,
-  estimateDates: string[], protectEstimates: boolean): RosterCoverageRegression | undefined {
+  estimateDates: string[], protectEstimates: boolean, facts: readonly [CoverageFacts, CoverageFacts]): RosterCoverageRegression | undefined {
   for (const estimated of protectEstimates ? [false, true] : [false]) {
     const dates = estimated ? estimateDates : undefined;
-    const increase = datedDeficitIncreases(datedDeficitBands(reference, ruler, estimated, dates),
-      datedDeficitBands(proposal, ruler, estimated, dates)).next().value;
+    const increase = datedDeficitIncreases(datedDeficitBands(reference, ruler, estimated, dates, facts[0].presence),
+      datedDeficitBands(proposal, ruler, estimated, dates, facts[1].presence)).next().value;
     if (!increase) continue;
     const { date, sector, role, start, end, before, after } = increase;
     const duration = end - start;
@@ -332,14 +340,15 @@ export function frozenCoverageComparison(rawReference: EscalaInput, mode?: Roste
   const advisoryEstimateDates = (mode === "DECEMBER_DEMAND" || softEstimates) && isDecember2026Cutover(reference) ? [...DECEMBER_ADVISORY_DATES] : undefined;
   const dates = protectedDates(reference, advisoryEstimateDates ?? []);
   const { month, sundays, monthSundays } = comparisonDates(reference);
-  const saved = coverageQuality(reference, dates);
+  const facts = coverageFacts(reference, dates);
+  const saved = summarizeCoverage(reference, facts, dates);
   const coverage = sectorTotals(saved.daily), visible = sectorTotals(saved.daily, month);
   const sunday = sectorTotals(saved.daily, sundays), visibleSunday = sectorTotals(saved.daily, monthSundays);
   const closing = sectorTotals(saved.closing);
   const sectors = [...coverage].map(([sector, horizon]) => ({ sector, horizon, month: visible.get(sector) ?? 0,
     sundays: sunday.get(sector) ?? 0, monthSundays: visibleSunday.get(sector) ?? 0,
     closing: closing.get(sector) ?? 0, peak: saved.peaks.get(sector) ?? 0 }));
-  const [{ deficit, peak }] = roleTimeQuality(reference, reference, reference, false, dates);
+  const [{ deficit, peak }] = roleTimeQuality([facts], reference, false, dates);
   const bands: CoverageComparisonBand[] = [];
   for (const [key, value] of deficit) {
     if (!value) continue;
@@ -347,7 +356,7 @@ export function frozenCoverageComparison(rawReference: EscalaInput, mode?: Roste
     bands.push({ scope, sector, role, start, end, maximum: value / (end - start), peak: peak.get(key) ?? 0 });
     if (bands.length > 12_000) return null;
   }
-  const dailyBands = advisoryEstimateDates ? [...datedDeficitBands(reference, reference, true, dates).values()].flat() : undefined;
+  const dailyBands = advisoryEstimateDates ? [...datedDeficitBands(reference, reference, true, dates, facts.presence).values()].flat() : undefined;
   return sectors.length <= 250 && (dailyBands?.length ?? 0) <= 12_000
     ? { sectors, bands, ...(advisoryEstimateDates ? { advisoryEstimateDates, dailyBands } : {}) } : null;
 }
@@ -392,8 +401,13 @@ export function compareRosterCoverage(rawReference: EscalaInput, rawProposal: Es
   const protectDecemberDemand = december && (mode === "DECEMBER_DEMAND" || softEstimates);
   const coverageReference = softEstimates ? { ...operationalRuler, demands: operationalRuler.demands.filter(demand => demand.estimated !== true) } : operationalRuler;
   const dates = protectedDates(coverageReference, december ? DECEMBER_ADVISORY_DATES : []);
-  const before = coverageQuality({ ...reference, demands: coverageReference.demands }, dates);
-  const after = coverageQuality({ ...proposal, demands: coverageReference.demands }, dates);
+  const referenceOnRuler = { ...reference, demands: coverageReference.demands };
+  const proposalOnRuler = { ...proposal, demands: coverageReference.demands };
+  const facts = [coverageFacts(referenceOnRuler, dates), coverageFacts(proposalOnRuler, dates)] as const;
+  // Advisory estimates do not remove demonstrated daily presence from the protected horizon.
+  const presenceDates = december ? dateRange(coverageReference.startDate, coverageReference.endDate) : dates;
+  const before = summarizeCoverage(referenceOnRuler, facts[0], presenceDates);
+  const after = summarizeCoverage(proposalOnRuler, facts[1], presenceDates);
   const { month, sundays, monthSundays } = comparisonDates(coverageReference);
   let improved = false;
   const scopes: [ComparisonScope, Set<string> | undefined][] = [["HORIZON", undefined], ["MONTH", month], ["SUNDAYS", sundays], ["MONTH_SUNDAYS", monthSundays]];
@@ -417,13 +431,13 @@ export function compareRosterCoverage(rawReference: EscalaInput, rawProposal: Es
     const [date, sector] = emptyDay.split("\0");
     return reject("DAILY_PRESENCE", { date, sector, scope: "HORIZON", metric: "DAILY_PRESENCE", before: 1, after: 0, delta: -1 });
   }
-  const [oldRoles, newRoles] = roleTimeQuality(reference, proposal, coverageReference, true, dates);
+  const [oldRoles, newRoles] = roleTimeQuality(facts, coverageReference, true, dates);
   const missedRole = largestIncrease(oldRoles.deficit, newRoles.deficit);
   if (missedRole) return reject("ROLE_TIME_COVERAGE", roleTimeRegression(missedRole, "DEFICIT_PERSON_MINUTES"));
   const peakRole = largestIncrease(oldRoles.peak, newRoles.peak);
   if (peakRole) return reject("ROLE_TIME_COVERAGE", roleTimeRegression(peakRole, "PEAK_MISSING"));
   if (december) {
-    const datedLoss = datedDeficitRegression(reference, proposal, coverageReference, dates, protectDecemberDemand && !softEstimates);
+    const datedLoss = datedDeficitRegression(reference, proposal, coverageReference, dates, protectDecemberDemand && !softEstimates, facts);
     if (datedLoss) return reject(datedLoss.role ? "ROLE_TIME_COVERAGE" : "SECTOR_COVERAGE", datedLoss);
   }
   if (protectDecemberDemand) {

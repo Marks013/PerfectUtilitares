@@ -6,13 +6,13 @@ import { fileURLToPath } from "node:url";
 import { checkVersions } from "./check-toolchain.mjs";
 
 test("accepts supported Node 24 and npm 11/12 only", () => {
-  for (const [node, npm] of [["v24.19.0", "11.19.0"], ["v24.20.3", "12.0.1"], ["v24.30.0", "11.0.0"]]) {
+  for (const [node, npm] of [["v24.22.3", "11.19.0"], ["v24.22.4", "12.0.1"], ["v24.30.0", "11.0.0"]]) {
     assert.equal(checkVersions(node, npm).ok, true, node + "/" + npm);
   }
 });
 
 test("rejects old, future, partial and malformed toolchains", () => {
-  for (const [node, npm] of [["v24.18.9", "11.19.0"], ["v22.16.0", "11.19.0"], ["v25.0.0", "11.19.0"], ["v24.19.0", "10.9.0"], ["v24.19.0", "13.0.0"], ["24.19", "11.19.0"], ["unknown", "unknown"]]) {
+  for (const [node, npm] of [["v24.22.2", "11.19.0"], ["v24.21.9", "11.19.0"], ["v22.16.0", "11.19.0"], ["v25.0.0", "11.19.0"], ["v24.22.3", "10.9.0"], ["v24.22.3", "13.0.0"], ["24.22", "11.19.0"], ["unknown", "unknown"]]) {
     assert.equal(checkVersions(node, npm).ok, false, node + "/" + npm);
   }
 });

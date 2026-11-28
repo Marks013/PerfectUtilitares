@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -53,7 +53,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.19.0
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Audit PR tree and deletion intent
@@ -139,7 +139,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.19.0
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
@@ -164,7 +164,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -200,7 +200,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.19.0
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
@@ -215,8 +215,6 @@ jobs:
           docker build --target pdf-worker --build-arg SOURCE_REVISION="$SOURCE_REVISION" --tag "$E2E_PDF_WORKER_IMAGE" .
       - name: Build web application
         run: npm run build
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       - name: Build PDF worker
         run: npm run build:pdf-worker
       - name: Run browser and persistence E2E once
@@ -256,7 +254,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.19.0
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Prepare non-secret CI environment
@@ -269,4 +267,14 @@ jobs:
         run: docker compose config --quiet
       - name: Build every runtime image
         working-directory: web
-        run: docker compose build app migrate pdf-worker escalas-solver
+        run: |
+          export SOURCE_REVISION="$(git rev-parse HEAD)"
+          export BUILD_DATE="$(git show -s --format=%cI HEAD)"
+          docker compose build app migrate pdf-worker escalas-solver
+      - name: Scan the exact runtime images and PostgreSQL
+        working-directory: web
+        env:
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/perfectutilitares-trivy
+        run: |
+          docker compose pull db
+          npm run security:containers

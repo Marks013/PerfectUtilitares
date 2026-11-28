@@ -79,3 +79,38 @@ test("crop explains a missing adjustment instead of returning the original", asy
   await expect(page.locator(".pdf-workspace").getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Adicione o PDF que será recortado", { exact: true })).toBeVisible();
 });
+
+test.describe("organizer on touch screens", () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 700 } });
+
+  test("moves a page to a position and undoes or redoes the change", async ({ page }) => {
+    const document = await PDFDocument.create();
+    document.addPage();
+    document.addPage();
+    document.addPage();
+    await page.goto("/pdf/organizar");
+    await upload(page, Buffer.from(await document.save()));
+
+    const pages = page.getByRole("region", { name: "Páginas do documento" });
+    const firstActions = pages.getByRole("button", { name: "Ações da página" }).first();
+    await firstActions.tap();
+    await pages.getByRole("button", { name: "Girar", exact: true }).tap();
+    const rotatedPage = pages.getByRole("article").filter({ hasText: "90°" });
+    const selection = (position: number) => rotatedPage.getByRole("button", { name: new RegExp(`^Selecionar página ${position}:`) });
+    await expect(selection(1)).toBeVisible();
+
+    await firstActions.tap();
+    await pages.getByRole("button", { name: "Mover para posição", exact: true }).tap();
+    const position = pages.getByRole("spinbutton", { name: "Posição (1 a 3)", exact: true });
+    await expect(position).toBeFocused();
+    await position.fill("3");
+    await pages.getByRole("button", { name: "Mover", exact: true }).tap();
+    await expect(selection(3)).toBeVisible();
+    await expect(rotatedPage.getByRole("button", { name: "Ações da página" })).toBeFocused();
+
+    await page.getByRole("button", { name: "Desfazer", exact: true }).tap();
+    await expect(selection(1)).toBeVisible();
+    await page.getByRole("button", { name: "Refazer", exact: true }).tap();
+    await expect(selection(3)).toBeVisible();
+  });
+});

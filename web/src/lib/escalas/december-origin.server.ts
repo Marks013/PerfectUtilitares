@@ -11,6 +11,7 @@ import type { EscalaInput } from "./types";
 
 type Admission = ReturnType<typeof admitCandidateReference>;
 type Calculation = Awaited<ReturnType<typeof solveEscala>>;
+type DecemberFallbackReason = "FROZEN_COVERAGE_REGRESSION" | "COVERAGE_PROTECTION_LIMIT";
 
 async function loadDecemberOrigin(actor: EscalaActor, id: string, saved: EscalaInput, context: EscalaInput, currentApprovalVerified: boolean) {
   const origin = saved.planningCalendarSource;
@@ -59,17 +60,22 @@ export function admitDecemberCandidate(admitted: Admission, origin?: EscalaInput
 
 export async function calculateWithDecemberFallback(
   solve: Promise<Calculation>, reference?: EscalaInput,
-): Promise<{ calculation: Calculation; retainedReference: boolean }> {
+): Promise<{ calculation: Calculation; fallbackReason?: DecemberFallbackReason }> {
   try {
-    return { calculation: await solve, retainedReference: false };
+    return { calculation: await solve };
   } catch (error) {
-    if (!reference || !(error instanceof EscalaError) || error.code !== "ESCALA_FROZEN_COVERAGE_REGRESSION") throw error;
-    return { retainedReference: true, calculation: { status: "FEASIBLE", assignments: reference.assignments, wallTimeSeconds: 0,
-      message: "A proposta anterior verificada preserva a cobertura de dezembro." } };
+    if (!reference || !(error instanceof EscalaError)
+      || error.code !== "ESCALA_FROZEN_COVERAGE_REGRESSION" && error.code !== "ESCALA_COVERAGE_PROTECTION_LIMIT") throw error;
+    const fallbackReason = error.code === "ESCALA_COVERAGE_PROTECTION_LIMIT" ? "COVERAGE_PROTECTION_LIMIT" : "FROZEN_COVERAGE_REGRESSION";
+    return { fallbackReason, calculation: { status: "FEASIBLE", assignments: reference.assignments, wallTimeSeconds: 0,
+      message: fallbackReason === "COVERAGE_PROTECTION_LIMIT"
+        ? "A quantidade de faixas protegidas excedeu o limite do cálculo. Mantivemos a proposta anterior verificada."
+        : "A proposta anterior verificada preserva a cobertura de dezembro." } };
   }
 }
 
-export function selectDecemberCandidate(admitted: Admission, candidate: EscalaInput, saved: EscalaInput, origin?: EscalaInput, retainedReference = false, protectedRestSpacing = false) {
+export function selectDecemberCandidate(admitted: Admission, candidate: EscalaInput, saved: EscalaInput, origin?: EscalaInput,
+  fallbackReason?: DecemberFallbackReason, protectedRestSpacing = false) {
   if (!origin) {
     if (protectedRestSpacing && admitted.input) {
       const current = competingRestCoverageZeros(candidate);
@@ -83,9 +89,9 @@ export function selectDecemberCandidate(admitted: Admission, candidate: EscalaIn
     }
     return selectCandidateReference(admitted, candidate, saved);
   }
-  if (!retainedReference && meetsOrigin(origin, candidate)) return selectCandidateReference(admitted, candidate, origin, "DECEMBER_DEMAND");
+  if (!fallbackReason && meetsOrigin(origin, candidate)) return selectCandidateReference(admitted, candidate, origin, "DECEMBER_DEMAND");
   if (admitted.input) return { input: admitted.input, comparison: { ...admitted.comparison,
-    selection: "REFERENCE_RETAINED" as const, reason: "FROZEN_COVERAGE_REGRESSION" } };
+    selection: "REFERENCE_RETAINED" as const, reason: fallbackReason ?? "FROZEN_COVERAGE_REGRESSION" } };
   throw new EscalaError(422, "ESCALA_FROZEN_COVERAGE_REGRESSION",
     "A proposta perdeu cobertura em relação à referência de dezembro. O rascunho salvo foi preservado.");
 }

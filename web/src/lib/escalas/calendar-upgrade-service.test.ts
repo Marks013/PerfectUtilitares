@@ -308,7 +308,10 @@ describe("December origin ruler", () => {
     expect(db.updates).not.toHaveBeenCalled();
   });
 
-  it("reuses only a signed valid December proposal when the processor rejects a coverage loss", async () => {
+  it.each([
+    ["ESCALA_FROZEN_COVERAGE_REGRESSION", "FROZEN_COVERAGE_REGRESSION"],
+    ["ESCALA_COVERAGE_PROTECTION_LIMIT", "COVERAGE_PROTECTION_LIMIT"],
+  ] as const)("reuses only a signed valid December proposal after %s", async (code, reason) => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-service-proposal-test-material-00000");
     try {
       const { created, legacy } = await convert(new Set([1, 3, 6, 9, 13, 17, 20, 23, 27, 30]));
@@ -319,12 +322,14 @@ describe("December origin ruler", () => {
       });
       const first = await generateEscala(actor, created.id, created.revision);
       expect(first.candidateReceipt).toBeDefined();
-      const loss = new EscalaError(422, "ESCALA_FROZEN_COVERAGE_REGRESSION", "Synthetic loss");
+      const loss = new EscalaError(422, code, "Synthetic coverage failure");
       db.solve.mockRejectedValueOnce(loss).mockRejectedValueOnce(loss);
       const retained = await generateEscala(actor, created.id, created.revision, {
         comparisonReference: { input: first.proposalInput, receipt: first.candidateReceipt },
       });
-      expect(retained.comparison).toMatchObject({ admission: "ADMITTED", selection: "REFERENCE_RETAINED", reason: "FROZEN_COVERAGE_REGRESSION" });
+      expect(retained.comparison).toMatchObject({ admission: "ADMITTED", selection: "REFERENCE_RETAINED", reason });
+      expect(retained.result.outcome).toEqual({ kind: "REFERENCE_RETAINED" });
+      if (reason === "COVERAGE_PROTECTION_LIMIT") expect(retained.result.message).toContain("excedeu o limite");
       expect(retained.proposalInput).toEqual(first.proposalInput);
       expect(retained.candidateReceipt?.inputHash).toBe(first.candidateReceipt?.inputHash);
       for (const response of [first, retained]) {

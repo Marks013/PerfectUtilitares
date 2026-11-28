@@ -1,4 +1,4 @@
-"""Keep advisory civil dates out of the frozen service-presence scopes."""
+"""Keep exact-day presence on advisory dates and the established aggregate scopes."""
 import time
 import unittest
 
@@ -68,6 +68,18 @@ class DecemberAdvisoryPresenceTests(unittest.TestCase):
         self.assertIsInstance(outcome, str)
         self.assertIn("2026-12-07", outcome)
         self.assertIn(SERVICE_CONFLICT, outcome)
+
+    def test_only_eligible_workers_presence_cannot_move_to_another_advisory_day(self):
+        data = self.data()
+        donor, receiver = "2026-12-02", "2026-12-03"
+        data["_coverageServiceProtection"] = {"days": [{"date": donor, "sector": "Reposição"}], "bands": []}
+        for donor_selected, receiver_selected, expected in (
+                (1, 0, cp_model.OPTIMAL), (0, 1, cp_model.INFEASIBLE)):
+            with self.subTest(donor_selected=donor_selected):
+                model, outcome = self.compile(data, [
+                    (donor, "day", donor_selected), (receiver, "day", receiver_selected)])
+                self.assertIs(outcome, True)
+                self.assertEqual(cp_model.CpSolver().solve(model), expected)
 
     def test_overnight_work_anchored_on_the_fifth_counts_on_the_sixth(self):
         data = self.data(start=30, end=60)

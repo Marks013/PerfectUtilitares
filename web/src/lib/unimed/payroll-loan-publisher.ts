@@ -101,6 +101,12 @@ export async function publishPayrollLoanImport(
       "O consignado contém linhas rejeitadas e não pode ser publicado.",
     );
   }
+  if (input.loans.rows.length === 0) {
+    throw new UnimedPublishError(
+      "IMPORT_REJECTED",
+      "A planilha de consignado não contém parcelas válidas para a competência informada.",
+    );
+  }
   const idempotencyKey = createHash("sha256")
     .update(input.tenantId)
     .update("\0")

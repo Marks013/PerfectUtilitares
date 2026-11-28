@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { boundedRequestBody, RequestBodyReadError } from "@/lib/api/bounded-body";
 import { verifyResendWebhook } from "@/lib/email/resend";
 import {
   jsonError,
@@ -35,9 +36,21 @@ export async function POST(request: Request) {
     return jsonError(400, "INVALID_WEBHOOK_HEADERS", "Webhook inválido.");
   }
 
-  const payload = await request.text();
-  if (Buffer.byteLength(payload, "utf8") > MAX_WEBHOOK_BYTES) {
-    return jsonError(413, "PAYLOAD_TOO_LARGE", "Webhook muito grande.");
+  const bounded = request.body
+    ? boundedRequestBody(request.body, MAX_WEBHOOK_BYTES)
+    : undefined;
+  let payload: string;
+  try {
+    payload = bounded ? await new Response(bounded.stream).text() : "";
+  } catch (error) {
+    if (error instanceof RequestBodyReadError) {
+      return error.code === "PAYLOAD_TOO_LARGE"
+        ? jsonError(413, error.code, "Webhook muito grande.")
+        : jsonError(408, error.code, "O recebimento do webhook excedeu o tempo permitido.");
+    }
+    return jsonError(400, "INVALID_WEBHOOK_BODY", "Webhook inválido.");
+  } finally {
+    bounded?.cancel();
   }
 
   let verifiedEvent: unknown;

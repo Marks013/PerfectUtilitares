@@ -31,7 +31,7 @@ describe(routePath, () => {
   });
 
   it("verifies and records a signed email event", async () => {
-    const payload = JSON.stringify({ type: "email.delivered" });
+    const payload = '{ "type": "email.delivered", "label": "Confirmação" }';
     const response = await POST(
       new Request(`http://localhost${routePath}`, {
         method: "POST",
@@ -55,6 +55,40 @@ describe(routePath, () => {
     expect(mocks.record).toHaveBeenCalledWith(
       expect.objectContaining({ webhookId: "webhook-1" }),
     );
+  });
+
+  it("limits streamed bytes before calling the signature verifier", async () => {
+    const cancelled = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(256 * 1024));
+        controller.enqueue(new Uint8Array(1));
+      },
+      cancel: cancelled,
+    });
+    const init = {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "svix-id": "webhook-1",
+        "svix-timestamp": "1786622400",
+        "svix-signature": "v1,test",
+      },
+      body,
+      duplex: "half" as const,
+    };
+    const request = new Request(`http://localhost${routePath}`, init);
+    expect(request.headers.has("content-length")).toBe(false);
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({
+      error: { code: "PAYLOAD_TOO_LARGE" },
+    });
+    expect(cancelled).toHaveBeenCalledOnce();
+    expect(mocks.verify).not.toHaveBeenCalled();
+    expect(mocks.record).not.toHaveBeenCalled();
   });
 
   it("rejects unsigned requests", async () => {

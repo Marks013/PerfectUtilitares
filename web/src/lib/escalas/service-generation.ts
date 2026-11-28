@@ -90,7 +90,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);
   const admission = admitDecemberCandidate(admitCandidateReference(comparisonReference, scope, qualityReference, contextual), origin);
   let protectedRestSpacing = false;
-  const { calculation, retainedReference } = await calculateWithDecemberFallback(
+  const { calculation, fallbackReason } = await calculateWithDecemberFallback(
     solveEscala(contextual, { ...solverOptions, qualityReference, admittedDecemberOrigin: origin, preserveImplicitLocks: !actor.admin,
       onRestSpacingProtected: () => { protectedRestSpacing = true; } }),
     origin && admission.input,
@@ -128,7 +128,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   }
   let comparison = admission.comparison;
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
-    const selected = selectDecemberCandidate(admission, proposalInput, qualityReference, origin, retainedReference, protectedRestSpacing);
+    const selected = selectDecemberCandidate(admission, proposalInput, qualityReference, origin, fallbackReason, protectedRestSpacing);
     comparison = selected.comparison;
     if (comparison.selection === "REFERENCE_RETAINED") {
       proposalInput = parseEscalaInput(selected.input);
@@ -141,7 +141,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
         || !matchesRestOnlyReferences(contextual, proposalInput.assignments)
         || manualAssignmentIssues(proposalInput, contextual.assignments).length) throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
       result = { status: "FEASIBLE", outcome: { kind: "REFERENCE_RETAINED" }, assignments: proposalInput.assignments, wallTimeSeconds: result.wallTimeSeconds,
-        message: "A nova alternativa perderia uma condição protegida. A proposta anterior verificada foi mantida integralmente. Confira a qualidade operacional antes de aplicar." };
+        message: fallbackReason === "COVERAGE_PROTECTION_LIMIT" ? calculation.message
+          : "A nova alternativa perderia uma condição protegida. A proposta anterior verificada foi mantida integralmente. Confira a qualidade operacional antes de aplicar." };
     }
   }
   // Recheck after selection, even for a terminal result with no proposal proof.

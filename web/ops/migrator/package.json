@@ -9,7 +9,7 @@
     "db:deploy": "prisma migrate deploy && npm run prisma:seed"
   },
   "engines": {
-    "node": ">=24.19.0 <25",
+    "node": ">=24.22.3 <25",
     "npm": ">=11 <13"
   },
   "dependencies": {

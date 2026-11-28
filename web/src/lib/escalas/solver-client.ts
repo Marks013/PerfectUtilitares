@@ -191,7 +191,8 @@ export async function solveEscala(
   const frozenMode = admittedDecemberOrigin ? "DECEMBER_DEMAND" : spacingEligible ? "DECEMBER_PRESENCE_PRIORITY" : undefined;
   const coverageComparison = frozenMode ? frozenCoverageComparison(qualityReference, frozenMode) : undefined;
   const coverageServiceProtection = coverageComparison ? frozenCoverageService(qualityReference, coverageComparison.advisoryEstimateDates) : undefined;
-  if (admittedDecemberOrigin && (coverageComparison === null || coverageServiceProtection === null)) {
+  if (coverageComparison === null || coverageServiceProtection === null) {
+    if (options?.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
     throw new EscalaError(422, "ESCALA_COVERAGE_PROTECTION_LIMIT", "Há faixas protegidas demais para comparar com segurança. A grade salva foi mantida. Divida a revisão de cobertura por setor ou período.");
   }
   const restSpacing = Boolean(spacingEligible && coverageComparison && coverageServiceProtection?.days.length && coverageServiceProtection.bands.length);

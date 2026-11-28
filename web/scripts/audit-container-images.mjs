@@ -1,24 +1,53 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { releasePostgresImage } from "./release-test-postgres.mjs";
 
 const scanner =
   "aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969";
-const defaultImages = ["web-app", "web-pdf-worker", "web-migrate", "web-escalas-solver"];
+const defaultImages = ["web-app", "web-pdf-worker", "web-migrate", "web-escalas-solver", releasePostgresImage];
 
 // A component-only release may retain other images at an explicit Git revision.
 // Omitted revisions still require HEAD; never infer trust from an image's label.
 export function parseImageTargets(args, revision) {
   return (args.length ? args : defaultImages).map((arg) => {
+    if (arg === releasePostgresImage) return { image: arg, revision: null };
     const parts = arg.split("=");
     const [image, explicitRevision] = parts;
-    if (parts.length > 2 || !image || image.startsWith("-") || /\s/.test(image) ||
+    if (parts.length > 2 || !image || image === releasePostgresImage || image.startsWith("-") || /\s/.test(image) ||
       (parts.length === 2 && !/^[a-f0-9]{40}$/.test(explicitRevision))) {
       throw new Error("Use imagem ou imagem=<hash Git completo de 40 caracteres>.");
     }
     return { image, revision: explicitRevision ?? revision };
   });
+}
+
+export function trivyArchiveArgs(archive, cacheDir) {
+  return [
+    "run", "--rm", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+    "--volume", archive + ":/image.tar:ro",
+    "--volume", cacheDir + ":/root/.cache/trivy",
+    scanner,
+    "image", "--input", "/image.tar", "--scanners", "vuln",
+    "--severity", "HIGH,CRITICAL", "--exit-code", "1",
+  ];
+}
+
+function scanImage(image, cacheDir) {
+  const directory = mkdtempSync(join(tmpdir(), "perfect-image-audit-"));
+  try {
+    const archive = join(directory, "image.tar");
+    const save = spawnSync("docker", ["image", "save", "--output", archive, image], { stdio: "inherit" });
+    if (save.error) throw save.error;
+    if (save.status !== 0) return false;
+    const scan = spawnSync("docker", trivyArchiveArgs(archive, cacheDir), { stdio: "inherit" });
+    if (scan.error) throw scan.error;
+    return scan.status === 0;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 }
 
 export function validImageMetadata(labels, version, revision) {
@@ -46,6 +75,7 @@ function main() {
   const expectedRevision = revisionResult.stdout.trim();
   const targets = parseImageTargets(process.argv.slice(2), expectedRevision);
   for (const target of targets) {
+    if (target.revision === null) continue;
     const commit = spawnSync("git", ["cat-file", "-e", target.revision + "^{commit}"], { encoding: "utf8" });
     if (commit.error) throw commit.error;
     if (commit.status !== 0) {
@@ -62,7 +92,7 @@ function main() {
   for (const { image, revision } of targets) {
     const inspect = spawnSync(
       "docker",
-      ["image", "inspect", image, "--format", "{{json .Config.Labels}}"],
+      ["image", "inspect", image, "--format", '{"id":{{json .Id}},"labels":{{json .Config.Labels}}}'],
       { encoding: "utf8" },
     );
     if (inspect.error) throw inspect.error;
@@ -71,8 +101,13 @@ function main() {
       failed = true;
       continue;
     }
-    const labels = JSON.parse(inspect.stdout.trim() || "{}");
-    if (!validImageMetadata(labels, packageVersion, revision)) {
+    const { id, labels } = JSON.parse(inspect.stdout.trim() || "{}");
+    if (typeof id !== "string" || !/^sha256:[a-f0-9]{64}$/.test(id)) {
+      throw new Error(`Identidade da imagem indisponível: ${image}`);
+    }
+    if (revision === null) {
+      console.log(`Imagem externa fixada por digest: ${image}`);
+    } else if (!validImageMetadata(labels, packageVersion, revision)) {
       console.error(`Rastreabilidade OCI invalida em ${image}.`);
       failed = true;
     } else {
@@ -82,31 +117,7 @@ function main() {
     }
 
     console.log(`\nAuditoria de vulnerabilidades: ${image}`);
-    const result = spawnSync(
-      "docker",
-      [
-        "run",
-        "--rm",
-        "--volume",
-        "/var/run/docker.sock:/var/run/docker.sock:ro",
-        "--volume",
-        `${cacheDir}:/root/.cache/trivy`,
-        scanner,
-        "image",
-        "--image-src",
-        "docker",
-        "--scanners",
-        "vuln",
-        "--severity",
-        "HIGH,CRITICAL",
-        "--exit-code",
-        "1",
-        image,
-      ],
-      { stdio: "inherit" },
-    );
-    if (result.error) throw result.error;
-    if (result.status !== 0) failed = true;
+    if (!scanImage(id, cacheDir)) failed = true;
   }
 
   process.exit(failed ? 1 : 0);

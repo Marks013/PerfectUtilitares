@@ -13,12 +13,38 @@ import {
 const SENDING_STALE_MS = 5 * 60 * 1_000;
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1_000;
 const REMINDER_GUEST_PAGE_SIZE = 250;
+const SEND_PREPARED = "SEND_PREPARED";
+const SEND_IN_FLIGHT = "SEND_IN_FLIGHT";
+const DELIVERY_UNCONFIRMED = "DELIVERY_UNCONFIRMED";
+const unconfirmedCodes = [
+  DELIVERY_UNCONFIRMED,
+  "DELIVERY_FAILED",
+  "RESEND_INVALID_IDEMPOTENT_REQUEST",
+  "RESEND_CONCURRENT_IDEMPOTENT_REQUESTS",
+  "RESEND_EMPTY_RESPONSE",
+  "RESEND_APPLICATION_ERROR",
+  "RESEND_INTERNAL_SERVER_ERROR",
+  "RESEND_UNKNOWN",
+];
+const confirmedDeliveryFailure = {
+  OR: [{ lastErrorCode: null }, { lastErrorCode: { notIn: unconfirmedCodes } }],
+};
+const confirmedRejections = new Set([
+  "RESEND_NOT_CONFIGURED",
+  "RESEND_RATE_LIMIT_EXCEEDED",
+  "RESEND_VALIDATION_ERROR",
+  "RESEND_INVALID_API_KEY",
+  "RESEND_RESTRICTED_API_KEY",
+  "RESEND_INVALID_FROM_ADDRESS",
+  "RESEND_DAILY_QUOTA_EXCEEDED",
+  "RESEND_MONTHLY_QUOTA_EXCEEDED",
+]);
 
 type DeliveryResult = {
   deliveryId: string | null;
   guestId: string;
   status: "SENT" | "FAILED" | "SKIPPED" | "SENDING";
-  reason?: "EMAIL_REQUIRED" | "ALREADY_SENT";
+  reason?: "EMAIL_REQUIRED" | "ALREADY_SENT" | typeof DELIVERY_UNCONFIRMED;
 };
 
 function shortInvitationUrl(baseUrl: string, code: string) {
@@ -47,23 +73,43 @@ function retryAt(attemptCount: number, now: Date) {
   return new Date(now.getTime() + delay);
 }
 
+function staleSending(now: Date) {
+  return {
+    status: "SENDING" as const,
+    updatedAt: { lte: new Date(now.getTime() - SENDING_STALE_MS) },
+  };
+}
+
+async function recordUnconfirmedDelivery(
+  where: { id: string; status: "SENDING"; attemptCount: number; lastErrorCode: string | null; updatedAt?: Date },
+) {
+  const result = await prisma.presenceDelivery.updateMany({
+    where,
+    data: { status: "FAILED", lastErrorCode: DELIVERY_UNCONFIRMED, nextAttemptAt: null },
+  });
+  return result.count === 1;
+}
+
 async function processPresenceDelivery(
   deliveryId: string,
   baseUrl: string,
   actorUserId: string | null,
   now = new Date(),
+  manualRetry = false,
 ): Promise<DeliveryResult> {
-  const staleAt = new Date(now.getTime() - SENDING_STALE_MS);
-  const claimed = await prisma.presenceDelivery.updateMany({
+  const [claim] = await prisma.presenceDelivery.updateManyAndReturn({
     where: {
       id: deliveryId,
+      AND: [confirmedDeliveryFailure],
       OR: [
         { status: "PENDING" },
-        {
-          status: "FAILED",
-          OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
-        },
-        { status: "SENDING", updatedAt: { lte: staleAt } },
+        manualRetry
+          ? { status: { in: ["FAILED", "DELAYED", "BOUNCED", "COMPLAINED", "SUPPRESSED"] } }
+          : {
+              status: "FAILED",
+              OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+            },
+        { ...staleSending(now), lastErrorCode: SEND_PREPARED },
       ],
     },
     data: {
@@ -71,8 +117,9 @@ async function processPresenceDelivery(
       attemptCount: { increment: 1 },
       lastAttemptAt: now,
       nextAttemptAt: null,
-      lastErrorCode: null,
+      lastErrorCode: SEND_PREPARED,
     },
+    select: { attemptCount: true },
   });
 
   const delivery = await prisma.presenceDelivery.findUnique({
@@ -85,6 +132,8 @@ async function processPresenceDelivery(
       kind: true,
       status: true,
       attemptCount: true,
+      updatedAt: true,
+      lastErrorCode: true,
       guest: {
         select: {
           id: true,
@@ -108,30 +157,50 @@ async function processPresenceDelivery(
       },
     },
   });
-  if (!delivery?.guestId || !delivery.guest) {
-    if (delivery) {
-      await prisma.presenceDelivery.update({
-        where: { id: delivery.id },
-        data: { status: "FAILED", lastErrorCode: "GUEST_UNAVAILABLE" },
-      });
-    }
-    return { deliveryId, guestId: delivery?.guestId ?? "", status: "SKIPPED" };
-  }
-  const guest = delivery.guest;
-  if (claimed.count === 0) {
+  if (!delivery) return { deliveryId, guestId: "", status: "SKIPPED" };
+  if (
+    !claim ||
+    delivery.status !== "SENDING" ||
+    delivery.attemptCount !== claim.attemptCount
+  ) {
     const alreadySent = delivery.status === "SENT" || delivery.status === "DELIVERED";
+    if (
+      (!alreadySent && delivery.lastErrorCode !== null && unconfirmedCodes.includes(delivery.lastErrorCode)) ||
+      (delivery.status === "SENDING" &&
+        delivery.updatedAt <= staleSending(now).updatedAt.lte &&
+        delivery.lastErrorCode !== SEND_PREPARED &&
+        await recordUnconfirmedDelivery({
+          id: delivery.id, status: "SENDING", attemptCount: delivery.attemptCount,
+          lastErrorCode: delivery.lastErrorCode, updatedAt: delivery.updatedAt,
+        }))
+    ) {
+      return { deliveryId, guestId: delivery.guestId ?? "", status: "FAILED", reason: DELIVERY_UNCONFIRMED };
+    }
 
     return {
       deliveryId,
-      guestId: delivery.guestId,
+      guestId: delivery.guestId ?? "",
       status: alreadySent ? "SENT" : "SENDING",
       reason: alreadySent ? "ALREADY_SENT" : undefined,
     };
   }
 
+  const claimedAttempt = {
+    id: delivery.id,
+    status: "SENDING" as const,
+    attemptCount: claim.attemptCount,
+  };
+  const guest = delivery.guest;
+  if (!delivery.guestId || !guest) {
+    await prisma.presenceDelivery.updateMany({
+      where: claimedAttempt,
+      data: { status: "FAILED", lastErrorCode: "GUEST_UNAVAILABLE" },
+    });
+    return { deliveryId, guestId: delivery.guestId ?? "", status: "SKIPPED" };
+  }
   if (!guest.email) {
-    await prisma.presenceDelivery.update({
-      where: { id: delivery.id },
+    await prisma.presenceDelivery.updateMany({
+      where: claimedAttempt,
       data: { status: "FAILED", lastErrorCode: "EMAIL_REQUIRED" },
     });
     return {
@@ -147,30 +216,45 @@ async function processPresenceDelivery(
   const inviteUrl = shortInvitationUrl(baseUrl, shortCode);
   const nextTokenHash = hashPresenceSecret(token);
   const nextShortCodeHash = hashPresenceSecret(shortCode);
-  let providerAccepted = false;
+  const shouldRefreshAccess =
+    guest.tokenHash !== nextTokenHash ||
+    guest.shortCodeHash !== nextShortCodeHash ||
+    guest.tokenRevokedAt !== null;
+  let providerMessageId: string;
+  let providerInvoked = false;
 
   try {
-    await prisma.$transaction([
-      prisma.presenceGuest.update({
-        where: { id: guest.id },
-        data: {
-          tokenHash: nextTokenHash,
-          shortCodeHash: nextShortCodeHash,
-          tokenRevokedAt: null,
-          accessVersion: { increment: 1 },
-        },
-      }),
-      prisma.presenceGuestSession.updateMany({
-        where: { guestId: delivery.guest.id, revokedAt: null },
-        data: { revokedAt: now },
-      }),
-    ]);
+    if (shouldRefreshAccess) {
+      await prisma.$transaction([
+        prisma.presenceGuest.update({
+          where: { id: guest.id },
+          data: {
+            tokenHash: nextTokenHash,
+            shortCodeHash: nextShortCodeHash,
+            tokenRevokedAt: null,
+            accessVersion: { increment: 1 },
+          },
+        }),
+        prisma.presenceGuestSession.updateMany({
+          where: { guestId: guest.id, revokedAt: null },
+          data: { revokedAt: now },
+        }),
+      ]);
+    }
 
     const sendEmail =
       delivery.kind === "REMINDER"
         ? sendPresenceReminderEmail
         : sendPresenceInvitationEmail;
-    const providerMessageId = await sendEmail({
+    const ready = await prisma.presenceDelivery.updateMany({
+      where: { ...claimedAttempt, lastErrorCode: SEND_PREPARED },
+      data: { lastErrorCode: SEND_IN_FLIGHT },
+    });
+    if (ready.count !== 1) return { deliveryId, guestId: guest.id, status: "SENDING" };
+    // The provider key expires and a later attempt may render different content.
+    // Only a claim known not to have reached the provider is automatically replayable.
+    providerInvoked = true;
+    providerMessageId = await sendEmail({
       to: guest.email,
       name: guest.name,
       eventTitle: delivery.event.title,
@@ -182,37 +266,25 @@ async function processPresenceDelivery(
       inviteUrl,
       idempotencyKey: `presence/${delivery.id}`,
     });
-    providerAccepted = true;
-
-    await prisma.presenceDelivery.update({
-      where: { id: delivery.id },
-      data: {
-        status: "SENT",
-        providerMessageId,
-        providerStatus: "sent",
-        providerEventAt: new Date(),
-        sentAt: new Date(),
-        nextAttemptAt: null,
-        lastErrorCode: null,
-      },
-    });
-    await prisma.presenceActivity.create({
-      data: {
-        eventId: delivery.eventId,
-        guestId: guest.id,
-        actorUserId,
-        action:
-          delivery.kind === "REMINDER" ? "SEND_REMINDER" : "SEND_INVITATION",
-        entityType: "PresenceDelivery",
-        entityId: delivery.id,
-      },
-    });
-    return { deliveryId, guestId: delivery.guestId, status: "SENT" };
   } catch (error) {
-    const errorCode = deliveryErrorCode(error);
-    if (!providerAccepted) {
-      try {
-        await prisma.$transaction(async (transaction) => {
+    const errorCode = providerInvoked ? deliveryErrorCode(error) : "SEND_PREPARATION_FAILED";
+    if (providerInvoked && !confirmedRejections.has(errorCode)) {
+      await recordUnconfirmedDelivery({ ...claimedAttempt, lastErrorCode: SEND_IN_FLIGHT }).catch(() => {
+        Sentry.captureMessage("Presence delivery confirmation unavailable", { level: "error" });
+      });
+      return { deliveryId, guestId: guest.id, status: "FAILED", reason: DELIVERY_UNCONFIRMED };
+    }
+    try {
+      await prisma.$transaction(async (transaction) => {
+        const failed = await transaction.presenceDelivery.updateMany({
+          where: claimedAttempt,
+          data: {
+            status: "FAILED",
+            lastErrorCode: errorCode,
+            nextAttemptAt: retryAt(claim.attemptCount, now),
+          },
+        });
+        if (failed.count > 0 && shouldRefreshAccess) {
           const rollback = await transaction.presenceGuest.updateMany({
             where: {
               id: guest.id,
@@ -233,25 +305,17 @@ async function processPresenceDelivery(
               data: { revokedAt: null },
             });
           }
-        });
-      } catch {
-        Sentry.captureMessage("Presence access rollback failed", {
-          level: "error",
-          tags: {
-            presenceDeliveryId: delivery.id,
-            presenceEventId: delivery.eventId,
-          },
-        });
-      }
+        }
+      });
+    } catch {
+      Sentry.captureMessage("Presence access rollback failed", {
+        level: "error",
+        tags: {
+          presenceDeliveryId: delivery.id,
+          presenceEventId: delivery.eventId,
+        },
+      });
     }
-    await prisma.presenceDelivery.update({
-      where: { id: delivery.id },
-      data: {
-        status: "FAILED",
-        lastErrorCode: errorCode,
-        nextAttemptAt: retryAt(delivery.attemptCount, now),
-      },
-    });
     Sentry.captureMessage("Presence email delivery failed", {
       level: "error",
       tags: {
@@ -262,6 +326,48 @@ async function processPresenceDelivery(
     });
     return { deliveryId, guestId: delivery.guestId, status: "FAILED" };
   }
+
+  const sentAt = new Date();
+  const saved = await prisma.presenceDelivery.updateMany({
+    where: { ...claimedAttempt, lastErrorCode: SEND_IN_FLIGHT },
+    data: {
+      status: "SENT",
+      providerMessageId,
+      providerStatus: "sent",
+      providerEventAt: sentAt,
+      sentAt,
+      nextAttemptAt: null,
+      lastErrorCode: null,
+    },
+  }).catch(() => {
+    Sentry.captureMessage("Presence delivery confirmation unavailable", { level: "error" });
+    return null;
+  });
+  if (saved?.count !== 1) {
+    return { deliveryId, guestId: guest.id, status: "FAILED", reason: DELIVERY_UNCONFIRMED };
+  }
+  try {
+    await prisma.presenceActivity.create({
+      data: {
+        eventId: delivery.eventId,
+        guestId: guest.id,
+        actorUserId,
+        action:
+          delivery.kind === "REMINDER" ? "SEND_REMINDER" : "SEND_INVITATION",
+        entityType: "PresenceDelivery",
+        entityId: delivery.id,
+      },
+    });
+  } catch {
+    Sentry.captureMessage("Presence delivery audit failed", {
+      level: "error",
+      tags: {
+        presenceDeliveryId: delivery.id,
+        presenceEventId: delivery.eventId,
+      },
+    });
+  }
+  return { deliveryId, guestId: delivery.guestId, status: "SENT" };
 }
 
 export async function deliverPresenceInvitations(input: {
@@ -345,23 +451,20 @@ export async function retryPresenceInvitation(input: {
       eventId: input.eventId,
       event: { tenantId: input.tenantId },
     },
-    select: { id: true, status: true },
+    select: { id: true },
   });
   if (!delivery) return { kind: "DELIVERY_NOT_FOUND" as const };
-  if (delivery.status === "SENT" || delivery.status === "DELIVERED") {
-    return { kind: "ALREADY_SENT" as const };
-  }
-  if (delivery.status === "SENDING") return { kind: "DELIVERY_BUSY" as const };
 
-  await prisma.presenceDelivery.update({
-    where: { id: delivery.id },
-    data: { status: "PENDING", nextAttemptAt: null },
-  });
   const result = await processPresenceDelivery(
     delivery.id,
     input.baseUrl,
     input.actorUserId,
+    new Date(),
+    true,
   );
+  if (result.reason === "ALREADY_SENT") return { kind: "ALREADY_SENT" as const };
+  if (result.reason === DELIVERY_UNCONFIRMED) return { kind: DELIVERY_UNCONFIRMED };
+  if (result.status === "SENDING") return { kind: "DELIVERY_BUSY" as const };
   return { kind: "OK" as const, result };
 }
 
@@ -463,7 +566,12 @@ export async function retryDuePresenceDeliveries(input: {
 }) {
   const now = input.now ?? new Date();
   const deliveries = await prisma.presenceDelivery.findMany({
-    where: { status: "FAILED", nextAttemptAt: { lte: now } },
+    where: {
+      OR: [
+        { status: "FAILED", nextAttemptAt: { lte: now }, ...confirmedDeliveryFailure },
+        staleSending(now),
+      ],
+    },
     select: { id: true },
     orderBy: { nextAttemptAt: "asc" },
     take: input.limit ?? 50,

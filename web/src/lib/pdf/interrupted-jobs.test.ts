@@ -28,7 +28,7 @@ const older = new Date("2026-11-05T17:55:00Z");
 const snapshot = { id: "job-1", status: "RUNNING", updatedAt: older, recoveryAttempt: 0 };
 const row = {
   ...snapshot, expiresAt: new Date("2026-11-05T18:10:00Z"),
-  principalKey: "principal-key", artifacts: [{ id: "input-1" }],
+  principalKey: "principal-key", userId: "user-1", artifacts: [{ id: "input-1" }],
 };
 const failedDelivery = {
   state: "failed", completedOn: older, data: { jobId: row.id },
@@ -121,11 +121,33 @@ describe("reconcileInterruptedPdfJobs", () => {
 
   it("closes a stranded queued job after the queue retention window", async () => {
     const abandoned = { ...snapshot, status: "QUEUED", updatedAt: new Date("2026-11-04T17:00:00Z") };
-    mocks.findMany.mockResolvedValue([{ ...row, ...abandoned }]);
+    mocks.findMany.mockResolvedValue([{ ...row, ...abandoned, expiresAt: older }]);
     mocks.findJobs.mockResolvedValue([]);
     await run();
     expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: abandoned }));
   });
+
+  it.each([["user-1", "authenticated"], [null, "public"]])(
+    "recovers a queued legacy job without a delivery using the %s owner tier",
+    async (userId, tier) => {
+      mocks.findMany.mockResolvedValue([{ ...row, status: "QUEUED", userId }]);
+      mocks.findJobs.mockResolvedValue([]);
+
+      await run();
+
+      expect(mocks.txUpdate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        where: { ...snapshot, status: "QUEUED", expiresAt: { gt: now } },
+        data: expect.objectContaining({ recoveryAttempt: 1 }),
+      }));
+      expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
+        "perfect-pdf-processing", { jobId: "job-1", recoveryAttempt: 1 },
+        expect.objectContaining({
+          id: "delivery-job-1-1", group: { id: row.principalKey, tier },
+        }),
+      );
+      expect(mocks.updateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it("bounds the scan and advances beyond healthy queued jobs", async () => {
     mocks.findMany.mockResolvedValue(Array.from({ length: 50 }, (_, i) => ({ ...row, id: String(i) })));

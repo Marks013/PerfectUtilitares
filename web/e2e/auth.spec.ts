@@ -53,3 +53,19 @@ test("external callback URL cannot become an open redirect", async ({ page }) =>
   await expect(page).toHaveURL(/\/dashboard(?:\?|$)/);
   expect(new URL(page.url()).hostname).not.toBe("attacker.example");
 });
+
+test("login focuses the error summary after an invalid submission", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/login");
+  await page.locator('input[name="email"]').fill("invalid-login@example.test");
+  await page.locator('input[name="password"]').fill("invalid-password");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+
+  const summary = page.locator("form").getByRole("alert");
+  await expect(summary).toContainText("E-mail ou senha não conferem.");
+  await expect(summary).toBeFocused();
+  await expect(summary).toBeInViewport();
+  await expect(page.locator("form")).toHaveAttribute("aria-describedby", "login-error");
+  await page.keyboard.press("Tab");
+  await expect(page.locator('input[name="email"]')).toBeFocused();
+});

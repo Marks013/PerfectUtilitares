@@ -14,6 +14,7 @@ import { validateEscala } from "./validation";
 import { matchesRestOnlyReferences } from "./generation";
 import * as rosterRefinement from "./roster-refinement";
 import * as rosterQuality from "./roster-quality";
+import * as coverageProtection from "./coverage-protection";
 import type { EscalaInput } from "./types";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 
@@ -106,7 +107,7 @@ describe("December conversion coverage", () => {
         date: "2026-12-07", sector: "Loja", role: "Repositor", start: 1180, end: 1200, maximum: 1,
       }]));
       expect(input).toHaveProperty("_coverageServiceProtection.days", expect.arrayContaining([{ date: "2026-12-07", sector: "Loja" }]));
-      expect(input._coverageServiceProtection.days).not.toContainEqual(expect.objectContaining({ date: "2026-12-05" }));
+      expect(input._coverageServiceProtection.days).toContainEqual({ date: "2026-12-05", sector: "Loja" });
       expect(input).toHaveProperty("_coverageServiceProtection.bands", expect.arrayContaining([{
         sector: "Loja", role: "Repositor", scope: "HORIZON", start: 480, end: 720, minimum: 26,
       }]));
@@ -119,6 +120,52 @@ describe("December conversion coverage", () => {
     const changed = { ...prepared, demands: [{ ...origin.demands[0], minimum: 3 }] };
     await expect(solveEscala(changed, { admittedDecemberOrigin: origin })).rejects.toMatchObject({ code: "ESCALA_CALENDAR_REFERENCE_MISMATCH" });
     expect(worker).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["comparison", "service"] as const)("stops the protected spacing search when %s bounds exceed the wire limit", async limit => {
+    const input: EscalaInput = { ...fixture(), startDate: "2026-12-01", endDate: "2026-12-31",
+      visibleMonth: "2026-12", planningWeekStartsOn: "SUNDAY", coverageBasis: "coverage-v2:aaaaaaaaaaaaaaaa" };
+    input.employees = ["p1", "p2"].map(id => ({ ...input.employees[0], id, registration: id,
+      activeFrom: "2026-12-06", activeUntil: "2026-12-12" }));
+    input.assignments = input.employees.flatMap(({ id }) => dateRange("2026-12-06", "2026-12-12").map((date, index) => ({
+      employeeId: id, date, ...(index === 0 || index === 6 ? { kind: "OFF" as const } : { kind: "WORK" as const, shiftId: "day" }),
+    })));
+    input.demands = [{ id: "estimate", date: "2026-12-08", sector: "Loja", role: "Repositor", start: 480, end: 540, minimum: 2, estimated: true }];
+    expect(validateEscala(input).valid).toBe(true);
+    const worker = vi.fn();
+    vi.stubGlobal("fetch", worker);
+    const exhausted = limit === "comparison" ? vi.spyOn(rosterQuality, "frozenCoverageComparison")
+      : vi.spyOn(coverageProtection, "frozenCoverageService");
+    exhausted.mockReturnValueOnce(null);
+    try {
+      await expect(solveEscala(input, { qualityReference: structuredClone(input) }))
+        .rejects.toMatchObject({ status: 422, code: "ESCALA_COVERAGE_PROTECTION_LIMIT" });
+      expect(exhausted).toHaveBeenCalledOnce();
+      expect(worker).not.toHaveBeenCalled();
+    } finally {
+      exhausted.mockRestore();
+    }
+  });
+
+  it("rejects an admitted origin whose frozen bands actually exceed the wire limit", async () => {
+    const sunday = "2026-12-06";
+    const origin: EscalaInput = { ...fixture(), startDate: "2026-12-01", endDate: "2026-12-31",
+      visibleMonth: "2026-12", planningWeekStartsOn: "SUNDAY", coverageBasis: "coverage-v2:aaaaaaaaaaaaaaaa" };
+    origin.employees = Array.from({ length: 40 }, (_, index) => ({
+      ...origin.employees[0], id: `p-${index}`, registration: String(index + 1), sector: `Setor ${index}`,
+      activeFrom: sunday, activeUntil: sunday,
+    }));
+    origin.assignments = origin.employees.map(person => ({ employeeId: person.id, date: sunday, kind: "OFF" }));
+    // Each distinct positive gap contributes four scope bands on a visible Sunday.
+    origin.demands = origin.employees.flatMap(person => Array.from({ length: 80 }, (_, index) => ({
+      id: `${person.id}-gap-${index}`, date: sunday, sector: person.sector, start: 480 + index * 2, end: 481 + index * 2,
+      minimum: 1, estimated: true,
+    })));
+    const worker = vi.fn();
+    vi.stubGlobal("fetch", worker);
+    await expect(solveEscala({ ...origin, assignments: [] }, { admittedDecemberOrigin: origin }))
+      .rejects.toMatchObject({ status: 422, code: "ESCALA_COVERAGE_PROTECTION_LIMIT" });
+    expect(worker).not.toHaveBeenCalled();
   });
 });
 

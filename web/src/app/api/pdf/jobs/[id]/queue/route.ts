@@ -12,7 +12,7 @@ import {
   PdfPublicCapacityError,
   reservePdfJobForQueue,
 } from "@/lib/pdf/capacity";
-import { enqueuePdfJob } from "@/lib/pdf/queue";
+import { enqueuePdfJob, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import { readPdfWorkerCompatibility } from "@/lib/pdf/compression-worker-revision";
 import {
   jpgToPdfOptionsSchema,
@@ -64,35 +64,23 @@ async function currentJobResponse(jobId: string, status = 202) {
     : jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
 }
 
-async function ensurePdfJobPublished(
-  job: { id: string; principalKey: string; recoveryAttempt: number },
+async function retryLegacyPdfPublication(
+  job: { id: string; principalKey: string },
   tier: "authenticated" | "public",
 ) {
-  // A recovery delivery is already published atomically with its QUEUED state.
-  if (job.recoveryAttempt > 0) return null;
-
   try {
     await enqueuePdfJob(job.id, { key: job.principalKey, tier });
     await prisma.pdfJob.updateMany({
-      where: { id: job.id, status: "QUEUED", recoveryAttempt: 0 },
+      where: {
+        id: job.id,
+        status: "QUEUED",
+        recoveryAttempt: 0,
+        errorCode: "QUEUE_UNAVAILABLE",
+      },
       data: { errorCode: null, errorMessage: null },
     });
-    return null;
   } catch (error) {
-    await prisma.pdfJob.updateMany({
-      where: { id: job.id, status: "QUEUED", recoveryAttempt: 0 },
-      data: {
-        errorCode: "QUEUE_UNAVAILABLE",
-        errorMessage:
-          "O processamento está temporariamente indisponível. Tente novamente.",
-      },
-    });
     Sentry.captureException(error, { tags: { pdfJobId: job.id } });
-    return jsonError(
-      503,
-      "PDF_QUEUE_UNAVAILABLE",
-      "O processamento está temporariamente indisponível. Tente novamente.",
-    );
   }
 }
 
@@ -126,12 +114,16 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (["QUEUED", "RUNNING", "SUCCEEDED"].includes(job.status)) {
-    if (job.status === "QUEUED") {
-      const publishError = await ensurePdfJobPublished(
+    // Only admissions from the previous two-step flow can carry this error.
+    if (
+      job.status === "QUEUED" &&
+      job.recoveryAttempt === 0 &&
+      job.errorCode === "QUEUE_UNAVAILABLE"
+    ) {
+      await retryLegacyPdfPublication(
         job,
         owner.session ? "authenticated" : "public",
       );
-      if (publishError) return publishError;
     }
     return currentJobResponse(job.id, job.status === "SUCCEEDED" ? 200 : 202);
   }
@@ -226,25 +218,26 @@ export async function POST(request: Request, context: RouteContext) {
     }
     const response = resourceCapacityErrorResponse(error);
     if (response) return response;
+    if (error instanceof PdfQueueUnavailableError) {
+      Sentry.captureException(error, { tags: { pdfJobId: job.id } });
+      return jsonError(
+        503,
+        "PDF_QUEUE_UNAVAILABLE",
+        "O processamento está temporariamente indisponível. Tente novamente.",
+      );
+    }
     throw error;
   }
 
   if (!claimed) {
     const current = await prisma.pdfJob.findUnique({
       where: { id: job.id },
-      select: { status: true, recoveryAttempt: true },
+      select: { status: true },
     });
     if (
       current &&
       ["QUEUED", "RUNNING", "SUCCEEDED"].includes(current.status)
     ) {
-      if (current.status === "QUEUED") {
-        const publishError = await ensurePdfJobPublished(
-          { ...job, recoveryAttempt: current.recoveryAttempt },
-          owner.session ? "authenticated" : "public",
-        );
-        if (publishError) return publishError;
-      }
       return currentJobResponse(
         job.id,
         current.status === "SUCCEEDED" ? 200 : 202,
@@ -256,12 +249,6 @@ export async function POST(request: Request, context: RouteContext) {
       "Este trabalho já foi enviado para processamento.",
     );
   }
-
-  const publishError = await ensurePdfJobPublished(
-    job,
-    owner.session ? "authenticated" : "public",
-  );
-  if (publishError) return publishError;
 
   const sideEffects = await Promise.allSettled([
     prisma.auditLog.create({

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
+import { releasePostgresImage } from "./release-test-postgres.mjs";
 
 const container = process.env.ESCALAS_CI_POSTGRES_CONTAINER;
 const runId = process.env.GITHUB_RUN_ID;
@@ -9,7 +10,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true"
   throw new Error("This check requires the dedicated GitHub Actions PostgreSQL service.");
 }
 const [service] = JSON.parse(execFileSync("docker", ["inspect", container], { encoding: "utf8" }));
-if (service.Id !== container || service.Config.Image !== "postgres:17"
+if (service.Id !== container || service.Config.Image !== releasePostgresImage
   || !service.Config.Env.includes("POSTGRES_DB=perfectutilitares_ci")
   || !Object.keys(service.NetworkSettings.Networks).some(name => /^github_network_[a-f0-9]+$/.test(name))
   || service.State.Health?.Status !== "healthy") {
