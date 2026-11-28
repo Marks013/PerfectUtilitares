@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertReleaseQuality } from "./release-quality.mjs";
+import { assertReleasePostgresImage, releasePostgresImage } from "./release-test-postgres.mjs";
 
 export const productionServices = ["app", "pdf-worker", "escalas-solver"];
 
@@ -46,6 +48,49 @@ export function assertRunningRevision(service, revision, env, execute = run) {
   }
 }
 
+function assertRunningDatabase(imageId, env, execute, expectedContainerId) {
+  const ids = execute(
+    "docker", ["compose", "ps", "--quiet", "--status", "running", "db"],
+    { env, capture: true },
+  ).split(/\s+/).filter(Boolean);
+  if (ids.length !== 1) {
+    throw new Error("O deploy exige exatamente um contêiner PostgreSQL em execução.");
+  }
+
+  const [state, mountsJson] = execute(
+    "docker",
+    [
+      "inspect", "--type", "container", "--format",
+      "{{.Id}} {{.Image}} {{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}} {{.Config.Image}}\n{{json .Mounts}}",
+      ids[0],
+    ],
+    { env, capture: true },
+  ).split(/\r?\n/);
+  const [id, image, running, health, reference] = state.split(/\s+/);
+  if (!/^[a-f0-9]{64}$/.test(id) || !id.startsWith(ids[0]) ||
+    image !== imageId || reference !== releasePostgresImage || running !== "true" || health !== "healthy") {
+    throw new Error("O PostgreSQL em execução precisa estar saudável e usar a imagem aprovada. A troca do banco é uma operação separada.");
+  }
+  if (expectedContainerId && id !== expectedContainerId) {
+    throw new Error("O contêiner PostgreSQL mudou durante o deploy.");
+  }
+  let mounts;
+  try {
+    mounts = JSON.parse(mountsJson);
+  } catch {
+    throw new Error("Não foi possível verificar a montagem de dados do PostgreSQL.");
+  }
+  const dataMounts = Array.isArray(mounts)
+    ? mounts.filter(mount => mount?.Destination === "/var/lib/postgresql/data")
+    : [];
+  const [dataMount] = dataMounts;
+  if (dataMounts.length !== 1 || dataMount.Type !== "bind" ||
+    dataMount.RW !== true || dataMount.Source !== env.POSTGRES_DATA_DIR) {
+    throw new Error("A montagem de dados do PostgreSQL deve ser do tipo bind, permitir leitura e escrita e corresponder ao caminho em POSTGRES_DATA_DIR.");
+  }
+  return id;
+}
+
 export function releaseProduction(mode, { execute = run, environment = process.env, quality = assertReleaseQuality } = {}) {
   if (!new Set(["build", "deploy"]).has(mode)) throw new Error("Uso: node scripts/docker-production.mjs <build|deploy>");
   const revision = execute("git", ["rev-parse", "HEAD"], { capture: true });
@@ -63,14 +108,33 @@ export function releaseProduction(mode, { execute = run, environment = process.e
     BUILD_DATE: new Date().toISOString(),
     SOURCE_REVISION: revision,
   };
+  if (mode === "deploy" &&
+    (typeof env.POSTGRES_DATA_DIR !== "string" || !posix.isAbsolute(env.POSTGRES_DATA_DIR))) {
+    throw new Error("Defina POSTGRES_DATA_DIR com o caminho absoluto da montagem de dados do PostgreSQL antes do deploy.");
+  }
   execute("docker", ["compose", "config", "--quiet"], { env });
   verifySource();
+  let database;
+  if (mode === "deploy") {
+    const imageId = assertReleasePostgresImage(env, reference => execute(
+      "docker", ["image", "inspect", "--format", "{{.Id}}", reference], { env, capture: true },
+    ));
+    database = { imageId, containerId: assertRunningDatabase(imageId, env, execute) };
+  }
   execute("docker", ["compose", "build", "migrate", ...productionServices], { env });
 
-  if (mode === "deploy") {
+  if (database) {
     verifySource();
-    execute("docker", ["compose", "up", "-d", "--no-build", "--wait", "--wait-timeout", "180", ...productionServices], { env });
+    assertRunningDatabase(database.imageId, env, execute, database.containerId);
+    execute("docker", ["compose", "run", "--rm", "--no-deps", "-T", "--pull", "never", "migrate"], { env });
+    verifySource();
+    assertRunningDatabase(database.imageId, env, execute, database.containerId);
+    execute("docker", [
+      "compose", "up", "-d", "--no-build", "--no-deps", "--pull", "never", "--wait", "--wait-timeout", "180",
+      ...productionServices,
+    ], { env });
     for (const service of productionServices) assertRunningRevision(service, revision, env, execute);
+    assertRunningDatabase(database.imageId, env, execute, database.containerId);
     execute("docker", ["compose", "ps"], { env });
   }
 

@@ -4,6 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { assertReleaseQuality, qualityProfile, runReleaseQuality, sourceSnapshot } from "./release-quality.mjs";
+import { releasePostgresImage } from "./release-test-postgres.mjs";
+
+const approvedImage = "sha256:" + "a".repeat(64);
+const testContainer = "b".repeat(64);
 
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), "release-quality-test-"));
@@ -20,15 +24,20 @@ function fixture(t) {
   const file = path.join(root, ".git", "release-quality.json");
   const calls = [];
   const tracked = new Set(["web/package.json", "web/package-lock.json", "web/source.ts"]);
-  let npm = "11.19.0", clock = 100000, onStep = () => {};
+  let npm = "11.19.0", clock = 100000, onStep = () => {}, localImage = approvedImage;
   const run = (command, args) => {
     calls.push([command, ...args]);
     if (command === "git") {
       if (args.includes("--absolute-git-dir")) return path.join(root, ".git");
       if (args.includes("--show-toplevel")) return root;
+      if (args.includes("HEAD")) return "c".repeat(40);
       if (args[0] === "ls-files") return (args.includes("--others")
         ? [...readdirSync(cwd).map(file => `web/${file}`), ...[...tracked].filter(file => !file.startsWith("web/"))]
         : [...tracked]).join("\0") + "\0";
+    }
+    if (command === "docker") {
+      assert.deepEqual(args, ["image", "inspect", "--format", "{{.Id}}", releasePostgresImage]);
+      return localImage;
     }
     if (command === "npm" && args[0] === "--version") return npm;
     if (command === "npm" && args[0] === "run") { onStep(args[1]); return ""; }
@@ -37,7 +46,8 @@ function fixture(t) {
   const options = { cwd, env: {}, run, now: () => clock };
   return { ...options, options, root, calls, file, source, lock, packageFile, scripts,
     track: (...files) => files.forEach(file => tracked.add(file)),
-    setStep: value => { onStep = value; }, setClock: value => { clock = value; }, setNpm: value => { npm = value; } };
+    setStep: value => { onStep = value; }, setClock: value => { clock = value; }, setNpm: value => { npm = value; },
+    setLocalImage: value => { localImage = value; } };
 }
 
 test("proof requires both complete canonical stages, runs once, and survives a content-identical commit", t => {
@@ -51,6 +61,32 @@ test("proof requires both complete canonical stages, runs once, and survives a c
   assert.deepEqual(f.calls.filter(call => call[1] === "run"), [["npm", "run", "quality:code"], ["npm", "run", "test:e2e:isolated"]]);
   assert.equal(JSON.parse(readFileSync(f.file)).snapshot.profile.mode, "complete-isolated-development-v1");
   assert.equal(readFileSync(f.file, "utf8").includes(f.cwd), false);
+});
+
+test("release proof requires an explicit isolated database and binds the verified PostgreSQL image", t => {
+  const f = fixture(t);
+  const selected = { ESCALAS_RELEASE_POSTGRES_ID: testContainer, PERFECTUTILITARES_POSTGRES_IMAGE_ID: approvedImage };
+  assert.throws(() => qualityProfile({ PERFECTUTILITARES_POSTGRES_IMAGE_ID: approvedImage }), /descartável/);
+  assert.throws(() => qualityProfile({ ESCALAS_RELEASE_POSTGRES_ID: testContainer }), /PERFECTUTILITARES_POSTGRES_IMAGE_ID/);
+
+  let validated = 0;
+  const options = { ...f.options, env: selected, inspectDatabase(env) {
+    assert.deepEqual(env, selected);
+    validated++;
+    return { address: "172.30.13.2", username: "release_quality", password: "x".repeat(32) };
+  } };
+  runReleaseQuality(options);
+  assert.equal(validated, 1);
+  assert.equal(assertReleaseQuality(options).profile.postgresImage, approvedImage);
+  const content = readFileSync(f.file, "utf8");
+  assert.equal(content.includes(testContainer), false);
+  assert.equal(content.includes("x".repeat(32)), false);
+
+  const otherImage = "sha256:" + "d".repeat(64);
+  f.setLocalImage(otherImage);
+  assert.throws(() => assertReleaseQuality(options), /does not match/);
+  assert.throws(() => assertReleaseQuality({ ...options, env: { ...selected, PERFECTUTILITARES_POSTGRES_IMAGE_ID: otherImage } }),
+    /incompatível/);
 });
 
 test("absent, failed, partial, malformed and old proof never authorizes release", t => {

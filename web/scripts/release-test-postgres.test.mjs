@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { releasePostgresImage, releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
+import {
+  assertReleasePostgresImage, releasePostgresImage, releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId,
+} from "./release-test-postgres.mjs";
 
 const id = "a".repeat(64);
 const nonce = "b".repeat(16);
-const env = { ESCALAS_RELEASE_POSTGRES_ID: id };
+const imageId = "sha256:" + "c".repeat(64);
+const otherImageId = "sha256:" + "d".repeat(64);
+const env = {
+  ESCALAS_RELEASE_POSTGRES_ID: id,
+  PERFECTUTILITARES_POSTGRES_IMAGE_ID: imageId,
+};
+function inspectReleaseImage(image) {
+  assert.equal(image, releasePostgresImage);
+  return imageId;
+}
 const data = "/var/lib/postgresql/data";
 const service = () => ({
-  Id: id, Name: "/perfectutilitares-release-pg-" + nonce,
+  Id: id, Name: "/perfectutilitares-release-pg-" + nonce, Image: imageId,
   State: { Running: true, Health: { Status: "healthy" } },
   Config: { Image: releasePostgresImage, Labels: { "com.perfectutilitares.release-test": nonce },
     Env: ["POSTGRES_DB=perfectutilitares_release_test", "POSTGRES_USER=release_quality", "POSTGRES_PASSWORD=" + "x".repeat(48)] },
@@ -18,7 +29,7 @@ const service = () => ({
 
 test("verifies the dedicated ephemeral service before providing its connection details", () => {
   assert.equal(releaseTestPostgresId({}), undefined);
-  const database = releaseTestDatabase(env, target => { assert.equal(target, id); return service(); });
+  const database = releaseTestDatabase(env, target => { assert.equal(target, id); return service(); }, inspectReleaseImage);
   assert.equal(database.username, "release_quality");
   const url = releaseTestDatabaseUrl(database);
   assert.equal(url.origin, "null");
@@ -41,6 +52,23 @@ test("rejects production, shared networks, persistent storage and exposed ports"
   ];
   for (const mutate of mutations) {
     const target = service(); mutate(target);
-    assert.throws(() => releaseTestDatabase(env, () => target), /not a verified disposable/);
+    assert.throws(() => releaseTestDatabase(env, () => target, inspectReleaseImage), /not a verified disposable/);
   }
+});
+
+test("requires an approved image ID and rejects a retagged image or container", () => {
+  function forbidden() { assert.fail("unexpected Docker inspection"); }
+
+  for (const invalid of [undefined, "", "sha256:abc", imageId.toUpperCase()]) {
+    const invalidEnv = { ...env, PERFECTUTILITARES_POSTGRES_IMAGE_ID: invalid };
+    assert.throws(() => assertReleasePostgresImage(invalidEnv, forbidden), /PERFECTUTILITARES_POSTGRES_IMAGE_ID/);
+  }
+
+  assert.equal(assertReleasePostgresImage(env, inspectReleaseImage), imageId);
+  assert.throws(() => releaseTestDatabase(env, forbidden, () => otherImageId), /does not match/);
+  assert.throws(() => releaseTestDatabase(env, () => ({ ...service(), Image: otherImageId }), inspectReleaseImage),
+    /not a verified disposable/);
+  assert.throws(() => releaseTestDatabase(env, () => ({
+    ...service(), Config: { ...service().Config, Image: "postgres:17.12" },
+  }), inspectReleaseImage), /not a verified disposable/);
 });

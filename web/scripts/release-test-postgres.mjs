@@ -1,8 +1,35 @@
 import { execFileSync } from "node:child_process";
 import { isIPv4 } from "node:net";
 
-export const releasePostgresImage = "postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9";
+export const releasePostgresVersion = "17.12";
+export const releasePostgresImage = "perfectutilitares-postgres:" + releasePostgresVersion + "-wolfi";
 const releasePostgresDatabase = "perfectutilitares_release_test";
+
+export function releasePostgresImageId(env = process.env) {
+  const id = env.PERFECTUTILITARES_POSTGRES_IMAGE_ID;
+  if (typeof id !== "string" || !/^sha256:[a-f0-9]{64}$/.test(id)) {
+    throw new Error("PERFECTUTILITARES_POSTGRES_IMAGE_ID must identify the verified PostgreSQL artifact.");
+  }
+  return id;
+}
+
+function inspectImage(tag) {
+  try {
+    return execFileSync("docker", ["image", "inspect", "--format", "{{.Id}}", tag], {
+      encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch {
+    throw new Error("The local PostgreSQL release image could not be verified.");
+  }
+}
+
+export function assertReleasePostgresImage(env = process.env, inspect = inspectImage) {
+  const id = releasePostgresImageId(env);
+  if (inspect(releasePostgresImage) !== id) {
+    throw new Error("The local PostgreSQL image ID does not match the verified release artifact.");
+  }
+  return id;
+}
 
 export function releaseTestPostgresId(env = process.env) {
   const id = env.ESCALAS_RELEASE_POSTGRES_ID;
@@ -23,9 +50,10 @@ function inspectContainer(id) {
   }
 }
 
-export function releaseTestDatabase(env = process.env, inspect = inspectContainer) {
+export function releaseTestDatabase(env = process.env, inspect = inspectContainer, inspectLocalImage = inspectImage) {
   const id = releaseTestPostgresId(env);
   if (!id) throw new Error("No explicit release PostgreSQL was selected.");
+  const imageId = assertReleasePostgresImage(env, inspectLocalImage);
   const info = inspect(id);
   const labels = info?.Config?.Labels ?? {};
   const nonce = labels["com.perfectutilitares.release-test"];
@@ -37,7 +65,7 @@ export function releaseTestDatabase(env = process.env, inspect = inspectContaine
   }));
   const data = "/var/lib/postgresql/data";
   if (info?.Id !== id || !info?.State?.Running || info.State.Health?.Status !== "healthy"
-    || info.Config?.Image !== releasePostgresImage || !/^[0-9a-f]{16}$/.test(nonce ?? "")
+    || info.Image !== imageId || info.Config?.Image !== releasePostgresImage || !/^[0-9a-f]{16}$/.test(nonce ?? "")
     || info.Name !== ("/perfectutilitares-release-pg-" + nonce) || labels["com.docker.compose.project"]
     || networks.length !== 1 || networks[0][0] !== "perfectutilitares-release-net-" + nonce
     || !isIPv4(address ?? "") || address.startsWith("127.")

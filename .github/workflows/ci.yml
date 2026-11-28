@@ -15,24 +15,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  postgres-image:
+    name: Build and archive PostgreSQL
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: web/.nvmrc
+      - name: Build the source-bound PostgreSQL image
+        run: node web/scripts/postgres-image-artifact.mjs build "$RUNNER_TEMP/postgres-image"
+      - name: Verify a logical restore from the previous PostgreSQL runtime
+        shell: bash
+        run: |
+          export PERFECTUTILITARES_POSTGRES_IMAGE_ID="$(node web/scripts/postgres-image-artifact.mjs load "$RUNNER_TEMP/postgres-image")"
+          python3 web/ops/postgres/verify-restore.py
+      - name: Share the PostgreSQL image with CI consumers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: postgres-image
+          path: |
+            ${{ runner.temp }}/postgres-image/postgres-image.tar
+            ${{ runner.temp }}/postgres-image/postgres-image.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
   quality:
     name: Code, dependencies and PostgreSQL
+    needs: postgres-image
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: perfectutilitares_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d perfectutilitares_ci"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     defaults:
       run:
         working-directory: web
@@ -60,6 +78,48 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: .
         run: node web/scripts/verify-pr-change-scope.mjs
+      - &download_postgres_image
+        name: Download the PostgreSQL image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: postgres-image
+          path: ${{ runner.temp }}/postgres-image
+      - &load_postgres_image
+        name: Verify and load the source-bound PostgreSQL image
+        working-directory: .
+        shell: bash
+        run: |
+          image_id="$(node web/scripts/postgres-image-artifact.mjs load "$RUNNER_TEMP/postgres-image")"
+          [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'PERFECTUTILITARES_POSTGRES_IMAGE_ID=%s\n' "$image_id" >> "$GITHUB_ENV"
+      - &start_ci_postgres
+        name: Start an isolated PostgreSQL cluster
+        shell: bash
+        run: |
+          scope="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          network="perfectutilitares-ci-$scope"
+          docker network create --driver bridge --label "com.perfectutilitares.ci-postgres=$scope" "$network"
+          printf 'ESCALAS_CI_POSTGRES_NETWORK=%s\n' "$network" >> "$GITHUB_ENV"
+          container="$(docker run --detach --name "$network" \
+            --network "$network" --label "com.perfectutilitares.ci-postgres=$scope" \
+            --publish 127.0.0.1:5432:5432 --tmpfs /var/lib/postgresql/data:rw,nosuid,size=2g \
+            --env POSTGRES_USER=postgres --env POSTGRES_PASSWORD=postgres \
+            --env POSTGRES_DB=perfectutilitares_ci \
+            --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d perfectutilitares_ci" \
+            --health-interval 2s --health-timeout 5s --health-retries 45 \
+            "$PERFECTUTILITARES_POSTGRES_IMAGE_ID")"
+          [[ "$container" =~ ^[a-f0-9]{64}$ ]]
+          printf 'ESCALAS_CI_POSTGRES_CONTAINER=%s\n' "$container" >> "$GITHUB_ENV"
+          for _ in {1..60}; do
+            state="$(docker inspect --format '{{.State.Health.Status}}' "$container")"
+            case "$state" in
+              healthy) exit 0 ;;
+              unhealthy) break ;;
+            esac
+            sleep 2
+          done
+          docker logs --tail 50 "$container"
+          exit 1
       - name: Install dependencies
         run: npm ci
       - name: Install PDF rendering tools for code regressions
@@ -75,8 +135,6 @@ jobs:
         run: npm run prisma:generate && npm run db:deploy
       - name: Verify synthetic Escalas upgrade and recovery
         timeout-minutes: 6
-        env:
-          ESCALAS_CI_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: node scripts/verify-escalas-upgrade-ci.mjs
       - name: Record exact source identity for quality diagnostics
         working-directory: .
@@ -125,6 +183,16 @@ jobs:
       - name: Ensure checks did not modify tracked files
         working-directory: .
         run: git diff --exit-code -- .
+      - &stop_ci_postgres
+        name: Remove the isolated PostgreSQL cluster
+        if: always()
+        run: |
+          if [ -n "${ESCALAS_CI_POSTGRES_CONTAINER:-}" ]; then
+            docker rm --force "$ESCALAS_CI_POSTGRES_CONTAINER"
+          fi
+          if [ -n "${ESCALAS_CI_POSTGRES_NETWORK:-}" ]; then
+            docker network rm "$ESCALAS_CI_POSTGRES_NETWORK"
+          fi
 
   solver:
     name: Solver and independent verifier
@@ -159,23 +227,9 @@ jobs:
 
   browser:
     name: Production build and browser flows
-    needs: [quality, solver]
+    needs: [postgres-image, quality, solver]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
-    services:
-      postgres:
-        image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: perfectutilitares_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d perfectutilitares_ci"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     defaults:
       run:
         working-directory: web
@@ -203,6 +257,9 @@ jobs:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - *download_postgres_image
+      - *load_postgres_image
+      - *start_ci_postgres
       - name: Install dependencies
         run: npm ci
       - name: Install Chromium
@@ -241,9 +298,11 @@ jobs:
       - name: Ensure build did not modify tracked files
         working-directory: .
         run: git diff --exit-code -- .
+      - *stop_ci_postgres
 
   docker:
     name: Docker images
+    needs: postgres-image
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     env:
@@ -257,6 +316,8 @@ jobs:
           node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - *download_postgres_image
+      - *load_postgres_image
       - name: Prepare non-secret CI environment
         working-directory: web
         run: |
@@ -275,6 +336,4 @@ jobs:
         working-directory: web
         env:
           TRIVY_CACHE_DIR: ${{ runner.temp }}/perfectutilitares-trivy
-        run: |
-          docker compose pull db
-          npm run security:containers
+        run: npm run security:containers

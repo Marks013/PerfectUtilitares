@@ -1,20 +1,44 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { releasePostgresImage } from "./release-test-postgres.mjs";
 
 const container = process.env.ESCALAS_CI_POSTGRES_CONTAINER;
+const image = process.env.PERFECTUTILITARES_POSTGRES_IMAGE_ID;
+const networkName = process.env.ESCALAS_CI_POSTGRES_NETWORK;
 const runId = process.env.GITHUB_RUN_ID;
+const attempt = process.env.GITHUB_RUN_ATTEMPT;
+const scope = runId + "-" + attempt + "-quality";
+const label = "com.perfectutilitares.ci-postgres";
+const data = "/var/lib/postgresql/data";
+const port = "5432/tcp";
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true"
-  || !/^\d+$/.test(runId ?? "") || !/^[a-f0-9]{64}$/.test(container ?? "")) {
-  throw new Error("This check requires the dedicated GitHub Actions PostgreSQL service.");
+  || process.env.RUNNER_ENVIRONMENT !== "github-hosted" || process.env.GITHUB_JOB !== "quality"
+  || !/^\d+$/.test(runId ?? "") || !/^\d+$/.test(attempt ?? "")
+  || !/^[a-f0-9]{64}$/.test(container ?? "") || !/^sha256:[a-f0-9]{64}$/.test(image ?? "")
+  || networkName !== "perfectutilitares-ci-" + scope) {
+  throw new Error("This check requires the isolated GitHub Actions PostgreSQL cluster.");
 }
-const [service] = JSON.parse(execFileSync("docker", ["inspect", container], { encoding: "utf8" }));
-if (service.Id !== container || service.Config.Image !== releasePostgresImage
+const [service] = JSON.parse(execFileSync("docker", ["inspect", container], {
+  encoding: "utf8", timeout: 10_000,
+}));
+const [network] = JSON.parse(execFileSync("docker", ["network", "inspect", networkName], {
+  encoding: "utf8", timeout: 10_000,
+}));
+const networks = service.NetworkSettings.Networks;
+const ports = service.NetworkSettings.Ports;
+const bindings = ports[port];
+if (service.Id !== container || service.Image !== image || service.Config.Image !== image
+  || service.Name !== "/" + networkName || service.Config.Labels?.[label] !== scope
   || !service.Config.Env.includes("POSTGRES_DB=perfectutilitares_ci")
-  || !Object.keys(service.NetworkSettings.Networks).some(name => /^github_network_[a-f0-9]+$/.test(name))
+  || network.Name !== networkName || network.Labels?.[label] !== scope || network.Driver !== "bridge"
+  || Object.keys(networks).length !== 1 || networks[networkName]?.NetworkID !== network.Id
+  || Object.keys(network.Containers ?? {}).length !== 1 || !Object.hasOwn(network.Containers, container)
+  || Object.keys(ports).length !== 1 || bindings?.length !== 1
+  || bindings[0].HostIp !== "127.0.0.1" || bindings[0].HostPort !== "5432"
+  || service.HostConfig.Binds?.length || !service.HostConfig.Tmpfs?.[data]
+  || service.Mounts?.some(mount => mount.Type !== "tmpfs" || mount.Destination !== data)
   || service.State.Health?.Status !== "healthy") {
-  throw new Error("Refusing to access a database outside the verified CI service.");
+  throw new Error("Refusing to access a database outside the verified CI cluster.");
 }
 
 const migration = "20261114072100_escalas_scoped_access";

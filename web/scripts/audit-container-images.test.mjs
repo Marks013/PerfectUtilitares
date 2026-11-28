@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseImageTargets, trivyArchiveArgs, validImageMetadata } from "./audit-container-images.mjs";
-import { releasePostgresImage } from "./release-test-postgres.mjs";
+import { releasePostgresImage, releasePostgresVersion } from "./release-test-postgres.mjs";
 
 const current = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -14,13 +14,13 @@ const labels = {
   "org.opencontainers.image.created": "2026-11-05T18:00:00Z",
 };
 
-test("audits the four application images and the pinned PostgreSQL image by default", () => {
+test("audits all five images at the exact Git revision by default", () => {
   assert.deepEqual(parseImageTargets([], current), [
     { image: "web-app", revision: current },
     { image: "web-pdf-worker", revision: current },
     { image: "web-migrate", revision: current },
     { image: "web-escalas-solver", revision: current },
-    { image: releasePostgresImage, revision: null },
+    { image: releasePostgresImage, revision: current },
   ]);
 });
 
@@ -58,5 +58,9 @@ test("validates source, version, date and exact revision on every image", () => 
   assert.equal(validImageMetadata({ ...labels, "org.opencontainers.image.source": "https://untrusted.example" }, "0.1.0", current), false);
   assert.equal(validImageMetadata({ ...labels, "org.opencontainers.image.created": "invalid" }, "0.1.0", current), false);
   assert.equal(validImageMetadata(labels, "0.2.0", current), false);
+  const postgresLabels = { ...labels, "org.opencontainers.image.version": releasePostgresVersion };
+  assert.equal(validImageMetadata(postgresLabels, releasePostgresVersion, current), true);
+  assert.equal(validImageMetadata(postgresLabels, releasePostgresVersion, previous), false);
+  assert.equal(validImageMetadata(postgresLabels, "0.1.0", current), false);
   assert.equal(validImageMetadata(null, "0.1.0", current), false);
 });

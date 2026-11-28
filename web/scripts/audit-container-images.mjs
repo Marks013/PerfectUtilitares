@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { releasePostgresImage } from "./release-test-postgres.mjs";
+import { assertReleasePostgresImage, releasePostgresImage, releasePostgresVersion } from "./release-test-postgres.mjs";
 
 const scanner =
   "aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969";
@@ -13,7 +13,7 @@ const defaultImages = ["web-app", "web-pdf-worker", "web-migrate", "web-escalas-
 // Omitted revisions still require HEAD; never infer trust from an image's label.
 export function parseImageTargets(args, revision) {
   return (args.length ? args : defaultImages).map((arg) => {
-    if (arg === releasePostgresImage) return { image: arg, revision: null };
+    if (arg === releasePostgresImage) return { image: arg, revision };
     const parts = arg.split("=");
     const [image, explicitRevision] = parts;
     if (parts.length > 2 || !image || image === releasePostgresImage || image.startsWith("-") || /\s/.test(image) ||
@@ -76,7 +76,6 @@ function main() {
   const expectedRevision = revisionResult.stdout.trim();
   const targets = parseImageTargets(process.argv.slice(2), expectedRevision);
   for (const target of targets) {
-    if (target.revision === null) continue;
     const commit = spawnSync("git", ["cat-file", "-e", target.revision + "^{commit}"], { encoding: "utf8" });
     if (commit.error) throw commit.error;
     if (commit.status !== 0) {
@@ -106,9 +105,16 @@ function main() {
     if (typeof id !== "string" || !/^sha256:[a-f0-9]{64}$/.test(id)) {
       throw new Error(`Identidade da imagem indisponível: ${image}`);
     }
-    if (revision === null) {
-      console.log(`Imagem externa fixada por digest: ${image}`);
-    } else if (!validImageMetadata(labels, packageVersion, revision)) {
+    if (image === releasePostgresImage) {
+      try {
+        assertReleasePostgresImage(process.env, () => id);
+      } catch (error) {
+        console.error(error.message);
+        failed = true;
+      }
+    }
+    const version = image === releasePostgresImage ? releasePostgresVersion : packageVersion;
+    if (!validImageMetadata(labels, version, revision)) {
       console.error(`Rastreabilidade OCI invalida em ${image}.`);
       failed = true;
     } else {

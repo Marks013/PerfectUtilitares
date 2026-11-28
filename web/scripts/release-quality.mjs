@@ -3,7 +3,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
+import {
+  assertReleasePostgresImage, releasePostgresImageId, releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId,
+} from "./release-test-postgres.mjs";
 
 const steps = ["quality:code", "test:e2e:isolated"];
 const codeChecks = ["prisma:validate", "typecheck", "lint", "test:ops", "test:coverage", "quality:dead-code", "quality:module-size", "quality:route-tests"];
@@ -69,9 +71,12 @@ export function qualityProfile(env = process.env, args = []) {
   });
   if (forbidden.length) throw new Error(`Perfil de quality limitado ou externo: ${forbidden.sort().join(", ")}`);
   const releasePg = releaseTestPostgresId(env);
+  if (!releasePg && env.PERFECTUTILITARES_POSTGRES_IMAGE_ID !== undefined) {
+    throw new Error("A prova da imagem PostgreSQL exige um banco descartável de release explícito.");
+  }
   return {
     mode: "complete-isolated-development-v1",
-    ...(releasePg ? { isolatedPostgres: digest(releasePg) } : {}),
+    ...(releasePg ? { isolatedPostgres: digest(releasePg), postgresImage: releasePostgresImageId(env) } : {}),
     privateCsv: Boolean(env.E2E_REAL_CSV_PATH), privateAbsences: Boolean(env.E2E_REAL_ABSENCES_PATH),
     privatePdf: Boolean(env.PDF_REGRESSION_SOURCE), emptyCatalog: env.E2E_EMPTY_TURNO_CATALOG === "1",
     ci: Boolean(env.CI), events: env.EVENTS_ENABLED === "true",
@@ -113,6 +118,10 @@ export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = exe
     count++;
   }
   const profile = qualityProfile(env);
+  if (profile.postgresImage) {
+    assertReleasePostgresImage(env, tag => run("docker",
+      ["image", "inspect", "--format", "{{.Id}}", tag], { cwd, env, capture: true }));
+  }
   const npm = run("npm", ["--version"], { cwd, env, capture: true });
   const installedLock = path.join(cwd, "node_modules", ".package-lock.json");
   const revision = profile.isolatedPostgres ? run("git", ["rev-parse", "HEAD"], { cwd: root, env, capture: true }) : undefined;
@@ -138,13 +147,15 @@ export function assertReleaseQuality({ cwd = process.cwd(), env = process.env, r
   return snapshot;
 }
 
-export function runReleaseQuality({ cwd = process.cwd(), env = process.env, run = execute, now = Date.now, args = [] } = {}) {
+export function runReleaseQuality({
+  cwd = process.cwd(), env = process.env, run = execute, now = Date.now, args = [], inspectDatabase = releaseTestDatabase,
+} = {}) {
   const file = receiptPath(cwd, env, run);
   rmSync(file, { force: true }); // A failed or filtered rerun never leaves an old approval.
   qualityProfile(env, args);
   const selected = releaseTestPostgresId(env);
   const checkEnv = selected
-    ? { ...env, DATABASE_URL: releaseTestDatabaseUrl(releaseTestDatabase(env)).toString() }
+    ? { ...env, DATABASE_URL: releaseTestDatabaseUrl(inspectDatabase(env)).toString() }
     : env;
   const before = sourceSnapshot(cwd, env, run);
   const completed = [];
