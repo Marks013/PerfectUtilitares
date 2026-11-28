@@ -176,6 +176,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                 ) : null}
                 {workPreview ? (
                   <div className="flex h-full items-center justify-center p-6">
+                    {/* biome-ignore lint/performance/noImgElement: preview local do editor 3x4 */}
                     <img
                       src={workPreview.url}
                       alt=""
@@ -247,6 +248,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                         maxHeight: "440px",
                       }}
                     >
+                      {/* biome-ignore lint/performance/noImgElement: preview local recortado do editor 3x4 */}
                       <img
                         src={previewUrl}
                         alt=""

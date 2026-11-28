@@ -149,6 +149,7 @@ function SortableImage({
           <X className="size-4" aria-hidden="true" />
         </button>
       </div>
+      {/* biome-ignore lint/performance/noImgElement: preview local criado com URL.createObjectURL */}
       <img src={item.url} alt="" />
       <footer title={item.file.name}>{item.file.name}</footer>
     </article>
