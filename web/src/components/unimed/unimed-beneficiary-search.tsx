@@ -130,30 +130,36 @@ export function UnimedBeneficiarySearch({
   const [pricingContext, setPricingContext] =
     useState<UnimedPricingContext | null>(null);
   const requestSequence = useRef(0);
-  const requestController = useRef<AbortController | null>(null);
+  const pendingRequest = useRef<{ url: string; controller: AbortController } | null>(null);
+  const scheduledSearch = useRef<number | undefined>(undefined);
   const queryMode = detectedSearchMode(query);
+
+  const cancelScheduledSearch = useCallback(() => {
+    window.clearTimeout(scheduledSearch.current);
+    scheduledSearch.current = undefined;
+  }, []);
 
   const search = useCallback(
     async (requestedQuery = query) => {
       const normalizedQuery = requestedQuery.trim();
       if (!isValidUnimedBeneficiaryQuery(normalizedQuery)) return;
 
-      requestController.current?.abort();
+      cancelScheduledSearch();
+      const dateQuery = referenceDate
+        ? `&referenceDate=${encodeURIComponent(referenceDate)}`
+        : "";
+      const url = `/api/unimed/beneficiaries?q=${encodeURIComponent(normalizedQuery)}${dateQuery}`;
+      if (pendingRequest.current?.url === url) return;
+      pendingRequest.current?.controller.abort();
       const controller = new AbortController();
-      requestController.current = controller;
+      pendingRequest.current = { url, controller };
       const sequence = ++requestSequence.current;
       setIsSearching(true);
       setError(null);
       setHasSearched(true);
 
       try {
-        const dateQuery = referenceDate
-          ? `&referenceDate=${encodeURIComponent(referenceDate)}`
-          : "";
-        const response = await fetch(
-          `/api/unimed/beneficiaries?q=${encodeURIComponent(normalizedQuery)}${dateQuery}`,
-          { cache: "no-store", signal: controller.signal },
-        );
+        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(await readSearchError(response));
         const body = (await response.json()) as {
           searchMode?: BeneficiarySearchMode;
@@ -178,18 +184,21 @@ export function UnimedBeneficiarySearch({
             : "Não foi possível pesquisar beneficiários.",
         );
       } finally {
-        if (sequence === requestSequence.current) setIsSearching(false);
+        if (sequence === requestSequence.current) {
+          pendingRequest.current = null;
+          setIsSearching(false);
+        }
       }
     },
-    [query, referenceDate],
+    [cancelScheduledSearch, query, referenceDate],
   );
 
   useEffect(() => {
     const normalizedQuery = query.trim();
     if (!isValidUnimedBeneficiaryQuery(normalizedQuery)) {
       requestSequence.current += 1;
-      requestController.current?.abort();
-      requestController.current = null;
+      pendingRequest.current?.controller.abort();
+      pendingRequest.current = null;
       setResults([]);
       setPricingContext(null);
       setError(null);
@@ -198,13 +207,13 @@ export function UnimedBeneficiarySearch({
       return;
     }
 
-    const timer = window.setTimeout(() => void search(normalizedQuery), 350);
-    return () => window.clearTimeout(timer);
-  }, [query, search]);
+    scheduledSearch.current = window.setTimeout(() => void search(normalizedQuery), 350);
+    return cancelScheduledSearch;
+  }, [cancelScheduledSearch, query, search]);
 
   useEffect(
     () => () => {
-      requestController.current?.abort();
+      pendingRequest.current?.controller.abort();
     },
     [],
   );

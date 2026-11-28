@@ -9,28 +9,33 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/unimed/acesso");
     const unlock = await page.request.post("/api/unimed/access/session", {
+      timeout: 30_000,
       headers: { origin: new URL(page.url()).origin },
       data: { password },
     });
     expect(unlock.status()).toBe(200);
 
-    await page.route("**/api/unimed/beneficiaries?**", (route) => route.fulfill({
-      json: {
-        beneficiaries: [{
-          id: "feedback-holder", registration: "4954", fullName: "Titular de teste",
-          cpf: "12345678901", birthDate: "1990-01-01", inclusionDate: "2026-08-01",
-          category: "HOLDER", relationship: null, planCode: "01", planName: "Unimed",
-          accommodation: "Enfermaria", hasAddon: false, branch: null,
-          pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
-          dependents: [{
-            id: "feedback-dependent", fullName: "Dependente de teste", birthDate: "2010-01-01",
-            inclusionDate: "2026-08-01", planCode: "01", hasAddon: false,
-            pricing: { status: "RESOLVED", age: 16, planCode: "01", companyAmount: "150.00", employeeAmount: "0" },
+    let beneficiarySearchRequests = 0;
+    await page.route("**/api/unimed/beneficiaries?**", (route) => {
+      beneficiarySearchRequests += 1;
+      return route.fulfill({
+        json: {
+          beneficiaries: [{
+            id: "feedback-holder", registration: "4954", fullName: "Titular de teste",
+            cpf: "12345678901", birthDate: "1990-01-01", inclusionDate: "2026-08-01",
+            category: "HOLDER", relationship: null, planCode: "01", planName: "Unimed",
+            accommodation: "Enfermaria", hasAddon: false, branch: null,
+            pricing: { status: "RESOLVED", age: 36, planCode: "01", companyAmount: "210.00", employeeAmount: "61.26" },
+            dependents: [{
+              id: "feedback-dependent", fullName: "Dependente de teste", birthDate: "2010-01-01",
+              inclusionDate: "2026-08-01", planCode: "01", hasAddon: false,
+              pricing: { status: "RESOLVED", age: 16, planCode: "01", companyAmount: "150.00", employeeAmount: "0" },
+            }],
           }],
-        }],
-        pricingContext: { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] },
-      },
-    }));
+          pricingContext: { referenceDate: "2026-08-20", billingClosure: "OPEN", dataCompetency: { year: 2026, month: 8 }, addonPrices: [] },
+        },
+      });
+    });
     let requests = 0;
     let fail = false;
     let holdManualPricing = false;
@@ -78,6 +83,7 @@ for (const width of [1280, 390]) {
     await search.press("Enter");
     const results = page.getByRole("region", { name: "Resultados da pesquisa" });
     await expect(results).toBeVisible();
+    await expect(search).toHaveAttribute("aria-busy", "false");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Buscar agora" })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -143,6 +149,7 @@ for (const width of [1280, 390]) {
     await expect(calculate).toHaveText("Recalcular exclusão");
     await editable.getByLabel("Data de nascimento").fill("2009-01-01");
     await expect(editable.getByLabel("Valor da tabela", { exact: true })).toHaveValue("175,00");
+    expect(beneficiarySearchRequests).toBe(1);
     await editable.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("unimed-manual-pricing.png") });
     await page.getByRole("button", { name: "Limpar formulário" }).click();
