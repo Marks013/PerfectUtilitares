@@ -27,10 +27,11 @@ export function parseImageTargets(args, revision) {
 export function trivyArchiveArgs(archive, cacheDir) {
   return [
     "run", "--rm", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+    ...(process.getuid && process.getgid ? ["--user", `${process.getuid()}:${process.getgid()}`] : []),
     "--volume", archive + ":/image.tar:ro",
-    "--volume", cacheDir + ":/root/.cache/trivy",
+    "--volume", cacheDir + ":/trivy-cache",
     scanner,
-    "image", "--input", "/image.tar", "--scanners", "vuln",
+    "image", "--cache-dir", "/trivy-cache", "--input", "/image.tar", "--scanners", "vuln",
     "--severity", "HIGH,CRITICAL", "--exit-code", "1",
   ];
 }

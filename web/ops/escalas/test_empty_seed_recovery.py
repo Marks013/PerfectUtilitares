@@ -22,7 +22,7 @@ def scenario(mode='REST_ONLY', one_person=False):
     dates = [(first + timedelta(days=index)).isoformat() for index in range(35)]
     rests = {'2026-11-29', '2026-12-04', '2026-12-06', '2026-12-10',
              '2026-12-14', '2026-12-16', '2026-12-20', '2026-12-23',
-             '2026-12-27', '2026-12-31'}
+             '2026-12-27', '2026-12-30'}
     people = [dict(id=f'p{index:02}', sector='SYNTHETIC', role='Synthetic role',
                    weeklyHours=42, scheduleMode='TIMED', shiftIds=['T'],
                    activeFrom='2020-01-01', fixedOffDays=[], preferredOffDays=[],

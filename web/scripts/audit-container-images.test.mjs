@@ -27,6 +27,11 @@ test("audits the four application images and the pinned PostgreSQL image by defa
 test("scans a read-only image archive without exposing the container daemon", () => {
   const args = trivyArchiveArgs("/tmp/audit/image.tar", "/tmp/audit-cache");
   assert.ok(args.includes("/tmp/audit/image.tar:/image.tar:ro"));
+  assert.ok(args.includes("/tmp/audit-cache:/trivy-cache"));
+  assert.equal(args[args.indexOf("--cache-dir") + 1], "/trivy-cache");
+  if (process.getuid && process.getgid) {
+    assert.equal(args[args.indexOf("--user") + 1], `${process.getuid()}:${process.getgid()}`);
+  }
   assert.equal(args[args.indexOf("--input") + 1], "/image.tar");
   assert.equal(args[args.indexOf("--exit-code") + 1], "1");
   assert.ok(args.every(arg => !arg.includes("docker.sock")));

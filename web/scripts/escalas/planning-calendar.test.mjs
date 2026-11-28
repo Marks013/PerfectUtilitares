@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { planningMonthPeriod, planningWeekEnd, planningWeekStart, planningWeeks, planningWeekStartsOn }
+import { isDecember2026Cutover, planningMonthPeriod, planningWeekEnd, planningWeekStart, planningWeeks, planningWeekStartsOn }
   from '../../src/lib/escalas/planning-calendar.ts';
 
 const sunday = { planningWeekStartsOn: 'SUNDAY' };
@@ -40,7 +40,11 @@ test('December 2026 splits exactly at the civil boundaries and the intervening S
   const period = planningMonthPeriod('2026-12', sunday);
   assert.deepEqual(period, { startDate: '2026-12-01', endDate: '2026-12-31' });
   assert.deepEqual(planningWeeks({ ...period, ...sunday }).map(week => week.dates.length), [5, 7, 7, 7, 5]);
-  assert.throws(() => planningWeeks({ ...period, planningWeekStartsOn: 'MONDAY' }));
+  const civilMonday = { ...period, planningWeekStartsOn: 'MONDAY' };
+  assert.equal(isDecember2026Cutover(civilMonday), false);
+  assert.deepEqual(planningWeeks(civilMonday).map(week => week.dates.length), [6, 7, 7, 7, 4]);
+  assert.deepEqual(planningMonthPeriod('2026-12', civilMonday),
+    { startDate: '2026-11-30', endDate: '2027-01-03' });
   assert.deepEqual(planningWeeks({ startDate: '2026-11-29', endDate: '2027-01-02', ...sunday }).map(week => week.dates.length),
     [7, 7, 7, 7, 7]);
 });

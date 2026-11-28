@@ -47,7 +47,7 @@ test("switching, cancelling and adding never silently discard an unapplied emplo
     await page.locator('[aria-controls="escala-area-team"]').click();
     await page.locator("#escala-team-restrictions > summary").click();
     const edit = (name: string) => page.getByRole("button", { name: `Editar ${name}`, exact: true });
-    const name = page.getByLabel("Nome completo", { exact: true });
+    const name = page.locator("#escala-employee-editor").getByLabel("Nome completo", { exact: true });
     const dialog = page.getByRole("alertdialog", { name: "Descartar edição não aplicada?" });
     const keep = () => dialog.getByRole("button", { name: "Continuar editando", exact: true }).click();
 

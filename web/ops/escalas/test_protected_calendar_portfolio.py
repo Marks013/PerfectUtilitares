@@ -97,6 +97,10 @@ class ProtectedCalendarPortfolioTests(unittest.TestCase):
     def test_signature_lock_choice_and_boundaries_refuse_without_relabelling(self):
         people, dates, active, baseline, choices, metrics, policy = context()
         donor, recipient = people[0], people[1]
+        # Fix the template edge so this test measures future-boundary validation,
+        # regardless of which other free days the portfolio ranks first.
+        baseline[donor['id'], dates[-1]].update(
+            kind='WORK', shiftId=donor['shiftIds'][0], locked=True)
         generated = hints.balanced_rest_hints([donor], dates, active, baseline, choices,
             metrics, policy, instant, sunday_limit, deadline=time.monotonic() + 5)
         entries = generated[donor['id']]
