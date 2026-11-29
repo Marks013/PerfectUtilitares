@@ -3,7 +3,7 @@ import { EscalaError, type EscalaActor } from "./access";
 import { type admitCandidateReference, selectCandidateReference } from "./candidate-reference.server";
 import { admitDecemberOriginReference } from "./december-origin-reference";
 import { isDecember2026Cutover } from "./planning-calendar";
-import { compareCompetingRestPresence, competingRestCoverageZeros, preservesCompetingRestCoverage } from "./competing-rest-coverage";
+import { compareCompetingRestConcentration, compareCompetingRestPresence, competingRestConcentration, competingRestCoverageZeros, preservesCompetingRestCoverage } from "./competing-rest-coverage";
 import { alignPersistedCoverageTarget, compareRosterCoverage, preservesAdmittedDecemberCoverage } from "./roster-quality";
 import { escalaInputSchema } from "./schema";
 import type { solveEscala } from "./solver-client";
@@ -71,6 +71,11 @@ export async function calculateWithDecemberFallback(
 
 export function selectDecemberCandidate(admitted: Admission, candidate: EscalaInput, saved: EscalaInput, origin?: EscalaInput, retainedReference = false, protectedRestSpacing = false) {
   if (!origin) {
+    if (admitted.input && isDecember2026Cutover(candidate) && candidate.generationMode !== "HOURS_ONLY"
+      && compareCompetingRestConcentration(competingRestConcentration(admitted.input), competingRestConcentration(candidate)) > 0
+      && preservesCompetingRestCoverage(competingRestCoverageZeros(admitted.input), competingRestCoverageZeros(candidate))) {
+      return { input: candidate, comparison: { admission: "ADMITTED" as const, selection: "CANDIDATE_SELECTED" as const, reason: "REST_CONCENTRATION_IMPROVED" } };
+    }
     if (protectedRestSpacing && admitted.input) {
       const current = competingRestCoverageZeros(candidate);
       const previous = competingRestCoverageZeros(admitted.input);

@@ -1,4 +1,4 @@
-import { isDecember2026Cutover, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
+import { isCivilMonthPeriod, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
 
 const DAY_MS = 86_400_000;
 const branchFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -36,7 +36,7 @@ export function dateRange(start: string, end: string): string[] {
 
 /** Calendar weeks for calculations that also accept unvalidated legacy previews. */
 export function planningWeekDates(input: PlanningPeriod & PlanningCalendar): string[][] {
-  if (isDecember2026Cutover(input)) return planningWeeks(input).map(week => week.dates);
+  if (isCivilMonthPeriod(input)) return planningWeeks(input).map(week => week.dates);
   const days = dateRange(input.startDate, input.endDate);
   return days.filter((_, index) => index % 7 === 0).map((_, index) => days.slice(index * 7, index * 7 + 7));
 }

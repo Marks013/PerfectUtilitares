@@ -8,7 +8,7 @@ import { carryMonthlyConfiguration, precedingMonth, scheduledMonth } from "./mon
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 
-/** Runs behind the same tenant transaction and permission lock as CREATE_MONTH. */
+/** Resolve a current revision within the caller's already authorized tenant and branch. */
 export async function precedingSchedule(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput) {
   const visibleMonth = scheduledMonth(target);
   if (!visibleMonth) return;

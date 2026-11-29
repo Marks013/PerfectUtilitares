@@ -13,7 +13,7 @@ import { escalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
-const query = z.object({ id: z.string().min(1).max(100), format: z.enum(["pdf", "xlsx"]), mode: z.enum(["rest", "hours", "both"]).default("both"), revision: z.coerce.number().int().min(1).max(2_000_000_000).optional(), separateSectors: z.enum(["true", "false"]).default("false"), projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]).default("BASIC_SCHEDULE") });
+const query = z.object({ id: z.string().min(1).max(100), format: z.enum(["pdf", "xlsx"]), mode: z.enum(["rest", "hours", "both"]).default("both"), revision: z.coerce.number().int().min(1).max(2_000_000_000).optional(), separateSectors: z.enum(["true", "false"]).default("true"), projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]).default("BASIC_SCHEDULE") });
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     if (isHoursReferenceOnly(workspace.input) && !workspace.validation.valid) return jsonError(409, "ESCALA_HOURS_REFERENCE_INVALID", "Confira os horários indicados antes de exportar as referências.");
     if (workspace.input.needsRegeneration || workspace.input.policy.maxConsecutiveWorkDays > 5) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");
     const pdf = parsed.data.format === "pdf";
-    const separateSectors = false;
+    const separateSectors = pdf && parsed.data.separateSectors === "true";
     // Authorization and stale-scenario checks deliberately precede all cache access.
     const descriptor = createEscalaExportDescriptor({ contentVersion: ESCALA_EXPORT_CONTENT_VERSION, tenantId: guard.actor.tenantId,
       workspaceId: workspace.id, branchCode: workspace.input.branchCode, revision: workspace.revision, mode: parsed.data.mode,

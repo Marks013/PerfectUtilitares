@@ -2,6 +2,7 @@ import { absoluteMinute, addDays as importDate, dateRange, dayOfWeek, visibleDat
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { keepsPriorityLeader } from "./movement";
 import { keepsSaturdayBalance } from "./saturday-balance";
+import { introducesDecemberHolidayRest } from "./holiday-rest";
 import { polishEqualClockRestPairs } from "./paired-rest-polish";
 import { regularRestQuality } from "./rest-spacing";
 import { exchangeRestImprovement, exchangeRestRepair } from "./rest-exchange";
@@ -40,7 +41,7 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
   const exactDeadline = deadline - Math.min(350, allotted / 2);
   for (let pass = 0; pass < 3 && performance.now() < exactDeadline; pass++) {
     const spaced = polishEqualClockRestPairs(proposal, validation, exactDeadline);
-    if (spaced === proposal) break;
+    if (spaced === proposal || introducesDecemberHolidayRest(proposal, spaced)) break;
     proposal = spaced;
     best = spaced;
     validation = validateEscala(spaced);
@@ -51,7 +52,7 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
     if (next === proposal) next = refinePass(proposal, deadline - 120, state, validation);
     if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = exchangeRestRepair(proposal, validation, deadline - 120);
     if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = repairUntimedRests(proposal, validation, deadline - 120);
-    if (next === proposal) break;
+    if (next === proposal || introducesDecemberHolidayRest(proposal, next)) break;
     proposal = next;
     validation = validateEscala(proposal);
     if (validation.valid) {
@@ -60,7 +61,8 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
         // A legacy pattern must become valid before attempting to improve Sunday service.
         if (state.checked < 32 && performance.now() < deadline - 160) {
           const sunday = refinePass(proposal, deadline - 120, state, validation, true);
-          if (sunday !== proposal && validateEscala(sunday).valid && performance.now() < deadline) best = sunday;
+          if (sunday !== proposal && !introducesDecemberHolidayRest(proposal, sunday)
+            && validateEscala(sunday).valid && performance.now() < deadline) best = sunday;
         }
         break;
       }

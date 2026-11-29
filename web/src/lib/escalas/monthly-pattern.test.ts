@@ -1,4 +1,4 @@
-import { newEmployee } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { describe, expect, it } from "vitest";
 import { dayOfWeek, visibleDates } from "./dates";
 import { newLegacyInput } from "./legacy-calendar-test-fixture";
@@ -17,8 +17,8 @@ function setup(rest: (date: string, offset: number) => boolean = date => [4, 6].
   target.policy = { ...target.policy, holidayDates: [], closedDates: [], authorizedHolidayDates: [], paidHolidayDates: [] };
   source.shifts = [clock];
   target.shifts = [{ ...clock, id: "approved-clock", name: "Atual" }];
-  source.employees = [{ ...newEmployee(40, clock.id), id: "previous", registration: "0007", sector: "Caixa" }];
-  target.employees = [{ ...newEmployee(40, "approved-clock"), id: "current", registration: "0007", sector: "Caixa" }];
+  source.employees = [{ ...newEmployee(40, clock.id), id: "previous", registration: "0007", sector: "Caixa", offMode: "FIXED", fixedOffDays: [4, 6] }];
+  target.employees = [{ ...newEmployee(40, "approved-clock"), id: "current", registration: "0007", sector: "Caixa", offMode: "FIXED", fixedOffDays: [4, 6] }];
   source.assignments = visibleDates(source).map((date, offset) => rest(date, offset)
     ? { employeeId: "previous", date, kind: "OFF", locked: true }
     : { employeeId: "previous", date, kind: "WORK", shiftId: clock.id, locked: true });
@@ -49,6 +49,8 @@ describe("monthly operational pattern", () => {
 
   it("continues the 14-day phase and refuses inconsistent or under-observed alternation", () => {
     const { source, target } = setup((date, offset) => dayOfWeek(date) === 4 || offset % 14 === 0);
+    target.employees[0].offMode = "VARIABLE";
+    target.employees[0].fixedOffDays = [];
     const next = inheritMonthlyPattern(target, source);
     expect(on(next, "2026-12-06")?.kind).toBe("WORK");
     expect(on(next, "2026-12-13")?.kind).toBe("OFF");
@@ -91,5 +93,56 @@ describe("monthly operational pattern", () => {
     for (const unsuitable of [wrongBranch, skippedMonth, ambiguous]) expect(inheritMonthlyPattern(target, unsuitable)).toBe(target);
     const hoursOnly: EscalaInput = { ...target, generationMode: "HOURS_ONLY" };
     expect(inheritMonthlyPattern(hoursOnly, source)).toBe(hoursOnly);
+  });
+
+  it("inherits a proven weekly pattern despite the exceptional partial weeks of December 2026", () => {
+    const source = newInput("07", "Loja", "2026-12", 40);
+    const target = newInput("07", "Loja", "2027-01", 40);
+    source.shifts = [clock];
+    target.shifts = [{ ...clock, id: "approved-clock" }];
+    source.employees = [{ ...newEmployee(40, clock.id), id: "previous", registration: "0007", activeFrom: "2026-12-01",
+      offMode: "FIXED", fixedOffDays: [4, 6] }];
+    target.employees = [{ ...source.employees[0], id: "current", shiftIds: ["approved-clock"] }];
+    const extraRests = new Set(["2026-12-01", "2026-12-31"]);
+    source.assignments = visibleDates(source).map((date): EscalaAssignment => [4, 6].includes(dayOfWeek(date)) || extraRests.has(date)
+      ? { employeeId: "previous", date, kind: "OFF" }
+      : { employeeId: "previous", date, kind: "WORK", shiftId: clock.id });
+    target.policy.holidayDates = target.policy.closedDates = target.policy.paidHolidayDates = ["2027-01-01"];
+    const inherited = inheritMonthlyPattern(target, source);
+    expect(on(inherited, "2027-01-01")).toMatchObject({ kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true });
+    expect(on(inherited, "2027-01-03")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    expect(on(inherited, "2027-01-05")).toMatchObject({ kind: "WORK", shiftId: "approved-clock", monthlyCarry: true });
+    const absence: EscalaAssignment = { employeeId: "current", date: "2027-01-20", kind: "ABSENCE", absenceSource: "MANUAL", locked: true };
+    const variable = { ...target, employees: [{ ...target.employees[0], offMode: "VARIABLE" as const, fixedOffDays: [] }], assignments: [absence] };
+    const rotated = inheritMonthlyPattern(variable, source);
+    expect(on(rotated, "2027-01-01")).toMatchObject({ kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true });
+    expect(on(rotated, "2027-01-05")).toBeUndefined();
+    expect(on(rotated, "2027-01-12")).toBeUndefined();
+    expect(on(rotated, "2027-01-20")).toBe(absence);
+    expect(on(rotated, "2027-01-21")).toMatchObject({ kind: "WORK", shiftId: "approved-clock", monthlyCarry: true });
+    expect(on(rotated, "2027-01-31")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    const legacySunday = { ...source, branchCode: "02", assignments: visibleDates(source).map((date): EscalaAssignment =>
+      [1, 5].includes(dayOfWeek(date))
+        ? { employeeId: "previous", date, kind: "OFF" }
+        : { employeeId: "previous", date, kind: "WORK", shiftId: clock.id }) };
+    const sundayClosed = { ...target, branchCode: "02", restRulesVersion: 1 as const,
+      employees: [{ ...target.employees[0], fixedOffDays: [1, 5] }] };
+    const branch = inheritMonthlyPattern(sundayClosed, legacySunday);
+    expect(on(branch, "2027-01-02")).toBeUndefined();
+    expect(on(branch, "2027-01-03")).toBeUndefined();
+    expect(on(branch, "2027-01-04")).toMatchObject({ kind: "WORK", shiftId: "approved-clock" });
+    const conflicting = { ...source, assignments: source.assignments.map(day => day.date === "2026-12-08"
+      ? { employeeId: "previous", date: day.date, kind: "OFF" as const } : day) };
+    const underObserved = { ...source, assignments: source.assignments.filter(day => !["2026-12-06", "2026-12-13"].includes(day.date)) };
+    expect(inheritMonthlyPattern(target, conflicting)).toBe(target);
+    expect(inheritMonthlyPattern(target, underObserved)).toBe(target);
+    const following = newInput("07", "Loja", "2027-02", 40);
+    following.shifts = target.shifts;
+    following.employees = target.employees;
+    const JanuaryWithException = { ...target, assignments: visibleDates(target).map((date): EscalaAssignment =>
+      [4, 6].includes(dayOfWeek(date)) || date === "2027-01-02"
+        ? { employeeId: "current", date, kind: "OFF" }
+        : { employeeId: "current", date, kind: "WORK", shiftId: "approved-clock" }) };
+    expect(inheritMonthlyPattern(following, JanuaryWithException)).toBe(following);
   });
 });

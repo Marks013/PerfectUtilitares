@@ -16,8 +16,15 @@ describe("monthly carry provenance", () => {
     expect(retainMonthlyCarry(saved, { ...saved, assignments: [holiday, edited] }).assignments[1]).not.toHaveProperty("monthlyCarry");
   });
 
-  it("temporarily pins an unchanged inherited rest and restores its editability", () => {
-    const saved = setup();
+  it("keeps inherited rests flexible in a closed month without unpinning manual days", () => {
+    const manual: EscalaAssignment = { ...inherited, date: "2027-01-04", locked: true, monthlyCarry: undefined };
+    const saved = { ...setup(), assignments: [holiday, inherited, manual] };
+    const result = prepareWithMonthlyCarry(saved, input => ({ input }));
+    expect(result.input.assignments).toEqual([holiday, inherited, manual]);
+  });
+
+  it("retains temporary pins in a legacy expanded monthly plan", () => {
+    const saved = { ...setup(), startDate: "2026-12-27", endDate: "2027-02-06" };
     const result = prepareWithMonthlyCarry(saved, input => {
       expect(input.assignments[0]).toBe(holiday);
       expect(input.assignments[1].locked).toBe(true);

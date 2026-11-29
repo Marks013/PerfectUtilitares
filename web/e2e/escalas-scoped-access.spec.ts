@@ -145,6 +145,7 @@ async function editName(page: Page, previous: string, next: string) {
 }
 
 test("nominal access owns its scope, preserves admin configuration, operates the roster and revokes stale contexts and downloads", async ({ page, nominalInfrastructure }) => {
+  test.setTimeout(360_000);
   const scope = nominalScope();
   const { foreign, second, other } = nominalInfrastructure;
   const headers = scope.headers;

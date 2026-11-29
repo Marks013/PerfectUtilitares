@@ -137,14 +137,14 @@ describe("Escalas workspace model", () => {
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
   });
 
-  it("aligns normal months and clips the December 2026 transition", () => {
+  it("uses civil month dates, including December 2026", () => {
     expect(monthPeriod("2026-10")).toEqual({
-      startDate: "2026-09-27",
+      startDate: "2026-10-01",
       endDate: "2026-10-31",
     });
     expect(monthPeriod("2026-08")).toEqual({
-      startDate: "2026-07-26",
-      endDate: "2026-09-05",
+      startDate: "2026-08-01",
+      endDate: "2026-08-31",
     });
     expect(datesBetween("2026-07-26", "2026-09-05")).toHaveLength(42);
     const input = newInput("06", "Loja sintética", "2026-12", 42);

@@ -7,9 +7,11 @@ import { dateRange } from "./dates";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaSolveResult } from "./types";
 import { refineRoster } from "./roster-refinement";
+import { usesSoftMonthlyCarry } from "./monthly-carry-guard";
 import { restPairSummary } from "./rest-quality";
 import { alignPersistedCoverageTarget, compareRosterCoverage, completeRoster, frozenCoverageComparison, isOperationallyReusable, isReusableRoster, preservesAdmittedDecemberCoverage, sameCoverageScenario, selectVerifiedRoster } from "./roster-quality";
 import { validateEscala } from "./validation";
+import { decemberHolidayRestConflict, decemberHolidayRestConflictMessage, hasBlockingDecemberHolidayRest } from "./holiday-rest";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
 import { matchesRestOnlyReferences } from "./generation";
 import { logSolverRejection } from "./solver-diagnostics";
@@ -17,9 +19,12 @@ import { EscalaError } from "./errors";
 import { frozenCoverageService } from "./coverage-protection";
 import { stableEscalaJson } from "./operational-input-policy";
 import { isDecember2026Cutover } from "./planning-calendar";
-import { compareCompetingRestPresence, competingRestCoverageZeros, preservesCompetingRestCoverage, repairCompetingRestCoverage, withCompetingRestWarning } from "./competing-rest-coverage";
+import { compareCompetingRestConcentration, compareCompetingRestPresence, competingRestConcentration, competingRestCoverageZeros, preservesCompetingRestCoverage, repairCompetingRestCoverage, repairConcentratedRestCoverage, withCompetingRestWarning } from "./competing-rest-coverage";
 
 import { manualAssignmentIssues } from "./shift-catalog/manual-override";
+import { inheritedMonthlyClocks } from "./monthly-carry-clock";
+import { refineInheritedMonthlyRest } from "./monthly-rest-refinement";
+import type { MonthlySolverHints } from "./monthly-solver-hints";
 type Assignment = EscalaInput["assignments"][number];
 const assignmentKey = (day: Assignment) => `${day.employeeId}\0${day.date}`;
 
@@ -32,6 +37,7 @@ const objectiveName = z.enum(["COVERAGE", "MOVEMENT_COVERAGE", "SUNDAY_COVERAGE"
 const resultSchema = z.strictObject({
   status: z.enum(["OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN", "MODEL_INVALID"]),
   rejectionStage: z.enum(["INPUT_CHECK", "COVERAGE_CHECK", "SEARCH"]).optional(),
+  coverageReferenceAdvisory: z.literal(true).optional(),
   message: z.string().max(1000),
   wallTimeSeconds: z.number().finite().min(0).max(60),
   solverDiagnostics: z.array(z.strictObject({
@@ -142,7 +148,7 @@ function eligibleRestSpacingSeed(reference: EscalaInput, prepared: EscalaInput):
 
 export async function solveEscala(
   input: EscalaInput,
-  options?: SolverOptions & { qualityReference?: EscalaInput; admittedDecemberOrigin?: EscalaInput; preserveImplicitLocks?: boolean; onRestSpacingProtected?: () => void },
+  options?: SolverOptions & { qualityReference?: EscalaInput; admittedDecemberOrigin?: EscalaInput; preserveImplicitLocks?: boolean; onRestSpacingProtected?: () => void; monthlyHints?: MonthlySolverHints },
 ): Promise<EscalaSolveResult> {
   const started = performance.now();
   const saved = escalaInputSchema.parse(input);
@@ -151,13 +157,14 @@ export async function solveEscala(
   const administrativeDays = saved.assignments.filter(day => administrativeIds.has(day.employeeId));
   const withAdministrativeDays = (days: EscalaInput["assignments"]) => administrativeDays.length ? [...days, ...administrativeDays] : days;
   // The worker receives only protected coverage bounds, never the private source roster.
-  const { qualityReference: rawQualityReference, admittedDecemberOrigin, preserveImplicitLocks, onRestSpacingProtected, ...transportOptions } = options ?? {};
+  const { qualityReference: rawQualityReference, admittedDecemberOrigin, preserveImplicitLocks, onRestSpacingProtected, monthlyHints, ...transportOptions } = options ?? {};
   const implicit = new Map<string, Assignment>();
-  if (preserveImplicitLocks || parsed.assignments.some(day => day.monthlyCarry)) {
+  const pinMonthlyCarry = !usesSoftMonthlyCarry(parsed);
+  if (preserveImplicitLocks || pinMonthlyCarry && parsed.assignments.some(day => day.monthlyCarry)) {
     const beforePreparation = rawQualityReference ? operationalEscalaInput(escalaInputSchema.parse(rawQualityReference)) : parsed;
     const preparedDays = new Map(parsed.assignments.map(day => [assignmentKey(day), day]));
     for (const day of beforePreparation.assignments) {
-      if ((!day.monthlyCarry && (!preserveImplicitLocks || day.locked !== undefined)) || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
+      if ((!(pinMonthlyCarry && day.monthlyCarry) && (!preserveImplicitLocks || day.locked !== undefined)) || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
       const key = assignmentKey(day), prepared = preparedDays.get(key);
       if (prepared?.kind !== day.kind || prepared.shiftId !== day.shiftId || prepared.locked !== day.locked) {
         logSolverRejection("preservation", "LOCK_CHANGED");
@@ -178,6 +185,11 @@ export async function solveEscala(
   };
   // Temporary pins constrain the search. Compare and validate the roster with its persisted lock flags.
   const searchInput = implicit.size ? { ...parsed, assignments: pin(parsed.assignments) } : parsed;
+  const monthlyClocks = inheritedMonthlyClocks(searchInput, rawQualityReference ?? parsed, monthlyHints?.clocks);
+  const holidayCompatible = (roster: EscalaInput) => !hasBlockingDecemberHolidayRest(parsed, roster, preserveImplicitLocks);
+  const canReuseRoster = (roster: EscalaInput) => monthlyClocks.accepts(roster.assignments) && holidayCompatible(roster) && verifiedCompleteRoster(roster);
+  const holidayRepairRequired = !holidayCompatible(parsed);
+  const reduceConcentration = isDecember2026Cutover(parsed) && parsed.generationMode !== "HOURS_ONLY";
   const reference = admittedDecemberOrigin ?? rawQualityReference;
   const qualityReference = reference ? operationalEscalaInput(escalaInputSchema.parse(reference)) : parsed;
   if (admittedDecemberOrigin && (!isDecember2026Cutover(parsed) || !isDecember2026Cutover(qualityReference)
@@ -194,20 +206,36 @@ export async function solveEscala(
   if (admittedDecemberOrigin && (coverageComparison === null || coverageServiceProtection === null)) {
     throw new EscalaError(422, "ESCALA_COVERAGE_PROTECTION_LIMIT", "Há faixas protegidas demais para comparar com segurança. A grade salva foi mantida. Divida a revisão de cobertura por setor ou período.");
   }
-  const restSpacing = Boolean(spacingEligible && coverageComparison && coverageServiceProtection?.days.length && coverageServiceProtection.bands.length);
-  if (restSpacing) onRestSpacingProtected?.();
-  const protectCoverage = Boolean(admittedDecemberOrigin) || restSpacing;
-  const coverageMode = protectCoverage ? frozenMode : undefined;
+  let restSpacing = Boolean(spacingEligible && coverageComparison && coverageServiceProtection?.days.length && coverageServiceProtection.bands.length);
+  let protectCoverage = Boolean(admittedDecemberOrigin) || restSpacing;
+  let coverageMode: typeof frozenMode = protectCoverage ? frozenMode : undefined;
   const assess = (roster: EscalaInput) => compareRosterCoverage(qualityReference, roster, qualityReference, coverageMode);
-  const describeSpacing = (message: string, roster: EscalaInput) =>
-    restSpacing ? withCompetingRestWarning(message, competingRestCoverageZeros(roster)) : message;
+  const describeSpacing = (message: string, roster: EscalaInput) => {
+    const withZeros = restSpacing ? withCompetingRestWarning(message, competingRestCoverageZeros(roster)) : message;
+    if (!reduceConcentration) return withZeros;
+    const cases = [...competingRestConcentration(roster).values()].filter(cell => cell.role === null).length;
+    return cases ? `${withZeros} Em ${cases} combinação(ões) de setor e dia aberto, pelo menos 75% da equipe elegível ainda está de folga. Confira a cobertura antes de aplicar.` : withZeros;
+  };
   const repairSpacing = (base: EscalaInput) => restSpacing ? repairCompetingRestCoverage(base, {
     signal: options?.signal,
     pinned: day => Boolean(day.locked || implicit.has(assignmentKey(day))),
-    accepts: (incumbent, proposal) => !manualAssignmentIssues(proposal, parsed.assignments).length
+    accepts: (incumbent, proposal) => monthlyClocks.accepts(proposal.assignments) && !manualAssignmentIssues(proposal, parsed.assignments).length
       && !selectVerifiedRoster(incumbent, proposal, undefined, qualityReference, coverageMode, true).retainedReference
       && preservesAdmittedDecemberCoverage(assess(proposal)),
   }) : base;
+  const balanceSevereRest = (base: EscalaInput) => {
+    if (!reduceConcentration || !canReuseRoster(base)) return base;
+    const opts = {
+      signal: options?.signal,
+      pinned: (day: Assignment) => Boolean(day.locked || implicit.has(assignmentKey(day))),
+      accepts: (_incumbent: EscalaInput, proposal: EscalaInput) => canReuseRoster(proposal)
+        && !manualAssignmentIssues(proposal, parsed.assignments).length
+        && (!admittedDecemberOrigin || preservesAdmittedDecemberCoverage(assess(proposal))),
+    };
+    // A saved staffing estimate may rank proposals, but cannot prevent a verified local repair.
+    const withPresence = repairCompetingRestCoverage(base, opts);
+    return repairConcentratedRestCoverage(withPresence, opts);
+  };
   const repairedSpacingMessage = "Ajustamos folgas na mesma semana para recuperar a presença na equipe, sem deixar novos setores ou cargos inteiros de folga nem perder cobertura protegida.";
   // Cheap verified day exchanges seed the bounded optimizer without changing its staffing target.
   if (options?.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
@@ -215,9 +243,10 @@ export async function solveEscala(
   try {
     // Clock-only generation must compare against the original days, even if moving rest days could improve their spacing.
     const searched = restSpacing || parsed.generationMode === "HOURS_ONLY" ? searchInput : refineRoster(searchInput);
-    const proposal = searched === searchInput ? parsed
+    const local = searched === searchInput ? parsed
       : implicit.size ? { ...searched, assignments: searched.assignments.map(restore) } : searched;
-    refined = restSpacing || parsed.generationMode === "HOURS_ONLY" ? parsed : verifiedCompleteRoster(parsed)
+    const proposal = monthlyClocks.accepts(local.assignments) ? local : parsed;
+    refined = restSpacing || parsed.generationMode === "HOURS_ONLY" || !holidayCompatible(proposal) ? parsed : canReuseRoster(parsed)
       ? selectVerifiedRoster(parsed, proposal, undefined, qualityReference, coverageMode).input : proposal;
     if (admittedDecemberOrigin && refined !== parsed && !preservesAdmittedDecemberCoverage(assess(refined))) refined = parsed;
   } catch {
@@ -227,7 +256,7 @@ export async function solveEscala(
   // Never discard an established roster merely because a new rest criterion needs local repair.
   // An unrestricted fallback from an invalid old seed can lose its protected staffing quality.
   const initialValidation = validateEscala(parsed);
-  if (initialValidation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")
+  if (!holidayRepairRequired && initialValidation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")
     && !initialValidation.issues.some(issue => issue.severity === "ERROR" && issue.code !== "CONSECUTIVE_REST_LIMIT")
     && !validateEscala(refined).valid) {
     if (options?.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
@@ -241,7 +270,7 @@ export async function solveEscala(
     ...searchInput,
     assignments: workerAssignments(searchInput.assignments),
     employees: searchInput.employees.map(person => ({
-      ...person, history: workerAssignments(person.history),
+      ...monthlyClocks.forWorker(person), history: workerAssignments(person.history),
       ...(person.planningHistory ? { planningHistory: workerAssignments(person.planningHistory) } : {}),
       ...(person.planningFuture ? { planningFuture: workerAssignments(person.planningFuture) } : {}),
     })),
@@ -250,9 +279,9 @@ export async function solveEscala(
     ...(protectCoverage && coverageComparison ? { coverageComparison } : {}),
     ...(protectCoverage && coverageServiceProtection && (coverageServiceProtection.days.length || coverageServiceProtection.bands.length) ? { coverageServiceProtection } : {}),
     ...(restSpacing ? { repairDecemberPresence: true } : {}),
-    initialAssignments: refined === parsed || !verifiedCompleteRoster(refined) ? undefined : workerAssignments(pin(refined.assignments)),
+    initialAssignments: refined === parsed || !canReuseRoster(refined) ? undefined : workerAssignments(pin(refined.assignments)),
   }).catch(error => {
-    if (!restSpacing || !(error instanceof EscalaSolverError) || error.code !== "SOLVER_TIMED_OUT") throw error;
+    if ((!restSpacing && !holidayRepairRequired) || !(error instanceof EscalaSolverError) || error.code !== "SOLVER_TIMED_OUT") throw error;
     transportTimedOut = true;
     return { status: "UNKNOWN", assignments: [], message: "O cálculo de presença atingiu o prazo disponível. A grade salva foi mantida; o resultado não demonstra inviabilidade.",
       wallTimeSeconds: 0 };
@@ -263,7 +292,13 @@ export async function solveEscala(
   const preserveExcluded = (day: Assignment) => retained.has(day.employeeId)
     && (parsed.generationMode === "HOURS_ONLY" || day.kind === "HOLIDAY" || implicit.has(assignmentKey(day)));
   try {
-    const { rejectionStage, ...result } = resultSchema.parse(payload);
+    const { rejectionStage, coverageReferenceAdvisory, ...result } = resultSchema.parse(payload);
+    if (coverageReferenceAdvisory) {
+      if (!restSpacing || admittedDecemberOrigin) throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
+      restSpacing = false;
+      protectCoverage = false;
+      coverageMode = undefined;
+    }
     if (result.optimization) result.optimization = normalizeSkippedObjectives(result.optimization);
     if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
       const previous = new Map(parsed.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
@@ -294,6 +329,10 @@ export async function solveEscala(
       // Revalidate references and dates, independently of the processor's contract.
       stage = "assignment-schema";
       escalaInputSchema.parse({ ...parsed, assignments: result.assignments });
+      if (!monthlyClocks.accepts(result.assignments)) {
+        stage = "preservation"; reason = "LOCK_CHANGED";
+        throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
+      }
       if (manualAssignmentIssues({ ...parsed, assignments: result.assignments }, parsed.assignments).length) {
         stage = "independent-validation"; reason = "RULES_INVALID";
         throw new EscalaSolverError("SOLVER_RULES_INVALID");
@@ -333,26 +372,35 @@ export async function solveEscala(
     if (options?.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
     const fallbackRepair = restSpacing && (result.status === "INFEASIBLE" || result.status === "UNKNOWN") ? repairSpacing(parsed) : parsed;
     if (options?.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
-    const locallyRepaired = fallbackRepair !== parsed;
+    const locallyRepaired = fallbackRepair !== parsed && holidayCompatible(fallbackRepair);
     if (result.status === "FEASIBLE" || result.status === "OPTIMAL" || locallyRepaired) {
       stage = "selection-recheck"; reason = "RECHECK_FAILED"; details = undefined;
       const candidate = { ...parsed, assignments: result.assignments };
       let retentionReason = "REFERENCE_UNVERIFIED";
+      const concentrationImproved = !locallyRepaired && reduceConcentration
+        && compareCompetingRestConcentration(competingRestConcentration(refined), competingRestConcentration(candidate)) > 0
+        && preservesCompetingRestCoverage(competingRestCoverageZeros(refined), competingRestCoverageZeros(candidate))
+        && canReuseRoster(candidate) && (!protectCoverage || preservesAdmittedDecemberCoverage(assess(candidate)));
       let selected = locallyRepaired ? { input: fallbackRepair, retainedReference: false }
-        : verifiedCompleteRoster(refined)
-        && (!admittedDecemberOrigin || preservesAdmittedDecemberCoverage(assess(refined))) ? selectVerifiedRoster(refined, candidate,
-        reason => { retentionReason = reason; }, qualityReference, coverageMode, restSpacing)
-        : { input: candidate, retainedReference: false };
+        : !concentrationImproved && !coverageReferenceAdvisory && canReuseRoster(refined) && (!admittedDecemberOrigin || preservesAdmittedDecemberCoverage(assess(refined)))
+          ? holidayCompatible(candidate)
+            ? selectVerifiedRoster(refined, candidate, reason => { retentionReason = reason; }, qualityReference, coverageMode, restSpacing)
+            : { input: refined, retainedReference: true }
+          : { input: candidate, retainedReference: false };
       if (!locallyRepaired && restSpacing && seedZeros && !selected.retainedReference) {
         const newZeros = competingRestCoverageZeros(candidate);
-        if (!preservesAdmittedDecemberCoverage(assess(candidate))
-          || !preservesCompetingRestCoverage(seedZeros, newZeros)
-          || compareCompetingRestPresence(seedZeros, newZeros) <= 0) {
+        const preservesPresence = preservesAdmittedDecemberCoverage(assess(candidate)) && preservesCompetingRestCoverage(seedZeros, newZeros);
+        if (holidayRepairRequired && !preservesPresence) throw decemberHolidayRestConflict();
+        if (!preservesPresence || (!holidayRepairRequired && !concentrationImproved && compareCompetingRestPresence(seedZeros, newZeros) <= 0)) {
           retentionReason = "REST_SPACING_NO_GAIN";
+          if (!monthlyClocks.accepts(parsed.assignments)) {
+            stage = "preservation"; reason = "PROTECTED_ASSIGNMENT_CHANGED";
+            throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
+          }
           selected = { input: parsed, retainedReference: true };
         }
       }
-      const merit = protectCoverage ? undefined : assess(selected.input);
+      const merit = protectCoverage || coverageReferenceAdvisory || concentrationImproved ? undefined : assess(selected.input);
       if (merit?.comparable && merit.regressed) {
         // Reuse the old assignments only if their effective clocks and every protected record are still usable here.
         const oldShifts = new Map(qualityReference.shifts.map(shift => [shift.id, shift.segments]));
@@ -368,35 +416,71 @@ export async function solveEscala(
             && old.absenceSource === day.absenceSource;
         });
         const reusable = { ...parsed, assignments: qualityReference.assignments };
-        if (sameClocks && preservesDays && verifiedCompleteRoster(reusable)
+        if (sameClocks && preservesDays && canReuseRoster(reusable)
           && !manualAssignmentIssues(reusable, parsed.assignments).length && matchesHoursOnlyAssignments(parsed, reusable)
           && matchesRestOnlyReferences(parsed, reusable.assignments)) {
           selected = selectVerifiedRoster(reusable, selected.input, reason => { retentionReason = reason; }, qualityReference);
         }
       }
       const repaired = locallyRepaired ? fallbackRepair : repairSpacing(selected.input);
-      const repairedSpacing = locallyRepaired || repaired !== selected.input;
+      const repairedSpacing = locallyRepaired || (repaired !== selected.input && holidayCompatible(repaired));
       if (repairedSpacing) {
         selected = { input: repaired, retainedReference: false };
         retentionReason = "ACCEPTED";
       }
+      const balanced = balanceSevereRest(selected.input);
+      const concentrationRepaired = balanced !== selected.input;
+      let balanceUsedAdvisoryPresence = false;
+      if (concentrationRepaired) {
+        if (restSpacing && !admittedDecemberOrigin && !preservesAdmittedDecemberCoverage(assess(balanced))) {
+          restSpacing = false;
+          protectCoverage = false;
+          coverageMode = undefined;
+          balanceUsedAdvisoryPresence = true;
+        }
+        selected = { input: balanced, retainedReference: false };
+        retentionReason = "REST_CONCENTRATION_IMPROVED";
+      }
+      // A historical preference must not perturb the coverage search. Try a bounded, coverage-neutral
+      // exchange only after selecting the provisional roster; an inadmissible exchange is discarded.
+      const restPreferences = monthlyHints?.restDays;
+      let monthlyValidation: ReturnType<typeof validateEscala> | undefined;
+      if (restPreferences?.size && !protectCoverage && !selected.retainedReference && !options?.signal?.aborted) {
+        const before = selected.input;
+        const trial = refineInheritedMonthlyRest(before, restPreferences, day => implicit.has(assignmentKey(day)) || preserveExcluded(day));
+        if (trial !== before && holidayCompatible(trial) && monthlyClocks.accepts(trial.assignments) && matchesRestOnlyReferences(parsed, trial.assignments)
+          && !manualAssignmentIssues(trial, parsed.assignments).length
+          && preservesCompetingRestCoverage(competingRestCoverageZeros(before), competingRestCoverageZeros(trial))
+          && preservesAdmittedDecemberCoverage(compareRosterCoverage(before, trial, before))) {
+          const validation = validateEscala(trial);
+          if (isOperationallyReusable(validation)) {
+            selected = { input: trial, retainedReference: false };
+            monthlyValidation = validation;
+            retentionReason = "MONTHLY_REST_PREFERENCE";
+          }
+        }
+      }
       // A selector without a valid incumbent can return the proposal unchanged. It is never proof of feasibility.
       stage = "assignment-schema"; reason = "SCHEMA_INVALID";
       const finalInput = escalaInputSchema.parse({ ...parsed, assignments: selected.input.assignments });
+      if (!holidayCompatible(finalInput)) {
+        stage = "independent-validation"; reason = "RULES_INVALID";
+        throw decemberHolidayRestConflict();
+      }
       if (manualAssignmentIssues(finalInput, parsed.assignments).length) {
         stage = "independent-validation"; reason = "RULES_INVALID";
         throw new EscalaSolverError("SOLVER_RULES_INVALID");
       }
       const finalDays = new Map(finalInput.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
       stage = "preservation"; reason = "PROTECTED_ASSIGNMENT_CHANGED";
-      if (parsed.assignments.some(day => {
+      if (!monthlyClocks.accepts(finalInput.assignments) || parsed.assignments.some(day => {
         const next = finalDays.get(`${day.employeeId}\0${day.date}`);
         return day.kind === "ABSENCE" && (next?.kind !== "ABSENCE" || next.absenceSource !== day.absenceSource)
           || day.kind === "HOLIDAY" && next?.kind !== "HOLIDAY"
           || preserveExcluded(day) && (next?.kind !== day.kind || next.shiftId !== day.shiftId || next.locked !== day.locked)
           || (day.locked || implicit.has(assignmentKey(day))) && stableEscalaJson(day) !== stableEscalaJson(next);
       })) throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
-      const finalValidation = validateEscala(finalInput);
+      const finalValidation = monthlyValidation ?? validateEscala(finalInput);
       const operationallyReusable = isOperationallyReusable(finalValidation);
       const hoursOnlyMatches = matchesHoursOnlyAssignments(parsed, finalInput);
       const fixedReferencesMatch = matchesRestOnlyReferences(parsed, finalInput.assignments);
@@ -416,6 +500,7 @@ export async function solveEscala(
         reason = finalMerit.reason;
         throw new EscalaError(422, "ESCALA_FROZEN_COVERAGE_REGRESSION", "A proposta não preservou a cobertura da referência de dezembro. A grade salva foi mantida.");
       }
+      if (restSpacing) onRestSpacingProtected?.();
       const originalReferenceReusable = verifiedCompleteRoster(qualityReference);
       const comparisonNotice = !finalMerit.comparable
         ? "A proposta é válida, mas a referência anterior não é comparável por período, equipe ou jornada. Não foi afirmada melhoria operacional global."
@@ -427,7 +512,7 @@ export async function solveEscala(
       if (!comparisonNotice && finalMerit.comparable && !originalReferenceReusable) retentionReason = `REPAIR_COMPARABLE:${finalMerit.reason}`;
       const restQuality = {
         before: restPairSummary(finalMerit.comparable ? qualityReference : parsed), after: restPairSummary(selected.input),
-        search: { attempted: restSpacing || refined.assignments !== parsed.assignments || (result.optimization?.phases.some(phase => phase.objective === "REST_SPACING") ?? false),
+        search: { attempted: !!monthlyValidation || restSpacing || concentrationRepaired || concentrationImproved || refined.assignments !== parsed.assignments || (result.optimization?.phases.some(phase => phase.objective === "REST_SPACING") ?? false),
           retainedReference: selected.retainedReference, retentionReason },
         preparationSeconds: Math.round(preparationSeconds * 1000) / 1000,
         requestSeconds: Math.round((performance.now() - started)) / 1000,
@@ -435,28 +520,37 @@ export async function solveEscala(
       // Diagnostics describe the returned processor candidate, never a different retained incumbent.
       const assignmentsWithAdministrativeDays = withAdministrativeDays(finalInput.assignments);
       const wallTimeSeconds = transportTimedOut ? (performance.now() - started) / 1000 : result.wallTimeSeconds;
+      const advisoryNotice = coverageReferenceAdvisory || balanceUsedAdvisoryPresence
+        ? "A presença da grade salva foi usada como referência de conferência, não como mínimo obrigatório. Bloqueios, afastamentos e mínimos cadastrados continuam valendo."
+        : undefined;
+      if (concentrationRepaired) return { status: "FEASIBLE", outcome: { kind: "NEW_PROPOSAL" }, assignments: assignmentsWithAdministrativeDays,
+        wallTimeSeconds, restQuality, message: describeSpacing(["Redistribuímos folgas para reduzir a concentração sem criar setores ou cargos vazios e sem alterar as regras obrigatórias.", advisoryNotice, comparisonNotice].filter(Boolean).join(" "), finalInput) };
       if (repairedSpacing) return { status: "FEASIBLE", outcome: { kind: "NEW_PROPOSAL" }, assignments: assignmentsWithAdministrativeDays,
         wallTimeSeconds, restQuality, message: describeSpacing(repairedSpacingMessage, finalInput) };
+      if (monthlyValidation) return { status: "FEASIBLE", outcome: { kind: "NEW_PROPOSAL" }, assignments: assignmentsWithAdministrativeDays,
+        wallTimeSeconds, restQuality, message: `Ajustamos a proposta para respeitar folgas recorrentes do mês anterior, sem perder cobertura.${comparisonNotice ? ` ${comparisonNotice}` : ""}` };
       if (selected.retainedReference) return {
         status: "FEASIBLE", outcome: { kind: selected.input === refined && refined !== parsed ? "NEW_PROPOSAL" : "REFERENCE_RETAINED" },
         assignments: assignmentsWithAdministrativeDays, wallTimeSeconds, restQuality,
-        message: restSpacing ? describeSpacing(retainedSpacingMessage, finalInput) : "A alternativa calculada piorou uma condição protegida. Mantivemos a melhor grade verificada, sem alterar a cobertura, os bloqueios ou os afastamentos." + (comparisonNotice ? " " + comparisonNotice : ""),
+        message: describeSpacing(restSpacing ? retainedSpacingMessage : "A alternativa calculada piorou uma condição protegida. Mantivemos a melhor grade verificada, sem alterar a cobertura, os bloqueios ou os afastamentos." + (comparisonNotice ? " " + comparisonNotice : ""), finalInput),
       };
       const proposal = { ...result, outcome: { kind: "NEW_PROPOSAL" as const }, assignments: assignmentsWithAdministrativeDays, restQuality };
-      if (comparisonNotice) return {
+      if (comparisonNotice || advisoryNotice) return {
         ...proposal, status: finalMerit.comparable && finalMerit.regressed ? "FEASIBLE" : result.status,
-        message: result.message + " " + comparisonNotice,
+        message: describeSpacing([result.message, advisoryNotice, comparisonNotice].filter(Boolean).join(" "), finalInput),
       };
       return { ...proposal, message: describeSpacing(result.message, finalInput) };
     }
+    if (restSpacing) onRestSpacingProtected?.();
     if (result.status === "UNKNOWN") return { ...result,
       outcome: { kind: "SEARCH_UNFINISHED", reason: transportTimedOut ? "TIMED_OUT" : "SOLVER_UNKNOWN" },
-      message: restSpacing && !transportTimedOut ? unfinishedSpacingMessage : result.message,
+      message: holidayRepairRequired ? decemberHolidayRestConflictMessage : restSpacing && !transportTimedOut ? unfinishedSpacingMessage : result.message,
       wallTimeSeconds: transportTimedOut ? (performance.now() - started) / 1000 : result.wallTimeSeconds,
     };
     if (result.status === "INFEASIBLE") return { ...result,
       outcome: { kind: "PROVEN_INFEASIBLE", scope: protectCoverage ? "PROTECTED_MODEL" : "SCENARIO" },
-      ...(restSpacing ? { message: "O cálculo comprovou que não há solução no modelo com a cobertura protegida. A grade salva foi mantida." } : {}),
+      ...(holidayRepairRequired ? { message: decemberHolidayRestConflictMessage }
+        : restSpacing ? { message: "O cálculo comprovou que não há solução no modelo com a cobertura protegida. A grade salva foi mantida." } : {}),
       ...(rejectionStage !== undefined ? { rejectionEvidence: rejectionStage === "SEARCH" ? "MODEL_PROOF" : "PRECHECK" } : {}),
     };
     return result;
@@ -464,7 +558,9 @@ export async function solveEscala(
     if (!(error instanceof EscalaSolverError) || error.code !== "SOLVER_CANCELLED") {
       logSolverRejection(stage, reason, { ...details, issues: error instanceof z.ZodError ? error.issues : details?.issues });
     }
-    if (error instanceof EscalaSolverError || error instanceof EscalaError && error.code === "ESCALA_FROZEN_COVERAGE_REGRESSION") throw error;
+    if (error instanceof EscalaSolverError || error instanceof EscalaError && (
+      error.code === "ESCALA_FROZEN_COVERAGE_REGRESSION" || error.code === "ESCALA_DECEMBER_HOLIDAY_REST_CONFLICT"
+    )) throw error;
     if (stage === "preservation") throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
     if (reason === "MISSING_ACTIVE_DATE") throw new EscalaSolverError("SOLVER_RESPONSE_INCOMPLETE");
     throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");

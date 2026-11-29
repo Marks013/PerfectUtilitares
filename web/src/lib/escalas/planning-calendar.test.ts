@@ -64,3 +64,16 @@ describe("planning calendar in the standard quality gate", () => {
     }
   });
 });
+
+it("clips both edge weeks without importing neighbouring days, including leap years", () => {
+  const sunday = { planningWeekStartsOn: "SUNDAY" as const };
+  for (const [month, end, opening, closing] of [["2027-01", 31, 2, 1], ["2028-02", 29, 5, 3]] as const) {
+    const period = { ...sunday, startDate: month + "-01", endDate: month + "-" + end };
+    const weeks = planningWeeks(period);
+    expect(weeks[0].dates).toHaveLength(opening);
+    expect(weeks.at(-1)?.dates).toHaveLength(closing);
+    expect(weeks.flatMap(week => week.dates)).toHaveLength(end);
+    expect(planningWeekStart(period.startDate, period)).toBe(period.startDate);
+    expect(planningWeekEnd(period.endDate, period)).toBe(period.endDate);
+  }
+});

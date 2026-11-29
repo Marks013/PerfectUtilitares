@@ -10,6 +10,7 @@ import { findGenerationConflicts } from "./generation-conflicts";
 import { weeklySectorCapacity } from "./weekly-capacity";
 import { mixedWeeklyApplication } from "./mixed-week-report";
 import { validateEscala } from "./validation";
+import { repairCompetingRestCoverage } from "./competing-rest-coverage";
 
 const period = { startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" } as const;
 const id = "cutover-person";
@@ -38,6 +39,92 @@ function fixture(): EscalaInput {
 }
 
 describe("December 2026 planning transition", () => {
+  describe("December closing rest in Icaraíma", () => {
+    function closingFixture(rests: readonly string[]): EscalaInput {
+      const input = fixture();
+      input.generationMode = "DAYS_AND_HOURS";
+      input.policy.closedDates = ["2026-12-27"];
+      input.assignments = input.assignments.map(day => {
+        if (day.date < "2026-12-28") return day;
+        return rests.includes(day.date)
+          ? { employeeId: id, date: day.date, kind: "OFF" }
+          : { employeeId: id, date: day.date, kind: "WORK", shiftId: "day" };
+      });
+      return input;
+    }
+
+    const closingIssues = (input: EscalaInput, options?: Parameters<typeof validateEscala>[1]) =>
+      validateEscala(input, options).issues.filter(issue => issue.code === "ICARAIMA_DECEMBER_CLOSING_REST");
+
+    it.each(["2026-12-28", "2026-12-29", "2026-12-30"])("accepts one additional rest on %s", date => {
+      expect(closingIssues(closingFixture([date]))).toEqual([]);
+    });
+
+    it.each([
+      { label: "only the closed Sunday", rests: [] },
+      { label: "New Year's Eve instead of the allowed days", rests: ["2026-12-31"] },
+      { label: "two rests in the allowed days", rests: ["2026-12-28", "2026-12-30"] },
+    ])("rejects $label", ({ rests }) => {
+      expect(closingIssues(closingFixture(rests))).toEqual([expect.objectContaining({
+        employeeId: id, severity: "ERROR",
+      })]);
+    });
+
+    it("requires the additional rest when regenerating only rests", () => {
+      expect(closingIssues({ ...closingFixture([]), generationMode: "REST_ONLY" })).toHaveLength(1);
+    });
+
+    it("does not change hours-only runs or a published snapshot", () => {
+      const input = closingFixture([]);
+      expect(closingIssues({ ...input, generationMode: "HOURS_ONLY" })).toEqual([]);
+      expect(closingIssues(input, { publishedSnapshot: true })).toEqual([]);
+    });
+
+    it("does not extend the rule to another branch or to an open Sunday", () => {
+      const input = closingFixture([]);
+      expect(closingIssues({ ...input, branchCode: "03" })).toEqual([]);
+      expect(closingIssues({ ...input, policy: { ...input.policy, closedDates: [] } })).toEqual([]);
+    });
+
+    it("does not require the additional rest with an absence or partial employment", () => {
+      const input = closingFixture([]);
+      input.assignments = input.assignments.map(day => day.date === "2026-12-29"
+        ? { employeeId: id, date: day.date, kind: "ABSENCE" } : day);
+      expect(closingIssues(input)).toEqual([]);
+
+      const partial = closingFixture([]);
+      partial.employees[0].activeUntil = "2026-12-30";
+      partial.assignments = partial.assignments.filter(day => day.date <= "2026-12-30");
+      expect(closingIssues(partial)).toEqual([]);
+    });
+  });
+
+  it("recovers the closing week first without using New Year's Eve as a rest donor", () => {
+    const input = fixture();
+    const base = input.employees[0];
+    input.employees = ["a", "b", "c", "d", "e", "f"].map((employeeId, index) => ({
+      ...base, id: employeeId, registration: employeeId,
+      sector: index < 2 ? "Fechamento" : "Outro setor", role: index < 4 ? "Papel A" : "Papel B",
+    }));
+    input.assignments = input.employees.flatMap((person): EscalaInput["assignments"] => {
+      const closing = person.sector === "Fechamento";
+      return [{ employeeId: person.id, date: closing ? "2026-12-28" : "2026-12-14", kind: "OFF" },
+        ...(closing ? ["2026-12-31", "2026-12-30"] : ["2026-12-15"]).map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId: "day" }))];
+    });
+    const accepted: string[] = [];
+    const repaired = repairCompetingRestCoverage(input, { pinned: day => Boolean(day.locked), accepts: (before, after) => {
+      const resumed = after.assignments.find((day, i) => day.kind === "WORK" && before.assignments[i].kind === "OFF");
+      if (!resumed || accepted.length) return false;
+      accepted.push(resumed.date);
+      return true;
+    } });
+    expect(accepted).toEqual(["2026-12-28"]);
+    expect(repaired.assignments.filter(day => day.date === "2026-12-28" && day.kind === "WORK")).toHaveLength(1);
+    for (const assignment of input.assignments.filter(day => day.date === "2026-12-30")) assignment.locked = true;
+    expect(repairCompetingRestCoverage(input, { pinned: day => Boolean(day.locked), accepts: () => true }).assignments
+      .filter(day => day.date === "2026-12-31").every(day => day.kind === "WORK")).toBe(true);
+  });
+
   it("uses neighboring history for continuity without crediting it as a December rest", () => {
     const input = fixture();
     input.employees[0].activeFrom = "2026-11-01";

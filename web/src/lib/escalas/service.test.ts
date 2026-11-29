@@ -19,6 +19,8 @@ import { withFixedRestSlots } from "./fixed-rest";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
+import { newInput } from "../../components/escalas/workspace-model";
+import { preparedShiftSignature } from "./preparation";
 
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 const mocks = vi.hoisted(() => ({
@@ -342,6 +344,13 @@ describe("canonical scheduling branch service", () => {
     const saved = await saveEscala(actor, "w1", 1, next);
     expect(saved.input.needsRegeneration).not.toBe(true);
     expect(saved.validation.valid).toBe(true);
+  });
+  it("requires converting an expanded January draft before solving without changing its records", async () => {
+    const value = { ...period("2026-12-27", 6), visibleMonth: "2027-01", planningWeekStartsOn: "SUNDAY" as const };
+    useCurrent(value);
+    await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_CIVIL_MONTH_REQUIRED" });
+    expect(mocks.solve).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
   });
   it("rejects incomplete HOURS_ONLY baselines before calling the solver", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.assignments.pop(); useCurrent(value);
@@ -1080,6 +1089,32 @@ describe("Escalas revision service", () => {
     expect(unfinished.proposalInput.assignments).toEqual(generatedInput().assignments);
     expect(unfinished.proposalInput.demands.filter(demand => demand.estimated !== true)).toEqual(generatedInput().demands);
     expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+  it("uses the same-branch preceding revision as private evidence for a new month", async () => {
+    const target = newInput("02", "Filial 2", "2027-01", 42);
+    const source = newInput("02", "Filial 2", "2026-12", 42);
+    const person = { ...input().employees[0], shiftIds: [target.shifts[0].id], preferredOffDays: [] };
+    target.employees = [person];
+    source.employees = [{ ...person, shiftIds: [source.shifts[0].id] }];
+    source.assignments = ["2026-12-07", "2026-12-14"].map(date => ({
+      employeeId: person.id, date, kind: "WORK", shiftId: source.shifts[0].id,
+    }));
+    useCurrent(target);
+    const december = row({ id: "december", startDate: source.startDate, endDate: source.endDate, revision: 4 });
+    mocks.workspace.findMany.mockImplementation(async ({ select }) => select?.revision ? [december] : []);
+    mocks.revision.findUnique.mockImplementation(async ({ where }) =>
+      where.tenantId_workspaceId_revision.workspaceId === december.id ? version(source, 4) : version(target));
+    mocks.solve.mockResolvedValueOnce({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.01, message: "Synthetic calculation" });
+    const result = await generateEscala(actor, "w1", 1);
+    expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: actor.tenantId, branchCode: "02", startDate: { lte: "2026-12-01" }, endDate: { gte: "2026-12-31" } },
+    }));
+    const [, options] = mocks.solve.mock.calls[0];
+    expect(options.monthlyHints.clocks.get(person.id)).toBe(preparedShiftSignature(target.shifts[0]));
+    expect(result.proposalInput.assignments).toEqual([]);
+    expect(result.proposalInput.employees[0].preferredOffDays).toEqual([]);
+    expect(result).not.toHaveProperty("monthlyHints");
+    expect(mocks.revision.create).not.toHaveBeenCalled();
   });
   it("passes skipped GLOBAL COVERAGE telemetry for the returned candidate without persisting", async () => {
     const value = generatedInput(); useCurrent(value);

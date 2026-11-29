@@ -80,10 +80,14 @@ describe("Escalas candidate export projection and cache contract", () => {
     expect(createEscalaExportDescriptor({ ...metadata(), format: "txt" })).toBeNull();
   });
 
-  it("keeps sector sections disabled explicitly for every format and projection", () => {
+  it("separates PDF layout identities and rejects sector sections for XLSX", () => {
+    const grouped = descriptor({ separateSectors: true });
+    expect(grouped.separateSectors).toBe(true);
+    expect(grouped.cacheKey).not.toBe(descriptor().cacheKey);
+    expect(createEscalaExportDescriptor({ ...metadata(), format: "xlsx", separateSectors: true })).toBeNull();
     for (const format of ["pdf", "xlsx"]) for (const projection of ["BASIC_SCHEDULE", "ADMIN_FULL"]) {
       expect(descriptor({ format, projection }).separateSectors).toBe(false);
-      for (const separateSectors of [true, "false", "true", 0, null]) {
+      for (const separateSectors of ["false", "true", 0, null]) {
         expect(createEscalaExportDescriptor({ ...metadata(), format, projection, separateSectors })).toBeNull();
       }
     }

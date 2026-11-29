@@ -128,7 +128,8 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
       expect(current.revision).toBe(workspace.revision);
       expect(current.input).toEqual(workspace.input);
     } finally {
-      const current: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(result => result.json());
+      // Only retry a reset connection on the idempotent read, never on deletion.
+      const current: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id, { maxRetries: 1 }).then(result => result.json());
       expect(current.input.branchCode).toBe(branch); expect(current.status).toBe("DRAFT");
       expect((await page.request.delete("/api/escalas", { headers, data: { workspaceId: current.id, expectedRevision: current.revision } })).status()).toBe(200);
     }

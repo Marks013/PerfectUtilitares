@@ -1,4 +1,6 @@
 /** Civil planning weeks. Weekday identifiers remain Monday=0 ... Sunday=6. */
+import { canonicalBranchCode } from "./branch-code";
+
 export type PlanningWeekStartsOn = "MONDAY" | "SUNDAY";
 export type PlanningCalendar = { planningWeekStartsOn?: PlanningWeekStartsOn };
 export type PlanningPeriod = { startDate: string; endDate: string };
@@ -8,9 +10,26 @@ const DAY_MS = 86_400_000;
 const FIRST_PLANNING_DATE = "2000-01-01", LAST_PLANNING_DATE = "2099-12-31";
 const DECEMBER_2026_CUTOVER = { startDate: "2026-12-01", endDate: "2026-12-31" } as const;
 
+export function isCivilMonthPeriod(period: PlanningCalendar & Partial<PlanningPeriod>): boolean {
+  const { startDate, endDate } = period;
+  if (!startDate || !endDate || !/^20\d{2}-(?:0[1-9]|1[0-2])-01$/.test(startDate)) return false;
+  const first = civilDate(startDate);
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+  return endDate === shift(last, 0);
+}
+
 export function isDecember2026Cutover(period: PlanningCalendar & Partial<PlanningPeriod>): period is typeof DECEMBER_2026_CUTOVER & { planningWeekStartsOn: "SUNDAY" } {
   return period.planningWeekStartsOn === "SUNDAY" && period.startDate === DECEMBER_2026_CUTOVER.startDate
     && period.endDate === DECEMBER_2026_CUTOVER.endDate;
+}
+
+export function isIcaraimaDecemberClosingRest(input: PlanningCalendar & PlanningPeriod & {
+  branchCode: string;
+  generationMode?: string;
+  policy: { closedDates: readonly string[] };
+}): boolean {
+  return canonicalBranchCode(input.branchCode) === "02" && isDecember2026Cutover(input)
+    && input.generationMode !== "HOURS_ONLY" && input.policy.closedDates.includes("2026-12-27");
 }
 
 function calendarObject(input: PlanningCalendar): void {
@@ -48,18 +67,18 @@ export function planningWeekLabel(calendar: PlanningCalendar & Partial<PlanningP
   return planningWeekStartsOn(calendar) === "SUNDAY" ? "domingo a sábado" : "segunda a domingo";
 }
 
-export function planningWeekStart(value: string, calendar: PlanningCalendar = {}): string {
+export function planningWeekStart(value: string, calendar: PlanningCalendar & Partial<PlanningPeriod> = {}): string {
   const day = civilDate(value);
   const start = shift(day, -weekOffset(day, planningWeekStartsOn(calendar)));
-  return isDecember2026Cutover(calendar) && value >= calendar.startDate && start < calendar.startDate
+  return calendar.startDate && calendar.endDate && isCivilMonthPeriod(calendar) && value >= calendar.startDate && value <= calendar.endDate && start < calendar.startDate
     ? calendar.startDate : start;
 }
 
-export function planningWeekEnd(value: string, calendar: PlanningCalendar = {}): string {
+export function planningWeekEnd(value: string, calendar: PlanningCalendar & Partial<PlanningPeriod> = {}): string {
   const day = civilDate(value);
   // Calculate from the original civil date: its surrounding week may start in 1899.
   const end = shift(day, 6 - weekOffset(day, planningWeekStartsOn(calendar)));
-  return isDecember2026Cutover(calendar) && value <= calendar.endDate && end > calendar.endDate
+  return calendar.startDate && calendar.endDate && isCivilMonthPeriod(calendar) && value >= calendar.startDate && value <= calendar.endDate && end > calendar.endDate
     ? calendar.endDate : end;
 }
 
@@ -72,13 +91,14 @@ function horizonLength(start: Date, end: Date, convention: PlanningWeekStartsOn)
   return length;
 }
 
-/** Complete aligned weeks, except the two clipped weeks of the December 2026 cutover. */
+/** Civil months clip their edge weeks; older technical planning periods remain aligned. */
 export function planningWeeks(period: PlanningPeriod & PlanningCalendar): PlanningWeek[] {
   const convention = planningWeekStartsOn(period);
   const start = civilDate(period.startDate), end = civilDate(period.endDate);
-  if (isDecember2026Cutover(period)) {
+  if (isCivilMonthPeriod(period)) {
     const weeks: PlanningWeek[] = [];
-    for (let offset = 0; offset < 31; offset++) {
+    const length = (end.valueOf() - start.valueOf()) / DAY_MS + 1;
+    for (let offset = 0; offset < length; offset++) {
       const date = shift(start, offset);
       const last = weeks.at(-1);
       if (last && (weekOffset(start, convention) + offset) % 7 !== 0) {
