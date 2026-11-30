@@ -9,6 +9,7 @@ import { GET, POST } from "./route";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn<() => Promise<unknown>>(async () => null),
   findRules: vi.fn(),
+  findExceptions: vi.fn(),
   saveValidation: vi.fn(async () => ({ id: "validation-1" })),
 }));
 
@@ -20,7 +21,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     jornadaRule: { findMany: mocks.findRules },
     codigoJornada: { findMany: vi.fn(async () => []) },
-    jornadaException: { findMany: vi.fn(async () => []) },
+    jornadaException: { findMany: mocks.findExceptions },
     jornadaValidation: { create: mocks.saveValidation },
     userUsageDaily: { upsert: vi.fn(async () => undefined) },
   },
@@ -51,6 +52,7 @@ describe("/api/jornada/validar route", () => {
         active: true,
       },
     ]);
+    mocks.findExceptions.mockResolvedValueOnce([]);
     mocks.saveValidation.mockClear();
     const origin = "https://app.example.test";
     const response = await POST(new Request(`${origin}${routePath}`, {
@@ -74,6 +76,61 @@ describe("/api/jornada/validar route", () => {
         valido: true,
         tipoDia: expectedDay,
       }),
+    });
+  });
+
+  it.each([
+    { horarios: "08:00 12:24 12:54 16:54", periodoExcedido: null },
+    { horarios: "08:00 12:25 13:25 17:24", periodoExcedido: "Primeiro" },
+    { horarios: "08:00 11:59 12:59 17:24", periodoExcedido: "Segundo" },
+    { horarios: "08:00 13:00 14:00 17:24", periodoExcedido: "Primeiro" },
+    { horarios: "08:00 11:24 12:24 17:24", periodoExcedido: "Segundo" },
+  ])("aplica o limite da jornada 5x2 mesmo com exceção em $horarios", async ({
+    horarios,
+    periodoExcedido,
+  }) => {
+    const userId = "operator-1";
+    const excecaoId = "exception-1";
+    mocks.auth.mockResolvedValueOnce({
+      user: { id: userId, role: "OPERATOR", status: "ACTIVE" },
+    });
+    mocks.findRules.mockResolvedValueOnce([
+      {
+        nome: "Jornada 5x2 de 08:24",
+        duracaoMinutos: 504,
+        horasSemanais: 42,
+        horasMensais: 210,
+        intervaloMin: 60,
+        intervaloMax: 120,
+        limitePeriodoMinutos: 264,
+        diasValidos: ["util"],
+        active: true,
+      },
+    ]);
+    mocks.findExceptions.mockResolvedValueOnce([
+      { id: excecaoId, horariosNormalizado: horarios, active: true },
+    ]);
+    mocks.saveValidation.mockClear();
+    const origin = "https://app.example.test";
+    const response = await POST(new Request(`${origin}${routePath}`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ horarios }),
+    }));
+
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    const valido = periodoExcedido === null;
+    expect(result).toMatchObject({ valido, savedToHistory: true });
+    if (periodoExcedido) {
+      expect(result.mensagem).toContain(`${periodoExcedido} período`);
+      expect(result.mensagem).toContain("limite de 04:24");
+      expect(result).not.toHaveProperty("excecaoId");
+    } else {
+      expect(result).toMatchObject({ excecaoId, duracaoCalculada: "08:24" });
+    }
+    expect(mocks.saveValidation).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ userId, horariosOriginal: horarios, valido }),
     });
   });
 

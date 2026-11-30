@@ -167,7 +167,7 @@ describe("validarJornadaManual", () => {
   it("aceita jornada fora da regra quando existe exceção autorizada", () => {
     const result = validarJornadaManual(
       {
-        horarios: "08:00 11:30 13:30 18:00",
+        horarios: "08:00 11:30 13:30 18:01",
       },
       undefined,
       undefined,
@@ -175,8 +175,7 @@ describe("validarJornadaManual", () => {
         {
           id: "exc_001",
           nome: "Acordo gerência",
-          horariosNormalizado: "08:00 11:30 13:30 18:00",
-          sabadoNormalizado: "08:00 12:00",
+          horariosNormalizado: "08:00 11:30 13:30 18:01",
           active: true,
         },
       ],
@@ -190,7 +189,7 @@ describe("validarJornadaManual", () => {
   it("rejeita exceção de 08:00 com sábado quando validada sem complemento", () => {
     const result = validarJornadaManual(
       {
-        horarios: "08:00 11:30 13:30 18:00",
+        horarios: "08:00 12:00 12:30 16:30",
         exigirSabadoComplementar: true,
       },
       undefined,
@@ -199,7 +198,7 @@ describe("validarJornadaManual", () => {
         {
           id: "exc_001",
           nome: "Acordo gerência",
-          horariosNormalizado: "08:00 11:30 13:30 18:00",
+          horariosNormalizado: "08:00 12:00 12:30 16:30",
           sabadoNormalizado: "08:00 12:00",
           active: true,
         },
@@ -270,7 +269,7 @@ describe("validarJornadaComInterjornada", () => {
     const result = validarJornadaComInterjornada(
       {
         modo: "sabado-combinado",
-        horarios1: "08:00 11:30 13:30 18:00",
+        horarios1: "08:00 12:00 12:30 16:30",
         horarios2: "08:00 12:00",
         validarInterjornada: false,
       },
@@ -280,7 +279,7 @@ describe("validarJornadaComInterjornada", () => {
         {
           id: "exc_002",
           nome: "Escala especial",
-          horariosNormalizado: "08:00 11:30 13:30 18:00",
+          horariosNormalizado: "08:00 12:00 12:30 16:30",
           sabadoNormalizado: "08:00 12:00",
           active: true,
         },

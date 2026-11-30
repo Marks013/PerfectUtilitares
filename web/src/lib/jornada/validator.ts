@@ -157,6 +157,14 @@ export function validarJornadaManual(
     horariosNormalizado,
   );
   if (authorizedException) {
+    if (rule && erros.length > 0) {
+      return createError(
+        addPeriodosDetalhe(erros, periodosDetalhe),
+        tipoDia,
+        horariosNormalizado,
+      );
+    }
+
     if (
       input.exigirSabadoComplementar &&
       tipoDia === "util" &&
