@@ -46,7 +46,11 @@ def font_run(paragraph, text, chars, scale=1):
     family = re.sub(r"[-,](Bold|Italic|Oblique|Regular|Roman|MT).*", "", font, flags=re.I)
     if family.startswith("___WRD_EMBED_SUB_"):
         family = "Arial"
-    run.font.name = {"Helvetica": "Arial", "Calibri": "Arial", "Times": "Times New Roman", "Courier": "Courier New"}.get(family, family)
+    run.font.name = {
+        "Helvetica": "Arial", "Calibri": "Arial", "ArialMT": "Arial",
+        "Times": "Times New Roman", "TimesNewRomanPS": "Times New Roman",
+        "TimesNewRomanPSMT": "Times New Roman", "Courier": "Courier New",
+    }.get(family, family)
     run.font.size = Pt(max(3, min(144, float(char.get("size", 11)) * scale)))
     if chars and text.strip():
         source_width = max(c["x1"] for c in chars)-min(c["x0"] for c in chars)
@@ -265,18 +269,16 @@ def artwork_image(page):
     return image
 
 
-def artwork_background(document, page, scale):
-    """Render artwork alone, retaining native PDF text as editable Word frames."""
-    image = artwork_image(page)
+def positioned_picture(document, image, box, page, scale):
     data = io.BytesIO()
-    try:
-        image.save(data, format="PNG")
-    finally:
-        image.close()
+    image.save(data, format="PNG")
     data.seek(0)
     paragraph = document.add_paragraph()
+    paragraph.paragraph_format.space_after = Pt(0)
     paragraph.paragraph_format.line_spacing = Pt(1)
-    inline = paragraph.add_run().add_picture(data, width=Pt(page.width*scale), height=Pt(page.height*scale))._inline
+    inline = paragraph.add_run().add_picture(
+        data, width=Pt((box[2]-box[0])*scale), height=Pt((box[3]-box[1])*scale),
+    )._inline
     anchor = OxmlElement("wp:anchor")
     for key, value in {"distT":"0", "distB":"0", "distL":"0", "distR":"0", "simplePos":"0", "relativeHeight":"0", "behindDoc":"1", "locked":"0", "layoutInCell":"1", "allowOverlap":"1"}.items():
         anchor.set(key, value)
@@ -284,11 +286,11 @@ def artwork_background(document, page, scale):
     simple.set("x", "0")
     simple.set("y", "0")
     anchor.append(simple)
-    for axis in ("H", "V"):
+    for axis, coordinate in zip(("H", "V"), (box[0]-page.bbox[0], box[1]-page.bbox[1])):
         pos = OxmlElement("wp:position" + axis)
         pos.set("relativeFrom", "page")
         value = OxmlElement("wp:posOffset")
-        value.text = "0"
+        value.text = str(Pt(coordinate*scale))
         pos.append(value)
         anchor.append(pos)
     anchor.append(inline.extent)
@@ -296,6 +298,24 @@ def artwork_background(document, page, scale):
     for child in list(inline):
         anchor.append(child)
     inline.getparent().replace(inline, anchor)
+
+
+def artwork_background(document, page, scale):
+    """Render artwork alone, retaining native PDF text as editable Word frames."""
+    with artwork_image(page) as image:
+        positioned_picture(document, image, page.bbox, page, scale)
+
+
+def positioned_scan_images(document, page, boxes, scale):
+    if not boxes:
+        return
+    # Keep separate visual elements such as stamps in their original positions.
+    # The full-page scan stays out of the Word file to avoid duplicating OCR text.
+    with page.to_image(resolution=144).original as image:
+        for box in boxes:
+            region = tuple(round((v-page.bbox[i % 2])*2) for i, v in enumerate(box))
+            with image.crop(region) as picture:
+                positioned_picture(document, picture, box, page, scale)
 
 
 def contains_box(outer, inner):
@@ -421,10 +441,14 @@ def export_word(pdf, output_path):
         boxes = [box for box in boxes if box not in cell_images]
         # Decorative frames spanning a page must not swallow editable text.
         artwork = not tables and page.chars and any((b[2]-b[0])*(b[3]-b[1]) > page.width*page.height*.6 for b in boxes)
-        if artwork:
+        scanned = not tables and any(is_scanned_background(page, image) for image in page.images)
+        if artwork or scanned:
             section.left_margin = section.right_margin = Pt(0)
             section.top_margin = section.bottom_margin = Pt(0)
-            artwork_background(document, page, scale)
+            if artwork:
+                artwork_background(document, page, scale)
+            else:
+                positioned_scan_images(document, page, boxes, scale)
             positioned_text(document, text_lines(page, []), page, scale)
             if page is not original:
                 page.close()

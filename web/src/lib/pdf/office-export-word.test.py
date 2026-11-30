@@ -174,6 +174,31 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(text.count("Page1"), 48)
         self.assertEqual(text.count("Page2"), 48)
 
+    def test_scanned_pages_keep_editable_text_and_stamp_positions(self):
+        pages = [{
+            "backgrounds": [
+                "q 600 0 0 800 0 0 cm /Im1 Do Q",
+                "q 55 0 0 38 480 55 cm /Im1 Do Q",
+            ],
+            "commands": [
+                f"BT 3 Tr /F1 11 Tf 40 {748-index*14} Td "
+                f"(Scan{page} linha-{index:02d} para conferir a paginacao) Tj ET"
+                for index in range(49)
+            ],
+        } for page in (1, 2)]
+        document, metrics, path = self.convert(pages)
+        self.assertEqual(metrics, {"pages": 2, "tables": 0})
+        self.assertEqual(len(document.element.xpath("//w:framePr")), 98)
+        anchors = document.element.xpath("//wp:anchor")
+        self.assertEqual(len(anchors), 2)
+        for anchor in anchors:
+            self.assertEqual(anchor.xpath("./wp:positionH/wp:posOffset/text()"), [str(480*12700)])
+            self.assertEqual(anchor.xpath("./wp:positionV/wp:posOffset/text()"), [str(707*12700)])
+        count, text = self.render(path)
+        self.assertEqual(count, 2)
+        for page in (1, 2):
+            self.assertEqual(text.count(f"Scan{page}"), 49)
+
     def test_decorative_page_keeps_editable_text_and_background(self):
         document, metrics, path = self.convert([{
             "texts": [(65, 650, "Editable poster", "F2", 40), (65, 560, "Birthday schedule", "F1", 24)],
