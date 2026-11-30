@@ -32,8 +32,10 @@ import {
   type PdfCompressionAnalysis,
 } from "@/lib/pdf/client-compression-analysis";
 import {
+  applyCompressionSettingsPatch,
   type CompressionQuality,
   type CompressionSettings,
+  type CompressionSettingsPatch,
   type ApiError,
   type PdfOutput,
   type PdfJob,
@@ -141,31 +143,8 @@ export function usePdfCompressWorkspaceController() {
     invalidateResult();
   }
 
-  function updateSettings(
-    next: Partial<
-      Pick<
-        CompressionSettings,
-        "method" | "dpi" | "colorMode" | "imageQuality" | "monochromeThreshold"
-      >
-    >,
-  ) {
-    setSettings((current) => {
-      if (!current) return current;
-      const userOverrides = { ...current.userOverrides };
-      if (next.method !== undefined) userOverrides.method = true;
-      if (next.dpi !== undefined) userOverrides.dpi = true;
-      if (next.colorMode !== undefined) userOverrides.colorMode = true;
-      if (next.imageQuality !== undefined) userOverrides.imageQuality = true;
-      if (next.monochromeThreshold !== undefined) {
-        userOverrides.monochromeThreshold = true;
-      }
-      return {
-        ...current,
-        ...next,
-        preset: current.preset === "AUTOMATIC" ? "AUTOMATIC" : null,
-        userOverrides,
-      };
-    });
+  function updateSettings(next: CompressionSettingsPatch) {
+    setSettings((current) => current ? applyCompressionSettingsPatch(current, next) : current);
     invalidateResult();
   }
 

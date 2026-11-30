@@ -10,6 +10,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
 import {
+  applyCompressionSettingsPatch,
   COLOR_OPTIONS,
   formatBytes,
   getColorModeLabel,
@@ -339,11 +340,30 @@ describe("PDF compression workspace interaction regressions", () => {
       /function updateSettings[\s\S]*?invalidateResult\(\);/,
     );
     expect(controllerSource).toMatch(
-      /function updateSettings[\s\S]*?preset: null/,
-    );
-    expect(controllerSource).toMatch(
       /function invalidateResult\(\)[\s\S]*?setOutputs\(\[\]\)[\s\S]*?setJobId\(null\)[\s\S]*?phase: "IDLE"/,
     );
+  });
+
+  it("keeps automatic decisions per document except for explicitly changed settings", () => {
+    const automatic = { ...makeSettings(), preset: "AUTOMATIC" as const };
+    const withCustomDpi = applyCompressionSettingsPatch(automatic, { dpi: 120 });
+    const withCustomQuality = applyCompressionSettingsPatch(withCustomDpi, { imageQuality: 83 });
+    expect(withCustomQuality).toEqual({
+      ...automatic,
+      dpi: 120,
+      imageQuality: 83,
+      userOverrides: { ...automatic.userOverrides, dpi: true, imageQuality: true },
+    });
+  });
+
+  it("turns a fixed preset into custom settings after an explicit change", () => {
+    const balanced = makeSettings();
+    expect(applyCompressionSettingsPatch(balanced, { dpi: 120 })).toEqual({
+      ...balanced,
+      preset: null,
+      dpi: 120,
+      userOverrides: { ...balanced.userOverrides, dpi: true },
+    });
   });
 
 });

@@ -40,6 +40,29 @@ export type CompressionSettings = {
   userOverrides: CompressionOverrides;
 };
 
+export type CompressionSettingsPatch = Partial<
+  Pick<CompressionSettings, keyof CompressionOverrides>
+>;
+
+export function applyCompressionSettingsPatch(
+  current: CompressionSettings,
+  next: CompressionSettingsPatch,
+): CompressionSettings {
+  return {
+    ...current,
+    ...next,
+    // Automatic remains per document for fields the user did not override.
+    preset: current.preset === "AUTOMATIC" ? "AUTOMATIC" : null,
+    userOverrides: {
+      method: current.userOverrides.method || next.method !== undefined,
+      dpi: current.userOverrides.dpi || next.dpi !== undefined,
+      colorMode: current.userOverrides.colorMode || next.colorMode !== undefined,
+      imageQuality: current.userOverrides.imageQuality || next.imageQuality !== undefined,
+      monochromeThreshold: current.userOverrides.monochromeThreshold || next.monochromeThreshold !== undefined,
+    },
+  };
+}
+
 export type ApiError = {
   error?: { message?: string };
 };
