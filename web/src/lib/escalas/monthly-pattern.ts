@@ -79,7 +79,12 @@ function learnPattern(person: EscalaEmployee, dates: readonly string[], rows: Re
 }
 
 function workWithClock(person: EscalaEmployee, date: string, clock: string, shifts: ReadonlyMap<string, EscalaShift>, closing: number) {
-  const fixed = manualShiftAt(person, date) ?? person.fixedImportedShiftId;
+  const manualId = manualShiftAt(person, date);
+  if (manualId) {
+    const shift = shifts.get(manualId);
+    return shift && fitsStoreClosing(shift, closing) ? manualId : undefined;
+  }
+  const fixed = person.fixedImportedShiftId;
   const ids = fixed ? [fixed] : person.manualShiftBaseIds ?? person.shiftIds;
   return ids.find(id => {
     const shift = shifts.get(id);

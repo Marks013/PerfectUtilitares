@@ -323,7 +323,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     const synced = await scope.admin.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [{ workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["day"] }] } });
     expect(synced.status()).toBe(201); const catalog = await synced.json() as TurnoCatalogSyncResult;
     expect(catalog.entries).toHaveLength(1); expect(catalog.entries[0].code).toBeGreaterThanOrEqual(1500);
-    const swapButton = page.getByRole("button", { name: "Trocar turno de Pessoa nominal", exact: true, includeHidden: true });
+    const swapButton = page.locator("#escala-team-restrictions").getByRole("button", { name: "Alterar horário de Pessoa nominal", exact: true, includeHidden: true });
     await revealEscalasControl(swapButton); await swapButton.click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa nominal", exact: true });
     await swap.getByRole("radio", { name: new RegExp(`^${catalog.entries[0].code} ·`) }).check();

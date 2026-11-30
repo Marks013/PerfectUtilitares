@@ -110,4 +110,16 @@ describe("supermarket 5x2 model invariants", () => {
     const shift = { id: "split", name: "8h24", segments: [{ start: 480, end: 750, kind: "WORK" as const }, { start: 750, end: 810, kind: "BREAK" as const }, { start: 810, end: 1044, kind: "WORK" as const }] };
     expect(validateJourney(input, workJourney(input.assignments[0], shift)).some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
   });
+
+  it.each([240, 270, 271])("treats %i minutes continuously as a draft exception only through 04:30", minutes => {
+    const input = fixture();
+    const assignment = { ...input.assignments[0], date: "2026-12-01" };
+    const shift = { id: "short", name: "Jornada reduzida", segments: [{ start: 480, end: 480 + minutes, kind: "WORK" as const }] };
+    const journey = workJourney(assignment, shift);
+    expect(validateJourney(input, journey).some(issue => issue.code === "MEAL_INTERVAL")).toBe(minutes > 240);
+    input.simulation = true;
+    expect(validateJourney(input, journey).filter(issue => ["MEAL_INTERVAL", "SIMULATION_SHORT_MEAL_FLEX"].includes(issue.code)))
+      .toMatchObject(minutes === 240 ? [] : minutes <= 270 ? [{ code: "SIMULATION_SHORT_MEAL_FLEX", severity: "PENDING" }]
+        : [{ code: "MEAL_INTERVAL", severity: "ERROR" }]);
+  });
 });

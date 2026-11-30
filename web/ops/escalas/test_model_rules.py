@@ -64,6 +64,27 @@ class ModelRuleTests(unittest.TestCase):
         self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(result["assignments"][0]["kind"], "OFF")
 
+    def test_standard_simulation_accepts_continuous_work_only_through_four_hours_thirty(self):
+        policy = fixture(start_date="2026-12-07")["policy"]
+        day = "2026-12-07"
+        for simulation, duration, expected in (
+            (False, 240, True), (False, 270, False), (False, 271, False),
+            (True, 240, True), (True, 270, True), (True, 271, False),
+        ):
+            with self.subTest(simulation=simulation, duration=duration):
+                shift = {"id": "short", "name": "Curto", "segments": [{"start": 480, "end": 480 + duration, "kind": "WORK"}]}
+                self.assertEqual(admissible(shift, {**policy, "_simulation": simulation}, day), expected)
+
+    def test_four_hour_thirty_simulation_produces_complete_assignments_without_opt_in(self):
+        data = fixture(42, start_date="2026-12-07")
+        data["simulation"] = True
+        data["employees"][0]["simulationDailyMinutes"] = 270
+        data["shifts"][0]["segments"] = [{"start": 480, "end": 750, "kind": "WORK"}]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(sum(entry["kind"] == "WORK" for entry in result["assignments"]), 5)
+        self.assertEqual(sum(entry["kind"] == "OFF" for entry in result["assignments"]), 2)
+
     def test_short_pause_opt_in_is_simulation_only_and_not_a_daily_cap(self):
         policy = fixture()["policy"]
         shift = {"id": "short", "name": "Curto", "segments": [{"start": 480, "end": 780, "kind": "WORK"}]}

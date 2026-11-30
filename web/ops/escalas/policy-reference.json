@@ -6,6 +6,6 @@
   "cctUntil": "2027-05-31",
   "weeklyHours": { "before": 44, "first": 42, "second": 40 },
   "dailyMinutes": { "before": 600, "first": 504, "second": 480 },
-  "mealMinutes": { "standardMaximum": 120, "extendedMaximum": 360 },
+  "mealMinutes": { "standardMaximum": 120, "extendedMaximum": 360, "shortContinuousSimulationMaximum": 270 },
   "mixed42": { "longMinutes": 540, "breakMinutes": 180, "blockMinutes": 270 }
 }

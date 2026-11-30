@@ -12,6 +12,7 @@ const MAX_ENTRY_NAME_BYTES = 512;
 
 export type XlsxSecurityOptions = {
   strict?: boolean;
+  allowInertPrinterSettings?: boolean;
   maxEntryUncompressedBytes?: number;
   maxTotalUncompressedBytes?: number;
 };
@@ -69,8 +70,11 @@ function safeEntryName(nameBytes: Buffer, utf8: boolean) {
   return name;
 }
 
-function validateStrictProfile(name: string) {
+function validateStrictProfile(name: string, size: number, allowPrinterSettings = false) {
   const normalized = name.toLowerCase();
+  // Excel may save page setup separately. Only value-only readers may opt in;
+  // they do not open the printer settings or pass the workbook to Office.
+  if (allowPrinterSettings && size <= 64 * 1024 && /^xl\/printersettings\/printersettings[1-9]\d{0,5}\.bin$/.test(normalized)) return;
   if (
     normalized.endsWith(".bin") ||
     normalized === "xl/connections.xml" ||
@@ -201,7 +205,7 @@ export function validateXlsxArchive(
     if (names.has(name)) invalid("há nomes internos duplicados");
     names.add(name);
     requiredNames.delete(name);
-    if (options.strict) validateStrictProfile(name);
+    if (options.strict) validateStrictProfile(name, uncompressedSize, options.allowInertPrinterSettings);
 
     if (uncompressedSize > maxEntryUncompressedBytes) {
       invalid("um item interno ultrapassa o limite descompactado permitido");

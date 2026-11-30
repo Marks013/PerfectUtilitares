@@ -81,6 +81,8 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
 ]);
 const shiftCommands = new Map<string, EscalaResourcePolicy>([
+  ["CREATE_CATALOG", resource("catalog.create", ["settings.manage"], "tenant-catalog", ["canonical-resource", "authorization-recheck"])],
+  ["SET_CATALOG_ARCHIVED", resource("catalog.set-archived", ["settings.manage"], "tenant-catalog", ["canonical-resource", "authorization-recheck"])],
   ["SYNC", resource("catalog.sync", ["settings.manage", "shift.manage"], "workspace-selection",
     ["canonical-resource", "selection-revisions"])],
   ["PREVIEW_SWAP", resource("shift.preview-swap", ["shift.manage"], "workspace",
@@ -144,6 +146,8 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     if (request.method === "GET") return resource("import.template", ["import.manage"], "tenant", []);
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");
     const purpose = request.purpose === undefined ? "EMPLOYEES" : request.purpose;
+    if (purpose === "SCHEDULE_XLSX") return resource("import.schedule-xlsx", ["import.manage", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"], "workspace",
+      ["administrator", "upload-boundary", "canonical-resource", "current-revision", "preview-hash", "authorization-recheck"]);
     if (purpose !== "EMPLOYEES" && purpose !== "ABSENCES") return denied("INVALID_SELECTOR");
     // Administrative preparation can precede policy approval. It must not require the snapshot it is preparing.
     return purpose === "EMPLOYEES"

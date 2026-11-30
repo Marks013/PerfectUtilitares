@@ -48,7 +48,7 @@ export function filterPeople(people: readonly FlowPerson[], filters: TurnoFlowFi
 
 export function filteredCatalog(entries: readonly TurnoCatalogEntryDto[], people: readonly FlowPerson[], filters: TurnoFlowFilters, scope: "ALL" | "USED"): TurnoCatalogEntryDto[] {
   const used = new Set(filterPeople(people, filters).flatMap(person => person.references.flatMap(ref => ref.code === null ? [] : [ref.code])));
-  return entries.filter(entry => (scope === "ALL" || used.has(entry.code)) && (!filters.catalogCodes.length || filters.catalogCodes.includes(entry.code)));
+  return entries.filter(entry => (scope === "ALL" ? !entry.archived : used.has(entry.code)) && (!filters.catalogCodes.length || filters.catalogCodes.includes(entry.code)));
 }
 
 export function intersectSelection(selected: readonly string[], available: readonly string[]): string[] {

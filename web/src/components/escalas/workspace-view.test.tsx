@@ -5,6 +5,7 @@ import { Rules } from "./configuration";
 import { visibleDates } from "@/lib/escalas/dates";
 import { DeletePlan } from "./delete-plan";
 import { Employees, EmployeeEditor } from "./employees";
+import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { Coverage, ImportEmployees } from "./coverage-import";
 import { LaborPolicyFields } from "./labor-policy-fields";
 import { EscalasStatus } from "./escalas-workspace";
@@ -146,21 +147,63 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(renderToStaticMarkup(<DeletePlan workspace={{ ...workspace, canEdit: false }} dirty={false} busy={false} onDelete={onDelete} />)).toBe("");
   });
 
-  it("offers DUTY only for untimed day editing and keeps timed shift controls for timed employees", () => {
+  it("offers presence to untimed people and uses the configured work clock for ordinary days", () => {
     const { input } = sample();
     const renderEditor = (untimed: boolean) => renderToStaticMarkup(<EscalaAccessProvider value={administrator}><CellEditor
       employee={{ ...input.employees[0], ...(untimed ? { scheduleMode: "UNTIMED" as const, shiftIds: [] } : {}) }}
-      date={input.startDate} input={input} canUnlock onApply={vi.fn()} onCancel={vi.fn()} /></EscalaAccessProvider>);
+      date={input.startDate} input={input} canUnlock onApply={vi.fn()} onCancel={vi.fn()} onEditSchedule={vi.fn()} /></EscalaAccessProvider>);
     const untimed = renderEditor(true);
     expect(untimed).toContain("Marcar presença");
     expect(untimed).toContain("Marcar folga");
-    expect(untimed).not.toContain("Definir horário");
+    expect(untimed).not.toContain("Alterar horário a partir deste dia");
     expect(untimed).not.toContain("Horário de trabalho neste dia");
     const timed = renderEditor(false);
     expect(timed).not.toContain("Marcar presença");
     expect(timed).toContain("Marcar folga");
-    expect(timed).toContain("Definir horário");
-    expect(timed).toContain("Horário de trabalho neste dia");
+    expect(timed).toContain("Marcar trabalho");
+    expect(timed).toContain("Alterar horário a partir deste dia");
+    expect(timed).toContain("Horário neste dia");
+    expect(timed).not.toContain("Horário de trabalho neste dia");
+  });
+
+  it("exposes daily shift selection only under the mixed 8h/9h rule", () => {
+    const { input } = sample();
+    const person = input.employees[0];
+    const alternate = { ...input.shifts[0], id: "alternate", segments: input.shifts[0].segments.map(segment => ({ ...segment, start: segment.start + 10, end: segment.end + 10 })) };
+    input.shifts = [...input.shifts, alternate];
+    person.shiftIds.push(alternate.id);
+    const markup = () => renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
+      <CellEditor employee={person} date={input.startDate} input={input} canUnlock onApply={vi.fn()} onCancel={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(markup()).not.toContain("<select");
+    input.mixed42Sectors = [person.sector];
+    expect(markup()).toContain("Horário de trabalho neste dia (jornada 8h/9h)");
+    expect(markup()).toContain("<select");
+  });
+
+  it("makes schedule editing accessible from a readied roster even when only generating rests", () => {
+    const { input, validation } = sample();
+    input.generationMode = "REST_ONLY";
+    const onSwap = vi.fn();
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
+      <Roster input={input} validation={validation} disabled={false} canUnlock mode="rest" onChange={vi.fn()} onSwap={onSwap} />
+    </EscalaAccessProvider>);
+    expect(html).toContain('aria-label="Alterar horário de Ana"');
+    expect(html).toContain('aria-label="Alterar horário de Zélia"');
+    expect(onSwap).not.toHaveBeenCalled();
+  });
+
+  it("groups aliases in authorized shift choices by actual clock and hides internal labels", () => {
+    const { input } = sample();
+    const shift = { ...input.shifts[0], id: "imp-internal", name: "Horário ID interno" };
+    const alias = { ...shift, id: "prep-internal", name: "Proposta ID interno" };
+    const shifts = [shift, alias];
+    expect(employeeClockGroups(shifts).map(group => group.clocks.map(item => item.id))).toEqual([[shift.id, alias.id]]);
+    const html = renderToStaticMarkup(<EmployeeClockChoices shifts={shifts} ids={[alias.id]} onChange={vi.fn()} />);
+    expect(html.match(/type="checkbox"/g)).toHaveLength(1);
+    expect(html).toContain('checked=""');
+    expect(html).toContain("(intervalo)");
+    expect(html).not.toContain("interno");
   });
 
   it("makes timed shifts optional for untimed employee registration and preserves optional admission", () => {
@@ -235,11 +278,11 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(canEditBranchRosterDay(assignment)).toBe(locked === false);
     if (locked === false) {
       expect(html).toContain("Marcar folga");
-      expect(html).toContain("Definir horário");
+      expect(html).toContain("Marcar trabalho");
     } else {
       expect(html).toContain("Fechar consulta");
       expect(html).not.toContain("Marcar folga");
-      expect(html).not.toContain("Definir horário");
+      expect(html).not.toContain("Marcar trabalho");
     }
   });
 
@@ -265,7 +308,8 @@ describe("Escalas practical accessibility and publication states", () => {
     const html = renderToStaticMarkup(<EscalaAccessProvider value={branchOperator}>
       <CellEditor employee={first} date={start} input={input} canUnlock={false} onApply={vi.fn()} onCancel={vi.fn()} />
     </EscalaAccessProvider>);
-    expect(html).toContain('value="manual" selected=""');
+    expect(html).toContain("Horário neste dia");
+    expect(html).not.toContain("<select");
     expect(html).toContain("pausa remunerada");
     expect(html).not.toContain('value="turno-inicial"');
 
@@ -287,7 +331,8 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(() => swapRosterDays(input, source, destination, { branchScoped: true })).toThrow("decisões está bloqueada");
     input.assignments = [work, off];
     second.manualShiftByDate = { [end]: "manual" };
-    expect(() => swapRosterDays(input, source, destination, { branchScoped: true })).toThrow();
+    expect(swapRosterDays(input, source, destination, { branchScoped: true }).assignments)
+      .toContainEqual({ ...work, employeeId: second.id, shiftId: "turno-inicial", locked: false });
   });
 
   it("offers automatic coverage without a mandatory administrative review or a fictitious daily staffing floor", () => {

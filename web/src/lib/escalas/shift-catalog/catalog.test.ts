@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readTurnoManifest, storeTurnoManifest, syncTurnoCatalog } from "./catalog";
+import { createTurnoCatalogEntry, getActiveTurnoCatalogEntry, readTurnoManifest, setTurnoCatalogArchived, storeTurnoManifest, syncTurnoCatalog } from "./catalog";
 vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(),
   requireEscalaCapability: async (actor: { admin: boolean }) => {
     if (!actor.admin) { const { EscalaError } = await import("../errors"); throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administrador define turnos."); }
   }, lockEscalaAccess: async () => undefined }));
 
 const state = vi.hoisted(() => ({
-  entries: new Map<string, { code: number; firstIn: number; firstOut: number; secondIn: number; secondOut: number }[]>(),
+  entries: new Map<string, { code: number; firstIn: number; firstOut: number; secondIn: number; secondOut: number; archivedAt?: Date | null }[]>(),
   nextCodes: new Map<string, number>(),
   revisions: new Map<string, { revision: number; input: unknown }>(),
   manifest: null as null | { id: string; tenantId: string; payload: unknown; expiresAt: Date; createdByUserId: string | null; createdByAccountSessionId: string | null; createdByModuleSessionId: string | null },
@@ -49,6 +49,17 @@ const tx = {
   },
   shiftCatalogEntry: {
     findMany: vi.fn(async ({ where }: { where: { tenantId: string } }) => state.entries.get(where.tenantId) ?? []),
+    findUnique: vi.fn(async ({ where }: { where: { tenantId_code: { tenantId: string; code: number } } }) => {
+      const { tenantId, code } = where.tenantId_code;
+      return state.entries.get(tenantId)?.find(entry => entry.code === code) ?? null;
+    }),
+    update: vi.fn(async ({ where, data }: { where: { tenantId_code: { tenantId: string; code: number } }; data: { archivedAt: Date | null } }) => {
+      const { tenantId, code } = where.tenantId_code;
+      const entry = state.entries.get(tenantId)?.find(row => row.code === code);
+      if (!entry) throw new Error("Entry not found");
+      entry.archivedAt = data.archivedAt;
+      return entry;
+    }),
     create: vi.fn(async ({ data }: { data: { tenantId: string; code: number; firstIn: number; firstOut: number; secondIn: number; secondOut: number } }) => {
       const rows = state.entries.get(data.tenantId) ?? [];
       if (rows.some(row => row.code === data.code || row.firstIn === data.firstIn && row.firstOut === data.firstOut
@@ -64,6 +75,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: (callback: (client: typeof tx) => Promise<unknown>) => state.transaction(callback),
     get turnoExportManifest() { return tx.turnoExportManifest; },
+    get shiftCatalogEntry() { return tx.shiftCatalogEntry; },
   },
 }));
 vi.mock("../service", () => ({ getEscala: state.getEscala, parseEscalaInput: vi.fn((input: unknown) => input) }));
@@ -152,6 +164,41 @@ describe("turn catalog registration", () => {
     expect(second.entries[0].code).toBe(1500);
     expect(first.createdCount + second.createdCount).toBe(1);
     expect(state.entries.get("t1")).toHaveLength(1);
+  });
+
+  it("rejects a duplicate manual registration even with concurrent submissions", async () => {
+    const marks = ["08:00", "12:00", "14:00", "18:24"] as const;
+    const [first, second] = await Promise.allSettled([
+      createTurnoCatalogEntry(actor("t1"), marks), createTurnoCatalogEntry(actor("t1"), marks),
+    ]);
+    expect(first).toMatchObject({ status: "fulfilled", value: { code: 1500, markings: marks } });
+    expect(second).toMatchObject({ status: "rejected", reason: { code: "TURNO_DUPLICATE" } });
+    expect(state.entries.get("t1")).toHaveLength(1);
+    expect(state.nextCodes.get("t1")).toBe(1501);
+  });
+
+  it("accepts 03:54 + 04:30 and rejects a new block over 04:30", async () => {
+    await expect(createTurnoCatalogEntry(actor("t1"), ["07:36", "11:30", "13:30", "18:00"])).resolves.toMatchObject({ code: 1500 });
+    await expect(createTurnoCatalogEntry(actor("t1"), ["07:36", "11:30", "13:30", "18:01"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    await expect(createTurnoCatalogEntry(actor("t1"), ["07:00", "11:31", "13:30", "17:00"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    const reference = workspace("w1", [shift("a", 420, 691)]);
+    state.revisions.set("w1", { revision: reference.revision, input: reference.input });
+    await expect(sync("w1", ["a"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    expect(state.entries.get("t1")).toHaveLength(1);
+    expect(state.nextCodes.get("t1")).toBe(1501);
+  });
+
+  it("archives and restores the same code without accepting new assignments while archived", async () => {
+    const marks = ["08:00", "12:00", "14:00", "18:24"] as const;
+    const created = await createTurnoCatalogEntry(actor("t1"), marks);
+    await expect(setTurnoCatalogArchived(actor("t2"), created.code, true)).rejects.toMatchObject({ code: "TURNO_NOT_FOUND" });
+    await expect(setTurnoCatalogArchived({ ...actor("t1"), admin: false }, created.code, true)).rejects.toMatchObject({ code: "ESCALA_ACTION_FORBIDDEN" });
+    await expect(setTurnoCatalogArchived(actor("t1"), created.code, true)).resolves.toEqual({ ...created, archived: true });
+    await expect(getActiveTurnoCatalogEntry(actor("t1"), created.code)).rejects.toMatchObject({ code: "TURNO_ARCHIVED" });
+    await expect(createTurnoCatalogEntry(actor("t1"), marks)).rejects.toMatchObject({ code: "TURNO_ARCHIVED" });
+    await expect(createTurnoCatalogEntry(actor("t1"), ["08:30", "12:30", "14:00", "18:24"])).resolves.toMatchObject({ code: 1501 });
+    await expect(setTurnoCatalogArchived(actor("t1"), created.code, false)).resolves.toEqual(created);
+    await expect(getActiveTurnoCatalogEntry(actor("t1"), created.code)).resolves.toEqual(created);
   });
 
   it("retries a transient transaction conflict without allocating a duplicate code", async () => {

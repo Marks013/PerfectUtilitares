@@ -57,7 +57,7 @@ vi.mock("node:fs", async original => {
   };
 });
 vi.mock("./solver-client", async (original) => ({ ...await original<typeof import("./solver-client")>(), solveEscala: mocks.solve }));
-vi.mock("./shift-catalog/catalog", () => ({ getTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null }));
+vi.mock("./shift-catalog/catalog", () => ({ getTurnoCatalogEntry: mocks.catalogEntry, getActiveTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null }));
 vi.mock("./solver-transport", async original => {
   const crypto = await import("node:crypto");
   return { ...await original<typeof import("./solver-transport")>(), candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "synthetic-receipt-key").update(payload).digest("hex") };
@@ -231,7 +231,7 @@ describe("canonical scheduling branch service", () => {
     })] });
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["07:00", "11:00", "12:00", "16:24"], name: "Synthetic" });
     const saved = await saveEscala(actor, "w1", 1, next);
-    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500);
+    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, undefined);
     expect(saved.input.employees[0].manualShiftOverrides).toEqual(next.employees[0].manualShiftOverrides);
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: actor.tenantId, revision: 1 } }));
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "13:00", "17:24"], name: "Different tenant/code binding" });
@@ -459,7 +459,8 @@ describe("canonical scheduling branch service", () => {
 
   it("persists REST_ONLY and generates the fixed-reference preview without another save", async () => {
     const value = generatedInput(); value.generationMode = "REST_ONLY";
-    value.shifts.push({ ...structuredClone(value.shifts[0]), id: "other" });
+    value.shifts.push({ ...structuredClone(value.shifts[0]), id: "other",
+      segments: value.shifts[0].segments.map(part => ({ ...part, start: part.start + 30, end: part.end + 30 })) });
     value.employees[0].shiftIds.push("other");
     const saved = await saveEscala(actor, "w1", 1, value);
     expect(saved.input.generationMode).toBe("REST_ONLY");

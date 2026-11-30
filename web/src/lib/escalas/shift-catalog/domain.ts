@@ -1,4 +1,5 @@
 import type { EscalaShift } from "../types";
+import { shortMealExemptInSimulation } from "../labor-rules";
 import type { TurnoClockMarks, TurnoCatalogEntryDto } from "./contracts";
 
 export type TurnoUnrepresentableReason =
@@ -37,6 +38,49 @@ export function minutesClock(value: number): string | null {
 
 export function markingKey(markings: TurnoClockMarks): string {
   return markings.join("|");
+}
+
+export function readTurnoClockMarks(value: string): TurnoClockMarks | null {
+  const marks = value.trim().split(/\s+/);
+  if (marks.length !== 4) return null;
+  const [firstIn, firstOut, secondIn, secondOut] = marks.map(clockMinutes);
+  if (firstIn === null || firstOut === null || secondIn === null || secondOut === null
+    || firstOut <= firstIn || ((secondIn !== 0 || secondOut !== 0) && (secondIn < firstOut || secondOut <= secondIn))) return null;
+  return [marks[0], marks[1], marks[2], marks[3]];
+}
+
+export const MAX_TURNO_WORK_BLOCK_MINUTES = 270;
+
+export function turnoMealMinimum(paid: number, simulation = false): number {
+  return paid <= 240 || shortMealExemptInSimulation(paid, simulation) ? 0 : paid <= 360 ? 15 : 60;
+}
+
+export function turnoMealIssue(paid: number, interval: number, simulation = false): string | undefined {
+  // Jornada > Validar defines a 15-minute interval for the 05:50 pattern.
+  if (paid === 350 && interval !== 15) return "Para 05:50 de trabalho, informe um intervalo não remunerado de 00:15.";
+  const minimum = turnoMealMinimum(paid, simulation);
+  if (interval < minimum) return `Para ${minutesClock(paid)} de trabalho, informe pelo menos ${minutesClock(minimum)} de intervalo não remunerado.`;
+}
+
+export function turnoClockMealIssue(markings: TurnoClockMarks): string | undefined {
+  const [before, after] = turnoClockWorkMinutes(markings);
+  const [, firstOut, secondIn] = markings.map(value => clockMinutes(value) as number);
+  return turnoMealIssue(before + after, after ? secondIn - firstOut : 0);
+}
+
+export function hasTurnoMinimumMealInterval(markings: TurnoClockMarks): boolean {
+  return !turnoClockMealIssue(markings);
+}
+
+export function turnoClockWorkMinutes(markings: TurnoClockMarks): readonly [number, number] {
+  const [firstIn, firstOut, secondIn, secondOut] = markings.map(value => clockMinutes(value) as number);
+  return [firstOut - firstIn, secondOut - secondIn];
+}
+
+export function fitsTurnoWorkBlockLimit(markings: TurnoClockMarks): boolean {
+  const [before, after] = turnoClockWorkMinutes(markings);
+  // Without an actual break, two adjacent periods are one continuous block.
+  return Math.max(before, after, after && markings[1] === markings[2] ? before + after : 0) <= MAX_TURNO_WORK_BLOCK_MINUTES;
 }
 
 function isZeroMarking(markings: TurnoClockMarks): boolean {

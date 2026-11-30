@@ -13,6 +13,7 @@ import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-cho
 import { BulkControls } from "./bulk-controls";
 import { FixedRestFields } from "./fixed-rest-fields";
 import { ExcludedEmployees } from "./excluded-employees";
+import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { addDate, displayDate, HOURS, newEmployee, replaceAssignment, WEEKDAYS } from "./workspace-model";
@@ -51,6 +52,7 @@ function HistoryEditor({
   onChange: (entries: EscalaAssignment[]) => void;
 }) {
   const dates = Array.from({ length: 21 }, (_, index) => addDate(input.startDate, index - 21));
+  const clockGroups = employeeClockGroups(input.shifts);
   return (
     <div className="max-h-96 overflow-auto">
       <table className="w-full min-w-96 text-left text-sm">
@@ -127,11 +129,7 @@ function HistoryEditor({
                       }
                     >
                       <option value="">Selecione o turno</option>
-                      {input.shifts.map((shift) => (
-                        <option key={shift.id} value={shift.id}>
-                          {shift.name}
-                        </option>
-                      ))}
+                      {clockGroups.map(({ key, clocks, title }) => <option key={key} value={(clocks.find(shift => shift.id === entry.shiftId) ?? clocks[0]).id}>{title}</option>)}
                     </select>
                   ) : (
                     <span className="text-[color:var(--app-muted)]">—</span>
@@ -423,24 +421,7 @@ export function EmployeeEditor({
         onChange={(checked) => setDraft((previous) => ({ ...previous, planningEnabled: checked, planningExclusionReason: checked ? undefined : "Não incluído manualmente nesta proposta." }))}
       />}
       {draft.planningEnabled === false && <Field label="Motivo da não inclusão" hint="Explique a decisão ou a informação que precisa ser corrigida. O cadastro permanece na equipe.">{(id, accessibility) => <input id={id} {...accessibility} maxLength={240} value={draft.planningExclusionReason ?? ""} onChange={(event) => change("planningExclusionReason", event.target.value)} className={controlClass} />}</Field>}
-      {draft.scheduleMode !== "UNTIMED" && draft.scheduleMode !== "MISSING" && <fieldset>
-        <legend className="text-sm font-semibold">Turnos autorizados</legend>
-        <div className="flex flex-wrap gap-x-5">
-          {input.shifts.map((shift) => (
-            <Check
-              key={shift.id}
-              label={`${shift.name} (${shift.id})`}
-              checked={draft.shiftIds.includes(shift.id)}
-              onChange={(checked) =>
-                change(
-                  "shiftIds",
-                  checked ? [...draft.shiftIds, shift.id] : draft.shiftIds.filter((value) => value !== shift.id),
-                )
-              }
-            />
-          ))}
-        </div>
-      </fieldset>}
+      {draft.scheduleMode !== "UNTIMED" && draft.scheduleMode !== "MISSING" && <EmployeeClockChoices shifts={input.shifts} ids={draft.shiftIds} onChange={ids => change("shiftIds", ids)} />}
       {input.generationMode !== "HOURS_ONLY" && <DayChoices
         label="Preferências de folga (não são bloqueios)"
         values={draft.preferredOffDays}
@@ -661,8 +642,8 @@ export function Employees({
               <button type="button" className={buttonClass} disabled={!canManage} onClick={() => setEditing(employee)}>
                 Editar<span className="sr-only"> {employee.name}</span>
               </button>
-              {onSwap && input.generationMode !== "REST_ONLY" && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
-                Trocar turno<span className="sr-only"> de {employee.name}</span>
+              {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
+                Alterar horário<span className="sr-only"> de {employee.name}</span>
               </button>}
               {showRemoval && <button
                 type="button"

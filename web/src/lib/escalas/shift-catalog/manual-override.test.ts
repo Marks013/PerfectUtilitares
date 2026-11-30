@@ -4,7 +4,7 @@ import { escalaInputSchema } from "../schema";
 import { matchesRestOnlyReferences, prepareGeneration } from "../generation";
 import { prepareRoster } from "../preparation";
 import { generationScenarioBasis } from "../hours-reference";
-import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, withManualShiftOverride } from "./manual-override";
+import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./manual-override";
 
 function fixture(hours: 42 | 44 = 42): EscalaInput {
   return {
@@ -74,6 +74,19 @@ describe("dated catalog selection on real-shaped CSV references", () => {
     const person = withManualShiftOverride(selected().employees[0], { ...choice, catalogCode: 1501, shiftId: "catalog-1501", effectiveFrom: "2026-11-04", effectiveUntil: "2026-11-04" });
     expect(person.manualShiftOverrides?.map(c => [c.catalogCode, c.effectiveFrom, c.effectiveUntil])).toEqual([
       [1500, "2026-11-03", "2026-11-03"], [1501, "2026-11-04", "2026-11-04"], [1500, "2026-11-05", "2026-11-05"],
+    ]);
+  });
+  it("stops at the next planned clock, then carries only the latest open-ended segment", () => {
+    const value = fixture();
+    const later = resolveManualShiftWindow(value, value.employees[0], "2026-11-06");
+    const planned = withManualShiftOverride(value.employees[0], { ...choice, ...later });
+    const earlier = resolveManualShiftWindow(value, planned, "2026-11-03");
+    expect(earlier).toEqual({ effectiveFrom: "2026-11-03", effectiveUntil: "2026-11-05" });
+    const applied = withManualShiftOverride(planned, { ...choice, catalogCode: 1501, shiftId: "catalog-1501", ...earlier });
+    const updated = withManualShiftOverride(applied, { ...choice, catalogCode: 1502, shiftId: "catalog-1502",
+      ...resolveManualShiftWindow(value, applied, "2026-11-07") });
+    expect(updated.manualShiftOverrides?.map(part => [part.catalogCode, part.effectiveUntil, part.continues])).toEqual([
+      [1501, "2026-11-05", undefined], [1500, "2026-11-06", undefined], [1502, "2026-11-08", true],
     ]);
   });
   it("invalidates the scenario when only effective dates change", () => {

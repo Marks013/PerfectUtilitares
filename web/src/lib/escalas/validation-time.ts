@@ -64,8 +64,8 @@ export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbso
   if (!longMixed && minutes > 360 && meal > maximum) {
     issue("MEAL_INTERVAL_EXCESSIVE", `Turno ${shift.name}: intervalo de ${meal} minutos acima do limite de ${maximum} minutos conferido para esta data. Ajuste o horário ou confira um acordo específico, vigente e revisado que permita esse intervalo. A simulação não comprova autorização.`, input.simulation ? "PENDING" : "ERROR");
   }
-  if (input.simulation && input.policy.allowShortMealSimulation && minutes > 240 && minutes <= 360 && meal < 15) {
-    issue("SIMULATION_SHORT_MEAL_FLEX", `Turno ${shift.name}: jornada de ${minutes} minutos simulada sem o intervalo mínimo de 15 minutos. A opção deste cenário flexibiliza somente a pausa de jornadas acima de 4h e até 6h; confira o horário antes de uso operacional. Não é autorização de regularidade.`, "PENDING");
+  if (input.simulation && minimum === 0 && minutes > 240 && minutes <= 360 && meal < 15) {
+    issue("SIMULATION_SHORT_MEAL_FLEX", `Turno ${shift.name}: jornada de ${minutes} minutos sem a pausa de 15 minutos. Esse horário pode ser simulado; inclua a pausa antes de publicar.`, "PENDING");
   }
   if (isNightShift(shift)) {
     if (!input.policy.nightWorkReviewed) issue("NIGHT_RULE_PENDING", "Horário noturno exige regra específica conferida, inclusive cômputo da hora noturna.", "PENDING");

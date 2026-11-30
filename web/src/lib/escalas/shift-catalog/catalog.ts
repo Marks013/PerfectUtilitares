@@ -7,7 +7,7 @@ import { isAdministrativeEscalaSector } from "../eligibility";
 import { EscalaError } from "../errors";
 import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
-import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, markingsFromShift, minutesClock, markingKey } from "./domain";
+import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, turnoClockMealIssue } from "./domain";
 import type { TurnoSelectionPayload } from "./selection-export";
 
 type CatalogRow = {
@@ -16,7 +16,10 @@ type CatalogRow = {
   firstOut: number;
   secondIn: number;
   secondOut: number;
+  archivedAt?: Date | null;
 };
+
+const clockColumns = { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true } as const;
 
 function rowMarkings(row: CatalogRow) {
   const marks = [row.firstIn, row.firstOut, row.secondIn, row.secondOut].map(minutesClock);
@@ -26,7 +29,7 @@ function rowMarkings(row: CatalogRow) {
 
 function toEntry(row: CatalogRow): TurnoCatalogEntryDto {
   const markings = rowMarkings(row);
-  return { code: row.code, markings, name: markings.join(" ") };
+  return { code: row.code, markings, name: markings.join(" "), ...(row.archivedAt ? { archived: true as const } : {}) };
 }
 
 function toMinutes(markings: TurnoCatalogEntryDto["markings"]) {
@@ -52,7 +55,7 @@ export async function listTurnoCatalog(actor: EscalaActor, search: string, curso
   const query = search.trim().slice(0, 48).replace(/[\\%_]/g, "\\$&");
   const pattern = `%${query}%`;
   const rows = await prisma.$queryRaw<CatalogRow[]>`
-    SELECT "code", "firstIn", "firstOut", "secondIn", "secondOut"
+    SELECT "code", "firstIn", "firstOut", "secondIn", "secondOut", "archivedAt"
     FROM "ShiftCatalogEntry"
     WHERE "tenantId" = ${actor.tenantId}
       AND "code" > ${cursor}
@@ -74,13 +77,32 @@ export async function listTurnoCatalog(actor: EscalaActor, search: string, curso
   return { entries, nextCursor: hasMore ? String(entries.at(-1)?.code ?? "") : null, pageSize };
 }
 
-export async function getTurnoCatalogEntry(actor: EscalaActor, code: number): Promise<TurnoCatalogEntryDto> {
-  const row = await prisma.shiftCatalogEntry.findUnique({
+export async function getTurnoCatalogEntry(actor: EscalaActor, code: number, db: Pick<Prisma.TransactionClient, "shiftCatalogEntry"> = prisma): Promise<TurnoCatalogEntryDto> {
+  const row = await db.shiftCatalogEntry.findUnique({
     where: { tenantId_code: { tenantId: actor.tenantId, code } },
-    select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true },
+    select: clockColumns,
   });
   if (!row) throw new EscalaError(404, "TURNO_NOT_FOUND", "O código de turno não existe nesta empresa.");
   return toEntry(row);
+}
+
+export async function getActiveTurnoCatalogEntry(actor: EscalaActor, code: number, db?: Pick<Prisma.TransactionClient, "shiftCatalogEntry">) {
+  const entry = await getTurnoCatalogEntry(actor, code, db);
+  if (entry.archived) throw new EscalaError(409, "TURNO_ARCHIVED", "Este turno está arquivado. Restaure o mesmo código antes de uma nova atribuição.");
+  return entry;
+}
+
+export async function findTurnoCatalogMarkings(
+  actor: EscalaActor,
+  markings: TurnoCatalogEntryDto["markings"],
+  db: Pick<Prisma.TransactionClient, "shiftCatalogEntry"> = prisma,
+): Promise<{ code: number; archived: boolean } | null> {
+  const [firstIn, firstOut, secondIn, secondOut] = toMinutes(markings);
+  const row = await db.shiftCatalogEntry.findUnique({
+    where: { tenantId_firstIn_firstOut_secondIn_secondOut: { tenantId: actor.tenantId, firstIn, firstOut, secondIn, secondOut } },
+    select: { code: true, archivedAt: true },
+  });
+  return row ? { code: row.code, archived: Boolean(row.archivedAt) } : null;
 }
 
 export async function findTurnoCatalogCode(actor: EscalaActor, markings: TurnoCatalogEntryDto["markings"]): Promise<number | null> {
@@ -92,6 +114,113 @@ export async function findTurnoCatalogCode(actor: EscalaActor, markings: TurnoCa
     select: { code: true },
   });
   return row?.code ?? null;
+}
+
+async function writeCatalogMarkings(
+  tx: Prisma.TransactionClient,
+  actor: EscalaActor,
+  markings: readonly TurnoCatalogEntryDto["markings"][],
+  options: { rejectExisting?: true; sourceMonths?: string[]; sourceCount?: number } = {},
+): Promise<TurnoCatalogSyncResult> {
+  const candidates = new Map(markings.map(value => [markingKey(value), value]));
+  if (candidates.size === 0 || [...candidates.values()].some(value => !readTurnoClockMarks(value.join(" ")))) {
+    throw new EscalaError(422, "TURNO_INVALID_MARKINGS", "Informe marcações válidas na ordem: entrada, saída, retorno e saída final.");
+  }
+  await tx.shiftCatalogSequence.upsert({
+    where: { tenantId: actor.tenantId },
+    update: {},
+    create: { tenantId: actor.tenantId, nextCode: 1500 },
+  });
+  await tx.$queryRaw`SELECT "tenantId" FROM "ShiftCatalogSequence" WHERE "tenantId" = ${actor.tenantId} FOR UPDATE`;
+
+  const existing = (await tx.shiftCatalogEntry.findMany({
+    where: { tenantId: actor.tenantId },
+    orderBy: { code: "asc" },
+    select: clockColumns,
+  })).map(toEntry);
+  const sequence = await tx.shiftCatalogSequence.findUnique({ where: { tenantId: actor.tenantId }, select: { nextCode: true } });
+  const nextCode = Math.max(sequence?.nextCode ?? 1500, existing.reduce((max, row) => Math.max(max, row.code + 1), 1500));
+  const isInitial = existing.length === 0 && nextCode === 1500;
+  if (isInitial && options.sourceMonths?.some(month => month !== "2026-12")) {
+    throw new EscalaError(409, "TURNO_INITIAL_DECEMBER_REQUIRED", "O primeiro cadastro deve usar referências aceitas de dezembro de 2026.");
+  }
+
+  const existingByKey = new Map(existing.map(entry => [markingKey(entry.markings), entry]));
+  for (const key of candidates.keys()) {
+    const known = existingByKey.get(key);
+    if (known?.archived) throw new EscalaError(409, "TURNO_ARCHIVED", `Estas marcações pertencem ao turno arquivado ${known.code}. Restaure esse código no catálogo.`);
+    if (known && options.rejectExisting) throw new EscalaError(409, "TURNO_DUPLICATE", `Estas marcações já existem no turno ${known.code}.`);
+  }
+  const all = isInitial ? allocateInitialCatalog([...candidates.values()])
+    : appendCatalogEntries(existing, [...candidates.values()], nextCode);
+  const created = all.filter(entry => !existingByKey.has(markingKey(entry.markings)));
+  if (created.some(entry => !fitsTurnoWorkBlockLimit(entry.markings))) {
+    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", "Cada período de trabalho de um novo horário pode ter no máximo 04:30.");
+  }
+  const mealIssue = created.map(entry => turnoClockMealIssue(entry.markings)).find(Boolean);
+  if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);
+  const nextSequence = created.reduce((next, entry) => Math.max(next, entry.code + 1), nextCode);
+  if (nextSequence > 2_000_000_001) throw new EscalaError(409, "TURNO_CODE_LIMIT", "O catálogo atingiu o limite de códigos de turno.");
+  for (const entry of created) {
+    const [firstIn, firstOut, secondIn, secondOut] = toMinutes(entry.markings);
+    await tx.shiftCatalogEntry.create({ data: {
+      id: randomUUID(), tenantId: actor.tenantId, code: entry.code, firstIn, firstOut, secondIn, secondOut,
+    } });
+  }
+  if (created.length > 0) {
+    await tx.auditLog.create({ data: {
+      userId: actor.userId,
+      action: "UPDATE",
+      entity: "EscalaShiftCatalog",
+      entityId: actor.tenantId,
+      metadata: { tenantId: actor.tenantId, createdCodes: created.map(entry => entry.code), sourceCount: options.sourceCount ?? 0 },
+    } });
+  }
+  await tx.shiftCatalogSequence.update({
+    where: { tenantId: actor.tenantId },
+    data: { nextCode: nextSequence, updatedAt: new Date() },
+  });
+  return {
+    entries: all.filter(entry => candidates.has(markingKey(entry.markings))).sort((a, b) => a.code - b.code),
+    createdCount: created.length, unchangedCount: candidates.size - created.length,
+  };
+}
+
+/** Import caller holds the company access lock and verifies the draft revision before registering approved clocks. */
+export async function ensureTurnoCatalogMarkings(
+  tx: Prisma.TransactionClient,
+  actor: EscalaActor,
+  markings: readonly TurnoCatalogEntryDto["markings"][],
+): Promise<TurnoCatalogSyncResult> {
+  await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+  return markings.length ? writeCatalogMarkings(tx, actor, markings) : { entries: [], createdCount: 0, unchangedCount: 0 };
+}
+
+export async function createTurnoCatalogEntry(actor: EscalaActor, markings: TurnoCatalogEntryDto["markings"]) {
+  return withTransactionRetry(() => prisma.$transaction(async tx => {
+    await lockEscalaAccess(tx, actor.tenantId);
+    await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+    return (await writeCatalogMarkings(tx, actor, [markings], { rejectExisting: true })).entries[0];
+  }));
+}
+
+export async function setTurnoCatalogArchived(actor: EscalaActor, code: number, archived: boolean) {
+  return withTransactionRetry(() => prisma.$transaction(async tx => {
+    await lockEscalaAccess(tx, actor.tenantId);
+    await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+    const entry = await getTurnoCatalogEntry(actor, code, tx);
+    if (Boolean(entry.archived) === archived) return entry;
+    const row = await tx.shiftCatalogEntry.update({
+      where: { tenantId_code: { tenantId: actor.tenantId, code } },
+      data: { archivedAt: archived ? new Date() : null },
+      select: clockColumns,
+    });
+    await tx.auditLog.create({ data: {
+      userId: actor.userId, action: "UPDATE", entity: "EscalaShiftCatalog", entityId: actor.tenantId,
+      metadata: { tenantId: actor.tenantId, code, archived },
+    } });
+    return toEntry(row);
+  }));
 }
 
 function administrativeOnlyShiftIds(input: EscalaInput): ReadonlySet<string> {
@@ -172,53 +301,7 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
     }
     if (candidates.size === 0) throw new EscalaError(422, "TURNO_EMPTY_SELECTION", "Selecione pelo menos um horário representável.");
 
-    await tx.shiftCatalogSequence.upsert({
-      where: { tenantId: actor.tenantId },
-      update: {},
-      create: { tenantId: actor.tenantId, nextCode: 1500 },
-    });
-    await tx.$queryRaw`SELECT "tenantId" FROM "ShiftCatalogSequence" WHERE "tenantId" = ${actor.tenantId} FOR UPDATE`;
-
-    const existingRows = await tx.shiftCatalogEntry.findMany({
-      where: { tenantId: actor.tenantId },
-      orderBy: { code: "asc" },
-      select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true },
-    });
-    const sequence = await tx.shiftCatalogSequence.findUnique({ where: { tenantId: actor.tenantId }, select: { nextCode: true } });
-    const maxExistingCode = Math.max(1499, ...existingRows.map(row => row.code));
-    const nextCode = Math.max(sequence?.nextCode ?? 1500, maxExistingCode + 1);
-    const isInitialCatalog = existingRows.length === 0 && nextCode === 1500;
-    if (isInitialCatalog && sourceMonths.some(month => month !== "2026-12")) {
-      throw new EscalaError(409, "TURNO_INITIAL_DECEMBER_REQUIRED", "O primeiro cadastro deve usar referências aceitas de dezembro de 2026.");
-    }
-
-    const existing = existingRows.map(toEntry);
-    const all = isInitialCatalog
-      ? allocateInitialCatalog([...candidates.values()])
-      : appendCatalogEntries(existing, [...candidates.values()], nextCode);
-    const maxCode = Math.max(nextCode - 1, ...all.map(entry => entry.code));
-    const known = new Set(existing.map(entry => markingKey(entry.markings)));
-    const created = all.filter(entry => !known.has(markingKey(entry.markings)));
-    for (const entry of created) {
-      const [firstIn, firstOut, secondIn, secondOut] = toMinutes(entry.markings);
-      await tx.shiftCatalogEntry.create({ data: {
-        id: randomUUID(), tenantId: actor.tenantId, code: entry.code, firstIn, firstOut, secondIn, secondOut,
-      } });
-    }
-    if (created.length > 0) await tx.auditLog.create({ data: {
-      userId: actor.userId,
-      action: "UPDATE",
-      entity: "EscalaShiftCatalog",
-      entityId: actor.tenantId,
-      metadata: { tenantId: actor.tenantId, createdCodes: created.map(entry => entry.code), sourceCount: request.sources.length },
-    } });
-    await tx.shiftCatalogSequence.update({
-      where: { tenantId: actor.tenantId },
-      data: { nextCode: Math.max(nextCode, maxCode + 1), updatedAt: new Date() },
-    });
-    const entryByKey = new Map(all.map(entry => [markingKey(entry.markings), entry]));
-    const entries = [...candidates.keys()].map(key => (entryByKey.get(key) as NonNullable<ReturnType<typeof entryByKey.get>>)).sort((a, b) => a.code - b.code);
-    return { entries, createdCount: created.length, unchangedCount: candidates.size - created.length };
+    return writeCatalogMarkings(tx, actor, [...candidates.values()], { sourceMonths, sourceCount: request.sources.length });
   }));
 }
 

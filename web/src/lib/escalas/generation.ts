@@ -14,6 +14,7 @@ import type { EscalaEmployee, EscalaGenerationPreparation, EscalaInput, EscalaSh
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
 
 import { manualShiftAt, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
+import { turnoMealIssue, turnoMealMinimum } from "./shift-catalog/domain";
 import { mealMinutes, nightWorkMinutes, paidMinutes, restOnlyReferences } from "./generation-references";
 export { matchesRestOnlyReferences } from "./generation-references";
 
@@ -30,17 +31,30 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
   const closing = storeClosingMinutes(input);
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const savedWorkClocks = new Map<string, Set<string>>();
+  const savedOrdinaryClocks = new Map<string, Set<string>>();
   const employeesWithEditableWork = new Set<string>();
+  const originalPeople = new Map(input.employees.map(person => [person.id, person]));
   for (const day of input.assignments) {
     if (day.kind !== "WORK" || !day.shiftId) continue;
     const clocks = savedWorkClocks.get(day.employeeId) ?? new Set<string>();
     clocks.add(day.shiftId);
     savedWorkClocks.set(day.employeeId, clocks);
-    if (!day.locked) employeesWithEditableWork.add(day.employeeId);
+    if (!day.locked) {
+      employeesWithEditableWork.add(day.employeeId);
+      const person = originalPeople.get(day.employeeId);
+      if (person && !manualShiftAt(person, day.date)) {
+        const ordinary = savedOrdinaryClocks.get(day.employeeId) ?? new Set<string>();
+        ordinary.add(day.shiftId);
+        savedOrdinaryClocks.set(day.employeeId, ordinary);
+      }
+    }
   }
-  const invalidAutomaticMeal = (shift: EscalaShift, date = input.startDate) => isAutomaticPreparedShift(shift)
-    && (mealMinutes(shift) < minimumMealMinutes(input.policy, paidMinutes(shift), input.simulation)
-      || mealMinutes(shift) > maximumMealMinutes(input.policy, date));
+  const invalidAutomaticMeal = (shift: EscalaShift, date = input.startDate) => {
+    if (!isAutomaticPreparedShift(shift)) return false;
+    const paid = paidMinutes(shift), interval = mealMinutes(shift);
+    return Boolean(turnoMealIssue(paid, interval, input.simulation)) || interval < minimumMealMinutes(input.policy, paid, input.simulation)
+      || interval > maximumMealMinutes(input.policy, date);
+  };
   const adjustedEmployeeIds: string[] = [];
   const excludedEmployeeIds: string[] = [];
   const adaptedOptions = new Map<string, Set<string>>();
@@ -98,6 +112,21 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
       && allowed.some(shift => preparedShiftSignature(shift) === preparedShiftSignature(imported) || isAutomaticPreparedShift(shift))) {
       throw new EscalaError(422, "ESCALA_IMPORTED_MEAL_CONFLICT", "O horário importado já corresponde à jornada escolhida, mas o intervalo excede o máximo configurado. Ele não foi alterado. Confira o horário individual ou a configuração documentada do intervalo antes de gerar.");
     }
+    if (input.generationMode === "REST_ONLY") {
+      // Only select an existing reference. Rebalancing blocks, moving clocks, or
+      // converting a 6×1 journey are hour changes and require the other mode.
+      const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift));
+      if (usesBaseReference && ([...targets].some(target => !usable.some(shift => paidMinutes(shift) === target))
+        || mixedWeeks && !usable.some(isMixed42LongShift))) {
+        throw new EscalaError(422, "ESCALA_REST_ONLY_CLOCK_REQUIRED",
+          `Não há horário cadastrado compatível para ${person.registration} · ${person.name}. Ajuste o horário na equipe ou escolha “Folgas e horários”. Nenhum horário foi modificado.`);
+      }
+      const saved = savedOrdinaryClocks.get(person.id);
+      const active = (id: string | undefined) => usable.find(shift => shift.id === id && targets.has(paidMinutes(shift)));
+      const preferred = active(original.fixedImportedShiftId) ?? (saved?.size === 1 ? active([...saved][0]) : undefined)
+        ?? (imported && usable.find(shift => targets.has(paidMinutes(shift)) && preparedShiftSignature(shift) === preparedShiftSignature(imported)));
+      return { ...restOnlyReferences({ ...person, ...reference }, shifts), fixedImportedShiftId: !mixedWeeks && targets.size === 1 ? preferred?.id : undefined };
+    }
     if (imported && compatibleImport && !mixedWeeks
       && mealMinutes(imported) >= minimumMealMinutes(input.policy, paidMinutes(imported), input.simulation)
       && allowed.some(shift => preparedShiftSignature(shift) === preparedShiftSignature(imported) || isAutomaticPreparedShift(shift))) {
@@ -120,15 +149,19 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
       && !person.manualShiftOverrides?.length && hours === person.weeklyHours && targets.size === 1
       ? allowed.find(shift => workedClocks.has(shift.id) && isAutomaticPreparedShift(shift)
         && targets.has(paidMinutes(shift)) && !invalidAutomaticMeal(shift) && fitsStoreClosing(shift, closing)
-        && !(input.policy.limitContinuousWorkBlocks === true && requiresWorkBlockBalance(shift))) : undefined;
+        && !requiresWorkBlockBalance(shift)) : undefined;
     if (savedClock) {
       adaptedOptions.set(person.id, new Set([savedClock.id]));
       return { ...person, ...reference, shiftIds: [...new Set([savedClock.id, ...explicitReferences])],
         fixedImportedShiftId: savedClock.id };
     }
     // Preserve custom distributions. Imported references require adaptation from 6x1 to the requested 5x2 target.
-    const refreshed = allowed.map(shift => refreshProposedWorkBlocks(person, shift, input.policy.limitContinuousWorkBlocks === true, closing,
-      minimumMealMinutes(input.policy, paidMinutes(shift), input.simulation), maximumMealMinutes(input.policy, input.startDate)));
+    const refreshed = allowed.map(shift => {
+      const paid = paidMinutes(shift), maximum = maximumMealMinutes(input.policy, input.startDate);
+      return refreshProposedWorkBlocks(person, shift, true, closing,
+        Math.max(turnoMealMinimum(paid, input.simulation), minimumMealMinutes(input.policy, paid, input.simulation)),
+        paid === 350 ? Math.min(15, maximum) : maximum);
+    });
     const needsBlockBalance = refreshed.some((shift, index) => shift.id !== allowed[index].id);
     const needsMixedAdjustment = mixedWeeks && (Boolean(imported) || !allowed.some(isMixed42LongShift) || !allowed.some(shift => paidMinutes(shift) === 480));
     const removingMixed = !mixedWeeks && allowed.some(shift => isGeneratedMixed42Shift(shift.id));

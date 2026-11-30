@@ -46,6 +46,32 @@ function legacyContinuousReference(hours: 40 | 42, blocks: boolean): EscalaInput
 }
 
 describe("legacy automatic meal repair and excluded-record retention", () => {
+  it("does not reuse an 08:24 suggestion with only 00:30 of lunch even if the saved policy allows it", () => {
+    const value = legacyContinuousReference(42, false);
+    value.generationMode = "DAYS_AND_HOURS";
+    value.policy.minMealMinutes = 30;
+    value.storeClosingMinutes = 1200;
+    const segments: EscalaInput["shifts"][number]["segments"] = [
+      { start: 420, end: 654, kind: "WORK" },
+      { start: 654, end: 684, kind: "BREAK" },
+      { start: 684, end: 954, kind: "WORK" },
+    ];
+    const oldId = automaticClockId(segments, "flex");
+    value.shifts[1] = { id: oldId, name: "Horário automático antigo", segments };
+    value.employees[0].shiftIds = [oldId];
+    value.assignments = [{ employeeId: "p1", date: value.startDate, kind: "WORK", shiftId: oldId }];
+
+    const prepared = prepareGeneration(value).input;
+    const repaired = prepared.shifts.find(shift => shift.id === prepared.assignments[0]?.shiftId);
+    expect(repaired?.id).not.toBe(oldId);
+    expect(repaired?.segments.find(segment => segment.kind === "BREAK")).toEqual(expect.objectContaining({
+      start: expect.any(Number), end: expect.any(Number),
+    }));
+    expect(repaired?.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start)).toEqual([60]);
+    expect(repaired && minutes(prepared, repaired.id)).toBe(504);
+    expect(value.assignments[0].shiftId).toBe(oldId);
+  });
+
   it("excludes the administrative sector without altering its staffing records or operational minimum", () => {
     const value = input(); value.storeClosingMinutes = 1200;
     value.employees[0].role = "AFASTADOS"; // A role label never classifies an employee.
@@ -420,7 +446,7 @@ describe("whole-branch generation preparation", () => {
     expect(result.preparation.adjustedEmployeeIds).toEqual([]);
     expect(result.input.shifts).toEqual(selected.shifts);
   });
-  it.each(["PRESERVE_START", "PRESERVE_END"] as const)("rebalances and restores an automatic %s proposal when the preference changes", strategy => {
+  it.each(["PRESERVE_START", "PRESERVE_END"] as const)("never generates unbalanced %s proposals, even with a legacy disabled preference", strategy => {
     const value = input();
     const reference = value.employees[0].sourceSchedule;
     if (!reference) throw new Error("Referência ausente");
@@ -431,7 +457,6 @@ describe("whole-branch generation preparation", () => {
     if (!sourceShift) throw new Error("Proposta original ausente");
     original.policy.limitContinuousWorkBlocks = true;
     const balanced = prepareGeneration(original);
-    expect(balanced.preparation.adjustedEmployeeIds).toEqual(["p1"]);
     const shift = balanced.input.shifts.find(item => item.id === balanced.input.employees[0].shiftIds[0]);
     if (!shift) throw new Error("Proposta equilibrada ausente");
     expect(shift.segments[0].start).toBe(sourceShift.segments[0].start);
@@ -449,7 +474,12 @@ describe("whole-branch generation preparation", () => {
     reference.weekday = "07:00-10:20 / 12:20-16:20";
     value.policy.limitContinuousWorkBlocks = false;
     const original = prepareRoster(value, 42, "EXCLUDE", "PRESERVE_START");
-    const oldShift = original.shifts[0];
+    const segments = [{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" },
+      { start: 740, end: 1044, kind: "WORK" }] as const;
+    const oldShift = { ...original.shifts[0], segments: segments.map(part => ({ ...part })), id: automaticClockId(segments.map(part => ({ ...part }))) };
+    original.shifts = [oldShift];
+    original.employees[0].shiftIds = [oldShift.id];
+    original.employees[0].fixedImportedShiftId = oldShift.id;
     expect(Math.max(...oldShift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeGreaterThan(270);
     original.policy.limitContinuousWorkBlocks = true;
     original.assignments = [{ employeeId: "p1", date: original.startDate, kind: "WORK", shiftId: oldShift.id, locked: true },
@@ -556,7 +586,7 @@ describe("whole-branch generation preparation", () => {
     const original = structuredClone(value);
     const prepared = prepareGeneration(value).input;
     const selected = prepared.shifts.find(shift => shift.id === prepared.employees[0].shiftIds[0]);
-    expect(selected?.segments).toEqual([{ start: 706, end: 926, kind: "WORK" }, { start: 926, end: 1046, kind: "BREAK" }, { start: 1046, end: 1330, kind: "WORK" }]);
+    expect(selected?.segments).toEqual([{ start: 706, end: 940, kind: "WORK" }, { start: 940, end: 1060, kind: "BREAK" }, { start: 1060, end: 1330, kind: "WORK" }]);
     expect(minutes(prepared, selected?.id ?? "")).toBe(504);
     expect(prepared.assignments).toEqual(original.assignments);
     expect(prepared.shifts.find(shift => shift.id === "source")).toEqual(original.shifts[0]);

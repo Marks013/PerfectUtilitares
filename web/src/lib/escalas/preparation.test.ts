@@ -154,7 +154,7 @@ describe("automatic split-shift work-block preference", () => {
     expect(paid(result, result.employees[0].shiftIds[0])).toBe(504);
     expect(input).toEqual(before);
   });
-  it("defaults legacy settings to disabled and preserves an explicitly enabled preference", () => {
+  it("preserves the legacy setting without letting any new proposal exceed 4h30 per period", () => {
     const legacy = fixture();
     legacy.policy.limitContinuousWorkBlocks = undefined;
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
@@ -164,7 +164,7 @@ describe("automatic split-shift work-block preference", () => {
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
     legacy.shifts[0].segments = [{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" }, { start: 740, end: 980, kind: "WORK" }];
     const result = prepareRoster(legacy, 42, "EXCLUDE", "PRESERVE_START");
-    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" }, { start: 740, end: 1044, kind: "WORK" }]);
+    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 654, kind: "WORK" }, { start: 654, end: 774, kind: "BREAK" }, { start: 774, end: 1044, kind: "WORK" }]);
   });
   it("supports 44h as 8h48 with blocks of 4h18 and 4h30, without changing the unpaid meal", () => {
     const result = prepareRoster(fixture("2026-11-02", 44), 44, "EXCLUDE", "PRESERVE_START");

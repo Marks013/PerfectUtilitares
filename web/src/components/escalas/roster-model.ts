@@ -3,6 +3,8 @@ import { sameDraft } from "./draft-persistence";
 import { buildCoveragePresence } from "@/lib/escalas/coverage-presence";
 import { addDays, isDate } from "@/lib/escalas/dates";
 import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holiday-rest";
+import { usesMixed42Week } from "@/lib/escalas/labor-rules";
+import { preparedShiftSignature } from "@/lib/escalas/preparation";
 import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "@/lib/escalas/types";
 import { validateEscala } from "@/lib/escalas/validation";
@@ -21,6 +23,25 @@ export function rosterShiftOptions(shifts: EscalaInput["shifts"], employee: Esca
   const manual = employee.manualShiftByDate?.[date] ?? manualShiftAt(employee, date);
   const allowed = manual ? [manual] : employee.manualShiftBaseIds ?? employee.shiftIds;
   return shifts.filter((shift) => allowed.includes(shift.id));
+}
+
+/** Restore work with this employee's clock, never a colleague's clock or an arbitrary variant. */
+export function rosterWorkShift(input: EscalaInput, person: EscalaEmployee, date: string, preferred?: string) {
+  const choices = rosterShiftOptions(input.shifts, person, date);
+  const allowed = new Map(choices.map(shift => [shift.id, shift]));
+  if (choices.length === 1) return choices[0].id;
+  const current = input.assignments.find(day => day.employeeId === person.id && day.date === date && day.kind === "WORK");
+  if (current?.shiftId && allowed.has(current.shiftId)) return current.shiftId;
+  if (preferred && usesMixed42Week(input, person, date) && allowed.has(preferred)) return preferred;
+  if (person.fixedImportedShiftId && allowed.has(person.fixedImportedShiftId)) return person.fixedImportedShiftId;
+  const existing = new Map<string, string>();
+  for (const day of input.assignments) {
+    if (day.employeeId !== person.id || day.kind !== "WORK" || !day.shiftId || person.manualShiftByDate?.[day.date] || manualShiftAt(person, day.date)) continue;
+    const shift = allowed.get(day.shiftId);
+    if (shift) existing.set(preparedShiftSignature(shift), shift.id);
+  }
+  if (existing.size === 1) return existing.values().next().value;
+  return choices.length && new Set(choices.map(preparedShiftSignature)).size === 1 ? choices[0].id : undefined;
 }
 
 export function canEditBranchRosterDay(assignment: EscalaAssignment) {
@@ -60,7 +81,7 @@ export function applyRosterChanges(input: EscalaInput, changes: EscalaAssignment
   return { ...input, assignments: [...assignments.values()] };
 }
 
-/** Both directions are checked before a swap is applied; no partial exchange is possible. */
+/** Exchange a rest and a work decision; keep each person's own working hours. */
 export function swapRosterDays(input: EscalaInput, first: RosterDay, second: RosterDay,
   { branchScoped = false }: { branchScoped?: boolean } = {}): EscalaInput {
   if (key(first) === key(second)) throw new Error("Escolha outro colaborador ou outra data para trocar.");
@@ -73,9 +94,18 @@ export function swapRosterDays(input: EscalaInput, first: RosterDay, second: Ros
   if (branchScoped && (!canEditBranchRosterDay(before) || !canEditBranchRosterDay(after))) {
     throw new Error("Escolha dois dias registrados e liberados para edição pela filial.");
   }
+  const work = before.kind === "OFF" ? after : before, rest = before.kind === "OFF" ? before : after;
+  if (rest.kind !== "OFF" || (work.kind !== "WORK" && work.kind !== "DUTY")) {
+    throw new Error("Para trocar folgas, escolha um dia de trabalho e um dia de folga.");
+  }
+  const person = input.employees.find(employee => employee.id === rest.employeeId);
+  if (!person) throw new Error("Selecione um colaborador incluído no planejamento.");
+  const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
+  const shiftId = untimed ? undefined : rosterWorkShift(input, person, rest.date, work.employeeId === rest.employeeId ? work.shiftId : undefined);
+  if (!untimed && !shiftId) throw new Error("Não há um único horário permitido para retomar o trabalho. Defina o horário do colaborador antes de trocar a folga.");
   return applyRosterChanges(input, [
-    { ...after, ...first, locked: branchScoped ? before.locked : true },
-    { ...before, ...second, locked: branchScoped ? after.locked : true },
+    { employeeId: work.employeeId, date: work.date, kind: "OFF", locked: branchScoped ? work.locked : true },
+    { employeeId: rest.employeeId, date: rest.date, ...(untimed ? { kind: "DUTY" } : { kind: "WORK", shiftId }), locked: branchScoped ? rest.locked : true },
   ]);
 }
 

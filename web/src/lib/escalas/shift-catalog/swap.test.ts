@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), a
 vi.mock("../service", () => ({ getEscala: state.get, parseEscalaInput: state.parse, saveEscala: state.save }));
 vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("../validation", () => ({ validateEscala: state.validate }));
-vi.mock("./catalog", () => ({ getTurnoCatalogEntry: state.entry, findTurnoCatalogCode: state.oldCode }));
+vi.mock("./catalog", () => ({ getActiveTurnoCatalogEntry: state.entry, findTurnoCatalogCode: state.oldCode }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const request = {
@@ -52,6 +52,24 @@ beforeEach(() => {
   state.validate.mockReturnValue({ valid: true, issues: [] });
   state.parse.mockImplementation(value => value);
   state.save.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
+});
+
+it("applies a start-only shift through the current plan without changing attendance", async () => {
+  const plan = current(undefined, [
+    { employeeId: "e1", date: "2026-12-01", kind: "WORK", shiftId: "old", locked: false },
+    { employeeId: "e1", date: "2026-12-04", kind: "OFF", locked: true },
+    { employeeId: "e1", date: "2026-12-06", kind: "WORK", shiftId: "old", locked: false },
+  ]);
+  state.get.mockResolvedValue(plan);
+  const startOnly = { ...request, effectiveFrom: "2026-12-04", effectiveUntil: undefined };
+  const preview = await previewTurnoSwap(actor, startOnly);
+  expect(preview).toMatchObject({ canApply: true, effectiveFrom: "2026-12-04", effectiveUntil: "2027-01-03", continues: true,
+    affected: [{ date: "2026-12-06" }], preserved: [{ date: "2026-12-04", reason: "OFF" }] });
+  await applyTurnoSwap(actor, { ...startOnly, previewId: preview.previewId, confirm: true });
+  expect(state.save.mock.lastCall?.[3]).toMatchObject({
+    assignments: [plan.input.assignments[0], plan.input.assignments[1], { ...plan.input.assignments[2], shiftId: "catalog-1500" }],
+    employees: [{ manualShiftOverrides: [{ effectiveFrom: "2026-12-04", effectiveUntil: "2027-01-03", continues: true }] }],
+  });
 });
 
 describe("dated swap compatibility", () => {
@@ -156,6 +174,22 @@ describe("employee turn swap", () => {
     expect(preview.canApply).toBe(false);
     expect(preview.validationIssues.some(i => i.code === (reason === "closing" ? "STORE_CLOSING_EXCEEDED" : "MEAL_INTERVAL"))).toBe(true);
   });
+  it.each([
+    { markings: ["08:00", "12:31", "13:31", "17:00"], minutes: 480, code: "TURNO_WORK_BLOCK_LIMIT" },
+    { markings: ["08:00", "12:00", "12:59", "16:59"], minutes: 480, code: "MEAL_INTERVAL" },
+    { markings: ["08:00", "12:00", "00:00", "00:00"], minutes: 240 },
+    { markings: ["08:00", "12:30", "12:45", "14:05"], minutes: 350 },
+  ])("checks a new $minutes-minute clock against the block/meal limits (expected: $code)", async ({ markings, minutes, code }) => {
+    const value = current(undefined, []);
+    state.get.mockResolvedValue({ ...value, input: { ...value.input, simulation: true, generationMode: "REST_ONLY",
+      employees: [{ ...value.input.employees[0], simulationDailyMinutes: minutes }],
+      policy: { ...value.input.policy, allowShortMealSimulation: true, minMealMinutes: 30 } } });
+    state.entry.mockResolvedValue({ code: 1500, markings, name: "Synthetic clock" });
+    const preview = await previewTurnoSwap(actor, { ...request, effectiveUntil: undefined });
+    expect(preview.canApply).toBe(!code);
+    expect(preview.validationIssues.map(issue => issue.code)).toEqual(code ? expect.arrayContaining([code]) : []);
+    expect(state.save).not.toHaveBeenCalled();
+  });
   it("previews only unlocked work assignments and preserves manual, locked, absence, off and other people", async () => {
     const value = current();
     value.input.shifts.push({ id: "matching", name: "Compatible locked clock", segments: [
@@ -253,7 +287,7 @@ describe("employee turn swap", () => {
     state.parse.mockImplementation(value => escalaInputSchema.parse(value));
     state.save.mockImplementation(async (_actor, _id, _revision, next, publish, options) => {
       expect(publish).toBe(false);
-      expect(options).toEqual({ catalogIntent: true });
+      expect(options).toEqual({ catalogIntent: true, assignedCatalogCode: request.catalogCode });
       assertEscalaOperationalInput(input, next, ["workspace.read", "workspace.save", "shift.manage"], false, options.catalogIntent);
       return { id: plan.id, revision: 4, input: next };
     });

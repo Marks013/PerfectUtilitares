@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { readShiftSegments, type ShiftFieldError } from "./shift-editor-validation";
+import { readShiftSegments, segmentsFromShiftName, type ShiftFieldError } from "./shift-editor-validation";
 import { useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions } from "@/lib/escalas/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
@@ -13,6 +13,7 @@ import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./co
 import { clock } from "./workspace-model";
 import { LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { ShiftSummary } from "./shift-summary";
+import { assertLocalShiftCatalogIntegrity, exceedsLocalShiftWorkBlock, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
 
 function DateList({ label, value, onChange }: { label: string; value: string[]; onChange: (dates: string[]) => void }) {
   const [text, setText] = useState(value.join(", "));
@@ -104,6 +105,9 @@ function ShiftEditor({
     })),
   );
   const [error, setError] = useState("");
+  const preview = readShiftSegments(segments);
+  const workBlocks = "segments" in preview ? preview.segments
+    .filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start) : [];
   useEffect(() => { if (fieldError) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); }, [fieldError]);
   function change(index: number, patch: Partial<SegmentDraft>) {
     setSegments((previous) =>
@@ -117,24 +121,35 @@ function ShiftEditor({
       onSubmit={(event) => {
         event.preventDefault();
         try {
-          if (!name.trim()) throw new Error("Informe o nome do turno.");
-          const parsed = readShiftSegments(segments);
+          const parsed = preview;
           if ("error" in parsed) { setFieldError(parsed.error); setError(parsed.error.message); return; }
           setFieldError(null); setError("");
-          onSave({ ...shift, name: name.trim(), segments: parsed.segments });
+          const labels = parsed.segments.filter(segment => segment.kind === "WORK").map(segment => `${clock(segment.start)} ${clock(segment.end)}`);
+          const derived = labels.join(" ");
+          const autoName = derived.length <= 100 ? derived : `${labels[0]} … ${labels.at(-1)}`;
+          const label = name.trim() && !segmentsFromShiftName(name) ? name.trim() : autoName;
+          onSave({ ...shift, name: label, segments: parsed.segments });
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : "Confira os horários.");
         }
       }}
     >
-      <Field label="Nome do turno">
+      <Field label="Nome do turno (opcional)" hint="Digite quatro marcações, como 08:00 12:00 14:00 18:24, para preencher os períodos. Se deixar em branco, o horário vira o nome.">
         {(id) => (
           <input
             id={id}
-            required
             maxLength={100}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setName(value);
+              const inferred = segmentsFromShiftName(value);
+              if (inferred) {
+                setSegments(inferred.map((segment, index) => ({ ...segment, key: `${shift.id}-clock-${index}` })));
+                setFieldError(null);
+                setError("");
+              }
+            }}
             className={controlClass}
           />
         )}
@@ -163,7 +178,8 @@ function ShiftEditor({
               </select>
             )}
           </Field>
-          <Field label={`Início ${index + 1}`}>
+          <Field label={segment.kind === "BREAK" ? `Início do intervalo ${index + 1}` : segment.kind === "WORK" && index === 0
+            ? "Entrada" : segment.kind === "WORK" && segments[index - 1]?.kind === "BREAK" ? "Retorno do intervalo" : `Início do período ${index + 1}`}>
             {(id) => (
               <input
                 id={id}
@@ -179,7 +195,8 @@ function ShiftEditor({
             )}
           </Field>
           {fieldError?.index === index && fieldError.field === "start" && <p id={`${errorId}-${index}-start`} role="alert" className={styles.errorText}>{fieldError.message}</p>}
-          <Field label={`Fim ${index + 1}`}>
+          <Field label={segment.kind === "BREAK" ? `Fim do intervalo ${index + 1}` : segment.kind === "WORK" && segments[index + 1]?.kind === "BREAK"
+            ? "Saída para o intervalo" : segment.kind === "WORK" && index === segments.length - 1 ? "Saída final" : `Fim do período ${index + 1}`}>
             {(id) => (
               <input
                 id={id}
@@ -204,6 +221,10 @@ function ShiftEditor({
           </button>
         </div>
       ))}
+      {workBlocks.length > 0 && <p role="status">Tempo trabalhado: <strong>{workBlocks.map(clock).join(" + ")}{workBlocks.length > 1
+        ? ` = ${clock(workBlocks.reduce((total, minutes) => total + minutes, 0))}` : ""}</strong>.</p>}
+      {"segments" in preview && exceedsLocalShiftWorkBlock(preview) && <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo 04:30.</p>}
+      {"segments" in preview && localShiftMealIssue(preview) && <p className={styles.errorText}>{localShiftMealIssue(preview)}</p>}
       {error && !fieldError && (
         <p role="alert" className={styles.errorText}>
           {error}
@@ -241,6 +262,7 @@ export function Shifts({
   onChange: (input: EscalaInput) => void;
 }) {
   const [editing, setEditing] = useState<EscalaShift | null>(null);
+  const [removing, setRemoving] = useState<EscalaShift | null>(null);
   const access = useEscalaClientAccess();
   if (!access || !escalaCatalogActions(access, input.branchCode).canDefine) return null;
   return (
@@ -253,7 +275,8 @@ export function Shifts({
           type="button"
           className={buttonClass}
           disabled={disabled}
-          onClick={() =>
+          onClick={() => {
+            setRemoving(null);
             setEditing({
               id: crypto.randomUUID(),
               name: "",
@@ -262,13 +285,29 @@ export function Shifts({
                 { start: 720, end: 780, kind: "BREAK" },
                 { start: 780, end: 780 + input.defaultWeeklyHours * 12 - 240, kind: "WORK" },
               ],
-            })
-          }
+            });
+          }}
         >
           Adicionar turno
         </button>
       </div>
-      <ShiftSummary input={input} disabled={disabled} onEdit={setEditing} />
+      <ShiftSummary input={input} disabled={disabled}
+        onEdit={(shift) => { setRemoving(null); setEditing(shift); }}
+        onRemove={(shift) => { setEditing(null); setRemoving(shift); }} />
+      {removing && <div className={styles.stackSmall}>
+        {isLocalShiftReferenced(input, removing.id)
+          ? <p role="alert" className={styles.errorText}>Este turno está em uso. Atualize as referências da equipe e da grade antes de excluir.</p>
+          : <>
+            <p>Excluir “{removing.name}” deste rascunho? As revisões salvas anteriores não serão alteradas.</p>
+            <button type="button" className={buttonClass} disabled={disabled} onClick={() => {
+              const next = { ...input, shifts: input.shifts.filter(item => item.id !== removing.id) };
+              assertLocalShiftCatalogIntegrity(input, next);
+              onChange(next);
+              setRemoving(null);
+            }}>Confirmar exclusão</button>
+          </>}
+        <button type="button" className={buttonClass} onClick={() => setRemoving(null)}>Cancelar exclusão</button>
+      </div>}
       {editing && (
         <fieldset disabled={disabled}>
           <ShiftEditor
@@ -276,12 +315,14 @@ export function Shifts({
             shift={editing}
             onCancel={() => setEditing(null)}
             onSave={(shift) => {
-              onChange({
+              const next = {
                 ...input,
                 shifts: input.shifts.some((item) => item.id === shift.id)
                   ? input.shifts.map((item) => item.id === shift.id ? shift : item)
                   : [...input.shifts, shift],
-              });
+              };
+              assertLocalShiftCatalogIntegrity(input, next);
+              onChange(next);
               setEditing(null);
             }}
           />

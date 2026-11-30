@@ -90,7 +90,14 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
 
     await anaCell.click();
-    await page.getByText("Trocar com outro dia", { exact: true }).click();
+    await page.getByRole("button", { name: "Alterar horário a partir deste dia", exact: true }).click();
+    const changeClock = page.getByRole("region", { name: "Atribuir turno cadastrado a Ana Sintética", exact: true });
+    await expect(changeClock.getByLabel("Aplicar a partir de", { exact: true })).toHaveValue("2026-11-03");
+    await expect(changeClock.getByLabel("Aplicar até", { exact: true })).toHaveCount(0);
+    await changeClock.getByRole("button", { name: "Fechar", exact: true }).click();
+
+    await anaCell.click();
+    await page.getByText("Trocar folga com outro dia", { exact: true }).click();
     await page.getByLabel("Colaborador para a troca", { exact: true }).selectOption(bruno.id);
     await page.getByLabel("Data para a troca", { exact: true }).selectOption("2026-11-03");
     await page.getByRole("button", { name: "Conferir troca", exact: true }).click();

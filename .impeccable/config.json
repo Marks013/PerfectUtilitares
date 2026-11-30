@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "web/src/components/escalas/escalas.module.css"
+        ],
+        "createdAt": "2026-11-30T17:24:37.957Z",
+        "reason": "Agente: marcador inferior funcional de dia bloqueado na grade, acompanhado de fixo visível e bloqueado no nome acessível; não é faixa lateral decorativa de cartão."
+      }
+    ]
+  }
+}

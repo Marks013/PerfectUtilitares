@@ -23,7 +23,9 @@ async function readJson<T>(response: Response, signal: AbortSignal): Promise<T> 
     const error = body && typeof body === "object" && "error" in body ? body.error : null;
     const message = error && typeof error === "object" && "message" in error && typeof error.message === "string"
       ? error.message : "Não foi possível concluir a solicitação. Confira os dados e tente novamente.";
-    throw new CatalogRequestError(response.status, response.status === 409 ? message + " Atualize a revisão e confira novamente." : message);
+    const code = error && typeof error === "object" && "code" in error ? error.code : null;
+    const catalogConflict = code === "TURNO_DUPLICATE" || code === "TURNO_ARCHIVED" || code === "TURNO_CODE_LIMIT";
+    throw new CatalogRequestError(response.status, response.status === 409 && !catalogConflict ? message + " Atualize a revisão e confira novamente." : message);
   }
   if (!body || typeof body !== "object") throw new CatalogRequestError(response.status, "O servidor não confirmou a operação. Atualize e confira o resultado.");
   return body as T;

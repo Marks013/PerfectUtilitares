@@ -112,7 +112,8 @@ describe("stable automatic clock reference boundaries", () => {
     rest.shifts.push(other);
     expect(matchesRestOnlyReferences(rest, [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: rest.employees[0].shiftIds[0] }])).toBe(true);
     expect(matchesRestOnlyReferences(rest, [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: other.id }])).toBe(false);
-    expect(prepareGeneration({ ...fixture(), generationMode: "REST_ONLY" }).input.employees[0].shiftIds).toHaveLength(1);
+    expect(() => prepareGeneration({ ...fixture(), generationMode: "REST_ONLY" })).toThrow(
+      expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
   it("excludes short references and keeps every included optional continuous work block within 4h30", () => {

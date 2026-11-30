@@ -49,7 +49,7 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
   let cursor = request.cursor;
   if (tuples === null || tuples.length) {
     while (entries.length <= request.limit) {
-      const rows = await prisma.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId, code: { gt: cursor },
+      const rows = await prisma.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId, archivedAt: null, code: { gt: cursor },
         ...(tuples ? { OR: tuples } : {}) }, orderBy: { code: "asc" }, take: 100,
         select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true } });
       for (const row of rows) {

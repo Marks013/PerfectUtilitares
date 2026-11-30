@@ -34,7 +34,7 @@ describe("stable automatic imported clock references", () => {
     expect(result.employees[0].fixedImportedShiftId).toBe(choices(result)[0].id);
     expect(result.employees[0].sourceSchedule).toEqual(before.employees[0].sourceSchedule); expect(input).toEqual(before);
   });
-  it.each(["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const)("adapts the load to one nearby stable geometry in %s", generationMode => {
+  it.each(["HOURS_ONLY", "DAYS_AND_HOURS"] as const)("adapts the load to one nearby stable geometry in %s", generationMode => {
     const input = fixture(); input.generationMode = generationMode;
     const before = structuredClone(input), result = prepareGeneration(input).input, selected = choices(result);
     expect(selected).toHaveLength(1); expect(paid(selected[0])).toBe(504);
@@ -43,6 +43,13 @@ describe("stable automatic imported clock references", () => {
     expect(result.employees[0].fixedImportedShiftId).toBe(selected[0].id);
     expect(choices(prepareGeneration(result).input).map(preparedShiftSignature)).toEqual(selected.map(preparedShiftSignature));
     expect(result.employees[0].sourceSchedule).toEqual(before.employees[0].sourceSchedule); expect(input).toEqual(before);
+  });
+  it("requires a compatible configured schedule rather than adapting it in REST_ONLY", () => {
+    const input = fixture();
+    input.generationMode = "REST_ONLY";
+    const before = structuredClone(input);
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    expect(input).toEqual(before);
   });
   it("distinguishes a changed meal from an identical clock even with the same entry, exit and paid duration", () => {
     const input = fixture(504), reference = input.shifts[0], moved = structuredClone(reference);

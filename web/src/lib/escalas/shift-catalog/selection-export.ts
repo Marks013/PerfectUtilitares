@@ -87,7 +87,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
   return { people, rawEmployeeKeys, administrativeKeys };
 }
 
-async function catalogEntries(actor: EscalaActor, people: Person[], explicitCodes: number[]) {
+async function catalogEntries(actor: EscalaActor, people: Person[], explicitCodes: number[], activeOnly: boolean) {
   const tuples = new Map<string, { firstIn: number; firstOut: number; secondIn: number; secondOut: number }>();
   for (const person of people) for (const reference of person.references) if (reference.markings) {
     const [firstIn, firstOut, secondIn, secondOut] = reference.markings.map(value => clockMinutes(value) as number);
@@ -96,7 +96,7 @@ async function catalogEntries(actor: EscalaActor, people: Person[], explicitCode
   const entries = new Map<number, TurnoCatalogEntryDto>();
   const predicates = [...tuples.values(), ...explicitCodes.map(code => ({ code }))];
   for (let offset = 0; offset < predicates.length; offset += 250) {
-    const rows = await prisma.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId, OR: predicates.slice(offset, offset + 250) },
+    const rows = await prisma.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId, ...(activeOnly ? { archivedAt: null } : {}), OR: predicates.slice(offset, offset + 250) },
       select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true }, orderBy: { code: "asc" } });
     for (const row of rows) {
       if (row.firstOut <= row.firstIn || ((row.secondIn !== 0 || row.secondOut !== 0)
@@ -155,7 +155,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     return error("TURNO_SELECTION_OUTSIDE_FILTER", "Nenhuma pessoa do filtro pertence ao recorte operacional.");
   }
   request.filters = { ...request.filters, employeeKeys: operationalEmployeeKeys, sectors: operationalSectors };
-  const entries = await catalogEntries(actor, people, request.mode === "CATALOG" ? request.codes : []);
+  const entries = await catalogEntries(actor, people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
   const filtered = people.filter(person => matchesPerson(person, request)
     && (!request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
   const omissions: TurnoSelectionOmission[] = [], blockers: TurnoSelectionBlocker[] = [];
@@ -170,7 +170,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       if (!entry) return error("TURNO_NOT_FOUND", "O código não existe nesta empresa.", 404);
       catalogRows.push(entry);
     }
-    if (request.scope === "ALL") found = await prisma.shiftCatalogEntry.count({ where: { tenantId: actor.tenantId,
+    if (request.scope === "ALL") found = await prisma.shiftCatalogEntry.count({ where: { tenantId: actor.tenantId, archivedAt: null,
       ...(request.filters.catalogCodes.length ? { code: { in: request.filters.catalogCodes } } : {}) } });
     else found = usedCodes.size;
   } else {

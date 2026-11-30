@@ -1,9 +1,14 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
+import { newInput } from "@/components/escalas/workspace-model";
+import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
+import type { ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
+import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { DELETE, GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn() }));
 vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: vi.fn(async () => null) }));
 vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
 vi.mock("@/lib/escalas/access", async original => {
@@ -19,7 +24,10 @@ vi.mock("next/headers", async (original) => ({
 }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findUnique: mocks.grant } } }));
-function upload(content = ESCALA_IMPORT_TEMPLATE, name = "base.csv", type = "text/csv", fields: Record<string, string> = { branchCode: "2", startDate: "2026-10-26", defaultWeeklyHours: "42" }) {
+vi.mock("@/lib/escalas/service", async original => ({
+  ...await original<typeof import("@/lib/escalas/service")>(), getEscala: mocks.workspace, saveEscala: mocks.save,
+}));
+function upload(content: BlobPart = ESCALA_IMPORT_TEMPLATE, name = "base.csv", type = "text/csv", fields: Record<string, string> = { branchCode: "2", startDate: "2026-10-26", defaultWeeklyHours: "42" }) {
   const body = new FormData();
   Object.entries(fields).forEach(([key, value]) => { body.set(key, value); });
   body.set("file", new File([content], name, { type }));
@@ -29,6 +37,61 @@ beforeEach(() => { vi.resetAllMocks(); mocks.session = { user: { id: "u1", tenan
 
 const absenceFields = { purpose: "ABSENCES", branchCode: "2", startDate: "2026-10-26", endDate: "2026-12-06", visibleMonth: "2026-11", employees: JSON.stringify([{ id: "p1", registration: "0001" }]) };
 const absenceReport = 'Período,01/11/2026,a,30/11/2026\nEmpresa,Tipo,Cadastro,Nome,Função,Admissão,Afastamento,CID,Situação,Término,Dias\n0001,1,1,Pessoa sintética,Operador,01/01/2020,02/11/2026,MEDICAL-SECRET,MEDICAL-TEXT,2,Férias,04/11/2026,999';
+
+function scheduleUpload(file: BlobPart, command: ScheduleWorkbookCommand) {
+  return upload(file, "escala-dezembro.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    { purpose: "SCHEDULE_XLSX", command: JSON.stringify(command) });
+}
+
+function scheduleFixture(branchCode = "06"): EscalaWorkspace {
+  return { id: "workbook-jornada", revision: 4, status: "DRAFT", input: newInput(branchCode, "Loja sintética", "2026-12", 42),
+    canEdit: true, canPublish: false, updatedAt: "2026-12-01",
+    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+}
+
+describe("multipart SCHEDULE_XLSX", () => {
+  const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it("previews a real Escalas workbook and applies the imported folga only after confirmation", async () => {
+    const current = scheduleFixture(), day = { employeeId: "p1", date: "2026-12-20", locked: false };
+    const hiddenDay = { ...day, date: "2026-12-08", kind: "DUTY" as const };
+    current.input.employees = [{ id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Administrativo", role: "Gestor",
+      activeFrom: "2026-12-01", weeklyHours: 42, shiftIds: [], scheduleMode: "UNTIMED", planningEnabled: true,
+      offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", preferredOffDays: [], maxConsecutiveSundays: 1, historyKnown: false, history: [] }];
+    current.input.assignments = [hiddenDay, { ...day, kind: "DUTY" }];
+    const source: EscalaWorkspace = { ...current, input: { ...current.input, assignments: [{ ...hiddenDay, kind: "OFF" }, { ...day, kind: "OFF" }] } };
+    const parts = unzipSync(exportEscalaXlsx(source, "rest")), part = "xl/worksheets/sheet1.xml";
+    parts[part] = strToU8(strFromU8(parts[part]).replace(/<col min="(\d+)"[^>]*\/>/g, (tag, value) => {
+      const column = Number(value);
+      return column >= 6 && column <= 17 ? tag.replace("/>", ' hidden="1"/>') : tag;
+    }));
+    const file = Uint8Array.from(zipSync(parts));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+    const previewResponse = await POST(scheduleUpload(file, command));
+    expect(previewResponse.status, JSON.stringify(await previewResponse.clone().json())).toBe(200);
+    expect(previewResponse.headers.get("cache-control")).toBe("private, no-store");
+    const { preview } = await previewResponse.json();
+    expect(preview).toMatchObject({ previewId: expect.stringMatching(/^[a-f0-9]{64}$/), people: 1, restChanges: 1, newShifts: [],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }] });
+    expect(mocks.save).not.toHaveBeenCalled();
+    const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
+    const assignments = [hiddenDay, { ...day, kind: "OFF" }];
+    expect((await response.json()).workspace).toMatchObject({ revision: 5, input: { assignments } });
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tenantId: "t1", admin: true }), "workbook-jornada", 4,
+      expect.objectContaining({ assignments }), false, expect.any(Object));
+  });
+
+  it("rejects an XLSX for another branch without writing a revision", async () => {
+    mocks.workspace.mockResolvedValue(scheduleFixture());
+    const file = Uint8Array.from(exportEscalaXlsx(scheduleFixture("08"), "rest"));
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("outra filial") });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+});
 
 describe("/api/escalas/import", () => {
   it("previews optional real-layout FPHI105 dates for the current branch/team without persistence or medical fields", async () => {

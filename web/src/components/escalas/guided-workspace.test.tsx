@@ -85,8 +85,8 @@ describe("guided scheduling workspace", () => {
       branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
     };
     const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
-    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Trocar turno<span[^>]*> de Pessoa com turno/);
-    expect(html.match(/>Trocar turno</g)).toHaveLength(1);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Alterar horário<span[^>]*> de Pessoa com turno/);
+    expect(html.match(/>Alterar horário<span/g)).toHaveLength(1);
   });
 
   it("starts with an open creation form and does not ask for advanced rules", () => {

@@ -204,7 +204,11 @@ describe("closed inventory of the current route files and literal action schemas
     const expected = ["CREATE", "CREATE_APPROVED", "CREATE_MONTH", "APPLY_PROPOSAL", "ADD_EMPLOYEE", "REMOVE_EMPLOYEE", "ADD_ABSENCE", "REMOVE_ABSENCE", "ADMIN_REBASE", "UPGRADE_CALENDAR",
       "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION", "SYNC_WORKFORCE"].sort();
     expect(actions(source(""))).toEqual(expected);
-    expect(actions(source("turnos"))).toEqual(["APPLY_SWAP", "PREVIEW_SWAP", "SYNC"]);
+    expect(actions(source("turnos"))).toEqual(["APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
+    for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {
+      expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "tenant-catalog" });
+      expect(hasCapabilities(shift(action))).toBe(false);
+    }
     for (const action of expected) expect(classifyEscalaRoute(command(action)).kind).toBe("resource");
     for (const action of actions(source("turnos"))) expect(classifyEscalaRoute(shift(action)).kind).toBe("resource");
   });

@@ -23,6 +23,8 @@ export type EscalaManualShiftOverride = {
   markings: readonly [string, string, string, string];
   effectiveFrom: string;
   effectiveUntil: string;
+  /** Continue in the next compatible planning period; stored dates remain bounded to this revision. */
+  continues?: true;
 };
 
 export type EscalaFixedRestSlot = { enabled: boolean; weekday: number | null };

@@ -50,9 +50,12 @@ describe("monthly roster editing and operational feedback", () => {
 
   it("swaps a rest and workday without changing the source or unrelated assignments", () => {
     const input = sample();
+    const receiverShift = { ...input.shifts[0], id: "receiver", segments: input.shifts[0].segments.map(segment => ({ ...segment, start: segment.start + 20, end: segment.end + 20 })) };
+    input.shifts.push(receiverShift);
+    input.employees[1].shiftIds = [receiverShift.id];
     const next = swapRosterDays(input, { employeeId: "0", date: "2026-11-03" }, { employeeId: "1", date: "2026-11-03" });
     expect(next.assignments).toContainEqual({ employeeId: "0", date: "2026-11-03", kind: "OFF", locked: true });
-    expect(next.assignments).toContainEqual({ employeeId: "1", date: "2026-11-03", kind: "WORK", shiftId: "turno-inicial", locked: true });
+    expect(next.assignments).toContainEqual({ employeeId: "1", date: "2026-11-03", kind: "WORK", shiftId: receiverShift.id, locked: true });
     expect(input.assignments[0].kind).toBe("WORK");
     expect(input.assignments[1].kind).toBe("OFF");
   });

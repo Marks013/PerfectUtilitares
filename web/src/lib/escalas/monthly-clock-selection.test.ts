@@ -32,7 +32,7 @@ function clocks(value: EscalaInput) { return value.employees.map(person => value
 const paid = (shift: EscalaShift) => shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
 
 describe("bounded collective monthly automatic clocks", () => {
-  it.each(["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const)("uses existing presence and a frozen ruler before discarding legal alternatives in %s", mode => {
+  it.each(["HOURS_ONLY", "DAYS_AND_HOURS"] as const)("uses existing presence and a frozen ruler before discarding legal alternatives in %s", mode => {
     const input = fixture(); input.generationMode = mode;
     const before = structuredClone(input), prepared = prepareGeneration(input).input;
     expect(clocks(prepared).map(shift => shift.segments[0].start).sort((a, b) => a - b)).toEqual([356, 420]);
@@ -42,6 +42,12 @@ describe("bounded collective monthly automatic clocks", () => {
     expect(prepared.assignments.filter(day => day.kind !== "WORK")).toEqual(input.assignments.filter(day => day.kind !== "WORK"));
     expect(prepared.employees.map(person => person.sourceSchedule)).toEqual(input.employees.map(person => person.sourceSchedule));
     expect(prepareGeneration(prepared).input).toEqual(prepared);
+    expect(input).toEqual(before);
+  });
+  it("does not adapt the fixed clock to another paid target in REST_ONLY", () => {
+    const input = fixture(); input.generationMode = "REST_ONLY";
+    const before = structuredClone(input);
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
     expect(input).toEqual(before);
   });
   it("selects collectively in prepareRoster and preserves explicit OFF without inventing attendance", () => {

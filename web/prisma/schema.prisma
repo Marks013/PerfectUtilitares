@@ -386,6 +386,7 @@ model ShiftCatalogEntry {
   secondIn   Int
   secondOut  Int
   createdAt  DateTime @default(now())
+  archivedAt DateTime?
 
   @@unique([tenantId, code], map: "shift_catalog_tenant_code_key")
   @@unique([tenantId, firstIn, firstOut, secondIn, secondOut], map: "shift_catalog_tenant_clocks_key")

@@ -70,11 +70,28 @@ describe("REST_ONLY generation references", () => {
       [{ employeeId: "p1", date: "2026-11-05", kind: "WORK", shiftId: "early" }])).toBe(true);
   });
 
+  it("keeps the already used ordinary clock instead of switching to the imported clock in REST_ONLY", () => {
+    const input = fixture();
+    input.generationMode = "REST_ONLY";
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
+      weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
+    input.assignments = [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: "late", locked: false }];
+    const prepared = prepareGeneration(input).input;
+    expect(prepared.shifts).toEqual(input.shifts);
+    expect(prepared.assignments).toEqual(input.assignments);
+    expect(prepared.employees[0].fixedImportedShiftId).toBe("late");
+    expect(matchesRestOnlyReferences(prepared, [{ employeeId: "p1", date: "2026-11-03", kind: "WORK", shiftId: "late" }])).toBe(true);
+    expect(matchesRestOnlyReferences(prepared, [{ employeeId: "p1", date: "2026-11-03", kind: "WORK", shiftId: "early" }])).toBe(false);
+  });
+
   it("retains separate 8h and 9h references for the 42h mixed weekly distribution", () => {
     const input = fixture(); input.generationMode = "REST_ONLY"; input.mixed42Sectors = ["Caixa"];
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
       weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
-    const prepared = prepareGeneration(input).input;
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    const configured = prepareGeneration({ ...input, generationMode: "DAYS_AND_HOURS" }).input;
+    const prepared = prepareGeneration({ ...configured, generationMode: "REST_ONLY" }).input;
+    expect(prepared.shifts).toEqual(configured.shifts);
     const minutes = (id: string) => prepared.shifts.find(shift => shift.id === id)?.segments
       .reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
     expect(prepared.defaultWeeklyHours).toBe(42);
@@ -110,7 +127,8 @@ describe("REST_ONLY generation references", () => {
     delete input.visibleMonth;
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
       weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
-    const prepared = prepareGeneration(input).input;
+    const configured = prepareGeneration({ ...input, generationMode: "DAYS_AND_HOURS" }).input;
+    const prepared = prepareGeneration({ ...configured, generationMode: "REST_ONLY" }).input;
     expect(usesMixed42Week(prepared, prepared.employees[0], "2027-12-06")).toBe(true);
     expect(usesMixed42Week(prepared, prepared.employees[0], "2027-12-13")).toBe(false);
     const durations = prepared.employees[0].shiftIds.slice(0, 2).map(id => prepared.shifts.find(s => s.id === id)?.segments

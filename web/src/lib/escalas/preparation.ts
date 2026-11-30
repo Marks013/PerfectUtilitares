@@ -7,6 +7,7 @@ import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./ty
 
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
 import { materializeManualShiftOverrides } from "./shift-catalog/manual-override";
+import { MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
 export function planningWeeklyHours(person: EscalaEmployee, savedDefault: WeeklyHours, requested: WeeklyHours): Pick<EscalaEmployee, "weeklyHours" | "weeklyHoursMode"> {
   if (person.weeklyHoursMode === "INDIVIDUAL") return { weeklyHours: person.weeklyHours, weeklyHoursMode: "INDIVIDUAL" };
@@ -127,7 +128,7 @@ export function refreshProposedWorkBlocks(person: EscalaEmployee, proposal: Esca
   const meal = Math.max(0, ...proposal.segments.filter(segment => segment.kind === "BREAK" && segment.start > first && segment.end < last).map(segment => segment.end - segment.start));
   if (meal < minimumMeal || meal > maximumMeal) {
     // Repair the saved proposal, not the immutable imported source. Paid minutes stay exact.
-    const candidates = adjustedShifts(proposal, minutes(proposal), "BOTH", true, enabled, closing, minimumMeal, maximumMeal);
+    const candidates = adjustedShifts(proposal, minutes(proposal), "BOTH", true, closing, minimumMeal, maximumMeal);
     return candidates.find(candidate => {
       const intervals = candidate.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start);
       return Math.max(0, ...intervals) >= minimumMeal && intervals.every(length => length <= maximumMeal);
@@ -136,14 +137,14 @@ export function refreshProposedWorkBlocks(person: EscalaEmployee, proposal: Esca
   if (proposal.id.startsWith("flex-") && proposal.id === shiftId(proposal).replace("prep-", "flex-")) {
     // Optional meal alternatives remain stable; only enforce a newly enabled block limit.
     return enabled && requiresWorkBlockBalance(proposal)
-      ? adjustedShifts(proposal, minutes(proposal), "PRESERVE_START", true, true, closing, minimumMeal, maximumMeal)[0] ?? proposal : proposal;
+      ? adjustedShifts(proposal, minutes(proposal), "PRESERVE_START", true, closing, minimumMeal, maximumMeal)[0] ?? proposal : proposal;
   }
   if (!proposal.id.startsWith("prep-") || proposal.id !== shiftId(proposal)) return proposal;
   const source = originalShift(person);
   if (!source) return proposal;
   const referenceMeal = Math.max(0, ...proposal.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start));
   const candidates = (["PRESERVE_START", "PRESERVE_END"] as const)
-    .flatMap(strategy => adjustedShifts(source, minutes(proposal), strategy, true, enabled, closing, referenceMeal, maximumMeal));
+    .flatMap(strategy => adjustedShifts(source, minutes(proposal), strategy, true, closing, referenceMeal, maximumMeal));
   // Closing can give both anchors equal endpoints but different meals. Preserve an unchanged complete geometry first.
   if (candidates.some(candidate => preparedShiftSignature(candidate) === preparedShiftSignature(proposal))) return proposal;
   // A changed block preference may require another geometry with the same saved arrival and departure.
@@ -160,11 +161,13 @@ export function requiresWorkBlockBalance(shift: EscalaShift): boolean {
 }
 
 /** Candidate proposals only: bound unpaid meals without changing paid minutes or imported evidence. */
-function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", simulation = false, limitWorkBlocks = false, closing = 1320, minimumMeal = 0, maximumMeal = Infinity, deferSelection = false): EscalaShift[] {
+function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", simulation = false, closing = 1320, minimumMeal = 0, maximumMeal = Infinity, deferSelection = false): EscalaShift[] {
   const delta = target - minutes(source);
   const positions = source.segments.flatMap((segment, index) => segment.kind === "WORK" ? [index] : []);
   if (!positions.length || (!simulation && source.segments.some((segment) => segment.kind !== "BREAK" && segment.start < 300))) return [];
   const results: EscalaShift[] = [];
+  minimumMeal = Math.max(turnoMealMinimum(target, simulation), minimumMeal);
+  if (target === 350) maximumMeal = Math.min(15, maximumMeal);
   if (minimumMeal > maximumMeal) return results;
   for (const anchor of ["arrival", "departure"] as const) {
     if ((strategy === "PRESERVE_START" && anchor !== "arrival") || (strategy === "PRESERVE_END" && anchor !== "departure")) continue;
@@ -194,11 +197,11 @@ function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | 
         for (const block of copy.segments.slice(0, index)) { block.start -= offset; block.end -= offset; }
       }
     }
-    if (limitWorkBlocks && requiresWorkBlockBalance(copy)) {
-      if (target > 540) continue;
+    if (requiresWorkBlockBalance(copy)) {
+      if (target > 2 * MAX_TURNO_WORK_BLOCK_MINUTES) continue;
       const [first, meal, last] = copy.segments;
       const length = first.end - first.start;
-      const bounded = Math.min(270, Math.max(target - 270, length));
+      const bounded = Math.min(MAX_TURNO_WORK_BLOCK_MINUTES, Math.max(target - MAX_TURNO_WORK_BLOCK_MINUTES, length));
       const offset = bounded - length;
       // Move the meal, never shorten it or change the proposed arrival/departure.
       first.end += offset;
@@ -206,6 +209,7 @@ function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | 
       meal.end += offset;
       last.start += offset;
     }
+    if (minutes(copy) !== target || copy.segments.some(segment => segment.kind !== "BREAK" && segment.end - segment.start > MAX_TURNO_WORK_BLOCK_MINUTES)) continue;
     const shiftedForClosing = !fitsStoreClosing(copy, closing);
     fitProposalToClosing(copy, closing);
     if (copy.segments.some((segment, index) => segment.end <= segment.start || segment.start < (simulation ? 0 : 300) || segment.end > (simulation ? 2880 : 1320)
@@ -289,7 +293,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
       return !needsLong && originalShiftIds?.includes(source.id) && minutes(source) === target
         && fitsStoreClosing(source, closing)
         && !(input.policy.limitContinuousWorkBlocks === true && requiresWorkBlockBalance(source))
-        ? [source] : adjustedShifts(source, target, strategy, input.simulation, input.policy.limitContinuousWorkBlocks === true, closing,
+        ? [source] : adjustedShifts(source, target, strategy, input.simulation, closing,
           minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true);
     }));
     // Old drafts lacking provenance cannot recover discarded manual references.
@@ -298,7 +302,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
       : undefined;
     const long = needsLong ? sources.flatMap(source => longMixedShifts(source, strategy, closing)) : [];
     let candidates = needsLong ? (long.length && ordinary.length ? [...long, ...ordinary] : []) : ordinary;
-    if (!candidates.length && !needsLong && missingSchedule === "BRANCH_DEFAULT") candidates = [...targets].flatMap((target) => adjustedShifts(defaultShift(), target, strategy, input.simulation, input.policy.limitContinuousWorkBlocks === true, closing,
+    if (!candidates.length && !needsLong && missingSchedule === "BRANCH_DEFAULT") candidates = [...targets].flatMap((target) => adjustedShifts(defaultShift(), target, strategy, input.simulation, closing,
       minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true));
     if (person.sourceSchedule || sources.every(isAutomaticPreparedShift)) {
       // An unchanged saved monthly geometry remains stable even when its WORK cells are absent.

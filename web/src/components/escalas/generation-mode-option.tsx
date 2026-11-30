@@ -28,7 +28,7 @@ export function GenerationModeOption({ input, disabled, onChange }: {
     <p id={id + "-help"} className={styles.muted}>{mode === "HOURS_ONLY"
       ? "Ajusta somente os horários. Folgas, afastamentos e dias de trabalho já definidos são mantidos. Sem grade, gera referências de horário para conferir e exportar, sem criar presenças ou folgas."
       : mode === "REST_ONLY"
-      ? "Reutiliza horários de referência ajustados à jornada escolhida, sem otimizar entradas e saídas. Na jornada mista, ainda distribui os dias de 8h e 9h. Horários bloqueados são preservados."
+      ? "Sugere apenas folgas e mantém os horários configurados, sem otimizar entradas e saídas. Quando a regra de 8h/9h está ativa, distribui os dias de 8h e 9h entre os horários permitidos. Horários bloqueados são preservados."
       : "Distribui folgas e procura os horários permitidos que melhor atendem cada setor. Você confere antes de aplicar."}</p>
   </fieldset>;
 }

@@ -3,56 +3,74 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EscalaEmployee, EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
+import { clockMinutes } from "@/lib/escalas/shift-catalog/domain";
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
-import { visibleDates } from "@/lib/escalas/dates";
+import { isDate, visibleDates } from "@/lib/escalas/dates";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { clock, displayDate } from "../workspace-model";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
+import { employeeClockGroups } from "../employee-clock-choices";
+import { rosterShiftOptions, rosterWorkShift } from "../roster-model";
 import styles from "../escalas.module.css";
 import local from "./flow.module.css";
 import { catalogPost, catalogRequest } from "./client";
 import { CatalogScope, useCatalogTask } from "./use-catalog-task";
 import { validCatalogEntry } from "./flow-model";
 
-type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; disabled: boolean; onApplied: () => void; onClose: () => void };
+type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: () => void; onClose: () => void };
 
 function shiftTimeLabel([start, firstEnd, secondStart, end]: TurnoClockMarks) {
   const first = `${start}–${firstEnd}`;
   return secondStart === "00:00" && end === "00:00" ? first : `${first} / ${secondStart}–${end}`;
 }
 
-export function ShiftSwap(props: Props) {
-  const access = useEscalaClientAccess();
-  return <CatalogScope allowed={canDisplayEscalaAction(access, "shift.manage", props.workspace.input.branchCode)}><SwapSession key={`${props.workspace.id}:${props.workspace.revision}:${props.employee.id}`} {...props} /></CatalogScope>;
+function shiftTimeDetails(markings: TurnoClockMarks) {
+  const [start, firstEnd, secondStart, end] = markings.map(clockMinutes);
+  if (start === null || firstEnd === null || secondStart === null || end === null || firstEnd <= start
+    || (end !== 0 && (secondStart < firstEnd || end <= secondStart))) return null;
+  const separated = end !== 0;
+  return { total: clock(firstEnd - start + (separated ? end - secondStart : 0)),
+    interval: separated && secondStart > firstEnd ? `${markings[1]}–${markings[2]}` : null };
 }
 
-function SwapSession({ workspace, employee, disabled, onApplied, onClose }: Props) {
+export function ShiftSwap(props: Props) {
+  const access = useEscalaClientAccess();
+  return <CatalogScope allowed={canDisplayEscalaAction(access, "shift.manage", props.workspace.input.branchCode)}><SwapSession key={`${props.workspace.id}:${props.workspace.revision}:${props.employee.id}:${props.initialDate ?? ""}`} {...props} /></CatalogScope>;
+}
+
+function SwapSession({ workspace, employee, initialDate, disabled, onApplied, onClose }: Props) {
   const dates = visibleDates(workspace.input).filter(date => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
-  const [search, setSearch] = useState(""), [from, setFrom] = useState(dates[0] ?? ""), [until, setUntil] = useState(dates.at(-1) ?? ""), [retry, setRetry] = useState(0);
+  const minDate = dates[0] ?? "", until = dates.at(-1) ?? "";
+  const [search, setSearch] = useState(""), [from, setFrom] = useState(() => initialDate && dates.includes(initialDate) ? initialDate : minDate), [retry, setRetry] = useState(0);
   const [page, setPage] = useState<{ key: string; entries: TurnoCatalogEntryDto[]; cursor: string | null } | null>(null);
   const [code, setCode] = useState<number | null>(null), [preview, setPreview] = useState<{ key: string; value: TurnoSwapPreviewDto } | null>(null);
   const task = useCatalogTask();
-  const fromRef = useRef<HTMLInputElement>(null), untilRef = useRef<HTMLInputElement>(null), searchRef = useRef<HTMLInputElement>(null);
-  const dateDetails = useRef<HTMLDetailsElement>(null), reviewHeading = useRef<HTMLHeadingElement>(null);
-  const minDate = employee.activeFrom && employee.activeFrom > workspace.input.startDate ? employee.activeFrom : workspace.input.startDate;
-  const maxDate = employee.activeUntil && employee.activeUntil < workspace.input.endDate ? employee.activeUntil : workspace.input.endDate;
+  const fromRef = useRef<HTMLInputElement>(null), searchRef = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null), reviewHeading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!opener.current && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  function restoreFocus() {
+    const target = opener.current;
+    if (target?.isConnected && !target.closest("[hidden], [inert]")) target.focus({ preventScroll: true });
+  }
   const optionsValidation = turnoCatalogOptionsSchema.safeParse({ workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, effectiveFrom: from, effectiveUntil: until, search, cursor: "0", limit: 30 });
-  const fieldErrors: Partial<Record<"effectiveFrom" | "effectiveUntil" | "search", string>> = {};
+  const fieldErrors: Partial<Record<"effectiveFrom" | "search", string>> = {};
   if (!optionsValidation.success) for (const issue of optionsValidation.error.issues) {
     if (issue.path[0] === "effectiveFrom") fieldErrors.effectiveFrom = "Informe uma data inicial válida.";
-    else if (issue.path[0] === "effectiveUntil") fieldErrors.effectiveUntil = "Informe uma data final válida.";
     else if (issue.path[0] === "search") fieldErrors.search = "Use até 48 caracteres na busca.";
-    else if (!issue.path.length) fieldErrors.effectiveUntil ??= "A data final deve ser igual ou posterior à inicial.";
+    else if (!issue.path.length) fieldErrors.effectiveFrom ??= "Escolha uma data inicial dentro do vínculo neste planejamento.";
   }
-  if (from && (from < minDate || from > maxDate)) fieldErrors.effectiveFrom = "Escolha uma data inicial dentro do vínculo neste planejamento.";
-  if (until && (until < minDate || until > maxDate)) fieldErrors.effectiveUntil = "Escolha uma data final dentro do vínculo neste planejamento.";
+  if (from && (from < minDate || from > until)) fieldErrors.effectiveFrom = "Escolha uma data inicial dentro do vínculo neste planejamento.";
   const validOptions = optionsValidation.success && !Object.keys(fieldErrors).length;
   function validateFields() {
-    const target = fieldErrors.effectiveFrom ? fromRef.current : fieldErrors.effectiveUntil ? untilRef.current : fieldErrors.search ? searchRef.current : null;
+    const target = fieldErrors.effectiveFrom ? fromRef.current : fieldErrors.search ? searchRef.current : null;
     if (target) {
-      if (target !== searchRef.current && dateDetails.current) dateDetails.current.open = true;
-      target.scrollIntoView({ block: "center" });
+      target.scrollIntoView?.({ block: "center" });
       target.focus({ preventScroll: true });
     }
     return validOptions;
@@ -96,8 +114,9 @@ function SwapSession({ workspace, employee, disabled, onApplied, onClose }: Prop
     if (!enabled || !validateFields() || !chosen) return;
     setPreview(null);
     await task.run("Conferindo efeito da atribuição…", async signal => {
-      const result = await catalogPost<TurnoSwapPreviewDto>("/api/escalas/turnos", { action: "PREVIEW_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, catalogCode: chosen.code, effectiveFrom: from, effectiveUntil: until }, signal);
+      const result = await catalogPost<TurnoSwapPreviewDto>("/api/escalas/turnos", { action: "PREVIEW_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, catalogCode: chosen.code, effectiveFrom: from }, signal);
       if (!/^[a-f0-9]{64}$/.test(result.previewId) || result.workspaceId !== workspace.id || result.expectedRevision !== workspace.revision || result.employeeId !== employee.id || result.target?.code !== chosen.code || JSON.stringify(result.target.markings) !== JSON.stringify(chosen.markings)
+        || result.effectiveFrom !== from || !isDate(result.effectiveUntil ?? "") || (result.effectiveUntil ?? "") < from || (result.effectiveUntil ?? "") > workspace.input.endDate || typeof result.continues !== "boolean"
         || !Array.isArray(result.affected) || !Array.isArray(result.preserved) || !Array.isArray(result.validationIssues) || typeof result.canApply !== "boolean" || !["FULL_SCHEDULE", "NO_SCHEDULE"].includes(result.validationLevel)) throw new Error("A prévia não corresponde à atribuição escolhida. Confira novamente.");
       return result;
     }, value => setPreview({ key: `${queryKey}:${code}`, value }), { focusOnError: true });
@@ -105,25 +124,21 @@ function SwapSession({ workspace, employee, disabled, onApplied, onClose }: Prop
   async function apply() {
     if (!enabled || !validateFields() || !currentPreview?.canApply || !chosen) return;
     await task.run("Salvando atribuição…", async signal => {
-      const result = await catalogPost<EscalaWorkspace>("/api/escalas/turnos", { action: "APPLY_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, catalogCode: chosen.code, effectiveFrom: from, effectiveUntil: until, previewId: currentPreview.previewId, confirm: true }, signal);
+      const result = await catalogPost<EscalaWorkspace>("/api/escalas/turnos", { action: "APPLY_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, catalogCode: chosen.code, effectiveFrom: from, previewId: currentPreview.previewId, confirm: true }, signal);
       if (result.id !== workspace.id || result.revision !== workspace.revision + 1 || result.input?.branchCode !== workspace.input.branchCode) throw new Error("A gravação não foi confirmada. Atualize o planejamento antes de repetir.");
       return result;
-    }, () => { setPreview(null); onApplied(); }, { focusOnError: true });
+    }, () => { setPreview(null); restoreFocus(); onApplied(); }, { focusOnError: true });
   }
-  const original = employee.shiftIds.flatMap(id => { const shift = workspace.input.shifts.find(item => item.id === id); return shift ? [shift.segments.map(segment => `${clock(segment.start)}–${clock(segment.end)}${segment.kind === "BREAK" ? " (intervalo)" : segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`).join(" / ")] : []; });
+  const originalId = from && rosterWorkShift(workspace.input, employee, from);
+  const original = employeeClockGroups(rosterShiftOptions(workspace.input.shifts, employee, from).filter(shift => !originalId || shift.id === originalId));
+  const details = chosen ? shiftTimeDetails(chosen.markings) : null;
   return <section className={panelClass} aria-label={`Atribuir turno cadastrado a ${employee.name}`}>
-    <div className={styles.header}><h3 className={styles.sectionTitle}>Trocar turno · {employee.name}</h3><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={onClose}>Fechar</button></div>
+    <div className={styles.header}><h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Alterar horário · {employee.name}</h3><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => { restoreFocus(); onClose(); }}>Fechar</button></div>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} aria-label="Problemas na atribuição de turno" className={`${styles.errorText} ${styles.feedbackFocus}`}><p><strong>Confira a atribuição de turno</strong></p><p>{task.error}</p></div>}
-    <p className={styles.muted}><strong>Horário de referência</strong> {original.join(" · ") || "Sem horário informado"}</p>
-    {enabled && <p className={styles.muted}><strong>Período da troca</strong> {from && until ? `${displayDate(from)} a ${displayDate(until)}` : "Preencha as duas datas"}.</p>}
+    <p className={styles.muted}><strong>{originalId ? "Horário atual na data inicial:" : "Horários de referência:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
     <div className={styles.stackSmall} hidden={!enabled || showReview}>
-      <details ref={dateDetails} className={styles.disclosure}>
-        <summary className={styles.disclosureTrigger}>Alterar datas</summary>
-        <div className={styles.formGrid}>
-          <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={maxDate} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setFrom(event.target.value); }} />}</Field>
-          <Field label="Aplicar até" error={fieldErrors.effectiveUntil}>{id => <input id={id} ref={untilRef} type="date" min={minDate} max={maxDate} className={controlClass} value={until} disabled={!enabled} onChange={event => { invalidateChoice(); setUntil(event.target.value); }} />}</Field>
-        </div>
-      </details>
+      <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={until} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setFrom(event.target.value); }} />}</Field>
+      <p className={styles.muted}>O novo horário permanece até a próxima alteração ou o encerramento do vínculo. Folgas e dias protegidos são preservados.</p>
       <Field label="Buscar turno permitido pelo código ou pelas horas" error={fieldErrors.search}>{id => <input id={id} ref={searchRef} type="search" maxLength={48} className={controlClass} value={search} disabled={!enabled} onChange={event => { invalidateChoice(); setSearch(event.target.value); }} />}</Field>
       {entries.length > 0 && <fieldset className={local.filterOptions}>
         <legend className={styles.fieldLabel}>Novo turno</legend>
@@ -139,7 +154,8 @@ function SwapSession({ workspace, employee, disabled, onApplied, onClose }: Prop
     {showReview && <div className={styles.stackSmall}>
       <h4 ref={reviewHeading} tabIndex={-1} className={styles.feedbackFocus}>Conferir troca de turno</h4>
       <p>{currentPreview.validationLevel === "NO_SCHEDULE" ? "Altera a referência de horário; não cria dias de trabalho nem folgas." : "Confira os dias afetados e preservados antes de salvar."}</p>
-      <p><strong>Turno {currentPreview.target.code}</strong> · {shiftTimeLabel(currentPreview.target.markings)}</p>
+      <p><strong>Novo horário:</strong> {shiftTimeLabel(currentPreview.target.markings)}{details?.interval && ` · Intervalo ${details.interval}`}{details && ` · Total do dia ${details.total}`}</p>
+      <p><strong>Nesta grade:</strong> {displayDate(from)} a {displayDate(currentPreview.effectiveUntil ?? until)}. {currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}</p>
       <p>{currentPreview.affected.length} {currentPreview.affected.length === 1 ? "dia" : "dias"} com troca · {currentPreview.preserved.length} {currentPreview.preserved.length === 1 ? "dia mantido" : "dias mantidos"}.</p>
       {currentPreview.affected.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias afetados</summary><ul>{currentPreview.affected.map(day => <li key={day.date}>{displayDate(day.date)} · {day.previousCatalogCode ?? "Referência local"} → {day.nextCatalogCode}</li>)}</ul></details>}
       {currentPreview.preserved.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias preservados</summary><ul>{currentPreview.preserved.map(day => <li key={`${day.date}:${day.reason}`}>{displayDate(day.date)} · {({ LOCKED: "Bloqueado", MANUAL: "Ajuste manual", ABSENCE: "Afastamento", OFF: "Folga", HOLIDAY: "Feriado", NO_SHIFT: "Sem turno" } as const)[day.reason]}</li>)}</ul></details>}

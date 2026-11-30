@@ -8,8 +8,8 @@ import { buttonClass } from "./controls";
 import styles from "./escalas.module.css";
 
 /** Stable shift IDs remain distinct, even when two imported references share a description. */
-export function ShiftSummary({ input, usedOnly = false, disabled = false, onEdit }: {
-  input: EscalaInput; usedOnly?: boolean; disabled?: boolean; onEdit?: (shift: EscalaShift) => void;
+export function ShiftSummary({ input, usedOnly = false, disabled = false, onEdit, onRemove }: {
+  input: EscalaInput; usedOnly?: boolean; disabled?: boolean; onEdit?: (shift: EscalaShift) => void; onRemove?: (shift: EscalaShift) => void;
 }) {
   const codes = escalaShiftCodes(input);
   const people = input.employees.filter(isEscalaPlanningParticipant);
@@ -47,9 +47,10 @@ export function ShiftSummary({ input, usedOnly = false, disabled = false, onEdit
             <div><dt>Colaboradores</dt><dd>{users.length} na grade{!usedOnly && <span className={styles.muted}> · {allowed.length} habilitado(s)</span>}</dd></div>
             <div><dt>Setores{users.length ? " na grade" : " de referência"}</dt><dd>{sectors.join(", ") || "Sem colaborador vinculado"}</dd></div>
           </dl>
-          {(sources.size > 0 || onEdit) && <div className={styles.shiftSecondary}>
+          {(sources.size > 0 || onEdit || onRemove) && <div className={styles.shiftSecondary}>
             {sources.size > 0 && <details><summary className={styles.disclosureTrigger}>Comparar com o horário original importado</summary><ul className={styles.referenceList}>{[...sources.entries()].map(([key, source]) => <li key={key}><strong>Original {source.code} · {source.description}</strong><span>Dias úteis: {source.weekday || "não informado"}</span><span>Sábado: {source.saturday || "não informado"}</span></li>)}</ul></details>}
             {onEdit && <button type="button" className={buttonClass} disabled={disabled} onClick={() => onEdit(shift)}>Editar {codes.get(shift.id)}</button>}
+            {onRemove && <button type="button" className={buttonClass} disabled={disabled} onClick={() => onRemove(shift)}>Excluir {codes.get(shift.id)}</button>}
           </div>}
         </li>;
       })}

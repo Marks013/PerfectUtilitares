@@ -11,10 +11,16 @@ export function effectiveWorkDayLimit(policy: Pick<EscalaPolicy, "maxConsecutive
   return Math.min(MAX_CONSECUTIVE_WORK_DAYS, policy.maxConsecutiveWorkDays);
 }
 
-/** The four-hour threshold concerns a short-journey pause, never a daily or continuous-work cap. */
+export const SHORT_CONTINUOUS_SIMULATION_MAX = reference.mealMinutes.shortContinuousSimulationMaximum;
+
+export function shortMealExemptInSimulation(paidMinutes: number, simulation = false): boolean {
+  return simulation && paidMinutes <= SHORT_CONTINUOUS_SIMULATION_MAX;
+}
+
+/** Accept short draft scenarios without changing the minimum for a publishable schedule. */
 export function minimumMealMinutes(policy: Pick<EscalaPolicy, "minMealMinutes" | "allowShortMealSimulation">, paidMinutes: number, simulation = false): number {
   if (paidMinutes > 360) return policy.minMealMinutes;
-  if (paidMinutes <= 240) return 0;
+  if (paidMinutes <= 240 || shortMealExemptInSimulation(paidMinutes, simulation)) return 0;
   return simulation && policy.allowShortMealSimulation === true ? 0 : 15;
 }
 

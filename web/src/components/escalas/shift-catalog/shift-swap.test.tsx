@@ -14,7 +14,7 @@ const operator: EscalaClientAccess = {
   branches: [{ code: "07", label: "Filial 07", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
 };
 
-function render(access: EscalaClientAccess) {
+function render(access: EscalaClientAccess, initialDate?: string) {
   const input = newInput("07", "Filial 07", "2026-12", 42);
   const employee = {
     ...newEmployee(42, input.shifts[0].id), id: "employee", registration: "007", name: "Pessoa de teste",
@@ -26,19 +26,25 @@ function render(access: EscalaClientAccess) {
     validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null },
   };
   return renderToStaticMarkup(<EscalaAccessProvider value={access}>
-    <ShiftSwap workspace={workspace} employee={employee} disabled={false} onApplied={vi.fn()} onClose={vi.fn()} />
+    <ShiftSwap workspace={workspace} employee={employee} initialDate={initialDate} disabled={false} onApplied={vi.fn()} onClose={vi.fn()} />
   </EscalaAccessProvider>);
 }
 
-describe("troca de turno por período", () => {
-  it.each([administrator, operator])("mostra o período pronto pelos limites do vínculo e recolhe a edição de datas para $roleLabel", access => {
+describe("alteração de horário a partir de uma data", () => {
+  it.each([administrator, operator])("mostra a data inicial pronta pelos limites do vínculo para $roleLabel", access => {
     const html = render(access);
-    expect(html).toContain("08/12/2026 a 20/12/2026");
-    expect(html).toMatch(/<details(?![^>]*\bopen=)[^>]*><summary[^>]*>Alterar datas<\/summary>/);
-    expect(html).toContain('min="2026-12-08" max="2026-12-20"');
+    expect(html).toContain("O novo horário permanece até a próxima alteração");
+    expect(html).toContain("Aplicar a partir de");
+    expect(html).not.toContain("Aplicar até");
+    expect(html).toMatch(/type="date" min="2026-12-08" max="2026-12-20"[^>]*value="2026-12-08"/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Conferir troca de turno<\/button>/);
     expect(html).not.toContain("Consultar turnos permitidos novamente");
     expect(html).not.toContain("Salvar troca de turno");
+  });
+
+  it("começa pelo dia escolhido na grade, mas não usa um dia fora do vínculo", () => {
+    expect(render(administrator, "2026-12-12")).toContain('value="2026-12-12"');
+    expect(render(administrator, "2026-12-06")).toContain('value="2026-12-08"');
   });
 
   it("não mostra o formulário a operador sem acesso à filial", () => {

@@ -5,6 +5,7 @@ export type TurnoCatalogEntryDto = {
   code: number;
   markings: TurnoClockMarks;
   name: string;
+  archived?: true;
 };
 
 export type TurnoCatalogPageDto = {
@@ -38,7 +39,8 @@ export type TurnoSwapRequest = {
   employeeId: string;
   catalogCode: number;
   effectiveFrom: string;
-  effectiveUntil: string;
+  /** Omit to keep the new clock in force until another change. */
+  effectiveUntil?: string;
 };
 
 export type TurnoSwapPreviewRequest = TurnoSwapRequest & { action: "PREVIEW_SWAP" };
@@ -69,6 +71,9 @@ export type TurnoSwapPreviewDto = {
   employeeId: string;
   registration: string;
   target: TurnoCatalogEntryDto;
+  effectiveFrom?: string;
+  effectiveUntil?: string;
+  continues?: boolean;
   affected: TurnoSwapAffectedDayDto[];
   preserved: TurnoSwapPreservedDayDto[];
   validationIssues: { code: string; message: string; date?: string }[];

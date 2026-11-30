@@ -60,6 +60,7 @@ const shift = z.strictObject({
 const manualShiftOverride = z.strictObject({
   catalogCode: z.number().int().min(1500).max(2_000_000_000), shiftId: identifier,
   markings: z.tuple([z.string().max(5), z.string().max(5), z.string().max(5), z.string().max(5)]), effectiveFrom: date, effectiveUntil: date,
+  continues: z.literal(true).optional(),
 }).superRefine((value, context) => {
   if (value.effectiveUntil < value.effectiveFrom) context.addIssue({ code: "custom", path: ["effectiveUntil"], message: "Vigência manual invertida" });
   try { manualCatalogShift(value); } catch { context.addIssue({ code: "custom", path: ["markings"], message: "Marcações manuais inválidas" }); }

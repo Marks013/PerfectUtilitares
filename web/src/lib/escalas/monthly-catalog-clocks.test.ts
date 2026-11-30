@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Prisma } from "@/generated/prisma/client";
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { inheritMonthlyCatalogClocks } from "./monthly-creation.server";
+import { escalaInputSchema } from "./schema";
+import { EscalaError } from "./errors";
+import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
+import type { EscalaInput, EscalaManualShiftOverride } from "./types";
+
+const catalog = vi.hoisted(() => vi.fn());
+vi.mock("./shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: catalog }));
+
+const db = {} as Prisma.TransactionClient;
+const admin = { tenantId: "company-one", userId: "u1", admin: true };
+const selection: EscalaManualShiftOverride = {
+  catalogCode: 1600, shiftId: "catalog-1600", markings: ["07:00", "11:00", "12:00", "16:24"],
+  effectiveFrom: "2026-12-10", effectiveUntil: "2026-12-31", continues: true,
+};
+function fixture(month: string): EscalaInput {
+  const input = newInput("07", "Synthetic", month, 42);
+  input.startDate = `${month}-01`;
+  input.endDate = `${month}-31`;
+  input.visibleMonth = month;
+  input.policy.validFrom = input.startDate; input.policy.validUntil = input.endDate;
+  input.policy.compensationAuthorized = true;
+  input.shifts = [{ id: "base", name: "Base", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }];
+  input.employees = [{ ...newEmployee(42, "base"), id: "e1", registration: "0010", name: "Synthetic",
+    role: "Operador", sector: "Caixa", scheduleMode: "TIMED", activeFrom: "2020-01-01" }];
+  input.assignments = [];
+  return input;
+}
+
+describe("monthly catalog clock continuity", () => {
+  it("carries a single ongoing choice for the same binding without copying attendance", async () => {
+    const december = fixture("2026-12"), january = fixture("2027-01");
+    december.employees[0] = withManualShiftOverride(december.employees[0], selection);
+    december.assignments.push({ employeeId: "e1", date: "2026-12-20", kind: "OFF", locked: true });
+    january.employees[0].id = "new-local-id";
+    january.assignments.push({ employeeId: "new-local-id", date: "2027-01-04", kind: "ABSENCE", locked: true });
+    const before = structuredClone(january);
+    catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
+    const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december));
+    expect(result.employees[0].manualShiftOverrides).toEqual([{ ...selection, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" }]);
+    expect(result.employees[0].manualShiftByDate?.["2027-01-05"]).toBe(selection.shiftId);
+    expect(result.assignments).toEqual(before.assignments);
+    expect(january).toEqual(before);
+    expect(catalog).toHaveBeenLastCalledWith(admin, selection.catalogCode, db);
+    expect(escalaInputSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("does not inherit a fixed interval, an archived code, a new admission or an unapproved operator choice", async () => {
+    const december = fixture("2026-12"), january = fixture("2027-01");
+    december.employees[0] = withManualShiftOverride(december.employees[0], { ...selection, continues: undefined });
+    expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
+    december.employees[0] = withManualShiftOverride(december.employees[0], selection);
+    catalog.mockRejectedValueOnce(new EscalaError(409, "TURNO_ARCHIVED", "Arquivado."));
+    expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
+    expect(await inheritMonthlyCatalogClocks(db, { ...admin, admin: false }, january, december)).toEqual(january);
+    january.employees[0].activeFrom = "2027-01-02";
+    expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
+  });
+});

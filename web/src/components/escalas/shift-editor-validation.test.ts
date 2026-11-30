@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { readShiftSegments } from "./shift-editor-validation";
+import { readShiftSegments, segmentsFromShiftName } from "./shift-editor-validation";
 
 describe("shift editor errors and overnight clocks", () => {
+  it("fills both periods and the unpaid break from four ordered marks", () => {
+    expect(segmentsFromShiftName("08:00 12:00 14:00 18:24")).toEqual([
+      { kind: "WORK", start: "08:00", end: "12:00" },
+      { kind: "BREAK", start: "12:00", end: "14:00" },
+      { kind: "WORK", start: "14:00", end: "18:24" },
+    ]);
+    expect(segmentsFromShiftName("08:00 12:00 00:00 00:00")).toHaveLength(1);
+    expect(segmentsFromShiftName("08:00 12:00 11:00 18:24")).toBeNull();
+    expect(segmentsFromShiftName("08:00 12:00 14:00")).toBeNull();
+  });
   it("identifies the exact incomplete field and overlapping period", () => {
     expect(readShiftSegments([{ kind: "WORK", start: "", end: "12:00" }])).toMatchObject({ error: { index: 0, field: "start" } });
     expect(readShiftSegments([{ kind: "WORK", start: "08:00", end: "12:00" }, { kind: "BREAK", start: "11:00", end: "13:00" }])).toMatchObject({ error: { index: 1, field: "start" } });

@@ -140,15 +140,13 @@ test("catalog choices, two files and a revision conflict use real saved data", a
     await expect(teamToggle).toBeVisible();
     await teamToggle.click();
     await expect(team).toHaveAttribute("open", "");
-    await team.getByRole("button", { name: "Trocar turno de Pessoa de teste", exact: true }).click();
+    await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa de teste", exact: true });
     async function chooseAndPreview(code: number, partial = false) {
       const back = swap.getByRole("button", { name: "Voltar à escolha", exact: true });
       if (await back.isVisible()) await back.click();
       if (partial) {
-        await swap.getByText("Alterar datas", { exact: true }).click();
         await swap.getByLabel("Aplicar a partir de", { exact: true }).fill("2026-12-10");
-        await swap.getByLabel("Aplicar até", { exact: true }).fill("2026-12-20");
       }
       const searching = page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos/opcoes" && new URL(response.url()).searchParams.get("search") === String(code));
       await swap.getByLabel("Buscar turno permitido pelo código ou pelas horas", { exact: true }).fill(String(code));
@@ -160,6 +158,7 @@ test("catalog choices, two files and a revision conflict use real saved data", a
       const previewing = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "PREVIEW_SWAP");
       await swap.getByRole("button", { name: "Conferir troca de turno", exact: true }).click();
       const result = await previewing; expect(result.status()).toBe(200);
+      expect(result.request().postDataJSON()).not.toHaveProperty("effectiveUntil");
       await expect(swap.getByText("Altera a referência de horário; não cria dias de trabalho nem folgas.", { exact: true })).toBeVisible();
       return result.json() as Promise<TurnoSwapPreviewDto>;
     }
@@ -169,7 +168,7 @@ test("catalog choices, two files and a revision conflict use real saved data", a
     await expect(swap.getByRole("button", { name: "Salvar troca de turno", exact: true })).toBeDisabled();
     const invalidApply = await page.request.post("/api/escalas/turnos", { headers, data: {
       action: "APPLY_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: "person",
-      catalogCode: afterClosingCode, effectiveFrom: "2026-12-10", effectiveUntil: "2026-12-20",
+      catalogCode: afterClosingCode, effectiveFrom: "2026-12-10",
       previewId: invalidPreview.previewId, confirm: true,
     } });
     expect(invalidApply.status()).toBe(422);
@@ -202,8 +201,8 @@ test("catalog choices, two files and a revision conflict use real saved data", a
     const lines = await expectTxt(page, exportPanel, manualResult, "TXT1");
     expect(lines.find(line => line[0] === "0001")?.slice(1)).toEqual(["09:19", "13:19", "14:19", "18:43"]);
     expect(lines.find(line => line[0] === "0002")?.slice(1)).toEqual(["07:17", "11:17", "12:17", "16:41"]);
-    await expect(team.getByRole("button", { name: "Trocar turno de Pessoa de teste", exact: true })).toBeEnabled();
-    await team.getByRole("button", { name: "Trocar turno de Pessoa de teste", exact: true }).click();
+    await expect(team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true })).toBeEnabled();
+    await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     expect((await chooseAndPreview(firstCode)).canApply).toBe(true);
     const saved = await page.request.post("/api/escalas", { headers, data: { action: "SAVE", id: workspace.id, expectedRevision: afterSwap.revision, input: { ...afterSwap.input, branchName: "Catálogo sintético atualizado" } } });
     expect(saved.status()).toBe(200);
@@ -287,7 +286,7 @@ test("global initial catalog is atomic and stale pagination cannot pollute a new
       return url.pathname === "/api/escalas/turnos/opcoes" && url.searchParams.get("workspaceId") === workspaces[0].id
         && url.searchParams.get("employeeId") === "person-0" && url.searchParams.get("cursor") === "0";
     });
-    await team.getByRole("button", { name: "Trocar turno de Pessoa 0", exact: true }).click();
+    await team.getByRole("button", { name: "Alterar horário de Pessoa 0", exact: true }).click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa 0", exact: true });
     const initialOptions = await initialOptionsResponse; expect(initialOptions.status()).toBe(200);
     const initialPage: TurnoCatalogOptionsDto = await initialOptions.json();

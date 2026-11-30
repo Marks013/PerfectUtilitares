@@ -1,14 +1,92 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
-import { buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
+import { approvedShiftIdsForEmployee, buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { loadEscalaApproval } from "./approved-policy-service";
-import { monthBounds } from "./dates";
+import { monthBounds, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
 import { carryMonthlyConfiguration, precedingMonth, scheduledMonth } from "./monthly-creation";
 import { escalaInputSchema } from "./schema";
+import { markingKey, markingsFromShift } from "./shift-catalog/domain";
+import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
 import type { EscalaInput } from "./types";
 
 type MonthlySource = { input: EscalaInput; approvedPolicyVersionId: string | null; workspaceId: string; revision: number };
+type MonthlyApproval = Awaited<ReturnType<typeof loadEscalaApproval>>["snapshot"];
+
+/** Carry confirmed clocks, not attendance, into a newly created compatible period. */
+export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, actor: EscalaActor,
+  target: EscalaInput, source: EscalaInput, approval?: MonthlyApproval): Promise<EscalaInput> {
+  const month = scheduledMonth(target);
+  if (!month || (!actor.admin && !approval) || target.branchCode !== source.branchCode || scheduledMonth(source) !== precedingMonth(month)) return target;
+  const previousEnd = monthBounds(precedingMonth(month)).endDate;
+  const begin = visibleDates(target)[0];
+  if (!begin) return target;
+  const people = (input: EscalaInput) => {
+    const entries = new Map<string, EscalaInput["employees"][number] | null>();
+    for (const person of input.employees) {
+      const key = person.registration.trim();
+      if (key) entries.set(key, entries.has(key) ? null : person);
+    }
+    return entries;
+  };
+  const previous = people(source);
+  const shifts = new Map(target.shifts.map(shift => [shift.id, shift]));
+  const planned = new Map<string, EscalaInput["employees"][number]>();
+  const commitments = new Map<string, EscalaInput["assignments"]>();
+  for (const day of target.assignments) {
+    const days = commitments.get(day.employeeId) ?? [];
+    days.push(day);
+    commitments.set(day.employeeId, days);
+  }
+  const catalog = new Map<number, readonly string[] | null>();
+  for (const [registration, person] of people(target)) {
+    const old = previous.get(registration);
+    if (!person || !old || !canAssignCatalogShift(person) || !canAssignCatalogShift(old) || old.activeFrom !== person.activeFrom
+      || old.activeUntil && old.activeUntil < begin || person.activeUntil && person.activeUntil < begin) continue;
+    const from = person.activeFrom > begin ? person.activeFrom : begin;
+    if (from > target.endDate || manualShiftAt(person, from)) continue;
+    const selection = old.manualShiftOverrides?.find(choice => choice.continues &&
+      choice.effectiveFrom <= previousEnd && choice.effectiveUntil >= previousEnd);
+    if (!selection) continue;
+    const marks = markingKey(selection.markings);
+    if (!catalog.has(selection.catalogCode)) {
+      const { getActiveTurnoCatalogEntry } = await import("./shift-catalog/catalog");
+      try { catalog.set(selection.catalogCode, (await getActiveTurnoCatalogEntry(actor, selection.catalogCode, db)).markings); }
+      catch (error) {
+        if (!(error instanceof EscalaError) || ![404, 409, 422].includes(error.status)) throw error;
+        catalog.set(selection.catalogCode, null);
+      }
+    }
+    if (catalog.get(selection.catalogCode)?.join(" ") !== selection.markings.join(" ")) continue;
+    const allowed = approval && approvedShiftIdsForEmployee(approval, person);
+    const sameClock = (shift: EscalaInput["shifts"][number]) => {
+      const value = markingsFromShift(shift);
+      return value.ok && markingKey(value.markings) === marks;
+    };
+    if (approval && !approval.seed.shifts.some(shift => allowed?.has(shift.id) && sameClock(shift))) continue;
+    const local = [...shifts.values()].find(sameClock);
+    const shiftId = local?.id ?? `catalog-${selection.catalogCode}`;
+    if (!local && shifts.has(shiftId)) continue;
+    const window = resolveManualShiftWindow(target, person, from);
+    const updated = withManualShiftOverride(person, { ...selection, shiftId, continues: undefined, ...window });
+    if (person.originalShiftIds === undefined) delete updated.originalShiftIds;
+    let candidate: EscalaInput;
+    try {
+      candidate = materializeManualShiftOverrides({
+        ...target, employees: [updated], shifts: [...shifts.values()], assignments: commitments.get(person.id) ?? [],
+      });
+    } catch (error) {
+      if (!(error instanceof EscalaError) || error.code !== "ESCALA_SHIFT_LIMIT") throw error;
+      continue;
+    }
+    // Check a hypothetical working day throughout the interval without creating attendance on any date.
+    if (manualShiftIssues({ ...candidate, generationMode: "HOURS_ONLY" }).length || manualAssignmentIssues(candidate).length) continue;
+    for (const shift of candidate.shifts) shifts.set(shift.id, shift);
+    planned.set(person.id, candidate.employees[0]);
+  }
+  return planned.size ? { ...target, employees: target.employees.map(person => planned.get(person.id) ?? person), shifts: [...shifts.values()] } : target;
+}
 
 /** Configuration and operational evidence can come from different revisions of the same branch/month. */
 export async function precedingSchedules(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput) {

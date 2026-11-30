@@ -333,7 +333,10 @@ def admissible(shift, policy, day, mixed_42=False):
              if s["kind"] == "BREAK" and s["start"] > first and s["end"] < last]
     if paid > 360 and max(meals, default=0) > maximum_meal_minutes(policy, day) and not policy.get('_simulation') and not long_turn:
         return False
-    short_pause_flex = policy.get("_simulation") and policy.get("allowShortMealSimulation") is True
+    short_pause_flex = policy.get("_simulation") and (
+        paid <= REFERENCE["mealMinutes"]["shortContinuousSimulationMaximum"]
+        or policy.get("allowShortMealSimulation") is True
+    )
     required = policy["minMealMinutes"] if paid > 360 else (15 if paid > 240 and not short_pause_flex else 0)
     return required == 0 or max(meals, default=0) >= required
 

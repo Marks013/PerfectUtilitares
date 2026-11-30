@@ -65,4 +65,16 @@ describe("shared XLSX archive security", () => {
       ),
     ).toThrow(/links externos/);
   });
+
+  it("only opts in to bounded Excel printer settings without allowing other binary parts", () => {
+    const options = { strict: true, allowInertPrinterSettings: true };
+    const name = "xl/printerSettings/printerSettings1.bin";
+    const visualSettings = workbook({ [name]: strToU8("page setup") });
+    expect(validateXlsxArchive(visualSettings, options).entryCount).toBe(5);
+    expect(() => validateXlsxArchive(visualSettings, { strict: true })).toThrow(/macros/);
+    for (const part of ["xl/vbaProject.bin", "xl/embeddings/oleObject1.bin", "xl/printerSettings/other.bin", "xl/externalLinks/externalLink1.xml"]) {
+      expect(() => validateXlsxArchive(workbook({ [part]: strToU8("x") }), options)).toThrow(/macros/);
+    }
+    expect(() => validateXlsxArchive(workbook({ [name]: new Uint8Array(64 * 1024 + 1) }), options)).toThrow(/macros/);
+  });
 });

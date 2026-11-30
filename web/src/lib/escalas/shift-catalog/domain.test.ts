@@ -2,12 +2,33 @@ import { describe, expect, it } from "vitest";
 import {
   allocateInitialCatalog,
   appendCatalogEntries,
+  fitsTurnoWorkBlockLimit,
+  hasTurnoMinimumMealInterval,
   markingsFromShift,
   renderTurnoTxt,
   type TurnoTxtRow,
+  turnoClockWorkMinutes,
 } from "./domain";
 
 describe("turn catalog domain", () => {
+  it("validates the reduced 04:00 and 05:50 journeys without inventing a lunch break", () => {
+    expect(hasTurnoMinimumMealInterval(["08:00", "12:00", "00:00", "00:00"])).toBe(true);
+    expect(hasTurnoMinimumMealInterval(["08:00", "12:01", "00:00", "00:00"])).toBe(false);
+    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:05"])).toBe(true);
+    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:14", "14:04"])).toBe(false);
+    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:16", "14:06"])).toBe(false);
+    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:15"])).toBe(true);
+    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:16"])).toBe(false);
+  });
+
+  it("keeps separate caps for the two periods and totals the actual work", () => {
+    const balanced = ["07:36", "11:30", "13:30", "18:00"] as const;
+    expect(turnoClockWorkMinutes(balanced)).toEqual([234, 270]);
+    expect(fitsTurnoWorkBlockLimit(balanced)).toBe(true);
+    expect(fitsTurnoWorkBlockLimit(["07:36", "11:30", "13:30", "18:01"])).toBe(false);
+    expect(fitsTurnoWorkBlockLimit(["08:00", "12:00", "12:00", "16:00"])).toBe(false);
+  });
+
   it("extracts one or two ordinary work periods without changing the four-mark key", () => {
     expect(markingsFromShift({ segments: [
       { start: 480, end: 720, kind: "WORK" },

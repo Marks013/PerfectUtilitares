@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   rate: vi.fn(),
   list: vi.fn(),
   sync: vi.fn(),
+  create: vi.fn(),
+  archive: vi.fn(),
   preview: vi.fn(),
   apply: vi.fn(),
 }));
@@ -16,7 +18,10 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(), allowedBranches: mocks.branches }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({ listTurnoCatalog: mocks.list, syncTurnoCatalog: mocks.sync }));
+vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
+  listTurnoCatalog: mocks.list, syncTurnoCatalog: mocks.sync,
+  createTurnoCatalogEntry: mocks.create, setTurnoCatalogArchived: mocks.archive,
+}));
 vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
@@ -52,6 +57,25 @@ describe("/api/escalas/turnos", () => {
     expect(mocks.sync).toHaveBeenCalledWith(actor, expect.objectContaining({ action: "SYNC", confirm: true }));
   });
 
+  it("creates a manual catalog entry with a server-owned code and archives it by confirmation", async () => {
+    const markings = ["08:00", "12:00", "14:00", "18:24"];
+    const entry = { code: 1500, markings, name: markings.join(" ") };
+    mocks.create.mockResolvedValueOnce(entry);
+    const created = await POST(post({ action: "CREATE_CATALOG", markings }));
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual(entry);
+    expect(mocks.create).toHaveBeenCalledWith(actor, markings);
+    expect((await POST(post({ action: "CREATE_CATALOG", markings, code: 1999 }))).status).toBe(400);
+
+    expect((await POST(post({ action: "SET_CATALOG_ARCHIVED", code: 1500, archived: true }))).status).toBe(400);
+    expect(mocks.archive).not.toHaveBeenCalled();
+    mocks.archive.mockResolvedValueOnce({ ...entry, archived: true });
+    const archived = await POST(post({ action: "SET_CATALOG_ARCHIVED", code: 1500, archived: true, confirm: true }));
+    expect(archived.status).toBe(200);
+    expect(await archived.json()).toEqual({ ...entry, archived: true });
+    expect(mocks.archive).toHaveBeenCalledWith(actor, 1500, true);
+  });
+
   it("previews and applies a collaborator swap only after explicit confirmation", async () => {
     const base = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", catalogCode: 1500, effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31" };
     const preview = await POST(post({ action: "PREVIEW_SWAP", ...base }));
@@ -61,6 +85,14 @@ describe("/api/escalas/turnos", () => {
     expect(applied.status).toBe(200);
     expect(await applied.json()).toMatchObject({ revision: 4 });
     expect(mocks.apply).toHaveBeenCalledWith(actor, expect.objectContaining({ previewId: "a".repeat(64), confirm: true }));
+  });
+
+  it("accepts only a start date when previewing a continuing shift", async () => {
+    const base = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", catalogCode: 1500, effectiveFrom: "2026-12-01" };
+    const response = await POST(post({ action: "PREVIEW_SWAP", ...base }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ workspaceId: "w1", canApply: true });
+    expect(mocks.preview).toHaveBeenCalledWith(actor, { action: "PREVIEW_SWAP", ...base });
   });
 
   it("rejects unauthenticated, foreign-origin and malformed requests", async () => {

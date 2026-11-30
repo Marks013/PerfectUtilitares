@@ -8,6 +8,24 @@ import { validateJourney, workJourney } from "../validation-time";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { clockMinutes } from "./domain";
 
+export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | "endDate">,
+  person: EscalaEmployee, effectiveFrom: string, requestedUntil?: string): Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil" | "continues"> {
+  if (!isDate(effectiveFrom) || requestedUntil !== undefined && (!isDate(requestedUntil) || effectiveFrom > requestedUntil)) {
+    throw new EscalaError(400, "TURNO_INVALID_DATES", "Confira a data de início e, se indicada, a data final.");
+  }
+  const end = person.activeUntil && person.activeUntil < input.endDate ? person.activeUntil : input.endDate;
+  const next = requestedUntil === undefined
+    ? (person.manualShiftOverrides ?? []).filter(choice => choice.effectiveFrom > effectiveFrom)
+      .map(choice => choice.effectiveFrom).sort()[0]
+    : undefined;
+  const effectiveUntil = requestedUntil ?? (next ? addDays(next, -1) : end);
+  if (effectiveFrom < input.startDate || effectiveUntil > end || effectiveFrom < person.activeFrom || effectiveFrom > effectiveUntil) {
+    throw new EscalaError(400, "TURNO_DATES_OUTSIDE_PLAN", "A vigência precisa estar dentro do planejamento e do vínculo.");
+  }
+  return { effectiveFrom, effectiveUntil,
+    ...(requestedUntil === undefined && !next && (!person.activeUntil || person.activeUntil > end) ? { continues: true } as const : {}) };
+}
+
 export function manualCatalogShift(selection: EscalaManualShiftOverride): EscalaShift {
   const values = selection.markings.map(clockMinutes);
   const [start, firstEnd, secondStart, end] = values;
@@ -35,7 +53,10 @@ export function withManualShiftOverride(person: EscalaEmployee, selection: Escal
   for (const old of person.manualShiftOverrides ?? []) {
     if (old.effectiveUntil < selection.effectiveFrom || old.effectiveFrom > selection.effectiveUntil) intervals.push(old);
     else {
-      if (old.effectiveFrom < selection.effectiveFrom) intervals.push({ ...old, effectiveUntil: addDays(selection.effectiveFrom, -1) });
+      if (old.effectiveFrom < selection.effectiveFrom) {
+        const { continues: _continues, ...bounded } = old;
+        intervals.push({ ...bounded, effectiveUntil: addDays(selection.effectiveFrom, -1) });
+      }
       if (old.effectiveUntil > selection.effectiveUntil) intervals.push({ ...old, effectiveFrom: addDays(selection.effectiveUntil, 1) });
     }
   }
@@ -46,7 +67,7 @@ export function withManualShiftOverride(person: EscalaEmployee, selection: Escal
     const previous = normalized.at(-1);
     if (previous && previous.catalogCode === next.catalogCode && previous.shiftId === next.shiftId
       && previous.markings.join("|") === next.markings.join("|") && addDays(previous.effectiveUntil, 1) === next.effectiveFrom) {
-      normalized[normalized.length - 1] = { ...previous, effectiveUntil: next.effectiveUntil };
+      normalized[normalized.length - 1] = { ...previous, effectiveUntil: next.effectiveUntil, continues: next.continues };
     } else normalized.push({ ...next, markings: [...next.markings] });
   }
   if (normalized.length > 12) throw new EscalaError(422, "MANUAL_SHIFT_INTERVAL_LIMIT", "A seleção excede doze períodos por pessoa. Revise os períodos antes de aplicar.");

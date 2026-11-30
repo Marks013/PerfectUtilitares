@@ -8,6 +8,8 @@ import { ESCALA_IMPORT_TEMPLATE, previewEscalaImport } from "@/lib/escalas/impor
 import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
 import { applyAdminImport, previewAdminImport, type ImportSyncFile } from "@/lib/escalas/import-sync";
+import { scheduleWorkbookCommandSchema } from "@/lib/escalas/schedule-workbook-contracts";
+import { processScheduleWorkbook } from "@/lib/escalas/schedule-workbook.server";
 import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";
@@ -44,6 +46,29 @@ export async function POST(request: Request) {
   if (limited) return limited;
   const body = await readMultipartBody(request, 1024 * 1024);
   if (!body.ok) return body.response;
+  if (body.data.get("purpose") === "SCHEDULE_XLSX") {
+    const upload = body.data.get("file"), encoded = body.data.get("command");
+    if (!(upload instanceof File) || !isImportSyncFileSizeAllowed(upload.size) || !upload.name.toLowerCase().endsWith(".xlsx")) {
+      return jsonError(400, "ESCALA_WORKBOOK_FILE", "Escolha uma planilha XLSX de folgas com até 512 KB.");
+    }
+    if (!["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""].includes(upload.type)) {
+      return jsonError(415, "ESCALA_WORKBOOK_FILE", "Escolha o arquivo XLSX baixado em Escalas.");
+    }
+    if (typeof encoded !== "string" || encoded.length > 1000 || [...body.data.keys()].some(name =>
+      !["file", "command", "purpose"].includes(name) || body.data.getAll(name).length !== 1)) {
+      return jsonError(400, "ESCALA_WORKBOOK_COMMAND", "Abra o rascunho e confira a planilha novamente.");
+    }
+    try {
+      let raw: unknown;
+      try { raw = JSON.parse(encoded); } catch { raw = null; }
+      const command = scheduleWorkbookCommandSchema.safeParse(raw);
+      if (!command.success) return jsonError(400, "ESCALA_WORKBOOK_COMMAND", "Abra o rascunho e confira a planilha novamente.");
+      return escalaJson(await processScheduleWorkbook(guard.actor, command.data, Buffer.from(await upload.arrayBuffer())));
+    } catch (error) {
+      if (error instanceof XlsxSecurityError) return jsonError(400, error.code, error.message);
+      return escalaFailure(error);
+    }
+  }
   if (body.data.has("command")) {
     for (const name of body.data.keys()) if (!["file", "command"].includes(name) || body.data.getAll(name).length !== 1) return jsonError(400, "ESCALA_IMPORT_OPTIONS", "Envie somente um comando e um arquivo para confirmar a substituição.");
     const encoded = body.data.get("command");
