@@ -4,7 +4,7 @@ import { EscalaError, type EscalaActor } from "./access";
 import { EscalaSolverError, solveEscala } from "./solver-client";
 import { validateEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
-import { findGenerationConflicts } from "./generation-conflicts";
+import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./generation-conflicts";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments } from "./hours-reference";
 import { dateRange } from "./dates";
 import { admitDecemberCandidate, calculateWithDecemberFallback, prepareDecemberCoverage, selectDecemberCandidate } from "./december-origin.server";
@@ -15,7 +15,7 @@ import { admitCandidateReference, issueCandidateReceipt } from "./candidate-refe
 import { decemberEstimatedCoverageNotice, isOperationallyReusable } from "./roster-quality";
 import type { EscalaCandidateResponse } from "./candidate-reference";
 import { dailyMinuteCeiling, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
-import type { EscalaInput, EscalaWorkspace } from "./types";
+import type { EscalaInput, EscalaSolveResult, EscalaWorkspace } from "./types";
 import { storeClosingLabel, workAfterStoreClosing } from "./store-hours";
 import { manualAssignmentIssues } from "./shift-catalog/manual-override";
 import { requireEscalaCapability } from "./access";
@@ -24,11 +24,11 @@ import { assertEscalaProtectedAssignments } from "./operational-input-policy";
 import { signEscalaProposal } from "./proposal-proof";
 import { preserveManualAbsences } from "./manual-absence";
 import { preserveLockedAssignments } from "./draft-save-policy";
-import { prepareWithMonthlyCarry } from "./monthly-carry-guard";
+import { prepareWithMonthlyCarry, retainMonthlyCarry } from "./monthly-carry-guard";
 import { scheduledMonth } from "./monthly-creation";
 import { isCivilMonthPeriod } from "./planning-calendar";
 import { decemberHolidayRestConflict, hasBlockingDecemberHolidayRest } from "./holiday-rest";
-import { precedingSchedule } from "./monthly-creation.server";
+import { precedingSchedules } from "./monthly-creation.server";
 import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-hints";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 
@@ -95,12 +95,12 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   requireSolverSetup(prepared.input);
   const [context, prior] = await Promise.all([
     planningContext(actor, id, parseEscalaInput(prepared.input)),
-    canUseMonthlySolverHints(current.input) ? precedingSchedule(prisma, actor, current.input) : undefined,
+    canUseMonthlySolverHints(current.input) ? precedingSchedules(prisma, actor, current.input) : undefined,
   ]);
   const { contextual, origin } = await prepareDecemberCoverage(actor, id, qualityReference, context, currentApprovalVerified);
   const closingConflict = workAfterStoreClosing(contextual).find(day => day.locked);
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);
-  const monthlyHints = prior && monthlySolverHints(current.input, prior.input);
+  const monthlyHints = prior?.pattern && monthlySolverHints(current.input, prior.pattern);
   const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual);
   const admitted: ReturnType<typeof admitCandidateReference> = offeredReference.input && hasBlockingDecemberHolidayRest(contextual, offeredReference.input, !actor.admin)
     ? { comparison: { admission: "INCOMPATIBLE" as const, selection: "NOT_USED" as const, reason: "REFERENCE_NOT_REUSABLE" } }
@@ -109,13 +109,19 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     && !inheritedMonthlyClocks(contextual, qualityReference, monthlyHints.clocks).accepts(admitted.input.assignments)
     ? { comparison: { admission: "INCOMPATIBLE", selection: "NOT_USED", reason: "INHERITED_MONTHLY_CLOCK_CHANGED" } } : admitted;
   let protectedRestSpacing = false;
-  const { calculation, retainedReference } = await calculateWithDecemberFallback(
+  const fixedHolidayRestConflicts = findFixedHolidayRestConflicts(contextual);
+  const { calculation, retainedReference }: { calculation: EscalaSolveResult; retainedReference: boolean } = fixedHolidayRestConflicts.length ? {
+    calculation: { status: "INFEASIBLE", outcome: { kind: "PROVEN_INFEASIBLE", scope: "SCENARIO" },
+      assignments: [], wallTimeSeconds: 0,
+      message: "Há folga fixa em feriado aberto no qual a política veda folga. Confira os conflitos indicados; as regras foram preservadas." },
+    retainedReference: false,
+  } : await calculateWithDecemberFallback(
     solveEscala(contextual, { ...solverOptions, qualityReference, admittedDecemberOrigin: origin, preserveImplicitLocks: !actor.admin, monthlyHints,
       onRestSpacingProtected: () => { protectedRestSpacing = true; } }),
     origin && admission.input,
   );
   let result = calculation.status === "INFEASIBLE" ? {
-    ...calculation, conflicts: [...findGenerationConflicts(contextual),
+    ...calculation, conflicts: [...(fixedHolidayRestConflicts.length ? fixedHolidayRestConflicts : findGenerationConflicts(contextual)),
       ...(calculation.solverDiagnostics ?? []).map(diagnostic => ({
       code: `SOLVER_${diagnostic.family}`, message: diagnostic.message,
       target: diagnostic.family === "COVERAGE" ? "coverage" as const : "team" as const,
@@ -150,7 +156,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     const selected = selectDecemberCandidate(admission, proposalInput, qualityReference, origin, retainedReference, protectedRestSpacing);
     comparison = selected.comparison;
     if (comparison.selection === "REFERENCE_RETAINED") {
-      proposalInput = parseEscalaInput(selected.input);
+      proposalInput = parseEscalaInput(retainMonthlyCarry(contextual, selected.input));
       preserveLockedAssignments(current.input, proposalInput);
       preserveManualAbsences(current.input, proposalInput);
       // Admission authenticates comparison; it does not replace operational protection.

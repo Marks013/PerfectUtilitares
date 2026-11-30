@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { addDays, dateRange } from "./dates";
-import { findGenerationConflicts } from "./generation-conflicts";
+import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./generation-conflicts";
 import type { EscalaInput } from "./types";
 
 function fixture(): EscalaInput {
@@ -10,6 +10,26 @@ function fixture(): EscalaInput {
   input.demands = dateRange(input.startDate, addDays(input.startDate, 6)).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
   return input;
 }
+
+it.each(["absence", "closed", "inactive", "allowed", "excluded", "sunday"])(
+  "does not diagnose an open-holiday fixed rest conflict for %s",
+  scenario => {
+    const input = fixture();
+    const day = scenario === "sunday" ? "2026-11-08" : "2026-11-04";
+    input.policy.holidayDates = [day];
+    input.policy.holidayRestAllowed = scenario === "allowed";
+    input.policy.closedDates = scenario === "closed" ? [day] : [];
+    input.employees[0] = {
+      ...input.employees[0],
+      activeFrom: scenario === "inactive" ? "2026-11-05" : input.startDate,
+      planningEnabled: scenario !== "excluded",
+      offMode: "FIXED",
+      fixedOffDays: [scenario === "sunday" ? 6 : 2, 3],
+    };
+    if (scenario === "absence") input.assignments = [{ employeeId: "p1", date: day, kind: "ABSENCE", locked: true }];
+    expect(findFixedHolidayRestConflicts(input)).toEqual([]);
+  },
+);
 
 function lockedLongTurn(month = "2027-01"): EscalaInput {
   const input = newInput("01", "Loja", month, 42);

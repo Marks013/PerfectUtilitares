@@ -23,12 +23,26 @@ const REFINEMENT_CHECK_RESERVE_MS = 60;
 const key = (date: string, sector: string) => `${date}\0${sector}`;
 const repairableRestIssue = (code: string) => code === "CONSECUTIVE_REST_LIMIT" || code === "VARIABLE_REST_PATTERN_FIXED";
 
+function assignmentsByEmployee(input: EscalaInput) {
+  const index = new Map<string, EscalaAssignment[]>();
+  for (const assignment of input.assignments) {
+    const records = index.get(assignment.employeeId) ?? [];
+    records.push(assignment);
+    index.set(assignment.employeeId, records);
+  }
+  return index;
+}
+
+function defaultRefinementBudget(input: EscalaInput) {
+  const assignments = assignmentsByEmployee(input);
+  return input.employees.some(person => regularRestQuality(input, person, assignments.get(person.id) ?? []).longWindows.length > 0) ? 2500 : 1500;
+}
+
 /** A bounded batch of independent sector improvements, never a substitute for the solver or its verifier. */
 export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput {
   // Existing drafts may need several local exchanges before any complete seed is valid.
   // This bounded preparation is separate from CP-SAT's unchanged 12-second search.
-  const repairRequired = input.employees.some(person => regularRestQuality(input, person).longWindows.length > 0);
-  const allotted = budgetMs ?? (repairRequired ? 2500 : 1500);
+  const allotted = budgetMs ?? defaultRefinementBudget(input);
   if (!Number.isFinite(allotted) || allotted <= 0) return input;
   const deadline = performance.now() + Math.min(allotted, 2500);
   const state = { checked: 0 };
@@ -84,12 +98,7 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
   const weekByDate = new Map(days.map(date => [date, weekStart(date, input)]));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const closed = new Set(input.policy.closedDates);
-  const assignments = new Map<string, EscalaAssignment[]>();
-  for (const assignment of input.assignments) {
-    const records = assignments.get(assignment.employeeId) ?? [];
-    records.push(assignment);
-    assignments.set(assignment.employeeId, records);
-  }
+  const assignments = assignmentsByEmployee(input);
   const demands = new Map<string, EscalaInput["demands"]>();
   for (const demand of input.demands) {
     if (demand.minimum <= 0) continue;

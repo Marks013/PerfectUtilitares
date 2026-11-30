@@ -10,6 +10,7 @@ import { getEscala } from "@/lib/escalas/service";
 import { exportEscalaPdf, exportEscalaXlsx } from "@/lib/escalas/export";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import { escalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/export-cache";
+import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -38,6 +39,7 @@ export async function GET(request: Request) {
     if (parsed.data.projection === "ADMIN_FULL") {
       await requireEscalaCapability(guard.actor, "report.analytics");
     }
+    if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
     if (isHoursReferenceOnly(workspace.input) && parsed.data.mode !== "hours") return jsonError(409, "ESCALA_HOURS_REFERENCES_ONLY", "Este planejamento contém somente referências de horários. Selecione o relatório de jornadas ou gere também as folgas antes de exportar uma escala completa.");
     if (isHoursReferenceOnly(workspace.input) && !workspace.validation.valid) return jsonError(409, "ESCALA_HOURS_REFERENCE_INVALID", "Confira os horários indicados antes de exportar as referências.");
     if (workspace.input.needsRegeneration || workspace.input.policy.maxConsecutiveWorkDays > 5) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");

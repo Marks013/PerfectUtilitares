@@ -46,6 +46,10 @@ export const operationalReportOptionsSchema = z.object({
 }));
 export type OperationalReportOptions = z.output<typeof operationalReportOptionsSchema>;
 
+export function operationalReportFilename(branchCode: string, { month, revision }: Pick<OperationalReportOptions, "month" | "revision">) {
+  return `operacional-${branchCode.replace(/[^a-zA-Z0-9_-]/g, "_")}-${month}-r${revision}.pdf`;
+}
+
 /** Repeated section/sector keys are lists; repeated scalar keys and unknown keys are errors. */
 export function parseOperationalReportQuery(params: URLSearchParams) {
   const scalar = (key: string) => { const values = params.getAll(key); return values.length > 1 ? values : values[0]; };

@@ -9,7 +9,8 @@ import { buildOperationalReport, operationalReportContext } from "@/lib/escalas/
 import { exportOperationalReportPdf } from "@/lib/escalas/operational-report-pdf";
 import { validateHoursReferences } from "@/lib/escalas/hours-reference";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
+import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
+import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
     const context = operationalReportContext(workspace);
     const issues = validateOperationalReportSelection(parsed.data, context);
     if (issues.length) return jsonError(issues.some(issue => issue.field === "revision") ? 409 : 400, "ESCALA_INVALID_OPERATIONAL_SELECTION", issues.map(issue => issue.message).join(". "));
+    if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
     if (!context.hasRoster) {
       // Selection already permits only journeys/variants. Monthly preparation is not a clock-validity gate.
       // Ignore only its stale marker; do not clear needsRegeneration or change any persisted validation.
@@ -48,7 +50,7 @@ export async function GET(request: Request) {
     const bytes = await exportOperationalReportPdf(buildOperationalReport(workspace, parsed.data));
     await requireEscalaCapability(guard.actor, "report.analytics");
     return new Response(Buffer.from(bytes), { headers: { "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="operacional-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "_")}-${parsed.data.month}-r${workspace.revision}.pdf"`,
+      "Content-Disposition": `attachment; filename="${operationalReportFilename(workspace.input.branchCode, parsed.data)}"`,
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie" } });
   } catch (error) {
     const capacity = resourceCapacityErrorResponse(error);

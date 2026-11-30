@@ -501,7 +501,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       return cells.map((cell, index) => cell.split("\n").flatMap(part => wrapText(part, widths[index] - 7, index === 0 ? bold : font, 8)));
     });
     const observations = coverage.map(row => `Na faixa do pico: ${coverageReportCells(row)[11]}. Duração somada das faixas com falta: ${spreadsheetText(coverageReportCells(row)[10])}.`);
-    const origin = `Referência estimada dos horários importados, revisão ${workspace.revision}.`;
+    const origin = `Revisão ${workspace.revision}. Cada linha indica se a referência é confirmada ou estimada.`;
     const introHeight = sectionHeight(reportTitle) + textHeight(origin, 8) + cellHeight(headerLines(headings, widths));
     const firstBlockHeight = firstRowHeight(rows[0]) + textHeight(observations[0], 8) + 8;
     if (!grouped || y - introHeight - firstBlockHeight < 45) newPage(false);

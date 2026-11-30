@@ -487,6 +487,8 @@ describe("Escalas shared monthly presentation and real exports", () => {
     const before = structuredClone(workspace), bytes = await exportEscalaPdf(workspace);
     const pages = await pdfContent(bytes), text = pages.flat().map(item => item.str).join(" ");
     expect(text).toContain("Desfalques de cobertura");
+    expect(text).toContain("Cada linha indica se a referência é confirmada ou estimada.");
+    expect(text).not.toContain("Referência estimada dos horários importados");
     expect(text).toContain("Confirmada"); expect(text).toContain("Estimada");
     expect(text).not.toContain("Funções / cargos a revisar");
     expect(text).not.toContain("Mensagem antiga incompleta");

@@ -464,6 +464,54 @@ describe("export availability and authorization on cache reuse", () => {
     expect(mocks.capacity).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["pdf", "xlsx"] as const)("blocks a desynchronized draft before reusing %s bytes, but serves the frozen publication", async format => {
+    const current = workspace();
+    const frozenWorkforce = { needsSync: false, openEndedAbsenceEmployeeIds: ["e2"] };
+    current.workforce = frozenWorkforce;
+    mocks.get.mockResolvedValue(current);
+    const url = `http://localhost/api/escalas/export?id=w1&format=${format}&mode=rest&revision=3`;
+    const first = await GET(new Request(url));
+    expect(first.status).toBe(200);
+    const firstBytes = Buffer.from(await first.arrayBuffer());
+    expect(firstBytes.subarray(0, format === "pdf" ? 5 : 2).toString()).toBe(format === "pdf" ? "%PDF-" : "PK");
+
+    current.workforce = { needsSync: true };
+    const cacheLookup = vi.spyOn(mocks.cache, "get");
+    const stale = await GET(new Request(url));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_SYNC_REQUIRED", message: expect.stringContaining("Atualize a equipe") } });
+    expect(stale.headers.get("content-disposition")).toBeNull();
+    expect(cacheLookup).not.toHaveBeenCalled();
+    expect(mocks.capacity).toHaveBeenCalledTimes(1);
+    cacheLookup.mockRestore();
+
+    mocks.get.mockResolvedValue({ ...current, status: "PUBLISHED", workforce: frozenWorkforce });
+    // Do not let a cache hit mask whether the requested published snapshot is rendered.
+    mocks.cache = createEscalaExportCache();
+    const published = await GET(new Request(url));
+    expect(published.status).toBe(200);
+    const publishedBytes = Buffer.from(await published.arrayBuffer());
+    if (format === "xlsx") {
+      const rows = await readSheet(publishedBytes, "Escala");
+      expect(rows.slice(4).map(row => row[1])).toEqual(["0001"]);
+    } else {
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      const task = pdfjs.getDocument(pdfJsServerDocumentOptions(Uint8Array.from(publishedBytes)));
+      try {
+        const document = await task.promise, parts: string[] = [];
+        for (let page = 1; page <= document.numPages; page++) {
+          const content = await (await document.getPage(page)).getTextContent();
+          parts.push(content.items.filter(item => "str" in item).map(item => item.str).join(" "));
+        }
+        expect(parts.join(" ")).toContain("Ána Silva");
+        expect(parts.join(" ")).not.toContain("=FORMULA");
+      } finally { await task.destroy(); }
+    }
+    const repeated = await GET(new Request(url));
+    expect(repeated.status).toBe(200);
+    expect(Buffer.from(await repeated.arrayBuffer())).toEqual(publishedBytes);
+  });
+
   it("returns the persistent limiter response before loading or generating", async () => {
     mocks.limit.mockResolvedValue(new Response("limited", { status: 429, headers: { "Retry-After": "9" } }));
     const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=pdf"));

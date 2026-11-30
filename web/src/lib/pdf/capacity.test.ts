@@ -83,6 +83,7 @@ describe("createPdfDraftWithCapacity", () => {
 });
 
 describe("reservePdfJobForQueue", () => {
+  const publish = vi.fn<(tx: unknown) => Promise<void>>();
   it("locks global, principal and job before claiming capacity", async () => {
     mocks.prisma.pdfJob.findUnique.mockResolvedValue({
       inputBytes: 1024n,
@@ -101,7 +102,7 @@ describe("reservePdfJobForQueue", () => {
         isAuthenticated: false,
         jobId: "job-1",
         principalKey: draftRequest.principalKey,
-      }),
+      }, publish),
     ).resolves.toBe(true);
 
     expect(mocks.tx.$queryRaw.mock.calls.map((call) => call[1])).toEqual([
@@ -110,6 +111,10 @@ describe("reservePdfJobForQueue", () => {
       "pdf:job:job-1",
     ]);
     expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenLastCalledWith(mocks.tx);
+    expect(publish.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+      mocks.tx.pdfJob.updateMany.mock.invocationCallOrder[0] ?? 0,
+    );
     expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         id: "job-1", status: "DRAFT", expiresAt: { gt: expect.any(Date) },
@@ -134,8 +139,23 @@ describe("reservePdfJobForQueue", () => {
         isAuthenticated: false,
         jobId: "job-1",
         principalKey: draftRequest.principalKey,
-      }),
+      }, publish),
     ).rejects.toBeInstanceOf(ResourceCapacityError);
     expect(mocks.tx.pdfJob.updateMany).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("propagates delivery failure through the transaction instead of committing admission", async () => {
+    mocks.prisma.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, operation: "COMPRESS" });
+    mocks.tx.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, status: "DRAFT" });
+    mocks.tx.pdfJob.count.mockResolvedValue(0);
+    mocks.tx.pdfJob.aggregate.mockResolvedValue({ _sum: { inputBytes: 0n } });
+    mocks.tx.pdfJob.updateMany.mockResolvedValue({ count: 1 });
+    const failure = new Error("delivery unavailable");
+    publish.mockRejectedValueOnce(failure);
+    await expect(reservePdfJobForQueue({
+      isAuthenticated: false, jobId: "job-1", principalKey: draftRequest.principalKey,
+    }, publish)).rejects.toBe(failure);
+    expect(publish).toHaveBeenCalledWith(mocks.tx);
   });
 });

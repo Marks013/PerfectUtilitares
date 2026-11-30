@@ -6,12 +6,13 @@ import { analyzePdfCompressionProfile } from "./compression-analyzer";
 import { withRasterCompressionSlot } from "./compression-concurrency";
 import {
   buildPreservingImageCandidates,
-  hasEarlyJpegSavings,
   hasRequiredPdfSavings,
   optimizeMonochromeRasterCandidate,
   type PdfCompressionCandidate,
 } from "./compression-image-recompression";
 import { planPdfCompression } from "./compression-planner";
+import { hasEarlyJpegSavings } from "./compression-policy";
+import { COMPRESSION_REFINEMENT_TIMEOUT_MS } from "./compression-process";
 import { validateSemanticCandidate } from "./compression-semantic";
 import {
   PDF_COMPRESSION_PROTOCOL_REVISION,
@@ -51,7 +52,7 @@ function toolTimeoutMs() {
     : 10 * 60 * 1000;
 }
 
-function runQpdf(args: string[]) {
+function runQpdf(args: string[], timeoutMs = toolTimeoutMs()) {
   return new Promise<void>((resolve, reject) => {
     throwIfPdfExecutionAborted();
     const child = spawn("qpdf", args, {
@@ -80,7 +81,7 @@ function runQpdf(args: string[]) {
           ),
         ),
       );
-    }, toolTimeoutMs());
+    }, timeoutMs);
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
       if (stderr.length < 16_000) stderr += chunk;
@@ -113,7 +114,7 @@ function runQpdf(args: string[]) {
   });
 }
 
-async function optimizePdfStructure(inputPath: string, outputPath: string) {
+async function optimizePdfStructure(inputPath: string, outputPath: string, timeoutMs?: number) {
   await runQpdf([
     "--object-streams=generate",
     "--compress-streams=y",
@@ -123,7 +124,7 @@ async function optimizePdfStructure(inputPath: string, outputPath: string) {
     "--",
     inputPath,
     outputPath,
-  ]);
+  ], timeoutMs);
 }
 
 function minimumSavingsRatio() {
@@ -229,6 +230,7 @@ async function selectCandidateOrOriginal({
 async function hasPreferredImageCandidate(
   inputPath: string,
   candidates: PdfCompressionCandidate[],
+  quality: PdfCompressionOptions["quality"],
 ) {
   const adaptive = candidates.find(
     (candidate) =>
@@ -245,7 +247,7 @@ async function hasPreferredImageCandidate(
     return (
       ((adaptive.kind !== "JPEG_XOBJECT_RECOMPRESSION" &&
         adaptive.kind !== "GS_IMAGE_RECOMPRESSION") ||
-        hasEarlyJpegSavings(input.size, output.size)) &&
+        hasEarlyJpegSavings(input.size, output.size, quality)) &&
       hasRequiredPdfSavings(
         input.size,
         output.size,
@@ -307,7 +309,8 @@ export async function compressPdfFile({
 
     await onProgress?.(2);
     const profile =
-      options.method === "LOSSLESS"
+      options.method === "LOSSLESS" &&
+      (options.quality !== "AUTOMATIC" || options.userOverrides.method)
         ? null
         : await analyzePdfCompressionProfile(inputPath);
     const plan = planPdfCompression(options, profile);
@@ -365,7 +368,8 @@ export async function compressPdfFile({
       }
       const candidates = await withRasterCompressionSlot(() =>
         buildPreservingImageCandidates({
-          preserveDetectedColor: options.colorMode === "KEEP_DETECTED",
+          preserveDetectedColor: options.colorMode === "KEEP_DETECTED" ||
+            (options.quality === "AUTOMATIC" && !options.userOverrides.colorMode),
           inputPath,
           baseOutputPath: preservingBase,
           options: plan.effectiveOptions,
@@ -383,9 +387,10 @@ export async function compressPdfFile({
           },
         }),
       );
-      if (!(await hasPreferredImageCandidate(inputPath, candidates))) {
+      if (!(await hasPreferredImageCandidate(inputPath, candidates, options.quality))) {
         try {
-          await optimizePdfStructure(inputPath, structuralPath);
+          await optimizePdfStructure(inputPath, structuralPath,
+            candidates.length ? COMPRESSION_REFINEMENT_TIMEOUT_MS : undefined);
           const structuralCandidate = genericCandidate(
             structuralPath,
             "STRUCTURAL",
@@ -561,9 +566,9 @@ export async function compressPdfFile({
               }
             : null;
     const resultStrategy =
-      selectedCandidate?.kind === "STRUCTURAL"
-        ? "STRUCTURAL"
-        : plan.strategy;
+      outcome === "UNCHANGED" ? "SKIP" :
+        selectedCandidate?.kind === "STRUCTURAL" ? "STRUCTURAL" : plan.strategy;
+    const retainedStructures = selectedCandidate?.kind !== "RASTER";
 
     await onProgress?.(100);
     return {
@@ -589,15 +594,14 @@ export async function compressPdfFile({
           : null,
       notApplied,
       preservation: {
-        textLayer: plan.strategy !== "RASTER" || !profile?.hasOcrLayer,
-        annotations: plan.strategy !== "RASTER",
-        forms: plan.strategy !== "RASTER",
-        bookmarks: plan.strategy !== "RASTER",
-        metadata: plan.strategy !== "RASTER",
+        textLayer: retainedStructures,
+        annotations: retainedStructures,
+        forms: retainedStructures,
+        bookmarks: retainedStructures,
+        metadata: retainedStructures,
         semanticValidated: changed && semanticValidated,
       },
-      textLayerPreserved:
-        plan.strategy !== "RASTER" || !profile?.hasOcrLayer,
+      textLayerPreserved: retainedStructures,
     };
   } catch (error) {
     await discardPdfOutput(reservation).catch(() => undefined);

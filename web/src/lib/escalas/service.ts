@@ -37,7 +37,7 @@ import { excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLock
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { precedingSchedule, authorizeMonthlyConfiguration } from "./monthly-creation.server";
+import { precedingSchedules, authorizeMonthlyConfiguration } from "./monthly-creation.server";
 import { carryMonthlyConfiguration } from "./monthly-creation";
 import { inheritMonthlyPattern } from "./monthly-pattern";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
@@ -201,7 +201,8 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       if (!latest || latest.revision !== origin.revision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento original mudou. Recarregue antes de atualizar a semana.");
       originWorkforce = latest.workforceState;
     }
-    const prior = origin ? undefined : await precedingSchedule(tx, actor, input);
+    const previous = origin ? undefined : await precedingSchedules(tx, actor, input);
+    const prior = previous?.configuration;
     const configured = scopedMonth ? await tx.escalaBranchPolicyVersion.findFirst({
       where: { tenantId: actor.tenantId, branchCode: input.branchCode, startDate: input.startDate, endDate: input.endDate,
         visibleMonth: input.visibleMonth, revokedAt: null },
@@ -243,7 +244,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       startDate: input.startDate, endDate: input.endDate, ...(projection ? { workforceState: projection.state } : {}),
     } });
     input = await planningContext(actor, created.id, input, tx);
-    if (prior) input = parseEscalaInput(inheritMonthlyPattern(applyLocalHolidayCalendar(input), prior.input));
+    if (previous?.pattern) input = parseEscalaInput(inheritMonthlyPattern(applyLocalHolidayCalendar(input), previous.pattern));
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
       workforce = { needsSync: false, ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };

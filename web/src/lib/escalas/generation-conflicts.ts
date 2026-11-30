@@ -1,6 +1,7 @@
-import { operationalEscalaInput } from "./eligibility";
+import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { addDays, dateRange, dayOfWeek, weekStart } from "./dates";
-import { dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
+import { dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
+import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
 import type { EscalaGenerationConflict, EscalaInput } from "./types";
 type EscalaDemand = EscalaInput["demands"][number];
@@ -8,6 +9,30 @@ type EscalaDemand = EscalaInput["demands"][number];
 type Budget = { sector: string; role?: string; week: string; demands: EscalaDemand[] };
 const duration = (minutes: number) => Math.floor(minutes / 60) + "h" + String(minutes % 60).padStart(2, "0");
 const displayDate = (date: string) => date.split("-").reverse().join("/");
+
+/** A fixed OFF and a rule forbidding OFF on the same active date cannot both hold. */
+export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerationConflict[] {
+  const { policy } = input;
+  if (policy.holidayRestAllowed && policy.normativeProfile !== SUPERMARKET_CCT) return [];
+  const closed = new Set(policy.closedDates);
+  const unavailable = new Set(input.assignments.filter(day => day.kind === "ABSENCE" || day.kind === "HOLIDAY").map(assignmentKey));
+  const conflicts: EscalaGenerationConflict[] = [];
+  for (const date of [...new Set(policy.holidayDates)].sort()) {
+    if (date < input.startDate || date > input.endDate || closed.has(date)) continue;
+    const weekday = dayOfWeek(date);
+    if (weekday === 6) continue;
+    for (const person of input.employees) {
+      if (!isEscalaPlanningParticipant(person) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
+        || !person.fixedOffDays.includes(weekday) || unavailable.has(`${person.id}\0${date}`)) continue;
+      conflicts.push({
+        code: "FIXED_REST_ON_OPEN_HOLIDAY", target: "team", employeeId: person.id, date,
+        message: `${person.name}: a folga fixa de ${displayDate(date)} coincide com um feriado aberto em que a política veda folga. Revise a folga fixa ou a configuração do calendário; nada foi alterado automaticamente.`,
+      });
+      if (conflicts.length === 20) return conflicts;
+    }
+  }
+  return conflicts;
+}
 
 /** Integrate the strongest concurrent requirement, without charging overlapping minima twice. */
 function requiredMinutes(demands: EscalaDemand[]): number {

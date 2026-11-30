@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 
 const BATCH_SIZE = 50;
 const SETTLEMENT_GRACE_MS = 2 * 60 * 1_000;
-const MISSING_DELIVERY_GRACE_MS = 24 * 60 * 60 * 1_000;
+const MISSING_RUNNING_DELIVERY_GRACE_MS = 24 * 60 * 60 * 1_000;
 
 export async function reconcileInterruptedPdfJobs(
   queue: Pick<PgBoss, "findJobs" | "send">,
@@ -45,7 +45,8 @@ export async function reconcileInterruptedPdfJobs(
       if (!terminal || !delivery.completedOn || delivery.completedOn > settledBefore) {
         continue;
       }
-    } else if (now.getTime() - job.updatedAt.getTime() < MISSING_DELIVERY_GRACE_MS) {
+    } else if (job.status === "RUNNING" &&
+      now.getTime() - job.updatedAt.getTime() < MISSING_RUNNING_DELIVERY_GRACE_MS) {
       continue;
     }
 

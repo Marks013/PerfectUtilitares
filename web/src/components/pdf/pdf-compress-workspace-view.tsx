@@ -10,7 +10,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
   const { Archive, ArrowLeft, ChevronDown, COLOR_OPTIONS, Check, Download, FileSearch, FileText, Gauge, Link, Loader2, METHOD_OPTIONS, Minimize2, Palette, Printer, QUALITY_OPTIONS, ScanLine, ShieldCheck, SlidersHorizontal, Sparkles, Upload, X, analyses, analysisProgress, analysisSummary, analyzing, applyDocumentRecommendation, applyPreset, busy, error, files, formatBytes, getColorModeLabel, getContentKindLabel, getDetectedDpiLabel, getFileKey, getInputProps, getRootProps, inputBytes, isDragActive, jobId, outputBytes, outputs, processFiles, removeFile, savedPercent, setError, setWarning, settings, updateSettings, warning, work } = model;
   const presetLabel = analyzing
     ? "Analisando"
-    : settings?.preset === "SOURCE"
+    : settings?.preset === "AUTOMATIC"
       ? "Automático"
       : settings?.preset
         ? QUALITY_OPTIONS.find((option) => option.value === settings.preset)?.label
@@ -109,15 +109,15 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
         <fieldset className="pdf-quality-control">
           <legend className="sr-only">Perfil de compactação</legend>
           <label
-            data-active={settings?.preset === "SOURCE"}
+            data-active={settings?.preset === "AUTOMATIC"}
             data-disabled={busy || analyzing || !analyses.length}
           >
             <input
               className="sr-only"
               type="radio"
               name="compression-preset"
-              value="SOURCE"
-              checked={settings?.preset === "SOURCE"}
+              value="AUTOMATIC"
+              checked={settings?.preset === "AUTOMATIC"}
               disabled={busy || analyzing || !analyses.length}
               onChange={() => applyDocumentRecommendation(analyses)}
             />
@@ -352,8 +352,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 {settings.method === "LOSSLESS"
                   ? "Mantém texto pesquisável, elementos gráficos e imagens originais."
                   : settings.method === "AUTO"
-                    ? settings.preset === "SOURCE"
-                      ? "Analisa cada PDF do lote. Mantém texto pesquisável e não força conversão de cor."
+                     ? settings.preset === "AUTOMATIC"
+                       ? "O servidor analisa cada PDF do lote. Só os ajustes avançados que você alterar são comuns a todos."
                       : settings.colorMode === "KEEP_DETECTED"
                       ? `Imagens: alvo de ${settings.dpi} DPI e qualidade JPEG de ${settings.imageQuality}%. Mantém texto pesquisável e não força conversão de cor.`
                       : `Imagens: alvo de ${settings.dpi} DPI. Tratamento solicitado: ${COLOR_OPTIONS.find((option) => option.value === settings.colorMode)?.label}. Mantém texto pesquisável.`
@@ -550,7 +550,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                           : ""}
                     </small>
                     {compression?.preservation?.semanticValidated ? (
-                      <small>Integridade do conteúdo verificada.</small>
+                      <small>Estruturas verificadas; aparência conferida em até 5 páginas.</small>
                     ) : null}
                     {compression?.requested &&
                     (compression.strategy === "STRUCTURAL" || compression.strategy === "SKIP") ? (
@@ -577,8 +577,9 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     ) : null}
                     {compression?.preservation?.semanticValidated ? (
                       <small>
-                        Integridade semântica validada: texto/OCR, links,
-                        formulários, bookmarks e metadata preservados.
+                        Comparação de texto/OCR, links, formulários, marcadores
+                        e metadados concluída. A conferência visual foi feita
+                        em uma amostra de até 5 páginas.
                       </small>
                     ) : null}
                     {compression?.selectedCandidate ? (

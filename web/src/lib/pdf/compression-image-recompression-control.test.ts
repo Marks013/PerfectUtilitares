@@ -9,8 +9,17 @@ import {
   buildPreservingImageCandidates,
   optimizeMonochromeRasterCandidate,
 } from "./compression-image-recompression";
+import { hasEarlyJpegSavings } from "./compression-policy";
 import { validateSemanticCandidate } from "./compression-semantic";
 import type { PdfCompressionEffectiveOptions } from "./compression-types";
+
+it("uses a distinct stop target per compression profile", () => {
+  expect(hasEarlyJpegSavings(1_000, 820, "PRINT")).toBe(true);
+  expect(hasEarlyJpegSavings(1_000, 820, "BALANCED")).toBe(false);
+  expect(hasEarlyJpegSavings(1_000, 780, "AUTOMATIC")).toBe(true);
+  expect(hasEarlyJpegSavings(1_000, 780, "SCREEN")).toBe(false);
+  expect(hasEarlyJpegSavings(1_000, 690, "SCREEN")).toBe(true);
+});
 
 const processMock = vi.hoisted(() => ({
   jpegBytes: 0,
@@ -168,7 +177,7 @@ describe("PDF image recompression process control", () => {
     async ({ colorMode, sourceDpi, mode }) => {
       const inputPath = join(directory, "input.pdf");
       await writeFile(inputPath, await inputPdf());
-      processMock.jpegBytes = 850;
+      processMock.jpegBytes = 750;
 
       const candidates = await buildPreservingImageCandidates({
         inputPath,
@@ -220,7 +229,7 @@ describe("PDF image recompression process control", () => {
     try {
       const inputPath = join(directory, "input.pdf");
       await writeFile(inputPath, await inputPdf());
-      processMock.jpegBytes = 850;
+      processMock.jpegBytes = 750;
       const candidates = await buildPreservingImageCandidates({
         inputPath,
         baseOutputPath: join(directory, "candidate"),
@@ -331,7 +340,7 @@ describe("PDF image recompression process control", () => {
     expect(onIntegrityRejection).toHaveBeenCalledTimes(mode === "rejected" ? 1 : 0);
     expect(onInsufficientSavings).toHaveBeenCalledTimes(mode === "below minimum" ? 1 : 0);
     if (fallback) {
-      expect(validateSemanticCandidate).toHaveBeenCalledWith(inputPath, `${baseOutputPath}.gs-images.pdf`);
+      expect(validateSemanticCandidate).toHaveBeenCalledWith(inputPath, `${baseOutputPath}.gs-images.pdf`, { visualColor: "LUMINANCE" });
       await expect(readFile(`${baseOutputPath}.mono-xobject-jbig2.pdf`)).rejects.toMatchObject({ code: "ENOENT" });
     }
   });

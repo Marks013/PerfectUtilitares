@@ -3,14 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   auditCreate: vi.fn(),
   captureException: vi.fn(),
-  enqueue: vi.fn(),
+  publisher: vi.fn(),
+  publish: vi.fn(),
+  compatibility: vi.fn(),
   findFirst: vi.fn(),
   findUnique: vi.fn(),
   findUniqueOrThrow: vi.fn(),
   getOwner: vi.fn(),
   recordUsage: vi.fn(),
   reserve: vi.fn(),
-  updateMany: vi.fn(),
 }));
 
 vi.mock("@sentry/nextjs", () => ({
@@ -40,7 +41,12 @@ vi.mock("@/lib/pdf/capacity", () => ({
 }));
 
 vi.mock("@/lib/pdf/queue", () => ({
-  enqueuePdfJob: mocks.enqueue,
+  createPdfQueuePublisher: mocks.publisher,
+  PdfQueueUnavailableError: class PdfQueueUnavailableError extends Error {},
+}));
+
+vi.mock("@/lib/pdf/compression-worker-revision", () => ({
+  readPdfWorkerCompatibility: mocks.compatibility,
 }));
 
 vi.mock("@/lib/pdf/schema", () => ({
@@ -48,7 +54,7 @@ vi.mock("@/lib/pdf/schema", () => ({
     safeParse: vi.fn().mockReturnValue({ success: true }),
   },
   pdfCompressionOptionsSchema: {
-    safeParse: vi.fn().mockReturnValue({ success: true }),
+    safeParse: (options: unknown) => ({ success: true, data: options }),
   },
   pdfManifestSchema: { safeParse: vi.fn().mockReturnValue({ success: true }) },
 }));
@@ -67,7 +73,6 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: mocks.findFirst,
       findUnique: mocks.findUnique,
       findUniqueOrThrow: mocks.findUniqueOrThrow,
-      updateMany: mocks.updateMany,
     },
   },
 }));
@@ -77,6 +82,7 @@ vi.mock("@/lib/usage/record", () => ({
 }));
 
 import { POST } from "@/app/api/pdf/jobs/[id]/queue/route";
+import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 
 const context = { params: Promise.resolve({ id: "job-12345678" }) };
 const request = () =>
@@ -107,9 +113,13 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
       session: { user: { id: "user-1" } },
     });
     mocks.findFirst.mockResolvedValue(draftJob);
-    mocks.reserve.mockResolvedValue(true);
-    mocks.enqueue.mockResolvedValue("queue-id");
-    mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.reserve.mockImplementation(async (_request, publish) => {
+      await publish();
+      return true;
+    });
+    mocks.publisher.mockResolvedValue(mocks.publish);
+    mocks.publish.mockResolvedValue(undefined);
+    mocks.compatibility.mockResolvedValue({ ok: true, expectedRevision: "current" });
     mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
     mocks.recordUsage.mockResolvedValue(undefined);
     mocks.findUniqueOrThrow.mockResolvedValue({
@@ -125,7 +135,7 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(202);
-    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    expect(mocks.publish).toHaveBeenCalledOnce();
     expect(mocks.captureException).toHaveBeenCalledTimes(2);
   });
 
@@ -136,7 +146,7 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(202);
-    expect(mocks.enqueue).toHaveBeenCalledOnce();
+    expect(mocks.publisher).not.toHaveBeenCalled();
     expect(mocks.reserve).not.toHaveBeenCalled();
   });
 
@@ -148,13 +158,16 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     const response = await POST(request(), context);
 
     expect(response.status).toBe(202);
-    expect(mocks.enqueue).not.toHaveBeenCalled();
+    expect(mocks.publisher).not.toHaveBeenCalled();
     expect(mocks.reserve).not.toHaveBeenCalled();
     expect(mocks.recordUsage).not.toHaveBeenCalled();
   });
 
-  it("uses idempotent publication attempts when two queue requests race", async () => {
-    mocks.reserve.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  it("accepts two racing requests but only publishes from the winning reservation", async () => {
+    mocks.reserve.mockImplementationOnce(async (_request, publish) => {
+      await publish();
+      return true;
+    }).mockResolvedValueOnce(false);
     mocks.findUnique.mockResolvedValue({ ...draftJob, status: "QUEUED" });
 
     const [first, second] = await Promise.all([
@@ -164,36 +177,40 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
 
     expect([first.status, second.status]).toEqual([202, 202]);
     expect(mocks.reserve).toHaveBeenCalledTimes(2);
-    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
+    expect(mocks.publish).toHaveBeenCalledOnce();
     expect(mocks.auditCreate).toHaveBeenCalledOnce();
     expect(mocks.recordUsage).toHaveBeenCalledOnce();
   });
 
-  it("keeps QUEUED recoverable when the winning publication rejects", async () => {
-    let rejectFirstPublication: (reason: Error) => void = () => undefined;
-    const firstPublication = new Promise<never>((_resolve, reject) => {
-      rejectFirstPublication = reject;
-    });
-    mocks.reserve.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    mocks.enqueue
-      .mockImplementationOnce(() => firstPublication)
-      .mockResolvedValueOnce(null);
-    mocks.findUnique.mockResolvedValue({ ...draftJob, status: "QUEUED" });
-
-    const firstResponsePromise = POST(request(), context);
-    await vi.waitFor(() => expect(mocks.enqueue).toHaveBeenCalledOnce());
-
-    const secondResponse = await POST(request(), context);
-    rejectFirstPublication(new Error("queue connection lost"));
-    const firstResponse = await firstResponsePromise;
-
+  it("keeps the uploaded draft retryable when atomic publication fails", async () => {
+    mocks.publish.mockRejectedValueOnce(new PdfQueueUnavailableError());
+    const firstResponse = await POST(request(), context);
     expect(firstResponse.status).toBe(503);
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
+    const secondResponse = await POST(request(), context);
     expect(secondResponse.status).toBe(202);
-    expect(mocks.enqueue).toHaveBeenCalledTimes(2);
-    expect(mocks.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ status: "DRAFT" }),
-      }),
-    );
+    expect(mocks.publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns an already completed job successfully without resending it", async () => {
+    const completed = { ...draftJob, status: "SUCCEEDED" };
+    mocks.findFirst.mockResolvedValueOnce(completed);
+    mocks.findUnique.mockResolvedValueOnce(completed);
+    const response = await POST(request(), context);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({ job: { id: draftJob.id, status: "SUCCEEDED" } });
+    expect(mocks.publisher).not.toHaveBeenCalled();
+  });
+
+  it("rejects a draft made before the synchronized app and worker release changed", async () => {
+    mocks.findFirst.mockResolvedValueOnce({
+      ...draftJob, operation: "COMPRESS", options: { sourceRevision: "previous" },
+      artifacts: [{ id: "artifact-1", mimeType: "application/pdf" }],
+    });
+    const response = await POST(request(), context);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "PDF_JOB_REVISION_OUTDATED" } });
+    expect(mocks.publisher).not.toHaveBeenCalled();
+    expect(mocks.reserve).not.toHaveBeenCalled();
   });
 });

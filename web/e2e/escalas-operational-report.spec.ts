@@ -113,8 +113,8 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
       const response = await request;
       const file = await download;
       try {
-        expect(file.suggestedFilename()).toContain(".pdf");
         expect(file.url()).toMatch(/^blob:/);
+        expect(file.suggestedFilename()).toBe(`operacional-${branch}-2026-11-r${workspace.revision}.pdf`);
         await expectSavedReferencePdf(response, workspace, await downloadedBytes(file));
       } finally { await file.delete(); }
       const query = new URL(response.url()).searchParams;

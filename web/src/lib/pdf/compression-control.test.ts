@@ -422,6 +422,33 @@ describe("PDF compression control paths", () => {
     expect(mocks.rm).toHaveBeenCalledTimes(11);
   });
 
+  it.each([true, false])("reports the delivered structures after raster selection (saved=%s)", async (changed) => {
+    mockQpdfClose(1);
+    mocks.pdfCreate.mockResolvedValue({ save: async () => Buffer.from("%PDF-1.7") });
+    mocks.stat.mockImplementation(async (filePath: string) => ({
+      size: filePath === "/tmp/input.pdf" || !changed ? 200 : 100,
+    }));
+    const result = await compressPdfFile({
+      inputStorageKey: "jobs/job-1/input.pdf",
+      jobId: "job-1",
+      options: compressionOptions("RASTER"),
+      outputName: "compressed.pdf",
+    });
+    expect(result).toMatchObject({
+      outcome: changed ? "COMPRESSED" : "UNCHANGED",
+      strategy: changed ? "RASTER" : "SKIP",
+      textLayerPreserved: !changed,
+      preservation: {
+        textLayer: !changed,
+        annotations: !changed,
+        forms: !changed,
+        bookmarks: !changed,
+        metadata: !changed,
+        semanticValidated: false,
+      },
+    });
+  });
+
   it("discards the reservation when raster compression exceeds the render limit", async () => {
     mocks.pdfLoad.mockResolvedValue(
       pdfDocument([pdfPage(10_000, 10_000)]),

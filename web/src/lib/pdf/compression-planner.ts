@@ -1,5 +1,6 @@
 // PERFECT_PDF_FULL32_V2_2
 import type { PdfCompressionProfile } from "./compression-analyzer";
+import { PDF_COMPRESSION_PRESETS } from "./compression-policy";
 import type {
   PdfCompressionColorMode,
   PdfCompressionEffectiveOptions,
@@ -103,10 +104,32 @@ function expectedSavingsFromRatio(
   return "NONE";
 }
 
-export function planPdfCompression(
+function perDocumentOptions(
   options: PdfCompressionOptions,
   profile: PdfCompressionProfile | null,
+): PdfCompressionOptions {
+  if (options.quality !== "AUTOMATIC") return options;
+  const base = PDF_COMPRESSION_PRESETS.BALANCED;
+  const overrides = options.userOverrides;
+  const source = profile?.optimizationClass === "MIXED_WITH_HEAVY_IMAGES"
+    ? profile.maximumDpi ?? profile.sourceDpi
+    : profile?.sourceDpi;
+  const dpi = overrides.dpi ? options.dpi : Math.min(base.dpi, source ?? base.dpi);
+  return {
+    ...options,
+    method: overrides.method ? options.method : base.method,
+    dpi,
+    colorMode: overrides.colorMode ? options.colorMode : base.colorMode,
+    imageQuality: overrides.imageQuality ? options.imageQuality : dpi < base.dpi ? 68 : base.imageQuality,
+    monochromeThreshold: overrides.monochromeThreshold ? options.monochromeThreshold : base.monochromeThreshold,
+  };
+}
+
+export function planPdfCompression(
+  requestedOptions: PdfCompressionOptions,
+  profile: PdfCompressionProfile | null,
 ): PdfCompressionPlan {
+  const options = perDocumentOptions(requestedOptions, profile);
   const applied = effectiveOptions(options, profile);
 
   if (options.method === "LOSSLESS") {

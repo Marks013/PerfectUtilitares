@@ -46,11 +46,15 @@ describe("GET optional operational PDF", () => {
     expect(response.headers.get("content-disposition")).toBeNull();
     expect(await response.json()).toMatchObject({ error: { code: "ESCALA_ACCESS_REQUIRED" } });
   });
-  it("returns real PDF contents for the authorized saved revision without changing it", async () => {
+  it.each(["DRAFT", "PUBLISHED"])("returns real PDF contents for an authorized %s revision without changing it", async status => {
+    const current = await mocks.get();
+    current.status = status;
+    current.workforce = { needsSync: false };
     const original = structuredClone(await mocks.get()); mocks.get.mockClear();
     const response = await GET(request());
     expect(response.status).toBe(200); expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="operacional-06-2026-12-r19.pdf"');
     expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a" }), "synthetic");
     const bytes = new Uint8Array(await response.arrayBuffer()); expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"), task = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
@@ -59,6 +63,16 @@ describe("GET optional operational PDF", () => {
       expect(text).toContain("Pessoa sintética"); expect(text).toContain("08:00-12:00"); expect(text).toContain("19");
     } finally { await task.destroy(); }
     expect(await mocks.get()).toEqual(original);
+  });
+  it("blocks a desynchronized draft before rendering the operational report", async () => {
+    const current = await mocks.get();
+    current.workforce = { needsSync: true };
+    const response = await GET(request());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_SYNC_REQUIRED", message: expect.stringContaining("Atualize a equipe") } });
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(mocks.capacity).not.toHaveBeenCalled();
+    expect(mocks.afterRender).not.toHaveBeenCalled();
   });
   it("exports the selected sector with the saved Sunday calendar and the full registration", async () => {
     const current = await mocks.get();

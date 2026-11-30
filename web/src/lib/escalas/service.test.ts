@@ -1090,7 +1090,7 @@ describe("Escalas revision service", () => {
     expect(unfinished.proposalInput.demands.filter(demand => demand.estimated !== true)).toEqual(generatedInput().demands);
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
-  it("uses the same-branch preceding revision as private evidence for a new month", async () => {
+  it.each(["stale", "empty"])("uses the published preceding revision for hints even if the same-branch draft is %s", async state => {
     const target = newInput("02", "Filial 2", "2027-01", 42);
     const source = newInput("02", "Filial 2", "2026-12", 42);
     const person = { ...input().employees[0], shiftIds: [target.shifts[0].id], preferredOffDays: [] };
@@ -1100,10 +1100,14 @@ describe("Escalas revision service", () => {
       employeeId: person.id, date, kind: "WORK", shiftId: source.shifts[0].id,
     }));
     useCurrent(target);
-    const december = row({ id: "december", startDate: source.startDate, endDate: source.endDate, revision: 4 });
-    mocks.workspace.findMany.mockImplementation(async ({ select }) => select?.revision ? [december] : []);
-    mocks.revision.findUnique.mockImplementation(async ({ where }) =>
-      where.tenantId_workspaceId_revision.workspaceId === december.id ? version(source, 4) : version(target));
+    const december = row({ id: "december", startDate: source.startDate, endDate: source.endDate, revision: 4, status: "PUBLISHED" });
+    const draft = row({ ...december, id: "draft", revision: 5, status: "DRAFT" });
+    const draftInput = { ...source, needsRegeneration: state === "stale", assignments: state === "empty" ? [] : source.assignments };
+    mocks.workspace.findMany.mockImplementation(async ({ select }) => select?.revision ? [draft, december] : []);
+    mocks.revision.findUnique.mockImplementation(async ({ where }) => {
+      const id = where.tenantId_workspaceId_revision.workspaceId;
+      return id === draft.id ? version(draftInput, 5) : id === december.id ? version(source, 4, "PUBLISHED") : version(target);
+    });
     mocks.solve.mockResolvedValueOnce({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.01, message: "Synthetic calculation" });
     const result = await generateEscala(actor, "w1", 1);
     expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -1323,6 +1327,20 @@ describe("Escalas revision service", () => {
     expect(proposal.validation.issues.every(issue => issue.severity === "WARNING")).toBe(true);
     expect(mocks.solve).toHaveBeenCalledOnce();
   });
+  it("identifies a fixed rest conflicting with an open holiday before contacting the solver", async () => {
+    const value = generatedInput();
+    value.policy.holidayRestAllowed = false;
+    value.policy.holidayDates = ["2026-10-29"];
+    value.employees[0] = { ...value.employees[0], offMode: "FIXED", fixedOffDays: [3, 6] };
+    useCurrent(value);
+    const proposal = await generateEscala(actor, "w1", 1);
+    expect(proposal.result).toMatchObject({ status: "INFEASIBLE", outcome: { kind: "PROVEN_INFEASIBLE", scope: "SCENARIO" },
+      conflicts: [{ code: "FIXED_REST_ON_OPEN_HOLIDAY", target: "team", employeeId: "e1", date: "2026-10-29" }] });
+    expect(proposal).not.toHaveProperty("proposalProof");
+    expect(proposal.proposalInput.assignments).toEqual(value.assignments);
+    expect(mocks.solve).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
   it("permits internal publication with documentary warnings but still rejects operational violations", async () => {
     const pending = { ...input(), simulation: true };
     pending.policy.compensationAuthorized = false;
@@ -1458,10 +1476,10 @@ describe("Shared operational provenance", () => {
     expect(mocks.createApproval).not.toHaveBeenCalled();
   });
 
-  it("opens January with authenticated December configuration and keeps a closed holiday on the inherited Friday rest", async () => {
+  it("opens January with authenticated draft configuration and uses the valid publication for the inherited Friday rest", async () => {
     const seed = input();
     const december = { ...seed, ...scopedMonthDraft("02", "2026-12"), defaultWeeklyHours: 42 as const,
-      shifts: seed.shifts, employees: seed.employees.map(person => ({ ...person, activeFrom: "2020-01-01", scheduleMode: "TIMED" as const,
+      needsRegeneration: false, shifts: seed.shifts, employees: seed.employees.map(person => ({ ...person, activeFrom: "2020-01-01", scheduleMode: "TIMED" as const,
         historyKnown: false, history: [] })) };
     december.policy.dailyLimitMinutes = 504;
     december.policy.holidayDates = ["2026-12-25"];
@@ -1485,8 +1503,11 @@ describe("Shared operational provenance", () => {
       operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
         tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }] } });
     mocks.workspace.findFirst.mockResolvedValue(null);
-    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" }]);
-    mocks.revision.findUnique.mockResolvedValue({ input: december, approvedPolicyVersionId: parent.id });
+    const staleDraft = { ...december, needsRegeneration: true, assignments: [] };
+    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" }, { id: "dec-published", revision: 7, status: "PUBLISHED" }]);
+    mocks.revision.findUnique.mockImplementation(async ({ where }) => ({
+      input: where.tenantId_workspaceId_revision.workspaceId === "dec-draft" ? staleDraft : december, approvedPolicyVersionId: parent.id,
+    }));
     const created = await createEscalaMonth(shared, "02", "2027-01");
     expect(created.canEdit).toBe(true);
     expect(created.canPublish).toBe(false);

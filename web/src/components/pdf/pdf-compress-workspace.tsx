@@ -117,7 +117,7 @@ export function usePdfCompressWorkspaceController() {
     setWork({ phase: "IDLE", progress: 0, detail: "" });
   }
 
-  function applyPreset(preset: Exclude<CompressionQuality, "SOURCE">) {
+  function applyPreset(preset: Exclude<CompressionQuality, "AUTOMATIC">) {
     setSettings({
       preset,
       ...COMPRESSION_PRESETS[preset],
@@ -131,8 +131,11 @@ export function usePdfCompressWorkspaceController() {
   ) {
     if (!currentAnalyses.length) return;
     setSettings({
-      preset: "SOURCE",
-      ...deriveCompressionRecommendation(currentAnalyses),
+      ...(currentAnalyses.length === 1
+        ? deriveCompressionRecommendation(currentAnalyses)
+        : COMPRESSION_PRESETS.BALANCED),
+      preset: "AUTOMATIC",
+      method: "AUTO",
       userOverrides: { ...NO_OVERRIDES },
     });
     invalidateResult();
@@ -159,7 +162,7 @@ export function usePdfCompressWorkspaceController() {
       return {
         ...current,
         ...next,
-        preset: null,
+        preset: current.preset === "AUTOMATIC" ? "AUTOMATIC" : null,
         userOverrides,
       };
     });

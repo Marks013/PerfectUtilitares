@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { planPdfCompression } from "./compression-planner";
 import type { PdfCompressionProfile } from "./compression-analyzer";
 import type { PdfCompressionOptions } from "./compression-types";
+import { pdfCompressionOptionsSchema } from "./schema";
 
 const profile: PdfCompressionProfile = {
   pageCount: 1,
@@ -45,6 +46,31 @@ function options(patch: Partial<PdfCompressionOptions> = {}): PdfCompressionOpti
 }
 
 describe("planPdfCompression full32", () => {
+  it("resolves automatic settings for each file rather than using lot defaults", () => {
+    const request = pdfCompressionOptionsSchema.parse({
+      quality: "AUTOMATIC",
+      method: "AUTO",
+      dpi: 96,
+      imageQuality: 65,
+      userOverrides: {},
+    });
+    const largeScan = planPdfCompression(request, profile);
+    const smallScan = planPdfCompression(request, { ...profile, sourceDpi: 96 });
+    expect(largeScan.effectiveOptions).toMatchObject({ dpi: 150, imageQuality: 72 });
+    expect(smallScan.effectiveOptions).toMatchObject({ dpi: 96, imageQuality: 68 });
+  });
+
+  it("honors an explicit automatic override and keeps legacy SOURCE semantics", () => {
+    const request = pdfCompressionOptionsSchema.parse({
+      quality: "AUTOMATIC", dpi: 120, imageQuality: 83,
+    });
+    expect(planPdfCompression(request, profile).effectiveOptions).toMatchObject({
+      dpi: 120, imageQuality: 83,
+    });
+    expect(planPdfCompression(options({ quality: "SOURCE", dpi: 120 }), profile)
+      .effectiveOptions.dpi).toBe(120);
+  });
+
   it("mantém a tonalidade detectada", () => {
     expect(planPdfCompression(options(), profile).effectiveOptions.colorMode)
       .toBe("GRAYSCALE");

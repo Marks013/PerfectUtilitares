@@ -8,8 +8,10 @@ import { carryMonthlyConfiguration, precedingMonth, scheduledMonth } from "./mon
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 
-/** Resolve a current revision within the caller's already authorized tenant and branch. */
-export async function precedingSchedule(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput) {
+type MonthlySource = { input: EscalaInput; approvedPolicyVersionId: string | null; workspaceId: string; revision: number };
+
+/** Configuration and operational evidence can come from different revisions of the same branch/month. */
+export async function precedingSchedules(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput) {
   const visibleMonth = scheduledMonth(target);
   if (!visibleMonth) return;
   const month = precedingMonth(visibleMonth);
@@ -19,7 +21,8 @@ export async function precedingSchedule(db: Prisma.TransactionClient, actor: Esc
     select: { id: true, revision: true, status: true },
     orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
   });
-  let published: { input: EscalaInput; approvedPolicyVersionId: string | null; workspaceId: string; revision: number } | undefined;
+  let configurationDraft: MonthlySource | undefined, configurationPublished: MonthlySource | undefined;
+  let patternDraft: MonthlySource | undefined, patternPublished: MonthlySource | undefined;
   for (const row of rows) {
     if (row.status !== "DRAFT" && row.status !== "PUBLISHED") continue;
     const version = await db.escalaRevision.findUnique({
@@ -29,14 +32,22 @@ export async function precedingSchedule(db: Prisma.TransactionClient, actor: Esc
     const parsed = escalaInputSchema.safeParse(version?.input);
     if (!version || !parsed.success || parsed.data.branchCode !== target.branchCode || scheduledMonth(parsed.data) !== month) continue;
     const source = { input: parsed.data, approvedPolicyVersionId: version.approvedPolicyVersionId, workspaceId: row.id, revision: row.revision };
-    if (row.status === "DRAFT") return source;
-    if (row.status === "PUBLISHED") published ??= source;
+    const usablePattern = !source.input.needsRegeneration && source.input.assignments.some(day =>
+      day.date.startsWith(month + "-") && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY"));
+    if (row.status === "DRAFT") {
+      configurationDraft ??= source;
+      if (usablePattern) patternDraft ??= source;
+    } else {
+      configurationPublished ??= source;
+      if (usablePattern) patternPublished ??= source;
+    }
+    if (patternDraft) break;
   }
-  return published;
+  return { configuration: configurationDraft ?? configurationPublished, pattern: (patternDraft ?? patternPublished)?.input };
 }
 
 export async function authorizeMonthlyConfiguration(db: Prisma.TransactionClient, actor: EscalaActor,
-  target: EscalaInput, source: NonNullable<Awaited<ReturnType<typeof precedingSchedule>>>) {
+  target: EscalaInput, source: MonthlySource) {
   if (!source.approvedPolicyVersionId) return;
   let parent: Awaited<ReturnType<typeof loadEscalaApproval>>;
   try { parent = await loadEscalaApproval(actor, source.approvedPolicyVersionId, db, source.input); }

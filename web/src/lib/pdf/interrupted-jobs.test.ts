@@ -119,12 +119,16 @@ describe("reconcileInterruptedPdfJobs", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
-  it("closes a stranded queued job after the queue retention window", async () => {
-    const abandoned = { ...snapshot, status: "QUEUED", updatedAt: new Date("2026-11-04T17:00:00Z") };
+  it("closes a legacy stranded queued job after the settlement grace, before file expiry", async () => {
+    const abandoned = { ...snapshot, status: "QUEUED", updatedAt: new Date(now.getTime() - 5 * 60_000) };
     mocks.findMany.mockResolvedValue([{ ...row, ...abandoned }]);
     mocks.findJobs.mockResolvedValue([]);
     await run();
-    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: abandoned }));
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: abandoned,
+      data: expect.objectContaining({ status: "FAILED", errorCode: "PDF_PROCESSING_INTERRUPTED" }),
+    }));
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 
   it("bounds the scan and advances beyond healthy queued jobs", async () => {

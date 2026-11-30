@@ -34,6 +34,23 @@ afterEach(async () => {
 });
 
 describe("validateSemanticCandidate", () => {
+  it("rejects a chart-key recoloring invisible to grayscale comparison", async () => {
+    const files = await tempPaths();
+    const documentWithColor = async (color: ReturnType<typeof rgb>) => {
+      const document = await PDFDocument.create({ updateMetadata: false });
+      const page = document.addPage([384, 384]);
+      page.drawRectangle({ x: 40, y: 300, width: 36, height: 22, color });
+      return document.save();
+    };
+    await writeFile(files.source, await documentWithColor(rgb(1, 0, 0)));
+    await writeFile(files.candidate, await documentWithColor(rgb(0, 148 / 255, 0)));
+
+    await expect(validateSemanticCandidate(files.source, files.candidate))
+      .rejects.toMatchObject({ code: "PDF_VISUAL_INTEGRITY_FAILED" });
+    await expect(validateSemanticCandidate(files.source, files.candidate, { visualColor: "LUMINANCE" }))
+      .resolves.toBeUndefined();
+  });
+
   it("aceita uma cópia semanticamente equivalente", async () => {
     const files = await tempPaths();
     const document = await PDFDocument.create();

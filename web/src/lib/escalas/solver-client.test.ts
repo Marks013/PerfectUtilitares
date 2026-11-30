@@ -51,6 +51,32 @@ function expectViableWorkerResult(input: EscalaInput) {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
+it("restores provenance only to equivalent inherited decisions in the final proposal", async () => {
+  vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+  const input: EscalaInput = { ...fixture(), startDate: "2026-11-01", endDate: "2026-11-30" };
+  const candidate = completeAssignments();
+  input.employees[0].activeUntil = "2026-11-08";
+  input.policy.holidayDates = [candidate[0].date];
+  input.policy.holidayRestAllowed = true;
+  input.assignments = [
+    { ...candidate[0], locked: false, monthlyCarry: true, carriedHolidayRest: true },
+    { ...candidate[1], locked: false, monthlyCarry: true },
+    { employeeId: "p1", date: candidate[2].date, kind: "OFF", locked: false, monthlyCarry: true },
+  ];
+  expectViableWorkerResult(input);
+  const worker = vi.fn(async (_url: URL, options: RequestInit) => {
+    const sent: EscalaInput = JSON.parse(String(options.body)).input;
+    expect(sent.assignments.every(day => !day.monthlyCarry && !day.carriedHolidayRest)).toBe(true);
+    return Response.json({ status: "FEASIBLE", assignments: candidate, wallTimeSeconds: 1, message: "Candidata válida" });
+  });
+  vi.stubGlobal("fetch", worker);
+  const proposal = await solveEscala(input);
+  expect(worker).toHaveBeenCalledOnce();
+  expect(proposal.assignments.find(day => day.date === candidate[0].date)).toEqual(input.assignments[0]);
+  expect(proposal.assignments.find(day => day.date === candidate[1].date)).toEqual(input.assignments[1]);
+  expect(proposal.assignments.find(day => day.date === candidate[2].date)).toEqual({ ...candidate[2], locked: false });
+});
+
 describe("December conversion coverage", () => {
   it.each([
     ["UNKNOWN", { kind: "SEARCH_UNFINISHED", reason: "SOLVER_UNKNOWN" }],

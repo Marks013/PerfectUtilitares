@@ -18,7 +18,7 @@ export type PdfCompressionPreset = {
  * Presets definem intensidade, nunca forçam a tonalidade do documento.
  */
 export const PDF_COMPRESSION_PRESETS: Record<
-  Exclude<PdfCompressionQuality, "SOURCE" | "CUSTOM">,
+  Exclude<PdfCompressionQuality, "SOURCE" | "AUTOMATIC" | "CUSTOM">,
   PdfCompressionPreset
 > = {
   SCREEN: {
@@ -43,3 +43,13 @@ export const PDF_COMPRESSION_PRESETS: Record<
     monochromeThreshold: 160,
   },
 };
+
+export function hasEarlyJpegSavings(
+  inputBytes: number,
+  outputBytes: number,
+  quality: PdfCompressionQuality,
+) {
+  const maximumRatio = quality === "SCREEN" ? 0.7 :
+    quality === "BALANCED" || quality === "AUTOMATIC" ? 0.8 : 0.85;
+  return outputBytes > 0 && outputBytes <= Math.floor(inputBytes * maximumRatio);
+}

@@ -2,6 +2,9 @@ import { spawn } from "node:child_process";
 import { PdfToolError } from "./compression-types";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
 
+// Keep optional alternatives short after a preserving candidate is available.
+export const COMPRESSION_REFINEMENT_TIMEOUT_MS = 15_000;
+
 export function compressionToolTimeoutMs() {
   const configured = Number(
     process.env.PDF_COMPRESSION_TOOL_TIMEOUT_MS ?? 10 * 60 * 1000,

@@ -1,4 +1,5 @@
-import type { PgBoss } from "pg-boss";
+import { fromPrisma, type PgBoss } from "pg-boss";
+import type { Prisma } from "@/generated/prisma/client";
 import { getWorkQueue, stopWorkQueue } from "@/lib/jobs/queue";
 import { createHash } from "node:crypto";
 import type { PdfPrincipal } from "@/lib/pdf/access";
@@ -54,18 +55,35 @@ export function getPdfQueueJobId(jobId: string, recoveryAttempt = 0) {
   ].join("-");
 }
 
-export async function enqueuePdfJob(jobId: string, principal: PdfPrincipal) {
-  const boss = await getPdfQueue();
-  return boss.send(
-    PDF_PROCESSING_QUEUE,
-    { jobId },
-    {
-      group: { id: principal.key, tier: principal.tier },
-      id: getPdfQueueJobId(jobId),
-      singletonKey: jobId,
-      singletonSeconds: 24 * 60 * 60,
-    },
-  );
+export class PdfQueueUnavailableError extends Error {
+  constructor(cause?: unknown) {
+    super("PDF_QUEUE_UNAVAILABLE", { cause });
+  }
+}
+
+export async function createPdfQueuePublisher(jobId: string, principal: PdfPrincipal) {
+  const boss = await getPdfQueue().catch((error: unknown) => {
+    throw new PdfQueueUnavailableError(error);
+  });
+  const deliveryId = getPdfQueueJobId(jobId);
+  return async (tx: Prisma.TransactionClient) => {
+    try {
+      const published = await boss.send(
+        PDF_PROCESSING_QUEUE,
+        { jobId },
+        {
+          db: fromPrisma(tx),
+          group: { id: principal.key, tier: principal.tier },
+          id: deliveryId,
+          singletonKey: jobId,
+          singletonSeconds: 24 * 60 * 60,
+        },
+      );
+      if (published !== deliveryId) throw new Error("PDF_DELIVERY_NOT_CREATED");
+    } catch (error) {
+      throw new PdfQueueUnavailableError(error);
+    }
+  };
 }
 
 export async function stopPdfQueue() {

@@ -2,7 +2,7 @@
 
 import { operationalEscalaInput } from "@/lib/escalas/eligibility";
 import { useEffect, useRef, useState } from "react";
-import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportOptionsSchema, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
+import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
@@ -55,7 +55,7 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
       if (!valid()) return;
       if (!blob.size) throw new Error("O PDF retornado está vazio.");
       const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `relatorio-operacional-${month}.pdf`; anchor.click();
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = operationalReportFilename(input.branchCode, parsed.data); anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setStage("done"); setMessage("PDF preparado para download.");
     } catch (cause) { if (valid()) { setStage("error"); setMessage(cause instanceof Error ? cause.message : "Não foi possível preparar o relatório."); } }

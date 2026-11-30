@@ -7,7 +7,7 @@ import { dateRange } from "./dates";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaSolveResult } from "./types";
 import { refineRoster } from "./roster-refinement";
-import { usesSoftMonthlyCarry } from "./monthly-carry-guard";
+import { retainMonthlyCarry, usesSoftMonthlyCarry } from "./monthly-carry-guard";
 import { restPairSummary } from "./rest-quality";
 import { alignPersistedCoverageTarget, compareRosterCoverage, completeRoster, frozenCoverageComparison, isOperationallyReusable, isReusableRoster, preservesAdmittedDecemberCoverage, sameCoverageScenario, selectVerifiedRoster } from "./roster-quality";
 import { validateEscala } from "./validation";
@@ -462,7 +462,7 @@ export async function solveEscala(
       }
       // A selector without a valid incumbent can return the proposal unchanged. It is never proof of feasibility.
       stage = "assignment-schema"; reason = "SCHEMA_INVALID";
-      const finalInput = escalaInputSchema.parse({ ...parsed, assignments: selected.input.assignments });
+      const finalInput = escalaInputSchema.parse(retainMonthlyCarry(parsed, { ...parsed, assignments: selected.input.assignments }));
       if (!holidayCompatible(finalInput)) {
         stage = "independent-validation"; reason = "RULES_INVALID";
         throw decemberHolidayRestConflict();

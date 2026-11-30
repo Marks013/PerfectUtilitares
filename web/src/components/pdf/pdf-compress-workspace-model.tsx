@@ -11,7 +11,7 @@ import type {
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
-export type CompressionQuality = "SOURCE" | "SCREEN" | "BALANCED" | "PRINT";
+export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
 export type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;
 
 export type CompressionOverrides = {
@@ -176,7 +176,7 @@ export function resolveCompressionCompletion(
 export const COMPRESSION_PRESETS = PDF_COMPRESSION_PRESETS;
 
 export const QUALITY_OPTIONS: Array<{
-  value: Exclude<CompressionQuality, "SOURCE">;
+  value: Exclude<CompressionQuality, "AUTOMATIC">;
   label: string;
   description: string;
 }> = [

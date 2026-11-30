@@ -30,7 +30,7 @@ export const pdfJobCreateSchema = z.object({
 export const pdfCompressionOptionsSchema = z
   .object({
     quality: z
-      .enum(["SOURCE", "CUSTOM", "SCREEN", "BALANCED", "PRINT"])
+      .enum(["SOURCE", "AUTOMATIC", "CUSTOM", "SCREEN", "BALANCED", "PRINT"])
       .default("BALANCED"),
     method: z.enum(["AUTO", "LOSSLESS", "RASTER"]).optional(),
     dpi: z.number().int().min(72).max(300).optional(),
@@ -88,7 +88,16 @@ export const pdfCompressionOptionsSchema = z
         options.monochromeThreshold ?? preset.monochromeThreshold,
       userOverrides: {
         ...NO_PDF_COMPRESSION_OVERRIDES,
-        ...(options.userOverrides ?? {}),
+        ...(options.userOverrides ??
+          (options.quality === "AUTOMATIC"
+            ? {
+                method: options.method !== undefined,
+                dpi: options.dpi !== undefined,
+                colorMode: options.colorMode !== undefined,
+                imageQuality: options.imageQuality !== undefined,
+                monochromeThreshold: options.monochromeThreshold !== undefined,
+              }
+            : {})),
       },
       preserveTextLayer: options.preserveTextLayer,
       allowSemanticLoss: options.allowSemanticLoss,

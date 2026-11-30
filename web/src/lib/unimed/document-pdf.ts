@@ -7,7 +7,7 @@ import {
   reservePdfJobForQueue,
 } from "@/lib/pdf/capacity";
 import { getPdfJobExpiry } from "@/lib/pdf/constants";
-import { enqueuePdfJob } from "@/lib/pdf/queue";
+import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import {
   removePdfJobFiles,
   resolvePdfStorageKey,
@@ -179,11 +179,15 @@ export async function queueUnimedDocumentPdf({
       }),
     ]);
 
+    const publish = await createPdfQueuePublisher(job.id, {
+      key: principal,
+      tier: "authenticated",
+    });
     const claimed = await reservePdfJobForQueue({
       isAuthenticated: true,
       jobId: job.id,
       principalKey: principal,
-    });
+    }, publish);
     if (!claimed) {
       throw new UnimedDocumentPdfError(
         "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
@@ -192,36 +196,17 @@ export async function queueUnimedDocumentPdf({
       );
     }
 
-    try {
-      await enqueuePdfJob(job.id, { key: principal, tier: "authenticated" });
-    } catch {
-      const current = await prisma.pdfJob
-        .findFirst({
-          where: { id: job.id, principalKey: principal, tenantId },
-          select: { progress: true, status: true },
-        })
-        .catch(() => null);
-      if (current?.status === "RUNNING" || current?.status === "SUCCEEDED") {
-        return {
-          id: job.id,
-          progress: current.progress,
-          status: "RUNNING",
-        };
-      }
+    return { id: job.id, progress: 0, status: "QUEUED" };
+  } catch (error) {
+    await markFailedAndRemove(tenantId, moduleSessionId, job.id);
+    if (error instanceof UnimedDocumentPdfError) throw error;
+    if (error instanceof PdfQueueUnavailableError) {
       throw new UnimedDocumentPdfError(
         "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
         503,
         "A conversão do documento está temporariamente indisponível. Tente novamente.",
       );
     }
-
-    return { id: job.id, progress: 0, status: "QUEUED" };
-  } catch (error) {
-    if (error instanceof UnimedDocumentPdfError) {
-      await markFailedAndRemove(tenantId, moduleSessionId, job.id);
-      throw error;
-    }
-    await markFailedAndRemove(tenantId, moduleSessionId, job.id);
     throw new UnimedDocumentPdfError(
       "UNIMED_DOCUMENT_PDF_STORAGE_FAILED",
       503,
