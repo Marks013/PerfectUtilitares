@@ -48,7 +48,7 @@ describe("contextual catalog options with real access and services", () => {
     const response = await GET(request()); expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ context: { workspaceId: "w1", revision: 1, employeeId: "e1", effectiveFrom: query.effectiveFrom, effectiveUntil: query.effectiveUntil }, entries: [{ code: 1500 }], nextCursor: null, pageSize: 1 });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(state.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t", code: { gt: 0 }, OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }] } }));
+    expect(state.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t", archivedAt: null, code: { gt: 0 }, OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }] } }));
     expect(POST().status).toBe(405);
   });
 
@@ -84,7 +84,7 @@ describe("contextual catalog options with real access and services", () => {
       effectiveFrom: query.effectiveFrom, effectiveUntil: query.effectiveUntil }, entries: [
       { code: 1500, markings: ["08:00", "12:00", "13:00", "17:00"], name: "08:00 12:00 13:00 17:00" },
     ], nextCursor: null, pageSize: 1 });
-    expect(state.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t", code: { gt: 0 },
+    expect(state.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t", archivedAt: null, code: { gt: 0 },
       OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }] } }));
     expect(revision.input).toEqual(before);
   });

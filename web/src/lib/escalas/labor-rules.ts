@@ -11,7 +11,7 @@ export function effectiveWorkDayLimit(policy: Pick<EscalaPolicy, "maxConsecutive
   return Math.min(MAX_CONSECUTIVE_WORK_DAYS, policy.maxConsecutiveWorkDays);
 }
 
-export const SHORT_CONTINUOUS_SIMULATION_MAX = reference.mealMinutes.shortContinuousSimulationMaximum;
+const SHORT_CONTINUOUS_SIMULATION_MAX = reference.mealMinutes.shortContinuousSimulationMaximum;
 
 export function shortMealExemptInSimulation(paidMinutes: number, simulation = false): boolean {
   return simulation && paidMinutes <= SHORT_CONTINUOUS_SIMULATION_MAX;

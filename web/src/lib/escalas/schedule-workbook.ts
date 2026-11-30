@@ -138,7 +138,7 @@ const assignmentKey = (day: Pick<EscalaAssignment, "employeeId" | "date">) => `$
 const active = (person: EscalaEmployee, date: string) => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil);
 const dayMode = (count: number): EscalaEmployee["offMode"] => count === 2 ? "FIXED" : count === 1 ? "MIXED" : "VARIABLE";
 type CatalogClock = { code: number | null; archived: boolean };
-export type ScheduleWorkbookStats = {
+type ScheduleWorkbookStats = {
   people: number; restChanges: number; clockChanges: number; preserved: number;
   fixed: { registration: string; days: string[] }[];
 };
