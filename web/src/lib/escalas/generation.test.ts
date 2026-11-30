@@ -45,6 +45,56 @@ function legacyContinuousReference(hours: 40 | 42, blocks: boolean): EscalaInput
   return value;
 }
 
+it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("uses the branch's new default clock in %s without rewriting FPRE136 evidence", mode => {
+  const raw = input();
+  raw.generationMode = mode;
+  const person = raw.employees[0];
+  const evidence = structuredClone(person.sourceSchedule);
+  const shift = { id: "base-global-dia", name: "Horário padrão da filial", segments: [
+    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" },
+  ] } as const;
+  raw.shifts.push({ ...shift, segments: [...shift.segments] });
+  person.shiftIds = person.originalShiftIds = [shift.id];
+  person.fixedImportedShiftId = shift.id;
+  const prepared = prepareGeneration(raw).input;
+  expect(prepared.employees[0]).toMatchObject({ fixedImportedShiftId: shift.id, shiftIds: [shift.id], sourceSchedule: evidence, weeklyHours: 42 });
+  expect(minutes(prepared, shift.id)).toBe(504);
+});
+
+it("preserves the explicit base clock through adaptation, saved work, and a new calculation", () => {
+  const raw = input();
+  raw.generationMode = "DAYS_AND_HOURS";
+  raw.policy.limitContinuousWorkBlocks = true;
+  raw.storeClosingMinutes = 1200;
+  const person = raw.employees[0];
+  const evidence = structuredClone(person.sourceSchedule);
+  const configured = { id: "base-global-dia", name: "Padrão 08:00", segments: [
+    { start: 480, end: 720, kind: "WORK" as const }, { start: 720, end: 840, kind: "BREAK" as const },
+    { start: 840, end: 1080, kind: "WORK" as const },
+  ] };
+  raw.shifts.push(configured);
+  Object.assign(person, { shiftIds: [configured.id], originalShiftIds: [configured.id], fixedImportedShiftId: configured.id, weeklyHoursMode: "BRANCH" });
+  const adapted = prepareGeneration(raw).input;
+  const adaptedId = adapted.employees[0].fixedImportedShiftId;
+  expect(adaptedId).toMatch(/^prep-/);
+  expect(adapted.employees[0].originalShiftIds).toEqual([configured.id]);
+  expect(minutes(adapted, adaptedId ?? "")).toBe(504);
+  const saved = escalaInputSchema.parse(JSON.parse(JSON.stringify({
+    ...adapted, needsRegeneration: false,
+    assignments: dateRange(adapted.startDate, adapted.endDate).filter((_, i) => i !== 2 && i !== 6)
+      .map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId: adaptedId, locked: false })),
+  })));
+
+  const again = prepareGeneration(saved).input;
+  expect(again.employees[0].fixedImportedShiftId).toBe(adaptedId);
+  expect(again.employees[0].originalShiftIds).toEqual([configured.id]);
+  const changedRegime = prepareGeneration({ ...saved, defaultWeeklyHours: 40 }).input;
+  expect(changedRegime.employees[0]).toMatchObject({ originalShiftIds: [configured.id], sourceSchedule: evidence, weeklyHours: 40 });
+  const chosen = changedRegime.shifts.find(shift => shift.id === changedRegime.employees[0].fixedImportedShiftId);
+  expect(chosen?.segments).toEqual(configured.segments);
+  expect(minutes(changedRegime, chosen?.id ?? "")).toBe(480);
+});
+
 describe("legacy automatic meal repair and excluded-record retention", () => {
   it("does not reuse an 08:24 suggestion with only 00:30 of lunch even if the saved policy allows it", () => {
     const value = legacyContinuousReference(42, false);
@@ -261,6 +311,20 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
 });
 
 describe("42h mixed distribution for selected sectors", () => {
+  it("suggests grid-aligned lunches for new 8h and 9h clocks without losing the existing mixed option", () => {
+    const value = input(); value.mixed42Sectors = ["Setor"]; value.storeClosingMinutes = 1247;
+    value.employees[0].sourceSchedule = { report: "FPRE136", code: "X", description: "Synthetic", weekday: "08:32-12:31 / 14:31-17:52", saturday: "" };
+    const prepared = prepareGeneration(value).input;
+    const clocks = prepared.employees[0].shiftIds.map(id => prepared.shifts.find(shift => shift.id === id));
+    expect(clocks.map(clock => minutes(prepared, clock?.id ?? "")).sort()).toEqual([480, 540]);
+    for (const clock of clocks) {
+      expect(clock?.segments.filter(s => s.kind === "BREAK").map(s => [s.start % 5, s.end % 5])).toEqual([[0, 0]]);
+      expect(clock?.segments.at(-1)?.end).toBeLessThanOrEqual(1247);
+    }
+    const long = clocks.find(s => s && isMixed42LongShift(s));
+    expect(long?.segments.map(s => s.end - s.start)).toEqual([270, 180, 270]);
+  });
+
   it("regenerates and adapts a saved mixed roster with JSONB segment key ordering", () => {
     const raw = input();
     raw.mixed42Sectors = ["Setor"];
@@ -405,6 +469,20 @@ describe("42h mixed distribution for selected sectors", () => {
 });
 
 describe("whole-branch generation preparation", () => {
+  it("preserves an existing irregular lunch even without workdays or a regeneration cache", () => {
+    const value = input(); value.needsRegeneration = true;
+    value.employees[0].sourceSchedule = { report: "FPRE136", code: "X", description: "Synthetic", weekday: "07:30-11:54 / 13:54-17:00", saturday: "" };
+    const segments: EscalaInput["shifts"][number]["segments"] = [{ start: 450, end: 714, kind: "WORK" },
+      { start: 714, end: 834, kind: "BREAK" }, { start: 834, end: 1074, kind: "WORK" }];
+    const legacy = { id: automaticClockId(segments), name: "Legacy", segments };
+    value.shifts = [legacy]; value.employees[0].shiftIds = [legacy.id]; value.employees[0].fixedImportedShiftId = legacy.id;
+    const generated = prepareGeneration(value).input;
+    expect(generated.shifts).toEqual([legacy]);
+    expect(generated.employees[0].fixedImportedShiftId).toBe(legacy.id);
+    const adapted = adaptCompatibleSchedules(value, "PRESERVE_START");
+    expect(adapted.input.shifts).toEqual([legacy]);
+    expect(adapted.exceptions).toEqual([]);
+  });
   it("excludes a saved short-reference roster while retaining its protected records and original input", () => {
     const value = input();
     value.startDate = "2026-10-26"; value.endDate = "2026-12-06"; value.simulation = true;

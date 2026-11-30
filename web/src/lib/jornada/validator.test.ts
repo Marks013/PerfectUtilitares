@@ -5,6 +5,17 @@ import {
   validarJornadaManual,
 } from "./validator";
 
+const regra42h = {
+  nome: "Jornada de 08:24",
+  duracaoMinutos: 504,
+  horasSemanais: 42,
+  horasMensais: 210,
+  intervaloMin: 60,
+  intervaloMax: 120,
+  limitePeriodoMinutos: 270,
+  diasValidos: ["util"],
+};
+
 describe("validarJornadaManual", () => {
   it("valida jornada simples de 4 horas", () => {
     const result = validarJornadaManual({ horarios: "08:00 12:00" });
@@ -117,7 +128,7 @@ describe("validarJornadaManual", () => {
 
   it("rejeita periodos antes ou depois do almoco acima de 4 horas", () => {
     const result = validarJornadaManual({
-      horarios: "07:00 11:30 12:30 16:30",
+      horarios: "07:00 11:30 12:30 16:00",
     });
 
     expect(result.valido).toBe(false);
@@ -210,17 +221,55 @@ describe("validarJornadaManual", () => {
     expect(result.mensagem).toContain("44h semanais");
   });
 
-  it("rejeita periodos e duracao trabalhada fora das jornadas aceitas", () => {
+  it("separa a duração sem regra da comparação dos períodos", () => {
     const result = validarJornadaManual({
       horarios: "06:00 12:00 13:00 19:30",
     });
 
     expect(result.valido).toBe(false);
-    expect(result.mensagem).toContain("Primeiro período (6h) excede 4h");
-    expect(result.mensagem).toContain("Segundo período (6h30) excede 4h");
-    expect(result.mensagem).toContain("Total informado: 12:30");
+    expect(result.mensagem.split("\n")[0]).toContain("Total informado: 12:30");
+    expect(result.mensagem).toContain("Primeiro período: 06:00, 120 min acima do limite de 04:00 dessa referência.");
+    expect(result.mensagem).toContain("Segundo período: 06:30, 150 min acima do limite de 04:00 dessa referência.");
     expect(result.mensagem).not.toContain("Tempo total dentro da mesma jornada");
     expect(result.mensagem).not.toContain("interjornada");
+  });
+
+  it("diagnostica 08:34 comparando com a regra ativa de 08:24 e teto de 04:30", () => {
+    const result = validarJornadaManual({ horarios: "07:50 11:00 13:00 18:24" }, [
+      ...DEFAULT_JORNADA_RULES,
+      regra42h,
+      { ...regra42h, duracaoMinutos: 514, limitePeriodoMinutos: 240, active: false },
+      { ...regra42h, duracaoMinutos: 514, limitePeriodoMinutos: 240, diasValidos: ["domingo"] },
+    ]);
+
+    expect(result.valido).toBe(false);
+    expect(result.mensagem.split("\n")[0]).toBe("Total informado: 08:34. Não existe regra ativa para esta duração neste tipo de dia.");
+    expect(result.mensagem).toContain("08:24 de trabalho, com limite de 04:30 por período");
+    expect(result.mensagem).toContain("10 min acima dessa duração");
+    expect(result.mensagem).toContain("Segundo período: 05:24, 54 min acima do limite de 04:30 dessa referência.");
+    expect(result.mensagem).not.toContain("limite de 04:00");
+  });
+
+  it("não indica uma regra de referência quando há empate na duração", () => {
+    const result = validarJornadaManual({ horarios: "07:50 11:00 13:00 18:24" }, [
+      regra42h,
+      { ...regra42h, nome: "Jornada de 08:44", duracaoMinutos: 524 },
+    ]);
+
+    expect(result.valido).toBe(false);
+    expect(result.mensagem).toContain("Jornadas ativas: 08:24, 08:44.");
+    expect(result.mensagem).not.toContain("Regra mais próxima");
+    expect(result.mensagem).not.toContain("limite por período");
+  });
+
+  it("aceita 08:24 com trecho de 04:30 e recusa a mesma duração com trecho de 04:34", () => {
+    const noLimite = validarJornadaManual({ horarios: "07:50 11:44 13:00 17:30" }, [regra42h]);
+    const excedente = validarJornadaManual({ horarios: "07:50 11:40 13:00 17:34" }, [regra42h]);
+
+    expect(noLimite).toMatchObject({ valido: true, duracaoCalculada: "08:24", horasSemanais: 42 });
+    expect(excedente.valido).toBe(false);
+    expect(excedente.mensagem).toContain("limite de 04:30 configurado na regra");
+    expect(excedente.mensagem).not.toContain("apenas como referência");
   });
 });
 
@@ -325,7 +374,7 @@ describe("validarJornadaComInterjornada", () => {
     });
 
     expect(result.valido).toBe(false);
-    expect(result.mensagem).toContain("Segundo período (5h) excede 4h");
+    expect(result.mensagem).toContain("Segundo período: 05:00, 60 min acima do limite de 04:00 dessa referência.");
     expect(result.mensagem).toContain("Total informado: 08:20");
     expect(result.mensagem).not.toContain("Tempo total dentro da mesma jornada");
     expect(result.mensagem).not.toContain("interjornada");

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 
 const endpoint = "/api/escalas/workforce";
 const revision = z.number().int().nonnegative();
@@ -9,6 +10,12 @@ const personSchema = z.object({
   employee: z.object({
     registration: z.string().min(1), name: z.string(), sector: z.string(), role: z.string(),
     activeFrom: z.union([day, z.literal("")]).nullish(),
+    shiftIds: z.array(z.string().min(1)).optional(),
+    originalShiftIds: z.array(z.string().min(1)).optional(),
+    fixedImportedShiftId: z.string().min(1).optional(),
+    planningEnabled: z.boolean().optional(),
+    scheduleMode: z.enum(["TIMED", "MISSING", "UNTIMED"]).optional(),
+    sourceSchedule: z.object({ report: z.literal("FPRE136"), code: z.string(), description: z.string(), weekday: z.string(), saturday: z.string() }).optional(),
   }),
   listed: z.boolean().optional(),
   dismissedFrom: day.nullish(),
@@ -16,9 +23,16 @@ const personSchema = z.object({
 const absenceSchema = z.object({
   registration: z.string().min(1), startDate: day, endDate: day.nullable(), source: z.string(),
 });
+const branchShift = z.object({
+  id: z.string().min(1), name: z.string(),
+  segments: z.array(z.object({
+    start: z.number().int().min(0).max(2879), end: z.number().int().min(1).max(2880),
+    kind: z.enum(["WORK", "BREAK", "PAID_BREAK"]),
+  }).refine(segment => segment.start < segment.end)).min(1).max(12),
+});
 const snapshotSchema = z.object({
   revision, people: z.array(personSchema), absences: z.array(absenceSchema),
-  catalogs: z.array(z.object({ branchCode: z.string().optional() })),
+  catalogs: z.array(z.object({ branchCode: z.string().optional(), shifts: z.array(branchShift).optional() })),
   sourceCompanyCode: z.string().nullish(),
 });
 const mutationSchema = z.object({ revision, changed: z.boolean() });
@@ -49,16 +63,19 @@ const serverError = z.object({
 export type WorkforceSnapshot = z.infer<typeof snapshotSchema>;
 export type WorkforcePerson = z.infer<typeof personSchema>;
 export type WorkforceAbsence = z.infer<typeof absenceSchema>;
+export type WorkforceBranchShift = z.infer<typeof branchShift>;
 export type WorkforceImportPreview = z.infer<typeof previewSchema>["preview"];
 export type WorkforceImportPurpose = "EMPLOYEES" | "ABSENCES";
 export type WorkforceRegistrationCorrection = { line: number; registration: string };
 type PersonFields = { name: string; sector: string; role: string; activeFrom: string };
 export type WorkforceChange =
   | ({ action: "CREATE_PERSON"; registration: string } & PersonFields)
+  | { action: "ADD_BRANCH_SHIFT"; catalogCode: number; expectedMarkings: TurnoClockMarks; confirm: true }
   | ({ action: "UPDATE_PERSON"; registration: string } & Partial<PersonFields>)
   | { action: "SET_ABSENCE"; registration: string; startDate: string; endDate: string | null; previousStartDate?: string }
   | { action: "REMOVE_ABSENCE"; registration: string; startDate: string }
   | { action: "SET_RETURN_DATE"; registration: string; startDate: string; returnDate: string }
+  | { action: "SET_PERSON_SHIFT"; registration: string; shiftId: string }
   | { action: "DISMISS_PERSON"; registration: string; dismissedFrom: string };
 
 type ImportCommand = { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[]; sourceCompanyCode?: string } & (
@@ -88,6 +105,8 @@ export async function readWorkforce(branchCode: string, signal: AbortSignal) {
   const isOutside = (entry: { branchCode?: string }) => entry.branchCode !== undefined && entry.branchCode !== selected;
   const registrations = new Set(snapshot.people.map(entry => entry.employee.registration));
   if (snapshot.people.some(isOutside) || snapshot.catalogs.some(isOutside)
+    || snapshot.catalogs.filter(item => item.branchCode === selected).length > 1
+    || snapshot.catalogs.some(item => item.shifts?.length && (item.branchCode === undefined || new Set(item.shifts.map(shift => shift.id)).size !== item.shifts.length))
     || snapshot.absences.some(entry => !registrations.has(entry.registration))) {
     throw new Error("A resposta não corresponde à filial selecionada.");
   }

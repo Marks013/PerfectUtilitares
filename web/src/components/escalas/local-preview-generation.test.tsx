@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -8,6 +9,11 @@ import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { newEmployee, newInput } from "./workspace-model";
 
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
+vi.mock("./shift-catalog/catalog-management", () => ({ CatalogManagement: () => <p>Catálogo da empresa</p> }));
+vi.mock("./shift-catalog/use-catalog-task", async original => ({
+  ...await original<typeof import("./shift-catalog/use-catalog-task")>(),
+  CatalogScope: ({ allowed, children }: { allowed: boolean; children: ReactNode }) => allowed ? children : null,
+}));
 vi.mock("./workforce-panel", () => ({
   EscalaWorkforcePanel({ onChanged }: { onChanged?: () => void }) {
     ui.workforceChanged = onChanged;
@@ -29,7 +35,7 @@ const ui = vi.hoisted(() => {
       if (type === "details" && raw && typeof raw === "object") {
         const details = raw as { children?: unknown[]; onToggle?: DisclosureToggle };
         const summary = Array.isArray(details.children) ? details.children[0] as { props?: { children?: unknown } } : undefined;
-        if (summary?.props?.children === "Base global de equipes e afastamentos") this.toggleWorkforce = details.onToggle;
+        if (summary?.props?.children === "Base global: equipe, afastamentos e horários") this.toggleWorkforce = details.onToggle;
       }
       if (type !== "button" || !raw || typeof raw !== "object") return;
       const props = raw as Button;

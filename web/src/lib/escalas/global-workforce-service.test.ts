@@ -2,10 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaActor } from "./access";
 import { type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft } from "./global-workforce-domain";
 import { editEscalaWorkforce, importEscalaWorkforce, readEscalaWorkforceBranch } from "./global-workforce-service";
+import type { EscalaCapability } from "./permissions";
 
 const db = vi.hoisted(() => ({
   execute: vi.fn(), query: vi.fn(), policy: vi.fn(), session: vi.fn(), user: vi.fn(),
-  find: vi.fn(), update: vi.fn(), audit: vi.fn(),
+  find: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => {
   const tx = {
@@ -15,6 +16,7 @@ vi.mock("@/lib/prisma", () => {
     escalaModuleSession: { findFirst: db.session },
     user: { findFirst: db.user },
     escalaWorkforce: { findUnique: db.find, updateMany: db.update },
+    shiftCatalogEntry: { findUnique: db.catalogFind },
     auditLog: { create: db.audit },
   };
   return { prisma: { $transaction: async <T>(work: (transaction: typeof tx) => Promise<T>) => work(tx) } };
@@ -24,6 +26,9 @@ const operator: EscalaActor = { tenantId: "empresa", userId: null, admin: false,
 const admin: EscalaActor = { tenantId: "empresa", userId: "admin", admin: true };
 const target = { branchCode: "002", registration: "0007", expectedRevision: 3 };
 const startDate = "2026-12-09";
+const addClock = { action: "ADD_BRANCH_SHIFT", branchCode: "02", expectedRevision: 3,
+  catalogCode: 1510, expectedMarkings: ["09:00", "13:00", "14:00", "18:00"], confirm: true };
+const clockRow = { code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null };
 
 function fixture(): EscalaWorkforceSnapshot {
   const employee: EscalaWorkforceSnapshot["people"][number]["employee"] = {
@@ -46,13 +51,37 @@ function fixture(): EscalaWorkforceSnapshot {
   };
 }
 
-function session() {
+function session(capabilities: EscalaCapability[] = ["employee.manage"]) {
   return {
     id: "sessao", tenantId: "empresa", operatorId: "operador", permissionVersion: 1, accessPolicyVersion: 1,
     createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60_000), revokedAt: null,
     operator: { id: "operador", tenantId: "empresa", active: true, permissionVersion: 1,
-      branchGrants: [{ tenantId: "empresa", operatorId: "operador", branchCode: "02", active: true, capabilities: ["employee.manage"] }] },
+      branchGrants: [{ tenantId: "empresa", operatorId: "operador", branchCode: "02", active: true, capabilities }] },
   };
+}
+
+function shiftFixture() {
+  const value = fixture();
+  value.absences = value.absences.filter(absence => absence.registration !== "0007");
+  const shift = (id: string, entry: number, first: number, meal: number, last: number) => ({
+    id, name: id, segments: [
+      { kind: "WORK" as const, start: entry, end: entry + first },
+      { kind: "BREAK" as const, start: entry + first, end: entry + first + meal },
+      { kind: "WORK" as const, start: entry + first + meal, end: entry + first + meal + last },
+    ],
+  });
+  value.catalogs[0].shifts.push(
+    shift("day", 480, 240, 60, 240), shift("new", 540, 240, 60, 240), shift("long-block", 480, 271, 60, 209),
+    shift("short-meal", 480, 240, 30, 240), shift("long-meal", 480, 240, 125, 240), shift("load", 480, 242, 60, 242),
+    shift("short", 480, 180, 15, 180), shift("night", 240, 240, 60, 240),
+    shift("midnight", 1200, 240, 60, 240),
+  );
+  value.catalogs[1].shifts.push(shift("other", 480, 240, 60, 240));
+  value.people[0].employee = { ...value.people[0].employee, activeFrom: "2020-01-01",
+    scheduleMode: "TIMED", shiftIds: ["day"],
+    sourceSchedule: { report: "FPRE136", code: "0026", description: "Jornada oficial", weekday: "08:00-12:00 / 13:00-17:00", saturday: "" },
+  };
+  return value;
 }
 
 function changes(): { revision: number; snapshot: EscalaWorkforceSnapshot } {
@@ -100,6 +129,152 @@ beforeEach(() => {
 });
 
 describe("serviço interno da base global de Escalas", () => {
+  it("reutiliza código ativo sob o lock e habilita a geometria da filial sem atribuir pessoas nem duplicar", async () => {
+    db.catalogFind.mockResolvedValue(clockRow);
+    const base = fixture();
+    await expect(editEscalaWorkforce(admin, addClock)).resolves.toEqual({ revision: 4, changed: true });
+    expect(db.catalogFind).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId_code: { tenantId: "empresa", code: 1510 } } }));
+    expect(db.execute.mock.invocationCallOrder[0]).toBeLessThan(db.catalogFind.mock.invocationCallOrder[0]);
+    const result = changes();
+    expect(result.snapshot.people).toEqual(base.people);
+    expect(result.snapshot.catalogs[1]).toEqual(base.catalogs[1]);
+    expect(result.snapshot.catalogs[0].shifts).toEqual([{
+      id: expect.stringMatching(/^global-clock-[a-f0-9]{24}$/), name: "09:00 13:00 14:00 18:00",
+      segments: [{ kind: "WORK", start: 540, end: 780 }, { kind: "BREAK", start: 780, end: 840 },
+        { kind: "WORK", start: 840, end: 1080 }],
+    }]);
+    expect(db.update).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: { tenantId: "empresa", revision: 3 } }));
+    // Only the preexisting exact base stamp is advanced. No SQL mutation of current
+    // branch, history, workspace revision, publication or updatedAt.
+    const [statement, ...parameters] = db.execute.mock.calls[1];
+    const sql = statement.join("?");
+    expect(sql.replace(/\s+/g, " ").trim()).toBe(
+      `UPDATE "EscalaWorkspace" SET "workforceState" = jsonb_set("workforceState", '{baseRevision}', to_jsonb(?::integer), false) WHERE "tenantId" = ? AND "branchCode" <> ? AND "status" = 'DRAFT' AND "workforceState" -> 'baseRevision' = to_jsonb(?::integer)`,
+    );
+    expect(parameters).toEqual([4, "empresa", "02", 3]);
+    expect(db.update.mock.invocationCallOrder[0]).toBeLessThan(db.execute.mock.invocationCallOrder[1]);
+    expect(db.execute.mock.invocationCallOrder[1]).toBeLessThan(db.audit.mock.invocationCallOrder[0]);
+    db.find.mockResolvedValue(result);
+    db.catalogFind.mockResolvedValue({ ...clockRow, code: 1511 });
+    await expect(editEscalaWorkforce(admin, { ...addClock, expectedRevision: 4, catalogCode: 1511 })).resolves.toEqual({ revision: 4, changed: false });
+    expect(db.update).toHaveBeenCalledOnce();
+    expect(db.audit).toHaveBeenCalledOnce();
+    expect(db.execute.mock.calls.filter(([query]) => String(query).includes('UPDATE "EscalaWorkspace"'))).toHaveLength(1);
+  });
+
+  it("exige confirmação e administrador, rejeita filial ausente, arquivado, geometria alterada e relógio incompatível", async () => {
+    await expect(editEscalaWorkforce(admin, { ...addClock, confirm: false })).rejects.toMatchObject({ status: 422 });
+    db.session.mockResolvedValue(session(["employee.manage", "shift.manage"]));
+    await expect(editEscalaWorkforce(operator, addClock)).rejects.toMatchObject({ status: 403 });
+    expect(db.find).not.toHaveBeenCalled();
+    await expect(editEscalaWorkforce(admin, { ...addClock, branchCode: "99" })).rejects.toMatchObject({ status: 404 });
+    await expect(editEscalaWorkforce(admin, { ...addClock, expectedRevision: 2 })).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_STALE" });
+    expect(db.catalogFind).not.toHaveBeenCalled();
+    db.catalogFind.mockResolvedValueOnce({ ...clockRow, archivedAt: new Date() });
+    await expect(editEscalaWorkforce(admin, addClock)).rejects.toMatchObject({ code: "TURNO_ARCHIVED" });
+    db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstIn: 535 });
+    await expect(editEscalaWorkforce(admin, addClock)).rejects.toMatchObject({ code: "TURNO_CATALOG_STALE" });
+    db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstIn: 509 });
+    await expect(editEscalaWorkforce(admin, { ...addClock, expectedMarkings: ["08:29", "13:00", "14:00", "18:00"] }))
+      .rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("salva só o padrão da filial com duas permissões, preserva origem oficial e trata repetição como no-op", async () => {
+    const source = shiftFixture();
+    db.find.mockResolvedValue({ revision: 3, snapshot: source });
+    db.session.mockResolvedValue(session(["employee.manage", "shift.manage"]));
+    const command = { ...target, action: "SET_PERSON_SHIFT", shiftId: "new" };
+    await expect(editEscalaWorkforce(operator, command)).resolves.toEqual({ revision: 4, changed: true });
+    expect(db.execute.mock.invocationCallOrder[0]).toBeLessThan(db.session.mock.invocationCallOrder[0]);
+    expect(db.session.mock.invocationCallOrder[1]).toBeLessThan(db.find.mock.invocationCallOrder[0]);
+    expect(db.update).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "empresa", revision: 3 } }));
+    expect(changes().snapshot).toEqual({ ...source, people: [
+      { ...source.people[0], employee: { ...source.people[0].employee, shiftIds: ["new"], originalShiftIds: ["new"], fixedImportedShiftId: "new" } },
+      source.people[1],
+    ] });
+    db.find.mockResolvedValue(changes());
+    await expect(editEscalaWorkforce(operator, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_STALE" });
+    await expect(editEscalaWorkforce(operator, { ...command, expectedRevision: 4 })).resolves.toEqual({ revision: 4, changed: false });
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(db.audit).toHaveBeenCalledOnce();
+    const [sql, ...parameters] = db.execute.mock.calls[1];
+    expect(String(sql)).toContain('UPDATE "EscalaWorkspace"');
+    expect(parameters).toEqual([4, "empresa", "02", 3]);
+  });
+
+  it("nega acesso à base antes de ler se faltar capacidade ou a filial não for a concedida", async () => {
+    const command = { ...target, action: "SET_PERSON_SHIFT", shiftId: "new" };
+    await expect(editEscalaWorkforce(operator, command)).rejects.toMatchObject({ status: 403 });
+    db.session.mockResolvedValue(session(["shift.manage"]));
+    await expect(editEscalaWorkforce(operator, command)).rejects.toMatchObject({ status: 403 });
+    db.session.mockResolvedValue(session(["employee.manage", "shift.manage"]));
+    await expect(editEscalaWorkforce(operator, { ...command, branchCode: "03" })).rejects.toMatchObject({ status: 403 });
+    expect(db.find).not.toHaveBeenCalled();
+  });
+
+  it("valida janela, carga, intervalo e existência na filial sem escrever", async () => {
+    db.find.mockResolvedValue({ revision: 3, snapshot: shiftFixture() });
+    const cases = {
+      other: "ESCALA_WORKFORCE_SHIFT_NOT_FOUND", "long-block": "TURNO_WORK_BLOCK_LIMIT", "short-meal": "TURNO_MEAL_MINIMUM",
+      "long-meal": "MEAL_INTERVAL_EXCESSIVE", load: "ESCALA_WORKFORCE_SHIFT_LOAD", night: "ESCALA_WORKFORCE_NIGHT_SHIFT",
+      midnight: "ESCALA_WORKFORCE_INVALID_SHIFT",
+    };
+    for (const [shiftId, code] of Object.entries(cases)) {
+      await expect(editEscalaWorkforce(admin, { ...target, action: "SET_PERSON_SHIFT", shiftId })).rejects.toMatchObject({ code });
+    }
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.audit).not.toHaveBeenCalled();
+  });
+
+  it("não amplia padrão reduzido e rejeita quatro zeros", async () => {
+    const source = shiftFixture();
+    const employee = source.people[0].employee;
+    const fpre = employee.sourceSchedule;
+    if (!fpre) throw new Error("Fixture FPRE136 ausente");
+    employee.sourceSchedule = { ...fpre, weekday: "08:00-14:00 / 00:00-00:00" };
+    db.find.mockResolvedValue({ revision: 3, snapshot: source });
+    const command = { ...target, action: "SET_PERSON_SHIFT", shiftId: "new" };
+    await expect(editEscalaWorkforce(admin, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_REDUCED_SHIFT" });
+    await expect(editEscalaWorkforce(admin, { ...command, shiftId: "short" })).resolves.toMatchObject({ changed: true });
+    expect(changes().snapshot.people[0].employee).toMatchObject({
+      fixedImportedShiftId: "short", weeklyHours: 40, sourceSchedule: employee.sourceSchedule,
+    });
+    employee.sourceSchedule = { ...fpre, weekday: "00:00-00:00 / 00:00-00:00" };
+    await expect(editEscalaWorkforce(admin, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_UNTIMED" });
+    expect(db.update).toHaveBeenCalledOnce();
+  });
+
+  it("recusa a troca em afastamento vigente ou quando o cadastro está fora do planejamento", async () => {
+    const base = shiftFixture();
+    db.find.mockResolvedValue({ revision: 3, snapshot: base });
+    const command = { ...target, action: "SET_PERSON_SHIFT", shiftId: "new" };
+    const endOfPastAbsence = "2020-01-01";
+    base.absences.push({ registration: target.registration, startDate: endOfPastAbsence, endDate: null, source: "MANUAL" });
+    await expect(editEscalaWorkforce(admin, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_PERSON_ABSENT" });
+    base.absences = base.absences.map(absence => absence.registration === target.registration ? { ...absence, endDate: endOfPastAbsence } : absence);
+    base.people[0].employee.planningEnabled = false;
+    await expect(editEscalaWorkforce(admin, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_PERSON_INACTIVE" });
+    expect(db.update).not.toHaveBeenCalled();
+    base.people[0].employee.planningEnabled = true;
+    await expect(editEscalaWorkforce(admin, command)).resolves.toMatchObject({ changed: true });
+  });
+
+  it("atribui turno válido a cadastro sem relógio e recusa inativos", async () => {
+    const source = shiftFixture();
+    source.people[0].employee = { ...source.people[0].employee, sourceSchedule: undefined, scheduleMode: "MISSING", shiftIds: [] };
+    db.find.mockResolvedValue({ revision: 3, snapshot: source });
+    const command = { ...target, action: "SET_PERSON_SHIFT", shiftId: "new" };
+    await expect(editEscalaWorkforce(admin, command)).resolves.toMatchObject({ changed: true });
+    expect(changes().snapshot.people[0].employee).toMatchObject({ scheduleMode: "TIMED", shiftIds: ["new"] });
+    source.people[0].listed = false;
+    await expect(editEscalaWorkforce(admin, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_PERSON_INACTIVE" });
+    delete source.people[0].listed;
+    source.people[0].dismissedFrom = "2020-01-02";
+    await expect(editEscalaWorkforce(admin, command)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_PERSON_INACTIVE" });
+    expect(db.update).toHaveBeenCalledOnce();
+  });
+
   it("autoriza a leitura nominal e não devolve pessoas, turnos ou ausências de outra filial", async () => {
     const result = await readEscalaWorkforceBranch(operator, "2");
     expect(result.revision).toBe(3);

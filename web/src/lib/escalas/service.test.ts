@@ -231,7 +231,7 @@ describe("canonical scheduling branch service", () => {
     })] });
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["07:00", "11:00", "12:00", "16:24"], name: "Synthetic" });
     const saved = await saveEscala(actor, "w1", 1, next);
-    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, undefined);
+    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, expect.objectContaining({ escalaRevision: expect.any(Object) }));
     expect(saved.input.employees[0].manualShiftOverrides).toEqual(next.employees[0].manualShiftOverrides);
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: actor.tenantId, revision: 1 } }));
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "13:00", "17:24"], name: "Different tenant/code binding" });

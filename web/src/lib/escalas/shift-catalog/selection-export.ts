@@ -12,7 +12,7 @@ import { visibleDates } from "../dates";
 import { employeeReferenceShiftChoices } from "./reference-choices";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
-import { storeTurnoManifest } from "./catalog";
+import { storeTurnoManifest, turnoCatalogStamp } from "./catalog";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
   type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoSelectionBlocker } from "./flow-contracts";
 
@@ -227,10 +227,11 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
 }
 
 export async function createTurnoSelectionManifest(actor: EscalaActor, value: TurnoSelectionManifestRequest): Promise<TurnoSelectionManifestDto> {
+  const stamp = await turnoCatalogStamp(actor);
   const snapshot = await selectionSnapshot(actor, value);
   await requireEscalaCapability(actor, "export.integration");
   const expiresAt = new Date(Date.now() + 15 * 60_000);
-  const manifestId = await storeTurnoManifest(actor, { version: 2, request: snapshot.request, selectionDigest: snapshot.selectionDigest }, expiresAt);
+  const manifestId = await storeTurnoManifest(actor, { version: 2, request: snapshot.request, selectionDigest: snapshot.selectionDigest }, expiresAt, stamp);
   await requireEscalaCapability(actor, "export.integration");
   const common = { selectionVersion: 2 as const, manifestId, expiresAt: expiresAt.toISOString(), selectionDigest: snapshot.selectionDigest,
     counts: snapshot.counts, omissions: snapshot.omissions, blockers: snapshot.blockers };

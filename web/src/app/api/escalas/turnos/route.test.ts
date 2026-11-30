@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
+import { EscalaError } from "@/lib/escalas/access";
+import { CATALOG_MAINTENANCE_OPERATIONS } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   archive: vi.fn(),
   preview: vi.fn(),
   apply: vi.fn(),
+  previewMaintenance: vi.fn(),
+  applyMaintenance: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
@@ -23,6 +27,9 @@ vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
   createTurnoCatalogEntry: mocks.create, setTurnoCatalogArchived: mocks.archive,
 }));
 vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
+vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
+  previewCatalogMaintenance: mocks.previewMaintenance, applyCatalogMaintenance: mocks.applyMaintenance,
+}));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const post = (body: unknown, origin = "http://localhost") => new Request("http://localhost/api/escalas/turnos", {
@@ -48,6 +55,14 @@ describe("/api/escalas/turnos", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ entries: [{ code: 1500 }], nextCursor: null });
     expect(mocks.list).toHaveBeenCalledWith(actor, "08:00", 1499, 10);
+  });
+
+  it("does not send the company catalog to an operator of a single branch", async () => {
+    mocks.guard.mockResolvedValueOnce({ ok: true, actor: { tenantId: "t1", userId: null, admin: false, moduleSessionId: "op16" } });
+    mocks.branches.mockResolvedValueOnce(["16"]);
+    const response = await GET(new Request("http://localhost/api/escalas/turnos?search=08%3A00"));
+    expect(response.status).toBe(403);
+    expect(mocks.list).not.toHaveBeenCalled();
   });
 
   it("registers selected December references through the explicit transaction action", async () => {
@@ -85,6 +100,75 @@ describe("/api/escalas/turnos", () => {
     expect(applied.status).toBe(200);
     expect(await applied.json()).toMatchObject({ revision: 4 });
     expect(mocks.apply).toHaveBeenCalledWith(actor, expect.objectContaining({ previewId: "a".repeat(64), confirm: true }));
+  });
+
+  it.each(CATALOG_MAINTENANCE_OPERATIONS)("previews and applies tenant catalog maintenance: %s", async operation => {
+    const previewId = "b".repeat(64);
+    const plan = { previewId, operation, changes: [{ code: 1502, nextCode: operation === "DELETE_UNUSED" ? null : 1501,
+      markings: ["08:00", "12:00", "14:00", "18:24"] }], protectedCount: 1, blockedReason: null };
+    mocks.previewMaintenance.mockResolvedValueOnce(plan);
+    const preview = await POST(post({ action: "PREVIEW_CATALOG_MAINTENANCE", operation }));
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("cache-control")).toBe("private, no-store");
+    expect(await preview.json()).toEqual(plan);
+    expect(mocks.previewMaintenance).toHaveBeenCalledWith(actor, operation);
+    expect(mocks.applyMaintenance).not.toHaveBeenCalled();
+    mocks.applyMaintenance.mockResolvedValueOnce({ changedCount: 1 });
+    const applied = await POST(post({ action: "APPLY_CATALOG_MAINTENANCE", operation, previewId, confirm: true }));
+    expect(applied.status).toBe(200);
+    expect(await applied.json()).toEqual({ changedCount: 1 });
+    expect(mocks.applyMaintenance).toHaveBeenCalledWith(actor, operation, previewId);
+    expect(mocks.branches).not.toHaveBeenCalled();
+  });
+
+  it("refuses both maintenance operations even for a branch operator with local management grants", async () => {
+    const operator = { ...actor, admin: false, userId: null, moduleSessionId: "operator-session" };
+    mocks.guard.mockResolvedValue({ ok: true, actor: operator });
+    mocks.branches.mockResolvedValue(["07"]);
+    const operation = "KEEP_ORDER";
+    for (const body of [{ action: "PREVIEW_CATALOG_MAINTENANCE", operation },
+      { action: "APPLY_CATALOG_MAINTENANCE", operation, previewId: "b".repeat(64), confirm: true }]) {
+      const response = await POST(post(body));
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
+    }
+    expect(mocks.previewMaintenance).not.toHaveBeenCalled();
+    expect(mocks.applyMaintenance).not.toHaveBeenCalled();
+  });
+
+  it("validates maintenance command, origin and rate before invocation", async () => {
+    const preview = { action: "PREVIEW_CATALOG_MAINTENANCE", operation: "KEEP_ORDER" };
+    const apply = { action: "APPLY_CATALOG_MAINTENANCE", operation: "BY_TIME", previewId: "b".repeat(64) };
+    for (const body of [{ ...preview, operation: "OTHER" }, { ...preview, branchCode: "07" }, { ...preview, tenantId: "other" },
+      apply, { ...apply, confirm: false }, { ...apply, confirm: true, previewId: "invalid" }]) {
+      expect((await POST(post(body))).status).toBe(400);
+    }
+    expect((await POST(post(preview, "https://foreign.test"))).status).toBe(403);
+    mocks.rate.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect((await POST(post(preview))).status).toBe(429);
+    expect(mocks.previewMaintenance).not.toHaveBeenCalled();
+    expect(mocks.applyMaintenance).not.toHaveBeenCalled();
+  });
+
+  it("returns the maintenance stale-preview conflict without retrying the request", async () => {
+    const previewId = "b".repeat(64);
+    mocks.applyMaintenance.mockRejectedValueOnce(new EscalaError(409, "TURNO_MAINTENANCE_STALE", "A prévia mudou."));
+    const response = await POST(post({ action: "APPLY_CATALOG_MAINTENANCE", operation: "BY_TIME", previewId, confirm: true }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "TURNO_MAINTENANCE_STALE" } });
+    expect(mocks.applyMaintenance).toHaveBeenCalledExactlyOnceWith(actor, "BY_TIME", previewId);
+    expect(mocks.previewMaintenance).not.toHaveBeenCalled();
+  });
+
+  it("reports why a maintenance preview is blocked but accepts no empty confirmation token", async () => {
+    const operation = "DELETE_UNUSED";
+    const plan = { previewId: "", operation, changes: [], protectedCount: 2, blockedReason: "Referência precisa de revisão." };
+    mocks.previewMaintenance.mockResolvedValueOnce(plan);
+    const response = await POST(post({ action: "PREVIEW_CATALOG_MAINTENANCE", operation }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(plan);
+    expect((await POST(post({ action: "APPLY_CATALOG_MAINTENANCE", operation, previewId: "", confirm: true }))).status).toBe(400);
+    expect(mocks.applyMaintenance).not.toHaveBeenCalled();
   });
 
   it("accepts only a start date when previewing a continuing shift", async () => {

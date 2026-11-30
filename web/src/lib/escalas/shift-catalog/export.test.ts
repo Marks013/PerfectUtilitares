@@ -16,7 +16,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: { userId: "u1", tenantId: "t1", admin: true } }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 vi.mock("../service", () => ({ getEscala: state.getEscala }));
-vi.mock("./catalog", () => ({ storeTurnoManifest: state.store, readTurnoManifest: state.read }));
+vi.mock("./catalog", () => ({ storeTurnoManifest: state.store, readTurnoManifest: state.read, turnoCatalogStamp: async () => "catalog-stamp" }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 function workspace(revision = 3): EscalaWorkspace {
@@ -134,7 +134,7 @@ describe("turn TXT manifest", () => {
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
     expect(manifest.rowCount).toBe(2);
     expect(manifest.omissions).toEqual([]);
-    expect(state.store).toHaveBeenCalledWith(actor, expect.objectContaining({ month: 12, year: 2026, rowsHash: expect.any(String) }), expect.any(Date));
+    expect(state.store).toHaveBeenCalledWith(actor, expect.objectContaining({ month: 12, year: 2026, rowsHash: expect.any(String) }), expect.any(Date), "catalog-stamp");
   });
 
   it("ignores AFASTADOS even from old explicit selections and neither lists nor exports their clocks", async () => {

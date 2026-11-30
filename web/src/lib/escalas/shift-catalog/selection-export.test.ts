@@ -11,14 +11,18 @@ const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; rev
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: state.actor }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
-vi.mock("@/lib/prisma", () => ({ prisma: {
+vi.mock("@/lib/prisma", () => {
+  const tx = {
   $queryRaw: state.queryRaw,
+  $executeRaw: async () => 0,
   user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy },
   escalaBranchAccess: { findMany: state.grants },
   escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: async () => null },
   shiftCatalogEntry: { findMany: state.catalog, count: state.count }, turnoExportManifest: { create: state.create, findFirst: state.read },
-} }));
+  };
+  return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
+});
 const rows = [
   { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
   { code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 },
@@ -63,8 +67,8 @@ beforeEach(() => {
     const scope = where.tenantId_workspaceId_revision, row = scope.tenantId === "t" && state.sources.get(scope.workspaceId);
     return row && row.revision === scope.revision ? { input: row.input, status: "DRAFT", revision: row.revision, createdAt: new Date("2026-12-01"), approvedPolicyVersionId: null } : null;
   });
-  state.catalog.mockImplementation(async ({ where }) => rows.filter(row => where.tenantId === "t" && where.OR.some((condition: Record<string, number>) =>
-    Object.entries(condition).every(([field, value]) => row[field as keyof typeof row] === value))));
+  state.catalog.mockImplementation(async ({ where }) => rows.filter(row => where.tenantId === "t" && (!where.OR || where.OR.some((condition: Record<string, number>) =>
+    Object.entries(condition).every(([field, value]) => row[field as keyof typeof row] === value)))));
   state.count.mockImplementation(async ({ where }) => rows.filter(row => where.tenantId === "t" && (!where.code || where.code.in.includes(row.code))).length);
   state.create.mockImplementation(async ({ data }) => { const id = `manifest-${state.manifests.size + 1}`; state.manifests.set(id, data); return { id }; });
   state.read.mockImplementation(async ({ where }) => { const data = state.manifests.get(where.id) as Record<string, unknown> | undefined;

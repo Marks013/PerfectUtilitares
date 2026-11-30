@@ -51,6 +51,13 @@ function updateExisting(
   previous: WorkforcePerson, { branchCode, source }: { branchCode: string; source: SourceRow },
 ): WorkforcePerson {
   const employee = previous.employee;
+  const fixed = employee.fixedImportedShiftId;
+  const retainChosenClock = branchCode === previous.branchCode && fixed
+    && employee.shiftIds.length === 1 && employee.shiftIds[0] === fixed
+    && employee.originalShiftIds?.length === 1 && employee.originalShiftIds[0] === fixed
+    && employee.scheduleMode === "TIMED" && source.scheduleMode === "TIMED" && source.shiftIds.length > 0
+    && (employee.weeklyHoursMode === "INDIVIDUAL" || employee.weeklyHours === source.weeklyHours)
+    && stableEscalaJson(employee.sourceSchedule) === stableEscalaJson(source.sourceSchedule);
   const previousBranchCodes = branchCode === previous.branchCode ? previous.previousBranchCodes
     : [...new Set([...(previous.previousBranchCodes ?? []), previous.branchCode])].filter(code => code !== branchCode).sort();
   // Keep the official identity and inherited policy. The file only updates the supplied team data.
@@ -65,9 +72,10 @@ function updateExisting(
       role: source.role,
       ...(employee.weeklyHoursMode === "INDIVIDUAL" ? {} : { weeklyHours: source.weeklyHours }),
       leadership: branchCode === previous.branchCode && employee.leadership?.source === "MANUAL" ? employee.leadership : source.leadership,
-      shiftIds: source.shiftIds,
-      originalShiftIds: undefined,
-      fixedImportedShiftId: undefined,
+      // An identical official clock is not a request to undo an explicit local choice.
+      shiftIds: retainChosenClock ? employee.shiftIds : source.shiftIds,
+      originalShiftIds: retainChosenClock ? employee.originalShiftIds : undefined,
+      fixedImportedShiftId: retainChosenClock ? fixed : undefined,
       scheduleMode: source.scheduleMode,
       sourceSchedule: source.sourceSchedule,
       planningEnabled: employee.planningEnabled === false && !employee.planningExclusionReason ? false : source.planningEnabled,

@@ -6,20 +6,17 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AppNavigation } from "@/components/app-navigation";
 import { AppNavLink } from "@/components/app-nav-link";
 import { isEventsEnabled } from "@/lib/presence/feature";
-
-const publicNavItems = [
-  { href: "/fotos", label: "Fotos 3x4" },
-  { href: "/pdf", label: "Manutenção de PDFs" },
-  { href: "/unimed", label: "Unimed" },
-  { href: "/reajuste-salarial", label: "Reajuste" },
-  { href: "/escala", label: "Escalas 5×2 · Acesso restrito" },
-];
+import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const activeSession = session?.user.status !== "ACTIVE" ? null : session;
   const navItems = [
-    ...publicNavItems,
+    { href: "/fotos", label: "Fotos 3x4" },
+    { href: "/pdf", label: "Manutenção de PDFs" },
+    { href: "/unimed", label: "Unimed" },
+    ...(isReajusteSalarialEnabled() ? [{ href: "/reajuste-salarial", label: "Reajuste" }] : []),
+    { href: "/escala", label: "Escalas 5×2 · Acesso restrito" },
     ...(activeSession ? [{ href: "/conta", label: "Conta" }] : []),
     ...(activeSession?.user.role === "ADMIN"
       ? [

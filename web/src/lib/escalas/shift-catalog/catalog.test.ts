@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createTurnoCatalogEntry, getActiveTurnoCatalogEntry, readTurnoManifest, setTurnoCatalogArchived, storeTurnoManifest, syncTurnoCatalog } from "./catalog";
+import { createTurnoCatalogEntry, getActiveTurnoCatalogEntry, readTurnoManifest, setTurnoCatalogArchived, storeTurnoManifest, syncTurnoCatalog, turnoCatalogStamp } from "./catalog";
 vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(),
   requireEscalaCapability: async (actor: { admin: boolean }) => {
     if (!actor.admin) { const { EscalaError } = await import("../errors"); throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administrador define turnos."); }
@@ -251,7 +251,7 @@ describe("turn catalog registration", () => {
   it("binds manifests to account or operational session identity", async () => {
     const owner = actor("t1", "u1", "account-session-1");
     const payload = { version: 1 as const, month: 12, year: 2026, selections: [], rowsHash: "hash" };
-    const manifestId = await storeTurnoManifest(owner, payload, new Date(Date.now() + 60_000));
+    const manifestId = await storeTurnoManifest(owner, payload, new Date(Date.now() + 60_000), await turnoCatalogStamp(owner));
     expect(state.manifest).toMatchObject({
       createdByUserId: "u1",
       createdByAccountSessionId: "account-session-1",
@@ -263,9 +263,19 @@ describe("turn catalog registration", () => {
     await expect(readTurnoManifest(actor("t2", "u1", "account-session-1"), manifestId)).rejects.toMatchObject({ code: "TURNO_MANIFEST_NOT_FOUND" });
 
     const operationalOwner = actor("t1", null, undefined, "module-session-1");
-    const operationalId = await storeTurnoManifest(operationalOwner, payload, new Date(Date.now() + 60_000));
+    const operationalId = await storeTurnoManifest(operationalOwner, payload, new Date(Date.now() + 60_000), await turnoCatalogStamp(operationalOwner));
     await expect(readTurnoManifest(operationalOwner, operationalId)).resolves.toEqual(payload);
     await expect(readTurnoManifest(actor("t1", null, undefined, "module-session-2"), operationalId)).rejects.toMatchObject({ code: "TURNO_MANIFEST_NOT_FOUND" });
+  });
+
+  it("does not store a TXT manifest prepared before the schedule codes were rearranged", async () => {
+    const owner = actor("t1");
+    state.entries.set("t1", [{ code: 1501, firstIn: 480, firstOut: 720, secondIn: 0, secondOut: 0 }]);
+    const stamp = await turnoCatalogStamp(owner);
+    state.entries.set("t1", [{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 0, secondOut: 0 }]);
+    await expect(storeTurnoManifest(owner, { version: 1, month: 12, year: 2026, selections: [], rowsHash: "hash" }, new Date(Date.now() + 60_000), stamp))
+      .rejects.toMatchObject({ code: "TURNO_MANIFEST_STALE" });
+    expect(state.manifest).toBeNull();
   });
 
   it("does not bootstrap disposable November references", async () => {

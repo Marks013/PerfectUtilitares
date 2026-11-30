@@ -44,7 +44,7 @@ describe("automatic clock repairs", () => {
     const proposal = { id: `prep-${(hash >>> 0).toString(16)}`, name: "Legacy", segments };
     const original = structuredClone(proposal);
     const repaired = refreshProposedWorkBlocks(person, proposal, blocks, 1080, 60, 120);
-    expect(repaired.segments.filter(s => s.kind === "BREAK")).toEqual([{ start: 672, end: 732, kind: "BREAK" }]);
+    expect(repaired.segments.filter(s => s.kind === "BREAK")).toEqual([{ start: 670, end: 730, kind: "BREAK" }]);
     expect(repaired.segments.at(-1)?.end).toBe(984);
     expect(refreshProposedWorkBlocks(person, repaired, blocks, 1080, 60, 120)).toEqual(repaired);
     expect(proposal).toEqual(original);
@@ -137,6 +137,31 @@ describe("automatic split-shift work-block preference", () => {
     expect(result.policy.allowShortMealSimulation).toBeUndefined();
     expect(input).toEqual(original);
   });
+  it.each([714, 716])("rounds a new lunch starting at civil minute %i without rounding paid work", minute => {
+    const input = fixture();
+    input.shifts[0].segments = [{ start: 450, end: minute, kind: "WORK" }, { start: minute, end: minute + 120, kind: "BREAK" },
+      { start: minute + 120, end: 1020, kind: "WORK" }];
+    const before = structuredClone(input);
+    const value = prepareRoster(input, 42, "EXCLUDE", "PRESERVE_START");
+    const shift = value.shifts.find(item => item.id === value.employees[0].shiftIds[0]);
+    expect(shift?.segments).toEqual([{ start: 450, end: 715, kind: "WORK" }, { start: 715, end: 835, kind: "BREAK" },
+      { start: 835, end: 1074, kind: "WORK" }]);
+    expect(paid(value, value.employees[0].shiftIds[0])).toBe(504);
+    expect(input).toEqual(before);
+  });
+
+  it("rounds a new meal length within its limits while keeping a non-grid closing and exact work duration", () => {
+    const input = fixture(); input.storeClosingMinutes = 1051; input.policy.minMealMinutes = 61;
+    input.shifts[0].segments = [{ start: 495, end: 720, kind: "WORK" }, { start: 720, end: 783, kind: "BREAK" },
+      { start: 783, end: 1053, kind: "WORK" }];
+    const value = prepareRoster(input, 42, "EXCLUDE", "PRESERVE_END");
+    const shift = value.shifts.find(item => item.id === value.employees[0].shiftIds[0]);
+    expect(shift?.segments.at(-1)?.end).toBe(1051);
+    const meal = shift?.segments.find(part => part.kind === "BREAK");
+    expect(meal && [meal.start % 5, meal.end % 5, meal.end - meal.start]).toEqual([0, 0, 65]);
+    expect(paid(value, value.employees[0].shiftIds[0])).toBe(504);
+  });
+
   it.each([200, 210, 220, 230, 240])("balances a %i-minute opening block into exact 8h24 without moving endpoints", firstMinutes => {
     const input = fixture();
     input.shifts[0].segments = [{ start: 420, end: 420 + firstMinutes, kind: "WORK" },
@@ -149,7 +174,7 @@ describe("automatic split-shift work-block preference", () => {
     expect(shift?.segments[0].start).toBe(420);
     expect(shift?.segments.at(-1)?.end).toBe(1044);
     expect(shift?.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))
-      .toEqual([Math.max(234, firstMinutes), 504 - Math.max(234, firstMinutes)]);
+      .toEqual([Math.max(235, firstMinutes), 504 - Math.max(235, firstMinutes)]);
     expect(shift.segments[1].end - shift.segments[1].start).toBe(120);
     expect(paid(result, result.employees[0].shiftIds[0])).toBe(504);
     expect(input).toEqual(before);
@@ -164,12 +189,12 @@ describe("automatic split-shift work-block preference", () => {
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
     legacy.shifts[0].segments = [{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" }, { start: 740, end: 980, kind: "WORK" }];
     const result = prepareRoster(legacy, 42, "EXCLUDE", "PRESERVE_START");
-    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 654, kind: "WORK" }, { start: 654, end: 774, kind: "BREAK" }, { start: 774, end: 1044, kind: "WORK" }]);
+    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 655, kind: "WORK" }, { start: 655, end: 775, kind: "BREAK" }, { start: 775, end: 1044, kind: "WORK" }]);
   });
-  it("supports 44h as 8h48 with blocks of 4h18 and 4h30, without changing the unpaid meal", () => {
+  it("supports exact 8h48 with rounded lunch and paid blocks within 4h30", () => {
     const result = prepareRoster(fixture("2026-11-02", 44), 44, "EXCLUDE", "PRESERVE_START");
     const shift = result.shifts[0];
-    expect(shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)).toEqual([258, 270]);
+    expect(shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)).toEqual([260, 268]);
     expect(shift.segments[1].end - shift.segments[1].start).toBe(120);
     expect(paid(result, shift.id)).toBe(528);
   });
@@ -207,7 +232,7 @@ describe("branch-wide proposal preparation", () => {
     input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
     expect(prepareRoster(input, 42).employees[0].planningEnabled).toBe(false);
   });
-  it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 626]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
+  it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 625]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
     const input = fixture();
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "0026", description: "Referência", weekday: "07:00-11:00 / 13:00-16:20", saturday: "07:00-11:00" };
     const prepared = prepareRoster(input, 42, "EXCLUDE", strategy);

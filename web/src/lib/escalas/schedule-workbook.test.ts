@@ -71,7 +71,52 @@ describe("round trip do XLSX de planejamento", () => {
     const clocks = new Map(visibleDates(source.input).map(date => [date, long]));
     rows = [{ ...rows[0], clocks }, { ...rows[0], registration: "0002", line: 6, clocks }];
     expect(() => planScheduleWorkbook(source.input, rows, new Map()))
-      .toThrow(/2 linhas com mais de 04:30 no mesmo período/);
+      .toThrow(expect.objectContaining({
+        message: expect.stringContaining("2 linhas com mais de 04:30 no mesmo período"),
+        details: { issues: [rows[0].line, 6].map(line => ({
+          line, message: expect.any(String), clock: long, workMinutes: 504,
+          periods: [{ period: "BEFORE", start: "09:00", end: "13:40", minutes: 280, maxMinutes: 270 }],
+        })) },
+      }));
+  });
+
+  it.each([
+    { marks: ["08:00", "12:31", "13:31", "18:02"] as const, periods: [
+      { period: "BEFORE", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+      { period: "AFTER", start: "13:31", end: "18:02", minutes: 271, maxMinutes: 270 },
+    ] },
+    { marks: ["08:00", "10:20", "10:20", "12:31"] as const, periods: [
+      { period: "CONTINUOUS", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+    ] },
+    { marks: ["08:00", "12:31", "00:00", "00:00"] as const, periods: [
+      { period: "CONTINUOUS", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+    ] },
+  ])("detalha todos os trechos excedentes de $marks sem descontar um intervalo inexistente", async ({ marks, periods }) => {
+    const source = fixture();
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
+    const row = rows[0];
+    const invalid = { ...row, clocks: new Map(row.dates.map(date => [date, marks])) };
+    expect(() => planScheduleWorkbook(source.input, [invalid], new Map())).toThrow(expect.objectContaining({
+      status: 422,
+      details: { issues: [expect.objectContaining({ line: row.line, clock: marks, periods })] },
+    }));
+  });
+
+  it("inclui o diagnóstico de cada linha mesmo quando o resumo abrevia a lista", async () => {
+    const source = fixture();
+    const [parsed] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
+    const marks = ["08:00", "13:00", "14:00", "17:24"] as const;
+    const original = source.input.employees[0];
+    source.input.employees = Array.from({ length: 12 }, (_, index) => ({
+      ...original, id: `p${index}`, registration: `r${index}`,
+    }));
+    const rows = source.input.employees.map((person, index) => ({
+      ...parsed, line: index + 5, registration: person.registration, clocks: new Map(parsed.dates.map(date => [date, marks])),
+    }));
+    expect(() => planScheduleWorkbook(source.input, rows, new Map())).toThrow(expect.objectContaining({
+      message: expect.stringContaining("e mais 2"),
+      details: { issues: rows.map(({ line }) => expect.objectContaining({ line, clock: marks })) },
+    }));
   });
 
   it("usa F da aba Escala, ignora Txx e sugere uma folga fixa editável após três semanas", async () => {

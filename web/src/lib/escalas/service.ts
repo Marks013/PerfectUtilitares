@@ -18,6 +18,7 @@ import { publishedPlanningContext } from "./continuity";
 import { planningContext } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
 import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
+import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "./employee-removal";
@@ -180,7 +181,6 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
   if (!actor.admin && !approvedPolicyVersionId && !scopedMonth) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Selecione uma configuração aprovada pelo administrador.");
   if (!approvedPolicyVersionId && !origin) assertNoNewManualHolidayRest(undefined, input);
   input = materializeManualShiftOverrides(input);
-  await assertManualCatalogSelections(actor, input);
   // Coverage provenance belongs to each row; legacy global review never promotes estimates.
   input = preserveCalendarSourceContext(input, publishedPlanningContext(input, []));
   let importedFrom: { workspaceId: string; revision: number } | undefined;
@@ -240,7 +240,11 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       }
     }
     const projection = base ? projectWorkforceForDraft(input, carryWorkforceState(input, originWorkforce), base) : null;
-    if (projection) input = projection.input;
+    if (projection) {
+      if (applicableApproval) assertApprovedWorkforceClocks(input, projection.input, applicableApproval);
+      input = projection.input;
+    }
+    await assertManualCatalogSelections(actor, input, undefined, tx);
     const created = await tx.escalaWorkspace.create({ data: {
       tenantId: actor.tenantId, branchCode: input.branchCode, branchName: input.branchName,
       startDate: input.startDate, endDate: input.endDate, ...(projection ? { workforceState: projection.state } : {}),
@@ -530,7 +534,6 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     const { assertLocalShiftCatalogIntegrity } = await import("./shift-catalog/local-integrity");
     assertLocalShiftCatalogIntegrity(current.input, input);
   }
-  if (!workbook) await assertManualCatalogSelections(actor, input, current.input);
   const manualReferenceIssue = manualShiftIssues(input)[0];
   if (manualReferenceIssue) throw new EscalaError(422, manualReferenceIssue.code, manualReferenceIssue.message);
   const manualAssignmentIssue = manualAssignmentIssues(input)[0];
@@ -584,9 +587,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       await requireEscalaCapability(actor, "import.manage", undefined, tx);
       for (const capability of ["schedule.apply", "shift.manage", "employee.manage"] as const) await requireEscalaCapability(actor, capability, input.branchCode, tx);
       input = await workbook.bind(tx, input);
-      await assertManualCatalogSelections(actor, input, current.input, tx);
       validation = validateEscala(input);
     }
+    await assertManualCatalogSelections(actor, input, current.input, tx);
     if (absence) {
       await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
       await assertNoPublishedAbsenceChanges(tx, actor.tenantId, id, current.input, absence);

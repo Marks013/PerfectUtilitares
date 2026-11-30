@@ -8,6 +8,7 @@ import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./ty
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
 import { materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
+import { workforceClock } from "./workforce-clock";
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
 export function planningWeeklyHours(person: EscalaEmployee, savedDefault: WeeklyHours, requested: WeeklyHours): Pick<EscalaEmployee, "weeklyHours" | "weeklyHoursMode"> {
   if (person.weeklyHoursMode === "INDIVIDUAL") return { weeklyHours: person.weeklyHours, weeklyHoursMode: "INDIVIDUAL" };
@@ -140,6 +141,7 @@ export function refreshProposedWorkBlocks(person: EscalaEmployee, proposal: Esca
       ? adjustedShifts(proposal, minutes(proposal), "PRESERVE_START", true, closing, minimumMeal, maximumMeal)[0] ?? proposal : proposal;
   }
   if (!proposal.id.startsWith("prep-") || proposal.id !== shiftId(proposal)) return proposal;
+  if (!enabled || !requiresWorkBlockBalance(proposal)) return proposal;
   const source = originalShift(person);
   if (!source) return proposal;
   const referenceMeal = Math.max(0, ...proposal.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start));
@@ -160,8 +162,59 @@ export function requiresWorkBlockBalance(shift: EscalaShift): boolean {
     && (first.end - first.start > 270 || last.end - last.start > 270);
 }
 
+const MEAL_CLOCK_STEP = 5;
+const floorMealClock = (minutes: number) => Math.floor(minutes / MEAL_CLOCK_STEP) * MEAL_CLOCK_STEP;
+const ceilMealClock = (minutes: number) => Math.ceil(minutes / MEAL_CLOCK_STEP) * MEAL_CLOCK_STEP;
+const nearestMealClock = (minutes: number) => Math.round(minutes / MEAL_CLOCK_STEP) * MEAL_CLOCK_STEP;
+
+/** Round lunch markings on a new proposal, not the work duration or an existing clock. */
+function fitAutomaticMealClock(shift: EscalaShift, anchor: "arrival" | "departure",
+  earliest: number, latest: number, minimumMeal: number, maximumMeal: number): boolean {
+  // Match the planning meal definition: the longest unpaid interval between work.
+  const parts = shift.segments;
+  let mealIndex = -1;
+  for (let i = 1; i < parts.length - 1; i++) {
+    if (parts[i].kind === "BREAK" && (mealIndex < 0 || parts[i].end - parts[i].start > parts[mealIndex].end - parts[mealIndex].start)) mealIndex = i;
+  }
+  if (mealIndex < 0) return true;
+  const [first, meal, last] = parts.slice(mealIndex - 1, mealIndex + 2);
+  if (meal.start % MEAL_CLOCK_STEP === 0 && meal.end % MEAL_CLOCK_STEP === 0) return true;
+  if (first.kind !== "WORK" || last.kind !== "WORK" || first.end !== meal.start || meal.end !== last.start) return false;
+  const target = first.end - first.start + last.end - last.start;
+  earliest += first.start - parts[0].start;
+  latest -= (parts.at(-1)?.end ?? last.end) - last.end;
+  const oldMeal = meal.end - meal.start;
+  const minLength = ceilMealClock(Math.max(1, minimumMeal));
+  const maxLength = floorMealClock(Math.min(maximumMeal, latest - earliest - target));
+  if (minLength > maxLength) return false;
+  const lengths = [...new Set([floorMealClock(oldMeal), ceilMealClock(oldMeal)].map(length => Math.max(minLength, Math.min(maxLength, length))))];
+  const options = lengths.flatMap(length => {
+    const desiredStart = anchor === "arrival" ? first.start : last.end - target - length;
+    const start = Math.max(earliest, Math.min(desiredStart, latest - target - length));
+    const lower = ceilMealClock(start + Math.max(1, target - MAX_TURNO_WORK_BLOCK_MINUTES));
+    const upper = floorMealClock(start + Math.min(MAX_TURNO_WORK_BLOCK_MINUTES, target - 1));
+    if (lower > upper) return [];
+    const mealStart = Math.max(lower, Math.min(upper, nearestMealClock((meal.start + meal.end - length) / 2)));
+    return [{ start, end: start + target + length, mealStart, mealEnd: mealStart + length }];
+  });
+  const selected = options.sort((a, b) => {
+    const anchorDistance = (option: typeof a) => anchor === "arrival" ? Math.abs(option.start - first.start) : Math.abs(option.end - last.end);
+    const mealDistance = (option: typeof a) => Math.abs(option.mealStart - meal.start) + Math.abs(option.mealEnd - meal.end);
+    return anchorDistance(a) - anchorDistance(b) || mealDistance(a) - mealDistance(b) || a.mealStart - b.mealStart;
+  })[0];
+  if (!selected) return false;
+  const before = selected.start - first.start, after = selected.end - last.end;
+  for (const part of parts.slice(0, mealIndex - 1)) { part.start += before; part.end += before; }
+  for (const part of parts.slice(mealIndex + 2)) { part.start += after; part.end += after; }
+  first.start = selected.start;
+  first.end = meal.start = selected.mealStart;
+  meal.end = last.start = selected.mealEnd;
+  last.end = selected.end;
+  return true;
+}
+
 /** Candidate proposals only: bound unpaid meals without changing paid minutes or imported evidence. */
-function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", simulation = false, closing = 1320, minimumMeal = 0, maximumMeal = Infinity, deferSelection = false): EscalaShift[] {
+function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", simulation = false, closing = 1320, minimumMeal = 0, maximumMeal = Infinity, deferSelection = false, existing?: ReadonlyMap<string, EscalaShift>): EscalaShift[] {
   const delta = target - minutes(source);
   const positions = source.segments.flatMap((segment, index) => segment.kind === "WORK" ? [index] : []);
   if (!positions.length || (!simulation && source.segments.some((segment) => segment.kind !== "BREAK" && segment.start < 300))) return [];
@@ -214,6 +267,12 @@ function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | 
     fitProposalToClosing(copy, closing);
     if (copy.segments.some((segment, index) => segment.end <= segment.start || segment.start < (simulation ? 0 : 300) || segment.end > (simulation ? 2880 : 1320)
       || (index > 0 && segment.start < copy.segments[index - 1].end))) continue;
+    const previous = existing?.get(preparedShiftSignature(copy));
+    if (previous) {
+      if (!results.some(item => item.id === previous.id)) results.push(previous);
+      continue;
+    }
+    if (!fitAutomaticMealClock(copy, anchor, simulation ? 0 : 300, Math.min(closing, simulation ? 2880 : 1320), minimumMeal, maximumMeal)) continue;
     copy.id = shiftId(copy);
     copy.name = `Proposta ${Math.floor(target / 60)}h${String(target % 60).padStart(2, "0")} · ${shiftedForClosing ? "ajustada ao fechamento" : anchor === "arrival" ? "entrada mantida" : "saída mantida"}`;
     if (!results.some((item) => preparedShiftSignature(item) === preparedShiftSignature(copy))) results.push(copy);
@@ -227,21 +286,28 @@ export function isGeneratedMixed42Shift(id: string): boolean {
 }
 
 /** Fit the fixed 3h interval without inventing a night schedule. */
-function longMixedShifts(source: EscalaShift, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", closing: number): EscalaShift[] {
+function longMixedShifts(source: EscalaShift, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", closing: number, existing: ReadonlyMap<string, EscalaShift>): EscalaShift[] {
   const paid = source.segments.filter(segment => segment.kind !== "BREAK");
   if (!paid.length) return [];
   const starts = new Set([
     ...(strategy !== "PRESERVE_END" ? [paid[0].start] : []),
     ...(strategy !== "PRESERVE_START" ? [paid[paid.length - 1].end - 720] : []),
   ]);
-  return [...new Set([...starts].map(start => Math.min(start, Math.min(closing, 1320) - 720)))].filter(start => start >= 300).map(start => {
-    const shift: EscalaShift = { id: "", name: "Proposta 9h · intervalo de 3h", segments: [
+  const latest = Math.min(closing, 1320) - 720;
+  const at = (start: number): EscalaShift => ({ id: "", name: "Proposta 9h · intervalo de 3h", segments: [
       { start, end: start + 270, kind: "WORK" },
       { start: start + 270, end: start + 450, kind: "BREAK" },
       { start: start + 450, end: start + 720, kind: "WORK" },
-    ] };
-    return { ...shift, id: shiftId(shift).replace("prep-", "mixed42-") };
+    ] });
+  const candidates = [...starts].flatMap(start => {
+    const previous = existing.get(preparedShiftSignature(at(Math.min(start, latest))));
+    if (previous && isGeneratedMixed42Shift(previous.id) && previous.segments[0].start >= 300) return [previous];
+    const rounded = Math.min(nearestMealClock(start), floorMealClock(latest));
+    if (rounded < 300) return [];
+    const shift = at(rounded);
+    return [{ ...shift, id: shiftId(shift).replace("prep-", "mixed42-") }];
   });
+  return [...new Map(candidates.map(shift => [shift.id, shift])).values()];
 }
 
 /** One explicit branch action, without claiming imported schedules or contracts were confirmed. */
@@ -261,7 +327,8 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     const eligible = applyRestEligibility(person);
     if (eligible.planningEnabled === false) return eligible;
     if ((person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return { ...person, planningEnabled: true, planningExclusionReason: undefined, shiftIds: [] };
-    const source = originalShift(person);
+    const configured = workforceClock(person, shifts);
+    const source = configured ?? originalShift(person);
     const originalShiftIds = !person.sourceSchedule ? person.manualShiftBaseIds ?? person.originalShiftIds : undefined;
     const base = person.sourceSchedule ? (source ? [source] : []) : (originalShiftIds ?? person.shiftIds)
       .filter(id => !isGeneratedMixed42Shift(id)).map(id => shifts.get(id))
@@ -273,6 +340,10 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     if (needsDefault && missingSchedule === "EXCLUDE") return { ...person, planningEnabled: false,
       planningExclusionReason: !base.length ? "Horário não definido no FPRE136" : "Jornada curta: não ampliada automaticamente" };
     const sources = needsDefault ? [defaultShift()] : base;
+    const existing = new Map(person.shiftIds.flatMap(id => {
+      const shift = shifts.get(id);
+      return shift ? [[preparedShiftSignature(shift), shift] as const] : [];
+    }));
     const reference = planningWeeklyHours(person, input.defaultWeeklyHours, hours);
     const { weeklyHours } = reference;
     const targets = new Set<number>();
@@ -294,13 +365,13 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
         && fitsStoreClosing(source, closing)
         && !(input.policy.limitContinuousWorkBlocks === true && requiresWorkBlockBalance(source))
         ? [source] : adjustedShifts(source, target, strategy, input.simulation, closing,
-          minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true);
+          minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true, existing);
     }));
     // Old drafts lacking provenance cannot recover discarded manual references.
-    const retainedOriginalIds = person.manualShiftOverrides?.length ? person.originalShiftIds ?? [...person.shiftIds] : needsLong && !person.sourceSchedule
+    const retainedOriginalIds = configured ? person.originalShiftIds : person.manualShiftOverrides?.length ? person.originalShiftIds ?? [...person.shiftIds] : needsLong && !person.sourceSchedule
       ? originalShiftIds ?? (!person.shiftIds.some(isGeneratedMixed42Shift) ? [...person.shiftIds] : undefined)
       : undefined;
-    const long = needsLong ? sources.flatMap(source => longMixedShifts(source, strategy, closing)) : [];
+    const long = needsLong ? sources.flatMap(source => longMixedShifts(source, strategy, closing, existing)) : [];
     let candidates = needsLong ? (long.length && ordinary.length ? [...long, ...ordinary] : []) : ordinary;
     if (!candidates.length && !needsLong && missingSchedule === "BRANCH_DEFAULT") candidates = [...targets].flatMap((target) => adjustedShifts(defaultShift(), target, strategy, input.simulation, closing,
       minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true));

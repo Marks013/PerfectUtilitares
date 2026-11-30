@@ -4,10 +4,11 @@ class CatalogRequestError extends Error {
 
 export const CATALOG_REQUEST_TIMEOUT_MS = 15_000;
 
-async function bounded<T>(signal: AbortSignal | null | undefined, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function bounded<T>(signal: AbortSignal | null | undefined, operation: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = CATALOG_REQUEST_TIMEOUT_MS): Promise<T> {
   const deadline = new AbortController();
   const combined = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
-  const timer = setTimeout(() => deadline.abort(new DOMException("A consulta demorou além do esperado. Tente novamente.", "TimeoutError")), CATALOG_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => deadline.abort(new DOMException("A consulta demorou além do esperado. Tente novamente.", "TimeoutError")), timeoutMs);
   let onAbort: () => void = () => undefined;
   const cancelled = new Promise<never>((_, reject) => { onAbort = () => reject(combined.reason); combined.addEventListener("abort", onAbort, { once: true }); });
   try { combined.throwIfAborted(); return await Promise.race([operation(combined), cancelled]); }
@@ -31,8 +32,8 @@ async function readJson<T>(response: Response, signal: AbortSignal): Promise<T> 
   return body as T;
 }
 
-export async function catalogRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  return bounded(init?.signal, async signal => readJson<T>(await fetch(url, { cache: "no-store", ...init, signal }), signal));
+export async function catalogRequest<T>(url: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+  return bounded(init?.signal, async signal => readJson<T>(await fetch(url, { cache: "no-store", ...init, signal }), signal), timeoutMs);
 }
 
 export async function catalogBytes(url: string, signal: AbortSignal): Promise<Uint8Array> {
@@ -47,8 +48,8 @@ export async function catalogBytes(url: string, signal: AbortSignal): Promise<Ui
   });
 }
 
-export function catalogPost<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  return catalogRequest<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+export function catalogPost<T>(url: string, body: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
+  return catalogRequest<T>(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, timeoutMs);
 }
 
 export function catalogError(error: unknown) {

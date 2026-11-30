@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "./route";
 
 const calls = vi.hoisted(() => ({ guard: vi.fn(), limit: vi.fn(), user: vi.fn(), policy: vi.fn(), session: vi.fn(),
-  lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn() }));
+  lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: calls.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: calls.limit }));
 vi.mock("@/lib/prisma", () => {
   const db = { $executeRaw: calls.lock, $queryRaw: vi.fn(), user: { findFirst: calls.user }, escalaModuleAccessPolicy: { findUnique: calls.policy },
     escalaModuleSession: { findFirst: calls.session }, escalaWorkforce: { findUnique: calls.find, create: calls.create, updateMany: calls.update },
-    auditLog: { create: calls.audit } };
+    shiftCatalogEntry: { findUnique: calls.catalogFind }, auditLog: { create: calls.audit } };
   return { prisma: { ...db, $transaction: (work: (transaction: typeof db) => unknown) => work(db) } };
 });
 
@@ -36,22 +36,75 @@ function manual(command: object) {
   return new Request(url, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(command) });
 }
 
+function nominalSession(capabilities = ["employee.manage"]) {
+  return { id: "s1", tenantId: "t1", operatorId: "o", permissionVersion: 1, accessPolicyVersion: 1,
+    createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60_000), revokedAt: null,
+    operator: { id: "o", tenantId: "t1", active: true, permissionVersion: 1,
+      branchGrants: [{ tenantId: "t1", operatorId: "o", branchCode: "02", active: true, capabilities }] } };
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   calls.guard.mockResolvedValue({ ok: true, actor: admin });
   calls.limit.mockResolvedValue(null);
   calls.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN", securityVersion: 1 });
   calls.policy.mockResolvedValue({ tenantId: "t1", mode: "SCOPED", version: 1 });
-  calls.session.mockResolvedValue({ id: "s1", tenantId: "t1", operatorId: "o", permissionVersion: 1, accessPolicyVersion: 1,
-    createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60_000), revokedAt: null,
-    operator: { id: "o", tenantId: "t1", active: true, permissionVersion: 1,
-      branchGrants: [{ tenantId: "t1", operatorId: "o", branchCode: "02", active: true, capabilities: ["employee.manage"] }] } });
+  calls.session.mockResolvedValue(nominalSession());
   calls.find.mockResolvedValue(null);
   calls.create.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return data; });
   calls.update.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return { count: 1 }; });
 });
 
 describe("base global de Escalas por HTTP", () => {
+  it("habilita horário existente na filial via POST admin, sem atribuir; operador não habilita", async () => {
+    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const { preview } = await (await POST(upload(importCommand))).json();
+    expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
+    const configUrl = `${url}?branchCode=02`;
+    const before = await (await GET(new Request(configUrl))).json();
+    const command = { action: "ADD_BRANCH_SHIFT", branchCode: "02", expectedRevision: 1, catalogCode: 1510,
+      expectedMarkings: ["09:00", "13:00", "14:00", "18:00"], confirm: true };
+    calls.catalogFind.mockResolvedValue({ code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null });
+    calls.guard.mockResolvedValueOnce({ ok: true, actor: operator });
+    calls.session.mockResolvedValue(nominalSession(["employee.manage", "shift.manage"]));
+    expect((await POST(manual(command))).status).toBe(403);
+    expect(calls.catalogFind).not.toHaveBeenCalled();
+    const result = await POST(manual(command));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ revision: 2, changed: true });
+    const after = await (await GET(new Request(configUrl))).json();
+    expect(after.people).toEqual(before.people);
+    expect(after.catalogs[0].shifts).toEqual([...before.catalogs[0].shifts, expect.objectContaining({
+      name: "09:00 13:00 14:00 18:00",
+    })]);
+  });
+
+  it("aplica o horário padrão da filial pelo operador com as duas capacidades e não altera a referência FPRE136", async () => {
+    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const { preview } = await (await POST(upload(importCommand))).json();
+    expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
+    calls.guard.mockResolvedValue({ ok: true, actor: operator });
+    const configUrl = `${url}?branchCode=02`;
+    const before = await (await GET(new Request(configUrl))).json();
+    const shiftId = before.catalogs[0].shifts[0].id;
+    const command = { action: "SET_PERSON_SHIFT", branchCode: "02", expectedRevision: 1, registration: "0007", shiftId };
+    calls.find.mockClear();
+    expect((await POST(manual(command))).status).toBe(403);
+    calls.session.mockResolvedValue(nominalSession(["employee.manage", "shift.manage"]));
+    expect((await POST(manual({ ...command, branchCode: "03" }))).status).toBe(403);
+    expect(calls.find).not.toHaveBeenCalled();
+    const result = await POST(manual(command));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ revision: 2, changed: true });
+    const after = await (await GET(new Request(configUrl))).json();
+    expect(after.people[0].employee).toMatchObject({
+      shiftIds: [shiftId], originalShiftIds: [shiftId], fixedImportedShiftId: shiftId, sourceSchedule: before.people[0].employee.sourceSchedule,
+    });
+    expect(after.catalogs).toEqual(before.catalogs);
+    expect(await (await POST(manual({ ...command, expectedRevision: 2 }))).json()).toEqual({ revision: 2, changed: false });
+    expect(calls.update).toHaveBeenCalledOnce();
+  });
+
   it("reads revision zero before initialization, only for the operator's branch", async () => {
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const response = await GET(new Request(`${url}?branchCode=02`));

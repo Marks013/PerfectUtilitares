@@ -120,6 +120,7 @@ services:
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3002}
       APP_URL: ${APP_URL:-http://localhost:3002}
       EVENTS_ENABLED: ${EVENTS_ENABLED:-false}
+      REAJUSTE_SALARIAL_ENABLED: ${REAJUSTE_SALARIAL_ENABLED:-false}
       ESCALAS_SOLVER_URL: http://escalas-solver:8080
       ESCALAS_SOLVER_SECRET_FILE: /run/secrets/escalas_solver_secret
       APP_TIME_ZONE: ${APP_TIME_ZONE:-America/Sao_Paulo}

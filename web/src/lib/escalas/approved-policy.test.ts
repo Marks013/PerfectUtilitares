@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addEmployeeFromEscalaApprovedModel, buildEscalaApprovedPolicy,
   createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
 import type { EscalaInput } from "./types";
+import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 
 function request() {
   const input: EscalaInput = {
@@ -40,6 +41,17 @@ function candidate() {
   if (!result.ok) throw new Error("Fixture de aprovação inválida");
   return result.value;
 }
+
+it("does not carry a new workforce clock past the approved period's geometry", () => {
+  const prior = request().input, approval = candidate().snapshot;
+  const next = structuredClone(prior);
+  const shift = { ...next.shifts[0], id: "local-equivalent" };
+  next.shifts.push(shift);
+  next.employees[0].fixedImportedShiftId = shift.id;
+  expect(() => assertApprovedWorkforceClocks(prior, next, approval)).not.toThrow();
+  shift.segments = [{ start: 540, end: 780, kind: "WORK" }];
+  expect(() => assertApprovedWorkforceClocks(prior, next, approval)).toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" }));
+});
 
 describe("approved branch/period policy candidate", () => {
   it("builds a complete typed seed, preserves approved actual continuity and excludes generated roster", () => {

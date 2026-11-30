@@ -10,7 +10,7 @@ from pathlib import Path
 import pdfplumber
 from docx import Document
 from docx.oxml.ns import qn
-from PIL import Image
+from PIL import Image, ImageDraw
 
 spec = importlib.util.spec_from_file_location("word_export", Path(__file__).with_name("office-export-word.py"))
 engine = importlib.util.module_from_spec(spec)
@@ -29,6 +29,13 @@ def make_pdf(path, pages):
     page_ids = []
     for page in pages:
         commands = list(page.get("backgrounds", []))
+        xobjects = f"/Im1 {image} 0 R"
+        if "scan_image" in page:
+            scan = page["scan_image"]
+            payload = scan.tobytes()
+            scanned = add(f"<< /Type /XObject /Subtype /Image /Width {scan.width} /Height {scan.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length {len(payload)} >>\nstream\n".encode() + payload + b"\nendstream")
+            xobjects += f" /Scan {scanned} 0 R"
+            commands.insert(0, "q 600 0 0 800 0 0 cm /Scan Do Q")
         for x, y, text, *style in page.get("texts", []):
             font = style[0] if style else "F1"
             size = style[1] if len(style) > 1 else 10
@@ -39,9 +46,9 @@ def make_pdf(path, pages):
         commands.extend(page.get("commands", []))
         if page.get("image"):
             commands.append("q 60 0 0 40 40 620 cm /Im1 Do Q")
-        stream = "\n".join(commands).encode("latin1")
+        stream = "\n".join(commands).encode("cp1252")
         content = add(f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream")
-        page_ids.append(add(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] {page.get('options', '')} /Resources << /Font << /F1 {regular} 0 R /F2 {bold} 0 R /F3 {italic} 0 R >> /XObject << /Im1 {image} 0 R >> >> /Contents {content} 0 R >>".encode()))
+        page_ids.append(add(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] {page.get('options', '')} /Resources << /Font << /F1 {regular} 0 R /F2 {bold} 0 R /F3 {italic} 0 R >> /XObject << {xobjects} >> >> /Contents {content} 0 R >>".encode()))
     objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
     objects[1] = f"<< /Type /Pages /Kids [{' '.join(f'{index} 0 R' for index in page_ids)}] /Count {len(page_ids)} >>".encode()
     content = b"%PDF-1.4\n"
@@ -163,6 +170,78 @@ class WordExportTests(unittest.TestCase):
         self.assertIn("conversão", " ".join(p.text for p in document.paragraphs))
         _, text = self.render(path)
         self.assertIn("informações", text)
+
+    def test_digital_word_spacing_and_unicode_without_inserting_spaces_at_font_changes(self):
+        document, _, _ = self.convert([{"texts": [
+            (40, 750, "Recibo   açúcar — €"),
+            (40, 720, "A", "F1"), (46.67, 720, "ção", "F2"),
+        ]}])
+        paragraphs = [paragraph.text for paragraph in document.paragraphs]
+        self.assertIn("Recibo   açúcar — €", paragraphs)
+        self.assertIn("Ação", paragraphs)
+        paragraph = document.add_paragraph()
+        engine.font_run(paragraph, "Ac\u0327a\u0303o\ufffe Ω", [])
+        self.assertEqual(paragraph.text, "Ação Ω")
+
+    def test_digital_vector_marks_survive_without_capturing_form_rules(self):
+        document, metrics, _ = self.convert([{"texts": [(40, 750, "Ação")], "lines": [
+            (300, 150, 318, 164), (317, 164, 325, 143), (324, 143, 337, 157),
+            (295, 130, 350, 130),
+        ]}])
+        self.assertEqual(metrics, {"pages": 1, "tables": 0})
+        self.assertEqual(len(document.inline_shapes), 1)
+        self.assertEqual(sum(paragraph.text.count("Ação") for paragraph in document.paragraphs), 1)
+
+    def test_scanned_mark_is_anchored_without_reinserting_the_page_or_duplicate_ocr(self):
+        with Image.new("RGB", (600, 800), "white") as scan:
+            draw = ImageDraw.Draw(scan)
+            draw.text((40, 44), "Recibo de ação", fill="black")
+            draw.line([(320, 330), (330, 342), (344, 317), (354, 343), (380, 330)], fill=(15, 30, 70), width=4)
+            draw.line([(40, 390), (560, 390)], fill="black", width=1)
+            document, metrics, _ = self.convert([{"scan_image": scan, "commands": [
+                "BT 3 Tr /F1 10 Tf 40 750 Td (Recibo de ação) Tj ET",
+            ]}])
+        self.assertEqual(metrics, {"pages": 1, "tables": 0})
+        self.assertEqual("".join(document.element.xpath("//w:t/text()")), "Recibo de ação")
+        anchors = document.element.xpath("//wp:anchor")
+        self.assertEqual(len(anchors), 1)
+        x, y = [int(value) / 12700 for value in anchors[0].xpath("./wp:positionH/wp:posOffset/text() | ./wp:positionV/wp:posOffset/text()")]
+        self.assertTrue(315 <= x <= 323, x)
+        self.assertTrue(313 <= y <= 320, y)
+        blip_ref = anchors[0].xpath(".//a:blip")[0].get(qn("r:embed"))
+        with Image.open(io.BytesIO(document.part.related_parts[blip_ref].blob)) as picture:
+            rgba = picture.convert("RGBA")
+            self.assertLess(rgba.width, 140)
+            self.assertLess(rgba.height, 72)
+            self.assertIn((15, 30, 70, 255), set(rgba.getdata()))
+            self.assertIn(0, rgba.getchannel("A").getextrema())
+
+    def test_scan_crop_masks_recognized_text_even_when_ink_shares_the_same_band(self):
+        from types import SimpleNamespace
+        page = SimpleNamespace(bbox=(0, 0, 600, 800), width=600, height=800)
+        with Image.new("RGB", (600, 800), "white") as scan:
+            draw = ImageDraw.Draw(scan)
+            draw.rectangle((130, 330, 160, 345), fill="black")
+            draw.line([(100, 335), (115, 326), (129, 335), (150, 337), (177, 326), (195, 338)], fill="black", width=3)
+            regions = list(engine.scan_ink_regions(scan, page, [{"x0": 130, "top": 330, "x1": 160, "bottom": 345}], []))
+        self.assertEqual(len(regions), 1)
+        image, (x, y, _, _) = regions[0]
+        with image:
+            self.assertEqual(image.getpixel((150-round(x), 337-round(y)))[3], 0)
+            self.assertEqual(image.getpixel((115-round(x), 326-round(y)))[3], 255)
+
+    def test_scan_with_repeated_years_is_prose_and_keeps_its_graphic(self):
+        with Image.new("RGB", (600, 800), "white") as scan:
+            draw = ImageDraw.Draw(scan)
+            for i in range(6):
+                draw.text((40, 50+i*20), "A operação foi realizada em 2026", fill="black")
+            draw.line([(290, 481), (312, 465), (340, 494), (352, 471), (375, 488)], fill="black", width=3)
+            doc, metrics, _ = self.convert([{"scan_image": scan, "commands": [
+                f"BT 3 Tr /F1 10 Tf 40 {746-i*20} Td (A operação foi realizada em 2026) Tj ET" for i in range(6)
+            ]}])
+        self.assertEqual(metrics, {"pages": 1, "tables": 0})
+        self.assertEqual(sum(value.count("2026") for value in doc.element.xpath("//w:t/text()")), 6)
+        self.assertTrue(doc.element.xpath("//wp:anchor"))
 
     def test_two_physical_pages_do_not_overflow(self):
         pages = [{"texts": [(40, 750-i*14, f"Page{page} Line{i:02d} synthetic paragraph text for pagination check") for i in range(48)]} for page in [1, 2]]

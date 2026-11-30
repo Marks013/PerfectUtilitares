@@ -1,23 +1,39 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
+import { canonicalBranchCode } from "./branch-code";
 import { parseEscalaOperatorAdminCommand } from "./operator-admin-input";
 import { EscalaError } from "./errors";
 
 const modeCommand = z.strictObject({ action: z.literal("SET_ACCESS_MODE"), mode: z.enum(["ADMIN_ONLY", "SCOPED"]),
   expectedVersion: z.number().int().min(0).max(2_147_483_646) });
 const conflict = () => new EscalaError(409, "ESCALA_STALE_REVISION", "O cadastro mudou. Atualize antes de salvar.");
+const operatorOrder = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+function firstActiveBranch(grants: readonly { active: boolean; branchCode: string }[]) {
+  return grants.reduce<string | undefined>((first, grant) => {
+    if (!grant.active) return first;
+    const branch = canonicalBranchCode(grant.branchCode);
+    return branch && (first === undefined || operatorOrder.compare(branch, first) < 0) ? branch : first;
+  }, undefined);
+}
 
 export async function listEscalaOperators(actor: EscalaActor) {
   await requireEscalaCapability(actor, "access.manage");
   const [policy, operators] = await Promise.all([
     prisma.escalaModuleAccessPolicy.findUnique({ where: { tenantId: actor.tenantId } }),
-    prisma.escalaOperator.findMany({ where: { tenantId: actor.tenantId }, orderBy: { usernameNormalized: "asc" },
+    prisma.escalaOperator.findMany({ where: { tenantId: actor.tenantId },
       select: { id: true, usernameNormalized: true, displayName: true, active: true, permissionVersion: true,
         branchGrants: { select: { branchCode: true, active: true, capabilities: true } } } }),
   ]);
+  const sorted = operators.map(operator => ({ operator, branch: firstActiveBranch(operator.branchGrants) })).sort((a, b) =>
+    Number(a.branch === undefined) - Number(b.branch === undefined)
+      || operatorOrder.compare(a.branch ?? "", b.branch ?? "")
+      || operatorOrder.compare(a.operator.displayName, b.operator.displayName)
+      || operatorOrder.compare(a.operator.usernameNormalized, b.operator.usernameNormalized)
+      || a.operator.id.localeCompare(b.operator.id));
   return { policy: { mode: policy?.mode ?? "ADMIN_ONLY", version: policy?.version ?? 0 },
-    operators: operators.map(({ usernameNormalized, ...operator }) => ({ ...operator, username: usernameNormalized })) };
+    operators: sorted.map(({ operator: { usernameNormalized, ...operator } }) => ({ ...operator, username: usernameNormalized })) };
 }
 
 export async function administerEscalaOperators(actor: EscalaActor, value: unknown) {

@@ -5,7 +5,7 @@ import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspa
 type Model = ReturnType<typeof usePdfOrganizerWorkspaceController>;
 
 export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
-  const { Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload } = model;
+  const { Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload } = model;
   return (
 <div className="pdf-workspace">
       <header className="pdf-workspace__header">
@@ -331,6 +331,8 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
                   page={page}
                   document={documents.current.get(page.artifactId)}
                   index={index}
+                  pageCount={pages.length}
+                  onMove={movePage}
                   selected={selectedIds.has(page.id)}
                   menuOpen={menuPageId === page.id}
                   locked={processingLocked}

@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
 import { loadEscalaApproval } from "./approved-policy-service";
+import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { planningContext } from "./planning-context.server";
 import { getEscalaForRead, parseEscalaInput } from "./service";
@@ -26,10 +27,8 @@ export async function syncEscalaWorkforceDraft(actor: EscalaActor, id: string, e
     });
     if (source?.status !== "DRAFT") throw stale();
     const input = parseEscalaInput(source.input);
-    if (!actor.admin) {
-      if (!source.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "O rascunho precisa de aprovação administrativa.");
-      await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, input);
-    }
+    if (!actor.admin && !source.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "O rascunho precisa de aprovação administrativa.");
+    const approval = !actor.admin && source.approvedPolicyVersionId ? await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, input) : undefined;
     const base = await readWorkforceForDraft(tx, actor.tenantId, branch);
     if (!base) return;
     // Read neighbouring publications first so overlapping days enter the projection protected.
@@ -37,6 +36,7 @@ export async function syncEscalaWorkforceDraft(actor: EscalaActor, id: string, e
     const projected = projectWorkforceForDraft(contextual, row.workforceState, base);
     if (!projected.changed) return;
     const next = parseEscalaInput(await planningContext(actor, id, projected.input, tx));
+    if (approval) assertApprovedWorkforceClocks(input, next, approval.snapshot);
     const revision = expectedRevision + 1;
     const updated = await tx.escalaWorkspace.updateMany({
       where: { id, tenantId: actor.tenantId, branchCode: branch, revision: expectedRevision, status: "DRAFT" },

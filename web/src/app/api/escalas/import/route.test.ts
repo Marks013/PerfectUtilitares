@@ -1,14 +1,14 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
-import { newInput } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
-import type { ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
+import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { DELETE, GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn() }));
 vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: vi.fn(async () => null) }));
 vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
 vi.mock("@/lib/escalas/access", async original => {
@@ -23,7 +23,7 @@ vi.mock("next/headers", async (original) => ({
   headers: async () => new Headers(),
 }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findUnique: mocks.grant } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findUnique: mocks.grant }, shiftCatalogEntry: { findUnique: mocks.catalog } } }));
 vi.mock("@/lib/escalas/service", async original => ({
   ...await original<typeof import("@/lib/escalas/service")>(), getEscala: mocks.workspace, saveEscala: mocks.save,
 }));
@@ -90,6 +90,93 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(response.status).toBe(422);
     expect((await response.json()).error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("outra filial") });
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("detalha horários de cada linha inválida e permite conferir novamente após a correção", async () => {
+    const current = scheduleFixture();
+    const date = "2026-12-02";
+    const original = current.input.shifts[0];
+    original.segments = [
+      { kind: "WORK", start: 480, end: 750 },
+      { kind: "BREAK", start: 750, end: 810 },
+      { kind: "WORK", start: 810, end: 1044 },
+    ];
+    current.input.employees = ["0017", "0061"].map((registration, index) => ({
+      ...newEmployee(42, original.id), id: `p${index + 1}`, registration, name: `Pessoa sintética ${index + 1}`,
+      sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED",
+    }));
+    current.input.assignments = current.input.employees.map(person => ({
+      employeeId: person.id, date, kind: "WORK", shiftId: original.id, locked: false,
+    }));
+    const source = structuredClone(current);
+    source.input.shifts = [
+      { ...original, id: "s1", segments: [{ kind: "WORK", start: 480, end: 780 },
+        { kind: "BREAK", start: 780, end: 840 }, { kind: "WORK", start: 840, end: 1044 }] },
+      { ...original, id: "s2", segments: [{ kind: "WORK", start: 480, end: 705 },
+        { kind: "BREAK", start: 705, end: 765 }, { kind: "WORK", start: 765, end: 1044 }] },
+    ];
+    source.input.assignments.forEach((assignment, index) => { assignment.shiftId = source.input.shifts[index].id; });
+    mocks.workspace.mockResolvedValue(current);
+
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "both")), command));
+    expect(response.status).toBe(422);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const { error } = await response.json();
+    expect(error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("2 linhas") });
+    const { issues } = scheduleWorkbookDiagnosticsSchema.parse(error.details);
+    expect(issues.map(({ line, clock, periods, workMinutes }) => ({ line, clock, periods, workMinutes }))).toEqual([
+      { line: 5, clock: ["08:00", "11:45", "12:45", "17:24"], workMinutes: 504,
+        periods: [{ period: "AFTER", start: "12:45", end: "17:24", minutes: 279, maxMinutes: 270 }] },
+      { line: 6, clock: ["08:00", "13:00", "14:00", "17:24"], workMinutes: 504,
+        periods: [{ period: "BEFORE", start: "08:00", end: "13:00", minutes: 300, maxMinutes: 270 }] },
+    ]);
+    expect(JSON.stringify(error)).not.toMatch(/0017|0061|Pessoa sintética/);
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    mocks.catalog.mockResolvedValue({ code: 1510, archivedAt: null });
+    const corrected = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(current, "both")), command));
+    expect(corrected.status, JSON.stringify(await corrected.clone().json())).toBe(200);
+    expect((await corrected.json()).preview).toMatchObject({ people: 2, newShifts: [], clockChanges: 0 });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("requires a new workbook preview after a catalog code changes and then uses the same clock", async () => {
+    const current = scheduleFixture(), shiftId = current.input.shifts[0].id;
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED" }];
+    current.input.assignments = [{ employeeId: "p1", date: "2026-12-18", kind: "WORK", shiftId, locked: false }];
+    const parts = unzipSync(exportEscalaXlsx(current, "both")), part = "xl/worksheets/sheet1.xml";
+    parts[part] = strToU8(strFromU8(parts[part]).replace(/<col min="(\d+)"[^>]*\/>/g, (tag, value) => {
+      const column = Number(value);
+      return column >= 6 && column <= 36 && column !== 23 ? tag.replace("/>", ' hidden="1"/>') : tag;
+    }));
+    const file = Uint8Array.from(zipSync(parts));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
+    const before = await POST(scheduleUpload(file, command));
+    expect(before.status, JSON.stringify(await before.clone().json())).toBe(200);
+    const { preview } = await before.json();
+    expect(mocks.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      tenantId_firstIn_firstOut_secondIn_secondOut: { tenantId: "t1", firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
+    } }));
+
+    mocks.catalog.mockResolvedValue({ code: 1500, archivedAt: null });
+    const apply = { ...command, action: "APPLY", confirmNewShifts: false } as const;
+    const stale = await POST(scheduleUpload(file, { ...apply, previewId: preview.previewId }));
+    expect(stale.status).toBe(409);
+    expect((await stale.json()).error.code).toBe("ESCALA_WORKBOOK_STALE");
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    const refreshed = await POST(scheduleUpload(file, command));
+    expect(refreshed.status).toBe(200);
+    const { preview: refreshedPreview } = await refreshed.json();
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+    const applied = await POST(scheduleUpload(file, { ...apply, previewId: refreshedPreview.previewId }));
+    expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.input.employees[0].manualShiftOverrides).toEqual(expect.arrayContaining([
+      expect.objectContaining({ catalogCode: 1500, markings: ["08:00", "12:00", "13:00", "17:24"] }),
+    ]));
   });
 });
 

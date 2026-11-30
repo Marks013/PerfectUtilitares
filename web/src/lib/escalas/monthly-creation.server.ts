@@ -5,11 +5,13 @@ import { loadEscalaApproval } from "./approved-policy-service";
 import { monthBounds, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
 import { carryMonthlyConfiguration, precedingMonth, scheduledMonth } from "./monthly-creation";
+import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
 import type { EscalaInput } from "./types";
+import { workforceClock } from "./workforce-clock";
 
 type MonthlySource = { input: EscalaInput; approvedPolicyVersionId: string | null; workspaceId: string; revision: number };
 type MonthlyApproval = Awaited<ReturnType<typeof loadEscalaApproval>>["snapshot"];
@@ -32,6 +34,7 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
   };
   const previous = people(source);
   const shifts = new Map(target.shifts.map(shift => [shift.id, shift]));
+  const previousShifts = new Map(source.shifts.map(shift => [shift.id, shift]));
   const planned = new Map<string, EscalaInput["employees"][number]>();
   const commitments = new Map<string, EscalaInput["assignments"]>();
   for (const day of target.assignments) {
@@ -46,6 +49,9 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
       || old.activeUntil && old.activeUntil < begin || person.activeUntil && person.activeUntil < begin) continue;
     const from = person.activeFrom > begin ? person.activeFrom : begin;
     if (from > target.endDate || manualShiftAt(person, from)) continue;
+    const newDefault = workforceClock(person, shifts);
+    const previousDefault = workforceClock(old, previousShifts);
+    if (newDefault && stableEscalaJson(newDefault.segments) !== stableEscalaJson(previousDefault?.segments)) continue;
     const selection = old.manualShiftOverrides?.find(choice => choice.continues &&
       choice.effectiveFrom <= previousEnd && choice.effectiveUntil >= previousEnd);
     if (!selection) continue;

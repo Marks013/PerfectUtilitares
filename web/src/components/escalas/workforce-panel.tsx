@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import {
@@ -8,8 +10,9 @@ import {
   type WorkforceAbsence, type WorkforceChange, type WorkforceImportPreview, type WorkforceImportPurpose,
   type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
 } from "./workforce-panel-client";
+import { WorkforceBranchCatalog, WorkforceShifts } from "./workforce-shifts";
 
-type PanelProps = { branchCode: string; canImport: boolean; onChanged?: () => void | Promise<void> };
+type PanelProps = { branchCode: string; canImport: boolean; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void> };
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
@@ -18,10 +21,15 @@ const labelDate = (iso: string) => iso.split("-").reverse().join("/");
 const value = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
 
 export function EscalaWorkforcePanel(props: PanelProps) {
-  return props.branchCode ? <BranchWorkforcePanel key={`${props.branchCode}:${props.canImport}`} {...props} /> : null;
+  const access = useEscalaClientAccess();
+  const branchCode = canonicalBranchCode(props.branchCode);
+  const canChangeShift = canDisplayEscalaAction(access, "employee.manage", branchCode) && canDisplayEscalaAction(access, "shift.manage", branchCode);
+  const canAddBranchShifts = Boolean(props.canAddBranchShifts && isEscalaAdministrator(access));
+  return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${props.canImport}:${canChangeShift}:${canAddBranchShifts}`}
+    {...props} branchCode={branchCode} canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} /> : null;
 }
 
-function BranchWorkforcePanel({ branchCode, canImport, onChanged }: PanelProps) {
+function BranchWorkforcePanel({ branchCode, canImport, onChanged, canChangeShift, canAddBranchShifts }: PanelProps & { canChangeShift: boolean }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -90,7 +98,7 @@ function BranchWorkforcePanel({ branchCode, canImport, onChanged }: PanelProps) 
   }
 
   const mutate: Mutate = async command => {
-    if (!snapshot) return false;
+    if (!snapshot || command.action === "SET_PERSON_SHIFT" && !canChangeShift || command.action === "ADD_BRANCH_SHIFT" && !canAddBranchShifts) return false;
     const result = await run(signal => changeWorkforce(branchCode, snapshot.revision, command, signal));
     if (!result) return false;
     await updated(result);
@@ -101,6 +109,7 @@ function BranchWorkforcePanel({ branchCode, canImport, onChanged }: PanelProps) 
   const people = [...snapshot?.people ?? []].sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pt-BR") || a.employee.registration.localeCompare(b.employee.registration));
   const person = people.find(item => item.employee.registration === registration);
   const absences = snapshot?.absences.filter(item => item.registration === registration) ?? [];
+  const branchShifts = snapshot?.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? [];
   return <details className={panelClass} aria-busy={busy || loading}>
     <summary className={styles.disclosureTrigger}>Base de pessoal · filial {branchCode}</summary>
     <div className={styles.stackSmall}>
@@ -111,6 +120,10 @@ function BranchWorkforcePanel({ branchCode, canImport, onChanged }: PanelProps) 
       {notice && <p role="status" className={styles.muted}>{notice}</p>}
       <div className={styles.actions}><button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button></div>
       {snapshot && <>
+        <WorkforceShifts key={snapshot.revision} people={people} absences={snapshot.absences} shifts={branchShifts}
+          canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
+        {canAddBranchShifts && snapshot.catalogs.some(item => item.branchCode === branchCode) && <WorkforceBranchCatalog
+          key={snapshot.revision} branchCode={branchCode} disabled={disabled} mutate={mutate} />}
         {snapshot.catalogs.length ? <details>
           <summary className={styles.disclosureTrigger}>Cadastrar colaborador</summary>
           <PersonForm key={snapshot.revision} disabled={disabled} mutate={mutate} />

@@ -83,6 +83,10 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
 const shiftCommands = new Map<string, EscalaResourcePolicy>([
   ["CREATE_CATALOG", resource("catalog.create", ["settings.manage"], "tenant-catalog", ["canonical-resource", "authorization-recheck"])],
   ["SET_CATALOG_ARCHIVED", resource("catalog.set-archived", ["settings.manage"], "tenant-catalog", ["canonical-resource", "authorization-recheck"])],
+  ["PREVIEW_CATALOG_MAINTENANCE", resource("catalog.preview-maintenance", ["settings.manage"], "tenant-catalog",
+    ["administrator", "canonical-resource", "authorization-recheck"])],
+  ["APPLY_CATALOG_MAINTENANCE", resource("catalog.apply-maintenance", ["settings.manage"], "tenant-catalog",
+    ["administrator", "canonical-resource", "preview-hash", "authorization-recheck"])],
   ["SYNC", resource("catalog.sync", ["settings.manage", "shift.manage"], "workspace-selection",
     ["canonical-resource", "selection-revisions"])],
   ["PREVIEW_SWAP", resource("shift.preview-swap", ["shift.manage"], "workspace",
@@ -163,6 +167,11 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
         ["administrator", "upload-boundary", "current-revision", "preview-hash", "authorization-recheck"]);
     }
     if (request.purpose !== undefined) return denied("INVALID_SELECTOR");
+    if (request.action === "SET_PERSON_SHIFT" || request.action === "ADD_BRANCH_SHIFT") {
+      const capabilities: EscalaCapability[] = request.action === "SET_PERSON_SHIFT"
+        ? ["employee.manage", "shift.manage"] : ["settings.manage", "shift.manage"];
+      return resource("workforce.edit", capabilities, "branch-context", ["canonical-resource", "current-revision", "authorization-recheck"]);
+    }
     if (typeof request.action !== "string" || !["CREATE_PERSON", "UPDATE_PERSON", "SET_ABSENCE", "REMOVE_ABSENCE", "SET_RETURN_DATE", "DISMISS_PERSON"].includes(request.action)) return denied("UNKNOWN_ACTION");
     return resource("workforce.edit", ["employee.manage"], "branch-context",
       ["canonical-resource", "current-revision", "authorization-recheck"]);
@@ -172,7 +181,7 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
       ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])
     : denied("UNKNOWN_METHOD");
   if (request.route === "/api/escalas/turnos") {
-    if (request.method === "GET") return resource("catalog.read", ["workspace.read"], "tenant-catalog", ["filtered-branches"]);
+    if (request.method === "GET") return resource("catalog.read", ["settings.manage"], "tenant-catalog", ["administrator", "filtered-branches"]);
     if (request.method === "POST") return typeof request.action === "string"
       ? shiftCommands.get(request.action) ?? denied("UNKNOWN_ACTION") : denied("UNKNOWN_ACTION");
     return denied("UNKNOWN_METHOD");

@@ -14,14 +14,16 @@ import { EXPORT_PAGE_SIZE, useExportFlow } from "./use-export-flow";
 import { ExportPreview } from "./export-preview";
 import { CatalogManagement } from "./catalog-management";
 
-export function TurnoExport(props: { plans: WorkspaceSummary[]; disabled: boolean }) {
+export function TurnoExport({ plans, disabled, showManagement = true, catalogVersion = 0 }: {
+  plans: WorkspaceSummary[]; disabled: boolean; showManagement?: boolean; catalogVersion?: number;
+}) {
   const access = useEscalaClientAccess();
   const administrator = access?.channel === "ACCOUNT" && access.administrator && access.allBranches;
-  const sourceScope = JSON.stringify(props.plans.map(plan => [plan.id, plan.revision]).sort());
+  const sourceScope = JSON.stringify(plans.map(plan => [plan.id, plan.revision]).sort());
   const [catalogRevision, setCatalogRevision] = useState(0);
   return <CatalogScope allowed={administrator}>
-    <CatalogManagement disabled={props.disabled} onChange={() => setCatalogRevision(previous => previous + 1)} />
-    <ExportSession key={`${sourceScope}:${catalogRevision}`} {...props} />
+    {showManagement && <CatalogManagement disabled={disabled} onChange={() => setCatalogRevision(previous => previous + 1)} />}
+    <ExportSession key={`${sourceScope}:${catalogRevision}:${catalogVersion}`} plans={plans} disabled={disabled} />
   </CatalogScope>;
 }
 

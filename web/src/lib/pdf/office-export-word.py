@@ -2,11 +2,12 @@
 import io
 import re
 import subprocess
+import unicodedata
 from functools import lru_cache
 from statistics import median
 
 import pypdfium2 as pdfium
-from PIL import ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 from docx import Document
 from docx.enum.section import WD_SECTION_START
@@ -18,7 +19,7 @@ from docx.shared import Pt, RGBColor
 
 
 def clean(text):
-    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
+    return unicodedata.normalize("NFC", re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", text))
 
 
 def inside(obj, box):
@@ -30,8 +31,12 @@ def inside(obj, box):
 @lru_cache(maxsize=64)
 def measured_font(family, bold, italic):
     pattern = family + (":style=Bold Italic" if bold and italic else ":style=Bold" if bold else ":style=Italic" if italic else "")
-    result = subprocess.run(["fc-match", "-f", "%{file}", "--", pattern], capture_output=True, text=True, timeout=5, check=True)
-    return ImageFont.truetype(result.stdout.strip(), 1000)
+    try:
+        result = subprocess.run(["fc-match", "-f", "%{file}", "--", pattern], capture_output=True, text=True, timeout=5, check=True)
+        return ImageFont.truetype(result.stdout.strip(), 1000)
+    except (OSError, subprocess.SubprocessError):
+        # Font measurement is an optional fit improvement, not a content requirement.
+        return None
 
 
 def font_run(paragraph, text, chars, scale=1):
@@ -54,7 +59,8 @@ def font_run(paragraph, text, chars, scale=1):
     run.font.size = Pt(max(3, min(144, float(char.get("size", 11)) * scale)))
     if chars and text.strip():
         source_width = max(c["x1"] for c in chars)-min(c["x0"] for c in chars)
-        natural_width = measured_font(run.font.name, bool(run.bold), bool(run.italic)).getlength(text.strip()) / 1000 * run.font.size.pt
+        font_metrics = measured_font(run.font.name, bool(run.bold), bool(run.italic))
+        natural_width = font_metrics.getlength(clean(text).strip()) / 1000 * run.font.size.pt if font_metrics else 0
         if natural_width > 0:
             stretch = OxmlElement("w:w")
             stretch.set(qn("w:val"), str(max(10, min(300, round(source_width*scale/natural_width*100)))))
@@ -70,6 +76,22 @@ def font_run(paragraph, text, chars, scale=1):
             color = ((1-c)*(1-k), (1-m)*(1-k), (1-y)*(1-k))
         run.font.color.rgb = RGBColor(*(max(0, min(255, round(v * 255))) for v in color))
     return run
+
+
+def write_words(paragraph, words, scale, continuation=False):
+    previous = None
+    for word in words:
+        if previous is not None:
+            gap = word["x0"] - previous["x1"]
+            size = min(word["size"], previous["size"])
+            # extract_words separates color/font/size changes even inside one word.
+            # Geometric gaps distinguish a real boundary from a split styled word.
+            if gap > max(.2, size * .08):
+                font_run(paragraph, " " * min(12, max(1, round(gap / (size * .26)))), [], scale).font.size = Pt(size * scale)
+        elif continuation:
+            font_run(paragraph, " ", [], scale).font.size = Pt(word["size"] * scale)
+        font_run(paragraph, word["text"], word["chars"], scale)
+        previous = word
 
 
 def text_lines(page, excluded):
@@ -105,7 +127,7 @@ def text_lines(page, excluded):
     return lines
 
 
-def find_tables(page):
+def find_tables(page, scanned=False):
     tables = [t for t in page.find_tables() if len(t.rows) >= 2 and len(t.columns) >= 2]
     if tables:
         return tables
@@ -116,8 +138,11 @@ def find_tables(page):
     for table in candidates:
         rows = [r for r in table.extract() if any(r)]
         values = [v for r in rows for v in r if v and v.strip()]
-        numeric = sum(bool(re.fullmatch(r"(?:R\$\s*)?[-+]?\d[\d., ]*%?", v.strip())) for v in values)
-        if len(rows) >= 3 and len(table.columns) >= 2 and numeric >= max(3, len(rows)-1) and len(values) >= len(rows) * 2:
+        numeric = [v.strip() for v in values if re.fullmatch(r"(?:R\$\s*)?[-+]?\d[\d., ]*%?", v.strip())]
+        # Repeated prose often contains the same year on every OCR line.
+        # A repeated number alone is not sufficient evidence for a scanned grid.
+        if (len(rows) >= 3 and len(table.columns) >= 2 and len(numeric) >= max(3, len(rows)-1)
+                and len(values) >= len(rows) * 2 and (not scanned or len(set(numeric)) >= 2)):
             table._office_borderless = True
             tables.append(table)
     return tables
@@ -190,8 +215,7 @@ def put_table(parent, event, page, scale, page_image=None):
                 p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
             elif box[2]-line["x1"] < 3 and line["x0"]-box[0] > 5:
                 p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-            for j, word in enumerate(line["words"]):
-                font_run(p, (" " if j else "") + word["text"], word["chars"], scale)
+            write_words(p, line["words"], scale)
         if page_image is not None:
             for image in page.images:
                 if is_scanned_background(page, image) or not contains_box(box, (image["x0"], image["top"], image["x1"], image["bottom"])):
@@ -240,8 +264,7 @@ def positioned_text(document, lines, page, scale):
         width = min(page.bbox[2], line["x1"] + max(12, (line["x1"]-line["x0"])*.08))
         position_paragraph(p, (line["x0"], line["top"], width, line["bottom"]), page, scale)
         p.paragraph_format.line_spacing = Pt(max(w["size"] for w in line["words"]) * scale)
-        for index, word in enumerate(line["words"]):
-            font_run(p, (" " if index else "") + word["text"], word["chars"], scale)
+        write_words(p, line["words"], scale)
 
 
 def artwork_image(page):
@@ -306,15 +329,72 @@ def artwork_background(document, page, scale):
         positioned_picture(document, image, page.bbox, page, scale)
 
 
-def positioned_scan_images(document, page, boxes, scale):
-    if not boxes:
-        return
+def scan_ink_regions(image, page, lines, emitted):
+    """Keep localized raster marks outside recognized text on searchable scans."""
+    left, top, right, bottom = page.bbox
+    x_scale, y_scale = image.width / (right-left), image.height / (bottom-top)
+    def to_pixels(box):
+        return tuple(round((v-(left, top)[i % 2])*(x_scale, y_scale)[i % 2]) for i, v in enumerate(box))
+    gray = image.convert("L")
+    mask = gray.point(lambda p: 255 if p < 150 else 0)
+    alpha = gray.point(lambda p: min(255, max(0, (235-p)*4)))
+    gray.close()
+    excluded = emitted + [(line["x0"]-2, line["top"]-2, line["x1"]+2, line["bottom"]+2) for line in lines]
+    for target in (mask, alpha):
+        draw = ImageDraw.Draw(target)
+        # Hide editable body text and artwork already emitted as separate images.
+        for box in excluded:
+            draw.rectangle(to_pixels(box), fill=0)
+        draw.rectangle((0, 0, image.width-1, image.height-1), outline=0, width=max(2, round(x_scale * 3)))
+    with mask.resize((1, image.height), Image.Resampling.BOX) as projection:
+        # A thin pen stroke may occupy only one intensity step after averaging
+        # across the page width. The area/height filters below still reject dust.
+        rows = [y for y, ink in enumerate(projection.tobytes()) if 1 <= ink <= 155]
+    bands = []
+    for row in rows:
+        if bands and row-bands[-1][1] <= max(4, round(4*y_scale)):
+            bands[-1][1] = row
+        else:
+            bands.append([row, row])
+    candidates = []
+    for start, end in bands:
+        with mask.crop((0, start, image.width, end+1)) as band:
+            crop = band.getbbox()
+            if not crop:
+                continue
+            x0, y0, x1, y1 = crop
+            width, height = (x1-x0) / x_scale, (y1-y0) / y_scale
+            ink = band.histogram()[-1]
+            area = (x1-x0)*(y1-y0)
+            # Exclude dust, ruling lines and page-sized background scans.
+            if width < 12 or height < 5 or height > page.height*.24 or width > page.width*.96 or ink < max(32, area*.003) or ink > area*.55:
+                continue
+            candidates.append((ink, (x0, start+y0, x1, start+y1)))
+    mask.close()
+    for _, box in sorted(candidates, reverse=True)[:8]:
+        x0, y0, x1, y1 = box
+        region = (max(0, x0-2), max(0, y0-2), min(image.width, x1+2), min(image.height, y1+2))
+        with image.crop(region) as cropped, alpha.crop(region) as transparency:
+            picture = cropped.convert("RGBA")
+            picture.putalpha(transparency)
+        pixels = tuple(v/(x_scale, y_scale)[i % 2]+(left, top)[i % 2] for i, v in enumerate(region))
+        yield picture, pixels
+    alpha.close()
+
+
+def positioned_scan_images(document, page, boxes, lines, scale, exclusions=()):
     # Keep separate visual elements such as stamps in their original positions.
-    # The full-page scan stays out of the Word file to avoid duplicating OCR text.
-    with page.to_image(resolution=144).original as image:
+    # Recover localized ink that is part of the scan; never reinsert the full page.
+    # Keep the additional scan render bounded on poster/oversized media boxes.
+    resolution = min(144, max(1, int(3600*72 / max(page.width, page.height))))
+    with page.to_image(resolution=resolution).original as image:
+        x_scale, y_scale = image.width / page.width, image.height / page.height
         for box in boxes:
-            region = tuple(round((v-page.bbox[i % 2])*2) for i, v in enumerate(box))
+            region = tuple(round((v-page.bbox[i % 2])*(x_scale, y_scale)[i % 2]) for i, v in enumerate(box))
             with image.crop(region) as picture:
+                positioned_picture(document, picture, box, page, scale)
+        for picture, box in scan_ink_regions(image, page, lines, [*boxes, *exclusions]):
+            with picture:
                 positioned_picture(document, picture, box, page, scale)
 
 
@@ -339,6 +419,11 @@ def graphics(page, tables):
     for curve in page.curves:
         if curve["width"] > 8 and curve["height"] > 8 and not any(inside(curve, t.bbox) for t in tables):
             boxes.append((curve["x0"], curve["top"], curve["x1"], curve["bottom"]))
+    # Pen trails may be encoded as successive move/line instructions, not curves.
+    # Horizontal form rules and vertical column rules remain excluded.
+    for line in page.lines:
+        if line["width"] > 3 and line["height"] > 3 and not any(inside(line, t.bbox) for t in tables):
+            boxes.append((line["x0"]-1, line["top"]-1, line["x1"]+1, line["bottom"]+1))
     merged = []
     for box in boxes:
         matches = [b for b in merged if not (box[2] < b[0]-2 or box[0] > b[2]+2 or box[3] < b[1]-2 or box[1] > b[3]+2)]
@@ -390,8 +475,7 @@ def emit(parent, events, page, left, right, scale, page_image, cell_image=None):
                 if abs((event["x0"]+event["x1"])/2-(left+right)/2) < 5 and event["x1"]-event["x0"] < (right-left)*.8:
                     fmt.alignment = WD_ALIGN_PARAGRAPH.CENTER
                     fmt.left_indent = Pt(0)
-            for index, word in enumerate(event["words"]):
-                font_run(paragraph, (" " if index or join else "") + word["text"], word["chars"], scale)
+            write_words(paragraph, event["words"], scale, continuation=join)
         previous = event
 
 
@@ -433,7 +517,8 @@ def export_word(pdf, output_path):
         scale = min(1, 1500 / max(page.width, page.height))
         section.page_width = Pt(page.width * scale)
         section.page_height = Pt(page.height * scale)
-        tables = find_tables(page)
+        scanned = any(is_scanned_background(page, image) for image in page.images)
+        tables = find_tables(page, scanned)
         boxes = graphics(page, tables)
         cell_images = [box for box in boxes if any(
             contains_box(cell, box)
@@ -441,15 +526,15 @@ def export_word(pdf, output_path):
         boxes = [box for box in boxes if box not in cell_images]
         # Decorative frames spanning a page must not swallow editable text.
         artwork = not tables and page.chars and any((b[2]-b[0])*(b[3]-b[1]) > page.width*page.height*.6 for b in boxes)
-        scanned = not tables and any(is_scanned_background(page, image) for image in page.images)
-        if artwork or scanned:
+        if artwork or scanned and not tables:
             section.left_margin = section.right_margin = Pt(0)
             section.top_margin = section.bottom_margin = Pt(0)
+            lines = text_lines(page, [])
             if artwork:
                 artwork_background(document, page, scale)
             else:
-                positioned_scan_images(document, page, boxes, scale)
-            positioned_text(document, text_lines(page, []), page, scale)
+                positioned_scan_images(document, page, boxes, lines, scale)
+            positioned_text(document, lines, page, scale)
             if page is not original:
                 page.close()
             original.close()
@@ -493,6 +578,9 @@ def export_word(pdf, output_path):
             emit_columns(document, remaining, page, left, middle, right, scale, page_image, cell_image)
         else:
             emit(document, events, page, left, right, scale, page_image, cell_image)
+        if scanned and tables:
+            positioned_scan_images(document, page, [], lines, scale,
+                                   [*boxes, *cell_images, *(t.bbox for t in tables)])
         count += len(tables)
         if page_image:
             page_image.close()

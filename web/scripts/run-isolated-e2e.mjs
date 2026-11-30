@@ -405,6 +405,8 @@ try {
     REAJUSTE_ACCESS_STANDARD_PASSWORD_HASH: standardHash,
     REAJUSTE_ACCESS_COOKIE_SECRET: randomBytes(48).toString("base64url"),
     REAJUSTE_ACCESS_SESSION_TTL_MINUTES: "30",
+    // Exercise the suspended module's existing contracts in the isolated fixture only.
+    REAJUSTE_SALARIAL_ENABLED: "true",
     PDF_STORAGE_DIR: path.join(temp, "pdf-storage"),
     PDF_WORKER_HEARTBEAT_PATH: pdfWorkerHeartbeatPath,
     SENTRY_DSN: "",

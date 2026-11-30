@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   module: vi.fn(), pathname: "/escala" as string | null,
@@ -31,6 +31,8 @@ vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSe
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 import { AppShell } from "./app-shell";
 
+afterEach(() => vi.unstubAllEnvs());
+
 async function renderShell() {
   return renderToStaticMarkup(
     await AppShell({ children: <main>Conteúdo</main> }),
@@ -47,7 +49,7 @@ describe("AppShell Jornada navigation", () => {
 
     expect(html).toContain("Validador de Jornada");
     expect(html).toContain("Manutenção de PDFs");
-    expect(html).toContain('href="/reajuste-salarial"');
+    expect(html).not.toContain('href="/reajuste-salarial"');
     expect(html).toContain('href="/jornada/validar"');
     expect(html).toMatch(/<a[^>]+href="\/jornada\/validar"[^>]*>Validador de Jornada<\/a>/);
     expect(html).not.toContain("<summary");
@@ -59,6 +61,14 @@ describe("AppShell Jornada navigation", () => {
     expect(html).toContain("Escalas 5×2 · Acesso restrito");
     expect(html).not.toContain('href="/conta"');
     expect(state.module).not.toHaveBeenCalled();
+  });
+
+  it("restores the Reajuste link only when the module is enabled", async () => {
+    vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true");
+    const html = await renderShell();
+    expect(html).toContain('href="/reajuste-salarial"');
+    expect(html).toContain('href="/unimed"');
+    expect(html).toContain('href="/escala"');
   });
 
   it("keeps administrative navigation while Jornada options live inside the module", async () => {
@@ -81,6 +91,7 @@ describe("AppShell Jornada navigation", () => {
     expect(html).not.toContain('href="/jornada/historico"');
     expect(html).toContain('href="/admin/ferias"');
     expect(html).toContain('href="/escala"');
+    expect(html).not.toContain('href="/reajuste-salarial"');
   });
 
   it.each([

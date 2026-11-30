@@ -1,11 +1,13 @@
 "use client";
 
+import { ChevronDown, FileSpreadsheet } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "@/lib/escalas/schedule-workbook-contracts";
+import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand, type ScheduleWorkbookPreview } from "@/lib/escalas/schedule-workbook-contracts";
+import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, panelClass, primaryClass } from "./controls";
+import { buttonClass, Check, controlClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
-import { displayDate } from "./workspace-model";
+import { clock, displayDate, parseClock } from "./workspace-model";
 
 type Props = {
   workspace: Pick<EscalaWorkspace, "id" | "revision">;
@@ -13,15 +15,56 @@ type Props = {
   onApplied: () => void;
 };
 
+type WorkbookIssues = ReturnType<typeof scheduleWorkbookDiagnosticsSchema.parse>["issues"];
+const periodLabel = {
+  BEFORE: "Antes do intervalo",
+  AFTER: "Depois do intervalo",
+  CONTINUOUS: "Período contínuo sem intervalo",
+};
+
+function markingLabel([firstIn, firstOut, secondIn, secondOut]: TurnoClockMarks) {
+  return secondOut === "00:00" ? `${firstIn}–${firstOut}` : `${firstIn}–${firstOut} / ${secondIn}–${secondOut}`;
+}
+
+function WorkbookError({ message, issues }: { message: string; issues: WorkbookIssues }) {
+  return <div className={`${styles.feedback} ${styles.feedbackError}`}>
+    <p role="alert">{issues.length ? "A planilha precisa de ajustes antes de ser aplicada." : message}</p>
+    {issues.length > 0 && <>
+      <ul className={styles.workbookIssues} aria-label="Linhas a corrigir">
+        {issues.map(issue => <li key={`${issue.line}:${issue.clock?.join("|")}:${issue.message}`}>
+          <strong>Linha {issue.line}</strong>
+          {issue.clock && <p>
+            Horário informado <strong>{markingLabel(issue.clock)}</strong>
+            {issue.workMinutes !== undefined && <> · Total de trabalho <strong>{clock(issue.workMinutes)}</strong></>}
+          </p>}
+          {issue.periods?.length ? <ul className={styles.workbookList}>
+            {issue.periods.map(period => <li key={period.period}>
+              <strong>{periodLabel[period.period]}</strong> ({period.start}–{period.end}).
+              {" "}Duração <strong>{clock(period.minutes)}</strong>, com limite de <strong>{clock(period.maxMinutes)}</strong>.
+              {" "}Mantendo o início, o trecho deve terminar até <strong>{clock(parseClock(period.start) + period.maxMinutes)}</strong>.
+            </li>)}
+          </ul> : <p>{issue.message}</p>}
+        </li>)}
+      </ul>
+      <p className={styles.muted}>Corrija o “Horário proposto” conforme a jornada do rascunho e confira a planilha novamente.</p>
+    </>}
+  </div>;
+}
+
 export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props) {
   const id = useId();
   const request = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
   const [error, setError] = useState("");
+  const [issues, setIssues] = useState<WorkbookIssues>([]);
   const [completed, setCompleted] = useState(false);
+  const busy = pending !== undefined;
+  const helpId = `${id}-help`;
+  const fileId = `${id}-file`;
+  const previewTitleId = `${id}-preview-title`;
   useEffect(() => () => request.current?.abort(), []);
 
   async function run(action: "PREVIEW" | "APPLY") {
@@ -32,7 +75,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       : { ...target, action: "PREVIEW" };
     const controller = new AbortController();
     request.current = controller;
-    setError(""); setBusy(true);
+    setError(""); setIssues([]); setPending(action);
     if (action === "PREVIEW") { setPreview(undefined); setConfirmed(false); }
     try {
       const data = new FormData();
@@ -46,6 +89,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
       if (!response.ok) {
         if (response.status === 409) { setPreview(undefined); setConfirmed(false); }
+        const diagnostics = scheduleWorkbookDiagnosticsSchema.safeParse(result?.error?.details);
+        if (diagnostics.success) setIssues(diagnostics.data.issues);
         throw new Error(typeof result?.error?.message === "string" ? result.error.message : "Não foi possível ler a planilha. Confira o arquivo e tente novamente.");
       }
       if (action === "PREVIEW") {
@@ -59,44 +104,67 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "A importação não foi concluída.");
     } finally {
       if (request.current === controller) request.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setPending(undefined);
     }
   }
 
-  return <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Importar escala do Excel</summary>
-    <p className={styles.muted} id={id + "-help"}>Use o XLSX de folgas baixado em Escalas. Só os dias visíveis na planilha entram na importação. Os horários vêm da coluna “Horário proposto”, não dos códigos no calendário.</p>
-    <label htmlFor={id + "-file"}>1. Escolha a planilha</label>
-    <input id={id + "-file"} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      aria-describedby={id + "-help"} disabled={disabled || busy} onChange={event => {
-        const next = event.target.files?.[0];
-        setPreview(undefined); setConfirmed(false); setCompleted(false);
-        if (next && (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 512 * 1024)) {
-          setFile(undefined); setError("Escolha um arquivo XLSX de até 512 KB.");
-        } else { setFile(next); setError(""); }
-      }} />
-    <div className={styles.actions}>
-      <button type="button" className={buttonClass} disabled={disabled || busy || !file || completed} onClick={() => void run("PREVIEW")}>2. Conferir mudanças</button>
+  return <details className={styles.workbookImport}>
+    <summary className={styles.workbookToggle}>
+      <FileSpreadsheet size={20} aria-hidden="true" />
+      <span>Importar escala do Excel</span>
+      <ChevronDown size={18} aria-hidden="true" className={styles.workbookChevron} />
+    </summary>
+    <div className={styles.workbookBody}>
+      <p className={styles.muted} id={helpId}>Use o XLSX de folgas baixado em Escalas. A importação lê os dias visíveis e usa os horários da coluna “Horário proposto”.</p>
+      <div className={styles.workbookFileRow}>
+        <div className={styles.field}>
+          <label className={styles.fieldLabel} htmlFor={fileId}>Planilha de folgas (.xlsx)</label>
+          <input id={fileId} type="file" className={`${controlClass} ${styles.workbookFile}`}
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            aria-describedby={helpId} disabled={disabled || busy} onChange={event => {
+              const next = event.target.files?.[0];
+              setPreview(undefined); setConfirmed(false); setCompleted(false); setIssues([]);
+              if (next && (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 512 * 1024)) {
+                event.currentTarget.value = "";
+                setFile(undefined); setError("Escolha um arquivo XLSX de até 512 KB.");
+              } else { setFile(next); setError(""); }
+            }} />
+        </div>
+        <button type="button" className={buttonClass} disabled={disabled || busy || !file || completed} onClick={() => void run("PREVIEW")}>
+          Conferir mudanças
+        </button>
+      </div>
+      {disabled && <p className={styles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
+      {pending && <p className={styles.feedbackText} role="status">{pending === "APPLY" ? "Aplicando ao rascunho…" : "Conferindo a planilha…"}</p>}
+      {error && <WorkbookError message={error} issues={issues} />}
+      {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
+      {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
+        <div>
+          <h3 id={previewTitleId} className={styles.sectionTitle}>Prévia da importação</h3>
+          <p className={styles.muted} role="status">
+            <strong>Dias da importação:</strong> {preview.dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join("; ")}. Os demais dias permanecem como estão.
+          </p>
+        </div>
+        <dl className={styles.workbookCounts}>
+          <div><dt>Colaboradores na planilha</dt><dd>{preview.people}</dd></div>
+          <div><dt>Mudanças de folga</dt><dd>{preview.restChanges}</dd></div>
+          <div><dt>Dias com horário alterado</dt><dd>{preview.clockChanges}</dd></div>
+        </dl>
+        {preview.preserved > 0 && <p className={styles.muted}>Datas protegidas preservadas: {preview.preserved}.</p>}
+        {preview.fixed.length > 0 && <details className={styles.disclosure}>
+          <summary className={styles.disclosureTrigger}>Folgas fixas identificadas ({preview.fixed.length})</summary>
+          <ul className={styles.workbookList}>{preview.fixed.map(item => <li key={item.registration}>Matrícula {item.registration}: {item.days.length ? item.days.join(" e ") : "folgas em rodízio"}</li>)}</ul>
+        </details>}
+        {preview.newShifts.length > 0 && <div className={styles.stackSmall}>
+          <p className={styles.fieldLabel}>Horários a cadastrar</p>
+          <ul className={styles.workbookList}>{preview.newShifts.map(marks => <li key={marks.join(" ")}>{markingLabel(marks)}</li>)}</ul>
+          <Check label="Criar esses horários e usar na escala" checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />
+        </div>}
+        <div className={styles.workbookFooter}>
+          <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
+          <button type="button" className={primaryClass} disabled={disabled || busy || preview.newShifts.length > 0 && !confirmed} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
+        </div>
+      </section>}
     </div>
-    {disabled && <p className={styles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
-    {busy && <p role="status">Conferindo a planilha…</p>}
-    {error && <p role="alert">{error}</p>}
-    {completed && <p role="status">Planilha aplicada ao rascunho.</p>}
-    {preview && <div aria-live="polite">
-      <p><strong>Dias da importação:</strong> {preview.dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join("; ")}. Os outros dias ficam como estão no rascunho.</p>
-      <p>{preview.people} na equipe da planilha · {preview.restChanges} mudanças de folga · {preview.clockChanges} dias com horário alterado.</p>
-      {preview.preserved > 0 && <p>{preview.preserved} datas protegidas foram mantidas.</p>}
-      {preview.fixed.length > 0 && <details>
-        <summary>Folgas fixas identificadas ({preview.fixed.length})</summary>
-        <p>Você pode mudar essas folgas mais tarde no cadastro da pessoa.</p>
-        <ul>{preview.fixed.map(item => <li key={item.registration}>Matrícula {item.registration}: {item.days.length ? item.days.join(" e ") : "folgas em rodízio"}</li>)}</ul>
-      </details>}
-      {preview.newShifts.length > 0 && <div>
-        <p>Horários ainda não cadastrados:</p>
-        <ul>{preview.newShifts.map(marks => <li key={marks.join(" ")}>{marks[0]}–{marks[1]}{marks[2] !== "00:00" && ` / ${marks[2]}–${marks[3]}`}</li>)}</ul>
-        <label className={styles.check}><input type="checkbox" checked={confirmed} disabled={disabled || busy} onChange={event => setConfirmed(event.target.checked)} /> Criar esses horários e usar na escala</label>
-      </div>}
-      <button type="button" className={primaryClass} disabled={disabled || busy || preview.newShifts.length > 0 && !confirmed} onClick={() => void run("APPLY")}>3. Aplicar ao rascunho</button>
-    </div>}
   </details>;
 }

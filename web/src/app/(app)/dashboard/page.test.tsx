@@ -1,38 +1,28 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), findUnimedGrant: vi.fn() }));
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.findUnimedGrant } } }));
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DashboardPage from "./page";
 
-describe("Dashboard Escalas entry", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), findFirst: vi.fn() }));
+vi.mock("@/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.findFirst } } }));
+
+beforeEach(() => {
+  vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", undefined);
+  mocks.auth.mockResolvedValue({ user: { role: "ADMIN", status: "ACTIVE" } });
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("dashboard module discovery", () => {
+  it("hides Reajuste even from administrators by default", async () => {
+    const view = renderToStaticMarkup(await DashboardPage());
+    expect(view).not.toContain('href="/reajuste-salarial"');
+    for (const route of ["/escala", "/unimed", "/pdf", "/fotos", "/jornada/validar"]) expect(view).toContain(`href="${route}"`);
+  });
+
+  it("restores the original admin-only discovery when Reajuste is enabled", async () => {
+    vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true");
+    expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/reajuste-salarial"');
     mocks.auth.mockResolvedValue(null);
-  });
-
-  it("offers a restricted public entry without reading a private grant", async () => {
-    const html = renderToStaticMarkup(await DashboardPage());
-    const card = html.match(/<a\b(?=[^>]*href="\/escala")[^>]*>.*?<\/a>/s)?.[0];
-
-    expect(card).toBeDefined();
-    expect(card).toContain("Escalas 5×2");
-    expect(card).toContain("Acesso restrito");
-    expect(card).toContain("Acessar Escalas");
-    expect(html).not.toContain('href="/unimed"');
-    expect(html).not.toContain('href="/reajuste-salarial"');
-    expect(mocks.findUnimedGrant).not.toHaveBeenCalled();
-  });
-
-  it("keeps the Escalas entry alongside the existing administrative cards", async () => {
-    mocks.auth.mockResolvedValue({ user: { role: "ADMIN", status: "ACTIVE", tenantId: "synthetic-tenant" } });
-
-    const html = renderToStaticMarkup(await DashboardPage());
-    expect(html).toContain('href="/escala"');
-    expect(html).toContain("Acesso restrito");
-    expect(html).toContain('href="/unimed"');
-    expect(html).toContain('href="/reajuste-salarial"');
+    expect(renderToStaticMarkup(await DashboardPage())).not.toContain('href="/reajuste-salarial"');
   });
 });

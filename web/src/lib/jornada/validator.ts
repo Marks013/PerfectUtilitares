@@ -10,6 +10,7 @@ import {
   createInterjornadaMessage,
   createMissingSaturdayComplementMessage,
   createPeriodosMessage,
+  createUnmatchedDurationMessages,
   extractFirstAndLast,
   findAuthorizedException,
   getRule,
@@ -69,6 +70,7 @@ export function validarJornadaManual(
   const times = parsed as number[];
   let duracaoMinutos = 0;
   let intervaloMinutos: number | null = null;
+  let periodos: [number] | [number, number];
   let periodosDetalhe = "";
   let duracaoInvalidaParaDia = false;
   let rule: JornadaRuleInput | undefined;
@@ -84,10 +86,10 @@ export function validarJornadaManual(
     }
 
     duracaoMinutos = calcularDuracaoMinutos(times[0], times[1]);
+    periodos = [duracaoMinutos];
     rule = getRule(rules, duracaoMinutos, tipoDia);
-    const limitePeriodoMinutos =
-      rule?.limitePeriodoMinutos ?? JORNADA_CONFIG.limitePeriodoPadraoMinutos;
-    if (duracaoMinutos > limitePeriodoMinutos) {
+    const limitePeriodoMinutos = rule?.limitePeriodoMinutos;
+    if (limitePeriodoMinutos != null && duracaoMinutos > limitePeriodoMinutos) {
       erros.push(
         `Período único (${formatarDuracaoLegivel(duracaoMinutos)}) excede o limite de ${formatarDuracao(
           limitePeriodoMinutos,
@@ -123,14 +125,14 @@ export function validarJornadaManual(
 
     const periodo1Minutos = calcularDuracaoMinutos(inicio1, fim1);
     const periodo2Minutos = calcularDuracaoMinutos(inicio2, fim2);
+    periodos = [periodo1Minutos, periodo2Minutos];
     intervaloMinutos = calcularDuracaoMinutos(fim1, inicio2);
     duracaoMinutos = periodo1Minutos + periodo2Minutos;
     periodosDetalhe = createPeriodosMessage(periodo1Minutos, periodo2Minutos);
     rule = getRule(rules, duracaoMinutos, tipoDia);
-    const limitePeriodoMinutos =
-      rule?.limitePeriodoMinutos ?? JORNADA_CONFIG.limitePeriodoPadraoMinutos;
+    const limitePeriodoMinutos = rule?.limitePeriodoMinutos;
 
-    if (periodo1Minutos > limitePeriodoMinutos) {
+    if (limitePeriodoMinutos != null && periodo1Minutos > limitePeriodoMinutos) {
       erros.push(
         `Primeiro período (${formatarDuracaoLegivel(periodo1Minutos)}) excede ${formatarDuracaoLegivel(
           limitePeriodoMinutos,
@@ -140,7 +142,7 @@ export function validarJornadaManual(
       );
     }
 
-    if (periodo2Minutos > limitePeriodoMinutos) {
+    if (limitePeriodoMinutos != null && periodo2Minutos > limitePeriodoMinutos) {
       erros.push(
         `Segundo período (${formatarDuracaoLegivel(periodo2Minutos)}) excede ${formatarDuracaoLegivel(
           limitePeriodoMinutos,
@@ -214,24 +216,7 @@ export function validarJornadaManual(
   }
 
   if (!rule && !duracaoInvalidaParaDia) {
-    const duracoesAtivas = [
-      ...new Set(
-        rules
-          .filter(
-            (candidate) =>
-              candidate.active !== false && candidate.diasValidos.includes(tipoDia),
-          )
-          .map((candidate) => candidate.duracaoMinutos),
-      ),
-    ]
-      .sort((a, b) => a - b)
-      .map(formatarDuracao)
-      .join(", ");
-    erros.push(
-      `Total informado: ${formatarDuracao(duracaoMinutos)}. Não existe regra ativa para esta duração neste tipo de dia.${
-        duracoesAtivas ? ` Jornadas ativas: ${duracoesAtivas}.` : ""
-      }`,
-    );
+    erros.push(...createUnmatchedDurationMessages(rules, duracaoMinutos, tipoDia, periodos));
   }
 
   if (rule) {

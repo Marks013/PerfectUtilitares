@@ -1,14 +1,26 @@
 """Bounded local PDF export. Stdout is a small, content-free JSON protocol."""
 import importlib.util
+from collections import Counter
+from contextlib import ExitStack, closing
+from hashlib import sha256
 import json
 import logging
 import os
 from pathlib import Path
-import resource
+import re
 import subprocess
 import sys
+from time import monotonic
+from types import SimpleNamespace
+import unicodedata
 
 import pdfplumber
+
+
+OCR_BUDGET_SECONDS = 240
+OCR_REDO_SECONDS = 90
+OCR_REDO_PAGE_LIMIT = 12
+PORTUGUESE_MARKERS = frozenset({"de", "da", "do", "das", "dos", "com", "que", "para", "uma", "entre", "por", "pela", "pelo", "sobre", "nos", "nas", "sem"})
 
 
 class ExportError(Exception):
@@ -19,8 +31,59 @@ def emit(**values):
     print(json.dumps(values), flush=True)
 
 
-def inspect_pdf(source):
+def has_scan_background(page):
+    left, top, right, bottom = page.bbox
+    return any(max(0, min(right, image["x1"]) - max(left, image["x0"]))
+               * max(0, min(bottom, image["bottom"]) - max(top, image["top"]))
+               >= 0.85 * page.width * page.height for image in page.images)
+
+
+def without_diacritics(value):
+    return "".join(char for char in unicodedata.normalize("NFD", value)
+                   if not unicodedata.combining(char))
+
+
+def likely_deaccented_portuguese(value):
+    if sum(char.isalpha() for char in value) < 160:
+        return False
+    if any(unicodedata.combining(char) for char in unicodedata.normalize("NFD", value)):
+        return False
+    markers = Counter(word for word in re.findall(r"[^\W\d_]+", value.casefold()) if word in PORTUGUESE_MARKERS)
+    # These are language signals only. They never modify exported text.
+    return len(markers) >= 3 and sum(markers.values()) >= 6
+
+
+def invisible_text_pages(source, candidates):
+    if not candidates:
+        return {}
+    import pypdfium2 as pdfium  # Same PDFium runtime as the Word exporter.
+    selected = {}
+    max_depth = 8
+    try:
+        with closing(pdfium.PdfDocument(source)) as doc:
+            for number, text in candidates.items():
+                with closing(doc[number - 1]) as page:
+                    text_found = False
+                    for count, obj in enumerate(page.get_objects(max_depth=max_depth)):
+                        if count >= 20_000 or (obj.type == pdfium.raw.FPDF_PAGEOBJ_FORM and obj.level >= max_depth - 1):
+                            # If inspection is incomplete, leave the text layer intact.
+                            break
+                        if obj.type == pdfium.raw.FPDF_PAGEOBJ_TEXT:
+                            text_found = True
+                            if pdfium.raw.FPDFTextObj_GetTextRenderMode(obj) != pdfium.raw.FPDF_TEXTRENDERMODE_INVISIBLE:
+                                break
+                    else:
+                        if text_found:
+                            selected[number] = text
+    except (OSError, ValueError, pdfium.PdfiumError):
+        # Inability to prove the text is invisible is not permission to replace it.
+        return {}
+    return selected
+
+
+def inspect_pdf(source, redo_searchable=False):
     scans = []
+    candidates = {}
     with pdfplumber.open(source) as pdf:
         if not 1 <= len(pdf.pages) <= 100:
             raise ExportError("PDF_OFFICE_PAGE_LIMIT")
@@ -29,13 +92,86 @@ def inspect_pdf(source):
                 raise ExportError("PDF_OFFICE_PAGE_TOO_LARGE")
             if len(page.chars) > 100_000:
                 raise ExportError("PDF_OFFICE_PAGE_TOO_COMPLEX")
-            if not any(c.get("text", "").strip() for c in page.chars) and page.images:
+            has_text = any(c.get("text", "").strip() for c in page.chars)
+            if not has_text and page.images:
                 scans.append(page.page_number)
+            elif (has_text and redo_searchable and len(candidates) < OCR_REDO_PAGE_LIMIT
+                  and has_scan_background(page)):
+                text = page.extract_text() or ""
+                if likely_deaccented_portuguese(text):
+                    candidates[page.page_number] = text
             page.close()
-    return scans
+    return scans, invisible_text_pages(source, candidates)
+
+
+def run_ocr(source, target, pages, *, redo=False, timeout=OCR_BUDGET_SECONDS):
+    try:
+        result = subprocess.run([
+            "ocrmypdf", "--redo-ocr" if redo else "--skip-text", "--pages", ",".join(map(str, pages)),
+            "--output-type", "pdf", "--optimize", "0", "--jobs", "1",
+            "--tesseract-timeout", "25" if redo else "45", "--skip-big", "40", "--language", "por+eng",
+            source, target,
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        raise ExportError("PDF_OFFICE_OCR_FAILED") from None
+    if result.returncode or not Path(target).is_file():
+        raise ExportError("PDF_OFFICE_OCR_FAILED")
+
+
+def improves_old_ocr(original, candidate):
+    candidate = unicodedata.normalize("NFC", candidate)
+    if sum(unicodedata.combining(char) != 0 for char in unicodedata.normalize("NFD", candidate)) < 2:
+        return False
+    # Keep the exact sequence of words, punctuation and values. This rejects
+    # competing readings and duplicate layers even when most words match.
+    return " ".join(without_diacritics(original).split()) == " ".join(without_diacritics(candidate).split())
+
+
+def page_artwork_digest(document, index):
+    """Compare visible RGB pixels at the Word scan resolution, with no tolerance."""
+    with closing(document[index]) as page:
+        scale = min(2, 3600 / max(page.get_size()))
+        with closing(page.render(scale=scale, draw_annots=True)) as bitmap:
+            with bitmap.to_pil().convert("RGB") as image:
+                return image.size, sha256(image.tobytes()).digest()
+
+
+def refresh_word_pages(stack, source, pdf, target, candidates, timeout):
+    pages = list(pdf.pages)
+    if not candidates or timeout < 5:
+        return pages, 0
+    import pypdfium2 as pdfium
+
+    try:
+        run_ocr(source, target, candidates, redo=True, timeout=min(timeout, OCR_REDO_SECONDS))
+        updated = stack.enter_context(pdfplumber.open(target))
+        if len(updated.pages) != len(pages):
+            return pages, 0
+        source_art = stack.enter_context(closing(pdfium.PdfDocument(source)))
+        updated_art = stack.enter_context(closing(pdfium.PdfDocument(target)))
+    except Exception:
+        # Optional OCR must not turn a readable source into a conversion error.
+        return pages, 0
+    accepted = 0
+    for number, old_text in candidates.items():
+        original, new = pages[number - 1], updated.pages[number - 1]
+        try:
+            if (len(new.chars) <= 100_000 and all(abs(a - b) < .5 for a, b in zip(new.bbox, original.bbox))
+                    and new.rotation == original.rotation and improves_old_ocr(old_text, new.extract_text() or "")
+                    and page_artwork_digest(source_art, number-1) == page_artwork_digest(updated_art, number-1)):
+                pages[number - 1] = new
+                accepted += 1
+            new.close()
+        except Exception:
+            # A bad page does not break useful OCR on other pages.
+            continue
+    return pages, accepted
 
 
 def main():
+    import resource
+
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024**2, 1536 * 1024**2))
     resource.setrlimit(resource.RLIMIT_CPU, (480, 485))
     logging.disable(logging.CRITICAL)
@@ -43,21 +179,11 @@ def main():
     if extension not in ("docx", "xlsx"):
         raise ExportError("PDF_OFFICE_FORMAT_INVALID")
     emit(progress=5)
-    scans = inspect_pdf(source)
+    scans, legacy = inspect_pdf(source, redo_searchable=extension == "docx")
+    started_ocr = monotonic()
     if scans:
         target = str(Path(output).parent / "recognized.pdf")
-        try:
-            result = subprocess.run([
-                "ocrmypdf", "--skip-text", "--pages", ",".join(map(str, scans)),
-                "--output-type", "pdf", "--optimize", "0", "--jobs", "1",
-                "--tesseract-timeout", "45", "--skip-big", "40", "--language", "por+eng",
-                source, target,
-            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240,
-                env={**os.environ, "OMP_THREAD_LIMIT": "1"})
-        except (FileNotFoundError, subprocess.TimeoutExpired):
-            raise ExportError("PDF_OFFICE_OCR_FAILED") from None
-        if result.returncode or not Path(target).is_file():
-            raise ExportError("PDF_OFFICE_OCR_FAILED")
+        run_ocr(source, target, scans)
         source = target
         # An OCR timeout or unreadable scan must never produce a silently empty file.
         with pdfplumber.open(source) as pdf:
@@ -66,13 +192,19 @@ def main():
                 if not any(c.get("text", "").strip() for c in page.chars):
                     raise ExportError("PDF_OFFICE_OCR_NO_TEXT")
                 page.close()
-    emit(progress=40, ocrPages=len(scans))
     name = "word" if extension == "docx" else "excel"
     spec = importlib.util.spec_from_file_location("office_export_" + name,
                                                  Path(__file__).with_name("office-export-" + name + ".py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    with pdfplumber.open(source) as pdf:
+    with ExitStack() as stack:
+        pdf = stack.enter_context(pdfplumber.open(source))
+        refreshed = 0
+        if legacy:
+            pages, refreshed = refresh_word_pages(stack, source, pdf, str(Path(output).parent / "refreshed.pdf"),
+                                                  legacy, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
+            pdf = SimpleNamespace(pages=pages)
+        emit(progress=40, ocrPages=len(scans) + refreshed)
         result = getattr(module, "export_" + name)(pdf, output)
     if not Path(output).is_file() or Path(output).stat().st_size > 100 * 1024**2:
         raise ExportError("PDF_OFFICE_OUTPUT_TOO_LARGE")

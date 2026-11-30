@@ -1,0 +1,140 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import { Field } from "./controls";
+import { EscalaWorkforcePanel } from "./workforce-panel";
+import { changeWorkforce, readWorkforce, type WorkforceSnapshot } from "./workforce-panel-client";
+import { WorkforceBranchCatalog, WorkforceShifts } from "./workforce-shifts";
+
+const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], scope: null as EscalaClientAccess | null }));
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useState<T>(initial: T) {
+    const slot = state.cursor++;
+    if (!(slot in state.slots)) state.slots[slot] = initial;
+    return [state.slots[slot] as T, (value: T) => { state.slots[slot] = value; }] as const;
+  },
+}));
+vi.mock("./access-context", async original => ({
+  ...await original<typeof import("./access-context")>(), useEscalaClientAccess: () => state.scope,
+}));
+vi.mock("./shift-catalog/use-catalog-task", () => ({
+  useCatalogTask: () => ({ busy: "", error: "", errorRef: { current: null }, async run<T>(
+    _label: string, send: (signal: AbortSignal) => Promise<T>, accept: (value: T) => void,
+  ) { accept(await send(new AbortController().signal)); } }),
+}));
+
+const admin: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
+const operator: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+  branches: [{ code: "07", label: "Hiper", capabilities: ["employee.manage", "shift.manage"] }] };
+const snapshot: WorkforceSnapshot = { revision: 9, absences: [], catalogs: [{ branchCode: "07", shifts: [{
+  id: "interno-horario-123", name: "importado", segments: [{ start: 480, end: 720, kind: "WORK" },
+    { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" }],
+}] }], people: [
+  { branchCode: "07", employee: { registration: "042", name: "Pessoa A", sector: "Caixa", role: "Operador", shiftIds: [], scheduleMode: "MISSING" } },
+  { branchCode: "07", employee: { registration: "043", name: "Pessoa B", sector: "Caixa", role: "Gestor", shiftIds: [], scheduleMode: "UNTIMED" } },
+  { branchCode: "07", employee: { registration: "044", name: "Pessoa C", sector: "Afastados", role: "Operador" } },
+] };
+const signal = new AbortController().signal;
+const mutate = vi.fn(async () => true);
+const render = (canEdit = true) => {
+  state.cursor = 0;
+  return WorkforceShifts({ canEdit, disabled: false, people: snapshot.people, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate });
+};
+type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
+  onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean };
+function nodes(node: ReactNode): ReactElement<Props>[] {
+  if (Array.isArray(node)) return node.flatMap(nodes);
+  if (!isValidElement<Props>(node)) return [];
+  const children = node.type === Field && typeof node.props.children === "function" ? node.props.children("synthetic-id") : node.props.children;
+  return [node, ...nodes(typeof children === "function" ? null : children)];
+}
+function choose(index: number, value: string) {
+  nodes(render()).filter(item => item.type === "select")[index]?.props.onChange?.({ target: { value } });
+}
+
+beforeEach(() => { state.slots = []; state.cursor = 0; state.scope = null; mutate.mockClear(); });
+afterEach(() => vi.unstubAllGlobals());
+
+describe("horário padrão da base global", () => {
+  it("autoriza edição a administrador ou a operador com os dois privilégios na filial selecionada", () => {
+    function mayEdit(access: EscalaClientAccess, branchCode: string) {
+      state.scope = access;
+      return nodes(EscalaWorkforcePanel({ branchCode, canImport: false }))[0].props.canChangeShift;
+    }
+    expect(mayEdit(admin, "08")).toBe(true);
+    expect(mayEdit(operator, "07")).toBe(true);
+    expect(mayEdit(operator, "08")).toBe(false);
+    expect(mayEdit({ ...operator, branches: [{ ...operator.branches[0], capabilities: ["employee.manage"] }] }, "07")).toBe(false);
+  });
+
+  it("só permite disponibilizar definições administrativas com a opção habilitada", () => {
+    state.scope = operator;
+    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canImport: true, canAddBranchShifts: true }))[0].props.canAddBranchShifts).toBe(false);
+    state.scope = admin;
+    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canImport: false, canAddBranchShifts: true }))[0].props.canAddBranchShifts).toBe(true);
+    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canImport: true }))[0].props.canAddBranchShifts).toBe(false);
+  });
+
+  it("atribui um horário a quem não tem referência somente depois da revisão e confirmação", () => {
+    choose(0, "042");
+    const html = renderToStaticMarkup(render());
+    expect(html).toContain("nenhum horário definido");
+    expect(html).toContain("08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
+    expect(html).not.toContain(">interno-horario-123<");
+    expect(html).toContain("Sincronize os rascunhos");
+    expect(html).toContain("planejamentos publicados não mudam");
+    choose(1, "interno-horario-123");
+    expect(mutate).not.toHaveBeenCalled();
+    nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
+    expect(mutate).not.toHaveBeenCalled();
+    const confirmation = nodes(render()).find(item => item.type === "button" && item.props.children === "Confirmar horário padrão");
+    expect(confirmation?.props.disabled).toBe(false);
+    confirmation?.props.onClick?.();
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "SET_PERSON_SHIFT", registration: "042", shiftId: "interno-horario-123" });
+  });
+
+  it("não oferece atribuição para quem não tem controle, está no setor Afastados ou pode só consultar", () => {
+    choose(0, "043");
+    expect(renderToStaticMarkup(render())).toContain("Colaborador sem controle de horário");
+    expect(nodes(render()).filter(item => item.type === "select")).toHaveLength(1);
+    choose(0, "044");
+    expect(renderToStaticMarkup(render())).toContain("Colaborador fora do planejamento");
+    expect(nodes(render()).filter(item => item.type === "select")).toHaveLength(1);
+    choose(0, "042");
+    expect(nodes(render(false)).filter(item => item.type === "select")).toHaveLength(1);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("decodifica horários da mesma filial e envia matrícula textual e revisão no comando", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+      .mockResolvedValueOnce(Response.json({ revision: 10, changed: true }))
+      .mockResolvedValueOnce(Response.json({ ...snapshot, catalogs: [{ ...snapshot.catalogs[0], branchCode: "08" }] }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(readWorkforce("07", signal)).resolves.toEqual(snapshot);
+    await expect(changeWorkforce("07", 9, { action: "SET_PERSON_SHIFT", registration: "042", shiftId: "interno-horario-123" }, signal))
+      .resolves.toEqual({ revision: 10, changed: true });
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ action: "SET_PERSON_SHIFT", branchCode: "07", expectedRevision: 9, registration: "042", shiftId: "interno-horario-123" });
+    await expect(readWorkforce("07", signal)).rejects.toThrow("filial selecionada");
+  });
+
+  it("consulta uma página do catálogo e confirma disponibilidade pelas marcações, sem atribuir uma pessoa", async () => {
+    const marks = ["08:00", "12:00", "14:00", "18:24"];
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ entries: [
+      { code: 1510, name: "Horário ativo", markings: marks },
+      { code: 1511, name: "Horário arquivado", markings: marks, archived: true },
+    ], pageSize: 20, nextCursor: null }));
+    vi.stubGlobal("fetch", fetcher);
+    const catalog = () => { state.cursor = 0; return WorkforceBranchCatalog({ branchCode: "07", disabled: false, mutate }); };
+    nodes(catalog()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
+    await vi.waitFor(() => expect(nodes(catalog()).filter(item => item.type === "option")).toHaveLength(2));
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/escalas/turnos?search=&limit=20", expect.objectContaining({ cache: "no-store" }));
+    expect(mutate).not.toHaveBeenCalled();
+    nodes(catalog()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "1510" } });
+    expect(renderToStaticMarkup(catalog())).toContain("Disponibilizar 08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
+    expect(mutate).not.toHaveBeenCalled();
+    nodes(catalog()).find(item => item.type === "button" && item.props.children === "Confirmar disponibilidade")?.props.onClick?.();
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "ADD_BRANCH_SHIFT", catalogCode: 1510, expectedMarkings: marks, confirm: true });
+  });
+});

@@ -8,6 +8,7 @@ import { ESCALA_IMPORT_TEMPLATE, previewEscalaImport } from "@/lib/escalas/impor
 import { XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
 import { applyAdminImport, previewAdminImport, type ImportSyncFile } from "@/lib/escalas/import-sync";
+import { ScheduleWorkbookContentError } from "@/lib/escalas/schedule-workbook";
 import { scheduleWorkbookCommandSchema } from "@/lib/escalas/schedule-workbook-contracts";
 import { processScheduleWorkbook } from "@/lib/escalas/schedule-workbook.server";
 import { escalaFailure, escalaJson } from "../http";
@@ -66,6 +67,7 @@ export async function POST(request: Request) {
       return escalaJson(await processScheduleWorkbook(guard.actor, command.data, Buffer.from(await upload.arrayBuffer())));
     } catch (error) {
       if (error instanceof XlsxSecurityError) return jsonError(400, error.code, error.message);
+      if (error instanceof ScheduleWorkbookContentError) return jsonError(error.status, error.code, error.message, error.details);
       return escalaFailure(error);
     }
   }

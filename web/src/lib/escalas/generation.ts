@@ -16,6 +16,7 @@ import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly
 import { manualShiftAt, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { turnoMealIssue, turnoMealMinimum } from "./shift-catalog/domain";
 import { mealMinutes, nightWorkMinutes, paidMinutes, restOnlyReferences } from "./generation-references";
+import { workforceClock } from "./workforce-clock";
 export { matchesRestOnlyReferences } from "./generation-references";
 
 /** Prepare a preview, without approving documents, inventing attendance or overwriting branch decisions. */
@@ -72,7 +73,8 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
   const weeks = planningWeekDates(input);
   let adjustedEmployees = input.employees.map((original) => {
     if (isAdministrativeEscalaSector(original.sector)) return original;
-    const person: EscalaEmployee = { ...applyRestEligibility(original), scheduleMode: effectiveScheduleMode(original), fixedImportedShiftId: undefined,
+    const configured = workforceClock(original, shifts);
+    const person: EscalaEmployee = { ...applyRestEligibility(original), scheduleMode: effectiveScheduleMode(original), fixedImportedShiftId: configured?.id,
       shiftIds: original.manualShiftBaseIds ?? original.shiftIds };
     if (isRestPlanningExcludedRole(person.role) || isShortFpre136Schedule(person)) excludedEmployeeIds.push(person.id);
     if (person.planningEnabled === false || person.activeFrom > input.endDate || (person.activeUntil && person.activeUntil < input.startDate)
@@ -81,7 +83,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     const hours = reference.weeklyHours;
     const weekHours = weeks.filter(week => person.activeFrom <= week[week.length - 1] && (!person.activeUntil || person.activeUntil >= week[0]))
       .map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
-    const imported = importedShiftReference(person);
+    const imported = configured ?? importedShiftReference(person);
     const compatibleImport = Boolean(imported && weekHours.length && weekHours.every(week => paidMinutes(imported) === week * 12));
     // A legacy short-clock marker must not activate mixed hours only after the clock choice is frozen.
     if (compatibleImport) person.simulationDailyMinutes = undefined;

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEscala, parseEscalaInput } from "../service";
@@ -324,12 +324,24 @@ function manifestOwner(actor: EscalaActor) {
   };
 }
 
-export async function storeTurnoManifest(actor: EscalaActor, payload: TurnoManifestPayload, expiresAt: Date): Promise<string> {
-  const created = await prisma.turnoExportManifest.create({
-    data: { tenantId: actor.tenantId, ...manifestOwner(actor), payload: payload as Prisma.InputJsonValue, expiresAt },
-    select: { id: true },
+export async function turnoCatalogStamp(actor: EscalaActor, db: Pick<Prisma.TransactionClient, "shiftCatalogEntry"> = prisma) {
+  const rows = await db.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId }, select: clockColumns, orderBy: { code: "asc" } });
+  return createHash("sha256").update(JSON.stringify(rows.map(row => [row.code, ...rowMarkings(row), Boolean(row.archivedAt)]))).digest("hex");
+}
+
+export async function storeTurnoManifest(actor: EscalaActor, payload: TurnoManifestPayload, expiresAt: Date, expectedStamp: string): Promise<string> {
+  return prisma.$transaction(async tx => {
+    await lockEscalaAccess(tx, actor.tenantId);
+    await requireEscalaCapability(actor, "export.integration", undefined, tx);
+    if (await turnoCatalogStamp(actor, tx) !== expectedStamp) {
+      throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O catálogo mudou durante a conferência. Gere uma nova prévia antes de baixar.");
+    }
+    const created = await tx.turnoExportManifest.create({
+      data: { tenantId: actor.tenantId, ...manifestOwner(actor), payload: payload as Prisma.InputJsonValue, expiresAt },
+      select: { id: true },
+    });
+    return created.id;
   });
-  return created.id;
 }
 
 export async function readTurnoManifest(actor: EscalaActor, manifestId: string) {

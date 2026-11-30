@@ -5,9 +5,11 @@ import { z } from "zod";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "./access";
 import { canonicalBranchCode } from "./branch-code";
 import { isDate } from "./dates";
+import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import { parseFphi105Report } from "./fphi105";
 import { discoverFpre136Branches } from "./fpre136";
+import { effectiveScheduleMode, fpre136WeekdayMinutes } from "./fpre136-schedule";
 import {
   applyEscalaWorkforceFphi105,
   dismissEscalaWorkforcePerson,
@@ -17,10 +19,16 @@ import {
 } from "./global-workforce-domain";
 import { applyEscalaWorkforceFpre136 } from "./global-workforce-team-import";
 import { type ImportOptions, previewEscalaImport } from "./import";
+import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "./labor-rules";
+import { getActiveTurnoCatalogEntry } from "./shift-catalog/catalog";
+import { clockMinutes, fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
+import { manualCatalogShift } from "./shift-catalog/manual-override";
+import type { EscalaShift } from "./types";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
 const date = z.string().refine(isDate);
+const clock = z.string().length(5).refine(value => clockMinutes(value) !== null);
 const maxRevision = 2_147_483_647;
 const expectedRevision = z.number().int().positive().max(maxRevision);
 const fields = {
@@ -46,6 +54,10 @@ const commandSchema = z.discriminatedUnion("action", [
     endDate: date.nullable(),
     previousStartDate: date.optional(),
   }),
+  z.strictObject({ action: z.literal("SET_PERSON_SHIFT"), ...fields,
+    shiftId: z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u) }),
+  z.strictObject({ action: z.literal("ADD_BRANCH_SHIFT"), branchCode: branch, expectedRevision,
+    catalogCode: z.number().int().min(1500).max(2_000_000_000), expectedMarkings: z.tuple([clock, clock, clock, clock]), confirm: z.literal(true) }),
   z.strictObject({ action: z.literal("REMOVE_ABSENCE"), ...fields, startDate: date }),
   z.strictObject({ action: z.literal("SET_RETURN_DATE"), ...fields, startDate: date, returnDate: date }),
   z.strictObject({ action: z.literal("DISMISS_PERSON"), ...fields, dismissedFrom: date }),
@@ -92,6 +104,16 @@ async function persistChange(
   } else {
     const updated = await tx.escalaWorkforce.updateMany({ where: { tenantId: actor.tenantId, revision: current.revision }, data });
     if (updated.count !== 1) throw stale();
+  }
+  if ((action === "SET_PERSON_SHIFT" || action === "ADD_BRANCH_SHIFT") && "branchCode" in summary) {
+    // The catalog/employee delta was branch-local. Do not rewrite other inputs or make
+    // a stale or published schedule appear synchronized.
+    await tx.$executeRaw`
+      UPDATE "EscalaWorkspace"
+      SET "workforceState" = jsonb_set("workforceState", '{baseRevision}', to_jsonb(${revision}::integer), false)
+      WHERE "tenantId" = ${actor.tenantId} AND "branchCode" <> ${summary.branchCode} AND "status" = 'DRAFT'
+        AND "workforceState" -> 'baseRevision' = to_jsonb(${current.revision}::integer)
+    `;
   }
   const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
   await tx.auditLog.create({
@@ -151,7 +173,109 @@ function setAbsence(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, 
     : [...snapshot.absences, next] };
 }
 
-function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, command: Exclude<ManualCommand, { action: "CREATE_PERSON" }>): EscalaWorkforceSnapshot {
+const workforceDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const paid = (shift: EscalaShift) => shift.segments.reduce((sum, segment) =>
+  sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+
+function setPersonShift(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, shiftId: string): EscalaWorkforceSnapshot {
+  const employee = person.employee;
+  const today = workforceDate.format(new Date());
+  if (person.listed === false || (person.dismissedFrom && person.dismissedFrom <= today) || employee.activeFrom > today
+    || !isEscalaPlanningParticipant(employee)) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_PERSON_INACTIVE", "Escolha um colaborador ativo da equipe da filial.");
+  }
+  if (snapshot.absences.some(absence => absence.registration === employee.registration && absence.startDate <= today
+    && (!absence.endDate || absence.endDate >= today))) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_PERSON_ABSENT", "Colaboradores em afastamento vigente não recebem um novo horário padrão.");
+  }
+  const source = employee.sourceSchedule?.weekday;
+  const zeroSource = source && /^00:00(?:\s*(?:[-/]\s*)?00:00){3}$/.test(source.trim());
+  if (effectiveScheduleMode(employee) === "UNTIMED" || zeroSource) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_UNTIMED", "Colaboradores sem controle de horário não recebem um horário padrão.");
+  }
+
+  const shifts = snapshot.catalogs.find(catalog => catalog.branchCode === person.branchCode)?.shifts ?? [];
+  const shift = shifts.find(item => item.id === shiftId);
+  if (!shift) throw new EscalaError(404, "ESCALA_WORKFORCE_SHIFT_NOT_FOUND", "O horário não consta no catálogo desta filial.");
+  const duration = validateDefaultShift(shift, today);
+
+  const existingIds = employee.fixedImportedShiftId ? [employee.fixedImportedShiftId] : employee.originalShiftIds ?? employee.shiftIds;
+  const existing = shifts.filter(item => existingIds.includes(item.id)).map(paid);
+  const knownDaily = (source ? fpre136WeekdayMinutes(source) : null) ?? (existing.length ? Math.max(...existing) : null);
+  if (knownDaily !== null && knownDaily <= 360 && duration !== knownDaily) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_REDUCED_SHIFT", "O novo horário precisa manter a duração da jornada reduzida já cadastrada.");
+  }
+  const dailyLimit = Math.min(knownDaily ?? Infinity, dailyMinuteCeiling(today), Math.min(employee.weeklyHours, legalWeeklyHours(today)) * 12);
+  if (duration > dailyLimit) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_SHIFT_LOAD", "O novo horário não pode ampliar a jornada diária ou semanal do cadastro.");
+  }
+
+  if (employee.scheduleMode === "TIMED" && employee.fixedImportedShiftId === shiftId
+    && employee.shiftIds.length === 1 && employee.shiftIds[0] === shiftId
+    && employee.originalShiftIds?.length === 1 && employee.originalShiftIds[0] === shiftId) return snapshot;
+  return { ...snapshot, people: snapshot.people.map(item => item === person ? {
+    ...item, employee: { ...employee, scheduleMode: "TIMED", shiftIds: [shiftId], originalShiftIds: [shiftId], fixedImportedShiftId: shiftId },
+  } : item) };
+}
+
+function validateDefaultShift(shift: EscalaShift, today: string) {
+  const geometry = markingsFromShift(shift);
+  const markings = geometry.ok && readTurnoClockMarks(geometry.markings.join(" "));
+  if (!markings) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_SHIFT", "O horário precisa ter marcações válidas no mesmo dia.");
+  if (!fitsTurnoWorkBlockLimit(markings)) {
+    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", "Cada período do horário padrão pode ter no máximo 04:30 de trabalho.");
+  }
+  const mealIssue = turnoClockMealIssue(markings);
+  if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);
+
+  const [before, after] = turnoClockWorkMinutes(markings);
+  const duration = before + after;
+  const meal = after ? Number(clockMinutes(markings[2])) - Number(clockMinutes(markings[1])) : 0;
+  if (duration > 360 && meal > maximumMealMinutes({}, today)) {
+    throw new EscalaError(422, "MEAL_INTERVAL_EXCESSIVE", "Horário padrão sem vigência específica não pode usar um intervalo superior a 02:00.");
+  }
+  const last = shift.segments.at(-1)?.end ?? 0;
+  if (shift.segments[0].start < 300 || last > 1320) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_NIGHT_SHIFT", "Horário noturno deve ser tratado no planejamento com as regras da vigência conferidas.");
+  }
+  return duration;
+}
+
+async function addBranchShift(tx: Prisma.TransactionClient, actor: EscalaActor, snapshot: EscalaWorkforceSnapshot,
+  command: Extract<ManualCommand, { action: "ADD_BRANCH_SHIFT" }>): Promise<EscalaWorkforceSnapshot> {
+  const catalog = snapshot.catalogs.find(entry => entry.branchCode === command.branchCode);
+  if (!catalog) throw new EscalaError(404, "ESCALA_WORKFORCE_INVALID_BRANCH", "A filial não está cadastrada na base global.");
+  const entry = await getActiveTurnoCatalogEntry(actor, command.catalogCode, tx);
+  const key = markingKey(entry.markings);
+  if (markingKey(command.expectedMarkings) !== key) {
+    throw new EscalaError(409, "TURNO_CATALOG_STALE", "O código agora corresponde a outro horário. Atualize o catálogo da empresa antes de confirmar.");
+  }
+  if (catalog.shifts.some(existing => {
+    const result = markingsFromShift(existing);
+    return result.ok && markingKey(result.markings) === key;
+  })) return snapshot;
+  if (catalog.shifts.length >= 120) {
+    throw new EscalaError(422, "ESCALA_SHIFT_LIMIT", "O catálogo da filial atingiu o limite de 120 horários.");
+  }
+  const shiftId = `global-clock-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
+  if (catalog.shifts.some(existing => existing.id === shiftId)) {
+    throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "O horário conflita com uma referência existente da filial.");
+  }
+  const today = workforceDate.format(new Date());
+  const shift = manualCatalogShift({ catalogCode: entry.code, shiftId, markings: entry.markings, effectiveFrom: today, effectiveUntil: today });
+  if (validateDefaultShift(shift, today) > Math.min(dailyMinuteCeiling(today), legalWeeklyHours(today) * 12)) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_SHIFT_LOAD", "O horário ultrapassa a jornada padrão vigente.");
+  }
+
+  return { ...snapshot, catalogs: snapshot.catalogs.map(item => item === catalog ? {
+    ...item, shifts: [...item.shifts, shift],
+  } : item) };
+}
+
+function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson,
+  command: Exclude<ManualCommand, { action: "CREATE_PERSON" | "ADD_BRANCH_SHIFT" }>): EscalaWorkforceSnapshot {
   switch (command.action) {
     case "UPDATE_PERSON": {
       const { name, sector, role, activeFrom } = command;
@@ -163,6 +287,8 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
     }
     case "SET_ABSENCE":
       return setAbsence(snapshot, person, command);
+    case "SET_PERSON_SHIFT":
+      return setPersonShift(snapshot, person, command.shiftId);
     case "REMOVE_ABSENCE": {
       const absences = snapshot.absences.filter((absence) => absence.registration !== command.registration || absence.startDate !== command.startDate);
       return absences.length === snapshot.absences.length ? snapshot : { ...snapshot, absences };
@@ -197,9 +323,19 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
   const command = parsed.data;
   return prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "employee.manage", command.branchCode, tx);
+    if (command.action === "ADD_BRANCH_SHIFT") {
+      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores habilitam horários para a filial.");
+      await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+    } else await requireEscalaCapability(actor, "employee.manage", command.branchCode, tx);
+    if (command.action === "SET_PERSON_SHIFT" || command.action === "ADD_BRANCH_SHIFT") {
+      await requireEscalaCapability(actor, "shift.manage", command.branchCode, tx);
+    }
     const current = await loadSnapshot(tx, actor.tenantId);
     if (current.revision !== command.expectedRevision) throw stale();
+    if (command.action === "ADD_BRANCH_SHIFT") {
+      const next = await addBranchShift(tx, actor, current.snapshot, command);
+      return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
+    }
     if (command.action === "CREATE_PERSON") {
       return persistChange(tx, actor, current, addWorkforcePerson(current.snapshot, command), command.action, { branchCode: command.branchCode });
     }
@@ -208,7 +344,7 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
     if (!person) throw new EscalaError(404, "ESCALA_WORKFORCE_PERSON_NOT_FOUND", "Não foi encontrada uma matrícula correspondente nesta filial.");
     const next = applyManualChange(current.snapshot, person, command);
     return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
-  });
+  }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
 }
 
 async function requireWorkforceImporter(tx: Prisma.TransactionClient, actor: EscalaActor) {

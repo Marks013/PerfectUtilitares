@@ -17,7 +17,7 @@ import type {
 } from "./contracts";
 import { clockMinutes, markingsFromShift, renderTurnoTxt, type TurnoExportFormat, type TurnoTxtRow } from "./domain";
 import type { TurnoUnrepresentableReason } from "./domain";
-import { readTurnoManifest, storeTurnoManifest, type TurnoManifestPayload } from "./catalog";
+import { readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
 
 type CatalogCodeRow = { code: number; firstIn: number; firstOut: number; secondIn: number; secondOut: number };
@@ -159,6 +159,7 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
 }
 
 export async function createTurnoExportManifest(actor: EscalaActor, request: TurnoExportManifestRequest): Promise<TurnoExportManifestDto> {
+  const stamp = await turnoCatalogStamp(actor);
   const { rows, omissions, selected } = await buildExportRows(actor, request.month, request.year, request.selections);
   const selections = selected.map(({ workspace, selection }) => ({
     workspaceId: workspace.id,
@@ -173,7 +174,7 @@ export async function createTurnoExportManifest(actor: EscalaActor, request: Tur
     rowsHash: hashRows(rows),
   };
   const expiresAt = new Date(Date.now() + 15 * 60_000);
-  const manifestId = await storeTurnoManifest(actor, payload, expiresAt);
+  const manifestId = await storeTurnoManifest(actor, payload, expiresAt, stamp);
   return {
     manifestId,
     expiresAt: expiresAt.toISOString(),

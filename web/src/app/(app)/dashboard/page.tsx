@@ -16,6 +16,7 @@ import {
 import Link from "next/link";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 
 const moduleCards = [
   {
@@ -122,7 +123,7 @@ export default async function DashboardPage() {
     ? [...moduleCards, unimedCard]
     : moduleCards;
   const visibleModuleCards =
-    activeSession?.user.role === "ADMIN"
+    activeSession?.user.role === "ADMIN" && isReajusteSalarialEnabled()
       ? [...accessibleModuleCards, salaryAdjustmentCard]
       : accessibleModuleCards;
 

@@ -12,6 +12,8 @@ import {
 } from "@/lib/api/security";
 import { escalaFailure, escalaJson } from "../http";
 import { createTurnoCatalogEntry, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "@/lib/escalas/shift-catalog/catalog";
+import { applyCatalogMaintenance, previewCatalogMaintenance } from "@/lib/escalas/shift-catalog/catalog-maintenance";
+import { CATALOG_MAINTENANCE_OPERATIONS } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { applyTurnoSwap, previewTurnoSwap } from "@/lib/escalas/shift-catalog/swap";
 
 export const runtime = "nodejs";
@@ -22,6 +24,10 @@ const catalogCode = z.number().int().min(1500).max(2_000_000_000);
 const clock = z.string().length(5);
 const createCatalog = z.object({ action: z.literal("CREATE_CATALOG"), markings: z.tuple([clock, clock, clock, clock]) }).strict();
 const changeCatalog = z.object({ action: z.literal("SET_CATALOG_ARCHIVED"), code: catalogCode, archived: z.boolean(), confirm: z.literal(true) }).strict();
+const maintenanceOperation = z.enum(CATALOG_MAINTENANCE_OPERATIONS);
+const previewId = z.string().regex(/^[a-f0-9]{64}$/);
+const previewMaintenance = z.object({ action: z.literal("PREVIEW_CATALOG_MAINTENANCE"), operation: maintenanceOperation }).strict();
+const applyMaintenance = z.object({ action: z.literal("APPLY_CATALOG_MAINTENANCE"), operation: maintenanceOperation, previewId, confirm: z.literal(true) }).strict();
 const sync = z.object({
   action: z.literal("SYNC"),
   sources: z.array(z.object({
@@ -40,12 +46,13 @@ const swapCore = {
   effectiveUntil: clockDate.optional(),
 };
 const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict();
-const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId: z.string().regex(/^[a-f0-9]{64}$/), confirm: z.literal(true) }).strict();
-const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog]);
+const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict();
+const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance]);
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
   if (!guard.ok) return guard.response;
+  if (!guard.actor.admin) return jsonError(403, "ESCALA_ACTION_FORBIDDEN", "Consulte os horários da sua filial na Base Global.");
   const params = new URL(request.url).searchParams;
   const parsed = z.object({
     search: z.string().max(48).default(""),
@@ -85,6 +92,12 @@ export async function POST(request: Request) {
     const data = parsed.data;
     if (data.action === "CREATE_CATALOG") return escalaJson(await createTurnoCatalogEntry(guard.actor, data.markings), 201);
     if (data.action === "SET_CATALOG_ARCHIVED") return escalaJson(await setTurnoCatalogArchived(guard.actor, data.code, data.archived));
+    if (data.action === "PREVIEW_CATALOG_MAINTENANCE" || data.action === "APPLY_CATALOG_MAINTENANCE") {
+      if (!guard.actor.admin) return jsonError(403, "ESCALA_ACTION_FORBIDDEN", "A manutenção do catálogo é exclusiva da administração.");
+      return escalaJson(data.action === "PREVIEW_CATALOG_MAINTENANCE"
+        ? await previewCatalogMaintenance(guard.actor, data.operation)
+        : await applyCatalogMaintenance(guard.actor, data.operation, data.previewId));
+    }
     if (data.action === "SYNC") return escalaJson(await syncTurnoCatalog(guard.actor, data), 201);
     if (data.action === "PREVIEW_SWAP") return escalaJson(await previewTurnoSwap(guard.actor, data));
     return escalaJson(await applyTurnoSwap(guard.actor, data));

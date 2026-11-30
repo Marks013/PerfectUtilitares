@@ -159,13 +159,21 @@ type RenderPdfPageOptions = {
   enforceJpegLimits?: boolean;
 };
 
-export async function renderPdfPageToPng(options: RenderPdfPageOptions) {
+async function renderPageToPng(
+  options: RenderPdfPageOptions,
+  source?: PDFDocument,
+) {
   assertRenderOptions(options.dpi, [options.pageNumber]);
   if (process.env.PDF_RENDERER === "pdfjs") {
     return renderPdfPageWithPdfJs(options);
   }
 
-  await assertPopplerPageLimits(options.inputPath, [options.pageNumber], options.dpi, options.cropBox);
+  assertPopplerPageLimits(
+    source ?? await loadPdfForRendering(options.inputPath),
+    [options.pageNumber],
+    options.dpi,
+    options.cropBox,
+  );
   const temporaryDirectory = await mkdtemp(
     path.join(tmpdir(), "perfect-pdf-render-"),
   );
@@ -199,7 +207,22 @@ export async function renderPdfPageToPng(options: RenderPdfPageOptions) {
   }
 }
 
+export function renderPdfPageToPng(options: RenderPdfPageOptions) {
+  return renderPageToPng(options);
+}
 
+async function loadPdfForRendering(inputPath: string) {
+  return PDFDocument.load(await readFile(inputPath), { updateMetadata: false });
+}
+
+export async function openPdfPageRenderer(inputPath: string) {
+  const document = await loadPdfForRendering(inputPath);
+  return {
+    document,
+    renderPage: (options: Omit<RenderPdfPageOptions, "inputPath">) =>
+      renderPageToPng({ ...options, inputPath }, document),
+  };
+}
 
 function assertRenderOptions(dpi: number, pages: number[]) {
   if (!Number.isFinite(dpi) || dpi < 1 || dpi > 600 ||
@@ -208,10 +231,9 @@ function assertRenderOptions(dpi: number, pages: number[]) {
   }
 }
 
-async function assertPopplerPageLimits(
-  inputPath: string, pageNumbers: number[], dpi: number, cropBox = false,
+function assertPopplerPageLimits(
+  source: PDFDocument, pageNumbers: number[], dpi: number, cropBox = false,
 ) {
-  const source = await PDFDocument.load(await readFile(inputPath), { updateMetadata: false });
   let totalPixels = 0;
   for (const number of pageNumbers) {
     if (number > source.getPageCount()) {
@@ -293,7 +315,7 @@ export async function renderPdfPagesToPng({
   const first = uniquePages[0];
   const last = uniquePages[uniquePages.length - 1];
   if (first === undefined || last === undefined) return result;
-  await assertPopplerPageLimits(inputPath, uniquePages, dpi);
+  assertPopplerPageLimits(await loadPdfForRendering(inputPath), uniquePages, dpi);
   const contiguous = last - first + 1 === uniquePages.length;
   if (!contiguous) {
     for (const pageNumber of uniquePages) {

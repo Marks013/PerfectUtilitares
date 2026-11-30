@@ -41,7 +41,10 @@ describe("Escalas route authorization contract, before handler integration", () 
 
   it("distinguishes a filtered collection and tenant catalog from an individual workspace", () => {
     expect(policy({ route: root, method: "GET" })).toMatchObject({ scope: "branch-collection", requiredChecks: ["filtered-branches"] });
-    expect(policy({ route: `${root}/turnos`, method: "GET" })).toMatchObject({ scope: "tenant-catalog", requiredChecks: ["filtered-branches"] });
+    const catalog = { route: `${root}/turnos`, method: "GET" };
+    expect(policy(catalog)).toMatchObject({ scope: "tenant-catalog", requiredChecks: ["administrator", "filtered-branches"] });
+    expect(hasCapabilities(catalog)).toBe(false);
+    expect(hasCapabilities(catalog, administrator)).toBe(true);
     expect(policy({ route: root, method: "GET", workspaceId: "workspace-a" })).toMatchObject({ scope: "workspace", requiredChecks: ["canonical-resource"] });
     for (const workspaceId of [null, "", " ", 1, "a".repeat(101)]) {
       expect(classifyEscalaRoute({ route: root, method: "GET", workspaceId }).kind).toBe("denied");
@@ -100,6 +103,16 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
     expect(hasCapabilities(request, operator(), "02")).toBe(false);
     expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
+  });
+
+  it("allows setting defaults in the operator's branch but only administrators enable company clocks", () => {
+    const request = { route: `${root}/workforce`, method: "POST", action: "SET_PERSON_SHIFT" };
+    expect(hasCapabilities(request, operator(["employee.manage", "shift.manage"]))).toBe(true);
+    expect(hasCapabilities(request, operator(["shift.manage"]))).toBe(false);
+    expect(hasCapabilities(request, operator(), "16")).toBe(false);
+    const enable = { ...request, action: "ADD_BRANCH_SHIFT" };
+    expect(hasCapabilities(enable)).toBe(false);
+    expect(hasCapabilities(enable, administrator)).toBe(true);
   });
 
   it("authorizes calendar upgrade only for the administrator of the workspace company", () => {
@@ -204,13 +217,24 @@ describe("closed inventory of the current route files and literal action schemas
     const expected = ["CREATE", "CREATE_APPROVED", "CREATE_MONTH", "APPLY_PROPOSAL", "ADD_EMPLOYEE", "REMOVE_EMPLOYEE", "ADD_ABSENCE", "REMOVE_ABSENCE", "ADMIN_REBASE", "UPGRADE_CALENDAR",
       "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION", "SYNC_WORKFORCE"].sort();
     expect(actions(source(""))).toEqual(expected);
-    expect(actions(source("turnos"))).toEqual(["APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
+    expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
     for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {
       expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "tenant-catalog" });
       expect(hasCapabilities(shift(action))).toBe(false);
     }
     for (const action of expected) expect(classifyEscalaRoute(command(action)).kind).toBe("resource");
     for (const action of actions(source("turnos"))) expect(classifyEscalaRoute(shift(action)).kind).toBe("resource");
+  });
+
+  it("models catalog maintenance as tenant-wide administration, binding apply to the preview", () => {
+    const shared = ["administrator", "canonical-resource", "authorization-recheck"];
+    for (const action of ["PREVIEW_CATALOG_MAINTENANCE", "APPLY_CATALOG_MAINTENANCE"] as const) {
+      const request = shift(action);
+      expect(policy(request)).toMatchObject({ allOf: ["settings.manage"], scope: "tenant-catalog",
+        requiredChecks: expect.arrayContaining(action === "APPLY_CATALOG_MAINTENANCE" ? [...shared, "preview-hash"] : shared) });
+      expect(hasCapabilities(request, administrator)).toBe(true);
+      expect(hasCapabilities(request, operator(["settings.manage", "shift.manage", "workspace.save"]))).toBe(false);
+    }
   });
 
   it("detects changes in exported methods and keeps the currently refused methods denied", () => {

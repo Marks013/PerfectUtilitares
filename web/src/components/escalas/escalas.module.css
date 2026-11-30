@@ -48,6 +48,73 @@
 .disclosure { min-inline-size: 0; border-block-start: 1px solid var(--app-border); padding-block-start: .5rem; }
 .disclosureTrigger { min-block-size: 2.75rem; padding-block: .625rem; cursor: pointer; font-size: .875rem; font-weight: 650; line-height: 1.5; }
 .disclosureBody { padding-block-start: .75rem; }
+.workbookImport {
+  min-inline-size: 0;
+  border: 1px solid var(--app-border);
+  border-radius: .875rem;
+  background: var(--app-surface);
+}
+.workbookToggle {
+  display: flex;
+  min-block-size: 3rem;
+  align-items: center;
+  gap: .625rem;
+  padding: .75rem 1rem;
+  border-radius: inherit;
+  list-style: none;
+  font-weight: 650;
+  cursor: pointer;
+}
+.workbookToggle::-webkit-details-marker { display: none; }
+.workbookToggle > svg { flex: none; color: var(--app-muted); }
+.workbookChevron { margin-inline-start: auto; }
+.workbookImport[open] .workbookChevron { rotate: 180deg; }
+.workbookBody, .workbookPreview, .workbookFileRow, .workbookFooter {
+  display: grid;
+  min-inline-size: 0;
+  gap: .875rem;
+}
+.workbookBody, .workbookPreview {
+  padding: 1rem;
+  border-block-start: 1px solid var(--app-border);
+}
+.workbookPreview { padding: 1rem 0 0; }
+.workbookFile { display: block; max-inline-size: 100%; padding: .25rem .5rem; font-size: .875rem; }
+.workbookFile::file-selector-button {
+  min-block-size: 2.125rem;
+  margin-inline-end: .625rem;
+  padding-inline: .625rem;
+  border: 1px solid var(--app-border);
+  border-radius: .5rem;
+  background: var(--app-surface);
+  color: var(--app-fg);
+  font: inherit;
+}
+.workbookFile:not(:disabled)::file-selector-button { cursor: pointer; }
+.workbookCounts { display: grid; gap: .25rem; margin: 0; }
+.workbookCounts > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .75rem;
+  padding: .625rem .75rem;
+  border-radius: .5rem;
+  background: var(--app-input);
+}
+.workbookCounts dt { color: var(--app-muted); font-size: .875rem; }
+.workbookCounts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.workbookList { margin: 0; padding-inline-start: 1.25rem; list-style: disc; font-size: .875rem; }
+.workbookIssues { display: grid; gap: .625rem; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
+.workbookIssues > li { display: grid; gap: .25rem; padding-block-start: .625rem; border-block-start: 1px solid var(--app-border); }
+.workbookIssues p { overflow-wrap: anywhere; }
+.workbookFooter { align-items: center; padding-block-start: .75rem; border-block-start: 1px solid var(--app-border); }
+@media (min-width: 40rem) {
+  .workbookBody { padding: 1rem 1.25rem 1.25rem; }
+  .workbookFileRow, .workbookFooter { grid-template-columns: minmax(0, 1fr) auto; }
+  .workbookFileRow { align-items: end; }
+  .workbookCounts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+  .workbookCounts > div { display: grid; justify-content: start; gap: .25rem; }
+}
 .formGrid { display: grid; min-inline-size: 0; gap: 1rem; }
 .field { min-inline-size: 0; display: grid; gap: .375rem; }
 .fieldLabel { display: block; font-size: .875rem; font-weight: 650; line-height: 1.4; }

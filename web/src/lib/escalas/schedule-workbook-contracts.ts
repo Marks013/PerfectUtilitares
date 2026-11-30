@@ -13,6 +13,25 @@ export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
 ]);
 
 export type ScheduleWorkbookCommand = z.infer<typeof scheduleWorkbookCommandSchema>;
+
+const timeMark = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+export const scheduleWorkbookDiagnosticsSchema = z.object({
+  issues: z.array(z.object({
+    line: z.number().int().positive(),
+    message: z.string(),
+    clock: z.tuple([timeMark, timeMark, timeMark, timeMark]).optional(),
+    periods: z.array(z.object({
+      period: z.enum(["BEFORE", "AFTER", "CONTINUOUS"]),
+      start: timeMark,
+      end: timeMark,
+      minutes: z.number().int().positive(),
+      maxMinutes: z.number().int().positive(),
+    })).optional(),
+    workMinutes: z.number().int().positive().optional(),
+  })).min(1),
+});
+export type ScheduleWorkbookDiagnostics = z.infer<typeof scheduleWorkbookDiagnosticsSchema>;
+
 export type ScheduleWorkbookPreview = {
   previewId: string;
   dateRanges: { from: string; to: string }[];

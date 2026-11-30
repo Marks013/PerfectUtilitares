@@ -139,7 +139,7 @@ RUN --mount=type=cache,id=perfectutilitares-office-pip-py314-arm64,target=/root/
     && python3 -m venv /opt/pdf-office \
     && /opt/pdf-office/bin/pip install --require-hashes --only-binary=:all: -r /tmp/office-requirements.txt \
     && /opt/pdf-office/bin/pip check \
-    && /opt/pdf-office/bin/python3 -c 'from importlib.metadata import version; import pdfplumber, openpyxl, docx; assert [version(name) for name in ("pillow", "cryptography")] == ["13.0.0", "50.0.2"]' \
+    && /opt/pdf-office/bin/python3 -c 'from importlib.metadata import version; import pdfplumber, openpyxl, docx; from pypdfium2 import raw; assert callable(raw.FPDFTextObj_GetTextRenderMode); assert [version(name) for name in ("pillow", "cryptography")] == ["13.0.0", "50.0.2"]' \
     && /opt/pdf-runtime/bin/python3 -m pip uninstall --yes pip \
     && /opt/pdf-office/bin/python3 -m pip uninstall --yes pip \
     && /opt/pdf-runtime/bin/python3 -c 'from importlib.util import find_spec; import ocrmypdf, pikepdf; assert find_spec("pip") is None' \
@@ -167,6 +167,9 @@ RUN chmod 0555 /usr/local/bin/pdf-worker-healthcheck \
     && test "$(command -v python3)" = "/opt/pdf-runtime/bin/python3" \
     && test "$(command -v ocrmypdf)" = "/opt/pdf-runtime/bin/ocrmypdf" \
     && test "$(head -n 1 /opt/pdf-runtime/bin/ocrmypdf)" = "#!/opt/pdf-runtime/bin/python3" \
+    && ocr_languages="$(tesseract --list-langs)" \
+    && printf '%s\n' "$ocr_languages" | grep -qx 'por' \
+    && printf '%s\n' "$ocr_languages" | grep -qx 'eng' \
     && for package in py3-pillow py3-cryptography py3-setuptools; do \
       if apk info --exists "$package"; then \
         echo "Unexpected system Python package: $package" >&2; exit 1; \
