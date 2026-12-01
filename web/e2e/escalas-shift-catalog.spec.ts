@@ -163,7 +163,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
         await swap.getByLabel("Aplicar a partir de", { exact: true }).fill("2026-12-10");
       }
       const searching = page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos/opcoes" && new URL(response.url()).searchParams.get("search") === String(code));
-      await swap.getByLabel("Buscar turno permitido pelo código ou pelas horas", { exact: true }).fill(String(code));
+      await swap.getByLabel("Buscar horário pelo código ou pelas horas", { exact: true }).fill(String(code));
       const response = await searching; expect(response.status()).toBe(200);
       const options: TurnoCatalogOptionsDto = await response.json();
       expect(options.context).toMatchObject({ workspaceId: workspace.id, employeeId: "person" });
@@ -322,7 +322,7 @@ test("global initial catalog is atomic and stale pagination cannot pollute a new
       expect(oldPage.entries).toEqual(entries.slice(30));
       expect(oldPage.context).toEqual(initialPage.context);
       const searchB = page.waitForResponse(response => { const url = new URL(response.url()); return url.pathname === "/api/escalas/turnos/opcoes" && url.searchParams.get("search") === String(entries[0].code) && url.searchParams.get("cursor") === "0"; });
-      await swap.getByLabel("Buscar turno permitido pelo código ou pelas horas").fill(String(entries[0].code));
+      await swap.getByLabel("Buscar horário pelo código ou pelas horas").fill(String(entries[0].code));
       const searchResult = await searchB; expect(searchResult.status()).toBe(200);
       const searchPage: TurnoCatalogOptionsDto = await searchResult.json();
       expect(searchPage.context).toEqual(initialPage.context);

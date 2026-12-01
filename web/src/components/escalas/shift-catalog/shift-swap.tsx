@@ -26,6 +26,7 @@ const choiceTarget = (entry: ShiftChoice) => entry.code === null ? { branchShift
 function validShiftChoice(entry: ShiftChoice) {
   return entry?.code === null ? typeof entry.branchShiftId === "string" && /^(?:branch|workspace):.+$/.test(entry.branchShiftId)
     && typeof entry.name === "string" && Array.isArray(entry.markings) && entry.markings.length === 4
+    && (entry.unavailableReason === undefined || typeof entry.unavailableReason === "string")
     && entry.markings.every(mark => typeof mark === "string" && clockMinutes(mark) !== null)
     : validCatalogEntry(entry);
 }
@@ -158,10 +159,17 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     <div className={styles.stackSmall} hidden={!enabled || showReview}>
       <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={until} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setFrom(event.target.value); }} />}</Field>
       <p className={styles.muted}>O novo horário permanece até a próxima alteração ou o encerramento do vínculo. Folgas e dias protegidos são preservados.</p>
-      <Field label="Buscar turno permitido pelo código ou pelas horas" error={fieldErrors.search}>{id => <input id={id} ref={searchRef} type="search" maxLength={48} className={controlClass} value={search} disabled={!enabled} onChange={event => { invalidateChoice(); setSearch(event.target.value); }} />}</Field>
+      <Field label="Buscar horário pelo código ou pelas horas" error={fieldErrors.search}>{id => <input id={id} ref={searchRef} type="search" maxLength={48} className={controlClass} value={search} disabled={!enabled} onChange={event => { invalidateChoice(); setSearch(event.target.value); }} />}</Field>
       {entries.length > 0 && <fieldset className={local.filterOptions}>
         <legend className={styles.fieldLabel}>Novo turno</legend>
-        <ul className={local.rows}>{entries.map(entry => <li key={choiceKey(entry)}><label className={styles.check}><input type="radio" className={styles.checkInput} name={`permitted-${employee.id}`} disabled={!enabled || Boolean(task.busy)} checked={selection === choiceKey(entry)} onChange={() => { setSelection(choiceKey(entry)); setPreview(null); }} /><span>{entry.code ?? "Horário da filial"} · {shiftTimeLabel(entry.markings)}</span></label></li>)}</ul>
+        <ul className={local.rows}>{entries.map(entry => {
+          const unavailable = entry.code === null ? entry.unavailableReason : undefined;
+          return <li key={choiceKey(entry)}><label className={styles.check}>
+            <input type="radio" className={styles.checkInput} name={`permitted-${employee.id}`} disabled={!enabled || Boolean(task.busy) || Boolean(unavailable)}
+              checked={selection === choiceKey(entry)} onChange={() => { setSelection(choiceKey(entry)); setPreview(null); }} />
+            <span>{entry.code ?? (entry.branchShiftId.startsWith("workspace:") ? "Horário da grade" : "Horário da filial")} · {shiftTimeLabel(entry.markings)}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
+          </label></li>;
+        })}</ul>
       </fieldset>}
       {page?.key === queryKey && !entries.length && !task.busy && !task.error && <p role="status">{search ? "Nenhum turno encontrado. Tente outro código ou horário." : "Nenhum horário compatível neste período. Confira os horários cadastrados na filial e a jornada da pessoa."}</p>}
       {cursor && <button type="button" className={buttonClass} disabled={!enabled || Boolean(task.busy)} onClick={() => void loadMore()}>Carregar mais turnos permitidos</button>}

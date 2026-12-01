@@ -19,6 +19,7 @@ export type TurnoLocalCatalogOptionDto = {
   branchShiftId: string;
   markings: TurnoClockMarks;
   name: string;
+  unavailableReason?: string;
 };
 export type TurnoCatalogOptionDto = TurnoCatalogEntryDto | TurnoLocalCatalogOptionDto;
 

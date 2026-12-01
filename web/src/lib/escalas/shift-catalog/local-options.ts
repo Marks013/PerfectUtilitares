@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { EscalaActor } from "../access";
 import { type EscalaApprovedPolicySnapshot, approvedShiftIdsForEmployee } from "../approved-policy";
 import { loadEscalaApproval } from "../approved-policy-service";
+import { operationalDates } from "../dates";
 import { EscalaError } from "../errors";
 import { readWorkforceForDraft } from "../global-workforce-draft";
 import { stableEscalaJson } from "../operational-input-policy";
@@ -37,9 +38,15 @@ export async function localCatalogOptions(actor: EscalaActor, workspace: Catalog
   if (!canAssignCatalogShift(employee)) return result;
   const base = !id || id.startsWith("branch:") ? await readWorkforceForDraft(db, actor.tenantId, input.branchCode) : null;
   const branchShifts = base?.snapshot.catalogs.find(catalog => catalog.branchCode === input.branchCode)?.shifts ?? [];
-  const fallback = !id || id.startsWith("workspace:") ? contextualCatalogReferences(workspace, employee, approval) : [];
+  const fallback = new Map<string, EscalaShift>();
+  if (!id || id.startsWith("workspace:")) {
+    const days = new Set(operationalDates(input));
+    const worked = new Set(input.assignments.flatMap(day => day.kind === "WORK" && day.shiftId && days.has(day.date) ? [day.shiftId] : []));
+    for (const shift of contextualCatalogReferences(workspace, employee, approval)) fallback.set(shift.id, shift);
+    for (const shift of input.shifts) if (worked.has(shift.id)) fallback.set(shift.id, shift);
+  }
   const candidates = [...branchShifts.map(shift => ({ shift, id: `branch:${shift.id}` })),
-    ...fallback.map(shift => ({ shift, id: `workspace:${shift.id}` }))];
+    ...[...fallback.values()].map(shift => ({ shift, id: `workspace:${shift.id}` }))];
   const ownAssignments = input.assignments.filter(day => day.employeeId === employee.id);
   const storedByGeometry = new Map(input.shifts.map(shift => [geometry(shift), shift]));
   const storedById = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -57,10 +64,12 @@ export async function localCatalogOptions(actor: EscalaActor, workspace: Catalog
     const shift = storedByGeometry.get(geometry(canonical)) ?? canonical;
     if (storedById.has(shift.id) && geometry(storedById.get(shift.id) as EscalaShift) !== geometry(shift)) continue;
     const choice = { catalogCode: null, shiftId: shift.id, markings: marked.markings, ...window };
-    if (manualShiftIssues({ ...input, generationMode: "HOURS_ONLY", assignments: ownAssignments,
+    const unavailable = manualShiftIssues({ ...input, generationMode: "HOURS_ONLY", assignments: ownAssignments,
       shifts: [shift], employees: [{ ...employee, manualShiftOverrides: [choice] }] })
-      .some(issue => issue.code !== "MANUAL_SHIFT_LOCK_CONFLICT")) continue;
-    result.push({ entry: { code: null, branchShiftId: candidate.id, markings: marked.markings, name: marked.markings.join(" ") }, shift });
+      .find(issue => issue.code !== "MANUAL_SHIFT_LOCK_CONFLICT");
+    if (unavailable && !candidate.id.startsWith("branch:")) continue;
+    result.push({ entry: { code: null, branchShiftId: candidate.id, markings: marked.markings, name: marked.markings.join(" "),
+      ...(unavailable ? { unavailableReason: unavailable.message } : {}) }, shift });
   }
   return result;
 }
@@ -71,7 +80,7 @@ export async function assertLocalCatalogChoice(actor: EscalaActor, workspace: Ca
   const window = resolveManualShiftWindow(workspace.input, employee, intent.from, intent.until);
   const approval = await catalogApproval(actor, workspace, tx);
   const [target] = await localCatalogOptions(actor, workspace, employee, window, approval, tx, intent.id);
-  if (!target || target.shift.id !== intent.shiftId || markingKey(target.entry.markings) !== markingKey(intent.markings)) {
+  if (!target || target.entry.unavailableReason || target.shift.id !== intent.shiftId || markingKey(target.entry.markings) !== markingKey(intent.markings)) {
     throw new EscalaError(409, "TURNO_OPTIONS_CHANGED", "O horário deixou de estar disponível nesta filial. Confira as opções e gere uma nova prévia.");
   }
 }

@@ -130,9 +130,37 @@ describe("contextual catalog options with real access and services", () => {
     expect(second.nextCursor).toBe("L:1");
     const third = await (await GET(request("&cursor=L%3A1"))).json();
     expect(third.entries).toMatchObject([{ code: null, branchShiftId: "branch:branch-pm" }]);
-    expect(third.nextCursor).toBeNull();
+    expect(third.nextCursor).toBe("L:2");
+    const fourth = await (await GET(request("&cursor=L%3A2"))).json();
+    expect(fourth.entries).toMatchObject([{ code: null, branchShiftId: "branch:wrong-load", unavailableReason: expect.stringContaining("distribuição semanal") }]);
+    expect(fourth.nextCursor).toBeNull();
     expect((await (await GET(request("&search=10%3A00"))).json()).entries).toMatchObject([{ branchShiftId: "branch:branch-pm" }]);
     expect((await (await GET(request("&search=11%3A00"))).json()).entries).toEqual([]);
+  });
+  it("offers a compatible 8h24 clock already worked in the operational grade, without treating technical history as available", async () => {
+    const revision = await state.revision();
+    const clock = (id: string, start: number, workMinutes: number) => ({ id, name: id, segments: [
+      { start, end: start + 240, kind: "WORK" as const }, { start: start + 240, end: start + 300, kind: "BREAK" as const },
+      { start: start + 300, end: start + 60 + workMinutes, kind: "WORK" as const },
+    ] });
+    revision.input.defaultWeeklyHours = 42;
+    revision.input.employees[0].weeklyHoursMode = "BRANCH";
+    revision.input.shifts.push(clock("grade-visivel", 540, 504), clock("fora-da-grade", 600, 504));
+    revision.input.assignments = [
+      { employeeId: "e1", date: "2026-12-07", kind: "WORK", shiftId: "grade-visivel", locked: false },
+      { employeeId: "e1", date: "2027-01-02", kind: "WORK", shiftId: "fora-da-grade", locked: false },
+    ];
+    state.catalog.mockResolvedValue([]);
+    state.workforce.mockResolvedValue({ revision: 2, snapshot: { version: 1, people: [], absences: [], catalogs: [
+      { branchCode: "01", shifts: [clock("base-7h20", 480, 440)] },
+    ] } });
+    const result = await (await GET(request())).json();
+    expect(result.entries).toEqual([{ code: null, branchShiftId: "workspace:grade-visivel", name: "09:00 13:00 14:00 18:24",
+      markings: ["09:00", "13:00", "14:00", "18:24"] }]);
+    expect(result.nextCursor).toBe("L:1");
+    const unavailable = await (await GET(request("&cursor=L%3A1"))).json();
+    expect(unavailable.entries).toMatchObject([{ branchShiftId: "branch:base-7h20", unavailableReason: expect.any(String) }]);
+    expect((await (await GET(request("&search=10%3A00"))).json()).entries).toEqual([]);
   });
   it("rejects stale revision, missing person, outside dates and revoked approval", async () => {
     expect((await GET(new Request(request().url.replace("expectedRevision=1", "expectedRevision=2")))).status).toBe(409);

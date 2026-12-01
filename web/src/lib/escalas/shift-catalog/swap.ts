@@ -129,6 +129,9 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const validationLevel = assignments.some(day => ["WORK", "OFF", "DUTY"].includes(day.kind)) ? "FULL_SCHEDULE" as const : "NO_SCHEDULE" as const;
   const referenceIssues = manualShiftIssues({ ...nextInput, employees: [nextEmployee], generationMode: "HOURS_ONLY" });
   const clockIssues = [];
+  if (target.code === null && target.unavailableReason) {
+    clockIssues.push({ code: "TURNO_OPTION_INCOMPATIBLE", message: target.unavailableReason });
+  }
   if (!fitsTurnoWorkBlockLimit(target.markings)) clockIssues.push({ code: "TURNO_WORK_BLOCK_LIMIT", message: `O novo horário deve ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK} em cada período de trabalho.` });
   const mealIssue = turnoClockMealIssue(target.markings);
   if (mealIssue) clockIssues.push({ code: "MEAL_INTERVAL", message: mealIssue });

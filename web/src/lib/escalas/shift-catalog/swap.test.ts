@@ -103,6 +103,22 @@ it("applies a branch-only clock and verifies its scope, geometry and manual inte
   expect(state.save).toHaveBeenCalledOnce();
 });
 
+it("explains an incompatible branch duration and never applies it", async () => {
+  const nominal = { tenantId: "t1", userId: null, admin: false, moduleSessionId: "branch-session" };
+  state.get.mockResolvedValue(current(undefined, []));
+  state.workforce.mockResolvedValue({ revision: 2, snapshot: { catalogs: [{ branchCode: "01", shifts: [{
+    id: "reduced", name: "07:20", segments: [{ start: 480, end: 720, kind: "WORK" },
+      { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 980, kind: "WORK" }],
+  }] }], people: [], absences: [] } });
+  const local = { ...request, catalogCode: undefined, branchShiftId: "branch:reduced" };
+  const preview = await previewTurnoSwap(nominal, local);
+  expect(preview).toMatchObject({ canApply: false, target: { unavailableReason: expect.stringContaining("distribuição semanal") },
+    validationIssues: expect.arrayContaining([{ code: "TURNO_OPTION_INCOMPATIBLE", message: expect.any(String) }]) });
+  await expect(applyTurnoSwap(nominal, { ...local, confirm: true, previewId: preview.previewId }))
+    .rejects.toMatchObject({ code: "TURNO_VALIDATION_FAILED" });
+  expect(state.save).not.toHaveBeenCalled();
+});
+
 it("applies a start-only shift through the current plan without changing attendance", async () => {
   const plan = current(undefined, [
     { employeeId: "e1", date: "2026-12-01", kind: "WORK", shiftId: "old", locked: false },

@@ -82,7 +82,8 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
     if (globalMarks.has(key) || search && !entry.name.toLocaleLowerCase("pt-BR").includes(search)) return false;
     globalMarks.add(key);
     return true;
-  }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.branchShiftId.localeCompare(b.branchShiftId));
+  }).sort((a, b) => Number(Boolean(a.unavailableReason)) - Number(Boolean(b.unavailableReason))
+    || a.name.localeCompare(b.name, "pt-BR") || a.branchShiftId.localeCompare(b.branchShiftId));
   const globals = typeof request.cursor === "string" ? [] : entries.filter(entry => entry.code > numericCursor);
   const combined = [...globals, ...local.slice(localOffset)];
   const page = combined.slice(0, request.limit);
