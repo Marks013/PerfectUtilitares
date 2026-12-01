@@ -51,6 +51,6 @@ describe("holiday calendar controls and closed-day visibility", () => {
     input.startDate = "2026-12-25"; input.endDate = "2026-12-25"; delete input.visibleMonth;
     const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock={false} onChange={vi.fn()} mode="hours" />);
     expect(html).toContain("Feriado — loja fechada");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Revisar dia<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*>(Consultar|Editar|Revisar) dia/);
   });
 });

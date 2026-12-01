@@ -97,7 +97,7 @@ describe("Escalas practical accessibility and publication states", () => {
     const { workspace, validation } = sample();
     const html = renderToStaticMarkup(<EscalaAccessProvider value={administrator}><Publication workspace={workspace} validation={validation} dirty={false} busy={false} outdated onPublish={vi.fn()} onRegenerate={vi.fn()} /></EscalaAccessProvider>);
     expect(html).toContain("A grade está desatualizada");
-    expect(html).toContain("Gerar proposta atualizada");
+    expect(html).toContain("Ir para montar escala");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Gerar XLSX/);
     expect(html).not.toContain("/api/escalas/export?");
@@ -468,7 +468,7 @@ describe("Escalas practical accessibility and publication states", () => {
     } else {
       expect(html).not.toContain("Conferi esta revisão da filial");
       expect(html).not.toContain("Publicar proposta");
-      expect(html).toContain("Seu acesso permite consultar, mas não aprovar a publicação desta filial.");
+      expect(html).toContain("Rascunho não publicado.");
     }
     if (dirty) expect(html).not.toContain("/api/escalas/export");
   });

@@ -52,15 +52,15 @@ describe("internal publication UI preserves permissions and explicit review", ()
   it("does not offer a usable publishing control to a viewer", () => {
     const workspace = fixture();
     workspace.canPublish = false;
-    const area = approval(render({ workspace }));
-    expect(area).not.toContain('type="checkbox"');
-    expect(area).not.toContain(">Publicar proposta<");
-    expect(area).toContain("não aprovar a publicação");
+    const html = render({ workspace });
+    expect(html).not.toContain("Aprovação interna (opcional)");
+    expect(html).not.toContain(">Publicar proposta<");
+    expect(html).toContain("Rascunho não publicado.");
   });
 
   it("does not infer authority from a saved workspace when the access context is absent", () => {
     const html = render({ anonymous: true });
-    expect(approval(html)).not.toContain(">Publicar proposta<");
+    expect(html).not.toContain("Aprovação interna (opcional)");
     expect(html).not.toContain(">Gerar PDF<");
     expect(html).not.toContain(">Gerar XLSX<");
   });
@@ -80,7 +80,9 @@ describe("internal publication UI preserves permissions and explicit review", ()
     expect(area).toContain("Quero reabrir a revisão 4 da filial 08 como rascunho");
     expect(area).toMatch(/<button[^>]*disabled=""[^>]*>Reabrir como rascunho<\/button>/);
     expect(area).not.toContain(">Publicar proposta<");
-    expect(approval(render({ workspace, anonymous: true }))).not.toContain(">Reabrir como rascunho<");
+    const anonymous = render({ workspace, anonymous: true });
+    expect(anonymous).not.toContain(">Reabrir como rascunho<");
+    expect(anonymous).toContain("Revisão publicada e preservada.");
   });
 
   it("explains a pending candidate is not the saved roster being exported", () => {
@@ -126,7 +128,7 @@ describe("publication accessibility guidance", () => {
   it("distinguishes permission, validation and already-published revisions", () => {
     const viewer = fixture();
     viewer.canPublish = false;
-    expect(approval(render({ workspace: viewer }))).toContain("não aprovar a publicação");
+    expect(render({ workspace: viewer })).toContain("Rascunho não publicado.");
     const unready = fixture();
     const original = unready.validation;
     if (!original) throw new Error("Expected synthetic validation");
@@ -154,5 +156,20 @@ describe("publication accessibility guidance", () => {
     expect(area).toContain("Conferi esta revisão da filial 08");
     expect(area).toMatch(/<input[^>]*type="checkbox"[^>]*>/);
     expect(area).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
+  });
+
+  it("blocks files and publication for a draft with stale workforce but preserves frozen publications", () => {
+    const workspace = fixture();
+    workspace.workforce = { needsSync: true };
+    const draft = render({ workspace });
+    expect(draft).toContain("Atualize a equipe do rascunho para gerar arquivos.");
+    expect(draft).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
+    expect(draft).toMatch(/<button[^>]*disabled=""[^>]*>Gerar XLSX<\/button>/);
+    expect(approval(draft)).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
+    const frozen = { ...workspace, status: "PUBLISHED" as const };
+    const published = render({ workspace: frozen });
+    expect(published).not.toContain("Atualize a equipe do rascunho");
+    expect(published).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
+    expect(render({ workspace: frozen, outdated: true })).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
   });
 });

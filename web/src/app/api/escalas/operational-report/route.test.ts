@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
+  escalaBranchAccess: { findMany: mocks.branches } } }));
 vi.mock("@/lib/escalas/operational-report-pdf", async original => {
   const actual = await original<typeof import("@/lib/escalas/operational-report-pdf")>();
   return { ...actual, exportOperationalReportPdf: async (...args: Parameters<typeof actual.exportOperationalReportPdf>) => {
@@ -15,7 +16,7 @@ import { validateEscala } from "@/lib/escalas/validation";
 import { EscalaError } from "@/lib/escalas/access";
 import { GET, POST, HEAD } from "./route";
 
-const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), limit: vi.fn(), capacity: vi.fn(), user: vi.fn(), policy: vi.fn(), afterRender: vi.fn() }));
+const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), limit: vi.fn(), capacity: vi.fn(), user: vi.fn(), policy: vi.fn(), branches: vi.fn(), afterRender: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
 vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
@@ -34,6 +35,126 @@ beforeEach(() => {
   mocks.limit.mockResolvedValue(null); mocks.capacity.mockResolvedValue(undefined);
 });
 const request = (extra = "") => new Request("http://localhost/api/escalas/operational-report?workspaceId=synthetic&revision=19&month=2026-12&format=pdf&section=journeys" + extra);
+function coverageMapRequest(date?: string, revision = 19) {
+  const url = new URL(request().url);
+  url.searchParams.set("section", "coverage-map");
+  url.searchParams.set("sector", "Setor A");
+  url.searchParams.set("revision", String(revision));
+  if (date) url.searchParams.set("date", date);
+  return new Request(url);
+}
+
+describe("GET daily coverage map", () => {
+  it("returns the selected day and sector in a real aggregate PDF without changing the saved revision", async () => {
+    const current = await mocks.get();
+    current.input.scheduleWorkbookDates = ["2026-12-01", "2026-12-02"];
+    current.input.employees.push({ ...current.input.employees[0], id: "b", name: "Pessoa de outro setor", sector: "Setor B" });
+    current.input.assignments.push({ employeeId: "b", date: "2026-12-01", kind: "WORK", shiftId: "day" });
+    const before = structuredClone(current);
+    const response = await GET(coverageMapRequest("2026-12-01"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="mapa-cobertura-06-2026-12-01-r19.pdf"');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"), task = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
+    try {
+      const document = await task.promise;
+      const pages = [];
+      for (let page = 1; page <= document.numPages; page++) {
+        const content = await (await document.getPage(page)).getTextContent();
+        pages.push(content.items.filter(item => "str" in item).map(item => item.str).join(" "));
+      }
+      const text = pages.join(" ").replace(/\s+/g, " ");
+      expect(text).toContain("Mapa de cobertura e turnos");
+      expect(text).toContain("01/12/2026");
+      expect(text).toContain("Setor A");
+      expect(text).not.toMatch(/Setor B|Pessoa de outro setor|Pessoa sintética/);
+    } finally { await task.destroy(); }
+    expect(current).toEqual(before);
+  });
+
+  it("includes only timed workers from the requested sector and day, even if an omitted name cannot be rendered", async () => {
+    const current = await mocks.get();
+    current.input.employees.push({ ...current.input.employees[0], id: "b", name: "Pessoa fora do filtro", sector: "Setor B" },
+      { ...current.input.employees[0], id: "c", name: "Pessoa de folga 😀" });
+    current.input.assignments.push({ employeeId: "b", date: "2026-12-01", kind: "WORK", shiftId: "day" },
+      { employeeId: "c", date: "2026-12-01", kind: "OFF" });
+    const url = new URL(coverageMapRequest("2026-12-01").url);
+    url.searchParams.append("section", "presence");
+    const response = await GET(new Request(url));
+    expect(response.status).toBe(200);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"), task = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
+    try {
+      const document = await task.promise;
+      const pages = await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
+        const content = await (await document.getPage(index + 1)).getTextContent();
+        return content.items.filter(item => "str" in item).map(item => item.str).join(" ");
+      }));
+      expect(pages.join(" ")).toContain("Pessoa sintética");
+      expect(pages.join(" ")).not.toMatch(/Pessoa fora do filtro|Setor B|Pessoa de folga/);
+    } finally { await task.destroy(); }
+  });
+
+  it("still rejects an unsupported character in a worker name that would be printed", async () => {
+    const current = await mocks.get();
+    current.input.employees[0].name = "Pessoa do turno 😀";
+    const url = new URL(coverageMapRequest("2026-12-01").url);
+    url.searchParams.append("section", "presence");
+    const response = await GET(new Request(url));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_OPERATIONAL_FONT_UNSUPPORTED" } });
+    expect(mocks.afterRender).not.toHaveBeenCalled();
+  });
+
+  it("requires a date for the daily map before loading the roster", async () => {
+    const response = await GET(coverageMapRequest());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_INVALID_OPERATIONAL_QUERY" } });
+    expect(mocks.get).not.toHaveBeenCalled();
+  });
+
+  it("rejects a same-month day outside the imported window without rendering", async () => {
+    const current = await mocks.get();
+    current.input.scheduleWorkbookDates = ["2026-12-01", "2026-12-02"];
+    const response = await GET(coverageMapRequest("2026-12-03"));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_INVALID_OPERATIONAL_SELECTION" } });
+    expect(mocks.afterRender).not.toHaveBeenCalled();
+  });
+
+  it("does not turn configured reference shifts into daily coverage without a roster", async () => {
+    const current = await mocks.get();
+    current.input.assignments = [];
+    const response = await GET(coverageMapRequest("2026-12-01"));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_INVALID_OPERATIONAL_SELECTION" } });
+    expect(mocks.afterRender).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale revision before rendering the daily map", async () => {
+    const response = await GET(coverageMapRequest("2026-12-01", 18));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_INVALID_OPERATIONAL_SELECTION" } });
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(mocks.afterRender).not.toHaveBeenCalled();
+  });
+
+  it("does not expose the daily map to an approver who lacks analytics permission", async () => {
+    mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: false } });
+    mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
+    mocks.policy.mockResolvedValue({ mode: "SCOPED" });
+    mocks.branches.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode: "06", role: "APPROVER" }]);
+    const response = await GET(coverageMapRequest("2026-12-01"));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
+    expect(mocks.get).not.toHaveBeenCalled();
+    expect(mocks.afterRender).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET optional operational PDF", () => {
   it.each(["blocked", "demoted", "security-version"])("withholds the rendered PDF when access becomes %s", async change => {
     mocks.afterRender.mockImplementationOnce(async () => {

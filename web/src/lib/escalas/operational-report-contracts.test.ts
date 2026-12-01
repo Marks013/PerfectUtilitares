@@ -12,6 +12,7 @@ describe("operational PDF options shared by browser and server", () => {
     expect(OPERATIONAL_REPORT_PATH).toBe("/api/escalas/operational-report"); expect(OPERATIONAL_REPORT_METHOD).toBe("GET");
     expect(operationalReportOptionsSchema.parse(input()).format).toBe("pdf");
     expect(OPERATIONAL_REPORT_PRESETS.references.sections).toEqual(["journeys", "variants"]);
+    expect(OPERATIONAL_REPORT_PRESETS.map.sections).toEqual(["coverage-map"]);
     expect(operationalReportOptionsSchema.safeParse({ ...input(), format: "xlsx" }).success).toBe(false);
     expect(operationalReportOptionsSchema.safeParse({ ...input(), save: true }).success).toBe(false);
   });
@@ -37,6 +38,7 @@ describe("operational PDF options shared by browser and server", () => {
   });
   it("validates civil dates and requires an explicit map day, never a horizon fallback", () => {
     expect(operationalReportOptionsSchema.safeParse({ ...input(), sections: ["presence"] }).success).toBe(false);
+    expect(operationalReportOptionsSchema.safeParse({ ...input(), sections: ["coverage-map"] }).success).toBe(false);
     for (const date of ["2026-11-30", "2026-12-32", "2026-12-00", "2026-12-01T00:00:00Z"]) {
       expect(operationalReportOptionsSchema.safeParse({ ...input(), sections: ["presence"], date }).success).toBe(false);
     }
@@ -48,8 +50,8 @@ describe("operational PDF options shared by browser and server", () => {
     const empty = { ...context, generationMode, hasRoster: false };
     expect(operationalReportCapabilities(generationMode, false).sections).toEqual(["journeys", "variants"]);
     expect(validateOperationalReportSelection(operationalReportOptionsSchema.parse(input()), empty)).toEqual([]);
-    for (const section of ["summary", "calendar", "presence", "coverage"] as const) {
-      const value = operationalReportOptionsSchema.parse({ ...input(), sections: [section], ...(section === "presence" ? { date: "2026-12-01" } : {}) });
+    for (const section of ["summary", "calendar", "presence", "coverage", "coverage-map"] as const) {
+      const value = operationalReportOptionsSchema.parse({ ...input(), sections: [section], ...(section === "presence" || section === "coverage-map" ? { date: "2026-12-01" } : {}) });
       expect(validateOperationalReportSelection(value, empty).some(issue => issue.field === "sections")).toBe(true);
     }
     expect(operationalReportCapabilities(generationMode, true).sections).toContain("presence");
@@ -58,5 +60,9 @@ describe("operational PDF options shared by browser and server", () => {
     const value = operationalReportOptionsSchema.parse({ ...input(), sectors: ["Other sector"] });
     expect(validateOperationalReportSelection(value, { ...context, workspaceId: "different", revision: 20, visibleMonth: "2026-11" }).map(issue => issue.field))
       .toEqual(["workspaceId", "revision", "month", "sectors"]);
+  });
+  it("restricts the map to visible days even in a short period without an imported sheet", () => {
+    const value = operationalReportOptionsSchema.parse({ ...input(), sections: ["coverage-map"], date: "2026-12-01" });
+    expect(validateOperationalReportSelection(value, { ...context, reportDates: ["2026-12-02"] }).map(issue => issue.field)).toEqual(["date"]);
   });
 });

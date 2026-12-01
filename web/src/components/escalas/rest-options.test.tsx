@@ -1,7 +1,7 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { EmployeeEditor } from "./employees";
+import { EmployeeEditor, Employees } from "./employees";
 import { FixedRestFields } from "./fixed-rest-fields";
 import { newEmployee, newInput } from "./workspace-model";
 import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
@@ -35,8 +35,30 @@ describe("independent explicit fixed rests", () => {
     expect(render("12")).toBe("");
     input.generationMode = "HOURS_ONLY";
     const hoursOnly = render("11");
-    expect(hoursOnly.match(/<select[^>]*disabled[^>]*>/g)).toHaveLength(2);
+    expect(hoursOnly).not.toContain("<select");
     expect(hoursOnly).toContain("mantém as folgas da grade");
+  });
+  it("uses consultation instead of a no-op form for a managed team in hours-only mode", () => {
+    const input = newInput("11", "Teste", "2026-11", 42);
+    const employee = { ...newEmployee(42, input.shifts[0].id), name: "Ana", registration: "01", sector: "Loja", role: "Atendente" };
+    input.employees = [employee];
+    input.generationMode = "HOURS_ONLY";
+    const operator = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code: "11", label: "Filial", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }] } as const;
+    const onSave = vi.fn();
+    const html = renderMarkup(<EscalaAccessProvider value={operator}>
+      <EmployeeEditor managedTeam input={input} employee={employee} onSave={onSave} onCancel={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(html).toContain("Consultar cadastro · Ana");
+    expect(html).toContain("Folgas semanais registradas");
+    expect(html).toContain("Fechar consulta");
+    expect(html).not.toMatch(/<form|type="submit"|<select/);
+    expect(onSave).not.toHaveBeenCalled();
+    const team = renderMarkup(<EscalaAccessProvider value={operator}>
+      <Employees managedTeam input={input} disabled={false} onChange={vi.fn()} onSwap={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(team).toContain("Consultar cadastro");
+    expect(team).toContain("Alterar horário");
   });
   it("offers one selection per rest with the rotation selected by default", () => {
     const input = newInput("11", "Teste", "2026-11", 42), employee = newEmployee(42);
@@ -72,6 +94,7 @@ describe("independent explicit fixed rests", () => {
   });
   it("reports duplicate, Saturday and three-rest conflicts without changing data", () => {
     const input = newInput("02", "Icaraíma", "2026-12", 42);
+    input.restRulesVersion = 3;
     const employee = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 2 }, { enabled: true, weekday: 5 }]);
     const html = renderToStaticMarkup(<FixedRestFields input={input} employee={employee} onChange={vi.fn()} />);
     expect(html).toContain("não permite folga comum no sábado"); expect(html).toContain("somam três descansos");
@@ -82,5 +105,26 @@ describe("independent explicit fixed rests", () => {
     expect(duplicateHtml).toContain("Este dia já foi fixado na outra folga. Selecione um dia diferente.");
     expect(duplicateHtml).toMatch(/<option(?=[^>]*value="2")(?=[^>]*disabled="")[^>]*>/);
     expect(duplicate.fixedOffDays).toEqual([2]);
+  });
+  it("blocks new incompatible selections while retaining an existing Saturday only in its own slot", () => {
+    const input = newInput("11", "Teste", "2026-12", 42);
+    const employee = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 5 }, { enabled: false, weekday: null }]);
+    const markup = () => renderToStaticMarkup(<FixedRestFields input={input} employee={employee} onChange={vi.fn()} />);
+    const saturday = (html: string) => [...html.matchAll(/<option[^>]*value="5"[^>]*>/g)].map(([tag]) => tag);
+    const legacy = saturday(markup());
+    expect(legacy[0]).toContain('selected=""');
+    input.restRulesVersion = 3;
+    const current = saturday(markup());
+    expect(current[0]).toContain('selected=""');
+    expect(current[1]).toContain('disabled=""');
+    expect(employee.fixedOffDays).toEqual([5]);
+
+    input.branchCode = "02";
+    const weekday = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 2 }, { enabled: false, weekday: null }]);
+    const html = renderToStaticMarkup(<FixedRestFields input={input} employee={weekday} onChange={vi.fn()} />);
+    const second = html.match(/<select[^>]*>[\s\S]*?<\/select>/g)?.[1];
+    expect(second).toMatch(/<option(?=[^>]*value="5")(?=[^>]*disabled="")[^>]*>/);
+    expect(second).toMatch(/<option(?=[^>]*value="1")(?=[^>]*disabled="")[^>]*>/);
+    expect(second).toContain('<option value="6">Fixa · Domingo</option>');
   });
 });

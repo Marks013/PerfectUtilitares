@@ -59,6 +59,14 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(classifyEscalaRoute(command("APPLY")).kind).toBe("denied");
   });
 
+  it.each(["CREATE_MONTH", "CREATE_APPROVED"])("requires create and read in the same branch for %s", action => {
+    const request = command(action);
+    expect(hasCapabilities(request, operator(["workspace.create"]))).toBe(false);
+    expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
+    expect(hasCapabilities(request, operator(["workspace.create", "workspace.read"]))).toBe(true);
+    expect(hasCapabilities(request, operator(["workspace.create", "workspace.read"]), "02")).toBe(false);
+  });
+
   it("allows generation without prematurely requiring the separate apply capability", () => {
     for (const action of ["GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS"]) {
       expect(hasCapabilities(command(action), operator(["schedule.generate"]))).toBe(true);
@@ -140,13 +148,16 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(policy(shift("APPLY_SWAP")).allOf).not.toContain("employee.manage");
   });
 
-  it.each(["pdf", "xlsx"])("allows basic %s only in scope and makes full analysis administrative", format => {
+  it.each(["pdf", "xlsx"])("allows basic %s only in scope and reserves ADMIN_FULL for administration", format => {
     const request = { route: `${root}/export`, method: "GET", format };
     expect(hasCapabilities(request)).toBe(true);
     expect(hasCapabilities(request, operator(), "02")).toBe(false);
     expect(hasCapabilities(request, operator(), "01", "tenant-b")).toBe(false);
     expect(hasCapabilities({ ...request, projection: "ADMIN_FULL" })).toBe(false);
-    expect(hasCapabilities({ ...request, projection: "ADMIN_FULL" }, administrator)).toBe(format === "pdf");
+    expect(hasCapabilities({ ...request, projection: "ADMIN_FULL" }, administrator)).toBe(true);
+    expect(policy({ ...request, projection: "ADMIN_FULL" })).toMatchObject({
+      projection: "ADMIN_FULL", allOf: [`export.schedule.${format}`, "report.analytics"],
+    });
     expect(policy(request).projection).toBe("BASIC_SCHEDULE");
     expect(policy(request).requiredChecks).toContain("export-projection-before-cache");
     expect(policy(request).requiredChecks).toContain("hours-only-state");
@@ -154,18 +165,23 @@ describe("Escalas route authorization contract, before handler integration", () 
     for (const projection of [null, "admin", "", {}]) expect(classifyEscalaRoute({ ...request, projection }).kind).toBe("denied");
   });
 
-  it("keeps reports, manifests and both TXT downloads administrative", () => {
+  it("keeps operational reports, integration manifests and all four TXT formats administrative", () => {
     const requests = [
       { route: `${root}/operational-report`, method: "GET" },
       { route: `${root}/turnos/export/manifest`, method: "POST" },
-      ...["TXT1", "TXT2"].map(format => ({ route: `${root}/turnos/export`, method: "GET", format })),
+      ...["TXT1", "TXT2", "CADASTRO", "VINCULOS"].map(format => ({ route: `${root}/turnos/export`, method: "GET", format })),
     ];
     for (const request of requests) {
       expect(hasCapabilities(request)).toBe(false);
       expect(hasCapabilities(request, administrator)).toBe(true);
       expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
     }
-    expect(policy(requests[2]).requiredChecks).toContain("authorization-recheck");
+    for (const request of requests.slice(2)) {
+      expect(policy(request)).toMatchObject({
+        scope: "own-manifest", allOf: ["export.integration"],
+        requiredChecks: expect.arrayContaining(["owned-manifest", "authorization-recheck"]),
+      });
+    }
   });
 
   it("allows scoped publication and preserves re-opening for a legacy APPROVER", () => {

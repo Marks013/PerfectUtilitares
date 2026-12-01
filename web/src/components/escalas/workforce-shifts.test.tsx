@@ -38,9 +38,9 @@ const snapshot: WorkforceSnapshot = { revision: 9, absences: [], catalogs: [{ br
 ] };
 const signal = new AbortController().signal;
 const mutate = vi.fn(async () => true);
-const render = (canEdit = true) => {
+const render = (canEdit = true, person = snapshot.people[0]) => {
   state.cursor = 0;
-  return WorkforceShifts({ canEdit, disabled: false, people: snapshot.people, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate });
+  return WorkforceShifts({ canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate });
 };
 type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
   onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean };
@@ -50,10 +50,6 @@ function nodes(node: ReactNode): ReactElement<Props>[] {
   const children = node.type === Field && typeof node.props.children === "function" ? node.props.children("synthetic-id") : node.props.children;
   return [node, ...nodes(typeof children === "function" ? null : children)];
 }
-function choose(index: number, value: string) {
-  nodes(render()).filter(item => item.type === "select")[index]?.props.onChange?.({ target: { value } });
-}
-
 beforeEach(() => { state.slots = []; state.cursor = 0; state.scope = null; mutate.mockClear(); });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -61,7 +57,7 @@ describe("horário padrão da base global", () => {
   it("autoriza edição a administrador ou a operador com os dois privilégios na filial selecionada", () => {
     function mayEdit(access: EscalaClientAccess, branchCode: string) {
       state.scope = access;
-      return nodes(EscalaWorkforcePanel({ branchCode, canImport: false }))[0].props.canChangeShift;
+      return nodes(EscalaWorkforcePanel({ branchCode }))[0].props.canChangeShift;
     }
     expect(mayEdit(admin, "08")).toBe(true);
     expect(mayEdit(operator, "07")).toBe(true);
@@ -71,21 +67,21 @@ describe("horário padrão da base global", () => {
 
   it("só permite disponibilizar definições administrativas com a opção habilitada", () => {
     state.scope = operator;
-    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canImport: true, canAddBranchShifts: true }))[0].props.canAddBranchShifts).toBe(false);
+    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canAddBranchShifts: true }))[0].props.canAddBranchShifts).toBe(false);
     state.scope = admin;
-    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canImport: false, canAddBranchShifts: true }))[0].props.canAddBranchShifts).toBe(true);
-    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canImport: true }))[0].props.canAddBranchShifts).toBe(false);
+    expect(nodes(EscalaWorkforcePanel({ branchCode: "07", canAddBranchShifts: true }))[0].props.canAddBranchShifts).toBe(true);
+    expect(nodes(EscalaWorkforcePanel({ branchCode: "07" }))[0].props.canAddBranchShifts).toBe(false);
   });
 
   it("atribui um horário a quem não tem referência somente depois da revisão e confirmação", () => {
-    choose(0, "042");
     const html = renderToStaticMarkup(render());
     expect(html).toContain("nenhum horário definido");
     expect(html).toContain("08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
     expect(html).not.toContain(">interno-horario-123<");
     expect(html).toContain("Sincronize os rascunhos");
     expect(html).toContain("planejamentos publicados não mudam");
-    choose(1, "interno-horario-123");
+    expect(nodes(render()).filter(item => item.type === "select")).toHaveLength(1);
+    nodes(render()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "interno-horario-123" } });
     expect(mutate).not.toHaveBeenCalled();
     nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
     expect(mutate).not.toHaveBeenCalled();
@@ -96,14 +92,11 @@ describe("horário padrão da base global", () => {
   });
 
   it("não oferece atribuição para quem não tem controle, está no setor Afastados ou pode só consultar", () => {
-    choose(0, "043");
-    expect(renderToStaticMarkup(render())).toContain("Colaborador sem controle de horário");
-    expect(nodes(render()).filter(item => item.type === "select")).toHaveLength(1);
-    choose(0, "044");
-    expect(renderToStaticMarkup(render())).toContain("Colaborador fora do planejamento");
-    expect(nodes(render()).filter(item => item.type === "select")).toHaveLength(1);
-    choose(0, "042");
-    expect(nodes(render(false)).filter(item => item.type === "select")).toHaveLength(1);
+    expect(renderToStaticMarkup(render(true, snapshot.people[1]))).toContain("Colaborador sem controle de horário");
+    expect(nodes(render(true, snapshot.people[1])).filter(item => item.type === "select")).toHaveLength(0);
+    expect(renderToStaticMarkup(render(true, snapshot.people[2]))).toContain("Colaborador fora do planejamento");
+    expect(nodes(render(true, snapshot.people[2])).filter(item => item.type === "select")).toHaveLength(0);
+    expect(nodes(render(false)).filter(item => item.type === "select")).toHaveLength(0);
     expect(mutate).not.toHaveBeenCalled();
   });
 

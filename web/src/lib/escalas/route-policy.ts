@@ -1,4 +1,5 @@
 import type { EscalaCapability, EscalaExportProjection } from "./permissions";
+import { TURNO_EXPORT_FORMATS } from "./shift-catalog/domain";
 
 export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas", "/api/escalas/access/session", "/api/escalas/import", "/api/escalas/turnos",
@@ -42,7 +43,7 @@ const session = (operation: "inspect" | "enter" | "revoke-own", checks: readonly
 const workspaceCommands = new Map<string, EscalaResourcePolicy>([
   ["CREATE", resource("workspace.create", ["workspace.create", "settings.manage"], "approved-configuration",
     ["canonical-resource", "approved-period-policy", "protected-input-diff", "diff-capabilities"])],
-  ["CREATE_APPROVED", resource("workspace.create-approved", ["workspace.create"], "approved-configuration",
+  ["CREATE_APPROVED", resource("workspace.create-approved", ["workspace.create", "workspace.read"], "approved-configuration",
     ["canonical-resource", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
   ["CREATE_MONTH", resource("workspace.create-month", ["workspace.create", "workspace.read"], "branch-context",
     ["canonical-resource", "authorization-recheck"])],
@@ -193,8 +194,8 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     if (request.format !== "pdf" && request.format !== "xlsx") return denied("INVALID_SELECTOR");
     const projection = request.projection === undefined ? "BASIC_SCHEDULE" : request.projection;
     if (projection !== "BASIC_SCHEDULE" && projection !== "ADMIN_FULL") return denied("INVALID_SELECTOR");
-    if (projection === "ADMIN_FULL" && request.format !== "pdf") return denied("INVALID_SELECTOR");
     const allOf: EscalaCapability[] = [`export.schedule.${request.format}`];
+    // XLSX accepts the administrative selector for compatibility, but still has no analytics sheets.
     if (projection === "ADMIN_FULL") allOf.push("report.analytics");
     return resource("schedule.export", allOf, "workspace",
       ["canonical-resource", "current-revision", "export-projection-before-cache", "hours-only-state"], projection);
@@ -207,7 +208,7 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     : denied("UNKNOWN_METHOD");
   if (request.route !== "/api/escalas/turnos/export") return denied("UNKNOWN_ROUTE");
   if (request.method !== "GET") return denied("UNKNOWN_METHOD");
-  if (request.format !== "TXT1" && request.format !== "TXT2") return denied("INVALID_SELECTOR");
+  if (!TURNO_EXPORT_FORMATS.some(format => format === request.format)) return denied("INVALID_SELECTOR");
   return resource("integration.download", ["export.integration"], "own-manifest",
     ["owned-manifest", "selection-revisions", "omission-consent", "authorization-recheck"]);
 }

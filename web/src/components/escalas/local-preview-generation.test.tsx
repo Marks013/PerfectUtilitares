@@ -15,6 +15,7 @@ vi.mock("./shift-catalog/use-catalog-task", async original => ({
   CatalogScope: ({ allowed, children }: { allowed: boolean; children: ReactNode }) => allowed ? children : null,
 }));
 vi.mock("./workforce-panel", () => ({
+  EscalaCompanyImports: () => null,
   EscalaWorkforcePanel({ onChanged }: { onChanged?: () => void }) {
     ui.workforceChanged = onChanged;
     return null;
@@ -35,7 +36,7 @@ const ui = vi.hoisted(() => {
       if (type === "details" && raw && typeof raw === "object") {
         const details = raw as { children?: unknown[]; onToggle?: DisclosureToggle };
         const summary = Array.isArray(details.children) ? details.children[0] as { props?: { children?: unknown } } : undefined;
-        if (summary?.props?.children === "Base global: equipe, afastamentos e horários") this.toggleWorkforce = details.onToggle;
+        if (summary?.props?.children === "Equipe e horários por filial") this.toggleWorkforce = details.onToggle;
       }
       if (type !== "button" || !raw || typeof raw !== "object") return;
       const props = raw as Button;
@@ -185,7 +186,8 @@ describe("saved-revision preview in the real scheduling screen", () => {
     const state = model();
     const html = markup(state);
     expect(generationButton(html)).not.toContain('disabled=""');
-    expect(html).toMatch(/<fieldset[^>]*disabled=""[^>]*>[\s\S]*?<legend[^>]*>O que gerar\?<\/legend>/);
+    expect(html).toContain("Modo definido pela administração");
+    expect(html).not.toContain("O que gerar?");
     expect(html).toContain("Você pode gerar uma proposta para conferir");
     expect(html).not.toContain("Alternar dias de 8h e 9h");
     expect(html).not.toContain("Turnos específicos");

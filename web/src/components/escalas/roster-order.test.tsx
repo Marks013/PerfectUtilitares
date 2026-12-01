@@ -89,6 +89,47 @@ describe("monthly roster presentation order", () => {
     expect(editor(admin, "2026-12-25")).not.toContain("Marcar folga fixa");
   });
 
+  it("keeps read-only cells and hours rows consultable without rendering day mutations", () => {
+    const input = fixture();
+    const employee = input.employees[0];
+    const day = input.assignments.find(assignment => assignment.employeeId === employee.id && assignment.date === "2026-12-01");
+    const viewer: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.read"] }] };
+    const onApply = vi.fn();
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={viewer}>
+      <Roster input={input} validation={null} disabled canUnlock={false} onChange={onApply} mode="both" />
+    </EscalaAccessProvider>);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*aria-label="Ana Tarde, 01\/12\/2026: [^"]+Consultar dia"/);
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Consultar dia<span[^>]*> · Ana Tarde, 01\/12\/2026/);
+    const consult = renderToStaticMarkup(<EscalaAccessProvider value={viewer}>
+      <CellEditor input={input} employee={employee} date="2026-12-01" assignment={day} canUnlock={false}
+        onApply={onApply} onCancel={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(consult).toContain("Na escala:");
+    expect(consult).toContain("Fechar consulta");
+    expect(consult).not.toMatch(/Marcar folga|Marcar trabalho|Conferir alteração|Alterar horário/);
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it("routes managed absences to the branch team without removing legacy admin editing", () => {
+    const input = fixture();
+    const employee = input.employees[0];
+    const admin: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
+    const absence = { employeeId: employee.id, date: "2026-12-01", kind: "ABSENCE", locked: false } as const;
+    const editor = (managedTeam: boolean, assignment?: typeof absence, readOnly?: boolean) =>
+      renderToStaticMarkup(<EscalaAccessProvider value={admin}>
+        <CellEditor input={input} employee={employee} date={absence.date} assignment={assignment} managedTeam={managedTeam}
+          readOnly={readOnly} canSetFixedRest canUnlock onApply={vi.fn()} onCancel={vi.fn()} onEditSchedule={vi.fn()} />
+      </EscalaAccessProvider>);
+    expect(editor(false)).toContain("Marcar afastamento");
+    expect(editor(true)).not.toContain("Marcar afastamento");
+    expect(editor(true)).toContain("Marcar folga fixa");
+    expect(editor(true, absence)).toContain("use a área de equipe e afastamentos da filial");
+    expect(editor(true, absence)).toContain("Fechar consulta");
+    expect(editor(true, absence)).not.toContain("Conferir alteração");
+    expect(editor(false, undefined, true)).not.toMatch(/Marcar folga|Conferir alteração|Alterar horário/);
+  });
+
   it("exibe somente as datas do arquivo, tanto nas folgas como na seleção de horários", () => {
     const input: EscalaInput = { ...fixture(), scheduleWorkbookDates: ["2026-12-13", "2026-12-14", "2026-12-31"] };
     const { html } = render(input, "both");

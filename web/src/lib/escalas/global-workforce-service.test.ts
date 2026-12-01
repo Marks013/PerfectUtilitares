@@ -389,6 +389,7 @@ describe("serviço interno da base global de Escalas", () => {
     const preview = await previewEscalaWorkforceFphi105(admin, file);
     expect(preview).toEqual({ revision: 3, impactHash: expect.stringMatching(/^[a-f\d]{64}$/), rowCount: 1, openRowCount: 0,
       changed: true, canApply: true, requiresRemovalConfirmation: false,
+      recordsByBranch: [{ branchCode: "02", rowCount: 1, openRowCount: 0 }],
       impactByBranch: [{ branchCode: "02", added: 0, removed: 0, transferredIn: 0, transferredOut: 0, replacedAbsences: 1 }] });
     expect(db.update).not.toHaveBeenCalled();
     await expect(confirmEscalaWorkforceFphi105(admin, file, { expectedRevision: preview.revision, impactHash: preview.impactHash }))
@@ -401,6 +402,18 @@ describe("serviço interno da base global de Escalas", () => {
       userId: "admin", action: "IMPORT_FPHI105", entity: "EscalaWorkforce", entityId: "empresa",
       metadata: { rowCount: 1, previousRevision: 3, revision: 4 },
     } });
+  });
+
+  it("mostra as filiais de todos os registros FPHI105, inclusive afastamentos ainda não cadastrados", async () => {
+    const secondRow = report("", "03").toString().split("\r\n").slice(2).join("\r\n")
+      .replace('"0007"', '"0008"').replace('"09/12/2026"', '"21/12/2026"');
+    const summary = await previewEscalaWorkforceFphi105(admin, Buffer.from(`${report().toString()}\r\n${secondRow}`));
+    expect(summary).toMatchObject({ rowCount: 2, openRowCount: 1, recordsByBranch: [
+      { branchCode: "02", rowCount: 1, openRowCount: 0 },
+      { branchCode: "03", rowCount: 1, openRowCount: 1 },
+    ] });
+    expect(summary.impactByBranch.map(branch => branch.branchCode)).toEqual(["02"]);
+    expect(db.update).not.toHaveBeenCalled();
   });
 
   it("recusa a confirmação com outro arquivo ou revisão e não grava", async () => {

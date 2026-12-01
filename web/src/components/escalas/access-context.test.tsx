@@ -96,7 +96,7 @@ describe("branch-scoped display permissions", () => {
       busy: "", notice: "", error: "", dirty: false, localBackup: true, saveState: "saved", validation: workspace.validation });
     const html = contextMarkup(operator, <EscalasWorkspace />);
     expect(html).toContain("Montar escala"); expect(html).toContain("Horários, folgas e arquivos");
-    expect(html).toContain("regras desta filial foram definidas pelo administrador");
+    expect(html).toContain("Modo definido pela administração");
     expect(html).not.toContain("Importar ou atualizar arquivos"); expect(html).not.toContain("Relatórios e gráficos PDF");
     expect(html).not.toContain("Regras de jornada e intervalos"); expect(html).not.toContain("Configurações da filial</button>");
     expect(html).toContain("Criar planejamento");

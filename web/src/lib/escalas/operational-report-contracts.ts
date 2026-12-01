@@ -3,19 +3,25 @@ import { z } from "zod";
 export const OPERATIONAL_REPORT_PATH = "/api/escalas/operational-report";
 export const OPERATIONAL_REPORT_METHOD = "GET";
 export const OPERATIONAL_REPORT_CONTENT_TYPE = "application/pdf";
-export const OPERATIONAL_REPORT_SECTIONS = ["summary", "calendar", "journeys", "variants", "presence", "coverage"] as const;
+export const OPERATIONAL_REPORT_SECTIONS = ["coverage-map", "summary", "calendar", "journeys", "variants", "presence", "coverage"] as const;
 export type OperationalReportSection = typeof OPERATIONAL_REPORT_SECTIONS[number];
 export type OperationalReportGenerationMode = "REST_ONLY" | "DAYS_AND_HOURS" | "HOURS_ONLY";
 export const OPERATIONAL_REPORT_SECTION_LABELS: Readonly<Record<OperationalReportSection, string>> = {
+  "coverage-map": "Mapa de cobertura e turnos",
   summary: "Resumo mensal", calendar: "Calendário mensal", journeys: "Jornadas e turnos",
   variants: "Catálogo de variantes", presence: "Mapa diário por horário", coverage: "Cobertura por faixa",
 };
 // UI preferences only: presets resolve to sections, never to assignments or saved settings.
 export const OPERATIONAL_REPORT_PRESETS = {
+  map: { label: "Mapa de cobertura e turnos", sections: ["coverage-map"] },
   monthly: { label: "Planejamento mensal", sections: ["summary", "calendar", "journeys"] },
   day: { label: "Conferir um dia", sections: ["presence", "coverage"] },
   references: { label: "Referências de horários", sections: ["journeys", "variants"] },
 } as const satisfies Record<string, { label: string; sections: readonly OperationalReportSection[] }>;
+
+export function reportDateRequired(sections: readonly OperationalReportSection[]) {
+  return sections.includes("coverage-map") || sections.includes("presence");
+}
 
 const civilMonth = /^20\d{2}-(0[1-9]|1[0-2])$/;
 function isCivilDate(value: string): boolean {
@@ -34,20 +40,23 @@ export const operationalReportOptionsSchema = z.object({
   // The visible civil month, never inferred from the technical horizon's startDate.
   month: z.string().regex(civilMonth),
   format: z.literal("pdf").default("pdf"),
-  sections: z.array(z.enum(OPERATIONAL_REPORT_SECTIONS)).min(1).max(6),
+  sections: z.array(z.enum(OPERATIONAL_REPORT_SECTIONS)).min(1).max(OPERATIONAL_REPORT_SECTIONS.length),
   sectors: z.array(sector).max(100).default([]),
   date: z.string().refine(isCivilDate, "Data civil inválida").optional(),
 }).strict().superRefine((value, context) => {
   if (value.date && value.date.slice(0, 7) !== value.month) context.addIssue({ code: "custom", path: ["date"], message: "Selecione uma data do mês visível" });
-  if (value.sections.includes("presence") && !value.date) context.addIssue({ code: "custom", path: ["date"], message: "Selecione a data do mapa diário" });
+  if (reportDateRequired(value.sections) && !value.date) context.addIssue({ code: "custom", path: ["date"], message: "Selecione a data do mapa diário" });
 }).transform(value => ({ ...value,
   sections: OPERATIONAL_REPORT_SECTIONS.filter(section => value.sections.includes(section)),
   sectors: [...new Set(value.sectors)].sort(),
 }));
 export type OperationalReportOptions = z.output<typeof operationalReportOptionsSchema>;
 
-export function operationalReportFilename(branchCode: string, { month, revision }: Pick<OperationalReportOptions, "month" | "revision">) {
-  return `operacional-${branchCode.replace(/[^a-zA-Z0-9_-]/g, "_")}-${month}-r${revision}.pdf`;
+export function operationalReportFilename(branchCode: string, { month, revision, date, sections }:
+  Pick<OperationalReportOptions, "month" | "revision"> & Partial<Pick<OperationalReportOptions, "date" | "sections">>) {
+  const branch = branchCode.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return date && sections?.includes("coverage-map") ? `mapa-cobertura-${branch}-${date}-r${revision}.pdf`
+    : `operacional-${branch}-${month}-r${revision}.pdf`;
 }
 
 /** Repeated section/sector keys are lists; repeated scalar keys and unknown keys are errors. */
@@ -84,6 +93,8 @@ export type OperationalReportContext = {
   /** Derived by the caller from the canonical roster/reference-only contract, not assignment count alone. */
   hasRoster: boolean; sectors: readonly string[];
   workbookDates?: readonly string[];
+  /** Days in the visible operating calendar, which may be shorter than the civil month. */
+  reportDates?: readonly string[];
 };
 export type OperationalReportSelectionIssue = { field: "workspaceId" | "revision" | "month" | "date" | "sections" | "sectors"; message: string };
 
@@ -95,6 +106,8 @@ export function validateOperationalReportSelection(options: OperationalReportOpt
   if (options.month !== context.visibleMonth) issues.push({ field: "month", message: "Use o mês visível da grade selecionada" });
   if (options.date && context.workbookDates && !context.workbookDates.includes(options.date))
     issues.push({ field: "date", message: "Escolha um dia visível no período importado" });
+  else if (options.date && options.sections.includes("coverage-map") && context.reportDates && !context.reportDates.includes(options.date))
+    issues.push({ field: "date", message: "Escolha um dia visível neste planejamento" });
   const allowed = operationalReportCapabilities(context.generationMode, context.hasRoster).sections;
   if (options.sections.some(section => !allowed.includes(section))) issues.push({ field: "sections", message: "Sem grade, selecione somente referências de jornadas ou variantes" });
   if (options.sectors.some(sector => !context.sectors.includes(sector))) issues.push({ field: "sectors", message: "Selecione setores da grade atual" });

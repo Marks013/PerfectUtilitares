@@ -263,7 +263,8 @@ export function useEscalasWorkspace() {
     if (!isCurrent()) return;
     setPendingOpen(null);
     acceptWorkspace(result);
-    if (result.workforce?.needsSync && result.status === "DRAFT" && result.canEdit && !unresolvedRecovery.current) {
+    if (result.workforce?.needsSync && result.status === "DRAFT" && result.canEdit && !unresolvedRecovery.current
+      && canDisplayEscalaAction(latestAccess.current, "workspace.save", result.input.branchCode)) {
       const updated = await post<EscalaWorkspace>({ action: "SYNC_WORKFORCE", id, expectedRevision: result.revision }, signal);
       if (isCurrent()) acceptWorkspace(updated);
     }
@@ -553,7 +554,8 @@ export function useEscalasWorkspace() {
       const needsUnlock = unlocked.some((day, index) => day !== saved.input.assignments[index]);
       const stage = (draft: EscalaInput) => { generatedReference.current = null; setGenerated(null); latestInput.current = draft; latestDirty.current = true; setInput(draft); setDirty(true); saveQueue.edit(draft); setLocalBackup(saveRecovery(latestWorkspace.current ?? saved, draft)); };
       if (needsUnlock) {
-        if (!saved.canPublish) throw new EscalaRequestError("ESCALA_UNDO_LOCKED", 403, "Esta edição já foi salva como decisão preservada. Um aprovador precisa desbloqueá-la para desfazer; nenhuma restrição foi removida.");
+        if (!canDisplayEscalaAction(latestAccess.current, "workspace.unlock", saved.input.branchCode))
+          throw new EscalaRequestError("ESCALA_UNDO_LOCKED", 403, "Esta decisão já foi preservada. Peça a uma pessoa com permissão para desbloquear este dia; nenhuma proteção foi removida.");
         // The explicit Undo action follows the existing separate-unlock-and-save contract.
         stage({ ...saved.input, assignments: unlocked });
         await flushDraft();
@@ -569,7 +571,10 @@ export function useEscalasWorkspace() {
 
   function publish(action: "PUBLISH" | "REOPEN_PUBLICATION" = "PUBLISH") {
     const reopen = action === "REOPEN_PUBLICATION";
-    if (!workspace?.canPublish || dirty || working.current || (reopen ? workspace.status !== "PUBLISHED" : workspace.workforce?.needsSync || outdated || !validation?.readyToPublish)) return;
+    if (!workspace || dirty || working.current
+      || !canDisplayEscalaAction(latestAccess.current, reopen ? "workspace.reopen" : "workspace.publish", workspace.input.branchCode)
+      || (reopen ? workspace.status !== "PUBLISHED" : workspace.status !== "DRAFT" || !workspace.canPublish
+        || workspace.workforce?.needsSync || outdated || !validation?.readyToPublish)) return;
     void run(reopen ? "Reabrindo publicação como rascunho…" : "Publicando revisão conferida…", async (signal, isCurrent) => {
       const result = await post<EscalaWorkspace>({ action, id: workspace.id, expectedRevision: workspace.revision }, signal);
       if (isCurrent()) {

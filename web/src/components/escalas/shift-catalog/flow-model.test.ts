@@ -1,9 +1,12 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto } from "@/lib/escalas/shift-catalog/contracts";
 import type { TurnoSelectionManifestDto, TurnoSelectionManifestRequest } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { newEmployee, newInput } from "../workspace-model";
+import { ExportPreview } from "./export-preview";
 import { chosenReference, confirmManifest, emptyFilters, expectedBytes, filteredCatalog, filterPeople, flowPeople, intentKey, intersectSelection, personKey, selectionRequest } from "./flow-model";
 
 const entries: TurnoCatalogEntryDto[] = [
@@ -87,6 +90,23 @@ describe("materialized turn selection", () => {
 });
 
 describe("manifest and byte identity", () => {
+  it("exibe Cadastro como formato principal e mantém TXT2 e seu download sob compatibilidade", () => {
+    const request: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }> = { selectionVersion: 2, mode: "CATALOG", scope: "ALL", month: 12, year: 2026, sources: [], filters: emptyFilters(), codes: [1500] };
+    const manifest = confirmManifest(catalogManifest(request), request);
+    const html = renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
+      manifest, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {},
+      files: { TXT2: "blob:http://127.0.0.1/legacy", CADASTRO: "blob:http://127.0.0.1/primary" },
+    } }));
+    const [primary, compatibility] = html.split("<details");
+    expect(primary).toContain('download="turnos-2026-12-CADASTRO.txt"');
+    expect(primary).not.toContain("Preparar definições de turnos (TXT2)");
+    expect(compatibility).toContain("Formatos anteriores (TXT1 e TXT2)");
+    expect(compatibility).toContain("Preparar definições de turnos (TXT2)");
+    expect(compatibility).toContain('download="turnos-2026-12-TXT2.txt"');
+    expect(compatibility).not.toContain("Preparar arquivo de colaboradores");
+  });
+
   it("accepts the same normalized explicit selection and emits exact TXT2 bytes without a fictitious registration", () => {
     const request: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }> = { selectionVersion: 2, mode: "CATALOG", scope: "ALL", month: 12, year: 2026, sources: [], filters: emptyFilters(), codes: [1500] };
     const manifest = confirmManifest(catalogManifest(request), request);

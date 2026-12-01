@@ -246,6 +246,7 @@
 
 
 .hoursTable { inline-size: 100%; min-inline-size: 38rem; border-collapse: collapse; text-align: left; font-size: .875rem; }
+.tableScroll { min-inline-size: 0; max-inline-size: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
 .hoursTable th, .hoursTable td { border: 1px solid var(--app-border); padding: .625rem; }
 .hoursTable thead { background: var(--app-input); }
 .hoursTable tbody tr:nth-child(even) { background: color-mix(in srgb, var(--app-action-blue) 3%, var(--app-surface)); }

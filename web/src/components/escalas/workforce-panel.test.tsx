@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EscalaWorkforcePanel } from "./workforce-panel";
+import { EscalaAccessProvider } from "./access-context";
+import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce } from "./workforce-panel-client";
 
 const signal = new AbortController().signal;
@@ -15,12 +16,31 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("workforce panel", () => {
   it("identifies the selected branch and loading state without presenting stored people on the initial render", () => {
-    expect(renderToStaticMarkup(<EscalaWorkforcePanel branchCode="" canImport={false} />)).toBe("");
-    const html = renderToStaticMarkup(<EscalaWorkforcePanel branchCode="02" canImport={false} />);
+    expect(renderToStaticMarkup(<EscalaWorkforcePanel branchCode="" />)).toBe("");
+    const html = renderToStaticMarkup(<EscalaWorkforcePanel branchCode="02" />);
     expect(html).toContain("Base de pessoal · filial 02");
     expect(html).toContain('role="status"');
     expect(html).toContain("Carregando a base de pessoal");
     expect(html).not.toContain("Confirmar importação");
+  });
+
+  it("separa a importação global da filial e só a apresenta para administrador", () => {
+    const onChanged = vi.fn();
+    const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
+    const operator = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [] } as const;
+    expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>)).toBe("");
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>);
+    expect(html).toContain("Importações da empresa");
+    expect(html).toContain("independentemente da filial aberta");
+    expect(html).not.toContain("Base de pessoal · filial");
+    expect(html).not.toContain("Confirmar importação");
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("preserva na prévia de afastamentos os registros contabilizados por filial", async () => {
+    const recordsByBranch = [{ branchCode: "02", rowCount: 1, openRowCount: 1 }, { branchCode: "03", rowCount: 1, openRowCount: 0 }];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, recordsByBranch } })));
+    await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ recordsByBranch });
   });
 
   it("reads only the selected branch without copying reports or reasons to fields used by the UI", async () => {

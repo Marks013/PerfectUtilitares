@@ -231,7 +231,9 @@ describe("base global de Escalas por HTTP", () => {
     const reportPreview = await POST(upload(absence, absenceCsv));
     expect(reportPreview.status).toBe(200);
     const { preview: events } = await reportPreview.json();
-    expect(events).toMatchObject({ revision: 1, openRowCount: 1, rowCount: 1 });
+    expect(events).toMatchObject({ revision: 1, openRowCount: 1, rowCount: 1,
+      recordsByBranch: [{ branchCode: "02", rowCount: 1, openRowCount: 1 }],
+    });
     expect((await POST(upload({ ...absence, action: "IMPORT_APPLY", expectedRevision: 1, impactHash: events.impactHash }, absenceCsv))).status).toBe(200);
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const ownBranch = () => GET(new Request(`${url}?branchCode=02`));

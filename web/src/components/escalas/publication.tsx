@@ -33,38 +33,40 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const canDownload = (format: Format) => canDisplayEscalaAction(access, `export.schedule.${format}`, branchCode);
   const allowedFormats = (["pdf", "xlsx"] as const).filter(canDownload);
   const published = workspace.status === "PUBLISHED";
+  const needsSync = !published && workspace.workforce?.needsSync === true;
   const canRegenerate = !published && onRegenerate
     && canDisplayEscalaAction(access, "schedule.generate", branchCode)
     && (!dirty || workspace.canEdit && canDisplayEscalaAction(access, "workspace.save", branchCode));
   const canApplyCandidate = canUseCandidate && Boolean(onUseCandidate);
   const canPublish = canDisplayEscalaAction(access, "workspace.publish", branchCode) && workspace.canPublish;
   const canReopen = canDisplayEscalaAction(access, "workspace.reopen", branchCode) && Boolean(onReopen);
+  const canReview = published ? canReopen : canPublish;
   const [reviewed, setReviewed] = useState<ReviewedRevision | null>(null);
-  const reviewOutdated = !published && outdated;
+  const reviewOutdated = !published && (outdated || needsSync);
   const confirmed = isReviewedRevisionCurrent(reviewed, workspace, dirty, reviewOutdated);
   useEffect(() => {
-    setReviewed(previous => canPublish && isReviewedRevisionCurrent(previous, workspace, dirty, reviewOutdated) ? previous : null);
-  }, [workspace, dirty, reviewOutdated, canPublish]);
+    setReviewed(previous => canReview && isReviewedRevisionCurrent(previous, workspace, dirty, reviewOutdated) ? previous : null);
+  }, [workspace, dirty, reviewOutdated, canReview]);
   const [exporting, setExporting] = useState<Format | null>(null);
   const [files, setFiles] = useState<Partial<Record<Format, FileState>>>({});
   const urls = useRef(new Set<string>());
   const [error, setError] = useState("");
   const inFlight = useRef(false);
-  const latest = useRef({ workspace, dirty, outdated, selectedMode, access });
-  latest.current = { workspace, dirty, outdated, selectedMode, access };
+  const latest = useRef({ workspace, dirty, outdated, needsSync, selectedMode, access });
+  latest.current = { workspace, dirty, outdated, needsSync, selectedMode, access };
   useEffect(() => {
     const owned = urls.current;
     return () => { owned.forEach(url => { URL.revokeObjectURL(url); }); owned.clear(); };
   }, []);
   const hasReferences = hasHourReferences(workspace.input);
-  const blocked = busy || outdated || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
+  const blocked = busy || outdated || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
   const ready = !referencesOnly && canPublish && !dirty && !blocked && Boolean(validation?.readyToPublish) && !published;
   const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
   const confirmRevision = (checked: boolean) => setReviewed(checked ? { workspaceId: workspace.id, revision: workspace.revision, input: workspace.input } : null);
   // Explain existing publication gates without changing eligibility or pretending that estimates are approved.
   const approvalGuidance = published
     ? canReopen ? "Esta revisão publicada permanece congelada. A reabertura cria um rascunho separado; as mudanças só valem após nova publicação." : "Esta é a revisão publicada da filial."
-    : !canPublish ? "Seu acesso permite consultar, mas não aprovar a publicação desta filial."
+    : needsSync ? "Atualize a equipe do rascunho antes de confirmar a revisão."
     : referencesOnly ? "Referências de horários não representam uma escala diária pronta para publicação."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
@@ -76,7 +78,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
 
   const isDownloadCurrent = (file: FileState | undefined, format: Format) => Boolean(canDownload(format) && file
     && file.workspaceId === workspace.id && file.revision === workspace.revision && file.mode === selectedMode
-    && !dirty && !outdated);
+    && !dirty && !outdated && !needsSync);
 
   async function prepare(format: Format) {
     if (!canDownload(format) || blocked || inFlight.current) return;
@@ -85,6 +87,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     try {
       const snapshot = onPrepare ? await onPrepare() : dirty ? null : workspace;
       if (!snapshot) throw new Error("O rascunho ainda não foi salvo. Use Tentar salvar e gere o arquivo após a confirmação.");
+      if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Atualize a equipe do rascunho antes de gerar arquivos.");
       if (snapshot.input.branchCode !== branchCode || !canDisplayEscalaAction(latest.current.access, `export.schedule.${format}`, branchCode)) throw new Error("A filial ou o acesso mudou. Confira a revisão antes de gerar o arquivo.");
       const params = new URLSearchParams({ id: snapshot.id, revision: String(snapshot.revision), format, mode: capturedMode, projection: "BASIC_SCHEDULE" });
       const response = await fetch("/api/escalas/export?" + params.toString(), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
@@ -100,7 +103,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       const current = latest.current;
       if ((isCurrent ? !isCurrent(snapshot) : current.workspace.id !== snapshot.id || current.workspace.revision !== snapshot.revision || current.dirty)
         || current.workspace.input.branchCode !== branchCode || !canDisplayEscalaAction(current.access, `export.schedule.${format}`, branchCode)
-        || current.outdated || current.selectedMode !== capturedMode) throw new Error("O cenário mudou enquanto o arquivo era gerado. Gere novamente para baixar a revisão atual.");
+        || current.needsSync || current.outdated
+        || current.selectedMode !== capturedMode) throw new Error("O cenário mudou enquanto o arquivo era gerado. Gere novamente para baixar a revisão atual.");
       const url = URL.createObjectURL(blob); urls.current.add(url);
       const old = files[format]; if (old) { URL.revokeObjectURL(old.url); urls.current.delete(old.url); }
       const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + (snapshot.input.visibleMonth ?? snapshot.input.startDate) + "-r" + snapshot.revision + "-" + capturedMode + "." + format;
@@ -111,7 +115,9 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
 
   return <section className={panelClass} aria-labelledby="escala-publication-title">
     <div><h2 id="escala-publication-title" className={styles.sectionTitle}>Arquivos do planejamento</h2><p className={styles.subtitle}>Filial {workspace.input.branchCode} · {workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p></div>
-    <p role="status" className={styles.muted}>{dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada." : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
+    <p role="status" className={styles.muted}>{needsSync ? <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar arquivos.</a>
+      : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
+      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
     {candidatePending && <section className={styles.stackSmall} aria-label="Proposta candidata pendente">
       <p>Há uma proposta candidata ainda não aplicada. PDF e XLSX usam a revisão salva da grade atual. {canApplyCandidate
         ? "Para exportar a candidata, aplique-a à grade e depois gere o arquivo."
@@ -127,26 +133,26 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
         return <article key={format} className={styles.fileCard} aria-label={"Arquivo " + format.toUpperCase()}><div><h3 className="font-semibold">{format.toUpperCase()}</h3><p className={styles.muted}>{exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}</p></div>{current && <a href={file.url} download={file.filename} className={primaryClass}>Baixar {format.toUpperCase()}</a>}<button type="button" className={current ? buttonClass : primaryClass} disabled={blocked} onClick={() => void prepare(format)}>{exporting === format ? "Gerando…" : "Gerar " + format.toUpperCase()}</button></article>;
       })}</div>
     </>}
-    {outdated ? <div className={styles.stackSmall}>
+    {!needsSync && outdated ? <div className={styles.stackSmall}>
       <p className="text-sm">{canRegenerate
         ? "A grade está desatualizada. Gere uma nova proposta. Os arquivos ficarão disponíveis depois que a grade for atualizada e salva."
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>
-      {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Gerar proposta atualizada</button>}
-    </div> : dirty && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
+      {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Ir para montar escala</button>}
+    </div> : !needsSync && dirty && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
     {exporting && <ProcessingBar label={"Preparando " + exporting.toUpperCase() + " da revisão correta"} />}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
-    <details>
+    {canReview ? <details>
       <summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
-      {(published ? canReopen : canPublish) && (published ? onReopen && <>
+      {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>
       </> : <>
         <Check label={"Conferi esta revisão da filial " + branchCode} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
-      </>)}
-    </details>
+      </>}
+    </details> : <p className={styles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>}
   </section>;
 }

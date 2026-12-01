@@ -45,18 +45,16 @@ function shiftRestriction(shift: WorkforceBranchShift, today: string) {
   return null;
 }
 
-export function WorkforceShifts({ people, absences, shifts, canEdit, disabled, mutate }: {
-  people: WorkforcePerson[];
+export function WorkforceShifts({ person, absences, shifts, canEdit, disabled, mutate }: {
+  person?: WorkforcePerson;
   absences: WorkforceAbsence[];
   shifts: WorkforceBranchShift[];
   canEdit: boolean;
   disabled: boolean;
   mutate: (command: WorkforceChange) => Promise<boolean>;
 }) {
-  const [registration, setRegistration] = useState("");
   const [shiftId, setShiftId] = useState("");
   const [review, setReview] = useState(false);
-  const person = people.find(item => item.employee.registration === registration);
   const employee = person?.employee;
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const unavailable = person ? restriction(person, absences, today) : null;
@@ -79,22 +77,14 @@ export function WorkforceShifts({ people, absences, shifts, canEdit, disabled, m
   }
 
   return <details>
-    <summary className={styles.disclosureTrigger}>Turnos e jornadas da filial</summary>
+    <summary className={styles.disclosureTrigger}>Horário padrão e turnos da filial</summary>
     <div className={styles.stackSmall}>
       <p className={styles.muted}>O horário padrão é salvo na base da filial. Sincronize os rascunhos para usar a nova referência. Os planejamentos publicados não mudam.</p>
       {!options.length ? <p>Nenhum horário foi encontrado na base desta filial.</p> : <details>
         <summary className={styles.disclosureTrigger}>Ver horários da filial ({options.length})</summary>
         <ul className={styles.stackSmall}>{options.map(shift => <li key={shift.id}>{shiftLabel(shift)}</li>)}</ul>
       </details>}
-      <Field label="Colaborador para consultar horário">
-        {id => <select id={id} className={controlClass} value={registration} disabled={disabled || !people.length}
-          onChange={event => { setRegistration(event.target.value); setShiftId(""); setReview(false); }}>
-          <option value="">{people.length ? "Selecione o colaborador" : "Nenhum colaborador nesta filial"}</option>
-          {people.map(item => <option key={item.employee.registration} value={item.employee.registration}>
-            {item.employee.name} · {item.employee.registration}
-          </option>)}
-        </select>}
-      </Field>
+      {!person && <p className={styles.muted}>Selecione um colaborador acima para consultar o horário padrão da pessoa.</p>}
       {employee && <p role="status">Horário de referência: {untimed(employee) ? "sem controle de horário"
         : fixed ? shiftLabel(fixed) : references?.length ? [...new Set(references)].join("; ") : "nenhum horário definido"}.</p>}
       {person && (unavailable || !canEdit) && <p className={styles.muted}>{unavailable ?? "Seu acesso permite consultar, mas não alterar o horário padrão."}</p>}

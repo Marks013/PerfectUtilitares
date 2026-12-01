@@ -100,6 +100,95 @@ describe("optional operational PDF", () => {
     expect(pages.flatMap(page => page.items).every(item => item.transform[5] >= 16)).toBe(true);
   });
 
+  it("draws a compact aggregate map with exact clocks, pause concentration, minimum and margin", async () => {
+    const workspace = fixture();
+    workspace.input.employees = workspace.input.employees.slice(0, 4);
+    workspace.input.assignments = workspace.input.assignments.slice(0, 4);
+    workspace.input.demands = [{ id: "sector-a-minimum", date: "2026-12-01", sector: "Setor A", start: 660, end: 960, minimum: 3 }];
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["coverage-map"], date: "2026-12-01" });
+    const pages = await extractPages(await exportOperationalReportPdf(buildOperationalReport(workspace, options)));
+    expect(pages).toHaveLength(1);
+    const { text, items } = pages[0];
+    expect(text).toContain("08:00–20:00");
+    expect(text).toContain("12:00–15:00 | 4 pessoas");
+    expect(text).toContain("Primeiro bloco");
+    expect(text).toContain("Segundo bloco e seguintes");
+    expect(text).toContain("Intervalo (inclui almoço)");
+    expect(text).toContain("Maior concentração de pausas");
+    expect(text).toContain("Maior mínimo informado");
+    expect(text).toContain("falta 3 | mínimo informado");
+    expect(text).toContain("+1 de margem");
+    expect(text).toContain("Turnos com trabalho no dia");
+    expect(text).not.toContain("Pessoa sintética");
+    for (const item of items) {
+      expect(item.transform[4]).toBeGreaterThanOrEqual(24);
+      expect(item.transform[4] + item.width).toBeLessThanOrEqual(822);
+      expect(item.transform[5]).toBeGreaterThanOrEqual(16);
+    }
+  });
+
+  it("states that a closed day has no map, without inventing minimums or listing people", async () => {
+    const workspace = fixture();
+    workspace.input.policy.closedDates = ["2026-12-02"];
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["coverage-map"], date: "2026-12-02" });
+    const pages = await extractPages(await exportOperationalReportPdf(buildOperationalReport(workspace, options)));
+    expect(pages).toHaveLength(1);
+    expect(pages[0].text).toContain("Loja fechada neste dia");
+    expect(pages[0].text).not.toContain("Maior margem");
+    expect(pages[0].text).not.toContain("Pessoa sintética");
+  });
+
+  it("adds a worker timeline after the aggregate map with real markings, without repeating the nominal table", async () => {
+    const workspace = fixture();
+    workspace.input.employees = workspace.input.employees.slice(0, 3);
+    workspace.input.employees[0].name = "PessoaPrimeiroTurno";
+    workspace.input.employees[1].name = "PessoaSegundoTurno";
+    workspace.input.employees[2].name = "PessoaDeFolga";
+    workspace.input.shifts.push({ id: "later", name: "Turno Com Pausa", segments: [
+      { start: 570, end: 690, kind: "WORK" }, { start: 690, end: 750, kind: "BREAK" },
+      { start: 750, end: 900, kind: "WORK" }, { start: 900, end: 915, kind: "PAID_BREAK" },
+      { start: 915, end: 1155, kind: "WORK" },
+    ] });
+    workspace.input.assignments = [
+      { employeeId: "0", date: "2026-12-01", kind: "WORK", shiftId: "day" },
+      { employeeId: "1", date: "2026-12-01", kind: "WORK", shiftId: "later" },
+      { employeeId: "2", date: "2026-12-01", kind: "OFF" },
+    ];
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["coverage-map", "presence"], date: "2026-12-01" });
+    const pages = await extractPages(await exportOperationalReportPdf(buildOperationalReport(workspace, options)));
+    const maps = pages.filter(page => page.text.includes("Mapa de cobertura e turnos"));
+    const people = pages.filter(page => page.text.includes("Turnos por trabalhador"));
+    expect(maps.length).toBeGreaterThan(0);
+    expect(maps.every(page => !page.text.includes("PessoaPrimeiroTurno"))).toBe(true);
+    const text = people.map(page => page.text).join(" ");
+    expect(text.match(/PessoaPrimeiroTurno/g)).toHaveLength(1);
+    expect(text.match(/PessoaSegundoTurno/g)).toHaveLength(1);
+    expect(text).toContain("1º 09:30–11:30");
+    expect(text).toContain("Intervalo 11:30–12:30");
+    expect(text).toContain("2º+ 12:30–15:00");
+    expect(text).toContain("Pausa remun. 15:00–15:15");
+    expect(text).toContain("2º+ 15:15–19:15");
+    expect(text).toContain("1 pessoa sem marcações ficou fora deste gráfico");
+    expect(text).not.toContain("PessoaDeFolga");
+    expect(text).not.toContain("Entradas e saídas");
+    expect(people.flatMap(page => page.items).every(item => item.transform[5] >= 16 && item.transform[4] + item.width <= 822)).toBe(true);
+  });
+
+  it("continues a longer map with column headers without treating volume as demand", async () => {
+    const workspace = fixture();
+    workspace.input.employees.forEach((person, index) => { person.sector = `Setor de teste ${String(index + 1).padStart(2, "0")}`; });
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["coverage-map"], date: "2026-12-01" });
+    const pages = await extractPages(await exportOperationalReportPdf(buildOperationalReport(workspace, options)));
+    const text = pages.map(page => page.text).join(" ");
+    expect(pages.length).toBeGreaterThan(1);
+    expect(text).toContain("Setor de teste 40");
+    expect(text).not.toContain("de margem");
+    expect(text).toContain("Não conclua que há equipe a mais apenas pelo pico de presença");
+    const sectorPages = pages.filter(page => page.text.includes("Setor de teste"));
+    expect(sectorPages.length).toBeGreaterThan(1);
+    expect(sectorPages.every(page => page.text.includes("Faixa mais frágil") && page.text.includes("01/12/2026"))).toBe(true);
+  });
+
   it("keeps calendar membership unchanged when excluded timed references are selected with journeys", async () => {
     const workspace = fixture();
     workspace.input.employees = workspace.input.employees.slice(0, 3);

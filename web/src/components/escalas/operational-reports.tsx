@@ -1,41 +1,61 @@
 "use client";
 
-import { operationalEscalaInput } from "@/lib/escalas/eligibility";
-import { useEffect, useRef, useState } from "react";
-import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
+import { operationalDates } from "@/lib/escalas/dates";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, reportDateRequired, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
+import { operationalReportContext } from "@/lib/escalas/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
+import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 
+const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
+
 export function OperationalReports({ workspace, disabled }: { workspace: EscalaWorkspace; disabled: boolean }) {
-  const input = operationalEscalaInput(workspace.input);
-  const month = input.visibleMonth ?? "";
-  const mode = input.generationMode ?? "DAYS_AND_HOURS";
-  const hasRoster = input.assignments.some(day => day.kind === "WORK" || day.kind === "DUTY" || day.kind === "OFF");
-  const capabilities = operationalReportCapabilities(mode, hasRoster);
+  const needsSync = workspace.status === "DRAFT" && workspace.workforce?.needsSync === true;
+  const input = workspace.input;
+  const reportContext = useMemo(() => {
+    try { return operationalReportContext(workspace); }
+    catch { return null; }
+  }, [workspace]);
+  const month = reportContext?.visibleMonth ?? "";
+  const hasRoster = reportContext?.hasRoster ?? false;
+  const capabilities = operationalReportCapabilities(reportContext?.generationMode ?? "DAYS_AND_HOURS", hasRoster);
   const available = OPERATIONAL_REPORT_SECTIONS.filter(section => capabilities.sections.includes(section));
-  const sectors = [...new Set(input.employees.map(person => person.sector).filter(sector => sector.trim()))].sort();
+  const sectors = reportContext?.sectors.filter(sector => sector.trim()) ?? [];
+  const dates = useMemo(() => month
+    ? [...new Set(operationalDates(input).filter(date => date.slice(0, 7) === month))].sort()
+    : [], [input, month]);
   const inFlight = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
-  const context = `${workspace.id}:${workspace.revision}`;
+  const context = `${workspace.id}:${workspace.revision}:${needsSync}:${disabled}`;
   const currentContext = useRef(context); currentContext.current = context;
   useEffect(() => { void context; setStage("ready"); setMessage(""); return () => { activeRequest.current?.abort(); activeRequest.current = null; inFlight.current = false; }; }, [context]);
-  const [sections, setSections] = useState<OperationalReportSection[]>(() => hasRoster ? [...OPERATIONAL_REPORT_PRESETS.monthly.sections] : [...OPERATIONAL_REPORT_PRESETS.references.sections]);
+  const [sections, setSections] = useState<OperationalReportSection[]>(() => hasRoster ? [...mapWithTimeline] : [...OPERATIONAL_REPORT_PRESETS.references.sections]);
   const [selectedSectors, setSelectedSectors] = useState<string[]>([]);
   const [date, setDate] = useState("");
   const [stage, setStage] = useState<"ready" | "processing" | "done" | "warning" | "error">("ready");
   const [message, setMessage] = useState("");
   const selected = sections.filter(section => available.includes(section));
   const selectedValidSectors = selectedSectors.filter(sector => sectors.includes(sector));
+  const usesDate = reportDateRequired(selected);
+  const isMap = selected.includes("coverage-map");
+  const defaultDate = usesDate ? dates.find(day => !input.policy.closedDates.includes(day)) ?? dates[0] ?? "" : "";
+  const selectedDate = dates.includes(date) ? date : defaultDate;
   function preset(key: keyof typeof OPERATIONAL_REPORT_PRESETS) {
-    setSections(OPERATIONAL_REPORT_PRESETS[key].sections.filter(section => available.includes(section)));
+    const presetSections = key === "map" ? mapWithTimeline : OPERATIONAL_REPORT_PRESETS[key].sections;
+    setSections(presetSections.filter(section => available.includes(section)));
+    setStage("ready"); setMessage("");
+  }
+  function toggleSection(section: OperationalReportSection, enabled: boolean) {
+    setSections(previous => enabled ? [...new Set([...previous, section])] : previous.filter(value => value !== section));
     setStage("ready"); setMessage("");
   }
   async function download() {
-    if (inFlight.current || disabled) return;
-    const parsed = operationalReportOptionsSchema.safeParse({ workspaceId: workspace.id, revision: workspace.revision, month, format: "pdf", sections: selected, sectors: selectedValidSectors, ...(date && (selected.includes("presence") || selected.includes("coverage")) ? { date } : {}) });
+    if (inFlight.current || disabled || needsSync || !reportContext) return;
+    const parsed = operationalReportOptionsSchema.safeParse({ workspaceId: workspace.id, revision: workspace.revision, month, format: "pdf", sections: selected, sectors: selectedValidSectors,
+      ...(selectedDate && (usesDate || selected.includes("coverage")) ? { date: selectedDate } : {}) });
     if (!parsed.success) { setStage("warning"); setMessage(parsed.error.issues[0]?.message ?? "Confira as opções do relatório."); return; }
-    const issues = validateOperationalReportSelection(parsed.data, { workspaceId: workspace.id, revision: workspace.revision, visibleMonth: month, generationMode: mode, hasRoster, sectors });
+    const issues = validateOperationalReportSelection(parsed.data, reportContext);
     if (issues.length) { setStage("warning"); setMessage(issues[0].message); return; }
     inFlight.current = true;
     const controller = new AbortController(); activeRequest.current = controller;
@@ -62,24 +82,51 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
     finally { if (activeRequest.current === controller) { activeRequest.current = null; inFlight.current = false; } }
   }
   const labels = { ready: "Pronto", processing: "Processando", done: "Concluído", warning: "Aviso", error: "Falha" };
+  const presetSections = isMap ? selected.filter(section => section !== "presence") : selected;
+  const chosenPreset = Object.values(OPERATIONAL_REPORT_PRESETS).find(item => item.sections.length === presetSections.length
+    && item.sections.every(section => presetSections.includes(section)));
   return <section className={panelClass} aria-labelledby="operational-reports-title">
     <h2 id="operational-reports-title" className={styles.sectionTitle}>Relatórios e gráficos PDF</h2>
-    <p className={styles.muted}>Escolha um modelo para começar. Para gráficos, use Conferir um dia e informe a data.</p>
     <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      <p className={styles.muted}>PDF desta filial: {input.branchCode} · mês {month || "não informado"} · revisão {workspace.revision}. As escolhas são apenas para este relatório.</p>
-      {!hasRoster && <p role="status" className={styles.muted}>Sem grade calculada: estão disponíveis apenas jornadas e variantes.</p>}
+      <p className={styles.muted}>Filial {input.branchCode} · mês {month || "não informado"} · revisão salva {workspace.revision}.</p>
+      {!hasRoster && month && <p role="status" className={styles.muted}>Sem grade calculada: estão disponíveis apenas jornadas e variantes.</p>}
       {!month && <p role="alert" className={styles.errorText}>Este planejamento não informa o mês visível. Atualize o planejamento antes de gerar o relatório.</p>}
-      <fieldset disabled={disabled || stage === "processing"} className={styles.stackSmall}>
-        <section className={styles.actions} aria-label="Sugestões de relatório">
-          {(Object.keys(OPERATIONAL_REPORT_PRESETS) as (keyof typeof OPERATIONAL_REPORT_PRESETS)[]).map(key => <button key={key} type="button" className={buttonClass} disabled={!OPERATIONAL_REPORT_PRESETS[key].sections.some(section => available.includes(section))} onClick={() => preset(key)}>{OPERATIONAL_REPORT_PRESETS[key].label}</button>)}
-        </section>
-        <fieldset className={styles.stackSmall}><legend>Seções do PDF</legend>{available.map(section => <label key={section} className={styles.check}><input className={styles.checkInput} type="checkbox" checked={selected.includes(section)} onChange={event => { setSections(previous => event.target.checked ? [...previous, section] : previous.filter(value => value !== section)); setStage("ready"); setMessage(""); }} /> {OPERATIONAL_REPORT_SECTION_LABELS[section]}</label>)}</fieldset>
-        {sectors.length > 0 && <fieldset className={styles.stackSmall}><legend>Setores (opcional)</legend><p className={styles.muted}>Sem seleção, inclui todos os setores.</p>{sectors.map(sector => <label key={sector} className={styles.check}><input className={styles.checkInput} type="checkbox" checked={selectedValidSectors.includes(sector)} onChange={event => { setSelectedSectors(previous => event.target.checked ? [...previous, sector] : previous.filter(value => value !== sector)); setStage("ready"); setMessage(""); }} /> {sector}</label>)}</fieldset>}
-        {(selected.includes("presence") || selected.includes("coverage")) && <Field label={selected.includes("presence") ? "Data do mapa diário (obrigatória)" : "Data da cobertura (opcional)"}>{id => <input id={id} type="date" className={controlClass} value={date} onChange={event => { setDate(event.target.value); setStage("ready"); setMessage(""); }} />}</Field>}
-        <button type="button" className={primaryClass} disabled={!month || !selected.length || (selected.includes("presence") && !date)} onClick={download}>Gerar PDF operacional</button>
+      <fieldset disabled={disabled || needsSync || stage === "processing"} className={styles.stackSmall}>
+        <div>
+          <h3 className={styles.sectionTitle}>{chosenPreset?.label ?? "Relatório personalizado"}</h3>
+          {isMap && <p className={styles.muted}>Da primeira entrada à última saída, veja o 1º e o 2º período de trabalho, as pausas, os picos e as faixas frágeis. Uma pausa não conta como presença. Mínimo cadastrado e referência estimada aparecem separados.</p>}
+        </div>
+        {(usesDate || selected.includes("coverage")) && <Field label={isMap ? "Dia do mapa de cobertura" : usesDate ? "Data do mapa diário (obrigatória)" : "Data da cobertura (opcional)"}
+          hint={dates.length ? undefined : "Este planejamento não tem dias disponíveis para o relatório."}>
+          {id => <select id={id} className={controlClass} required={usesDate} value={selectedDate} disabled={!dates.length} onChange={event => { setDate(event.target.value); setStage("ready"); setMessage(""); }}>
+            {!usesDate && <option value="">Mês inteiro</option>}
+            {dates.map(day => <option key={day} value={day}>{day.split("-").reverse().join("/")}</option>)}
+          </select>}
+        </Field>}
+        {isMap && available.includes("presence") && <Check label="Incluir linha do tempo por colaborador"
+          checked={selected.includes("presence")} onChange={enabled => toggleSection("presence", enabled)} />}
+        <details className={styles.disclosure}>
+          <summary className={styles.disclosureTrigger}>Outros relatórios e seções</summary>
+          <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
+            <fieldset className={styles.actions}><legend className="sr-only">Modelos de relatório</legend>
+              {(Object.keys(OPERATIONAL_REPORT_PRESETS) as (keyof typeof OPERATIONAL_REPORT_PRESETS)[])
+                .filter(key => OPERATIONAL_REPORT_PRESETS[key].sections.every(section => available.includes(section)))
+                .map(key => <button key={key} type="button" className={buttonClass} aria-pressed={chosenPreset === OPERATIONAL_REPORT_PRESETS[key]} onClick={() => preset(key)}>{OPERATIONAL_REPORT_PRESETS[key].label}</button>)}
+            </fieldset>
+            <fieldset className={styles.stackSmall}><legend>Seções do PDF</legend>{available.filter(section => !isMap || section !== "presence")
+              .map(section => <Check key={section} label={OPERATIONAL_REPORT_SECTION_LABELS[section]} checked={selected.includes(section)}
+                onChange={enabled => toggleSection(section, enabled)} />)}</fieldset>
+          </div>
+        </details>
+        {sectors.length > 0 && <details className={styles.disclosure}>
+          <summary className={styles.disclosureTrigger}>Filtrar setores{selectedValidSectors.length ? ` (${selectedValidSectors.length} selecionado${selectedValidSectors.length === 1 ? "" : "s"})` : " (opcional)"}</summary>
+          <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}><legend className="sr-only">Setores do relatório</legend><p className={styles.muted}>Sem seleção, inclui todos os setores.</p>{sectors.map(sector => <label key={sector} className={styles.check}><input className={styles.checkInput} type="checkbox" checked={selectedValidSectors.includes(sector)} onChange={event => { setSelectedSectors(previous => event.target.checked ? [...previous, sector] : previous.filter(value => value !== sector)); setStage("ready"); setMessage(""); }} /> {sector}</label>)}</fieldset>
+        </details>}
+        <div className={styles.actions}><button type="button" className={primaryClass} disabled={!month || !selected.length || (usesDate && !selectedDate)} onClick={download}>Gerar PDF operacional</button></div>
       </fieldset>
-      {disabled && <p className={styles.muted}>Aguarde o salvamento e a conclusão da operação atual.</p>}
-      <p role={stage === "error" ? "alert" : "status"} className={stage === "error" || stage === "warning" ? styles.errorText : styles.muted}><strong>{labels[stage]}.</strong> {message}</p>
+      {needsSync ? <p className={styles.muted}><a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a></p>
+        : disabled && <p className={styles.muted}>Aguarde o salvamento e a conclusão da operação atual.</p>}
+      {stage !== "ready" && <p role={stage === "error" ? "alert" : "status"} className={stage === "error" || stage === "warning" ? styles.errorText : styles.muted}><strong>{labels[stage]}.</strong> {message}</p>}
     </div>
   </section>;
 }

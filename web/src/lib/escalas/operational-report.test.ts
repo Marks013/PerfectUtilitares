@@ -82,6 +82,24 @@ describe("read-only operational report adapter", () => {
     expect(model.presenceWindows.reduce((sum, window) => sum + window.present * (window.end - window.start), 0)).toBe(345);
     expect(model.calendar.people.find(row => row.employeeId === "a")?.totals).toMatchObject({ worked: 2, timedWorkMinutes: 1005 });
   });
+  it("uses the same civil clocks in the aggregate and named views without renumbering an overnight block", () => {
+    const workspace = fixture();
+    workspace.input.shifts.push({ id: "night", name: "Noturno", segments: [
+      { start: 1320, end: 1440, kind: "WORK" }, { start: 1440, end: 1470, kind: "BREAK" },
+      { start: 1470, end: 1680, kind: "WORK" },
+    ] });
+    workspace.input.assignments[0].shiftId = "night";
+    const options = operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision,
+      month: "2026-12", sections: ["coverage-map", "presence"], date: "2026-12-02" });
+    const result = buildOperationalReport(workspace, options);
+    expect(result.coverageMap?.windows).toMatchObject([
+      { start: 0, end: 30, meal: 1 }, { start: 30, end: 240, first: 0, later: 1 },
+    ]);
+    expect(result.presence.find(row => row.employeeId === "a")?.segments).toEqual([
+      { start: 0, end: 30, kind: "BREAK" }, { start: 30, end: 240, kind: "WORK", block: "LATER" },
+    ]);
+    expect(result.operations.dates).toEqual(["2026-12-02"]);
+  });
   it("orders the daily map by the common sector, role and actual daily clock before names", () => {
     const workspace = fixture();
     workspace.input.employees[1].scheduleMode = "TIMED"; workspace.input.employees[1].role = "Atendente";

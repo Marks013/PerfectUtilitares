@@ -163,6 +163,7 @@ export function EmployeeEditor({
   const canManage = canDisplayEscalaAction(access, "employee.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
   const fixedWeekend = usesFixedWeekendProfile(input);
+  const canEditRests = input.generationMode !== "HOURS_ONLY" && !fixedWeekend;
   const existing = input.employees.find((item) => item.id === employee.id);
   const [draft, setDraft] = useState(employee);
   const [history, setHistory] = useState(employee.history);
@@ -188,12 +189,18 @@ export function EmployeeEditor({
   if (!canManage) return null;
   if (!administrative) {
     if (!existing) return null;
-    const canEditRests = input.generationMode !== "HOURS_ONLY" && !fixedWeekend;
+    if (managedTeam && !canEditRests) return <section id="escala-employee-editor" tabIndex={-1}
+      aria-labelledby="escala-employee-editor-title" className={panelClass}>
+      <h3 id="escala-employee-editor-title" className="font-semibold">Consultar cadastro · {existing.name}</h3>
+      <p className={styles.muted}>Matrícula {existing.registration} · {existing.sector} · {existing.role}. Os dados cadastrais são mantidos na área de equipe e afastamentos da filial.</p>
+      <FixedRestFields employee={existing} input={input} onChange={setDraft} />
+      <button type="button" className={buttonClass} onClick={onCancel}>Fechar consulta</button>
+    </section>;
     return (
       <form id="escala-employee-editor" tabIndex={-1} aria-labelledby="escala-employee-editor-title"
         className={panelClass} onSubmit={(event) => {
           event.preventDefault();
-          const name = draft.name.trim();
+          const name = managedTeam ? existing.name : draft.name.trim();
           if (!name) { setError("Informe o nome do colaborador."); return; }
           setError("");
           try {
@@ -222,7 +229,7 @@ export function EmployeeEditor({
           values={draft.preferredOffDays} change={(days) => change("preferredOffDays", days)} />}
         {error && <p role="alert" className={styles.errorText}>{error}</p>}
         <div className={styles.actions}>
-          <button type="submit" className={primaryClass}>Aplicar cadastro à proposta</button>
+          <button type="submit" className={primaryClass}>{managedTeam ? "Aplicar folgas semanais à proposta" : "Aplicar cadastro à proposta"}</button>
           <button type="button" className={buttonClass} onClick={onCancel}>Cancelar edição</button>
         </div>
       </form>
@@ -490,6 +497,8 @@ export function Employees({
   const canChangeTeam = canDisplayEscalaAction(access, "employee.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
   const canManage = !disabled && canChangeTeam;
+  const managedRests = managedTeam && !administrative && input.generationMode !== "HOURS_ONLY" && !usesFixedWeekendProfile(input);
+  const managedReadOnly = managedTeam && !administrative && !managedRests;
   const showRemoval = !managedTeam && (administrative || (Boolean(onRemoveEmployee) && canChangeTeam));
   const [editing, setEditing] = useState<EscalaEmployee | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -591,7 +600,7 @@ export function Employees({
           Adicionar colaborador
         </button>}
       </div>
-      {managedTeam ? <p className={styles.muted}>Cadastros e afastamentos são editados na base global. {usesFixedWeekendProfile(input) ? "Ajustes de turno continuam na proposta." : "Ajustes de folga e turno continuam na proposta."}</p> : administrative ? <>
+      {managedTeam ? <p className={styles.muted}>Cadastros e afastamentos são editados na área de equipe e afastamentos da filial. {usesFixedWeekendProfile(input) || input.generationMode === "HOURS_ONLY" ? "Alterações de horário por vigência são feitas nesta proposta." : "As folgas semanais e as mudanças de horário por vigência são ajustadas nesta proposta."}</p> : administrative ? <>
         <p className="text-sm text-[color:var(--app-muted)]">
           A importação já prepara a equipe. Abra um cadastro somente para ajustar uma exceção. Alterações são salvas automaticamente.
         </p>
@@ -643,7 +652,7 @@ export function Employees({
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={buttonClass} disabled={!canManage} onClick={() => setEditing(employee)}>
-                Editar<span className="sr-only"> {employee.name}</span>
+                {managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : "Editar"}<span className="sr-only"> {employee.name}</span>
               </button>
               {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
                 Alterar horário<span className="sr-only"> de {employee.name}</span>

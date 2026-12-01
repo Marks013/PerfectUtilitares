@@ -2,18 +2,61 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { EscalaAdministrationView, EscalaOperatorAdminHttpCommand, EscalaOperatorView } from "@/lib/escalas/access-contracts";
+import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { resolveEscalaPermissionScope } from "@/lib/escalas/permission-scope";
 import { ESCALA_OPERATOR_CAPABILITIES } from "@/lib/escalas/permissions";
 import { useEscalaClientAccess } from "./access-context";
 import { accessRequest } from "./operational-client";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 
+type OperatorCapability = typeof ESCALA_OPERATOR_CAPABILITIES[number];
+type BranchGrant = EscalaOperatorView["branchGrants"][number];
+type OperatorMode = EscalaAdministrationView["policy"]["mode"];
 const capabilityLabels = {
-  "workspace.read": "Consultar planejamentos", "workspace.create": "Criar planejamento com configuração aprovada", "workspace.save": "Salvar alterações permitidas",
-  "schedule.generate": "Gerar e recalcular propostas", "schedule.apply": "Aplicar propostas e editar dias", "employee.manage": "Editar colaboradores, folgas fixas e afastamentos",
-  "workspace.publish": "Revisar e publicar a escala da filial", "import.schedule.xlsx": "Importar horários e folgas por planilha",
-  "shift.manage": "Atribuir horários já cadastrados", "export.schedule.pdf": "Baixar PDF básico", "export.schedule.xlsx": "Baixar XLSX básico",
-};
+  "workspace.read": "Consultar planejamentos", "workspace.create": "Criar ou abrir o planejamento do mês", "workspace.save": "Salvar alterações permitidas",
+  "schedule.generate": "Gerar e recalcular propostas", "schedule.apply": "Aplicar propostas e editar dias", "employee.manage": "Gerenciar equipe e ocorrências",
+  "workspace.publish": "Publicar a escala conferida", "import.schedule.xlsx": "Importar folgas e horários no rascunho (XLSX)",
+  "shift.manage": "Atribuir horários permitidos", "export.schedule.pdf": "Baixar PDF básico", "export.schedule.xlsx": "Baixar XLSX básico",
+} satisfies Record<OperatorCapability, string>;
+
+export const operatorCapabilityGroups = [
+  { label: "Planejamento", capabilities: ["workspace.read", "workspace.create", "workspace.save", "schedule.generate", "schedule.apply", "workspace.publish"] },
+  { label: "Equipe e ocorrências", capabilities: ["employee.manage", "shift.manage"],
+    hint: "A gestão de equipe inclui editar o cadastro e as folgas semanais, registrar ou corrigir afastamentos, informar o retorno e registrar desligamentos na filial." },
+  { label: "Arquivos", capabilities: ["import.schedule.xlsx", "export.schedule.pdf", "export.schedule.xlsx"] },
+] as const satisfies readonly { label: string; capabilities: readonly OperatorCapability[]; hint?: string }[];
+
+const actionRequirements = [
+  ["workspace.create", "workspace.read"],
+  ["schedule.apply", "workspace.save"],
+  ["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"],
+] as const satisfies readonly (readonly OperatorCapability[])[];
+
+/** Same read scope used when admitting a nominal session; nothing here grants access. */
+export function previewOperatorBranchAccess(grants: readonly BranchGrant[], active: boolean, mode: OperatorMode) {
+  const previewId = "operator-editor-preview";
+  const scope = resolveEscalaPermissionScope({ tenantId: previewId, mode,
+    principal: { kind: "operator", id: previewId, tenantId: previewId, active,
+      branchGrants: grants.map(grant => ({ ...grant, operatorId: previewId, tenantId: previewId })) },
+  }, "workspace.read");
+  const readable = new Set(scope.kind === "branches" ? scope.branchCodes : []);
+  return grants.map(grant => {
+    const branch = canonicalBranchCode(grant.branchCode);
+    const availability = !branch ? "Informe o código da filial."
+      : !grant.active ? "Vínculo desativado nesta filial."
+        : !active ? "O operador está inativo."
+          : mode !== "SCOPED" ? "A entrada por nome está desativada no modo atual."
+            : !grant.capabilities.includes("workspace.read") ? "Esta filial não permite consultar planejamentos nem habilita a entrada por nome."
+              : readable.has(branch) ? "Consulta de planejamentos disponível nesta filial." : "Confira o código: há mais de um vínculo para esta filial.";
+    const requirements = grant.active ? actionRequirements.flatMap(([action, ...dependencies]) => {
+      if (!grant.capabilities.includes(action)) return [];
+      const missing = dependencies.filter(capability => !grant.capabilities.includes(capability));
+      return missing.length ? [`${capabilityLabels[action]} requer: ${missing.map(capability => capabilityLabels[capability]).join("; ")}.`] : [];
+    }) : [];
+    return { availability, requirements };
+  });
+}
 
 export function operatorBranchGrantsForCommand(grants: EscalaOperatorView["branchGrants"]): Extract<EscalaOperatorAdminHttpCommand, { action: "REPLACE_BRANCH_GRANTS" }>["branchGrants"] {
   return grants.map(grant => ({
@@ -27,12 +70,13 @@ export function operatorBranchGrantsForCommand(grants: EscalaOperatorView["branc
   }));
 }
 
-function OperatorEditor({ operator, busy, submit, onDirty }: { operator?: EscalaOperatorView; busy: boolean; submit: (command: EscalaOperatorAdminHttpCommand) => void; onDirty: (value: boolean) => void }) {
+function OperatorEditor({ operator, mode, busy, submit, onDirty }: { operator?: EscalaOperatorView; mode: OperatorMode; busy: boolean; submit: (command: EscalaOperatorAdminHttpCommand) => void; onDirty: (value: boolean) => void }) {
   const [username, setUsername] = useState(operator?.username ?? "");
   const [displayName, setDisplayName] = useState(operator?.displayName ?? "");
   const [active, setActive] = useState(operator?.active ?? true);
   const [grants, setGrants] = useState<(EscalaOperatorView["branchGrants"][number] & { key: string })[]>(operator?.branchGrants.map(grant => ({ ...grant, capabilities: [...grant.capabilities], key: grant.branchCode })) ?? []);
   const branchGrants = grants.map(({ key: _key, ...grant }) => grant);
+  const accessPreview = previewOperatorBranchAccess(branchGrants, active, mode);
   const profileDirty = Boolean(operator && (username !== operator.username || displayName !== operator.displayName || active !== operator.active));
   const grantsDirty = Boolean(operator && JSON.stringify(branchGrants) !== JSON.stringify(operator.branchGrants));
   const pending = profileDirty || grantsDirty || !operator && Boolean(username || displayName || grants.length || !active);
@@ -62,12 +106,19 @@ function OperatorEditor({ operator, busy, submit, onDirty }: { operator?: Escala
       {error && <p role="alert" className={styles.errorText}>{error}</p>}
       <button className={primaryClass} disabled={busy || grantsDirty} type="submit">{operator ? "Salvar nome e situação" : "Cadastrar operador e filiais"}</button>
     </form>
-    <fieldset disabled={busy || profileDirty} className={styles.stackSmall}><legend>Filiais e ações liberadas</legend>
-      <p className={styles.muted}>Nenhuma filial ou ação é concedida automaticamente. Criar ou alterar definições de turnos, configurar 8h/9h, importar e emitir relatórios gerenciais continuam administrativos.</p>
+    <fieldset disabled={busy || profileDirty} className={styles.stackSmall}><legend>Permissões por filial</legend>
+      <p className={styles.muted}>Para entrar por nome, o operador ativo precisa poder consultar planejamentos em pelo menos uma filial com vínculo ativo. Nenhuma ação é concedida automaticamente.</p>
+      <p className={styles.muted}>Publicar não inclui reabrir uma publicação nem desbloquear dias. Catálogo da empresa, regras de jornada, importações globais, relatórios gerenciais e TXT ficam fora deste perfil.</p>
       {grants.map((grant, index) => <div key={grant.key} className={styles.stackSmall}>
         <Field label={`Código da filial ${index + 1}`}>{id => <input id={id} className={controlClass} required maxLength={160} value={grant.branchCode} onChange={event => setGrants(previous => previous.map((value, at) => at === index ? { ...value, branchCode: event.target.value } : value))} />}</Field>
-        <Check label="Filial liberada" checked={grant.active} onChange={value => setGrants(previous => previous.map((item, at) => at === index ? { ...item, active: value } : item))} />
-        <div className={styles.formGrid}>{ESCALA_OPERATOR_CAPABILITIES.map(capability => <Check key={capability} label={capabilityLabels[capability]} checked={grant.capabilities.includes(capability)} onChange={enabled => setGrants(previous => previous.map((item, at) => at === index ? { ...item, capabilities: enabled ? [...item.capabilities, capability] : item.capabilities.filter(value => value !== capability) } : item))} />)}</div>
+        <Check label="Vínculo ativo nesta filial" checked={grant.active} onChange={value => setGrants(previous => previous.map((item, at) => at === index ? { ...item, active: value } : item))} />
+        <p role="status" className={styles.muted}>Com esta seleção: {accessPreview[index].availability}</p>
+        {operatorCapabilityGroups.map(group => <fieldset className={styles.stackSmall} key={group.label}>
+          <legend>{group.label}</legend>
+          {"hint" in group && <p className={styles.muted}>{group.hint}</p>}
+          <div className={styles.formGrid}>{group.capabilities.map(capability => <Check key={capability} label={capabilityLabels[capability]} checked={grant.capabilities.includes(capability)} onChange={enabled => setGrants(previous => previous.map((item, at) => at === index ? { ...item, capabilities: enabled ? [...item.capabilities, capability] : item.capabilities.filter(value => value !== capability) } : item))} />)}</div>
+        </fieldset>)}
+        {accessPreview[index].requirements.length > 0 && <ul className={styles.muted}>{accessPreview[index].requirements.map(note => <li key={note}>{note}</li>)}</ul>}
         <button type="button" className={buttonClass} onClick={() => setGrants(previous => previous.filter((_, at) => at !== index))}>Retirar filial desta seleção</button>
       </div>)}
       {!grants.length && <p>Nenhuma filial selecionada. O operador não terá acesso a planejamentos.</p>}
@@ -125,7 +176,7 @@ function Administration() {
       </div></details>
       <Field label="Operador para consultar ou alterar">{id => <select id={id} className={controlClass} disabled={busy || editingDirty} value={selected} onChange={event => setSelected(event.target.value)}><option value="">Cadastrar novo operador</option>{view.operators.map(item => <option key={item.id} value={item.id}>{item.displayName} · {item.username} · {item.active ? "ativo" : "inativo"}</option>)}</select>}</Field>
       {editingDirty && <button type="button" className={buttonClass} disabled={busy} onClick={() => { setEditorReset(value => value + 1); setEditingDirty(false); }}>Descartar edição de acesso e manter os dados salvos</button>}
-      <OperatorEditor key={`${operator ? `${operator.id}:${operator.permissionVersion}` : "new"}:${editorReset}`} operator={operator} busy={busy} submit={command => void request(command)} onDirty={setEditingDirty} />
+      <OperatorEditor key={`${operator ? `${operator.id}:${operator.permissionVersion}` : "new"}:${editorReset}`} operator={operator} mode={view.policy.mode} busy={busy} submit={command => void request(command)} onDirty={setEditingDirty} />
     </>}
   </details>;
 }

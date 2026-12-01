@@ -13,8 +13,8 @@ export function hasHourReferences(input: EscalaInput) {
     && person.shiftIds.some(id => shifts.has(id)));
 }
 
-export function GenerationModeOption({ input, disabled, onChange }: {
-  input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void;
+export function GenerationModeOption({ input, disabled, readOnly = false, onChange }: {
+  input: EscalaInput; disabled: boolean; readOnly?: boolean; onChange: (input: EscalaInput) => void;
 }) {
   const id = useId();
   const mode = input.generationMode ?? "DAYS_AND_HOURS";
@@ -29,6 +29,9 @@ export function GenerationModeOption({ input, disabled, onChange }: {
     REST_ONLY: "Monta a grade com folgas aos sábados e domingos e mantém os horários cadastrados.",
     HOURS_ONLY: "Ajusta só a entrada e mantém a saída, o intervalo e os dias já registrados. Sem grade, prepara referências de horário para conferência.",
   };
+  if (readOnly) return <section className={styles.muted} aria-label="Modo definido pela administração">
+    <strong>Modo definido pela administração:</strong> {options.find(option => option.value === mode)?.label} · {input.defaultWeeklyHours} horas semanais.
+  </section>;
   return <fieldset disabled={disabled} aria-describedby={id + "-help"} className={styles.stackSmall}>
     <legend className={styles.fieldLabel}>O que gerar?</legend>
     <div className={styles.actions}>

@@ -97,6 +97,7 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
       const panel = page.getByRole("region", { name: "Área de relatórios e gráficos PDF", exact: true });
       await expect(panel).toBeVisible();
       await expect(panel.getByText("Sem grade calculada", { exact: false })).toBeVisible();
+      await panel.getByText("Outros relatórios e seções", { exact: true }).click();
       await expect(panel.getByLabel("Jornadas e turnos")).toBeChecked();
       await expect(panel.getByLabel("Catálogo de variantes")).toBeChecked();
       await expect(panel.getByLabel("Calendário mensal")).toHaveCount(0);
@@ -104,6 +105,7 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
       await expect(panel.getByLabel("Jornadas e turnos")).toBeEnabled();
       await panel.getByLabel("Catálogo de variantes").uncheck();
       await panel.getByLabel("Catálogo de variantes").check();
+      await panel.getByText("Filtrar setores (opcional)", { exact: true }).click();
       await panel.getByLabel("Loja", { exact: true }).check();
       await expect(panel.getByRole("button", { name: "Gerar PDF operacional" })).toBeEnabled();
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

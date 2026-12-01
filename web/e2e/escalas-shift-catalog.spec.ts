@@ -44,8 +44,10 @@ async function conferFile(page: Page, panel: Locator) {
 }
 
 async function expectTxt(page: Page, panel: Locator, manifest: TurnoSelectionManifestDto, format: "TXT1" | "TXT2") {
+  const prepare = panel.getByRole("button", { name: format === "TXT1" ? "Preparar arquivo de colaboradores (TXT1)" : "Preparar definições de turnos (TXT2)", exact: true, includeHidden: true });
+  await revealEscalasControl(prepare);
   const receiving = page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos/export" && new URL(response.url()).searchParams.get("format") === format);
-  await panel.getByRole("button", { name: format === "TXT1" ? "Preparar arquivo de colaboradores (TXT1)" : "Preparar definições de turnos (TXT2)", exact: true }).click();
+  await prepare.click();
   const response = await receiving; expect(response.status()).toBe(200); expect(new URL(response.url()).searchParams.get("manifestId")).toBe(manifest.manifestId);
   const downloading = page.waitForEvent("download"); await panel.getByRole("link", { name: `Baixar ${format} conferido`, exact: true }).click();
   const download = await downloading;
@@ -123,6 +125,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     await markFilter(exportPanel, "Turno", new RegExp("^" + firstCode + " ·"));
     await exportPanel.locator("ul").getByRole("checkbox", { name: /^\d+ · 07:17 \/ 11:17 \/ 12:17 \/ 16:41$/ }).check();
     const catalogManifest = await conferFile(page, exportPanel); expect(catalogManifest.mode).toBe("CATALOG"); expect(catalogManifest.counts.includedCodes).toBe(1);
+    await expect(exportPanel.getByRole("button", { name: "Preparar cadastro em massa de jornadas e turnos", exact: true })).toBeVisible();
     await expect(exportPanel.getByRole("button", { name: "Preparar arquivo de colaboradores (TXT1)", exact: true })).toHaveCount(0);
     await expectTxt(page, exportPanel, catalogManifest, "TXT2");
     await queryReferences(exportPanel, [workspace]);

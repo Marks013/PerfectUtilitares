@@ -12,7 +12,7 @@ import {
 } from "./workforce-panel-client";
 import { WorkforceBranchCatalog, WorkforceShifts } from "./workforce-shifts";
 
-type PanelProps = { branchCode: string; canImport: boolean; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void> };
+type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void> };
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
@@ -25,11 +25,11 @@ export function EscalaWorkforcePanel(props: PanelProps) {
   const branchCode = canonicalBranchCode(props.branchCode);
   const canChangeShift = canDisplayEscalaAction(access, "employee.manage", branchCode) && canDisplayEscalaAction(access, "shift.manage", branchCode);
   const canAddBranchShifts = Boolean(props.canAddBranchShifts && isEscalaAdministrator(access));
-  return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${props.canImport}:${canChangeShift}:${canAddBranchShifts}`}
+  return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${canChangeShift}:${canAddBranchShifts}`}
     {...props} branchCode={branchCode} canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} /> : null;
 }
 
-function BranchWorkforcePanel({ branchCode, canImport, onChanged, canChangeShift, canAddBranchShifts }: PanelProps & { canChangeShift: boolean }) {
+function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts }: PanelProps & { canChangeShift: boolean }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -56,10 +56,12 @@ function BranchWorkforcePanel({ branchCode, canImport, onChanged, canChangeShift
     }
   }, [branchCode]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: A confirmed global import invalidates the visible branch snapshot.
   useEffect(() => {
     void refresh();
-    return () => { reader.current?.abort(); writer.current?.abort(); };
-  }, [refresh]);
+    return () => reader.current?.abort();
+  }, [refresh, refreshKey]);
+  useEffect(() => () => writer.current?.abort(), []);
 
   useEffect(() => {
     if (error) errorRef.current?.focus();
@@ -120,8 +122,6 @@ function BranchWorkforcePanel({ branchCode, canImport, onChanged, canChangeShift
       {notice && <p role="status" className={styles.muted}>{notice}</p>}
       <div className={styles.actions}><button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button></div>
       {snapshot && <>
-        <WorkforceShifts key={snapshot.revision} people={people} absences={snapshot.absences} shifts={branchShifts}
-          canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
         {canAddBranchShifts && snapshot.catalogs.some(item => item.branchCode === branchCode) && <WorkforceBranchCatalog
           key={snapshot.revision} branchCode={branchCode} disabled={disabled} mutate={mutate} />}
         {snapshot.catalogs.length ? <details>
@@ -136,8 +136,9 @@ function BranchWorkforcePanel({ branchCode, canImport, onChanged, canChangeShift
             </option>)}
           </select>}
         </Field>
+        <WorkforceShifts key={`${registration}:${snapshot.revision}`} person={person} absences={absences} shifts={branchShifts}
+          canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
         {person && <PersonOperations key={`${registration}:${snapshot.revision}`} person={person} absences={absences} disabled={disabled} mutate={mutate} />}
-        {canImport && <GlobalImport key={snapshot.revision} disabled={disabled} run={run} updated={updated} linkedCompanyCode={snapshot.sourceCompanyCode ?? undefined} />}
       </>}
     </div>
   </details>;
@@ -270,7 +271,12 @@ function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; 
   </form>;
 }
 
-function GlobalImport({ disabled, run, updated, linkedCompanyCode }: { disabled: boolean; run: Run; updated: (result: { revision: number; changed: boolean }) => Promise<void>; linkedCompanyCode?: string }) {
+export function EscalaCompanyImports({ onChanged }: { onChanged: () => void | Promise<void> }) {
+  const access = useEscalaClientAccess();
+  return isEscalaAdministrator(access) && canDisplayEscalaAction(access, "import.manage") ? <CompanyImportForm onChanged={onChanged} /> : null;
+}
+
+function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void> }) {
   const [file, setFile] = useState<File>();
   const [purpose, setPurpose] = useState<WorkforceImportPurpose>("EMPLOYEES");
   const [review, setReview] = useState<ImportReview>();
@@ -279,9 +285,35 @@ function GlobalImport({ disabled, run, updated, linkedCompanyCode }: { disabled:
   const [confirmedRemovals, setConfirmedRemovals] = useState(false);
   const [typedCompanyCode, setTypedCompanyCode] = useState("");
   const [needsReview, setNeedsReview] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const requestRef = useRef<AbortController | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
   const fileId = useId();
+  const disabled = Boolean(busy);
+  useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
+  const run = async <T,>(label: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> => {
+    if (requestRef.current) return undefined;
+    const request = new AbortController();
+    requestRef.current = request;
+    setBusy(label); setNotice(""); setError("");
+    try {
+      const result = await operation(request.signal);
+      return request.signal.aborted ? undefined : result;
+    } catch (cause) {
+      if (!request.signal.aborted) setError(describeError(cause));
+    } finally {
+      if (requestRef.current === request && !request.signal.aborted) {
+        requestRef.current = null;
+        setBusy("");
+      }
+    }
+  };
   const submitted = Object.entries(corrections).flatMap(([line, registration]) => registration.trim() ? [{ line: Number(line), registration: registration.trim() }] : []);
-  const sourceCompanyCode = purpose === "EMPLOYEES" ? linkedCompanyCode ?? typedCompanyCode.trim() : undefined;
+  const sourceCompanyCode = purpose === "EMPLOYEES" ? typedCompanyCode.trim() || undefined : undefined;
   const currentReview = !needsReview && review?.file === file && review?.purpose === purpose
     && review.sourceCompanyCode === sourceCompanyCode
     && JSON.stringify(review.corrections) === JSON.stringify(submitted) ? review : undefined;
@@ -289,16 +321,17 @@ function GlobalImport({ disabled, run, updated, linkedCompanyCode }: { disabled:
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
   const canApply = Boolean(currentReview?.preview.canApply && currentReview.preview.changed
     && hasRemovalImpact && !currentReview.preview.missingRegistrations?.some(row => !row.resolved));
+  useEffect(() => { if (review) previewRef.current?.focus(); }, [review]);
 
   function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
   function reset() { setReview(undefined); setCorrections({}); resetConfirmations(); setNeedsReview(false); }
 
   async function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || !file || purpose === "EMPLOYEES" && !sourceCompanyCode) return;
+    if (disabled || !file) return;
     resetConfirmations();
     setNeedsReview(true);
-    const result = await run(signal => previewWorkforceImport(file, purpose, submitted, signal, sourceCompanyCode));
+    const result = await run("Conferindo arquivo da empresa…", signal => previewWorkforceImport(file, purpose, submitted, signal, sourceCompanyCode));
     if (result) {
       setReview({ file, purpose, corrections: submitted, sourceCompanyCode, preview: result });
       setNeedsReview(false);
@@ -310,13 +343,21 @@ function GlobalImport({ disabled, run, updated, linkedCompanyCode }: { disabled:
     const { file, purpose, corrections, preview, sourceCompanyCode } = currentReview;
     resetConfirmations();
     setReview(undefined);
-    const result = await run(signal => applyWorkforceImport(file, purpose, corrections, preview, signal, { sourceCompanyCode, confirmRemovals: confirmedRemovals }));
-    if (result) await updated(result);
+    const result = await run("Aplicando importação da empresa…", signal => applyWorkforceImport(file, purpose, corrections, preview, signal, { sourceCompanyCode, confirmRemovals: confirmedRemovals }));
+    if (!result) return;
+    setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
+    if (!result.changed) return;
+    try { await onChanged(); }
+    catch { setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho."); }
   }
 
-  return <details>
-    <summary className={styles.disclosureTrigger}>Importação administrativa da base</summary>
-    <p className={styles.muted}>A importação é global e pode alterar as filiais presentes no arquivo. Só a confirmação grava a prévia conferida.</p>
+  return <details className={panelClass} aria-busy={disabled}>
+    <summary className={styles.disclosureTrigger}>Importações da empresa</summary>
+    <div className={styles.stackSmall}>
+    <p className={styles.muted}>Atualize equipes ou afastamentos na base da empresa, independentemente da filial aberta. Confira as filiais do arquivo antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
+    {busy && <p role="status">{busy}</p>}
+    {error && <p ref={errorRef} tabIndex={-1} role="alert" className={styles.errorText}>{error}</p>}
+    {notice && <p role="status" className={styles.muted}>{notice}</p>}
     <form className={styles.stackSmall} onSubmit={preview}>
       <div className={styles.formGrid}>
         <Field label="Tipo de importação">{id => <select id={id} className={controlClass} value={purpose} disabled={disabled} onChange={event => {
@@ -328,16 +369,21 @@ function GlobalImport({ disabled, run, updated, linkedCompanyCode }: { disabled:
         <Field label="Arquivo da base de pessoal" hint={purpose === "ABSENCES" ? "Relatório FPHI105 em CSV, até 512 KB." : "Relatório FPRE136 em CSV, até 512 KB."}>{id => <input key={`${fileId}:${purpose}`} id={id} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
           setFile(event.target.files?.[0]); reset();
         }} />}</Field>
-        {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint={linkedCompanyCode ? "Empresa já vinculada à base." : "Informe o código confirmado no sistema de origem, incluindo os zeros à esquerda."}>{id =>
-          <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={linkedCompanyCode ?? typedCompanyCode} readOnly={Boolean(linkedCompanyCode)} required disabled={disabled} onChange={event => {
+        {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>
+          <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={typedCompanyCode} disabled={disabled} onChange={event => {
             setTypedCompanyCode(event.target.value); resetConfirmations(); setNeedsReview(true);
           }} />}
         </Field>}
       </div>
-      {review && <div className={styles.feedback}>
+      {review && <div ref={previewRef} tabIndex={-1} className={styles.feedback}>
         <h3 className={styles.sectionTitle}>Prévia da importação</h3>
         <p>Revisão {review.preview.revision} · {review.preview.rowCount} registro(s){review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.</p>
         {review.preview.branchCodes?.length ? <p>Filiais no arquivo: {review.preview.branchCodes.join(", ")}.</p> : null}
+        {review.preview.recordsByBranch?.length ? <ul aria-label="Registros de afastamento por filial" className={styles.stackSmall}>
+          {review.preview.recordsByBranch.map(impact => <li key={impact.branchCode}>
+            <strong>Filial {impact.branchCode}</strong>: {impact.rowCount} {impact.rowCount === 1 ? "registro" : "registros"}, {impact.openRowCount} sem retorno.
+          </li>)}
+        </ul> : null}
         {review.preview.impactByBranch?.length ? <ul aria-label="Impacto por filial" className={styles.stackSmall}>
           {review.preview.impactByBranch.map(impact => <li key={impact.branchCode}>
             <strong>Filial {impact.branchCode}</strong>: {impact.added} inclusões, {impact.removed} saídas da lista,
@@ -358,12 +404,13 @@ function GlobalImport({ disabled, run, updated, linkedCompanyCode }: { disabled:
         {currentReview && review.preview.canApply && !review.preview.changed && <p>Nenhuma alteração encontrada.</p>}
         {!hasRemovalImpact && <p role="alert">A prévia não informou as saídas por filial. Confira o arquivo novamente antes de confirmar.</p>}
       </div>}
-      <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file || purpose === "EMPLOYEES" && !sourceCompanyCode}>Conferir arquivo</button></div>
+      <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>Conferir arquivo</button></div>
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
       {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={setConfirmedRemovals} disabled={disabled} />}
       <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>Confirmar importação</button></div>
     </div>}
+    </div>
   </details>;
 }

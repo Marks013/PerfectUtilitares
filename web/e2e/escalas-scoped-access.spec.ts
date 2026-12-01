@@ -289,9 +289,8 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     expect((await page.request.get(`/api/escalas?id=${adminOnlyWorkspace.id}`)).status()).toBe(403);
     expect((await post({ action: "GENERATE", id: adminOnlyWorkspace.id, expectedRevision: adminOnlyWorkspace.revision })).status()).toBe(403);
     await openEscalasArea(page, "generate");
-    const weeklyHours = page.getByLabel("Jornada semanal", { exact: true });
-    await expect(weeklyHours).toHaveValue("40");
-    await expect(weeklyHours).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Modo definido pela administração" })).toContainText("40 horas semanais");
+    await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveCount(0);
     await expect(page.getByText(/^Alternar dias de 8h e 9h/)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Relatórios e gráficos PDF", exact: true, includeHidden: true })).toHaveCount(0);
     await expect(page.getByText("Turnos e arquivos de integração", { exact: true })).toHaveCount(0);
@@ -653,9 +652,8 @@ test("nominal operator saves independent fixed and rotating rests with the appro
     await nominalEntry(page, operator.username);
     await selectEscalasWorkspace(page, workspace);
     await openEscalasArea(page, "generate");
-    const generationModes = page.getByRole("group", { name: "O que gerar?", exact: true });
-    await expect(generationModes.getByRole("radio", { name: "Folgas e horários", exact: true })).toBeChecked();
-    for (const radio of await generationModes.getByRole("radio").all()) await expect(radio).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Modo definido pela administração" })).toContainText("Folgas e horários");
+    await expect(page.getByRole("group", { name: "O que gerar?", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /^(Gerar nova proposta|Gerar escala e horários)$/ })).toBeEnabled();
 
     const openEditor = async () => {

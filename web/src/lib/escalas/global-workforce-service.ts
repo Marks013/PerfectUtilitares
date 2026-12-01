@@ -387,6 +387,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const eventKey = (registration: string, startDate: string) => JSON.stringify([registration, startDate]);
   const existing = new Map(current.snapshot.absences.map(event => [eventKey(event.registration, event.startDate), event]));
   const reportBranches = new Map<string, string>();
+  const recordsByBranch = new Map<string, { branchCode: string; rowCount: number; openRowCount: number }>();
   const records = report.records.map(({ registration, startDate, endDate, branchCode, employmentType }) => {
     const person = people.get(registration);
     if (!person) {
@@ -407,6 +408,10 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
     }
     if (sourceBranch !== undefined) reportBranches.set(key, sourceBranch);
     employmentTypes.set(registration, employmentType);
+    const branchCount = recordsByBranch.get(person.branchCode) ?? { branchCode: person.branchCode, rowCount: 0, openRowCount: 0 };
+    branchCount.rowCount++;
+    if (endDate === null) branchCount.openRowCount++;
+    recordsByBranch.set(person.branchCode, branchCount);
     return { registration, startDate, endDate };
   });
   const next = applyEscalaWorkforceFphi105(current.snapshot, records);
@@ -425,6 +430,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
       impactHash,
       rowCount: records.length,
       openRowCount: records.filter((record) => record.endDate === null).length,
+      recordsByBranch: [...recordsByBranch.values()].sort((a, b) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })),
       changed: next !== current.snapshot,
       canApply: true,
       requiresRemovalConfirmation: false,

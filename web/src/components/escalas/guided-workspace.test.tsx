@@ -149,7 +149,11 @@ describe("guided scheduling workspace", () => {
 
     expect(html).toContain("Continuar para montar escala");
     expect(html).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Gerar escala e horários<\/button>/);
-    expect(html).toContain("A jornada e as regras desta filial foram definidas pelo administrador");
+    expect(html).toContain("Modo definido pela administração");
+    expect(html).toContain("42 horas semanais.");
+    expect(html).not.toContain("Jornada semanal");
+    expect(html).not.toContain("O que gerar?");
+    expect(html).toContain("Equipe da filial 07: cadastro, afastamentos e horários");
     expect(html).not.toContain("Importar ou atualizar arquivos da equipe");
     expect(html).not.toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(html).not.toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
