@@ -18,7 +18,7 @@ const contextKeys = new Set(["channel", "roleLabel", "administrator", "allBranch
 const branchKeys = new Set(["code", "label", "capabilities"]);
 const capabilities = new Set<string>(ESCALA_CAPABILITIES);
 const nominalCapabilities = new Set<string>(ESCALA_OPERATOR_CAPABILITIES);
-const accountBranchCapabilities = new Set<string>([...ESCALA_OPERATOR_CAPABILITIES, "workspace.publish"]);
+const accountBranchCapabilities = new Set<string>([...ESCALA_OPERATOR_CAPABILITIES, "workspace.unlock", "workspace.reopen"]);
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)

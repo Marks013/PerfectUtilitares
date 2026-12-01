@@ -1,5 +1,5 @@
 import { buildCoveragePresence, coverageAt, type CoveragePresence } from "./coverage-presence";
-import { addDays, visibleDates } from "./dates";
+import { addDays, operationalDates } from "./dates";
 import { applyRestEligibility, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { compareSectors } from "./order";
@@ -17,7 +17,7 @@ const emptyCounts = (): OperationalCounts => ({ workTimed: 0, workWithoutClock: 
 /** A view of existing assignments and canonical attendance indexes, never a generator or demand model. */
 export function analyzeOperational(source: EscalaInput, options: OperationalAnalysisOptions = {}): OperationalAnalysis {
   const raw = operationalEscalaInput(source);
-  const visible = new Set(visibleDates(raw)), requested = [...new Set(options.dates ?? [...visible])].sort();
+  const visible = new Set(operationalDates(raw)), requested = [...new Set(options.dates ?? [...visible])].sort();
   const dates = requested.filter(date => visible.has(date)), omittedDates = requested.filter(date => !visible.has(date));
   const people = [...new Map(raw.employees.map(person => [person.id, applyRestEligibility(person)])).values()];
   const input = { ...raw, employees: people }, limitations: string[] = [];

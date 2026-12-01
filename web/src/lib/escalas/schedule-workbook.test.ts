@@ -1,10 +1,12 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { visibleDates } from "./dates";
+import { operationalDates, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
 import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { escalaInputSchema } from "./schema";
+import { validateEscala } from "./validation";
 import type { EscalaAssignment, EscalaWorkspace } from "./types";
 
 function fixture(): EscalaWorkspace {
@@ -67,29 +69,29 @@ describe("round trip do XLSX de planejamento", () => {
 
     const second = { ...source.input.employees[0], registration: "0002", id: "person-2" };
     source.input.employees.push(second);
-    const long = ["09:00", "13:40", "15:00", "18:44"] as const;
+    const long = ["09:00", "14:01", "15:01", "18:24"] as const;
     const clocks = new Map(visibleDates(source.input).map(date => [date, long]));
     rows = [{ ...rows[0], clocks }, { ...rows[0], registration: "0002", line: 6, clocks }];
     expect(() => planScheduleWorkbook(source.input, rows, new Map()))
       .toThrow(expect.objectContaining({
-        message: expect.stringContaining("2 linhas com mais de 04:30 no mesmo período"),
+        message: expect.stringContaining("2 linhas com mais de 05:00 no mesmo período"),
         details: { issues: [rows[0].line, 6].map(line => ({
           line, message: expect.any(String), clock: long, workMinutes: 504,
-          periods: [{ period: "BEFORE", start: "09:00", end: "13:40", minutes: 280, maxMinutes: 270 }],
+          periods: [{ period: "BEFORE", start: "09:00", end: "14:01", minutes: 301, maxMinutes: 300 }],
         })) },
       }));
   });
 
   it.each([
-    { marks: ["08:00", "12:31", "13:31", "18:02"] as const, periods: [
-      { period: "BEFORE", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
-      { period: "AFTER", start: "13:31", end: "18:02", minutes: 271, maxMinutes: 270 },
+    { marks: ["08:00", "13:01", "14:01", "19:02"] as const, periods: [
+      { period: "BEFORE", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 },
+      { period: "AFTER", start: "14:01", end: "19:02", minutes: 301, maxMinutes: 300 },
     ] },
-    { marks: ["08:00", "10:20", "10:20", "12:31"] as const, periods: [
-      { period: "CONTINUOUS", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+    { marks: ["08:00", "10:20", "10:20", "13:01"] as const, periods: [
+      { period: "CONTINUOUS", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 },
     ] },
-    { marks: ["08:00", "12:31", "00:00", "00:00"] as const, periods: [
-      { period: "CONTINUOUS", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+    { marks: ["08:00", "13:01", "00:00", "00:00"] as const, periods: [
+      { period: "CONTINUOUS", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 },
     ] },
   ])("detalha todos os trechos excedentes de $marks sem descontar um intervalo inexistente", async ({ marks, periods }) => {
     const source = fixture();
@@ -105,7 +107,7 @@ describe("round trip do XLSX de planejamento", () => {
   it("inclui o diagnóstico de cada linha mesmo quando o resumo abrevia a lista", async () => {
     const source = fixture();
     const [parsed] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
-    const marks = ["08:00", "13:00", "14:00", "17:24"] as const;
+    const marks = ["08:00", "13:01", "14:01", "17:24"] as const;
     const original = source.input.employees[0];
     source.input.employees = Array.from({ length: 12 }, (_, index) => ({
       ...original, id: `p${index}`, registration: `r${index}`,
@@ -208,6 +210,122 @@ describe("round trip do XLSX de planejamento", () => {
     expect(manualShiftAt(person, "2026-12-18")).toBeUndefined();
     expect(manualShiftAt(person, "2026-12-20")).toEqual(expect.any(String));
     expect(plan.stats.restChanges).toBe(2);
+  });
+
+  it("preserva ausência de registro e folga já salva se a célula da escala estiver vazia ou for NP", async () => {
+    const target = fixture(), workbook = structuredClone(target);
+    const protectedDates = ["2026-12-15", "2026-12-17", "2026-12-19", "2026-12-20", "2026-12-22"];
+    target.input.assignments = target.input.assignments.flatMap(day => {
+      if (protectedDates.slice(2).includes(day.date)) return [];
+      if (!protectedDates.includes(day.date)) return [day];
+      return [{ employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false }];
+    });
+    const source = exportEscalaXlsx(workbook, "both");
+    const edited = [[15, "NP"], [17, ""], [19, "NP"], [20, ""]].reduce<Uint8Array>(
+      (book, [day, value]) => changeCell(book, Number(day), /T\d+/, String(value)), source);
+    const [row] = await readScheduleWorkbook(Buffer.from(edited), target.input);
+    expect(row.clocks.has("2026-12-22")).toBe(true);
+    expect(protectedDates.slice(0, 4).every(date => !row.clocks.has(date))).toBe(true);
+    const result = planScheduleWorkbook(target.input, [row], new Map());
+    const getDay = (input: EscalaWorkspace["input"], date: string) => input.assignments.find(day => day.date === date);
+    for (const date of protectedDates.slice(0, 4)) {
+      expect(getDay(result.input, date)).toEqual(getDay(target.input, date));
+    }
+    expect(getDay(result.input, "2026-12-22")).toMatchObject({ kind: "WORK" });
+    expect(protectedDates.slice(0, 4).every(date => !manualShiftAt(result.input.employees[0], date))).toBe(true);
+  });
+
+  it("preserva o histórico oculto e confirma uma folga fixa recorrente pelos dias visíveis", async () => {
+    const target = fixture();
+    const original = target.input.employees[0];
+    original.fixedRestSlots = [{ enabled: false, weekday: null }, { enabled: false, weekday: null }];
+    const snapshot = structuredClone(target.input.assignments.filter(day => day.date < "2026-12-13"));
+    const bytes = [15, 22, 29].reduce((book, day) => changeCell(book, day, /T\d+/, "F"), exportEscalaXlsx(target, "both"));
+    const rows = await readScheduleWorkbook(hideDates(bytes, 1, 12), target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const { input, stats } = planScheduleWorkbook(target.input, rows, catalog);
+    expect(escalaInputSchema.safeParse(input).success).toBe(true);
+    expect(input.assignments.filter(day => day.date < "2026-12-13")).toEqual(snapshot);
+    expect(input.employees[0]).toMatchObject({ fixedOffDays: [1], offMode: "MIXED",
+      fixedRestSlots: [{ enabled: true, weekday: 1 }, { enabled: false, weekday: null }] });
+    expect(stats.fixed).toEqual([{ registration: "0001", days: ["terça"] }]);
+    expect(validateEscala(input).issues.some(issue => issue.code === "FIXED_OFF")).toBe(false);
+    expect(operationalDates(input)).toEqual(visibleDates(input).slice(12));
+    const exported = exportEscalaXlsx({ ...target, input }, "both");
+    const [roundTrip] = await readScheduleWorkbook(Buffer.from(exported), target.input);
+    expect(roundTrip.dates).toEqual(operationalDates(input));
+    expect(escalaInputSchema.safeParse({ ...input, scheduleWorkbookDates: ["2026-12-14", "2026-12-13"] }).success).toBe(false);
+  });
+
+  it.each([false, true])("trata a mudança de segunda para terça respeitando a folga bloqueada: %s", async locked => {
+    const target = fixture();
+    const person = target.input.employees[0];
+    person.offMode = "MIXED";
+    person.fixedOffDays = [0];
+    const mondays = ["2026-12-14", "2026-12-21", "2026-12-28"];
+    const tuesdays = ["2026-12-15", "2026-12-22", "2026-12-29"];
+    target.input.assignments = target.input.assignments.map(day => mondays.includes(day.date)
+      ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: locked && day.date === mondays[0] } : day);
+    const workbook = structuredClone(target), shiftId = target.input.shifts[0].id;
+    workbook.input.assignments = workbook.input.assignments.map(day => mondays.includes(day.date)
+      ? { employeeId: day.employeeId, date: day.date, kind: "WORK", shiftId, locked: false }
+      : tuesdays.includes(day.date) ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
+    const rows = await readScheduleWorkbook(hideDates(exportEscalaXlsx(workbook, "rest"), 1, 12), target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const result = planScheduleWorkbook(target.input, rows, catalog);
+    expect(result.input.employees[0].fixedOffDays).toEqual(locked ? [0] : [1]);
+    expect(result.input.assignments.filter(day => mondays.includes(day.date)).every(day => day.kind === (locked ? "OFF" : "WORK"))).toBe(true);
+    expect(result.input.assignments.filter(day => tuesdays.includes(day.date)).every(day => day.kind === "OFF")).toBe(true);
+    expect(result.input.assignments.find(day => day.date === mondays[0])?.locked).toBe(locked);
+  });
+
+  it("usa a quarta-feira da última semana incompleta como observação e não deduz duas fixas ambiguamente", async () => {
+    const target = fixture(), book = exportEscalaXlsx(target, "rest");
+    const bytes = [23, 30].reduce((file, day) => changeCell(file, day, /T\d+/, "F"), book);
+    const rows = await readScheduleWorkbook(hideDates(bytes, 1, 22), target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    expect(planScheduleWorkbook(target.input, rows, catalog).input.employees[0].fixedOffDays).toEqual([2]);
+    const mixed = [24, 31].reduce((file, day) => changeCell(file, day, /T\d+/, "F"), bytes);
+    const ambiguousRows = await readScheduleWorkbook(hideDates(mixed, 1, 22), target.input);
+    expect(planScheduleWorkbook(target.input, ambiguousRows, catalog).input.employees[0].fixedOffDays).toEqual([]);
+  });
+
+  it("preserva as datas de variantes automáticas no XLSX somente de folgas", async () => {
+    const target = fixture(), original = target.input.shifts[0];
+    const alternate = { ...original, id: "outro", segments: original.segments.map(segment => ({
+      ...segment, start: segment.start + 60, end: segment.end + 60,
+    })) };
+    target.input.shifts.push(alternate);
+    target.input.employees[0].shiftIds.push(alternate.id);
+    target.input.scheduleWorkbookDates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-18"];
+    target.input.assignments = target.input.assignments.map(day => day.date === "2026-12-16" ? { ...day, shiftId: alternate.id } : day);
+    const [row] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(target, "rest")), target.input);
+    expect([...row.clocks].sort(([first], [second]) => first.localeCompare(second))).toEqual([
+      ["2026-12-15", ["08:00", "12:00", "13:00", "17:24"]],
+      ["2026-12-16", ["09:00", "13:00", "14:00", "18:24"]],
+      ["2026-12-18", ["08:00", "12:00", "13:00", "17:24"]],
+    ]);
+    expect([...row.rests]).toEqual(["2026-12-14"]);
+  });
+
+  it("usa o trabalho histórico preservado para conferir o descanso na entrada do período", () => {
+    const { input } = fixture();
+    input.scheduleWorkbookDates = ["2026-12-13"];
+    const normal = input.shifts[0];
+    input.shifts.push({ ...normal, id: "turno-historico", segments: normal.segments.map(segment => ({
+      ...segment, start: segment.start + 360, end: segment.end + 360,
+    })) });
+    input.employees[0].shiftIds.push("turno-historico");
+    input.assignments = [
+      { kind: "WORK", employeeId: "person-1", date: "2026-12-12", locked: true, shiftId: "turno-historico" },
+      { kind: "WORK", employeeId: "person-1", date: "2026-12-13", locked: false, shiftId: normal.id },
+    ];
+    const { issues, summaries } = validateEscala(input);
+    expect(issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "INTER_SHIFT_REST", date: "2026-12-13" }),
+    ]));
+    expect(issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "STORE_CLOSING_EXCEEDED")).toBe(false);
+    expect(summaries[0].workedMinutes).toBe(504);
   });
 
   it("recusa a importação se todas as colunas de data estão ocultas", async () => {

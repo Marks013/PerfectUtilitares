@@ -1,5 +1,5 @@
 import { closedHolidayDates, holidayCalendarFor } from "./calendar";
-import { addDays, dayOfWeek } from "./dates";
+import { addDays, dayOfWeek, workbookHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import type { EscalaAssignment, EscalaInput } from "./types";
@@ -58,8 +58,9 @@ export function introducesDecemberHolidayRest(before: EscalaInput | undefined, a
 
 /** A recalculation cannot keep an old mutable OFF just because it was in the saved draft. */
 export function hasBlockingDecemberHolidayRest(reference: EscalaInput, candidate: EscalaInput, preserveImplicitLocks = false): boolean {
+  const workbookHistory = workbookHistoryDates(reference);
   const protectedRest = new Set(reference.assignments.filter(day => day.kind === "OFF" && (
-    reference.generationMode === "HOURS_ONLY" || day.locked || day.monthlyCarry
+    workbookHistory.has(day.date) || reference.generationMode === "HOURS_ONLY" || day.locked || day.monthlyCarry
     || (preserveImplicitLocks && day.locked === undefined)
   )).map(restKey));
   return someDecemberHolidayRest(candidate, day => protectedRest.has(restKey(day)), true);

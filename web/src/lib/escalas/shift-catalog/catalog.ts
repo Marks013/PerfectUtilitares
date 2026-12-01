@@ -7,7 +7,7 @@ import { isAdministrativeEscalaSector } from "../eligibility";
 import { EscalaError } from "../errors";
 import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
-import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, turnoClockMealIssue } from "./domain";
+import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
 import type { TurnoSelectionPayload } from "./selection-export";
 
 type CatalogRow = {
@@ -155,7 +155,7 @@ async function writeCatalogMarkings(
     : appendCatalogEntries(existing, [...candidates.values()], nextCode);
   const created = all.filter(entry => !existingByKey.has(markingKey(entry.markings)));
   if (created.some(entry => !fitsTurnoWorkBlockLimit(entry.markings))) {
-    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", "Cada período de trabalho de um novo horário pode ter no máximo 04:30.");
+    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho de um novo horário pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
   }
   const mealIssue = created.map(entry => turnoClockMealIssue(entry.markings)).find(Boolean);
   if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);

@@ -8,13 +8,13 @@ describe("optional continuous-work limit", () => {
     const input = newInput("07", "Hiper", "2026-11", 42);
     delete input.policy.limitContinuousWorkBlocks;
     const render = () => renderToStaticMarkup(<ContinuousWorkOption input={input} disabled={false} onChange={vi.fn()} />);
-    expect(render()).toContain("Equilibrar os dois períodos de trabalho em até 4h30 cada");
+    expect(render()).toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(render()).not.toContain('checked=""');
     input.policy.limitContinuousWorkBlocks = true;
     expect(render()).toContain('checked=""');
     input.policy.limitContinuousWorkBlocks = false;
     expect(render()).not.toContain('checked=""');
-    expect(render()).toContain("mantendo a jornada e a duração do intervalo");
+    expect(render()).toContain("mantendo a duração total da jornada e a pausa");
   });
 
   it("warns only for a locked long block, never claiming that its clock was changed", () => {

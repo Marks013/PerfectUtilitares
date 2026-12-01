@@ -12,7 +12,7 @@ import { coverageObservation, coverageReportRows } from "./operational-report";
 import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDateLabel, escalaDuration, type EscalaExportMode } from "./presentation";
 import { mixedWeeklyApplication } from "./mixed-week-report";
 import { storeClosingLabel } from "./store-hours";
-import { visibleDates, weekStart } from "./dates";
+import { operationalDates, weekStart } from "./dates";
 import { usesMixed42Week } from "./labor-rules";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { ROSTER_COLOR_LEGEND, ROSTER_STATE_COLORS, rosterStateIndex, rosterPdfColor } from "./roster-colors";
@@ -149,7 +149,7 @@ function mixed42ExportNotice(input: EscalaInput): string {
   if (input.defaultWeeklyHours !== 42 || !input.mixed42Sectors?.length) {
     return "";
   }
-  const weeks = [...new Set(visibleDates(input).map(date => weekStart(date, input)))];
+  const weeks = [...new Set(operationalDates(input).map(date => weekStart(date, input)))];
   if (!input.employees.some(person => weeks.some(week => usesMixed42Week(input, person, week)))) return "";
   return "SIMULAÇÃO / NEGOCIAÇÃO: 3 × 8h + 2 × 9h nos setores selecionados; intervalo de 3h nos dias de 9h. Não é autorização operacional.";
 }
@@ -175,12 +175,12 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Turno", "Horário proposto", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
   let sector: string | undefined;
   for (const person of restEntries(model)) {
-    const { employee, cells, proposedSchedule } = person;
+    const { employee, cells, workbookProposedSchedule } = person;
     if (sector !== employee.sector) {
       sectors.main.push(main.length); main.push(["Setor: " + (employee.sector || "Não informado")]);
       sector = employee.sector;
     }
-    main.push([employee.sector, employee.registration, employee.name, employee.role, proposedSchedule, ...cells.map(cell => cell.code)]);
+    main.push([employee.sector, employee.registration, employee.name, employee.role, workbookProposedSchedule, ...cells.map(cell => cell.code)]);
   }
   sector = undefined;
   for (const row of hourly) {
@@ -293,8 +293,9 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica), bold = await document.embedFont(StandardFonts.HelveticaBold);
   const model = buildEscalaPresentation(workspace);
-  const analysis = projection === "BASIC_SCHEDULE" || referencesOnly || mode === "rest" ? null : analyzeCoverage(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", details: true });
-  const coverage = coverageReport(analysis ? buildCoverageReport(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", context: { revision: workspace.revision, kind: "SAVED" } }) : null, workspace.input);
+  const dates = workspace.input.scheduleWorkbookDates;
+  const analysis = projection === "BASIC_SCHEDULE" || referencesOnly || mode === "rest" ? null : analyzeCoverage(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", details: true, dates });
+  const coverage = coverageReport(analysis ? buildCoverageReport(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", dates, context: { revision: workspace.revision, kind: "SAVED" } }) : null, workspace.input);
   const sectors = [...new Set([...(mode === "rest" ? model.restPeople : [...model.people, ...model.hoursPeople]).map(({ employee }) => employee.sector),
     ...model.excluded.map(({ employee }) => employee.sector), ...coverage.map(row => row.sector)])].sort(compareSectors);
   if (separateSectors && sectors.length) {

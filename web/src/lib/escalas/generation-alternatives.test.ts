@@ -116,11 +116,11 @@ describe("stable automatic clock reference boundaries", () => {
       expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
-  it("excludes short references and keeps every included optional continuous work block within 4h30", () => {
+  it("excludes short references and keeps every included optional continuous work block within 05:00", () => {
     const raw = fixture(); raw.policy.limitContinuousWorkBlocks = true;
     const balanced = options(prepareGeneration(raw).input);
     expect(balanced).toHaveLength(1);
-    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270))).toBe(true);
+    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300))).toBe(true);
     const source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Fixture reference missing");
     source.weekday = "07:00-12:00";

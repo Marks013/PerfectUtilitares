@@ -10,7 +10,8 @@ import styles from "./escalas.module.css";
 
 const capabilityLabels = {
   "workspace.read": "Consultar planejamentos", "workspace.create": "Criar planejamento com configuração aprovada", "workspace.save": "Salvar alterações permitidas",
-  "schedule.generate": "Gerar e recalcular propostas", "schedule.apply": "Aplicar propostas e editar dias", "employee.manage": "Adicionar, remover e editar colaboradores",
+  "schedule.generate": "Gerar e recalcular propostas", "schedule.apply": "Aplicar propostas e editar dias", "employee.manage": "Editar colaboradores, folgas fixas e afastamentos",
+  "workspace.publish": "Revisar e publicar a escala da filial", "import.schedule.xlsx": "Importar horários e folgas por planilha",
   "shift.manage": "Atribuir horários já cadastrados", "export.schedule.pdf": "Baixar PDF básico", "export.schedule.xlsx": "Baixar XLSX básico",
 };
 

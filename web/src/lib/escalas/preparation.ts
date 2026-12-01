@@ -7,7 +7,7 @@ import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./ty
 
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
 import { materializeManualShiftOverrides } from "./shift-catalog/manual-override";
-import { MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
+import { exceedsShiftWorkBlock, MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
 import { workforceClock } from "./workforce-clock";
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
 export function planningWeeklyHours(person: EscalaEmployee, savedDefault: WeeklyHours, requested: WeeklyHours): Pick<EscalaEmployee, "weeklyHours" | "weeklyHoursMode"> {
@@ -118,6 +118,7 @@ export function stableShiftReferences(source: EscalaShift, candidates: readonly 
 /** Compatibility entry point: capacity optimization does not authorize clock or meal rotation. */
 export function automaticShiftAlternatives(_person: EscalaEmployee, reference: EscalaShift, _limitWorkBlocks: boolean, closing = 1320, maximumMeal = Infinity): EscalaShift[] {
   return fitsStoreClosing(reference, closing)
+    && !exceedsShiftWorkBlock(reference)
     && !reference.segments.some(segment => segment.kind === "BREAK" && segment.end - segment.start > maximumMeal)
     ? [reference] : [];
 }
@@ -159,7 +160,7 @@ export function requiresWorkBlockBalance(shift: EscalaShift): boolean {
   const [first, meal, last] = shift.segments;
   return shift.segments.length === 3 && first.kind === "WORK" && meal.kind === "BREAK" && last.kind === "WORK"
     && first.end === meal.start && meal.end === last.start
-    && (first.end - first.start > 270 || last.end - last.start > 270);
+    && exceedsShiftWorkBlock(shift);
 }
 
 const MEAL_CLOCK_STEP = 5;
@@ -262,7 +263,7 @@ function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | 
       meal.end += offset;
       last.start += offset;
     }
-    if (minutes(copy) !== target || copy.segments.some(segment => segment.kind !== "BREAK" && segment.end - segment.start > MAX_TURNO_WORK_BLOCK_MINUTES)) continue;
+    if (minutes(copy) !== target || exceedsShiftWorkBlock(copy)) continue;
     const shiftedForClosing = !fitsStoreClosing(copy, closing);
     fitProposalToClosing(copy, closing);
     if (copy.segments.some((segment, index) => segment.end <= segment.start || segment.start < (simulation ? 0 : 300) || segment.end > (simulation ? 2880 : 1320)
@@ -357,13 +358,13 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     // An exact saved manual option needs no reconstruction or new identifier.
     const ordinary = sources.flatMap((source) => [...targets].flatMap((target) => {
       const meal = Math.max(0, ...source.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start));
-      if (!needsLong && person.sourceSchedule && minutes(source) === target && fitsStoreClosing(source, closing)
+      if (!needsLong && person.sourceSchedule && minutes(source) === target && fitsStoreClosing(source, closing) && !exceedsShiftWorkBlock(source)
         && meal >= minimumMealMinutes(input.policy, target, input.simulation) && meal <= maximumMealMinutes(input.policy, input.startDate)) {
         return [[...shifts.values()].find(known => preparedShiftSignature(known) === preparedShiftSignature(source)) ?? { ...source, id: shiftId(source) }];
       }
       return !needsLong && originalShiftIds?.includes(source.id) && minutes(source) === target
         && fitsStoreClosing(source, closing)
-        && !(input.policy.limitContinuousWorkBlocks === true && requiresWorkBlockBalance(source))
+        && !exceedsShiftWorkBlock(source)
         ? [source] : adjustedShifts(source, target, strategy, input.simulation, closing,
           minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true, existing);
     }));

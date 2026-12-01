@@ -6,7 +6,7 @@ type Revision = Pick<EscalaWorkspace, "id" | "revision">;
 type TeamCommand =
   | Pick<Extract<EscalaOperationalCommand, { action: "ADD_EMPLOYEE" }>, "action" | "regimeModelId" | "name" | "registration">
   | Pick<Extract<EscalaOperationalCommand, { action: "REMOVE_EMPLOYEE" }>, "action" | "employeeId">;
-export type AbsenceCommand = { action: "ADD_ABSENCE" | "REMOVE_ABSENCE"; employeeId: string; startDate: string; endDate: string };
+export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbsenceCommand;
 
 export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, run, flushDraft, acceptWorkspace, setNotice }: {
   workspaceId?: string;
@@ -62,7 +62,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
   async function changeAbsence(command: AbsenceCommand) {
     const target = absenceTarget?.();
     if (!target) return false;
-    const adding = command.action === "ADD_ABSENCE";
+    const adding = command.action !== "REMOVE_ABSENCE";
     let confirmed = false;
     await run(adding ? "Salvando afastamento…" : "Excluindo afastamento…", async (signal, isCurrent) => {
       const result = await operationalCommand({ ...command, id: target.id, expectedRevision: target.revision }, signal);

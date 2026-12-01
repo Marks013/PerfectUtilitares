@@ -1,4 +1,4 @@
-import { visibleDates } from "./dates";
+import { operationalDates } from "./dates";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { buildCoveragePresence, coverageAt, coverageTimeline, sectorCoverageGaps, type CoveragePresence } from "./coverage-presence";
 
@@ -74,15 +74,18 @@ function coverageGaps(input: EscalaInput, visible: ReadonlySet<string>, index: C
 
 /** Concise operational view; callers retain the original issues for the technical audit trail. */
 export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly EscalaIssue[]) {
-  const visible = new Set(visibleDates(input)), presence = buildCoveragePresence(input), coverage = coverageGaps(input, visible, presence);
-  const coverageGroups = sectorCoverageGaps(input, presence);
+  const dates = operationalDates(input);
+  const visible = new Set(dates), presence = buildCoveragePresence(input), coverage = coverageGaps(input, visible, presence);
+  const coverageGroups = sectorCoverageGaps(input, presence, dates);
   const groups = new Map<string, EscalaDiagnosticNotice>();
   let technicalIssueCount = 0;
   for (const issue of issues) {
     const definition = input.simulation && issue.code === "HOLIDAY_WORK" && issue.severity !== "ERROR"
       ? { label: "Trabalho em feriados", message: "Há jornadas propostas em feriados sem autorização informada. Essa autorização não foi presumida; confira antes da aplicação." }
       : globalNotices[issue.code];
-    if (!definition && issue.date && !visible.has(issue.date) && !(issue.periodEnd && issue.periodEnd >= [...visible][0] && issue.date <= ([...visible].at(-1) ?? input.endDate))) { technicalIssueCount++; continue; }
+    const firstDate = issue.date, lastDate = issue.periodEnd;
+    if (!definition && firstDate && !visible.has(firstDate)
+      && !(lastDate && dates.some(date => date >= firstDate && date <= lastDate))) { technicalIssueCount++; continue; }
     // Exact recalculation replaces abbreviated coverage messages, but legacy data without demands remains visible.
     if (input.demands.length && coverageCodes.has(issue.code)) continue;
     const code = definition?.code ?? issue.code, global = Boolean(definition);

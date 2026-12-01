@@ -454,10 +454,11 @@ it("accepts the month command from a verified nominal session without accepting 
   expect(mocks.create).toHaveBeenCalledTimes(2);
 });
 
-it.each(["ADD_ABSENCE", "REMOVE_ABSENCE"] as const)("persists %s as a revisioned scoped absence action", async action => {
+it.each(["ADD_ABSENCE", "REMOVE_ABSENCE", "UPDATE_ABSENCE"] as const)("persists %s as a revisioned scoped absence action", async action => {
   mocks.session = null;
   mocks.module.mockResolvedValue({ id: "module-1", tenantId: "default-company", expiresAt: new Date("2030-01-01") });
-  const dates = { employeeId: "p1", startDate: "2026-12-01", endDate: "2026-12-04" };
+  const dates = { employeeId: "p1", startDate: "2026-12-01", endDate: "2026-12-04",
+    ...(action === "UPDATE_ABSENCE" ? { previousStartDate: "2026-12-02", previousEndDate: "2026-12-05" } : {}) };
   const saved = { ...workspace, revision: 2, input: { ...input, assignments: [], needsRegeneration: true } };
   mocks.changeAbsence.mockResolvedValueOnce(saved);
   const body = { action, id: "w1", expectedRevision: 1, ...dates };

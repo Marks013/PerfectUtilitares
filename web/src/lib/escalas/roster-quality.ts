@@ -1,6 +1,6 @@
 import { buildCoveragePresence, coverageAt, sectorCoverageGaps, type SectorCoverageGap } from "./coverage-presence";
 import { coverageServiceScopes, type CoverageServiceScope } from "./coverage-protection";
-import { dateRange, dayOfWeek, visibleDates } from "./dates";
+import { dateRange, dayOfWeek, operationalDates } from "./dates";
 import { preparedShiftSignature } from "./preparation";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { currentLeadership } from "./leadership";
@@ -76,7 +76,7 @@ export function sameCoverageScenario(reference: EscalaInput, proposal: EscalaInp
     && reference.startDate === proposal.startDate && reference.endDate === proposal.endDate
     && reference.defaultWeeklyHours === proposal.defaultWeeklyHours
     && storeClosingMinutes(reference) === storeClosingMinutes(proposal)
-    && JSON.stringify(visibleDates(reference)) === JSON.stringify(visibleDates(proposal))
+    && JSON.stringify(operationalDates(reference)) === JSON.stringify(operationalDates(proposal))
     && JSON.stringify([...reference.policy.closedDates].sort()) === JSON.stringify([...proposal.policy.closedDates].sort())
     && JSON.stringify(cohort(reference)) === JSON.stringify(cohort(proposal));
 }
@@ -131,7 +131,7 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
 /** Exact civil boundaries shared by both candidates. Dates rotate inside each scope, not across roles or clocks. */
 function roleTimeQuality(reference: EscalaInput, proposal: EscalaInput, coverageReference: EscalaInput, includeService = true,
   dates = dateRange(coverageReference.startDate, coverageReference.endDate)) {
-  const visible = new Set(visibleDates(coverageReference));
+  const visible = new Set(operationalDates(coverageReference));
   const byDate = new Map(dates.map(date => [date, coverageServiceScopes(date, visible)]));
   const inputs = (includeService ? [reference, proposal] : [reference]).map(input => ({ ...input, demands: coverageReference.demands }));
   const presences = inputs.map(input => buildCoveragePresence(input));
@@ -317,7 +317,7 @@ export function decemberEstimatedCoverageNotice(reference: EscalaInput, proposal
 }
 
 function comparisonDates(input: EscalaInput) {
-  const month = new Set(visibleDates(input));
+  const month = new Set(operationalDates(input));
   const sundays = new Set(dateRange(input.startDate, input.endDate).filter(day => dayOfWeek(day) === 6));
   const monthSundays = new Set([...sundays].filter(day => month.has(day)));
   return { month, sundays, monthSundays };

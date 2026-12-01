@@ -61,7 +61,7 @@ function pinShifts(pins: Pins, shifts: readonly EscalaShift[]) {
 function pinEmployees(pins: Pins, employees: readonly EscalaEmployee[]) {
   for (const employee of employees) {
     for (const choice of employee.manualShiftOverrides ?? []) {
-      pins.codes.add(choice.catalogCode);
+      if (choice.catalogCode !== null) pins.codes.add(choice.catalogCode);
       pins.markings.add(markingKey(choice.markings));
       pinId(pins, choice.shiftId);
     }

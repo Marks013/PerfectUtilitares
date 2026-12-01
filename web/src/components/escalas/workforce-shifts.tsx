@@ -5,7 +5,7 @@ import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
 import { maximumMealMinutes } from "@/lib/escalas/labor-rules";
 import type { TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
-import { clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
+import { clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { catalogRequest } from "./shift-catalog/client";
@@ -38,7 +38,7 @@ function shiftRestriction(shift: WorkforceBranchShift, today: string) {
   const geometry = markingsFromShift(shift);
   const marks = geometry.ok && readTurnoClockMarks(geometry.markings.join(" "));
   if (!marks || shift.segments[0].start < 300 || (shift.segments.at(-1)?.end ?? 0) > 1320) return "Vigência deve ser conferida no planejamento";
-  if (!fitsTurnoWorkBlockLimit(marks)) return "Período superior a 04:30";
+  if (!fitsTurnoWorkBlockLimit(marks)) return `Período superior a ${TURNO_WORK_BLOCK_LIMIT_CLOCK}`;
   if (turnoClockMealIssue(marks)) return "Intervalo abaixo do mínimo";
   const [before, after] = turnoClockWorkMinutes(marks);
   if (before + after > 360 && after && Number(clockMinutes(marks[2])) - Number(clockMinutes(marks[1])) > maximumMealMinutes({}, today)) return "Intervalo superior a 02:00";

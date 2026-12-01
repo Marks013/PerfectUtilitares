@@ -7,6 +7,7 @@ import { compareRosterCoverage, isOperationallyReusable, selectVerifiedRoster, t
 import { validateEscala } from "./validation";
 import { applyBranchRestCalendar, branchClosesOnSunday } from "./rest-configuration";
 import { matchesRestOnlyReferences } from "./generation";
+import { preservesWorkbookHistory } from "./generation-references";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
 import { manualAssignmentIssues } from "./shift-catalog/manual-override";
 import type { EscalaCandidateComparison, EscalaCandidateReceipt } from "./candidate-reference";
@@ -61,6 +62,7 @@ export function admitCandidateReference(value: unknown, scope: Scope, base: Esca
   // The signed proposal must still be an admissible full roster of this exact authoritative context.
   const definition = ({ assignments: _days, needsRegeneration: _stale, generationBasis: _basis, ...rest }: EscalaInput) => rest;
   if (digest(definition(input)) !== digest(definition(context))) return unused("INCOMPATIBLE", "INPUT_DEFINITION_CHANGED");
+  if (!preservesWorkbookHistory(context, input.assignments)) return unused("INCOMPATIBLE", "PROTECTED_ASSIGNMENT_CHANGED");
   const days = new Map(input.assignments.map(day => [JSON.stringify([day.employeeId, day.date]), day]));
   if (context.assignments.some(old => {
     if (!old.locked && old.kind !== "ABSENCE" && old.kind !== "HOLIDAY") return false;

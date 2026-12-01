@@ -2,7 +2,7 @@ import { buildCoverageReport } from "./coverage-report";
 import type { CoverageReport, OperationalAnalysis } from "./coverage-report-contracts";
 import { analyzeOperational } from "./operational-analysis";
 import { buildCoveragePresence } from "./coverage-presence";
-import { dayOfWeek, monthBounds, visibleDates, weekStart } from "./dates";
+import { dayOfWeek, monthBounds, operationalDates, visibleDates, weekStart } from "./dates";
 import { applyRestEligibility, operationalEscalaInput } from "./eligibility";
 import { EscalaError } from "./errors";
 import { isHoursReferenceOnly } from "./hours-reference";
@@ -14,11 +14,13 @@ import { planningWeekLabel, planningWeekStartsOn } from "./planning-calendar";
 
 export function operationalReportContext(workspace: EscalaWorkspace): OperationalReportContext {
   const input = operationalEscalaInput(workspace.input), months = [...new Set(visibleDates(input).map(date => date.slice(0, 7)))];
-  const visible = new Set(visibleDates(input));
+  const period = new Set(visibleDates(input));
+  const visible = new Set(operationalDates(input));
   const inferred = months.length === 1 ? months[0] : null, bounds = inferred ? monthBounds(inferred) : null;
-  const month = input.visibleMonth ?? (bounds && visible.has(bounds.startDate) && visible.has(bounds.endDate) ? inferred : null);
+  const month = input.visibleMonth ?? (bounds && period.has(bounds.startDate) && period.has(bounds.endDate) ? inferred : null);
   if (!month) throw new EscalaError(409, "ESCALA_REPORT_MONTH_REQUIRED", "Selecione uma grade com mês visível definido");
   return { workspaceId: workspace.id, revision: workspace.revision, visibleMonth: month,
+    ...(input.scheduleWorkbookDates ? { workbookDates: input.scheduleWorkbookDates } : {}),
     generationMode: input.generationMode ?? "DAYS_AND_HOURS",
     hasRoster: !isHoursReferenceOnly(input) && input.assignments.some(day => visible.has(day.date) && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY")),
     sectors: [...new Set([...input.employees.map(person => person.sector), ...input.demands.map(demand => demand.sector)])].sort(compareSectors) };
@@ -78,7 +80,7 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   const operations = !referencesOnly && options.sections.some(section => section === "summary" || section === "presence")
     ? analyzeOperational(input, { details: options.sections.includes("presence") }) : empty;
   const coverage = !referencesOnly && options.sections.includes("coverage")
-    ? buildCoverageReport(input, input, { referenceOrigin: "PERSISTED", ...(options.date ? { dates: [options.date] } : {}), context: { revision: workspace.revision, kind: "SAVED" } }) : null;
+    ? buildCoverageReport(input, input, { referenceOrigin: "PERSISTED", dates: options.date ? [options.date] : input.scheduleWorkbookDates, context: { revision: workspace.revision, kind: "SAVED" } }) : null;
   const coverageDates = new Set(coverage?.context.dates ?? []);
   const targeted = new Set(input.demands.filter(demand => coverageDates.has(demand.date)).map(demand => demand.sector));
   const presence: OperationalPresenceRow[] = [];

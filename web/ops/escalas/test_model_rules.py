@@ -64,6 +64,53 @@ class ModelRuleTests(unittest.TestCase):
         self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(result["assignments"][0]["kind"], "OFF")
 
+    def test_partial_workbook_preserves_past_work_and_applies_new_fixed_rest_only_in_scope(self):
+        data = fixture(weeks=2)
+        first = date.fromisoformat(data["startDate"])
+        dates = [(first + timedelta(days=offset)).isoformat() for offset in range(14)]
+        data["scheduleWorkbookDates"] = dates[7:]
+        data["employees"][0].update(offMode="MIXED", fixedOffDays=[1],
+                                    fixedRestSlots=[{"enabled": True, "weekday": 1},
+                                                    {"enabled": False, "weekday": None}])
+        data["assignments"] = [{"employeeId": "p0", "date": day,
+                                **({"kind": "WORK", "shiftId": "day"} if offset < 5 else {"kind": "OFF"})}
+                               for offset, day in enumerate(dates[:7])]
+        original = copy.deepcopy(data)
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(result["assignments"][:7], original["assignments"])
+        self.assertEqual(result["assignments"][8]["kind"], "OFF")
+        self.assertEqual(data, original)
+        data["assignments"].pop(0)
+        missing = solve(data)
+        self.assertEqual(missing["status"], "INFEASIBLE")
+        self.assertEqual(missing["assignments"], [])
+
+    def test_partial_workbook_ignores_old_violations_but_enforces_crossing_work_streak(self):
+        data = fixture(weeks=2)
+        first = date.fromisoformat(data["startDate"])
+        dates = [(first + timedelta(days=offset)).isoformat() for offset in range(14)]
+        data["scheduleWorkbookDates"] = dates[7:]
+        late = copy.deepcopy(data["shifts"][0])
+        late["id"] = "late"
+        for segment in late["segments"]:
+            segment["start"] += 240
+            segment["end"] += 240
+        data["shifts"].append(late)
+        data["assignments"] = [{"employeeId": "p0", "date": day,
+                                **({"kind": "WORK", "shiftId": "late" if index == 0 else "day"}
+                                   if index < 6 else {"kind": "OFF"})}
+                               for index, day in enumerate(dates[:7])]
+        original = copy.deepcopy(data["assignments"])
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(result["assignments"][:7], original)
+        data["assignments"][0] = {"employeeId": "p0", "date": dates[0], "kind": "OFF"}
+        data["assignments"][6] = {"employeeId": "p0", "date": dates[6], "kind": "WORK", "shiftId": "day"}
+        data["assignments"].append({"employeeId": "p0", "date": dates[7],
+                                    "kind": "WORK", "shiftId": "day", "locked": True})
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
     def test_standard_simulation_accepts_continuous_work_only_through_four_hours_thirty(self):
         policy = fixture(start_date="2026-12-07")["policy"]
         day = "2026-12-07"
@@ -93,13 +140,30 @@ class ModelRuleTests(unittest.TestCase):
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["_simulation"] = True
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
-        shift["segments"][0]["end"] = 840  # Exactly six hours is still the short-journey threshold.
+        shift["segments"][0]["end"] = 781
+        self.assertFalse(admissible(shift, policy, "2026-11-02"))
+        # Six work hours remain eligible for simulation with two blocks and an unpaid gap.
+        shift["segments"] = [{"start": 480, "end": 780, "kind": "WORK"},
+                             {"start": 780, "end": 790, "kind": "BREAK"},
+                             {"start": 790, "end": 850, "kind": "WORK"}]
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
-        shift["segments"][0]["end"] = 841
+        shift["segments"][-1]["end"] = 851
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["allowShortMealSimulation"] = False
-        shift["segments"][0]["end"] = 720
+        shift["segments"] = [{"start": 480, "end": 720, "kind": "WORK"}]
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
+
+    def test_block_limit_with_real_meal_and_adjacent_paid_segments(self):
+        policy = fixture()["policy"]
+        for length, allowed in ((300, True), (301, False)):
+            with self.subTest(length=length):
+                end = 480 + length
+                parts = [{"start": 480, "end": 720, "kind": "WORK"},
+                         {"start": 720, "end": end, "kind": "PAID_BREAK"},
+                         {"start": end, "end": end + 60, "kind": "BREAK"},
+                         {"start": end + 60, "end": 1020, "kind": "WORK"}]
+                shift = {"id": "split", "name": "Limite do bloco", "segments": parts}
+                self.assertEqual(admissible(shift, policy, "2026-11-02"), allowed)
 
     def test_short_pause_opt_in_produces_real_complete_assignments(self):
         data = fixture(42)

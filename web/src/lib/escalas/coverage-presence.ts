@@ -1,4 +1,4 @@
-import { absoluteMinute, addDays, visibleDates } from "./dates";
+import { absoluteMinute, addDays, operationalDates, visibleDates } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 import { compareSectors } from "./order";
 import { effectiveScheduleMode } from "./fpre136-schedule";
@@ -88,7 +88,7 @@ export function sectorPresenceGaps(input: EscalaInput, index = buildCoveragePres
     members.push(person);
     groups.set(person.sector, members);
   }
-  const dates = visibleDates(input).filter(date => !closed.has(date));
+  const dates = operationalDates(input).filter(date => !closed.has(date));
   return [...groups].sort(([a], [b]) => compareSectors(a, b)).flatMap(([sector, members]) => {
     const emptyDates = dates.filter(date => {
       const current = members.filter(person => active(person, date));

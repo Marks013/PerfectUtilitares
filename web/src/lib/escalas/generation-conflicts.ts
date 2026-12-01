@@ -1,5 +1,5 @@
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
-import { addDays, dateRange, dayOfWeek, weekStart } from "./dates";
+import { addDays, dateRange, dayOfWeek, weekStart, workbookHistoryDates } from "./dates";
 import { dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
 import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
@@ -15,10 +15,11 @@ export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerat
   const { policy } = input;
   if (policy.holidayRestAllowed && policy.normativeProfile !== SUPERMARKET_CCT) return [];
   const closed = new Set(policy.closedDates);
+  const workbookHistory = workbookHistoryDates(input);
   const unavailable = new Set(input.assignments.filter(day => day.kind === "ABSENCE" || day.kind === "HOLIDAY").map(assignmentKey));
   const conflicts: EscalaGenerationConflict[] = [];
   for (const date of [...new Set(policy.holidayDates)].sort()) {
-    if (date < input.startDate || date > input.endDate || closed.has(date)) continue;
+    if (date < input.startDate || date > input.endDate || closed.has(date) || workbookHistory.has(date)) continue;
     const weekday = dayOfWeek(date);
     if (weekday === 6) continue;
     for (const person of input.employees) {

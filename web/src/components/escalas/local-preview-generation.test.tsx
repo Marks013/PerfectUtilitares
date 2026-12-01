@@ -218,7 +218,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
     const html = markup(state, admin);
     expect(html).toContain("Alternar dias de 8h e 9h");
-    expect(html).toContain("4h30");
+    expect(html).toContain("05:00");
     expect(html).toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
     expect(html).toContain('aria-controls="escala-area-adjustments"');
   });

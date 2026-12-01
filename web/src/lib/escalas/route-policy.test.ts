@@ -96,6 +96,13 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(classifyEscalaRoute({ ...shift("SYNC"), purpose: "MANUAL" }).kind).toBe("denied");
   });
 
+  it("allows a schedule spreadsheet only with all editing grants in the authorized branch", () => {
+    const request = { route: `${root}/import`, method: "POST", purpose: "SCHEDULE_XLSX" };
+    expect(hasCapabilities(request, operator())).toBe(true);
+    expect(hasCapabilities(request, operator(), "02")).toBe(false);
+    expect(hasCapabilities(request, operator(["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage"]))).toBe(false);
+  });
+
   it("limits shift alternatives to users with shift permissions in the selected branch", () => {
     const request = { route: `${root}/turnos/opcoes`, method: "GET" };
     expect(policy(request)).toMatchObject({ scope: "workspace", requiredChecks: expect.arrayContaining(["canonical-resource", "current-revision"]) });
@@ -161,12 +168,14 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(policy(requests[2]).requiredChecks).toContain("authorization-recheck");
   });
 
-  it("preserves publication for a legacy APPROVER only on its granted branch", () => {
+  it("allows scoped publication and preserves re-opening for a legacy APPROVER", () => {
     const approver: EscalaPrincipal = { kind: "account", id: "a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR",
       branchGrants: [{ tenantId: "tenant-a", userId: "a", branchCode: "01", role: "APPROVER" }] };
     expect(hasCapabilities(command("PUBLISH"), approver)).toBe(true);
     expect(hasCapabilities(command("PUBLISH"), approver, "02")).toBe(false);
-    expect(hasCapabilities(command("PUBLISH"))).toBe(false);
+    expect(hasCapabilities(command("PUBLISH"))).toBe(true);
+    expect(hasCapabilities(command("PUBLISH"), operator(), "02")).toBe(false);
+    expect(hasCapabilities(command("PUBLISH"), operator(["workspace.read", "workspace.save"]))).toBe(false);
     expect(hasCapabilities(command("REOPEN_PUBLICATION"), approver)).toBe(true);
     expect(hasCapabilities(command("REOPEN_PUBLICATION"), approver, "02")).toBe(false);
     expect(hasCapabilities(command("REOPEN_PUBLICATION"))).toBe(false);
@@ -215,7 +224,7 @@ describe("closed inventory of the current route files and literal action schemas
 
   it("classifies every literal action of the two discriminated command schemas", () => {
     const expected = ["CREATE", "CREATE_APPROVED", "CREATE_MONTH", "APPLY_PROPOSAL", "ADD_EMPLOYEE", "REMOVE_EMPLOYEE", "ADD_ABSENCE", "REMOVE_ABSENCE", "ADMIN_REBASE", "UPGRADE_CALENDAR",
-      "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION", "SYNC_WORKFORCE"].sort();
+      "UPDATE_ABSENCE", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION", "SYNC_WORKFORCE"].sort();
     expect(actions(source(""))).toEqual(expected);
     expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
     for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {

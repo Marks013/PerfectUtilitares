@@ -9,7 +9,7 @@ export function scopedMonthDraft(branch: string, month: string): EscalaInput {
   if (!branchCode || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(branchCode)) {
     throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Informe uma filial válida.");
   }
-  if (!/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month) || month < "2000-02" || month > "2099-11") {
+  if (!/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) {
     throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Informe um mês válido para o planejamento.");
   }
   const calendar = { planningWeekStartsOn: "SUNDAY" as const };

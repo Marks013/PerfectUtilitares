@@ -247,6 +247,24 @@ describe("exact shift selections and HTTP files", () => {
     expect(manifest.counts).toMatchObject({ found: 1, selected: 1, txt2Lines: 1 });
     expect(manifest.rows).toMatchObject([{ code: 1500 }]);
   });
+  it("previews the imported dates without evaluating a historic clock or a former employee", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.scheduleWorkbookDates = ["2026-12-13", "2026-12-14"];
+    source.employees[0].manualShiftOverrides = [{
+      catalogCode: 1502, shiftId: "s1", markings: ["08:00", "12:00", "13:00", "17:00"],
+      effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-12",
+    }];
+    source.employees[1].activeUntil = "2026-12-12";
+    source.employees[2].activeFrom = "2026-12-15";
+    source.assignments = [{ employeeId: "e1", date: "2026-12-13", kind: "WORK", shiftId: "s1" }];
+    const command = request();
+    command.members = [command.members[0]];
+    const response = await POST(http(command));
+    expect(response.status).toBe(201);
+    const manifest = await response.json();
+    expect(manifest.rows).toMatchObject([{ employeeId: "e1", code: 1500 }]);
+    expect(manifest.omissions).toEqual([]);
+  });
   it("keeps registration filters textual, diagnoses missing code, and invalidates the accepted omission after SYNC", async () => {
     const value = request(); value.members = [value.members[0]]; value.filters.registrations = ["7"];
     await expect(createTurnoSelectionManifest(state.actor, value)).rejects.toMatchObject({ status: 400 });

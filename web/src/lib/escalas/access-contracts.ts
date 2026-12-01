@@ -38,9 +38,10 @@ export type EscalaApprovePolicyCommand = {
 };
 export type EscalaPolicyCommand = EscalaApprovePolicyCommand | { action: "REVOKE"; id: string };
 type EscalaVersionTarget = { id: string; expectedRevision: number };
-export type EscalaAbsenceCommand = {
-  action: "ADD_ABSENCE" | "REMOVE_ABSENCE"; employeeId: string; startDate: string; endDate: string;
-};
+type EscalaAbsencePeriod = { employeeId: string; startDate: string; endDate: string };
+export type EscalaAbsenceCommand =
+  | (EscalaAbsencePeriod & { action: "ADD_ABSENCE" | "REMOVE_ABSENCE" })
+  | (EscalaAbsencePeriod & { action: "UPDATE_ABSENCE"; previousStartDate: string; previousEndDate: string });
 export type EscalaOperationalCommand =
   | { action: "CREATE_APPROVED"; approvedPolicyVersionId: string }
   | { action: "CREATE_MONTH"; branchCode: string; month: string }

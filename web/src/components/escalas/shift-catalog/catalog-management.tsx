@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
-import { fitsTurnoWorkBlockLimit, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
+import { fitsTurnoWorkBlockLimit, minutesClock, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
 import local from "./flow.module.css";
@@ -96,8 +96,8 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
         <p className={styles.muted}>{simple ? "Sem intervalo? Preencha somente Entrada e Saída." : entered && left && returned && ended
           ? markings ? `Intervalo não remunerado: ${left} a ${returned}.` : "Confira a ordem da entrada, saída, retorno e saída final."
           : "Preencha as quatro marcações para um horário com intervalo."}</p>
-        {markings && <p role="status">Tempo trabalhado: <strong>{durationLabel(markings)}</strong>. Limite: 04:30 por período.</p>}
-        {overLimit && <p role="alert" className={styles.errorText}>Reduza o período que passa de 04:30.</p>}
+        {markings && <p role="status">Tempo trabalhado: <strong>{durationLabel(markings)}</strong>. Limite: {TURNO_WORK_BLOCK_LIMIT_CLOCK} por período.</p>}
+        {overLimit && <p role="alert" className={styles.errorText}>Reduza o período que passa de {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>}
         {shortMeal && <p role="alert" className={styles.errorText}>{shortMeal}</p>}
         <button type="submit" className={primaryClass} disabled={!markings || overLimit || Boolean(shortMeal)}>Cadastrar horário</button>
       </fieldset>

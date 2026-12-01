@@ -13,7 +13,8 @@ import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./co
 import { clock } from "./workspace-model";
 import { LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { ShiftSummary } from "./shift-summary";
-import { assertLocalShiftCatalogIntegrity, exceedsLocalShiftWorkBlock, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
+import { exceedsShiftWorkBlock, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
+import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
 
 function DateList({ label, value, onChange }: { label: string; value: string[]; onChange: (dates: string[]) => void }) {
   const [text, setText] = useState(value.join(", "));
@@ -223,7 +224,7 @@ function ShiftEditor({
       ))}
       {workBlocks.length > 0 && <p role="status">Tempo trabalhado: <strong>{workBlocks.map(clock).join(" + ")}{workBlocks.length > 1
         ? ` = ${clock(workBlocks.reduce((total, minutes) => total + minutes, 0))}` : ""}</strong>.</p>}
-      {"segments" in preview && exceedsLocalShiftWorkBlock(preview) && <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo 04:30.</p>}
+      {"segments" in preview && exceedsShiftWorkBlock(preview) && <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>}
       {"segments" in preview && localShiftMealIssue(preview) && <p className={styles.errorText}>{localShiftMealIssue(preview)}</p>}
       {error && !fieldError && (
         <p role="alert" className={styles.errorText}>

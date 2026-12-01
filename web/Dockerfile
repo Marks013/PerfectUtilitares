@@ -56,6 +56,8 @@ ARG GOOGLE_SITE_VERIFICATION
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
+ARG SOURCE_REVISION=untracked
+ARG BUILD_DATE=1970-01-01T00:00:00Z
 ENV AUTH_URL=$AUTH_URL
 ENV NEXTAUTH_URL=$NEXTAUTH_URL
 ENV APP_URL=$APP_URL
@@ -64,6 +66,8 @@ ENV GOOGLE_SITE_VERIFICATION=$GOOGLE_SITE_VERIFICATION
 ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 ENV SENTRY_ORG=$SENTRY_ORG
 ENV SENTRY_PROJECT=$SENTRY_PROJECT
+ENV SOURCE_REVISION=$SOURCE_REVISION
+ENV BUILD_DATE=$BUILD_DATE
 COPY --from=prisma-generated /app/node_modules ./node_modules
 COPY . .
 COPY --from=prisma-generated /app/src/generated/prisma ./src/generated/prisma
@@ -209,6 +213,7 @@ RUN chmod 0555 /usr/local/bin/app-readiness
 ARG SOURCE_REVISION=untracked
 ARG BUILD_DATE=1970-01-01T00:00:00Z
 ENV SOURCE_REVISION=${SOURCE_REVISION}
+ENV BUILD_DATE=${BUILD_DATE}
 LABEL org.opencontainers.image.title="PerfectUtilitares Web" \
       org.opencontainers.image.description="Aplicacao web do PerfectUtilitares" \
       org.opencontainers.image.source="https://github.com/Marks013/PerfectUtilitares" \

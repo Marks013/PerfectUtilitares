@@ -18,7 +18,7 @@ export type EscalaShift = {
   segments: { start: number; end: number; kind: "WORK" | "PAID_BREAK" | "BREAK" }[];
 };
 export type EscalaManualShiftOverride = {
-  catalogCode: number;
+  catalogCode: number | null;
   shiftId: string;
   markings: readonly [string, string, string, string];
   effectiveFrom: string;
@@ -125,7 +125,7 @@ export type EscalaPolicy = {
   maxConsecutiveWorkDays: number;
   /** Opt-in draft exception for the 15-minute pause in journeys over four and up to six hours. */
   allowShortMealSimulation?: boolean;
-  /** Optional preference: rebalance automatic two-block proposals up to 4h30; disabled by default to preserve coverage. */
+  /** Optional preference: rebalance automatic two-block proposals; disabled by default to preserve coverage. */
   limitContinuousWorkBlocks?: boolean;
   /** Dates that may not be worked, and holiday work expressly authorized by the policy. */
   closedDates: string[];
@@ -159,6 +159,7 @@ export type EscalaInput = {
   endDate: string;
   /** Civil month shown to users. Technical dates retain full weeks for continuity. */
   visibleMonth?: string;
+  scheduleWorkbookDates?: string[];
   defaultWeeklyHours: WeeklyHours;
   /** Opt-in draft distribution: 3 × 8h and 2 × 9h with a 3h meal in selected sectors. */
   mixed42Sectors?: string[];

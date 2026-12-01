@@ -36,6 +36,7 @@ export type ScheduleWorkbookPreview = {
   previewId: string;
   dateRanges: { from: string; to: string }[];
   newShifts: TurnoClockMarks[];
+  registersNewShifts?: boolean;
   people: number;
   restChanges: number;
   clockChanges: number;

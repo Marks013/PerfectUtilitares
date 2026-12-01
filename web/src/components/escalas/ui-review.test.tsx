@@ -61,6 +61,15 @@ describe("Escalas readable operational review", () => {
     expect(input).toEqual(before);
   });
 
+  it("omits a shift used only before the imported dates", () => {
+    const {input} = sample();
+    input.scheduleWorkbookDates = ["2026-11-13"];
+    input.assignments[0].date = "2026-11-13";
+    const html = renderToStaticMarkup(<ShiftSummary input={input} usedOnly />);
+    expect(html).toContain("09:36–14:00 / 16:00–20:00");
+    expect(html).not.toContain("09:40–13:30 / 15:30–20:04");
+  });
+
   it("preserves excluded records in a separate actionable relation and exposes the recorded reason", () => {
     const {input} = sample();
     const html = renderWithContext(

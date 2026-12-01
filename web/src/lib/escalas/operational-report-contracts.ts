@@ -83,8 +83,9 @@ export type OperationalReportContext = {
   generationMode: OperationalReportGenerationMode;
   /** Derived by the caller from the canonical roster/reference-only contract, not assignment count alone. */
   hasRoster: boolean; sectors: readonly string[];
+  workbookDates?: readonly string[];
 };
-export type OperationalReportSelectionIssue = { field: "workspaceId" | "revision" | "month" | "sections" | "sectors"; message: string };
+export type OperationalReportSelectionIssue = { field: "workspaceId" | "revision" | "month" | "date" | "sections" | "sectors"; message: string };
 
 /** UI preflight and server validation share this rule; it does not replace tenant authorization. */
 export function validateOperationalReportSelection(options: OperationalReportOptions, context: OperationalReportContext): OperationalReportSelectionIssue[] {
@@ -92,6 +93,8 @@ export function validateOperationalReportSelection(options: OperationalReportOpt
   if (options.workspaceId !== context.workspaceId) issues.push({ field: "workspaceId", message: "Selecione a grade atual" });
   if (options.revision !== context.revision) issues.push({ field: "revision", message: "A revisão selecionada mudou" });
   if (options.month !== context.visibleMonth) issues.push({ field: "month", message: "Use o mês visível da grade selecionada" });
+  if (options.date && context.workbookDates && !context.workbookDates.includes(options.date))
+    issues.push({ field: "date", message: "Escolha um dia visível no período importado" });
   const allowed = operationalReportCapabilities(context.generationMode, context.hasRoster).sections;
   if (options.sections.some(section => !allowed.includes(section))) issues.push({ field: "sections", message: "Sem grade, selecione somente referências de jornadas ou variantes" });
   if (options.sectors.some(sector => !context.sectors.includes(sector))) issues.push({ field: "sectors", message: "Selecione setores da grade atual" });

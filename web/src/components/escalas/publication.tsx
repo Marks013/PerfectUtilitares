@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { workbookHistoryDates } from "@/lib/escalas/dates";
+import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -21,7 +23,9 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   candidatePending?: boolean; canUseCandidate?: boolean; onUseCandidate?: () => void;
 }) {
   const hoursOnly = workspace.input.generationMode === "HOURS_ONLY";
-  const referencesOnly = hoursOnly && !workspace.input.assignments.some(day => day.kind === "WORK" || day.kind === "DUTY");
+  const referencesOnly = isHoursReferenceOnly(workspace.input);
+  const history = workbookHistoryDates(workspace.input);
+  const hasAssignments = workspace.input.assignments.some(day => !history.has(day.date));
   const [localMode, setLocalMode] = useState<EscalaExportMode>(() => mode ?? (hoursOnly ? "hours" : workspace.input.generationMode === "REST_ONLY" ? "rest" : "both"));
   const selectedMode = hoursOnly ? "hours" : mode ?? localMode;
   const access = useEscalaClientAccess();
@@ -34,6 +38,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     && (!dirty || workspace.canEdit && canDisplayEscalaAction(access, "workspace.save", branchCode));
   const canApplyCandidate = canUseCandidate && Boolean(onUseCandidate);
   const canPublish = canDisplayEscalaAction(access, "workspace.publish", branchCode) && workspace.canPublish;
+  const canReopen = canDisplayEscalaAction(access, "workspace.reopen", branchCode) && Boolean(onReopen);
   const [reviewed, setReviewed] = useState<ReviewedRevision | null>(null);
   const reviewOutdated = !published && outdated;
   const confirmed = isReviewedRevisionCurrent(reviewed, workspace, dirty, reviewOutdated);
@@ -52,20 +57,20 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     return () => { owned.forEach(url => { URL.revokeObjectURL(url); }); owned.clear(); };
   }, []);
   const hasReferences = hasHourReferences(workspace.input);
-  const blocked = busy || outdated || Boolean(exporting) || (hoursOnly ? !hasReferences : !workspace.input.assignments.length);
+  const blocked = busy || outdated || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
   const ready = !referencesOnly && canPublish && !dirty && !blocked && Boolean(validation?.readyToPublish) && !published;
-  const readyToReopen = published && canPublish && Boolean(onReopen) && !dirty && !busy && !exporting;
+  const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
   const confirmRevision = (checked: boolean) => setReviewed(checked ? { workspaceId: workspace.id, revision: workspace.revision, input: workspace.input } : null);
   // Explain existing publication gates without changing eligibility or pretending that estimates are approved.
   const approvalGuidance = published
-    ? "Esta revisão publicada permanece congelada. A reabertura cria um rascunho separado; as mudanças só valem após nova publicação."
+    ? canReopen ? "Esta revisão publicada permanece congelada. A reabertura cria um rascunho separado; as mudanças só valem após nova publicação." : "Esta é a revisão publicada da filial."
     : !canPublish ? "Seu acesso permite consultar, mas não aprovar a publicação desta filial."
     : referencesOnly ? "Referências de horários não representam uma escala diária pronta para publicação."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
     : busy || Boolean(exporting) ? "Conclua a operação em andamento antes de confirmar esta revisão."
     : hoursOnly && !hasReferences ? "Cadastre referências de horários válidas antes de publicar."
-    : !workspace.input.assignments.length ? "Gere e aplique uma grade antes de confirmar a publicação."
+    : !hasAssignments ? "Gere e aplique uma grade antes de confirmar a publicação."
     : !validation?.readyToPublish ? "Confira as pendências da validação. Esta revisão ainda não está pronta para publicar."
     : "Confira a revisão salva e marque a confirmação antes de publicar.";
 
@@ -135,7 +140,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       <summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
-      {canPublish && (published ? onReopen && <>
+      {(published ? canReopen : canPublish) && (published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>
       </> : <>

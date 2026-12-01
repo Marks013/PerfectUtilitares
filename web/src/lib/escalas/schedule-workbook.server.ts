@@ -6,31 +6,49 @@ import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
 import { manualAssignmentIssues, manualShiftIssues } from "./shift-catalog/manual-override";
-import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
+import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys } from "./schedule-workbook";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala } from "./validation";
 
-function checkNewIssues(before: EscalaInput, after: EscalaInput) {
+function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
   const baseline = new Set(validateEscala(before).issues.filter(issue => issue.severity === "ERROR").map(key));
-  const error = [...manualShiftIssues(after), ...manualAssignmentIssues(after, before.assignments), ...validateEscala(after).issues]
-    .find(issue => issue.severity === "ERROR" && issue.code !== "SCENARIO_OUTDATED" && !baseline.has(key(issue)));
-  if (!error) return;
-  const registration = after.employees.find(person => person.id === error.employeeId)?.registration;
-  const employee = registration ? `Matrícula ${registration}: ` : "";
-  const date = error.date ? ` (${error.date.split("-").reverse().join("/")})` : "";
-  throw new EscalaError(422, "ESCALA_WORKBOOK_CONFLICT", `${employee}${error.message}${date}`);
+  const errors = new Map([...manualShiftIssues(after), ...manualAssignmentIssues(after, before.assignments), ...validateEscala(after).issues]
+    .filter(issue => issue.severity === "ERROR" && issue.code !== "SCENARIO_OUTDATED" && !baseline.has(key(issue)))
+    .map(issue => [key(issue), issue]));
+  if (!errors.size) return;
+  const people = new Map(after.employees.map(person => [person.id, person.registration]));
+  const lines = new Map(rows.map(row => [row.registration, row.line]));
+  const byLine = new Map<number, string[]>();
+  const general: string[] = [];
+  for (const issue of errors.values()) {
+    const registration = issue.employeeId && people.get(issue.employeeId);
+    const line = registration ? lines.get(registration) : undefined;
+    const date = issue.date ? issue.date.split("-").reverse().join("/") + ": " : "";
+    const message = date + issue.message;
+    if (line === undefined) general.push(message);
+    else byLine.set(line, [...(byLine.get(line) ?? []), message]);
+  }
+  const summary = byLine.size === 1 ? "Uma linha da planilha tem marcações incompatíveis com o rascunho."
+    : `${byLine.size} linhas da planilha têm marcações incompatíveis com o rascunho.`;
+  const message = [byLine.size ? summary : "", general[0]].filter(Boolean).join(" ");
+  if (!byLine.size) throw new EscalaError(422, "ESCALA_WORKBOOK_CONFLICT", message);
+  throw new ScheduleWorkbookContentError(message, {
+    issues: [...byLine].sort(([left], [right]) => left - right).map(([line, conflicts]) => ({ line,
+      message: conflicts.slice(0, 4).join(" ") + (conflicts.length > 4 ? ` Há mais ${conflicts.length - 4} marcações a conferir nesta linha.` : ""),
+    })),
+  }, "ESCALA_WORKBOOK_CONFLICT");
 }
 
 export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
-  await requireEscalaCapability(actor, "import.manage");
   const current = await getEscala(actor, command.workspaceId);
-  if (!actor.admin || !current.canEdit) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "Você não pode importar neste rascunho.");
+  const branch = current.input.branchCode;
+  await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
+  if (!current.canEdit) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "Você não pode importar neste rascunho.");
   if (current.status !== "DRAFT" || current.revision !== command.expectedRevision || current.workforce?.needsSync) {
     throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "Abra o rascunho atualizado e confira a planilha novamente.");
   }
-  const branch = current.input.branchCode;
   await requireEscalaCapability(actor, "workspace.save", branch);
   await requireEscalaCapability(actor, "schedule.apply", branch);
   await requireEscalaCapability(actor, "shift.manage", branch);
@@ -48,13 +66,16 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     const entry = await findTurnoCatalogMarkings(actor, marks);
     if (entry) catalog.set(key, entry);
   }
-  const plan = planScheduleWorkbook(current.input, rows, catalog);
+  const plan = planScheduleWorkbook(current.input, rows, catalog, !actor.admin);
   const next = parseEscalaInput(plan.input);
-  checkNewIssues(current.input, next);
+  checkNewIssues(current.input, next, rows);
   const previewId = createHash("sha256").update(bytes)
-    .update(JSON.stringify([actor.tenantId, current.id, current.revision, dates, [...catalog]])).digest("hex");
-  const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, previewId, dateRanges };
-  if (command.action === "PREVIEW") return { preview };
+    .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates, [...catalog]])).digest("hex");
+  const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges };
+  if (command.action === "PREVIEW") {
+    await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
+    return { preview };
+  }
   if (previewId !== command.previewId) throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "A planilha ou os horários disponíveis mudaram. Confira novamente.");
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
   const workspace = await saveEscala(actor, current.id, current.revision, next, false, {
@@ -69,7 +90,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
             throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "Um horário não está mais disponível. Confira a planilha novamente.");
           }
         }
-        if (plan.missing.length) {
+        if (actor.admin && plan.missing.length) {
           const entries = await ensureTurnoCatalogMarkings(tx, actor, plan.missing);
           for (const entry of entries.entries) codes.set(markingKey(entry.markings), entry.code);
           if (plan.missing.some(marks => !codes.has(markingKey(marks)))) {

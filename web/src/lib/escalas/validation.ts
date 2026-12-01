@@ -1,7 +1,7 @@
 import type { EscalaInput, EscalaIssue, EscalaValidation } from "./types";
 import { applyBranchRestCalendar, variableRestIssues } from "./rest-configuration";
 import { isHoursReferenceOnly, validateHoursReferences } from "./hours-reference";
-import { absoluteMinute, dateRange, visibleDates, weekStart } from "./dates";
+import { absoluteMinute, dateRange, operationalDates, weekStart } from "./dates";
 import { escalaInputSchema } from "./schema";
 import { sortEmployees } from "./order";
 import { operationalEscalaInput } from "./eligibility";
@@ -28,6 +28,8 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
   const operational = operationalEscalaInput(parsed.data);
   const input = options.publishedSnapshot ? operational : applyBranchRestCalendar(operational);
   if (isHoursReferenceOnly(input)) return validateHoursReferences(input);
+  const visible = new Set(operationalDates(input));
+  const excludedByWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
   const issues: EscalaIssue[] = options.publishedSnapshot ? [] : variableRestIssues(input);
   if (!options.publishedSnapshot) for (const day of workAfterStoreClosing(input)) issues.push({
     code: "STORE_CLOSING_EXCEEDED", severity: "ERROR", employeeId: day.employeeId, date: day.date,
@@ -72,19 +74,21 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
   });
   const assignments = [...prior, ...input.assignments];
   for (const assignment of assignments) {
-    if (assignment.kind === "DUTY" && assignment.date >= input.startDate && assignment.date <= input.endDate) issues.push(...validateUntimedDuty(input, assignment));
+    if (assignment.kind === "DUTY" && assignment.date >= input.startDate && assignment.date <= input.endDate && !excludedByWorkbook(assignment.date)) issues.push(...validateUntimedDuty(input, assignment));
     if (assignment.kind !== "WORK") continue;
     const shift = shifts.get(assignment.shiftId ?? "");
     if (!shift) continue; // Schema reports every unresolved reference.
     try {
       const journey = workJourney(assignment, shift, toAbsoluteMinute);
       addEmployeeEntry(journeysByEmployee, assignment.employeeId, journey);
-      if (assignment.date >= input.startDate && assignment.date <= input.endDate) {
+      if (assignment.date >= input.startDate && assignment.date <= input.endDate && !excludedByWorkbook(assignment.date)) {
         const mixed = mixedPeople.get(assignment.employeeId);
         issues.push(...validateJourney(input, journey, toAbsoluteMinute, Boolean(mixed && usesMixed42Week(input, mixed, assignment.date))));
       }
-      else if (assignment.date < input.startDate && journey.occupiedDates.some((day) => day >= input.startDate && day <= input.endDate)) {
-        issues.push(...validateJourney(input, journey, toAbsoluteMinute).filter((issue) => (issue.code === "CLOSED_DATE" || issue.code === "HOLIDAY_WORK") && issue.date && issue.date >= input.startDate && issue.date <= input.endDate));
+      else if ((assignment.date < input.startDate || excludedByWorkbook(assignment.date))
+        && journey.occupiedDates.some(day => day >= input.startDate && day <= input.endDate && !excludedByWorkbook(day))) {
+        issues.push(...validateJourney(input, journey, toAbsoluteMinute).filter(issue => (issue.code === "CLOSED_DATE" || issue.code === "HOLIDAY_WORK")
+          && issue.date && issue.date >= input.startDate && issue.date <= input.endDate && !excludedByWorkbook(issue.date)));
       }
     } catch {
       issues.push({ code: "CIVIL_TIME_INVALID", severity: "ERROR", employeeId: assignment.employeeId, date: assignment.date, message: "Horário inválido na transição do fuso; confira as datas e os horários reais." });
@@ -96,7 +100,6 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
   for (const assignment of input.assignments) addEmployeeEntry(assignmentsByEmployee, assignment.employeeId, assignment);
   for (const reservation of boundaryReservations) addEmployeeEntry(reservationsByEmployee, reservation.employeeId, reservation);
   const days = dateRange(input.startDate, input.endDate);
-  const visible = new Set(visibleDates(input));
   const weekByDate = new Map(days.map(day => [day, weekStart(day, input)]));
   const results = sortEmployees(input.employees).map((person) => validateEmployee(input, person, {
     current: assignmentsByEmployee.get(person.id) ?? [],
@@ -114,7 +117,7 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
     code: "SHORT_REFERENCE_PRESERVED", severity: "PENDING", employeeId: person.id,
     message: "Referência curta preservada na simulação, sem ampliação automática. A carga contratual individual não consta no arquivo e precisa de conferência antes da aplicação.",
   });
-  const coverage = validateCoverage(input);
+  const coverage = validateCoverage(input, undefined, input.scheduleWorkbookDates);
   issues.push(...coverage.issues);
   issues.push(...referenceExpiryNotice(input));
   const reviewedIssues = referenceNotices(issues);

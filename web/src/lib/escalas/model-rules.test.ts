@@ -111,6 +111,20 @@ describe("supermarket 5x2 model invariants", () => {
     expect(validateJourney(input, workJourney(input.assignments[0], shift)).some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
   });
 
+  it.each([300, 301])("validates %i consecutive paid minutes even when split into adjacent segments", length => {
+    const input = fixture();
+    const end = 480 + length;
+    const shift = { id: "split", name: "Limite do bloco", segments: [
+      { start: 480, end: 720, kind: "WORK" as const },
+      { start: 720, end, kind: "PAID_BREAK" as const },
+      { start: end, end: end + 60, kind: "BREAK" as const },
+      { start: end + 60, end: 1020, kind: "WORK" as const },
+    ] };
+    const issues = validateJourney(input, workJourney(input.assignments[0], shift));
+    expect(issues.some(issue => issue.code === "TURNO_WORK_BLOCK_LIMIT")).toBe(length > 300);
+    expect(issues.some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
+  });
+
   it.each([240, 270, 271])("treats %i minutes continuously as a draft exception only through 04:30", minutes => {
     const input = fixture();
     const assignment = { ...input.assignments[0], date: "2026-12-01" };

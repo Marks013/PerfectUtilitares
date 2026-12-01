@@ -1,4 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
+import type { EscalaActor } from "./access";
 import { EscalaError } from "./errors";
 import { assignmentKey } from "./manual-absence";
 import type { EscalaInput, EscalaWorkspace } from "./types";
@@ -10,6 +11,30 @@ export type AdminImportSaveIntent = {
   audit: { purpose: "EMPLOYEES" | "ABSENCES"; fileHash: string; impactHash: string; startDate: string; endDate: string;
     addedPeople: number; removedPeople: number; addedAbsenceDays: number; removedAbsenceDays: number };
 };
+
+export async function assertManualCatalogSelections(actor: EscalaActor, input: EscalaInput, previous: EscalaInput | undefined, tx: Prisma.TransactionClient, workbook = false) {
+  const oldPeople = new Map(previous?.employees.map(person => [person.id, person]));
+  const changed = input.employees.filter(person => person.manualShiftOverrides?.length
+    && JSON.stringify(person.manualShiftOverrides) !== JSON.stringify(oldPeople.get(person.id)?.manualShiftOverrides));
+  if (!changed.length) return;
+  const { getTurnoCatalogEntry } = await import("./shift-catalog/catalog");
+  const checked = new Map<number, readonly string[]>();
+  for (const person of changed) for (const choice of person.manualShiftOverrides ?? []) {
+    if (choice.catalogCode === null) {
+      const old = oldPeople.get(person.id);
+      if (workbook || old?.manualShiftOverrides?.some(reference => reference.catalogCode === null
+        && reference.shiftId === choice.shiftId && reference.markings.join("|") === choice.markings.join("|")
+        && reference.effectiveFrom <= choice.effectiveFrom && reference.effectiveUntil >= choice.effectiveUntil)) continue;
+      throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Importe a planilha para criar um horário local sem código permanente.");
+    }
+    let markings = checked.get(choice.catalogCode);
+    if (!markings) {
+      markings = (await getTurnoCatalogEntry(actor, choice.catalogCode, tx)).markings;
+      checked.set(choice.catalogCode, markings);
+    }
+    if (markings.join("|") !== choice.markings.join("|")) throw new EscalaError(422, "TURNO_CATALOG_CHANGED", "As marcações não correspondem ao código no catálogo desta empresa. Atualize a prévia antes de salvar.");
+  }
+}
 
 export function preserveLockedAssignments(previous: EscalaInput, next: EscalaInput, canUnlock = false) {
   const assignments = new Map(next.assignments.map(item => [assignmentKey(item), item]));

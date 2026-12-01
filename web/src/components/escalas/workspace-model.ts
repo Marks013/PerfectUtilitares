@@ -23,7 +23,6 @@ export function datesBetween(start: string, end: string) {
 }
 
 export function monthPeriod(month: string) {
-  if (month < "2000-02" || month > "2099-11") throw new Error("Mês de planejamento inválido.");
   return monthBounds(month);
 }
 

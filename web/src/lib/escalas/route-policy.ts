@@ -56,6 +56,8 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
   ["REMOVE_ABSENCE", resource("workspace.remove-absence", ["workspace.save", "employee.manage"], "workspace",
     ["canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
+  ["UPDATE_ABSENCE", resource("workspace.update-absence", ["workspace.save", "employee.manage"], "workspace",
+    ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
   ["ADMIN_REBASE", resource("workspace.admin-rebase", ["settings.manage", "workspace.save"], "workspace",
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
   ["UPGRADE_CALENDAR", resource("workspace.upgrade-calendar", ["workspace.read", "workspace.save", "workspace.create", "settings.manage"], "workspace",
@@ -75,7 +77,7 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "owned-operation", "authorization-recheck"])],
   ["PUBLISH", resource("workspace.publish", ["workspace.publish"], "workspace",
     ["canonical-resource", "current-revision", "shift-policy-and-locks"])],
-  ["REOPEN_PUBLICATION", resource("workspace.reopen-publication", ["workspace.publish"], "workspace",
+  ["REOPEN_PUBLICATION", resource("workspace.reopen-publication", ["workspace.reopen"], "workspace",
     ["canonical-resource", "current-revision", "authorization-recheck"])],
   ["SYNC_WORKFORCE", resource("workspace.sync-workforce", ["workspace.save"], "workspace",
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
@@ -150,8 +152,8 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     if (request.method === "GET") return resource("import.template", ["import.manage"], "tenant", []);
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");
     const purpose = request.purpose === undefined ? "EMPLOYEES" : request.purpose;
-    if (purpose === "SCHEDULE_XLSX") return resource("import.schedule-xlsx", ["import.manage", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"], "workspace",
-      ["administrator", "upload-boundary", "canonical-resource", "current-revision", "preview-hash", "authorization-recheck"]);
+    if (purpose === "SCHEDULE_XLSX") return resource("import.schedule-xlsx", ["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"], "workspace",
+      ["upload-boundary", "canonical-resource", "current-revision", "preview-hash", "authorization-recheck"]);
     if (purpose !== "EMPLOYEES" && purpose !== "ABSENCES") return denied("INVALID_SELECTOR");
     // Administrative preparation can precede policy approval. It must not require the snapshot it is preparing.
     return purpose === "EMPLOYEES"

@@ -49,7 +49,7 @@ export function CreateApprovedPlan({ disabled, create, createMonth }: { disabled
       <p className={styles.muted}>Escolha a filial e o mês. Sem configuração específica, será usada a configuração válida do rascunho anterior. Sem uma origem válida, o novo rascunho fica disponível para consulta.</p>
       <fieldset disabled={disabled} className={styles.formGrid}>
         <Field label="Filial autorizada">{id => <select id={id} required className={controlClass} value={branchCode} onChange={event => { setBranch(event.target.value); setSelected(""); }}><option value="">Escolha a filial</option>{branches.map(branch => <option key={branch.code} value={branch.code}>{branch.code} · {branch.label}</option>)}</select>}</Field>
-        <Field label="Mês do novo planejamento">{id => <input id={id} type="month" required min="2000-02" max="2099-11" className={controlClass} value={month} onChange={event => { setMonth(event.target.value); setSelected(""); }} />}</Field>
+        <Field label="Mês do novo planejamento">{id => <input id={id} type="month" required min="2000-01" max="2099-12" className={controlClass} value={month} onChange={event => { setMonth(event.target.value); setSelected(""); }} />}</Field>
         {selection && <Field label="Configuração aprovada">{id => <select id={id} className={controlClass} value={selection.id} onChange={event => setSelected(event.target.value)}>{available.map(policy => <option key={policy.id} value={policy.id}>Versão {policy.version} · aprovada em {new Date(policy.approvedAt).toLocaleDateString("pt-BR")}</option>)}</select>}</Field>}
       </fieldset>
       {policies.loading && <p role="status">Consultando configurações aprovadas…</p>}

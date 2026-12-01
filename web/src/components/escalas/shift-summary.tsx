@@ -1,7 +1,7 @@
 "use client";
 
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { visibleDates } from "@/lib/escalas/dates";
+import { operationalDates } from "@/lib/escalas/dates";
 import { escalaDuration, escalaShiftCodes } from "@/lib/escalas/presentation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass } from "./controls";
@@ -14,7 +14,7 @@ export function ShiftSummary({ input, usedOnly = false, disabled = false, onEdit
   const codes = escalaShiftCodes(input);
   const people = input.employees.filter(isEscalaPlanningParticipant);
   const peopleById = new Map(people.map((person) => [person.id, person]));
-  const visible = new Set(visibleDates(input));
+  const visible = new Set(operationalDates(input));
   const usedByShift = new Map<string, Set<string>>();
   for (const assignment of input.assignments) {
     const person = peopleById.get(assignment.employeeId);

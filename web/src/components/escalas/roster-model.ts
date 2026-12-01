@@ -1,10 +1,13 @@
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { sameDraft } from "./draft-persistence";
+import { closedHolidayDates } from "@/lib/escalas/calendar";
 import { buildCoveragePresence } from "@/lib/escalas/coverage-presence";
-import { addDays, isDate } from "@/lib/escalas/dates";
+import { addDays, dayOfWeek, isDate, operationalDates, planningWeekDates } from "@/lib/escalas/dates";
+import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
 import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holiday-rest";
 import { usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { preparedShiftSignature } from "@/lib/escalas/preparation";
+import { branchClosesOnSunday } from "@/lib/escalas/rest-configuration";
 import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "@/lib/escalas/types";
 import { validateEscala } from "@/lib/escalas/validation";
@@ -46,6 +49,33 @@ export function rosterWorkShift(input: EscalaInput, person: EscalaEmployee, date
 
 export function canEditBranchRosterDay(assignment: EscalaAssignment) {
   return assignment.locked === false && assignment.kind !== "ABSENCE" && assignment.kind !== "HOLIDAY";
+}
+
+export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee, date: string) {
+  const scope = operationalDates(input);
+  if (input.generationMode === "HOURS_ONLY" || !scope.includes(date)) return null;
+  const weekday = dayOfWeek(date);
+  const slots = fixedRestSlots(person);
+  if (slots.some(slot => slot.enabled && slot.weekday === weekday)) return { message: "Este dia da semana já é uma folga fixa." };
+  if (weekday === 5 && (input.restRulesVersion ?? 0) >= 2) return { message: "A regra da escala não permite fixar a folga no sábado." };
+  const index = slots.findIndex(slot => !slot.enabled && slot.weekday === weekday);
+  const empty = index === -1 ? slots.findIndex(slot => !slot.enabled && slot.weekday === null) : index;
+  const available = empty === -1 ? slots.findIndex(slot => !slot.enabled) : empty;
+  if (available === -1) return { message: "Os dois dias fixos já foram definidos. Para substituir um deles, abra as folgas semanais do colaborador." };
+  if (branchClosesOnSunday(input) && new Set([6, weekday, ...person.fixedOffDays]).size > 2) {
+    return { message: "O domingo fechado já conta como uma folga. Para alterar a outra folga fixa, abra as folgas semanais do colaborador." };
+  }
+  const week = planningWeekDates(input).find(days => days.includes(date))?.filter(day => scope.includes(day)) ?? [];
+  const closed = closedHolidayDates(input);
+  const rests = new Set(week.filter(day => dayOfWeek(day) === 6 && (branchClosesOnSunday(input) || closed.has(day))));
+  for (const day of input.assignments) {
+    if (day.employeeId === person.id && day.kind === "OFF" && week.includes(day.date)) rests.add(day.date);
+  }
+  if (!rests.has(date) && rests.size >= 2) {
+    return { message: "Esta semana já tem duas folgas. Troque uma delas na grade e depois fixe o dia escolhido." };
+  }
+  slots[available] = { enabled: true, weekday };
+  return { employee: withFixedRestSlots(person, slots) };
 }
 
 /** A confirmed edit never changes another cell or bypasses a previously locked decision. */
@@ -131,13 +161,14 @@ function relevantIssues(input: EscalaInput, employeeIds: Set<string>, dates: str
 }
 
 /** Revalidate affected employees across week/month boundaries and their exact coverage intervals, not the whole branch. */
-export function inspectRosterChanges(previous: EscalaInput, next: EscalaInput) {
+export function inspectRosterChanges(previous: EscalaInput, next: EscalaInput, fixedRestEmployeeId?: string) {
   const before = new Map(previous.assignments.map((day) => [key(day), day]));
   const changed = next.assignments.filter((day) => {
     const old = before.get(key(day));
     return old?.kind !== day.kind || old?.shiftId !== day.shiftId || Boolean(old?.locked) !== Boolean(day.locked);
   });
   const employeeIds = new Set(changed.map((day) => day.employeeId));
+  if (fixedRestEmployeeId) employeeIds.add(fixedRestEmployeeId);
   const dates = [...new Set(changed.flatMap((day) => [day.date, addDays(day.date, 1)]))];
   const sectors = new Set(next.employees.filter((person) => employeeIds.has(person.id)).map((person) => person.sector));
   const baseline = relevantIssues(previous, employeeIds, dates, sectors);

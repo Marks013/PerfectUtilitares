@@ -71,7 +71,7 @@ describe("Escalas administrative operator input (not authorization)", () => {
   });
 
   it("rejects administrative powers in every grant instead of silently removing them", () => {
-    for (const capability of ["access.manage", "settings.manage", "import.manage", "export.integration", "report.analytics", "workspace.publish", "workspace.delete", "future.capability"]) {
+    for (const capability of ["access.manage", "settings.manage", "import.manage", "export.integration", "report.analytics", "workspace.unlock", "workspace.reopen", "workspace.delete", "future.capability"]) {
       rejected({ ...replace(), branchGrants: [{ ...grant(), capabilities: ["workspace.read", capability] }] });
     }
   });

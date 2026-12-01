@@ -174,12 +174,12 @@ describe("automatic split-shift work-block preference", () => {
     expect(shift?.segments[0].start).toBe(420);
     expect(shift?.segments.at(-1)?.end).toBe(1044);
     expect(shift?.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))
-      .toEqual([Math.max(235, firstMinutes), 504 - Math.max(235, firstMinutes)]);
+      .toEqual([Math.max(205, firstMinutes), 504 - Math.max(205, firstMinutes)]);
     expect(shift.segments[1].end - shift.segments[1].start).toBe(120);
     expect(paid(result, result.employees[0].shiftIds[0])).toBe(504);
     expect(input).toEqual(before);
   });
-  it("preserves the legacy setting without letting any new proposal exceed 4h30 per period", () => {
+  it("preserves the legacy setting without letting any new proposal exceed 05:00 per period", () => {
     const legacy = fixture();
     legacy.policy.limitContinuousWorkBlocks = undefined;
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
@@ -189,12 +189,12 @@ describe("automatic split-shift work-block preference", () => {
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
     legacy.shifts[0].segments = [{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" }, { start: 740, end: 980, kind: "WORK" }];
     const result = prepareRoster(legacy, 42, "EXCLUDE", "PRESERVE_START");
-    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 655, kind: "WORK" }, { start: 655, end: 775, kind: "BREAK" }, { start: 775, end: 1044, kind: "WORK" }]);
+    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 625, kind: "WORK" }, { start: 625, end: 745, kind: "BREAK" }, { start: 745, end: 1044, kind: "WORK" }]);
   });
-  it("supports exact 8h48 with rounded lunch and paid blocks within 4h30", () => {
+  it("supports exact 8h48 with rounded lunch and paid blocks within 05:00", () => {
     const result = prepareRoster(fixture("2026-11-02", 44), 44, "EXCLUDE", "PRESERVE_START");
     const shift = result.shifts[0];
-    expect(shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)).toEqual([260, 268]);
+    expect(shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)).toEqual([240, 288]);
     expect(shift.segments[1].end - shift.segments[1].start).toBe(120);
     expect(paid(result, shift.id)).toBe(528);
   });
@@ -232,7 +232,7 @@ describe("branch-wide proposal preparation", () => {
     input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
     expect(prepareRoster(input, 42).employees[0].planningEnabled).toBe(false);
   });
-  it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 625]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
+  it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 655]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
     const input = fixture();
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "0026", description: "Referência", weekday: "07:00-11:00 / 13:00-16:20", saturday: "07:00-11:00" };
     const prepared = prepareRoster(input, 42, "EXCLUDE", strategy);

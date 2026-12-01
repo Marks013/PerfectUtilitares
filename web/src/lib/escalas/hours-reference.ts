@@ -1,5 +1,5 @@
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
-import { dayOfWeek, planningWeekDates } from "./dates";
+import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { referenceNotices } from "./reference-notices";
@@ -14,6 +14,7 @@ function scenarioFingerprint(input: EscalaInput): string {
   const scenario = {
     mode: input.generationMode ?? "DAYS_AND_HOURS", hours: input.defaultWeeklyHours,
     restRulesVersion: input.restRulesVersion, startDate: input.startDate, endDate: input.endDate,
+    scheduleWorkbookDates: input.scheduleWorkbookDates,
     ...(input.planningWeekStartsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" } : {}),
     closing: storeClosingMinutes(input), policy,
     mixed42Sectors: input.defaultWeeklyHours === 42 ? [...(input.mixed42Sectors ?? [])].sort() : [],
@@ -66,7 +67,8 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
 export function isHoursReferenceOnly(input: EscalaInput): boolean {
   if (input.generationMode !== "HOURS_ONLY") return false;
   const included = new Set(input.employees.filter(isEscalaPlanningParticipant).map(person => person.id));
-  return !input.assignments.some(day => included.has(day.employeeId) && ["WORK", "DUTY", "OFF"].includes(day.kind));
+  const history = workbookHistoryDates(input);
+  return !input.assignments.some(day => !history.has(day.date) && included.has(day.employeeId) && ["WORK", "DUTY", "OFF"].includes(day.kind));
 }
 
 /** Necessary weekly capacity check, not a promise of a feasible roster or daily presence.

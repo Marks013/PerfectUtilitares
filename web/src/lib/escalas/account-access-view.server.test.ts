@@ -25,7 +25,7 @@ describe("account client access display projection", () => {
     expect(result).toEqual({ channel: "ACCOUNT", roleLabel: "Operador", administrator: false, allBranches: false, branches: [
       { code: "01", label: "Filial 01", capabilities: ["workspace.read", "export.schedule.pdf", "export.schedule.xlsx"] },
       { code: "02", label: "Filial 02", capabilities: [...ESCALA_OPERATOR_CAPABILITIES] },
-      { code: "03", label: "Filial 03", capabilities: [...ESCALA_OPERATOR_CAPABILITIES, "workspace.publish"] },
+      { code: "03", label: "Filial 03", capabilities: [...ESCALA_OPERATOR_CAPABILITIES, "workspace.unlock", "workspace.reopen"] },
     ] });
     expect(mocks.grants).toHaveBeenCalledWith({ where: { tenantId: "tenant-1", userId: "user-1" }, select: { tenantId: true, userId: true, branchCode: true, role: true } });
     for (const privateValue of ["tenant-1", "user-1", "Private name", "private@example.test"]) expect(JSON.stringify(result)).not.toContain(privateValue);

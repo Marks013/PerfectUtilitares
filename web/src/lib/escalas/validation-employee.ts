@@ -29,6 +29,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
   const closedHolidays = closedHolidayDates(input);
   const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
+  const outsideWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
   const minutesByWeek = new Map<string, number>();
   const longByWeek = new Map<string, number>();
   let workedMinutes = 0;
@@ -56,10 +57,10 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   issues.push(...manualAssignmentIssues({ ...input, employees: [person], assignments: [...current] }));
   if (!person.sector || !person.role) issue("ORGANIZATION_PENDING", "Informe setor e cargo antes da publicação.", undefined, "PENDING");
   if (enforceRestSpacing && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
-    if (record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date))
+    if (record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
       issue("SATURDAY_REST_FORBIDDEN", "Sábado não permite folga comum neste planejamento. Gere novamente; afastamentos e feriados de fechamento serão preservados. Se o dia estiver bloqueado, confira o bloqueio antes de gerar.", record.date);
   }
-  if (enforceRestSpacing) for (const date of regularRestQuality(input, person, current).longWindows) {
+  if (enforceRestSpacing) for (const date of regularRestQuality(input, person, current).longWindows.filter(date => !outsideWorkbook(date))) {
     // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.
     issue("CONSECUTIVE_REST_LIMIT", "Há três folgas comuns seguidas. Gere uma nova proposta para distribuí-las; bloqueios e afastamentos serão preservados.", date, (input.restRulesVersion ?? 0) >= 1 ? "ERROR" : "WARNING");
   }
@@ -81,6 +82,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   }
   for (const day of days) {
     if (!isActive(person, day)) continue;
+    // Workbook edits apply to the selected dates. Earlier records still feed
+    // the continuity and weekly-minute checks below.
+    if (outsideWorkbook(day)) continue;
     const assignment = byDate.get(day);
     if (!assignment) {
       issue("DAY_PENDING", "Dia de vínculo ainda sem trabalho, folga ou ausência definido.", day, "PENDING");
@@ -106,7 +110,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     streak = assignment.kind === "WORK" || assignment.kind === "DUTY" ? streak + 1 : 0;
     if (assignment.date >= input.startDate) {
       if (visible.has(assignment.date)) summary.maxStreak = Math.max(summary.maxStreak, streak);
-      if (streak > maximumWorkDays && addDays(assignment.date, -maximumWorkDays) <= input.endDate) issue("WORK_STREAK", `Sequência de ${streak} dias de trabalho: este modelo 5×2 permite no máximo ${maximumWorkDays} consecutivos. Revise uma folga antes de continuar a sequência.`, assignment.date);
+      if (streak > maximumWorkDays && addDays(assignment.date, -maximumWorkDays) <= input.endDate && !outsideWorkbook(assignment.date)) issue("WORK_STREAK", `Sequência de ${streak} dias de trabalho: este modelo 5×2 permite no máximo ${maximumWorkDays} consecutivos. Revise uma folga antes de continuar a sequência.`, assignment.date);
     }
     previousDate = assignment.date;
   }
@@ -114,6 +118,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const previous = allWork[index - 1];
     const next = allWork[index];
     if (next.assignment.date < input.startDate || previous.assignment.date > input.endDate) continue;
+    if (outsideWorkbook(previous.assignment.date) && outsideWorkbook(next.assignment.date)) continue;
     const rest = next.start - previous.end;
     if (rest < input.policy.minInterShiftMinutes) issue("INTER_SHIFT_REST", `Descanso de ${rest} minutos entre jornadas; mínimo de ${input.policy.minInterShiftMinutes}.`, next.assignment.date);
     if (interveningOffs(previous, next, byDate) && rest < input.policy.minWeeklyRestMinutes) issue("WEEKLY_REST", `Repouso com folga de ${rest} minutos; mínimo de ${input.policy.minWeeklyRestMinutes}.`, next.assignment.date);
@@ -129,12 +134,12 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     else sundayStreak = 0; // Unknown history is separately blocking; do not claim it was rest.
     if (day >= input.startDate && occupied.has(day)) {
       if (visible.has(day)) summary.sundaysWorked++;
-      if (sundayStreak > sundayLimit && addDays(day, -7 * sundayLimit) <= input.endDate) issue("SUNDAY_ROTATION", `Mais de ${sundayLimit} domingo(s) consecutivo(s) trabalhado(s); confira o enquadramento e o histórico.`, day);
+      if (sundayStreak > sundayLimit && addDays(day, -7 * sundayLimit) <= input.endDate && !outsideWorkbook(day)) issue("SUNDAY_ROTATION", `Mais de ${sundayLimit} domingo(s) consecutivo(s) trabalhado(s); confira o enquadramento e o histórico.`, day);
     }
   }
   // Explain real availability once per interval. Month clipping is not partial employment.
   const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
-  const absences = current.filter((entry) => entry.kind === "ABSENCE" && isActive(person, entry.date)).map((entry) => entry.date).sort();
+  const absences = current.filter((entry) => entry.kind === "ABSENCE" && isActive(person, entry.date) && !outsideWorkbook(entry.date)).map((entry) => entry.date).sort();
   for (let index = 0; index < absences.length;) {
     const first = absences[index];
     let last = first;
@@ -157,6 +162,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const convention = { planningWeekStartsOn: input.planningWeekStartsOn };
   const weeks = planningWeekDates(input);
   for (const week of weeks) {
+    if (input.scheduleWorkbookDates && !week.some(day => visible.has(day))) continue;
     const start = week[0];
     const active = week.filter((day) => isActive(person, day));
     if (!active.length) continue;

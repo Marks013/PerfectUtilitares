@@ -54,7 +54,7 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
     if (newDefault && stableEscalaJson(newDefault.segments) !== stableEscalaJson(previousDefault?.segments)) continue;
     const selection = old.manualShiftOverrides?.find(choice => choice.continues &&
       choice.effectiveFrom <= previousEnd && choice.effectiveUntil >= previousEnd);
-    if (!selection) continue;
+    if (!selection || selection.catalogCode === null) continue;
     const marks = markingKey(selection.markings);
     if (!catalog.has(selection.catalogCode)) {
       const { getActiveTurnoCatalogEntry } = await import("./shift-catalog/catalog");
@@ -99,6 +99,7 @@ export async function precedingSchedules(db: Prisma.TransactionClient, actor: Es
   const visibleMonth = scheduledMonth(target);
   if (!visibleMonth) return;
   const month = precedingMonth(visibleMonth);
+  if (month < "2000-01") return;
   const { startDate, endDate } = monthBounds(month);
   const rows = await db.escalaWorkspace.findMany({
     where: { tenantId: actor.tenantId, branchCode: target.branchCode, startDate: { lte: startDate }, endDate: { gte: endDate } },

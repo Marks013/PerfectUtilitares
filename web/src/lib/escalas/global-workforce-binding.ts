@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaAbsenceCommand } from "./access-contracts";
 import { canonicalBranchCode } from "./branch-code";
-import { visibleDates } from "./dates";
+import { operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
 import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
@@ -26,7 +26,7 @@ export function openEndedAbsenceEmployeeIds(input: EscalaInput, snapshot: Escala
     if (!start || event.startDate < start) openStarts.set(event.registration, event.startDate);
   }
   if (!openStarts.size) return [];
-  const visible = new Set(visibleDates(input));
+  const visible = new Set(operationalDates(input));
   const people = new Map(input.employees.map(person => [person.id, person]));
   const hidden = new Set<string>();
   for (const day of input.assignments) {
@@ -46,7 +46,7 @@ function removableLegacyDays(input: EscalaInput, state: NonNullable<ReturnType<t
   snapshot: EscalaWorkforceSnapshot): [string, string][] {
   const candidates = input.assignments.filter(day => day.kind === "ABSENCE" && !day.locked);
   if (!candidates.length) return [];
-  const days = new Set(visibleDates(input));
+  const days = new Set(operationalDates(input));
   const owned = new Set(state.managedAbsenceKeys.map(pair => JSON.stringify(pair)));
   const registrations = new Map(input.employees.map(person => [person.id, person.registration]));
   const { absenceDates } = projectEscalaWorkforceDraft(snapshot, input.branchCode, input.startDate, input.endDate);

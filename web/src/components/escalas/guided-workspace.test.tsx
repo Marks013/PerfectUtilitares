@@ -130,7 +130,7 @@ describe("guided scheduling workspace", () => {
     expect(html).toContain("08:24");
     expect(html).toContain("Fechamento da loja");
     expect(html).toMatch(/<input(?=[^>]*type="time")(?=[^>]*value="20:00")[^>]*>/);
-    expect(html).toContain("Equilibrar os dois períodos de trabalho em até 4h30 cada");
+    expect(html).toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(html).toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
     expect(model.generate).not.toHaveBeenCalled();
     expect(model.update).not.toHaveBeenCalled();
@@ -151,7 +151,7 @@ describe("guided scheduling workspace", () => {
     expect(html).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Gerar escala e horários<\/button>/);
     expect(html).toContain("A jornada e as regras desta filial foram definidas pelo administrador");
     expect(html).not.toContain("Importar ou atualizar arquivos da equipe");
-    expect(html).not.toContain("Equilibrar os dois períodos de trabalho em até 4h30 cada");
+    expect(html).not.toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(html).not.toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
     expect(html).not.toContain("Relatórios e gráficos PDF");
     expect(model.generate).not.toHaveBeenCalled();

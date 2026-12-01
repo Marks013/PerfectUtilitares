@@ -32,7 +32,8 @@ describe("explicit collection scope by effective capability", () => {
   it("returns canonical branches separately for each legacy capability", () => {
     expect(scope(account())).toEqual(branches("01", "02", "03"));
     expect(scope(account(), "workspace.save")).toEqual(branches("02", "03"));
-    expect(scope(account(), "workspace.publish")).toEqual(branches("03"));
+    expect(scope(account(), "workspace.publish")).toEqual(branches("02", "03"));
+    expect(scope(account(), "workspace.reopen")).toEqual(branches("03"));
     expect(scope(account(), "import.manage")).toEqual({ kind: "none" });
   });
 

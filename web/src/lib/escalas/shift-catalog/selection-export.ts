@@ -8,7 +8,7 @@ import { effectiveScheduleMode } from "../fpre136-schedule";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import { stableEscalaJson } from "../operational-input-policy";
 import type { EscalaEmployee, EscalaWorkspace } from "../types";
-import { visibleDates } from "../dates";
+import { operationalDates } from "../dates";
 import { employeeReferenceShiftChoices } from "./reference-choices";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
@@ -41,7 +41,7 @@ function normalize(value: TurnoSelectionManifestRequest): TurnoSelectionManifest
 
 function referenceChoices(workspace: EscalaWorkspace, employee: EscalaEmployee, month: string): Reference[] {
   const input = { ...workspace.input, visibleMonth: month };
-  const dates = new Set(visibleDates(input).filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil)));
+  const dates = new Set(operationalDates(input).filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil)));
   const work = input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && dates.has(day.date));
   const choices = employeeReferenceShiftChoices(input, employee);
   // Missing WORK IDs remain diagnostics; never fall back to a base reference when WORK exists.
@@ -70,6 +70,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
     const branchCode = canonicalBranchCode(workspace.input.branchCode);
     if (branches.has(branchCode)) return error("TURNO_DUPLICATE_BRANCH", "Selecione somente um planejamento por filial.");
     branches.add(branchCode);
+    const dates = operationalDates({ ...workspace.input, visibleMonth: month });
     for (const employee of workspace.input.employees) {
       const employeeKey = key({ workspaceId: workspace.id, employeeId: employee.id });
       rawEmployeeKeys.add(employeeKey);
@@ -77,9 +78,10 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
         administrativeKeys.add(employeeKey);
         continue;
       }
-      if (employee.activeFrom > end || (employee.activeUntil && employee.activeUntil < start)) continue;
+      const activeDates = dates.filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
+      if (!activeDates.length) continue;
       const projectedEmployee = { ...employee,
-        manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => entry.effectiveFrom <= end && entry.effectiveUntil >= start) };
+        manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => activeDates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)) };
       people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, branchCode,
         references: referenceChoices(workspace, projectedEmployee, month) });
     }
@@ -119,7 +121,8 @@ async function catalogEntries(actor: EscalaActor, people: Person[], explicitCode
     reference.code = byTuple.get(markingKey(reference.markings))?.code;
     if (!reference.code) reference.reason = "CATALOG_REQUIRED";
     const manual = person.employee.manualShiftOverrides?.filter(entry => entry.shiftId === reference.id) ?? [];
-    if (manual.some(entry => entry.catalogCode !== reference.code || markingKey(entry.markings) !== markingKey(reference.markings as TurnoCatalogEntryDto["markings"]))) {
+    if (manual.some(entry => entry.catalogCode !== null && entry.catalogCode !== reference.code
+      || markingKey(entry.markings) !== markingKey(reference.markings as TurnoCatalogEntryDto["markings"]))) {
       reference.reason = "STALE_REFERENCE"; reference.code = undefined;
     }
   }

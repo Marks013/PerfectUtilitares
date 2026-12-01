@@ -27,6 +27,7 @@ const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("REMOVE_EMPLOYEE"), ...version, employeeId: z.string().trim().min(1).max(160) }),
   z.strictObject({ action: z.literal("ADD_ABSENCE"), ...absenceTarget }),
   z.strictObject({ action: z.literal("REMOVE_ABSENCE"), ...absenceTarget }),
+  z.strictObject({ action: z.literal("UPDATE_ABSENCE"), ...absenceTarget, previousStartDate: absenceDate, previousEndDate: absenceDate }),
   z.strictObject({ action: z.literal("ADMIN_REBASE"), ...version, approvedPolicyVersionId: id }),
   z.object({ action: z.literal("SAVE"), ...version, input: z.unknown() }).strict(),
   z.object({ action: z.literal("VALIDATE"), input: z.unknown(), id: id.optional(), expectedRevision: version.expectedRevision.optional() }).strict(),
@@ -85,6 +86,8 @@ export async function POST(request: Request) {
       case "REMOVE_EMPLOYEE": return escalaJson(await removeEscalaEmployee(actor, data.id, data.expectedRevision, data.employeeId));
       case "ADD_ABSENCE":
       case "REMOVE_ABSENCE": return escalaJson(await changeEscalaAbsence(actor, data.id, data.expectedRevision, { action: data.action, employeeId: data.employeeId, startDate: data.startDate, endDate: data.endDate }));
+      case "UPDATE_ABSENCE": return escalaJson(await changeEscalaAbsence(actor, data.id, data.expectedRevision, { action: data.action,
+        employeeId: data.employeeId, startDate: data.startDate, endDate: data.endDate, previousStartDate: data.previousStartDate, previousEndDate: data.previousEndDate }));
       case "ADMIN_REBASE": return escalaJson(await rebaseEscalaApproval(actor, data.id, data.expectedRevision, data.approvedPolicyVersionId));
       case "SAVE": return escalaJson(await saveEscala(actor, data.id, data.expectedRevision, parseEscalaInput(data.input)));
       case "VALIDATE": {

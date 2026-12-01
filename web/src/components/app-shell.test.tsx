@@ -44,6 +44,21 @@ describe("AppShell Jornada navigation", () => {
     state.session = null; state.module.mockReset().mockResolvedValue(null); state.pathname = "/escala";
   });
 
+  it("shows the public build identifier and distinguishes a rebuild of the same commit", async () => {
+    vi.stubEnv("SOURCE_REVISION", "abcdef1234567890abcdef1234567890abcdef12");
+    vi.stubEnv("BUILD_DATE", "2026-12-01T13:20:15.000Z");
+    const initial = await renderShell();
+    expect(initial).toContain("Build <code>abcdef123456</code>");
+    expect(initial).toContain('<time dateTime="2026-12-01T13:20:15.000Z">');
+    expect(initial).toContain("10:20:15");
+    vi.stubEnv("BUILD_DATE", "2026-12-01T13:25:30.000Z");
+    expect(await renderShell()).toContain("10:25:30");
+    vi.stubEnv("SOURCE_REVISION", "123456abcdef7890123456abcdef7890123456ab");
+    expect(await renderShell()).toContain("Build <code>123456abcdef</code>");
+    vi.stubEnv("SOURCE_REVISION", "untracked");
+    expect(await renderShell()).not.toContain("Build <code>");
+  });
+
   it("opens Jornada directly in Validar without a dropdown", async () => {
     const html = await renderShell();
 

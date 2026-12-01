@@ -6,7 +6,7 @@ import type { TurnoCatalogEntryDto, TurnoClockMarks, TurnoSwapPreviewDto } from 
 import { clockMinutes } from "@/lib/escalas/shift-catalog/domain";
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
-import { isDate, visibleDates } from "@/lib/escalas/dates";
+import { isDate, operationalDates } from "@/lib/escalas/dates";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { clock, displayDate } from "../workspace-model";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
@@ -40,7 +40,7 @@ export function ShiftSwap(props: Props) {
 }
 
 function SwapSession({ workspace, employee, initialDate, disabled, onApplied, onClose }: Props) {
-  const dates = visibleDates(workspace.input).filter(date => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
+  const dates = operationalDates(workspace.input).filter(date => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
   const minDate = dates[0] ?? "", until = dates.at(-1) ?? "";
   const [search, setSearch] = useState(""), [from, setFrom] = useState(() => initialDate && dates.includes(initialDate) ? initialDate : minDate), [retry, setRetry] = useState(0);
   const [page, setPage] = useState<{ key: string; entries: TurnoCatalogEntryDto[]; cursor: string | null } | null>(null);

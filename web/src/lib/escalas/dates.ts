@@ -80,3 +80,15 @@ export function visibleDates(input: PresentationPeriod): string[] {
     return dateRange(month.startDate, month.endDate);
   return technical;
 }
+
+/** Published and editable dates selected by the spreadsheet. Technical dates remain saved for continuity. */
+export function operationalDates(input: PresentationPeriod & { scheduleWorkbookDates?: readonly string[] }): string[] {
+  return input.scheduleWorkbookDates ? [...input.scheduleWorkbookDates] : visibleDates(input);
+}
+
+/** Dates of this month outside the workbook selection, distinct from technical week padding. */
+export function workbookHistoryDates(input: PresentationPeriod & { scheduleWorkbookDates?: readonly string[] }): Set<string> {
+  if (!input.scheduleWorkbookDates) return new Set();
+  const imported = new Set(input.scheduleWorkbookDates);
+  return new Set(visibleDates(input).filter(date => !imported.has(date)));
+}

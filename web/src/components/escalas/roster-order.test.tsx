@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Roster } from "./roster";
+import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
 import type { EscalaInput } from "@/lib/escalas/types";
+import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import { EscalaAccessProvider } from "./access-context";
 
 // Exercise the existing filter/page render states without adding a browser or DOM runtime.
 const state = vi.hoisted(() => ({ filter: "", sector: "", page: 0, textState: 0 }));
@@ -54,6 +56,32 @@ function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest") {
 beforeEach(() => { state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0; });
 
 describe("monthly roster presentation order", () => {
+  it("oferece folga semanal no dia da grade para administração e operador autorizado", () => {
+    const input = fixture();
+    const employee = { ...input.employees[0], activeFrom: "2026-12-01" };
+    const branch = { code: "06", label: "Filial 06", capabilities: ["workspace.save", "schedule.apply", "employee.manage"] as const };
+    const operator: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [branch] };
+    const admin: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
+    const editor = (access: EscalaClientAccess, date = "2026-12-01") => renderToStaticMarkup(<EscalaAccessProvider value={access}>
+      <CellEditor input={input} employee={employee} date={date} canSetFixedRest canUnlock={false} onApply={vi.fn()} onCancel={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(editor(operator)).toContain("Marcar folga fixa às terças-feiras");
+    expect(editor(admin)).toContain("Marcar folga fixa às terças-feiras");
+    expect(editor({ ...operator, branches: [{ ...branch, capabilities: ["workspace.save", "schedule.apply"] }] })).not.toContain("Marcar folga fixa");
+    expect(editor({ ...operator, branches: [{ ...branch, code: "07" }] })).not.toContain("Marcar folga fixa");
+    expect(editor(admin, "2026-12-25")).not.toContain("Marcar folga fixa");
+  });
+
+  it("exibe somente as datas do arquivo, tanto nas folgas como na seleção de horários", () => {
+    const input: EscalaInput = { ...fixture(), scheduleWorkbookDates: ["2026-12-13", "2026-12-14", "2026-12-31"] };
+    const { html } = render(input, "both");
+    expect(html).toContain('value="2026-12-13"');
+    expect(html).toContain('value="2026-12-31"');
+    expect(html).not.toContain('value="2026-12-01"');
+    expect(html).not.toContain('value="2026-12-12"');
+    expect(input.assignments.some(day => day.date === "2026-12-01")).toBe(true);
+  });
+
   it("keeps the rest grid visible and collapses only the daily hours controls by default", () => {
     const input = fixture();
     const { html } = render(input, "both");

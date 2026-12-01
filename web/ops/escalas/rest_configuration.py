@@ -72,10 +72,11 @@ def variable_rest_groups(person, dates, baseline, policy):
         weeks.setdefault(start, []).append(day)
     comparable = {}
     month = policy.get('_visibleMonth')
+    imported_history = policy.get('_workbookHistoryDates', ())
     for days in weeks.values():
         days = sorted(days)
         # Technical padding cannot be the only source of apparent monthly rotation.
-        if month and any(not day.startswith(month + '-') for day in days):
+        if any(day in imported_history or month and not day.startswith(month + '-') for day in days):
             continue
         if len(days) != 7 or any(day in holidays or baseline.get((person['id'], day), {}).get('locked')
                                or baseline.get((person['id'], day), {}).get('kind') in ('ABSENCE', 'HOLIDAY')

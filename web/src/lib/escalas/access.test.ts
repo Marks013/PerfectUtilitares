@@ -36,7 +36,7 @@ describe("current persisted authorization", () => {
     db.grants.mockResolvedValue([{ tenantId: "t", userId: "account", branchCode: "007", role }]);
     expect(await canCreateEscala(account)).toBe(role !== "VIEWER");
     const permission = await branchPermission(account, "7");
-    expect(permission).toEqual({ canEdit: role !== "VIEWER", canPublish: role === "APPROVER" });
+    expect(permission).toEqual({ canEdit: role !== "VIEWER", canPublish: role !== "VIEWER" });
     if (role === "VIEWER") expect(() => requireEscalaPermission(permission, "edit")).toThrow();
     else expect(() => requireEscalaPermission(permission, "edit")).not.toThrow();
     expect(db.grants).toHaveBeenCalledWith({ where: { tenantId: "t", userId: "account" }, select: { tenantId: true, userId: true, branchCode: true, role: true } });

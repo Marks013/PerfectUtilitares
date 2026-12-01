@@ -73,6 +73,25 @@ it("applies a start-only shift through the current plan without changing attenda
 });
 
 describe("dated swap compatibility", () => {
+  it("applies a clock only to selected workbook dates and keeps a hidden gap unchanged", async () => {
+    const assignments = ["2026-12-13", "2026-12-14", "2026-12-15"].map(date => ({
+      employeeId: "e1", date, kind: "WORK" as const, shiftId: "old", locked: false,
+    }));
+    const plan = current(undefined, assignments);
+    state.get.mockResolvedValue({ ...plan, input: { ...plan.input, visibleMonth: "2026-12",
+      scheduleWorkbookDates: ["2026-12-13", "2026-12-15"] } });
+    await expect(previewTurnoSwap(actor, { ...request, effectiveFrom: "2026-12-14", effectiveUntil: undefined }))
+      .rejects.toMatchObject({ code: "TURNO_DATES_OUTSIDE_PLAN" });
+    const scoped = { ...request, effectiveFrom: "2026-12-13", effectiveUntil: undefined };
+    const preview = await previewTurnoSwap(actor, scoped);
+    expect(preview).toMatchObject({ canApply: true, effectiveUntil: "2026-12-15" });
+    expect(preview.affected.map(day => day.date)).toEqual(["2026-12-13", "2026-12-15"]);
+    await applyTurnoSwap(actor, { ...scoped, previewId: preview.previewId, confirm: true });
+    expect(state.save.mock.lastCall?.[3].assignments).toEqual([
+      { ...assignments[0], shiftId: "catalog-1500" }, assignments[1], { ...assignments[2], shiftId: "catalog-1500" },
+    ]);
+  });
+
   it("blocks a conflicting locked workday and a weekly-incompatible code", async () => {
     const source = { report: "FPRE136", code: "A", description: "source", weekday: "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00" };
     state.get.mockResolvedValue(current(source));
@@ -175,7 +194,8 @@ describe("employee turn swap", () => {
     expect(preview.validationIssues.some(i => i.code === (reason === "closing" ? "STORE_CLOSING_EXCEEDED" : "MEAL_INTERVAL"))).toBe(true);
   });
   it.each([
-    { markings: ["08:00", "12:31", "13:31", "17:00"], minutes: 480, code: "TURNO_WORK_BLOCK_LIMIT" },
+    { markings: ["08:00", "13:00", "14:00", "17:00"], minutes: 480 },
+    { markings: ["08:00", "13:01", "14:01", "17:00"], minutes: 480, code: "TURNO_WORK_BLOCK_LIMIT" },
     { markings: ["08:00", "12:00", "12:59", "16:59"], minutes: 480, code: "MEAL_INTERVAL" },
     { markings: ["08:00", "12:00", "00:00", "00:00"], minutes: 240 },
     { markings: ["08:00", "12:30", "12:45", "14:05"], minutes: 350 },

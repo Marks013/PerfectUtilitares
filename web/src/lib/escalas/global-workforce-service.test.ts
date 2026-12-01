@@ -71,7 +71,7 @@ function shiftFixture() {
     ],
   });
   value.catalogs[0].shifts.push(
-    shift("day", 480, 240, 60, 240), shift("new", 540, 240, 60, 240), shift("long-block", 480, 271, 60, 209),
+    shift("day", 480, 240, 60, 240), shift("new", 540, 300, 60, 180), shift("long-block", 480, 301, 60, 179),
     shift("short-meal", 480, 240, 30, 240), shift("long-meal", 480, 240, 125, 240), shift("load", 480, 242, 60, 242),
     shift("short", 480, 180, 15, 180), shift("night", 240, 240, 60, 240),
     shift("midnight", 1200, 240, 60, 240),
@@ -174,8 +174,8 @@ describe("serviço interno da base global de Escalas", () => {
     await expect(editEscalaWorkforce(admin, addClock)).rejects.toMatchObject({ code: "TURNO_ARCHIVED" });
     db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstIn: 535 });
     await expect(editEscalaWorkforce(admin, addClock)).rejects.toMatchObject({ code: "TURNO_CATALOG_STALE" });
-    db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstIn: 509 });
-    await expect(editEscalaWorkforce(admin, { ...addClock, expectedMarkings: ["08:29", "13:00", "14:00", "18:00"] }))
+    db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstIn: 479 });
+    await expect(editEscalaWorkforce(admin, { ...addClock, expectedMarkings: ["07:59", "13:00", "14:00", "18:00"] }))
       .rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
     expect(db.update).not.toHaveBeenCalled();
   });

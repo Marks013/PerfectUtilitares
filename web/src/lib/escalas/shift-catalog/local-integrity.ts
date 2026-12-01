@@ -1,6 +1,6 @@
 import { EscalaError } from "../errors";
 import type { EscalaInput, EscalaShift } from "../types";
-import { markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealIssue } from "./domain";
+import { exceedsShiftWorkBlock, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoMealIssue } from "./domain";
 
 type LocalShiftInventory = Pick<EscalaInput, "shifts" | "employees" | "assignments">;
 
@@ -8,19 +8,6 @@ function signature(shift: EscalaShift) {
   const marks = markingsFromShift(shift);
   if (marks.ok) return markingKey(marks.markings);
   return JSON.stringify(shift.segments.map(({ start, end, kind }) => [start, end, kind]));
-}
-
-export function exceedsLocalShiftWorkBlock(shift: Pick<EscalaShift, "segments">) {
-  const paid = shift.segments.filter(segment => segment.kind !== "BREAK");
-  let minutes = 0;
-  let end: number | undefined;
-  for (const segment of paid) {
-    if (end !== undefined && segment.start > end) minutes = 0;
-    minutes += segment.end - segment.start;
-    if (minutes > MAX_TURNO_WORK_BLOCK_MINUTES) return true;
-    end = segment.end;
-  }
-  return false;
 }
 
 export function localShiftMealIssue(shift: Pick<EscalaShift, "segments">) {
@@ -59,8 +46,8 @@ export function assertLocalShiftCatalogIntegrity(previous: LocalShiftInventory |
     }
     for (const shift of group) {
       if (before.get(shift.id) === key) continue;
-      if (exceedsLocalShiftWorkBlock(shift)) {
-        throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", "Cada período de trabalho de um novo horário pode ter no máximo 04:30.");
+      if (exceedsShiftWorkBlock(shift)) {
+        throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho de um novo horário pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
       }
       const mealIssue = localShiftMealIssue(shift);
       if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);

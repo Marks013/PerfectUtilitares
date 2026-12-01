@@ -1,5 +1,5 @@
 import { canonicalBranchCode } from "./branch-code";
-import { addDays, dateRange, dayOfWeek, visibleDates, weekStart } from "./dates";
+import { addDays, dateRange, dayOfWeek, operationalDates, weekStart } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
 /** Operational instruction for branch 02, independent of holiday or employee settings. */
@@ -32,7 +32,7 @@ export function variableRestGroups(input: EscalaInput, person: EscalaEmployee,
     days.push(day); weeks.set(start, days);
   }
   const comparable = new Map<string, string[][]>();
-  const visible = new Set(visibleDates(input));
+  const visible = new Set(operationalDates(input));
   for (const days of weeks.values()) {
     // Padding dates retain weekly rules but cannot disguise a fixed visible month.
     if (days.length !== 7 || days.some(day => !visible.has(day))) continue;

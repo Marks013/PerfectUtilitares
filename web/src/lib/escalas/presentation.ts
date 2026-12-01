@@ -1,4 +1,4 @@
-import { visibleDates } from "./dates";
+import { operationalDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees } from "./order";
@@ -61,7 +61,7 @@ function scheduleText(shift: EscalaShift, breaks: boolean) {
 export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[]) {
   const input = operationalEscalaInput(raw);
   const referencesOnly = isHoursReferenceOnly(input);
-  const dates = referencesOnly ? [] : visibleDates(input), codes = escalaShiftCodes(input);
+  const dates = referencesOnly ? [] : operationalDates(input), codes = escalaShiftCodes(input);
   const calendarLabel = referencesOnly ? "" : input.policy.calendarMode !== "LOCAL" ? "Calendário: manual" : `Calendário: ${holidayCalendarFor(input).label}`;
   const holidayNotes = dates.flatMap(date => {
     const label = holidayLabel(input, date);
@@ -91,7 +91,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
         const shift = (byShift.get(choice.shiftId) as NonNullable<ReturnType<typeof byShift.get>>);
         const minutes = shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
         const annotated = employee.manualShiftOverrides?.length || employee.planningEnabled === false || !referencesOnly;
-        const actualDates = choice.source === "WORK" ? input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && day.shiftId === shift.id && visibleDates(input).includes(day.date) && day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil)).map(day => day.date) : [];
+        const actualDates = choice.source === "WORK" ? input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && day.shiftId === shift.id && dates.includes(day.date) && day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil)).map(day => day.date) : [];
         variants.set(shift.id, { shiftId: shift.id, code: codes.get(shift.id) ?? "", schedule: annotated ? choice.label : scheduleText(shift, false),
           interval: scheduleText(shift, true) || "Sem intervalo informado", daily: escalaDuration(minutes), dates: actualDates });
       }
@@ -104,7 +104,12 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       : referencesOnly ? effectiveScheduleMode(employee) === "UNTIMED" ? "ENC — Sem horário fixo" : "NP — horário ainda não informado"
       : cells.some((cell) => cell.code === "ENC") ? "ENC — Sem horário fixo"
       : cells.some((cell) => cell.code === "NP") ? "NP — horário ainda não processado" : "Sem trabalho com horário neste período";
-    return { employee, cells, proposedSchedule, proposedVariants };
+    // The workbook must carry application dates even if exported without the Horarios tab.
+    const labelsByShift = new Map(choices.filter(choice => choice.source === "WORK").map(choice => [choice.shiftId, choice.label]));
+    const workbookProposedSchedule = proposedVariants.length > 1 && proposedVariants.every(entry => labelsByShift.has(entry.shiftId))
+      ? "Varia no mês: " + proposedVariants.map(entry => entry.code + " " + labelsByShift.get(entry.shiftId)).join(" | ")
+      : proposedSchedule;
+    return { employee, cells, proposedSchedule, workbookProposedSchedule, proposedVariants };
   });
   const people = allPeople.filter(person => person.employee.planningEnabled !== false);
   const excluded = sortEmployees(employees.filter((employee) => employee.planningEnabled === false))
@@ -127,7 +132,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
 /** One immutable interpretation for screen cells, PDF and Excel. Technical boundary days remain in input. */
 export function buildEscalaPresentation(workspace: EscalaWorkspace) {
   const { input } = workspace, base = buildEscalaSchedule(input, workspace.workforce?.openEndedAbsenceEmployeeIds);
-  const dates = visibleDates(input);
+  const dates = operationalDates(input);
   return { ...base,
     branch: `Filial ${input.branchCode} - ${input.branchName}`, period: `${dates[0] ?? input.startDate} a ${dates.at(-1) ?? input.endDate}`,
     state: workspace.status === "PUBLISHED" ? "PUBLICADA" : "RASCUNHO" };

@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaAbsenceCommand } from "./access-contracts";
 import { fixedBoundaryReservations } from "./boundary";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { addDays, dateRange, isDate, visibleDates } from "./dates";
+import { addDays, dateRange, isDate, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
@@ -15,12 +15,32 @@ function conflict(date: string) {
 }
 
 export function editDraftAbsences(input: EscalaInput, command: EscalaAbsenceCommand, administrator: boolean) {
+  return command.action === "UPDATE_ABSENCE" ? updateDraftAbsence(input, command, administrator) : changeDraftAbsence(input, command, administrator);
+}
+
+function updateDraftAbsence(input: EscalaInput, command: Extract<EscalaAbsenceCommand, { action: "UPDATE_ABSENCE" }>, administrator: boolean) {
+  const { employeeId, previousStartDate, previousEndDate, startDate, endDate } = command;
+  const removed = changeDraftAbsence(input, { action: "REMOVE_ABSENCE", employeeId, startDate: previousStartDate, endDate: previousEndDate }, administrator);
+  if (removed.changedDates.size !== dateRange(previousStartDate, previousEndDate).length)
+    throw new EscalaError(409, "ESCALA_ABSENCE_CHANGED", "O afastamento original mudou. Reabra o rascunho e confira o intervalo.");
+  if (startDate === previousStartDate && endDate === previousEndDate)
+    return { input, changedDates: new Set<string>(), registration: removed.registration };
+  const added = changeDraftAbsence(removed.input, { action: "ADD_ABSENCE", employeeId, startDate, endDate }, administrator, "reject");
+  return { ...added, changedDates: new Set([...removed.changedDates, ...added.changedDates]) };
+}
+
+function changeDraftAbsence(input: EscalaInput, command: Exclude<EscalaAbsenceCommand, { action: "UPDATE_ABSENCE" }>,
+  administrator: boolean, overlap: "keep" | "reject" = "keep") {
   const { action, employeeId, startDate, endDate } = command;
-  const visible = visibleDates(input);
+  const visible = operationalDates(input);
   const first = visible[0], last = visible.at(-1);
   if (!first || !last || !isDate(startDate) || !isDate(endDate) || startDate > endDate || startDate < first || endDate > last) {
     throw new EscalaError(422, "ESCALA_ABSENCE_PERIOD", "Informe um intervalo dentro das datas exibidas no rascunho.");
   }
+  const dates = dateRange(startDate, endDate);
+  const shown = new Set(visible);
+  if (dates.some(date => !shown.has(date)))
+    throw new EscalaError(422, "ESCALA_ABSENCE_PERIOD", "Escolha apenas datas visíveis neste rascunho.");
   const person = input.employees.find(person => person.id === employeeId);
   if (!person || (action === "ADD_ABSENCE" && (startDate < person.activeFrom || (person.activeUntil && endDate > person.activeUntil)))) {
     throw new EscalaError(422, "ESCALA_ABSENCE_EMPLOYEE", "O colaborador não pertence à equipe atual durante todo o período.");
@@ -31,9 +51,12 @@ export function editDraftAbsences(input: EscalaInput, command: EscalaAbsenceComm
   if (action === "ADD_ABSENCE") {
     const calendar = applyLocalHolidayCalendar(input).policy;
     const closed = new Set(calendar.closedDates);
-    for (const date of dateRange(startDate, endDate)) {
+    for (const date of dates) {
       const existing = before.get(date);
-      if (existing?.kind === "ABSENCE") continue;
+      if (existing?.kind === "ABSENCE") {
+        if (overlap === "reject") throw new EscalaError(409, "ESCALA_ABSENCE_CONFLICT", `Já existe outro afastamento em ${date}. Escolha datas livres para editar este lançamento.`);
+        continue;
+      }
       if (closed.has(date) || existing?.kind === "HOLIDAY" || (existing && existing.locked !== false)
         || person.manualShiftByDate?.[date]) throw conflict(date);
       changedDates.add(date);

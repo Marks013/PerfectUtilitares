@@ -3,7 +3,7 @@ import { EscalaSolverError } from "./solver-errors";
 import { requestSolver, type SolverOptions } from "./solver-transport";
 export { EscalaSolverError } from "./solver-errors";
 import { escalaInputSchema } from "./schema";
-import { dateRange } from "./dates";
+import { dateRange, workbookHistoryDates } from "./dates";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaSolveResult } from "./types";
 import { refineRoster } from "./roster-refinement";
@@ -14,6 +14,7 @@ import { validateEscala } from "./validation";
 import { decemberHolidayRestConflict, decemberHolidayRestConflictMessage, hasBlockingDecemberHolidayRest } from "./holiday-rest";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
 import { matchesRestOnlyReferences } from "./generation";
+import { preservesWorkbookHistory } from "./generation-references";
 import { logSolverRejection } from "./solver-diagnostics";
 import { EscalaError } from "./errors";
 import { frozenCoverageService } from "./coverage-protection";
@@ -26,7 +27,7 @@ import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { refineInheritedMonthlyRest } from "./monthly-rest-refinement";
 import type { MonthlySolverHints } from "./monthly-solver-hints";
 type Assignment = EscalaInput["assignments"][number];
-const assignmentKey = (day: Assignment) => `${day.employeeId}\0${day.date}`;
+const assignmentKey = (day: Pick<Assignment, "employeeId" | "date">) => `${day.employeeId}\0${day.date}`;
 
 function workerAssignments(days: Assignment[]): Assignment[] {
   return days.map(({ absenceSource: _absenceSource, monthlyCarry: _monthlyCarry, carriedHolidayRest: _holidayRest, ...day }) => day);
@@ -159,12 +160,22 @@ export async function solveEscala(
   // The worker receives only protected coverage bounds, never the private source roster.
   const { qualityReference: rawQualityReference, admittedDecemberOrigin, preserveImplicitLocks, onRestSpacingProtected, monthlyHints, ...transportOptions } = options ?? {};
   const implicit = new Map<string, Assignment>();
+  const workbookHistory = workbookHistoryDates(parsed);
+  const historicDays = new Map(parsed.assignments.filter(day => workbookHistory.has(day.date)).map(day => [assignmentKey(day), day]));
+  for (const person of parsed.employees) {
+    if (person.planningEnabled === false) continue;
+    if ([...workbookHistory].some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
+      && !historicDays.has(assignmentKey({ employeeId: person.id, date })))) {
+      throw new EscalaError(422, "ESCALA_WORKBOOK_HISTORY_REQUIRED", "Há dias fora do período da planilha sem registro na grade anterior. Confira o histórico antes de gerar uma proposta para este recorte.");
+    }
+  }
   const pinMonthlyCarry = !usesSoftMonthlyCarry(parsed);
-  if (preserveImplicitLocks || pinMonthlyCarry && parsed.assignments.some(day => day.monthlyCarry)) {
+  if (workbookHistory.size || preserveImplicitLocks || pinMonthlyCarry && parsed.assignments.some(day => day.monthlyCarry)) {
     const beforePreparation = rawQualityReference ? operationalEscalaInput(escalaInputSchema.parse(rawQualityReference)) : parsed;
     const preparedDays = new Map(parsed.assignments.map(day => [assignmentKey(day), day]));
     for (const day of beforePreparation.assignments) {
-      if ((!(pinMonthlyCarry && day.monthlyCarry) && (!preserveImplicitLocks || day.locked !== undefined)) || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
+      const historicalPin = workbookHistory.has(day.date) && day.locked !== true;
+      if ((!historicalPin && !(pinMonthlyCarry && day.monthlyCarry) && (!preserveImplicitLocks || day.locked !== undefined)) || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
       const key = assignmentKey(day), prepared = preparedDays.get(key);
       if (prepared?.kind !== day.kind || prepared.shiftId !== day.shiftId || prepared.locked !== day.locked) {
         logSolverRejection("preservation", "LOCK_CHANGED");
@@ -187,7 +198,7 @@ export async function solveEscala(
   const searchInput = implicit.size ? { ...parsed, assignments: pin(parsed.assignments) } : parsed;
   const monthlyClocks = inheritedMonthlyClocks(searchInput, rawQualityReference ?? parsed, monthlyHints?.clocks);
   const holidayCompatible = (roster: EscalaInput) => !hasBlockingDecemberHolidayRest(parsed, roster, preserveImplicitLocks);
-  const canReuseRoster = (roster: EscalaInput) => monthlyClocks.accepts(roster.assignments) && holidayCompatible(roster) && verifiedCompleteRoster(roster);
+  const canReuseRoster = (roster: EscalaInput) => preservesWorkbookHistory(parsed, roster.assignments) && monthlyClocks.accepts(roster.assignments) && holidayCompatible(roster) && verifiedCompleteRoster(roster);
   const holidayRepairRequired = !holidayCompatible(parsed);
   const reduceConcentration = isDecember2026Cutover(parsed) && parsed.generationMode !== "HOURS_ONLY";
   const reference = admittedDecemberOrigin ?? rawQualityReference;
@@ -271,6 +282,8 @@ export async function solveEscala(
     assignments: workerAssignments(searchInput.assignments),
     employees: searchInput.employees.map(person => ({
       ...monthlyClocks.forWorker(person), history: workerAssignments(person.history),
+      ...(workbookHistory.size && person.manualShiftByDate ? { manualShiftByDate: Object.fromEntries(
+        Object.entries(person.manualShiftByDate).filter(([date]) => !workbookHistory.has(date))) } : {}),
       ...(person.planningHistory ? { planningHistory: workerAssignments(person.planningHistory) } : {}),
       ...(person.planningFuture ? { planningFuture: workerAssignments(person.planningFuture) } : {}),
     })),
@@ -329,6 +342,10 @@ export async function solveEscala(
       // Revalidate references and dates, independently of the processor's contract.
       stage = "assignment-schema";
       escalaInputSchema.parse({ ...parsed, assignments: result.assignments });
+      if (!preservesWorkbookHistory(parsed, result.assignments)) {
+        stage = "preservation"; reason = "LOCK_CHANGED";
+        throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
+      }
       if (!monthlyClocks.accepts(result.assignments)) {
         stage = "preservation"; reason = "LOCK_CHANGED";
         throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
@@ -463,6 +480,10 @@ export async function solveEscala(
       // A selector without a valid incumbent can return the proposal unchanged. It is never proof of feasibility.
       stage = "assignment-schema"; reason = "SCHEMA_INVALID";
       const finalInput = escalaInputSchema.parse(retainMonthlyCarry(parsed, { ...parsed, assignments: selected.input.assignments }));
+      if (!preservesWorkbookHistory(parsed, finalInput.assignments)) {
+        stage = "preservation"; reason = "LOCK_CHANGED";
+        throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
+      }
       if (!holidayCompatible(finalInput)) {
         stage = "independent-validation"; reason = "RULES_INVALID";
         throw decemberHolidayRestConflict();

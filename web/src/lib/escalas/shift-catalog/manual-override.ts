@@ -1,4 +1,4 @@
-import { addDays, dateRange, isDate, weekStart } from "../dates";
+import { addDays, dateRange, isDate, weekStart, workbookHistoryDates } from "../dates";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
 import { effectiveWeeklyHours, usesMixed42Week } from "../labor-rules";
@@ -8,17 +8,22 @@ import { validateJourney, workJourney } from "../validation-time";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { clockMinutes } from "./domain";
 
-export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | "endDate">,
+export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | "endDate" | "scheduleWorkbookDates">,
   person: EscalaEmployee, effectiveFrom: string, requestedUntil?: string): Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil" | "continues"> {
   if (!isDate(effectiveFrom) || requestedUntil !== undefined && (!isDate(requestedUntil) || effectiveFrom > requestedUntil)) {
     throw new EscalaError(400, "TURNO_INVALID_DATES", "Confira a data de início e, se indicada, a data final.");
   }
-  const end = person.activeUntil && person.activeUntil < input.endDate ? person.activeUntil : input.endDate;
+  const available = input.scheduleWorkbookDates?.filter(date => !person.activeUntil || date <= person.activeUntil);
+  if (available && (!available.includes(effectiveFrom) || requestedUntil !== undefined && !available.includes(requestedUntil))) {
+    throw new EscalaError(400, "TURNO_DATES_OUTSIDE_PLAN", "Escolha datas que estejam no período da planilha importada.");
+  }
+  const end = available?.at(-1) ?? (person.activeUntil && person.activeUntil < input.endDate ? person.activeUntil : input.endDate);
   const next = requestedUntil === undefined
     ? (person.manualShiftOverrides ?? []).filter(choice => choice.effectiveFrom > effectiveFrom)
       .map(choice => choice.effectiveFrom).sort()[0]
     : undefined;
-  const effectiveUntil = requestedUntil ?? (next ? addDays(next, -1) : end);
+  const nextLimit = next ? addDays(next, -1) : end;
+  const effectiveUntil = requestedUntil ?? (available && nextLimit > end ? end : nextLimit);
   if (effectiveFrom < input.startDate || effectiveUntil > end || effectiveFrom < person.activeFrom || effectiveFrom > effectiveUntil) {
     throw new EscalaError(400, "TURNO_DATES_OUTSIDE_PLAN", "A vigência precisa estar dentro do planejamento e do vínculo.");
   }
@@ -81,6 +86,7 @@ export function manualShiftAt(person: EscalaEmployee, date: string): string | un
 
 export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const history = workbookHistoryDates(input);
   const signature = (shift: EscalaShift) => JSON.stringify(shift.segments.map(({ start, end, kind }) => ({ start, end, kind })));
   const employees = input.employees.map(person => {
     if (isAdministrativeEscalaSector(person.sector) || !person.manualShiftOverrides?.length) return person;
@@ -93,7 +99,7 @@ export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput
       if (!existing) shifts.set(shift.id, shift);
       if (person.planningEnabled === false) continue;
       for (const day of dateRange(input.startDate, input.endDate)) {
-        if (day >= choice.effectiveFrom && day <= choice.effectiveUntil && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) byDate[day] = choice.shiftId;
+        if (!history.has(day) && day >= choice.effectiveFrom && day <= choice.effectiveUntil && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) byDate[day] = choice.shiftId;
       }
     }
     const shiftIds = [...new Set(base)];
@@ -107,6 +113,7 @@ export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput
 /** Reference checks do not fabricate attendance or approve documentary evidence. */
 export function manualShiftIssues(input: EscalaInput, flexibleDays = false): EscalaIssue[] {
   const issues: EscalaIssue[] = [];
+  const history = workbookHistoryDates(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person)) continue;
@@ -122,6 +129,7 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
       if (!shift) { issue("MANUAL_SHIFT_MISSING", "O turno manual não foi materializado nesta revisão."); continue; }
       const paid = shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
       for (const date of dateRange(choice.effectiveFrom, choice.effectiveUntil)) {
+        if (history.has(date)) continue;
         const old = input.assignments.find(day => day.employeeId === person.id && day.date === date);
         if (old?.kind === "WORK" && old.locked && old.shiftId !== choice.shiftId) {
           issue("MANUAL_SHIFT_LOCK_CONFLICT", "Há trabalho bloqueado com outro turno na vigência. Revise o bloqueio; a seleção não foi aplicada.", date); continue;
@@ -148,9 +156,11 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
 /** Independent check before and after solver selection; never patches the returned roster. */
 export function manualAssignmentIssues(input: EscalaInput, previous: readonly EscalaInput["assignments"][number][] = input.assignments): EscalaIssue[] {
   const issues: EscalaIssue[] = [];
+  const history = workbookHistoryDates(input);
   const locks = new Map(previous.filter(day => day.locked).map(day => [`${day.employeeId}\0${day.date}`, day]));
   const people = new Map(input.employees.map(person => [person.id, person]));
   for (const day of input.assignments) {
+    if (history.has(day.date)) continue;
     const person = people.get(day.employeeId);
     if (!person?.manualShiftOverrides?.length || !isEscalaPlanningParticipant(person) || day.kind !== "WORK") continue;
     const selected = manualShiftAt(person, day.date);

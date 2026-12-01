@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { fixedRestConfigurationError } from "./fixed-rest";
 import { isPlanningClosedHoliday } from "./calendar";
-import { addDays, dateRange, isDate, monthBounds } from "./dates";
+import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";
 import { planningWeeks } from "./planning-calendar";
 
@@ -58,11 +58,12 @@ const shift = z.strictObject({
 });
 
 const manualShiftOverride = z.strictObject({
-  catalogCode: z.number().int().min(1500).max(2_000_000_000), shiftId: identifier,
+  catalogCode: z.number().int().min(1500).max(2_000_000_000).nullable(), shiftId: identifier,
   markings: z.tuple([z.string().max(5), z.string().max(5), z.string().max(5), z.string().max(5)]), effectiveFrom: date, effectiveUntil: date,
   continues: z.literal(true).optional(),
 }).superRefine((value, context) => {
   if (value.effectiveUntil < value.effectiveFrom) context.addIssue({ code: "custom", path: ["effectiveUntil"], message: "Vigência manual invertida" });
+  if (value.catalogCode === null && value.continues) context.addIssue({ code: "custom", path: ["continues"], message: "Horário local exige vigência limitada a este planejamento" });
   try { manualCatalogShift(value); } catch { context.addIssue({ code: "custom", path: ["markings"], message: "Marcações manuais inválidas" }); }
 });
 
@@ -158,6 +159,7 @@ export const escalaInputSchema = z.strictObject({
   schemaVersion: z.literal(1), branchCode: label.transform(canonicalBranchCode), branchName: label, startDate: planningDate, endDate: planningDate,
   restRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   visibleMonth: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),
+  scheduleWorkbookDates: z.array(date).min(1).max(42).optional(),
   defaultWeeklyHours: weeklyHours, timeZone: z.literal("America/Sao_Paulo"), policy,
   mixed42Sectors: z.array(label).max(250)
     .refine(sectors => new Set(sectors).size === sectors.length, "Setores duplicados na jornada mista").optional(),
@@ -186,6 +188,14 @@ export const escalaInputSchema = z.strictObject({
     const month = monthBounds(value.visibleMonth);
     if (month.startDate < value.startDate || month.endDate > value.endDate)
       context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O horizonte técnico deve conter todo o mês selecionado" });
+  }
+  if (value.scheduleWorkbookDates && (!value.visibleMonth || /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth))) {
+    const month = value.visibleMonth ? monthBounds(value.visibleMonth) : value;
+    if (month.startDate >= value.startDate && month.endDate <= value.endDate) {
+      const dates = new Set(visibleDates(value));
+      if (value.scheduleWorkbookDates.some((day, index, ordered) => !dates.has(day) || index > 0 && day <= ordered[index - 1]))
+        context.addIssue({ code: "custom", path: ["scheduleWorkbookDates"], message: "As datas da planilha devem estar em ordem e pertencer ao período do rascunho" });
+    }
   }
   for (const field of ["employees", "shifts", "demands"] as const) {
     const seen = new Set<string>();

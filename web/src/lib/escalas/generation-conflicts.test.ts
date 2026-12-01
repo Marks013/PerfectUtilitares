@@ -31,6 +31,15 @@ it.each(["absence", "closed", "inactive", "allowed", "excluded", "sunday"])(
   },
 );
 
+it("diagnoses an open holiday conflict only inside the workbook selection", () => {
+  const input = fixture();
+  input.policy.holidayDates = ["2026-11-04", "2026-11-11"];
+  input.policy.holidayRestAllowed = false;
+  input.employees[0] = { ...input.employees[0], activeFrom: input.startDate, offMode: "MIXED", fixedOffDays: [2] };
+  input.scheduleWorkbookDates = ["2026-11-11"];
+  expect(findFixedHolidayRestConflicts(input).map(conflict => conflict.date)).toEqual(["2026-11-11"]);
+});
+
 function lockedLongTurn(month = "2027-01"): EscalaInput {
   const input = newInput("01", "Loja", month, 42);
   const person = { ...fixture().employees[0], weeklyHours: 42 as const, shiftIds: ["long"] };

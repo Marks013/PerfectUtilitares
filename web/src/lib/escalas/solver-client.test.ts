@@ -3,6 +3,21 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  if (process.platform !== "win32") return fs;
+  return {
+    ...fs,
+    fstatSync(fd: number) {
+      const stats = fs.fstatSync(fd);
+      // Windows cannot represent Unix mode 0600. Model it only for the synthetic secret fixture.
+      const fixtureStats = fs.statSync(secretPath);
+      if (stats.dev === fixtureStats.dev && stats.ino === fixtureStats.ino) stats.mode &= ~0o077;
+      return stats;
+    },
+  };
+});
+
 const secretDirectory = mkdtempSync(join(tmpdir(), "escalas-client-"));
 const secretPath = join(secretDirectory, "secret");
 writeFileSync(secretPath, "s".repeat(64), { mode: 0o600 });
@@ -149,6 +164,26 @@ describe("December conversion coverage", () => {
 });
 
 describe("isolated schedule processor client", () => {
+  it.each([false, true])("protects hidden XLSX dates with nominal pins set to %s", async preserveImplicitLocks => {
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const input = fixture();
+    input.assignments = completeAssignments().map(day => ({ ...day, locked: false }));
+    input.scheduleWorkbookDates = input.assignments.slice(1).map(day => day.date);
+    const history = input.assignments[0];
+    const worker = vi.fn(async (_url: URL, options: RequestInit) => {
+      const sent = JSON.parse(String(options.body)).input as EscalaInput;
+      expect(sent.assignments.slice(0, 2).map(day => day.locked)).toEqual([true, false]);
+      return Response.json({ status: "FEASIBLE", assignments: sent.assignments, message: "Synthetic", wallTimeSeconds: 1 });
+    });
+    vi.stubGlobal("fetch", worker);
+    const result = await solveEscala(input, { preserveImplicitLocks });
+    expect(result.assignments.find(day => day.date === history.date)).toEqual(history);
+    expect(worker).toHaveBeenCalledOnce();
+    await expect(solveEscala({ ...input, assignments: input.assignments.slice(1) }, { preserveImplicitLocks }))
+      .rejects.toMatchObject({ code: "ESCALA_WORKBOOK_HISTORY_REQUIRED" });
+    expect(worker).toHaveBeenCalledOnce();
+  });
+
   it("pins nominal days with missing legacy flags and restores the original records", async () => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();

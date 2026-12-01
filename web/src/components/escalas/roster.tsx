@@ -5,7 +5,7 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
-import { dayOfWeek, visibleDates } from "@/lib/escalas/dates";
+import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { holidayLabel } from "@/lib/escalas/calendar";
 import { sortHoursEmployees, sortScheduleEntries } from "@/lib/escalas/order";
 import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
@@ -17,14 +17,15 @@ import { indexEmployees, searchEmployees } from "./employee-search";
 import type { EscalaRecoveryRequest } from "./recovery-navigation";
 import { ShiftSummary } from "./shift-summary";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
-import { applyRosterChanges, isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
+import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 
 export { CellEditor } from "./roster-editor";
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, onChange, mode, onModeChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, review, active = true }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, onChange, mode, onModeChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, review, active = true }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
+  canSetFixedRest?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
   review?: EscalaRecoveryRequest; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void; onReviewEmployee?: (employeeId: string) => void; onReviewCoverage?: () => void; onUndo?: (previous: EscalaInput, applied: EscalaInput) => Promise<boolean>; active?: boolean;
   onSwap?: (employee: EscalaEmployee, effectiveFrom: string) => void; swapDisabled?: boolean;
@@ -53,7 +54,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   useEffect(() => () => window.cancelAnimationFrame(focusFrame.current), []);
   const [undo, setUndo] = useState<{ previous: EscalaInput; applied: EscalaInput } | null>(null);
   const [notice, setNotice] = useState("");
-  const dates = useMemo(() => visibleDates(input), [input]);
+  const dates = useMemo(() => operationalDates(input), [input]);
   const presentation = useMemo(() => buildEscalaSchedule(input, restOmissions), [input, restOmissions]);
   const scheduleByEmployee = new Map(presentation.people.map((person) => [person.employee.id, person]));
   const currentDate = dates.includes(hoursDate) ? hoursDate : dates[0];
@@ -93,15 +94,15 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const reviewedRequest = useRef(0);
   useEffect(() => {
     if (!active || !review?.employeeId || !review.date || reviewedRequest.current === review.request || !input.employees.some(person => person.id === review.employeeId && isEscalaPlanningParticipant(person))) return;
-    if (review.date < input.startDate || review.date > input.endDate) return;
+    if (!dates.includes(review.date)) return;
     reviewedRequest.current = review.request;
     editorOrigin.current = null;
     setFilter("");
     setSector("");
     setSelected({ employeeId: review.employeeId, date: review.date });
     setHoursDate(review.date);
-  }, [review, input.employees, input.startDate, input.endDate, active]);
-  const selectedEmployee = selected ? input.employees.find((person) => person.id === selected.employeeId) : undefined;
+  }, [review, input.employees, dates, active]);
+  const selectedEmployee = selected && dates.includes(selected.date) ? input.employees.find((person) => person.id === selected.employeeId) : undefined;
   const selectedAssignment = selected ? assignments.get(`${selected.employeeId}:${selected.date}`) : undefined;
   const canSwapSelected = selectedAssignment !== undefined && selectedAssignment.locked !== true
     && (selectedAssignment.kind === "OFF" || selectedAssignment.kind === "WORK" || selectedAssignment.kind === "DUTY")
@@ -174,9 +175,9 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     <p className={styles.muted}>Filial {input.branchCode} · {input.branchName}. {displayDate(dates[0])} a {displayDate(dates.at(-1) ?? dates[0])}. Selecione um dia para ajustar a folga ou use Alterar horário para definir uma vigência.</p>
     {!hoursOnly && selected && selectedEmployee && selectedAssignment?.kind !== "HOLIDAY" && <fieldset disabled={disabled} className={styles.stackSmall}>
       <CellEditor key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`} employee={selectedEmployee} date={selected.date}
-        assignment={selectedAssignment} input={input} canUnlock={canUnlock} editScheduleDisabled={swapDisabled}
+        assignment={selectedAssignment} input={input} canUnlock={canUnlock} canSetFixedRest={canSetFixedRest} editScheduleDisabled={swapDisabled}
         onEditSchedule={selectedScheduleStart ? () => openSchedule(selectedEmployee, selectedScheduleStart) : undefined}
-        onCancel={closeEditor} onApply={(assignment) => apply(applyRosterChanges(input, [assignment], canUnlock))} />
+        onCancel={closeEditor} onApply={apply} />
       {canSwapSelected && <SwapEditor key={`${selected.employeeId}:${selected.date}`} input={input} first={selected} dates={dates} onApply={apply} />}
     </fieldset>}
     <div className={styles.formGrid}>
@@ -213,7 +214,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The monthly table must remain keyboard-scrollable in read-only mode.
       tabIndex={0} aria-label="Grade mensal da equipe, com rolagem horizontal e vertical">
       <table className={styles.rosterTable}>
-        <caption className="sr-only">Filial {input.branchCode}. Mês completo. Colaboradores por setor, cargo, horário completo crescente e nome. Legenda e alertas de cobertura ao lado da grade.</caption>
+        <caption className="sr-only">Filial {input.branchCode}. Período exibido. Colaboradores por setor, cargo, horário completo crescente e nome. Legenda e alertas de cobertura ao lado da grade.</caption>
         <thead className={styles.tableHead}>
           <tr className={styles.headerRow}>
             <th scope="col" className={styles.nameHeading}>Colaborador</th>

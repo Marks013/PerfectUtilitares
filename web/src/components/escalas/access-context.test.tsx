@@ -70,15 +70,16 @@ describe("branch-scoped display permissions", () => {
     expect(missing).not.toContain("Nome cadastrado");
     expect(missing).toContain("Confira o acesso da sua conta");
   });
-  it("offers basic files to a branch operator without publication or sector separation", () => {
+  it("offers basic files and publication only in a branch with the explicit grant", () => {
     const workspace = plan(), before = JSON.stringify(workspace), onPublish = vi.fn();
     const html = contextMarkup(operator, <Publication workspace={workspace} validation={workspace.validation} dirty={false} busy={false} onPublish={onPublish} />);
     expect(html).toContain("Gerar PDF"); expect(html).toContain("Gerar XLSX");
-    expect(html).not.toContain(">Publicar proposta<"); expect(html).not.toContain("Separar setores");
-    expect(html).not.toContain("Conferi esta revisão da filial");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/); expect(html).not.toContain("Separar setores");
+    expect(html).toContain("Conferi esta revisão da filial");
     expect(onPublish).not.toHaveBeenCalled(); expect(JSON.stringify(workspace)).toBe(before);
     const other = contextMarkup({ ...operator, branches: [] }, <Publication workspace={workspace} validation={workspace.validation} dirty={false} busy={false} onPublish={onPublish} />);
     expect(other).not.toContain("Gerar PDF"); expect(other).not.toContain("Gerar XLSX");
+    expect(other).not.toContain(">Publicar proposta<");
   });
   it("keeps files independently granted and restores publication for an authorized administrator", () => {
     const workspace = plan();

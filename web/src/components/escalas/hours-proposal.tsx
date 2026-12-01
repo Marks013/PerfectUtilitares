@@ -9,6 +9,7 @@ import { effectiveWeeklyMinutes } from "@/lib/escalas/labor-rules";
 import { planningWeekDates } from "@/lib/escalas/dates";
 import { sortEmployees } from "@/lib/escalas/order";
 import { planningWeeklyHours, requiresWorkBlockBalance } from "@/lib/escalas/preparation";
+import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -22,7 +23,7 @@ export function ContinuousWorkOption({ input, disabled, onChange }: { input: Esc
     return shift && requiresWorkBlockBalance(shift);
   });
   return <div className={styles.stackSmall}>
-    <div><Check label="Equilibrar os dois períodos de trabalho em até 4h30 cada" checked={enabled} disabled={disabled} onChange={checked => onChange(changeContinuousWorkLimit(input, checked))} /><p className={styles.muted}>Nas propostas automáticas com dois períodos de trabalho, redistribui o tempo antes e depois do intervalo, mantendo a jornada e a duração do intervalo. Não reduz a jornada diária para 4h30 e não retira a pausa.</p></div>
+    <div><Check label={`Equilibrar os dois períodos de trabalho em até ${TURNO_WORK_BLOCK_LIMIT_CLOCK} cada`} checked={enabled} disabled={disabled} onChange={checked => onChange(changeContinuousWorkLimit(input, checked))} /><p className={styles.muted}>Nas propostas automáticas com dois períodos de trabalho, redistribui o tempo antes e depois do intervalo, mantendo a duração total da jornada e a pausa.</p></div>
     {longLocked && <p role="status" className={styles.muted}>Este horário está bloqueado e foi mantido. Desbloqueie o dia se quiser ajustar os períodos de trabalho.</p>}
   </div>;
 }

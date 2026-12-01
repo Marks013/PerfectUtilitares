@@ -8,6 +8,19 @@ import { AppNavLink } from "@/components/app-nav-link";
 import { isEventsEnabled } from "@/lib/presence/feature";
 import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 
+const buildTimeFormat = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short", timeStyle: "medium", timeZone: "America/Sao_Paulo",
+});
+
+function BuildVersion() {
+  const revision = process.env.SOURCE_REVISION ?? "";
+  if (!/^[a-f0-9]{40}$/.test(revision)) return null;
+  const buildTime = new Date(process.env.BUILD_DATE ?? "");
+  const hasBuildTime = Number.isFinite(buildTime.valueOf()) && buildTime.valueOf() > 0;
+  return <p className="tabular-nums">Build <code>{revision.slice(0, 12)}</code>{hasBuildTime &&
+    <> · <time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)</>}</p>;
+}
+
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const activeSession = session?.user.status !== "ACTIVE" ? null : session;
@@ -95,7 +108,10 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
       </main>
       <footer className="relative z-10 mx-auto max-w-7xl px-4 pb-8 sm:px-6">
         <div className="flex flex-col gap-3 border-t border-[color:var(--app-border)] pt-5 text-xs text-[color:var(--app-muted)] sm:flex-row sm:items-center sm:justify-between">
-          <p>PerfectUtilitares · ferramentas online para tarefas do dia a dia.</p>
+          <div className="space-y-1">
+            <p>PerfectUtilitares · ferramentas online para tarefas do dia a dia.</p>
+            <BuildVersion />
+          </div>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Informações legais">
             <Link href="/privacidade" className="hover:text-[color:var(--app-fg)]">
               Privacidade

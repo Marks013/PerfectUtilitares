@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type FormEvent } from "react";
-import { visibleDates } from "@/lib/escalas/dates";
+import { operationalDates } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { absencePeriods } from "./absence-import";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -22,13 +22,14 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
   const [startDate, setStart] = useState("");
   const [endDate, setEnd] = useState("");
   const [confirmation, confirmRemoval] = useState<Range | null>(null);
+  const [editing, setEditing] = useState<Range | null>(null);
   const [removing, setRemoving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const confirmationTitle = useId();
   const confirmationDescription = useId();
   const { input } = workspace;
-  const days = visibleDates(input);
+  const days = operationalDates(input);
   const min = days[0], max = days.at(-1);
   const people = [...input.employees].sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.registration.localeCompare(b.registration));
   const person = people.find(entry => entry.id === employeeId);
@@ -58,8 +59,10 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
     event.preventDefault();
     if (legacyOnly || disabled || confirmation) return;
     setSubmitted(true);
-    if (person && validDates && await changeAbsence({ action: "ADD_ABSENCE", employeeId, startDate, endDate })) {
-      setStart(""); setEnd(""); setSubmitted(false);
+    if (person && validDates && await changeAbsence(editing
+      ? { action: "UPDATE_ABSENCE", employeeId, startDate, endDate, previousStartDate: editing.startDate, previousEndDate: editing.endDate }
+      : { action: "ADD_ABSENCE", employeeId, startDate, endDate })) {
+      setEditing(null); setStart(""); setEnd(""); setSubmitted(false);
     }
   }
 
@@ -81,13 +84,13 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
         : <p className={styles.muted}>Lance por colaborador e informe o primeiro e o último dia. Períodos com dias bloqueados, feriados fechados ou ajustes manuais não são salvos. A próxima geração considera os afastamentos salvos, sem publicar a escala.</p>}
       <p className={styles.muted}>{legacyOnly ? (administrator ? "Lance ou encerre novos afastamentos na base global." : "Você pode excluir registros manuais antigos. Peça ao administrador a conferência de dias de origem importada.")
         : administrator
-        ? "Para corrigir um período, exclua o registro incorreto e lance o novo. A importação confirmada substitui os afastamentos dentro do período informado."
-        : "Você pode excluir os lançamentos manuais desta filial. Registros importados ou legados são administrados separadamente."}</p>
+        ? "Use Editar para corrigir as datas de um afastamento. A importação confirmada substitui os afastamentos dentro do período informado."
+        : "Você pode editar ou excluir os lançamentos manuais desta filial. Os lançamentos da base de pessoal são ajustados na seção de cadastros e afastamentos."}</p>
       {disabled && <p role="status" className={styles.muted}>Conclua a operação ou resolva as alterações pendentes para editar afastamentos.</p>}
       {!legacyOnly && <form noValidate className={styles.stackSmall} onSubmit={add}>
         <div className={styles.formGrid}>
           <Field label="Colaborador" error={submitted && !person ? "Selecione um colaborador." : undefined}>
-            {(id) => <select id={id} required className={controlClass} disabled={disabled || Boolean(confirmation)} value={employeeId} onChange={event => selectEmployee(event.target.value)}>
+            {(id) => <select id={id} required className={controlClass} disabled={disabled || Boolean(confirmation || editing)} value={employeeId} onChange={event => selectEmployee(event.target.value)}>
               <option value="">Selecione</option>
               {people.map(entry => <option key={entry.id} value={entry.id}>{entry.name} · {entry.registration}</option>)}
             </select>}
@@ -100,7 +103,10 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
           </Field>
         </div>
         {person && !canAdd && <p className={styles.muted}>Este colaborador não tem dias ativos no período selecionado.</p>}
-        <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled || !canAdd || !people.length || Boolean(confirmation)}>Salvar afastamento</button></div>
+        <div className={styles.actions}>
+          <button type="submit" className={primaryClass} disabled={disabled || !canAdd || !people.length || Boolean(confirmation)}>{editing ? "Salvar alteração do afastamento" : "Salvar afastamento"}</button>
+          {editing && <button type="button" className={buttonClass} onClick={() => { setEditing(null); setStart(""); setEnd(""); setSubmitted(false); }}>Cancelar edição</button>}
+        </div>
       </form>}
       <div>
         <h3 className={styles.sectionTitle}>Afastamentos registrados</h3>
@@ -111,7 +117,10 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
             const label = `${displayDate(range.startDate)} a ${displayDate(range.endDate)}`;
             return <li key={`${range.startDate}:${source}`} className={styles.actions}>
               <span>{label} · {source}</span>
-              {removable && <button type="button" className={buttonClass} disabled={disabled} onClick={() => { confirmRemoval(range); dialog.current?.showModal(); }} aria-label={`Excluir afastamento de ${entry.name}, ${label}`}>Excluir</button>}
+              {removable && !legacyOnly && <button type="button" className={buttonClass} disabled={disabled} onClick={() => {
+                setEditing(range); selectEmployee(range.employeeId); setStart(range.startDate); setEnd(range.endDate); setSubmitted(false);
+              }} aria-label={`Editar afastamento de ${entry.name}, ${label}`}>Editar</button>}
+              {removable && <button type="button" className={buttonClass} disabled={disabled || Boolean(editing)} onClick={() => { confirmRemoval(range); dialog.current?.showModal(); }} aria-label={`Excluir afastamento de ${entry.name}, ${label}`}>Excluir</button>}
             </li>;
           })}</ul>
         </li>)}</ul>}

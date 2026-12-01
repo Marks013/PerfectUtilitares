@@ -1,5 +1,6 @@
 import type { EscalaShift } from "../types";
 import { shortMealExemptInSimulation } from "../labor-rules";
+import reference from "../../../../ops/escalas/policy-reference.json" with { type: "json" };
 import type { TurnoClockMarks, TurnoCatalogEntryDto } from "./contracts";
 
 export type TurnoUnrepresentableReason =
@@ -49,7 +50,20 @@ export function readTurnoClockMarks(value: string): TurnoClockMarks | null {
   return [marks[0], marks[1], marks[2], marks[3]];
 }
 
-export const MAX_TURNO_WORK_BLOCK_MINUTES = 270;
+export const MAX_TURNO_WORK_BLOCK_MINUTES = reference.workBlockMaximumMinutes;
+export const TURNO_WORK_BLOCK_LIMIT_CLOCK = minutesClock(MAX_TURNO_WORK_BLOCK_MINUTES);
+
+export function exceedsShiftWorkBlock(shift: Pick<EscalaShift, "segments">): boolean {
+  let start: number | undefined;
+  let end: number | undefined;
+  for (const segment of shift.segments) {
+    if (segment.kind === "BREAK") continue;
+    if (start === undefined || (end !== undefined && segment.start > end)) start = segment.start;
+    end = segment.end;
+    if (end - start > MAX_TURNO_WORK_BLOCK_MINUTES) return true;
+  }
+  return false;
+}
 
 export function turnoMealMinimum(paid: number, simulation = false): number {
   return paid <= 240 || shortMealExemptInSimulation(paid, simulation) ? 0 : paid <= 360 ? 15 : 60;

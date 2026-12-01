@@ -21,7 +21,7 @@ import { applyEscalaWorkforceFpre136 } from "./global-workforce-team-import";
 import { type ImportOptions, previewEscalaImport } from "./import";
 import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "./labor-rules";
 import { getActiveTurnoCatalogEntry } from "./shift-catalog/catalog";
-import { clockMinutes, fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
+import { clockMinutes, fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaShift } from "./types";
 
@@ -225,7 +225,7 @@ function validateDefaultShift(shift: EscalaShift, today: string) {
   const markings = geometry.ok && readTurnoClockMarks(geometry.markings.join(" "));
   if (!markings) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_SHIFT", "O horário precisa ter marcações válidas no mesmo dia.");
   if (!fitsTurnoWorkBlockLimit(markings)) {
-    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", "Cada período do horário padrão pode ter no máximo 04:30 de trabalho.");
+    throw new EscalaError(422, "TURNO_WORK_BLOCK_LIMIT", `Cada período do horário padrão pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK} de trabalho.`);
   }
   const mealIssue = turnoClockMealIssue(markings);
   if (mealIssue) throw new EscalaError(422, "TURNO_MEAL_MINIMUM", mealIssue);

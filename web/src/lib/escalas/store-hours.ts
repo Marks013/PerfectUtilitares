@@ -1,5 +1,6 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { canonicalBranchCode } from "./branch-code";
+import { workbookHistoryDates } from "./dates";
 import type { EscalaInput, EscalaShift } from "./types";
 
 /** Operational closing, independent of labor authorizations and imported clock references. */
@@ -19,12 +20,13 @@ export function fitsStoreClosing(shift: EscalaShift, closing: number): boolean {
 /** Check actual included workdays only; imported references and attendance history remain unchanged. */
 export function workAfterStoreClosing(input: EscalaInput): EscalaInput["assignments"] {
   const closing = storeClosingMinutes(input);
+  const history = workbookHistoryDates(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const people = new Map(input.employees.map(person => [person.id, person]));
   return input.assignments.filter(day => {
     const person = people.get(day.employeeId);
     const shift = shifts.get(day.shiftId ?? "");
-    return day.kind === "WORK" && day.date >= input.startDate && day.date <= input.endDate
+    return day.kind === "WORK" && day.date >= input.startDate && day.date <= input.endDate && !history.has(day.date)
       && person && isEscalaPlanningParticipant(person) && day.date >= person.activeFrom
       && (!person.activeUntil || day.date <= person.activeUntil)
       && shift && !fitsStoreClosing(shift, closing);

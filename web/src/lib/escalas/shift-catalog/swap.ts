@@ -8,10 +8,11 @@ import { canAssignCatalogShift } from "./reference-choices";
 import { validateEscala } from "../validation";
 import { findTurnoCatalogCode, getActiveTurnoCatalogEntry } from "./catalog";
 import type { TurnoSwapPreviewDto, TurnoSwapRequest, TurnoSwapPreviewRequest, TurnoSwapApplyRequest, TurnoSwapAffectedDayDto, TurnoSwapPreservedDayDto } from "./contracts";
-import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, turnoClockMealIssue } from "./domain";
+import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
 
 import { manualAssignmentIssues, manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./manual-override";
 import { generationScenarioBasis } from "../hours-reference";
+import { workbookHistoryDates } from "../dates";
 
 type SwapComputation = {
   preview: TurnoSwapPreviewDto;
@@ -59,9 +60,10 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const preserved: TurnoSwapPreservedDayDto[] = [];
   const currentShiftMap = new Map(existingShifts.map(shift => [shift.id, shift]));
   const previousCodesByShiftId = new Map<string, number | null>();
+  const history = workbookHistoryDates(workspace.input);
   for (const assignment of workspace.input.assignments) {
     if (assignment.employeeId !== employee.id || assignment.date < window.effectiveFrom || assignment.date > window.effectiveUntil
-      || !assignment.shiftId || previousCodesByShiftId.has(assignment.shiftId)) continue;
+      || history.has(assignment.date) || !assignment.shiftId || previousCodesByShiftId.has(assignment.shiftId)) continue;
     const previousShift = currentShiftMap.get(assignment.shiftId);
     const previousMarkings = previousShift && markingsFromShift(previousShift);
     previousCodesByShiftId.set(assignment.shiftId, previousMarkings?.ok
@@ -69,7 +71,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
       : null);
   }
   const assignments = workspace.input.assignments.map(assignment => {
-    if (assignment.employeeId !== employee.id || assignment.date < window.effectiveFrom || assignment.date > window.effectiveUntil) return assignment;
+    if (assignment.employeeId !== employee.id || assignment.date < window.effectiveFrom || assignment.date > window.effectiveUntil || history.has(assignment.date)) return assignment;
     if (assignment.kind === "ABSENCE") {
       preserved.push({ date: assignment.date, reason: "ABSENCE" });
       return assignment;
@@ -123,7 +125,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const validationLevel = assignments.some(day => ["WORK", "OFF", "DUTY"].includes(day.kind)) ? "FULL_SCHEDULE" as const : "NO_SCHEDULE" as const;
   const referenceIssues = manualShiftIssues({ ...nextInput, employees: [nextEmployee], generationMode: "HOURS_ONLY" });
   const clockIssues = [];
-  if (!fitsTurnoWorkBlockLimit(target.markings)) clockIssues.push({ code: "TURNO_WORK_BLOCK_LIMIT", message: "O novo horário deve ter no máximo 4h30 em cada período de trabalho." });
+  if (!fitsTurnoWorkBlockLimit(target.markings)) clockIssues.push({ code: "TURNO_WORK_BLOCK_LIMIT", message: `O novo horário deve ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK} em cada período de trabalho.` });
   const mealIssue = turnoClockMealIssue(target.markings);
   if (mealIssue) clockIssues.push({ code: "MEAL_INTERVAL", message: mealIssue });
   const assignmentIssues = manualAssignmentIssues(nextInput);

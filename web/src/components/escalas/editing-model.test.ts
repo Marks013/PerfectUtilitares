@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { visibleDates } from "@/lib/escalas/dates";
-import { applyRosterChanges, inspectRosterChanges, isCurrentRosterChange, swapRosterDays } from "./roster-model";
+import { applyRosterChanges, inspectRosterChanges, isCurrentRosterChange, rosterFixedRestOption, swapRosterDays } from "./roster-model";
 import { changeBranchWeeklyHours, newEmployee, newInput } from "./workspace-model";
 
 function sample() {
@@ -17,6 +17,40 @@ function sample() {
 }
 
 describe("monthly roster editing and operational feedback", () => {
+  it("fixa o dia escolhido no slot disponível e mantém as demais decisões da grade", () => {
+    const input = sample();
+    const person = { ...input.employees[0], offMode: "MIXED" as const, fixedOffDays: [3], fixedRestSlots: [
+      { weekday: 1, enabled: false }, { weekday: 3, enabled: true },
+    ] satisfies NonNullable<(typeof input.employees)[number]["fixedRestSlots"]> };
+    const option = rosterFixedRestOption(input, person, "2026-11-03");
+    expect(option?.employee).toMatchObject({ offMode: "FIXED", fixedOffDays: [1, 3], fixedRestSlots: [
+      { weekday: 1, enabled: true }, { weekday: 3, enabled: true },
+    ] });
+    expect(person.fixedOffDays).toEqual([3]);
+    expect(rosterFixedRestOption(input, option?.employee ?? person, "2026-11-05")?.message).toContain("já é uma folga fixa");
+    expect(rosterFixedRestOption(input, option?.employee ?? person, "2026-11-04")?.message).toContain("dois dias fixos");
+    const next = applyRosterChanges(input, [{ employeeId: person.id, date: "2026-11-03", kind: "OFF", locked: false }]);
+    expect(next.assignments[0]).toMatchObject({ kind: "OFF", locked: false });
+    expect(next.assignments[1]).toEqual(input.assignments[1]);
+    expect(input.assignments[0].kind).toBe("WORK");
+  });
+
+  it("impede manter uma terceira folga, fixar sábado restrito e editar fora do recorte", () => {
+    const input = sample();
+    const person = { ...input.employees[0], offMode: "MIXED" as const, fixedOffDays: [1] };
+    expect(rosterFixedRestOption({ ...input, branchCode: "02" }, person, "2026-11-04")?.message).toContain("domingo fechado");
+    expect(rosterFixedRestOption({ ...input, restRulesVersion: 3 }, person, "2026-11-07")?.message).toContain("sábado");
+    expect(rosterFixedRestOption({ ...input, generationMode: "HOURS_ONLY" }, person, "2026-11-04")).toBeNull();
+    expect(rosterFixedRestOption({ ...input, scheduleWorkbookDates: ["2026-11-13"] }, person, "2026-11-04")).toBeNull();
+    input.assignments.push(
+      { employeeId: person.id, date: "2026-11-04", kind: "OFF", locked: false },
+      { employeeId: person.id, date: "2026-11-05", kind: "OFF", locked: false },
+    );
+    const variable = input.employees[0];
+    expect(rosterFixedRestOption(input, variable, "2026-11-03")?.message).toContain("semana já tem duas folgas");
+    expect(rosterFixedRestOption(input, variable, "2026-11-04")?.employee?.fixedOffDays).toEqual([2]);
+  });
+
   it("keeps the whole visible month without generating technical days", () => {
     const input = sample();
     input.assignments.push({ employeeId: "1", date: "2026-12-05", kind: "OFF", locked: true });

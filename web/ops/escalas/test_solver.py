@@ -772,6 +772,11 @@ class SolverTests(unittest.TestCase):
         data = fixture(weeks=2)
         person = data["employees"][0]
         person.update(offMode="FIXED", fixedOffDays=[0, 6], offPattern="CONSECUTIVE")
+        data["assignments"] = [
+            {"employeeId": "p0", "date": "2026-11-02", "kind": "OFF", "locked": False},
+            {"employeeId": "p0", "date": "2026-11-03", "kind": "WORK", "shiftId": "day", "locked": True},
+            {"employeeId": "p0", "date": "2026-11-04", "kind": "OFF", "locked": False},
+        ]
         for entry in person["history"]:
             if date.fromisoformat(entry["date"]).weekday() in (0, 6):
                 entry.update(kind="OFF"); entry.pop("shiftId", None)
@@ -781,6 +786,7 @@ class SolverTests(unittest.TestCase):
         self.assert_feasible(result)
         self.assertEqual([a["date"] for a in result["assignments"] if a["kind"] == "OFF"],
                          ["2026-11-02", "2026-11-08", "2026-11-09", "2026-11-15"])
+        self.assertIn(data["assignments"][1], result["assignments"])
         data["policy"]["holidayDates"] = ["2026-11-16"]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 

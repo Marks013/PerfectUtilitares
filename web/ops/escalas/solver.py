@@ -312,7 +312,22 @@ def _is_mixed_42_long_shift(shift):
             and first["end"] == meal["start"] and meal["end"] == second["start"])
 
 
+def exceeds_work_block_limit(shift):
+    block_start = block_end = None
+    for segment in shift["segments"]:
+        if segment["kind"] == "BREAK":
+            continue
+        if block_end is None or segment["start"] > block_end:
+            block_start = segment["start"]
+        block_end = segment["end"]
+        if block_end - block_start > REFERENCE["workBlockMaximumMinutes"]:
+            return True
+    return False
+
+
 def admissible(shift, policy, day, mixed_42=False):
+    if exceeds_work_block_limit(shift):
+        return False
     paid, _start, _end = shift_metrics(shift)
     stage = "second" if day >= TRANSITION_40_DATE else "first" if day >= TRANSITION_42_DATE else "before"
     ceiling = REFERENCE["dailyMinutes"][stage]
@@ -441,6 +456,12 @@ def _solve(data, control=None, started=None):
         control.checkpoint()
     weeks = planning_weeks(data)
     dates = [day for week in weeks for day in week['dates']]
+    imported_dates = set(data.get("scheduleWorkbookDates") or ())
+    visible = _coverage_month(data)
+    workbook_history = ({day for day in dates if not visible or day.startswith(visible + "-")} - imported_dates
+                        if imported_dates else set())
+    if workbook_history:
+        data = {**data, "demands": [demand for demand in data["demands"] if demand["date"] not in workbook_history]}
     cutover = is_december_cutover(data)
     civil_month = is_civil_month_period(data)
     icaraima_rests = icaraima_december_rest_dates(data)
@@ -451,20 +472,23 @@ def _solve(data, control=None, started=None):
               "_visibleMonth": _coverage_month(data),
               "_planningWeekStartsOn": planning_week_starts_on(data),
               "_restRulesVersion": data.get('restRulesVersion', 1),
-              "_generationMode": data.get('generationMode'), "_icaraimaDecemberRestDates": icaraima_rests}
+              "_generationMode": data.get('generationMode'), "_icaraimaDecemberRestDates": icaraima_rests,
+              "_workbookHistoryDates": workbook_history}
     mixed_sectors = set(data.get("mixed42Sectors", [])) if data["defaultWeeklyHours"] == 42 else set()
     mixed_people = set()
     shifts = {s["id"]: s for s in data["shifts"]}
     metrics = {key: shift_metrics(value) for key, value in shifts.items()}
     baseline = {(a["employeeId"], a["date"]): a for a in data["assignments"]}
     closed_dates = set(policy["closedDates"])
-    paid_holidays = paid_holiday_dates(policy)
+    paid_holidays = paid_holiday_dates(policy) - workbook_history
 
     @lru_cache(maxsize=None)
     def shift_calendar(sid, day, mixed_42=False):
         # Shift legality and calendar closures are shared within a profile.
         # Keep the cache per solve; absence and locked choices stay person-specific.
         shift = shifts[sid]
+        if day in workbook_history:
+            return occupied_dates(day, shift), False
         if not admissible(shift, policy, day, mixed_42):
             return None
         occupied = occupied_dates(day, shift)
@@ -507,7 +531,7 @@ def _solve(data, control=None, started=None):
             reference_shifts = []
             for sid in person["shiftIds"]:
                 duration = metrics[sid][0]
-                if duration not in durations:
+                if duration not in durations and not exceeds_work_block_limit(shifts[sid]):
                     reference_shifts.append(sid)
                     durations.add(duration)
         active[pid] = [d for d in dates if person["activeFrom"] <= d
@@ -516,6 +540,9 @@ def _solve(data, control=None, started=None):
             if control is not None:
                 control.checkpoint()
             key, old = (pid, day), baseline.get((pid, day))
+            historical = day in workbook_history
+            if historical and old is None:
+                return _contract_conflict(started, "Há dias fora do período da planilha sem registro na grade anterior.")
             absent = old is not None and old["kind"] == "ABSENCE"
             holiday = (old is not None and old['kind'] == 'HOLIDAY'
                        or day in paid_holidays and data.get('generationMode') != 'HOURS_ONLY') and not absent
@@ -523,11 +550,12 @@ def _solve(data, control=None, started=None):
             work[key] = model.new_bool_var(f"w:{pid}:{day}")
             current = {}
             closed = day in closed_dates
-            manual = person.get('manualShiftByDate', {}).get(day)
+            manual = person.get('manualShiftByDate', {}).get(day) if not historical else None
             # Restrict actual model choices before hours, rest, coverage and hints.
             # A dated preference does not force WORK or create a lock.
-            allowed = [manual] if manual is not None else reference_shifts
-            if (manual is None and old and old.get("locked") and old["kind"] == "WORK"
+            allowed = ([old["shiftId"]] if old["kind"] == "WORK" else []) if historical else (
+                [manual] if manual is not None else reference_shifts)
+            if (not historical and manual is None and old and old.get("locked") and old["kind"] == "WORK"
                     and old.get("shiftId") in shifts and old["shiftId"] not in allowed):
                 # An existing explicit lock authorizes only its own local shift/day,
                 # including targets outside the normal base. It never widens other days.
@@ -541,28 +569,28 @@ def _solve(data, control=None, started=None):
                     continue
                 occupied, overlaps_closure = calendar
                 current[sid] = model.new_bool_var(f"s:{pid}:{day}:{sid}")
-                if closed or overlaps_closure or any(baseline.get((pid, d), {}).get("kind") == "ABSENCE" for d in occupied):
+                if not historical and (closed or overlaps_closure or any(baseline.get((pid, d), {}).get("kind") == "ABSENCE" for d in occupied)):
                     conflicts.track(model.add(current[sid] == 0), "AVAILABILITY")
             choices[key] = current
             if untimed:
-                if closed or not untimed_admissible(policy, day):
+                if not historical and (closed or not untimed_admissible(policy, day)):
                     conflicts.track(model.add(work[key] == 0), "AVAILABILITY")
             else:
                 conflicts.track(model.add(work[key] == sum(current.values())), "AVAILABILITY")
             conflicts.track(model.add(work[key] + off[key] == (0 if absent or holiday else 1)), "AVAILABILITY")
             weekday = date.fromisoformat(day).weekday()
-            if _saturday_off_forbidden(data, day, old):
+            if not historical and _saturday_off_forbidden(data, day, old):
                 conflicts.track(model.add(off[key] == 0), 'BLOCKS')
             if data.get('generationMode') == 'HOURS_ONLY':
                 conflicts.track(model.add(off[key] == int(old['kind'] == 'OFF')), 'BLOCKS')
                 conflicts.track(model.add(work[key] == int(old['kind'] in ('WORK', 'DUTY'))), 'BLOCKS')
-            if weekday in person["fixedOffDays"] and not absent and not holiday:
+            if not historical and weekday in person["fixedOffDays"] and not absent and not holiday:
                 conflicts.track(model.add(off[key] == 1), "BLOCKS")
-            if holiday_rest_forbidden(policy, day):
+            if not historical and holiday_rest_forbidden(policy, day):
                 conflicts.track(model.add(off[key] == 0), "AVAILABILITY")
-            if december_holiday_rest_forbidden(policy, person, day, old):
+            if not historical and december_holiday_rest_forbidden(policy, person, day, old):
                 conflicts.track(model.add(off[key] == 0), "REST")
-            if old and old.get("locked") and not absent:
+            if old and (historical or old.get("locked")) and not absent:
                 lock_start = len(model.proto.constraints)
                 if old["kind"] == "HOLIDAY" and holiday:
                     pass
@@ -591,6 +619,8 @@ def _solve(data, control=None, started=None):
             people_changed.append(changed_person)
         for index, week in enumerate(weeks):
             group = [d for d in week['dates'] if d in active[pid]]
+            if group and all(day in workbook_history for day in group):
+                continue
             absences = [d for d in group if baseline.get((pid, d), {}).get("kind") == "ABSENCE"]
             holidays_in_group = {d for d in group if baseline.get((pid, d), {}).get('kind') == 'HOLIDAY'
                                  or d in paid_holidays and data.get('generationMode') != 'HOURS_ONLY'}
@@ -630,12 +660,12 @@ def _solve(data, control=None, started=None):
         _streaks(model, person, dates, work, off, boundary, active[pid], policy, baseline=baseline)
         _rest(model, person, dates, active[pid], choices, off, boundary, metrics, policy)
         civil_weekends = _civil_rest(model, person, dates, active[pid], choices, work, off, boundary, shifts,
-                                     lambda sid, day: shift_calendar(sid, day, day in mixed_days))
+                                     lambda sid, day: shift_calendar(sid, day, day in mixed_days), workbook_history)
         conflicts.track_range(model, rest_start, "REST")
         for day in active[pid]:
             if control is not None:
                 control.checkpoint()
-            if person["offPattern"] == "CONSECUTIVE":
+            if person["offPattern"] == "CONSECUTIVE" and day not in workbook_history:
                 neighbors = []
                 for delta in (-1, 1):
                     adjacent = (date.fromisoformat(day) + timedelta(days=delta)).isoformat()
@@ -1379,7 +1409,7 @@ def _variable_rest_streaks(model, person, dates, off, prior, active, baseline, p
     if person['offMode'] != 'VARIABLE':
         return
     pid = person['id']
-    active_set = set(active)
+    active_set = set(active) - set(policy.get('_workbookHistoryDates', ()))
     closed_holidays = paid_holiday_dates(policy)
     first = (date.fromisoformat(dates[0]) - timedelta(days=2)).isoformat()
     last = (date.fromisoformat(dates[-1]) + timedelta(days=2)).isoformat()
@@ -1414,12 +1444,13 @@ def _rest_spacing(model, employees, dates, off, baseline, history, policy, value
 def _streaks(model, person, dates, work, off, prior, active, policy, baseline=None):
     pid = person["id"]
     _variable_rest_streaks(model, person, dates, off, prior, active, baseline or {}, policy)
+    mutable_dates = set(active) - set(policy.get('_workbookHistoryDates', ()))
     first = (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
     timeline = days_between(first, max([dates[-1], *prior]))
     maximum = min(5, policy["maxConsecutiveWorkDays"])
     for end in range(maximum, len(timeline)):
         window = timeline[end - maximum:end + 1]
-        if not any(d in active for d in window):
+        if mutable_dates.isdisjoint(window):
             continue
         terms = [work.get((pid, d), int(prior.get(d, {}).get("kind") in ("WORK", "DUTY"))) for d in window]
         model.add(sum(terms) <= maximum)
@@ -1427,7 +1458,7 @@ def _streaks(model, person, dates, work, off, prior, active, policy, baseline=No
     maximum = sunday_limit(person)
     for end in range(maximum, len(sundays)):
         window = sundays[end - maximum:end + 1]
-        if any(d in active for d in window):
+        if not mutable_dates.isdisjoint(window):
             model.add(sum(work.get((pid, d), int(prior.get(d, {}).get("kind") in ("WORK", "DUTY")))
                           for d in window) <= maximum)
 
@@ -1534,6 +1565,7 @@ def _rest(model, person, dates, active_days, choices, off, prior, metrics, polic
     if has_no_clock(person):
         return  # No timestamps exist to establish an hourly rest interval.
     pid = person["id"]
+    current_dates = set(dates) - set(policy.get('_workbookHistoryDates', ()))
     holidays = paid_holiday_dates(policy)
     events = {}
     first_relevant = (date.fromisoformat(dates[0]) - timedelta(days=5)).isoformat()
@@ -1567,7 +1599,7 @@ def _rest(model, person, dates, active_days, choices, off, prior, metrics, polic
             delta = next_ordinal - ordinal
             if delta > 5:
                 break
-            if not (dates[0] <= day <= dates[-1] or dates[0] <= next_day <= dates[-1]):
+            if day not in current_dates and next_day not in current_dates:
                 continue
             conditions = [v for v in (present, next_present) if not isinstance(v, int)]
             if earliest - latest < policy['minInterShiftMinutes']:
@@ -1581,8 +1613,10 @@ def _rest(model, person, dates, active_days, choices, off, prior, metrics, polic
                     model.add(begin - finish >= policy['minWeeklyRestMinutes']).only_enforce_if(enforcement)
 
 
-def _civil_rest(model, person, dates, active_days, choices, work, off, prior, shifts, shift_calendar):
+def _civil_rest(model, person, dates, active_days, choices, work, off, prior, shifts, shift_calendar,
+                workbook_history=frozenset()):
     pid = person["id"]
+    current_dates = set(dates) - workbook_history
     weekend_terms = {}
     untimed = has_no_clock(person)
     for day in active_days:
@@ -1590,9 +1624,10 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
             weekend_terms.setdefault(day, []).append(work[pid, day])
         for sid, variable in choices[pid, day].items():
             for occupied in shift_calendar(sid, day)[0]:
-                if occupied != day and (pid, occupied) in off:
+                crosses_scope = day in current_dates or occupied in current_dates
+                if occupied != day and crosses_scope and (pid, occupied) in off:
                     model.add(variable + off[pid, occupied] <= 1)
-                if occupied != day and prior.get(occupied, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
+                if occupied != day and crosses_scope and prior.get(occupied, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
                     model.add(variable == 0)
                 if date.fromisoformat(occupied).weekday() in (5, 6):
                     weekend_terms.setdefault(occupied, []).append(variable)
@@ -1601,7 +1636,7 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
             continue
         occupied_days = {day} if assignment["kind"] == "DUTY" else occupied_dates(day, shifts[assignment["shiftId"]])
         for occupied in occupied_days:
-            if (pid, occupied) in off:
+            if occupied in current_dates and (pid, occupied) in off:
                 model.add(off[pid, occupied] == 0)
             if date.fromisoformat(occupied).weekday() in (5, 6):
                 weekend_terms.setdefault(occupied, []).append(1)
@@ -1622,7 +1657,7 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
     cap = sunday_limit(person)
     for end in range(cap, len(sundays)):
         group = sundays[end - cap:end + 1]
-        if any(dates[0] <= day <= dates[-1] for day in group):
+        if not current_dates.isdisjoint(group):
             model.add(sum(occupied_weekends[d] for d in group) <= cap)
     return occupied_weekends
 

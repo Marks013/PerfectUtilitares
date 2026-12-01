@@ -53,6 +53,13 @@ describe("December holiday rest during recalculation", () => {
     expect(saved.assignments[0].date).toBe("2026-12-24");
   });
 
+  it("keeps hidden workbook rests while checking a holiday neighbor inside the selection", () => {
+    const saved = { ...fixture(), scheduleWorkbookDates: ["2026-12-26", "2026-12-27"] };
+    expect(hasBlockingDecemberHolidayRest(saved, saved)).toBe(false);
+    const extra = { ...saved, assignments: [...saved.assignments, { ...saved.assignments[0], date: "2026-12-26" }] };
+    expect(hasBlockingDecemberHolidayRest(saved, extra)).toBe(true);
+  });
+
   it("preserves an existing rest for an hours-only recalculation", () => {
     const saved = { ...fixture(), generationMode: "HOURS_ONLY" as const };
     expect(hasBlockingDecemberHolidayRest(saved, saved)).toBe(false);

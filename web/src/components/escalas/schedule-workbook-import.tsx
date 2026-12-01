@@ -142,7 +142,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         <div>
           <h3 id={previewTitleId} className={styles.sectionTitle}>Prévia da importação</h3>
           <p className={styles.muted} role="status">
-            <strong>Dias da importação:</strong> {preview.dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join("; ")}. Os demais dias permanecem como estão.
+            <strong>Dias da importação:</strong> {preview.dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join(", ")}. A grade e os arquivos mostrarão este recorte. Os demais dias ficam no histórico.
           </p>
         </div>
         <dl className={styles.workbookCounts}>
@@ -153,12 +153,15 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         {preview.preserved > 0 && <p className={styles.muted}>Datas protegidas preservadas: {preview.preserved}.</p>}
         {preview.fixed.length > 0 && <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Folgas fixas identificadas ({preview.fixed.length})</summary>
+          <p className={styles.muted}>Confira se essas recorrências correspondem às folgas fixas da equipe.</p>
           <ul className={styles.workbookList}>{preview.fixed.map(item => <li key={item.registration}>Matrícula {item.registration}: {item.days.length ? item.days.join(" e ") : "folgas em rodízio"}</li>)}</ul>
         </details>}
         {preview.newShifts.length > 0 && <div className={styles.stackSmall}>
-          <p className={styles.fieldLabel}>Horários a cadastrar</p>
+          <p className={styles.fieldLabel}>{preview.registersNewShifts === false ? "Novos horários do rascunho" : "Horários a cadastrar"}</p>
           <ul className={styles.workbookList}>{preview.newShifts.map(marks => <li key={marks.join(" ")}>{markingLabel(marks)}</li>)}</ul>
-          <Check label="Criar esses horários e usar na escala" checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />
+          {preview.registersNewShifts === false && <p className={styles.muted}>Esses horários serão usados neste rascunho. O código permanente é cadastrado pela administração.</p>}
+          <Check label={preview.registersNewShifts === false ? "Usar esses horários neste rascunho" : "Criar esses horários e usar na escala"}
+            checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />
         </div>}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>

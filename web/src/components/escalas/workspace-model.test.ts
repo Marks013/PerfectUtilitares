@@ -160,12 +160,15 @@ describe("Escalas workspace model", () => {
     expect(addDate("2024-03-01", -1)).toBe("2024-02-29");
   });
 
-  it.each(["", "2026-13", "2026-00", "26-10", "1999-12", "2000-01", "2099-12", "2100-01"])(
+  it.each(["", "2026-13", "2026-00", "26-10", "1999-12", "2100-01"])(
     "rejects an invalid month: %s",
     (month) => {
       expect(() => monthPeriod(month)).toThrow();
     },
   );
+  it.each(["2000-01", "2099-12"])("allows an edge month of the supported period: %s", month => {
+    expect(monthPeriod(month)).toEqual({ startDate: `${month}-01`, endDate: `${month}-31` });
+  });
 
   it("preserves exact minute displays and explicit next-day offsets", () => {
     expect(clock(504)).toBe("08:24");

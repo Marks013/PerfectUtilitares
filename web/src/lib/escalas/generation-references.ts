@@ -1,6 +1,22 @@
 import { civilNightWorkMinutes } from "./preparation";
+import { workbookHistoryDates } from "./dates";
+import { stableEscalaJson } from "./operational-input-policy";
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
+import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "./types";
+
+export function preservesWorkbookHistory(previous: EscalaInput, assignments: EscalaInput["assignments"]): boolean {
+  const history = workbookHistoryDates(previous);
+  if (!history.size) return true;
+  const key = (day: EscalaInput["assignments"][number]) => `${day.employeeId}\0${day.date}`;
+  const baseline = new Map(previous.assignments.filter(day => history.has(day.date)).map(day => [key(day), day]));
+  const selected = assignments.filter(day => history.has(day.date));
+  const candidate = new Map(selected.map(day => [key(day), day]));
+  return selected.length === candidate.size && candidate.size === baseline.size && [...candidate].every(([id, day]) => {
+    const original = baseline.get(id);
+    return Boolean(original && stableEscalaJson(day) === stableEscalaJson(original));
+  });
+}
 
 /** Small, pure helpers shared by generation and independent output validation. */
 export function paidMinutes(shift: EscalaShift): number {
@@ -37,7 +53,7 @@ export function restOnlyReferences(person: EscalaEmployee, shifts: Map<string, E
   const references = new Map<number, string>();
   for (const id of person.shiftIds) {
     const candidate = shifts.get(id);
-    if (!candidate) continue;
+    if (!candidate || exceedsShiftWorkBlock(candidate)) continue;
     const minutes = paidMinutes(candidate), previous = references.get(minutes);
     const existing = previous ? shifts.get(previous) : undefined;
     const a = distance(candidate), b = existing ? distance(existing) : null;
@@ -48,6 +64,8 @@ export function restOnlyReferences(person: EscalaEmployee, shifts: Map<string, E
 
 /** Independently reject free-day clock substitutions even if the transport returns a valid-shaped result. */
 export function matchesRestOnlyReferences(input: EscalaInput, assignments: EscalaInput["assignments"]): boolean {
+  if (!preservesWorkbookHistory(input, assignments)) return false;
+  const history = workbookHistoryDates(input);
   if (manualAssignmentIssues({ ...input, assignments }, input.assignments).length) return false;
   const fixedReference = (person: EscalaEmployee) => person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined;
   if (input.generationMode !== "REST_ONLY" && !input.employees.some(fixedReference)) return true;
@@ -60,12 +78,12 @@ export function matchesRestOnlyReferences(input: EscalaInput, assignments: Escal
     const fixed = fixedReference(person);
     for (const id of fixed ? [fixed] : person.shiftIds) {
       const shift = shifts.get(id);
-      if (shift && !byDuration.has(paidMinutes(shift))) byDuration.set(paidMinutes(shift), id);
+      if (shift && !exceedsShiftWorkBlock(shift) && !byDuration.has(paidMinutes(shift))) byDuration.set(paidMinutes(shift), id);
     }
     return [person.id, byDuration];
   }));
   return assignments.every(day => {
-    if (day.kind !== "WORK") return true;
+    if (day.kind !== "WORK" || history.has(day.date)) return true;
     const person = employees.get(day.employeeId);
     if (person?.planningEnabled === false) return true;
     const selected = person && manualShiftAt(person, day.date);

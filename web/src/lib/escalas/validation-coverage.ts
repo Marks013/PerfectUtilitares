@@ -4,14 +4,15 @@ import { operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaIssue } from "./types";
 
 /** Coverage and staffing references are independent of journey validation. */
-export function validateCoverage(rawInput: EscalaInput, presence = buildCoveragePresence(rawInput)): { issues: EscalaIssue[]; minimumCoverageMargin: number | null } {
+export function validateCoverage(rawInput: EscalaInput, presence = buildCoveragePresence(rawInput), scope?: readonly string[]): { issues: EscalaIssue[]; minimumCoverageMargin: number | null } {
   const input = operationalEscalaInput(rawInput);
   const issues: EscalaIssue[] = [];
   let minimumCoverageMargin: number | null = null;
-  const visible = new Set(visibleDates(input));
+  const visible = new Set(scope ?? visibleDates(input));
   const timelines = new Map<string, ReturnType<typeof coverageTimeline>>();
   const emptyReported = new Set<string>();
   for (const demand of input.demands) {
+    if (scope && !visible.has(demand.date)) continue;
     const key = demand.date + "\0" + demand.sector;
     let timeline = timelines.get(key);
     if (!timeline) { timeline = coverageTimeline(input, demand.date, demand.sector, presence); timelines.set(key, timeline); }
@@ -46,7 +47,7 @@ export function validateCoverage(rawInput: EscalaInput, presence = buildCoverage
   const demandedDates = new Set(input.demands.map((demand) => `${demand.sector}\0${demand.date}`));
   for (const sector of new Set(input.employees.filter((person) => person.planningEnabled !== false && (person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")).map((person) => person.sector).filter(Boolean))) {
     const members = input.employees.filter((person) => person.planningEnabled !== false && (person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING") && person.sector === sector);
-    const missing = dateRange(input.startDate, input.endDate).filter((day) => !input.policy.closedDates.includes(day)
+    const missing = (scope ?? dateRange(input.startDate, input.endDate)).filter((day) => !input.policy.closedDates.includes(day)
       && members.some((person) => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))
       && !demandedDates.has(`${sector}\0${day}`));
     if (missing.length) issues.push({ code: "COVERAGE_PENDING", severity: "PENDING", date: missing[0], message: `Setor ${sector}: ${missing.length} data(s) sem referência de cobertura, a partir de ${missing[0]}. A presença pode ser consultada por horário; não é possível concluir se atende à necessidade operacional nessas datas.` });
