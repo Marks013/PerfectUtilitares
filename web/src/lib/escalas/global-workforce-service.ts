@@ -21,7 +21,7 @@ import { branchWorkforceClockId, validateBranchWorkforceShift, validateDefaultWo
 import { applyEscalaWorkforceFpre136 } from "./global-workforce-team-import";
 import { type ImportOptions, previewEscalaImport } from "./import";
 import { dailyMinuteCeiling, legalWeeklyHours } from "./labor-rules";
-import { getActiveTurnoCatalogEntry } from "./shift-catalog/catalog";
+import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, getActiveTurnoCatalogEntry, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { clockMinutes, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
@@ -33,6 +33,8 @@ const date = z.string().refine(isDate);
 const clock = z.string().length(5).refine(value => clockMinutes(value) !== null);
 const maxRevision = 2_147_483_647;
 const expectedRevision = z.number().int().positive().max(maxRevision);
+const permanentCode = z.number().int().min(1500).max(2_000_000_000);
+const fourMarks = z.tuple([clock, clock, clock, clock]);
 const fields = {
   branchCode: branch,
   registration,
@@ -57,11 +59,15 @@ const commandSchema = z.discriminatedUnion("action", [
     previousStartDate: date.optional(),
   }),
   z.strictObject({ action: z.literal("SET_PERSON_SHIFT"), ...fields,
-    shiftId: z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u) }),
+    shiftId: z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u).optional(),
+    catalogCode: permanentCode.optional(), expectedMarkings: fourMarks.optional(),
+  }).refine(value => value.shiftId !== undefined
+    ? value.catalogCode === undefined && value.expectedMarkings === undefined
+    : value.catalogCode !== undefined && value.expectedMarkings !== undefined),
   z.strictObject({ action: z.literal("ADD_BRANCH_SHIFT"), branchCode: branch, expectedRevision,
-    catalogCode: z.number().int().min(1500).max(2_000_000_000), expectedMarkings: z.tuple([clock, clock, clock, clock]), confirm: z.literal(true) }),
+    catalogCode: permanentCode, expectedMarkings: fourMarks, confirm: z.literal(true) }),
   z.strictObject({ action: z.literal("CREATE_BRANCH_SHIFT"), branchCode: branch, expectedRevision,
-    markings: z.tuple([clock, clock, clock, clock]), confirm: z.literal(true) }),
+    markings: fourMarks, confirm: z.literal(true) }),
   z.strictObject({ action: z.literal("REMOVE_ABSENCE"), ...fields, startDate: date }),
   z.strictObject({ action: z.literal("SET_RETURN_DATE"), ...fields, startDate: date, returnDate: date }),
   z.strictObject({ action: z.literal("DISMISS_PERSON"), ...fields, dismissedFrom: date }),
@@ -183,7 +189,7 @@ const workforceDate = new Intl.DateTimeFormat("sv-SE", {
 const paid = (shift: EscalaShift) => shift.segments.reduce((sum, segment) =>
   sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
 
-function setPersonShift(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, shiftId: string): EscalaWorkforceSnapshot {
+function setPersonShift(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, shift: EscalaShift): EscalaWorkforceSnapshot {
   const employee = person.employee;
   const today = workforceDate.format(new Date());
   if (person.listed === false || (person.dismissedFrom && person.dismissedFrom <= today) || employee.activeFrom > today
@@ -201,9 +207,8 @@ function setPersonShift(snapshot: EscalaWorkforceSnapshot, person: WorkforcePers
   }
 
   const shifts = snapshot.catalogs.find(catalog => catalog.branchCode === person.branchCode)?.shifts ?? [];
-  const shift = shifts.find(item => item.id === shiftId);
-  if (!shift) throw new EscalaError(404, "ESCALA_WORKFORCE_SHIFT_NOT_FOUND", "O horário não consta no catálogo desta filial.");
   const duration = validateDefaultWorkforceShift(shift, today);
+  const shiftId = shift.id;
 
   const existingIds = employee.fixedImportedShiftId ? [employee.fixedImportedShiftId] : employee.originalShiftIds ?? employee.shiftIds;
   const existing = shifts.filter(item => existingIds.includes(item.id)).map(paid);
@@ -231,42 +236,67 @@ function findBranchCatalog(snapshot: EscalaWorkforceSnapshot, branchCode: string
 }
 
 function appendBranchClock(snapshot: EscalaWorkforceSnapshot, catalog: ReturnType<typeof findBranchCatalog>,
-  markings: TurnoClockMarks, catalogCode: number | null): EscalaWorkforceSnapshot {
-  const key = markingKey(markings);
-  if (catalog.shifts.some(existing => {
+  markings: TurnoClockMarks, catalogCode: number, canonical = false) {
+  const shiftId = branchWorkforceClockId(catalog.branchCode, markings);
+  const today = workforceDate.format(new Date());
+  const shift = manualCatalogShift({ catalogCode, shiftId, markings, effectiveFrom: today, effectiveUntil: today });
+  const sameClock = (existing: EscalaShift) => {
     const result = markingsFromShift(existing);
-    return result.ok && markingKey(result.markings) === key;
-  })) return snapshot;
+    return result.ok && markingKey(result.markings) === markingKey(markings);
+  };
+  const existing = catalog.shifts.find(item => item.id === shiftId);
+  if (existing && !sameClock(existing)) {
+    throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "O horário conflita com uma referência existente da filial.");
+  }
+  validateBranchWorkforceShift(shift, today);
+  if (existing || !canonical && catalog.shifts.some(sameClock)) return { snapshot, shift: existing ?? shift };
+  // A foreign/imported ID is not an authority for approval. Keep its historical
+  // references, and create at most one context-bound alias for active choices.
   if (catalog.shifts.length >= 120) {
     throw new EscalaError(422, "ESCALA_SHIFT_LIMIT", "O catálogo da filial atingiu o limite de 120 horários.");
   }
-  // Both entry points store a workforce clock, not a permanent company code.
-  const shiftId = catalogCode === null ? branchWorkforceClockId(catalog.branchCode, markings)
-    : `global-clock-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
-  if (catalog.shifts.some(existing => existing.id === shiftId)) {
-    throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "O horário conflita com uma referência existente da filial.");
-  }
-  const today = workforceDate.format(new Date());
-  const shift = manualCatalogShift({ catalogCode, shiftId, markings, effectiveFrom: today, effectiveUntil: today });
-  validateBranchWorkforceShift(shift, today);
 
-  return { ...snapshot, catalogs: snapshot.catalogs.map(item => item === catalog ? {
+  const next = { ...snapshot, catalogs: snapshot.catalogs.map(item => item === catalog ? {
     ...item, shifts: [...item.shifts, shift],
   } : item) };
+  return { snapshot: next, shift };
 }
 
-async function addBranchShift(tx: Prisma.TransactionClient, actor: EscalaActor, snapshot: EscalaWorkforceSnapshot,
-  command: Extract<ManualCommand, { action: "ADD_BRANCH_SHIFT" }>) {
-  const catalog = findBranchCatalog(snapshot, command.branchCode);
-  const entry = await getActiveTurnoCatalogEntry(actor, command.catalogCode, tx);
-  if (markingKey(command.expectedMarkings) !== markingKey(entry.markings)) {
-    throw new EscalaError(409, "TURNO_CATALOG_STALE", "O código agora corresponde a outro horário. Atualize o catálogo da empresa antes de confirmar.");
+async function expectedCatalogClock(tx: Prisma.TransactionClient, actor: EscalaActor, catalogCode: number, expectedMarkings: TurnoClockMarks) {
+  const entry = await getActiveTurnoCatalogEntry(actor, catalogCode, tx);
+  if (markingKey(expectedMarkings) !== markingKey(entry.markings)) {
+    throw new EscalaError(409, "TURNO_CATALOG_STALE", "O código agora corresponde a outro horário. Atualize o catálogo antes de confirmar.");
   }
-  return appendBranchClock(snapshot, catalog, entry.markings, entry.code);
+  return entry;
+}
+
+async function resolvePersonClock(tx: Prisma.TransactionClient, actor: EscalaActor, snapshot: EscalaWorkforceSnapshot,
+  person: WorkforcePerson, command: Extract<ManualCommand, { action: "SET_PERSON_SHIFT" }>) {
+  const catalog = findBranchCatalog(snapshot, person.branchCode);
+  await lockGlobalTurnoCatalog(tx);
+  const entry = command.catalogCode !== undefined && command.expectedMarkings
+    ? await expectedCatalogClock(tx, actor, command.catalogCode, command.expectedMarkings)
+    : await resolveLegacyPersonClock(tx, actor, catalog, command.shiftId);
+  const selected = appendBranchClock(snapshot, catalog, entry.markings, entry.code, true);
+  return setPersonShift(selected.snapshot, person, selected.shift);
+}
+
+async function resolveLegacyPersonClock(tx: Prisma.TransactionClient, actor: EscalaActor,
+  catalog: ReturnType<typeof findBranchCatalog>, shiftId: string | undefined) {
+  const old = catalog.shifts.find(item => item.id === shiftId);
+  if (!old) throw new EscalaError(404, "ESCALA_WORKFORCE_SHIFT_NOT_FOUND", "O horário não consta no catálogo desta filial.");
+  validateDefaultWorkforceShift(old, workforceDate.format(new Date()));
+  const result = markingsFromShift(old);
+  const registered = result.ok ? await findTurnoCatalogMarkings(actor, result.markings, tx) : null;
+  if (!result.ok || !registered || registered.archived) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_CATALOG_REQUIRED",
+      "Esse horário não possui código ativo no catálogo. Selecione um horário do catálogo do sistema.");
+  }
+  return { code: registered.code, markings: result.markings };
 }
 
 function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson,
-  command: Exclude<ManualCommand, { action: "CREATE_PERSON" | "ADD_BRANCH_SHIFT" | "CREATE_BRANCH_SHIFT" }>): EscalaWorkforceSnapshot {
+  command: Exclude<ManualCommand, { action: "CREATE_PERSON" | "ADD_BRANCH_SHIFT" | "CREATE_BRANCH_SHIFT" | "SET_PERSON_SHIFT" }>): EscalaWorkforceSnapshot {
   switch (command.action) {
     case "UPDATE_PERSON": {
       const { name, sector, role, activeFrom } = command;
@@ -278,8 +308,6 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
     }
     case "SET_ABSENCE":
       return setAbsence(snapshot, person, command);
-    case "SET_PERSON_SHIFT":
-      return setPersonShift(snapshot, person, command.shiftId);
     case "REMOVE_ABSENCE": {
       const absences = snapshot.absences.filter((absence) => absence.registration !== command.registration || absence.startDate !== command.startDate);
       return absences.length === snapshot.absences.length ? snapshot : { ...snapshot, absences };
@@ -314,8 +342,8 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
   const command = parsed.data;
   return prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
-    if (command.action === "ADD_BRANCH_SHIFT") {
-      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores habilitam horários para a filial.");
+    if (command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") {
+      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem cadastrar ou disponibilizar horários nesta filial. Escolha um código ativo do catálogo.");
       await requireEscalaCapability(actor, "settings.manage", undefined, tx);
     } else await requireEscalaCapability(actor, "employee.manage", command.branchCode, tx);
     if (command.action === "SET_PERSON_SHIFT" || command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") {
@@ -324,13 +352,20 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
     const current = await loadSnapshot(tx, actor.tenantId);
     if (current.revision !== command.expectedRevision) throw stale();
     if (command.action === "ADD_BRANCH_SHIFT") {
-      const next = await addBranchShift(tx, actor, current.snapshot, command);
+      const catalog = findBranchCatalog(current.snapshot, command.branchCode);
+      await lockGlobalTurnoCatalog(tx);
+      const entry = await expectedCatalogClock(tx, actor, command.catalogCode, command.expectedMarkings);
+      const next = appendBranchClock(current.snapshot, catalog, entry.markings, entry.code).snapshot;
       return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
     }
     if (command.action === "CREATE_BRANCH_SHIFT") {
       const catalog = findBranchCatalog(current.snapshot, command.branchCode);
-      const next = appendBranchClock(current.snapshot, catalog, command.markings, null);
-      return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
+      const { entries, createdCount } = await ensureTurnoCatalogMarkings(tx, actor, [command.markings]);
+      const entry = entries[0];
+      if (!entry) throw new EscalaError(409, "TURNO_CATALOG_CHANGED", "Não foi possível confirmar o código permanente. Nenhum horário foi cadastrado.");
+      const next = appendBranchClock(current.snapshot, catalog, entry.markings, entry.code).snapshot;
+      const result = await persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
+      return { ...result, changed: result.changed || createdCount > 0 };
     }
     if (command.action === "CREATE_PERSON") {
       return persistChange(tx, actor, current, addWorkforcePerson(current.snapshot, command), command.action, { branchCode: command.branchCode });
@@ -338,7 +373,9 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
     const person = current.snapshot.people.find((item) =>
       item.branchCode === command.branchCode && item.employee.registration === command.registration);
     if (!person) throw new EscalaError(404, "ESCALA_WORKFORCE_PERSON_NOT_FOUND", "Não foi encontrada uma matrícula correspondente nesta filial.");
-    const next = applyManualChange(current.snapshot, person, command);
+    const next = command.action === "SET_PERSON_SHIFT"
+      ? await resolvePersonClock(tx, actor, current.snapshot, person, command)
+      : applyManualChange(current.snapshot, person, command);
     return persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
   }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
 }

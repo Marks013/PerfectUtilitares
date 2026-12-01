@@ -34,6 +34,7 @@ describe("alteração de horário a partir de uma data", () => {
   it.each([administrator, operator])("mostra a data inicial pronta pelos limites do vínculo para $roleLabel", access => {
     const html = render(access);
     expect(html).toContain("O novo horário permanece até a próxima alteração");
+    expect(html).toContain("Escolha no catálogo global");
     expect(html).toContain("Aplicar a partir de");
     expect(html).not.toContain("Aplicar até");
     expect(html).toMatch(/type="date" min="2026-12-08" max="2026-12-20"[^>]*value="2026-12-08"/);

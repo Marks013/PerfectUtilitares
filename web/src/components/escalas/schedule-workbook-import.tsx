@@ -157,15 +157,16 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
           <ul className={styles.workbookList}>{preview.fixed.map(item => <li key={item.registration}>Matrícula {item.registration}: {item.days.length ? item.days.join(" e ") : "folgas em rodízio"}</li>)}</ul>
         </details>}
         {preview.newShifts.length > 0 && <div className={styles.stackSmall}>
-          <p className={styles.fieldLabel}>{preview.registersNewShifts === false ? "Novos horários do rascunho" : "Horários a cadastrar"}</p>
+          <p className={styles.fieldLabel}>Horários sem código no catálogo global</p>
           <ul className={styles.workbookList}>{preview.newShifts.map(marks => <li key={marks.join(" ")}>{markingLabel(marks)}</li>)}</ul>
-          {preview.registersNewShifts === false && <p className={styles.muted}>Esses horários serão usados neste rascunho. O código permanente é cadastrado pela administração.</p>}
-          <Check label={preview.registersNewShifts === false ? "Usar esses horários neste rascunho" : "Criar esses horários e usar na escala"}
-            checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />
+          {preview.registersNewShifts === false
+            ? <p className={styles.muted}>Peça à administração para cadastrar os horários listados e confira a planilha novamente.</p>
+            : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
+              checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />}
         </div>}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
-          <button type="button" className={primaryClass} disabled={disabled || busy || preview.newShifts.length > 0 && !confirmed} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
+          <button type="button" className={primaryClass} disabled={disabled || busy || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
         </div>
       </section>}
     </div>

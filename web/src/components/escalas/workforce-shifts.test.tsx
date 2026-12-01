@@ -5,7 +5,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { Field } from "./controls";
 import { EscalaWorkforcePanel } from "./workforce-panel";
 import { changeWorkforce, readWorkforce, type WorkforceSnapshot } from "./workforce-panel-client";
-import { WorkforceBranchCatalog, WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
+import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
 const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], scope: null as EscalaClientAccess | null }));
 vi.mock("react", async original => ({
@@ -40,7 +40,7 @@ const signal = new AbortController().signal;
 const mutate = vi.fn(async () => true);
 const render = (canEdit = true, person = snapshot.people[0]) => {
   state.cursor = 0;
-  return WorkforceShifts({ canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate });
+  return WorkforceShifts({ branchCode: "07", canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate });
 };
 type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
   onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean };
@@ -73,22 +73,30 @@ describe("horário padrão da base global", () => {
     expect(nodes(EscalaWorkforcePanel({ branchCode: "07" }))[0].props.canAddBranchShifts).toBe(false);
   });
 
-  it("atribui um horário a quem não tem referência somente depois da revisão e confirmação", () => {
+  it("busca no catálogo global e salva apenas depois de confirmar o código para o colaborador", async () => {
+    const marks = ["08:00", "12:00", "14:00", "18:24"];
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ entries: [
+      { code: 1510, name: "Ativo", markings: marks },
+      { code: 1511, name: "Arquivado", markings: marks, archived: true },
+    ], pageSize: 20, nextCursor: null }));
+    vi.stubGlobal("fetch", fetcher);
     const html = renderToStaticMarkup(render());
     expect(html).toContain("nenhum horário definido");
-    expect(html).toContain("08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
-    expect(html).not.toContain(">interno-horario-123<");
     expect(html).toContain("Sincronize os rascunhos");
     expect(html).toContain("planejamentos publicados não mudam");
-    expect(nodes(render()).filter(item => item.type === "select")).toHaveLength(1);
-    nodes(render()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "interno-horario-123" } });
-    expect(mutate).not.toHaveBeenCalled();
+    nodes(render()).find(item => item.type === "input")?.props.onChange?.({ target: { value: "1510" } });
     nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
+    await vi.waitFor(() => expect(nodes(render()).filter(item => item.type === "option")).toHaveLength(2));
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/escalas/turnos?branchCode=07&search=1510&limit=20",
+      expect.objectContaining({ cache: "no-store" }));
+    expect(renderToStaticMarkup(render())).toContain("1510 · 08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
+    nodes(render()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "1510" } });
+    nodes(render()).find(item => item.type === "button" && item.props.children === "Conferir horário padrão")?.props.onClick?.();
     expect(mutate).not.toHaveBeenCalled();
     const confirmation = nodes(render()).find(item => item.type === "button" && item.props.children === "Confirmar horário padrão");
     expect(confirmation?.props.disabled).toBe(false);
     confirmation?.props.onClick?.();
-    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "SET_PERSON_SHIFT", registration: "042", shiftId: "interno-horario-123" });
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "SET_PERSON_SHIFT", registration: "042", catalogCode: 1510, expectedMarkings: marks });
   });
 
   it("não oferece atribuição para quem não tem controle, está no setor Afastados ou pode só consultar", () => {
@@ -124,22 +132,4 @@ describe("horário padrão da base global", () => {
     await expect(readWorkforce("07", signal)).rejects.toThrow("filial selecionada");
   });
 
-  it("consulta uma página do catálogo e confirma disponibilidade pelas marcações, sem atribuir uma pessoa", async () => {
-    const marks = ["08:00", "12:00", "14:00", "18:24"];
-    const fetcher = vi.fn().mockResolvedValue(Response.json({ entries: [
-      { code: 1510, name: "Horário ativo", markings: marks },
-      { code: 1511, name: "Horário arquivado", markings: marks, archived: true },
-    ], pageSize: 20, nextCursor: null }));
-    vi.stubGlobal("fetch", fetcher);
-    const catalog = () => { state.cursor = 0; return WorkforceBranchCatalog({ branchCode: "07", disabled: false, mutate }); };
-    nodes(catalog()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
-    await vi.waitFor(() => expect(nodes(catalog()).filter(item => item.type === "option")).toHaveLength(2));
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/escalas/turnos?search=&limit=20", expect.objectContaining({ cache: "no-store" }));
-    expect(mutate).not.toHaveBeenCalled();
-    nodes(catalog()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "1510" } });
-    expect(renderToStaticMarkup(catalog())).toContain("Disponibilizar 08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
-    expect(mutate).not.toHaveBeenCalled();
-    nodes(catalog()).find(item => item.type === "button" && item.props.children === "Confirmar disponibilidade")?.props.onClick?.();
-    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "ADD_BRANCH_SHIFT", catalogCode: 1510, expectedMarkings: marks, confirm: true });
-  });
 });

@@ -8,11 +8,11 @@ import { parseWorkforceDraftState } from "../global-workforce-draft";
 import { escalaWorkforceSnapshotSchema } from "../global-workforce-domain";
 import { stableEscalaJson } from "../operational-input-policy";
 import { escalaInputSchema } from "../schema";
-import type { EscalaEmployee, EscalaShift } from "../types";
+import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "../types";
+import { lockGlobalTurnoCatalog } from "./catalog";
 import type { CatalogMaintenanceOperation, CatalogMaintenancePreview, CatalogMaintenanceResult } from "./catalog-maintenance-contracts";
 import type { TurnoClockMarks } from "./contracts";
 import { markingKey, markingsFromShift, minutesClock, readTurnoClockMarks } from "./domain";
-import { turnoSelectionManifestSchema } from "./flow-contracts";
 import { z } from "zod";
 
 const FIRST_CODE = 1500;
@@ -26,15 +26,6 @@ const UNVERIFIED = "Não foi possível conferir todos os vínculos e históricos
 const TOO_LARGE = "Há referências ou mudanças demais para conferir em uma única operação. Nenhum horário foi alterado.";
 const ACTIVE_SOLVES = ["CREATED", "RUNNING", "CANCEL_REQUESTED"] as const;
 const importedTeam = z.strictObject({ version: z.literal(1), employees: escalaInputSchema.shape.employees, shifts: escalaInputSchema.shape.shifts });
-const oldManifest = z.strictObject({
-  version: z.literal(1), month: z.number().int().min(1).max(12), year: z.number().int(),
-  selections: z.array(z.strictObject({ workspaceId: z.string(), revision: z.number().int().min(1),
-    employees: z.array(z.strictObject({ employeeId: z.string(), localShiftId: z.string() })) })),
-  rowsHash: z.string().regex(/^[a-f0-9]{64}$/),
-});
-const selectionManifest = z.strictObject({
-  version: z.literal(2), request: turnoSelectionManifestSchema, selectionDigest: z.string().regex(/^[a-f0-9]{64}$/),
-});
 
 type CatalogRow = { id: string; code: number; markings: TurnoClockMarks; archivedAt: string | null };
 type Pins = { codes: Set<number>; markings: Set<string> };
@@ -50,32 +41,45 @@ function pinId(pins: Pins, id: string | undefined) {
   if (match) pins.codes.add(Number(match[1]));
 }
 
-function pinShifts(pins: Pins, shifts: readonly EscalaShift[]) {
+function pinUsedShifts(pins: Pins, shifts: readonly EscalaShift[], ids: ReadonlySet<string>) {
+  const found = new Set<string>();
   for (const shift of shifts) {
+    // Persisted catalog-prefixed IDs reserve the code even for a local definition.
     pinId(pins, shift.id);
+    if (!ids.has(shift.id)) continue;
+    if (found.has(shift.id)) return UNVERIFIED;
+    found.add(shift.id);
     const marks = markingsFromShift(shift);
     if (marks.ok) pins.markings.add(markingKey(marks.markings));
   }
+  if ([...ids].some(id => !found.has(id) && !/^catalog-\d+(?:$|[-_.:])/.test(id))) return UNVERIFIED;
 }
 
-function pinEmployees(pins: Pins, employees: readonly EscalaEmployee[]) {
+function pinPeopleAndAssignments(pins: Pins, shifts: readonly EscalaShift[], employees: readonly EscalaEmployee[], assignments: readonly EscalaAssignment[] = []) {
+  const ids = new Set<string>();
+  const localIds = new Set(shifts.map(shift => shift.id));
+  for (const day of assignments) if (day.kind === "WORK" && day.shiftId) ids.add(day.shiftId);
   for (const employee of employees) {
     for (const choice of employee.manualShiftOverrides ?? []) {
       if (choice.catalogCode !== null) pins.codes.add(choice.catalogCode);
       pins.markings.add(markingKey(choice.markings));
-      pinId(pins, choice.shiftId);
+      ids.add(choice.shiftId);
     }
-    const legacyCode = employee.sourceSchedule?.code;
-    if (legacyCode && /^\d+$/.test(legacyCode)) pins.codes.add(Number(legacyCode));
     for (const source of [employee.sourceSchedule?.weekday, employee.sourceSchedule?.saturday]) {
       if (!source) continue;
       const marks = readTurnoClockMarks(source.trim().replace(/\s*[-/]\s*/g, " "));
       if (marks) pins.markings.add(markingKey(marks));
     }
     for (const id of [...employee.shiftIds, ...employee.originalShiftIds ?? [], ...employee.manualShiftBaseIds ?? [],
-      ...Object.values(employee.manualShiftByDate ?? {}), employee.fixedImportedShiftId]) pinId(pins, id);
-    for (const day of [...employee.history, ...employee.planningHistory ?? [], ...employee.planningFuture ?? []]) pinId(pins, day.shiftId);
+      ...Object.values(employee.manualShiftByDate ?? {}), employee.fixedImportedShiftId]) if (id) ids.add(id);
+    for (const day of [...employee.history, ...employee.planningHistory ?? [], ...employee.planningFuture ?? []]) {
+      // History may predate the current local shift list; resolve its geometry when possible.
+      if (day.kind === "WORK" && day.shiftId && localIds.has(day.shiftId)) ids.add(day.shiftId);
+      pinId(pins, day.shiftId);
+    }
   }
+  for (const id of ids) pinId(pins, id);
+  return ids;
 }
 
 function referenceKey(workspaceId: string, revision: number) {
@@ -87,7 +91,7 @@ function maintenancePlan(rows: readonly CatalogRow[], pins: Pins, operation: Cat
   const movable: CatalogRow[] = [];
   const reserved = new Set<number>();
   for (const row of rows) {
-    const used = pins.codes.has(row.code) || pins.markings.has(markingKey(row.markings));
+    const used = pins.codes.has(row.code) || operation === "DELETE_UNUSED" && pins.markings.has(markingKey(row.markings));
     if (used || (row.archivedAt && operation !== "DELETE_UNUSED")) reserved.add(row.code);
     else movable.push(row);
   }
@@ -105,14 +109,12 @@ function maintenancePlan(rows: readonly CatalogRow[], pins: Pins, operation: Cat
   return { changes, protectedCount: reserved.size };
 }
 
-async function readReferences(tx: Prisma.TransactionClient, tenantId: string) {
+async function readReferences(tx: Prisma.TransactionClient) {
   const now = new Date();
   if (await tx.escalaSolveOperation.findFirst({
-    where: { tenantId, state: { in: [...ACTIVE_SOLVES] }, expiresAt: { gt: now } }, select: { id: true },
+    where: { state: { in: [...ACTIVE_SOLVES] }, expiresAt: { gt: now } }, select: { id: true },
   })) return { blockedReason: "Há uma geração de escala em andamento. Aguarde a conclusão e confira novamente." } as const;
-  if (await tx.turnoExportManifest.findFirst({ where: { tenantId, expiresAt: { gt: now } }, select: { id: true } })) {
-    return { blockedReason: "Há uma prévia de exportação de horários vigente. Aguarde expirar e confira novamente." } as const;
-  }
+  // A preview manifest is not an emitted TXT; changing the catalog invalidates its stamp instead.
 
   const digest = createHash("sha256");
   let bytes = 0;
@@ -138,54 +140,51 @@ async function readReferences(tx: Prisma.TransactionClient, tenantId: string) {
     }
   }
 
-  const blockedReason = await scan("revisions", page => tx.escalaRevision.findMany({ where: { tenantId }, orderBy: { id: "asc" }, ...page,
+  const blockedReason = await scan("revisions", page => tx.escalaRevision.findMany({ orderBy: { id: "asc" }, ...page,
     select: { id: true, workspaceId: true, revision: true, status: true, approvedPolicyVersionId: true, input: true } }), row => {
     const parsed = escalaInputSchema.safeParse(row.input);
     if (!parsed.success) return UNVERIFIED;
     revisionKeys.add(referenceKey(row.workspaceId, row.revision));
-    pinShifts(pins, parsed.data.shifts);
-    pinEmployees(pins, parsed.data.employees);
-    for (const day of parsed.data.assignments) pinId(pins, day.shiftId);
-  }) ?? await scan("workspaces", page => tx.escalaWorkspace.findMany({ where: { tenantId }, orderBy: { id: "asc" }, ...page,
+    const ids = pinPeopleAndAssignments(pins, parsed.data.shifts, parsed.data.employees, parsed.data.assignments);
+    return pinUsedShifts(pins, parsed.data.shifts, ids);
+  }) ?? await scan("workspaces", page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page,
     select: { id: true, revision: true, workforceState: true } }), row => {
     if (!revisionKeys.has(referenceKey(row.id, row.revision))) return UNVERIFIED;
     try { parseWorkforceDraftState(row.workforceState); }
     catch { return UNVERIFIED; }
-  }) ?? await scan("policies", page => tx.escalaBranchPolicyVersion.findMany({ where: { tenantId }, orderBy: { id: "asc" }, ...page,
+  }) ?? await scan("policies", page => tx.escalaBranchPolicyVersion.findMany({ orderBy: { id: "asc" }, ...page,
     select: { id: true, snapshot: true, snapshotHash: true, snapshotSchemaVersion: true, revokedAt: true } }), row => {
     const parsed = readEscalaApprovedPolicy(row.snapshot, row.snapshotHash);
     if (row.snapshotSchemaVersion !== 1 || !parsed.ok) return UNVERIFIED;
-    pinShifts(pins, parsed.value.seed.shifts);
-    pinEmployees(pins, parsed.value.seed.employees);
-    for (const day of parsed.value.seed.assignments) pinId(pins, day.shiftId);
+    const ids = pinPeopleAndAssignments(pins, parsed.value.seed.shifts, parsed.value.seed.employees, parsed.value.seed.assignments);
     for (const model of parsed.value.regimeModels) {
-      for (const id of [...model.protectedFields.shiftIds, ...model.protectedFields.originalShiftIds ?? []]) pinId(pins, id);
+      for (const id of [...model.protectedFields.shiftIds, ...model.protectedFields.originalShiftIds ?? []]) {
+        ids.add(id);
+        pinId(pins, id);
+      }
     }
-  }) ?? await scan("teams", page => tx.escalaImportedTeam.findMany({ where: { tenantId }, orderBy: { branchCode: "asc" }, ...page,
+    return pinUsedShifts(pins, parsed.value.seed.shifts, ids);
+  }) ?? await scan("teams", page => tx.escalaImportedTeam.findMany({ orderBy: [{ tenantId: "asc" }, { branchCode: "asc" }], ...page,
     select: { branchCode: true, sourceWorkspaceId: true, sourceRevision: true, snapshot: true } }), row => {
     const parsed = importedTeam.safeParse(row.snapshot);
     if (!parsed.success) return UNVERIFIED;
-    pinShifts(pins, parsed.data.shifts);
-    pinEmployees(pins, parsed.data.employees);
-  }) ?? await scan("workforce", async () => {
-    const row = await tx.escalaWorkforce.findUnique({ where: { tenantId }, select: { revision: true, snapshot: true } });
-    return row ? [row] : [];
-  }, row => {
+    return pinUsedShifts(pins, parsed.data.shifts, pinPeopleAndAssignments(pins, parsed.data.shifts, parsed.data.employees));
+  }) ?? await scan("workforce", page => tx.escalaWorkforce.findMany({ orderBy: { tenantId: "asc" }, ...page,
+    select: { revision: true, snapshot: true } }), row => {
     const parsed = escalaWorkforceSnapshotSchema.safeParse(row.snapshot);
     if (!parsed.success) return UNVERIFIED;
-    for (const entry of parsed.data.catalogs) pinShifts(pins, entry.shifts);
-    pinEmployees(pins, parsed.data.people.map(person => person.employee));
-  }) ?? await scan("manifests", page => tx.turnoExportManifest.findMany({ where: { tenantId }, orderBy: { id: "asc" }, ...page,
-    select: { id: true, payload: true, expiresAt: true } }), row => {
-    if (row.expiresAt > now) return "Há uma prévia de exportação de horários vigente. Aguarde expirar e confira novamente.";
-    const selected = selectionManifest.safeParse(row.payload);
-    if (selected.success) {
-      const { request } = selected.data;
-      for (const code of request.filters.catalogCodes) pins.codes.add(code);
-      if (request.mode === "CATALOG") for (const code of request.codes) pins.codes.add(code);
-    } else if (!oldManifest.safeParse(row.payload).success) return UNVERIFIED;
-    // Expired known formats cannot be downloaded. Remaining source revisions were
-    // scanned above; removed sources must not block maintenance indefinitely.
+    const byBranch = new Map(parsed.data.catalogs.map(catalog => [catalog.branchCode, catalog.shifts]));
+    const people = new Map<string, EscalaEmployee[]>();
+    for (const item of parsed.data.people) {
+      const branchPeople = people.get(item.branchCode) ?? [];
+      branchPeople.push(item.employee);
+      people.set(item.branchCode, branchPeople);
+    }
+    for (const branchCode of new Set([...byBranch.keys(), ...people.keys()])) {
+      const shifts = byBranch.get(branchCode) ?? [];
+      const blocked = pinUsedShifts(pins, shifts, pinPeopleAndAssignments(pins, shifts, people.get(branchCode) ?? []));
+      if (blocked) return blocked;
+    }
   });
   if (blockedReason) return { blockedReason } as const;
   // Explicit code references are retained even if no current catalog row carries that code.
@@ -193,14 +192,19 @@ async function readReferences(tx: Prisma.TransactionClient, tenantId: string) {
   return { pins, digest: digest.digest("hex"), blockedReason: null } as const;
 }
 
-async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operation: CatalogMaintenanceOperation) {
-  const { tenantId } = actor;
-  await tx.$queryRaw`SELECT "tenantId" FROM "ShiftCatalogSequence" WHERE "tenantId" = ${tenantId} FOR UPDATE`;
-  const sequence = await tx.shiftCatalogSequence.findUnique({ where: { tenantId }, select: { nextCode: true } });
-  const entries = await tx.shiftCatalogEntry.findMany({ where: { tenantId }, orderBy: { code: "asc" }, take: MAX_CATALOG_ENTRIES + 1,
+async function requireProvisionalSequence(tx: Prisma.TransactionClient) {
+  const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { nextCode: true, sealedAt: true } });
+  if (!sequence) throw new EscalaError(409, "TURNO_CATALOG_STATE_UNAVAILABLE", UNVERIFIED);
+  if (sequence.sealedAt) throw new EscalaError(409, "TURNO_CATALOG_SEALED", "O catálogo global já foi fechado para exportação. Os códigos são permanentes; arquive o horário para retirá-lo das novas escolhas.");
+  return sequence;
+}
+
+async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operation: CatalogMaintenanceOperation,
+  sequence: Awaited<ReturnType<typeof requireProvisionalSequence>>) {
+  const entries = await tx.globalShiftCatalogEntry.findMany({ orderBy: { code: "asc" }, take: MAX_CATALOG_ENTRIES + 1,
     select: { id: true, code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true } });
   const catalog: CatalogRow[] = [];
-  const blocked = (blockedReason: string, protectedCount = entries.length) => ({ blockedReason, protectedCount, previewId: "", changes: [] as Change[] });
+  const blocked = (blockedReason: string, protectedCount = entries.length) => ({ blockedReason, protectedCount, previewId: "", changes: [] as Change[], nextCode: FIRST_CODE });
   if (entries.length > MAX_CATALOG_ENTRIES) return blocked(TOO_LARGE);
   for (const entry of entries) {
     const values = [entry.firstIn, entry.firstOut, entry.secondIn, entry.secondOut].map(minutesClock);
@@ -208,35 +212,54 @@ async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operat
     if (!markings || entry.code < FIRST_CODE || entry.code > LAST_CODE) return blocked(UNVERIFIED);
     catalog.push({ id: entry.id, code: entry.code, markings, archivedAt: entry.archivedAt?.toISOString() ?? null });
   }
-  if ((catalog.at(-1)?.code ?? FIRST_CODE - 1) >= (sequence?.nextCode ?? FIRST_CODE)) return blocked(UNVERIFIED);
+  if ((catalog.at(-1)?.code ?? FIRST_CODE - 1) >= sequence.nextCode) return blocked(UNVERIFIED);
 
-  const references = await readReferences(tx, tenantId);
+  const references = await readReferences(tx);
   if (references.blockedReason !== null) return blocked(references.blockedReason);
   const { changes, protectedCount } = maintenancePlan(catalog, references.pins, operation);
-  if (changes.length > MAX_CHANGES) return blocked(TOO_LARGE, protectedCount);
-  const identity = [tenantId, actor.userId, actor.accountSessionId, actor.accountSecurityVersion];
+  if (changes.length > MAX_CHANGES || changes.some(change => (change.nextCode ?? 0) > LAST_CODE)) return blocked(TOO_LARGE, protectedCount);
+  const identity = [actor.tenantId, actor.userId, actor.accountSessionId, actor.accountSecurityVersion];
   const previewId = createHash("sha256").update(stableEscalaJson([identity, operation, catalog, sequence, references.digest, changes])).digest("hex");
-  return { previewId, changes, protectedCount, blockedReason: null };
+  return { previewId, changes, protectedCount, blockedReason: null, nextCode: sequence.nextCode };
 }
 
 function withCatalogLock<T>(actor: EscalaActor, work: (tx: Prisma.TransactionClient) => Promise<T>) {
   return prisma.$transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireAdministrator(actor, tx);
+    await lockGlobalTurnoCatalog(tx);
     return work(tx);
   }, { timeout: 35_000 });
 }
 
+export async function getTurnoCatalogSeal() {
+  const sequence = await prisma.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { sealedAt: true } });
+  return sequence?.sealedAt?.toISOString() ?? null;
+}
+
 export async function previewCatalogMaintenance(actor: EscalaActor, operation: CatalogMaintenanceOperation): Promise<CatalogMaintenancePreview> {
   return withCatalogLock(actor, async tx => {
-    const { changes, ...preview } = await snapshot(tx, actor, operation);
-    return { ...preview, operation, changes: changes.map(({ code, nextCode, markings }) => ({ code, nextCode, markings })) };
+    const { previewId, changes, protectedCount, blockedReason } = await snapshot(tx, actor, operation, await requireProvisionalSequence(tx));
+    return { previewId, protectedCount, blockedReason, operation, changes: changes.map(({ code, nextCode, markings }) => ({ code, nextCode, markings })) };
   });
 }
 
 export async function applyCatalogMaintenance(actor: EscalaActor, operation: CatalogMaintenanceOperation, previewId: string): Promise<CatalogMaintenanceResult> {
   return withCatalogLock(actor, async tx => {
-    const { previewId: current, changes, blockedReason } = await snapshot(tx, actor, operation);
+    const sequence = await requireProvisionalSequence(tx);
+    try {
+      // Freeze references while checking and applying this preview. Do not wait behind another writer.
+      await tx.$executeRaw`LOCK TABLE "EscalaSolveOperation", "EscalaWorkspace", "EscalaRevision",
+        "EscalaBranchPolicyVersion", "EscalaImportedTeam", "EscalaWorkforce", "TurnoExportManifest"
+        IN SHARE ROW EXCLUSIVE MODE NOWAIT`;
+    } catch (error) {
+      const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
+      if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
+        throw new EscalaError(409, "TURNO_MAINTENANCE_BUSY", "Há outra alteração em andamento. Aguarde a conclusão e confira uma nova prévia.");
+      }
+      throw error;
+    }
+    const { previewId: current, changes, blockedReason, nextCode } = await snapshot(tx, actor, operation, sequence);
     if (blockedReason) throw new EscalaError(409, "TURNO_MAINTENANCE_BLOCKED", blockedReason);
     const stale = () => new EscalaError(409, "TURNO_MAINTENANCE_STALE", "O catálogo ou seus vínculos mudaram. Confira uma nova prévia.");
     if (current !== previewId) throw stale();
@@ -244,21 +267,19 @@ export async function applyCatalogMaintenance(actor: EscalaActor, operation: Cat
 
     const { tenantId } = actor;
     if (operation === "DELETE_UNUSED") {
-      const deleted = await tx.shiftCatalogEntry.deleteMany({ where: { tenantId, id: { in: changes.map(change => change.id) } } });
+      const deleted = await tx.globalShiftCatalogEntry.deleteMany({ where: { id: { in: changes.map(change => change.id) } } });
       if (deleted.count !== changes.length) throw stale();
     } else {
-      // The current code range was verified above. Temporary negative INTEGER codes
-      // avoid collisions during permutations without changing IDs or clock geometry.
-      for (const [index, change] of changes.entries()) {
-        await tx.shiftCatalogEntry.update({ where: { id: change.id, tenantId, code: change.code }, data: { code: -index - 1 } });
-      }
-      for (const [index, change] of changes.entries()) {
+      await tx.$executeRaw`SET CONSTRAINTS "GlobalShiftCatalogEntry_code_key" DEFERRED`;
+      for (const change of changes) {
         if (change.nextCode === null) throw stale();
-        await tx.shiftCatalogEntry.update({ where: { id: change.id, tenantId, code: -index - 1 }, data: { code: change.nextCode } });
+        await tx.globalShiftCatalogEntry.update({ where: { id: change.id, code: change.code }, data: { code: change.nextCode } });
       }
+      const updatedNextCode = changes.reduce((max, change) => Math.max(max, (change.nextCode ?? 0) + 1), nextCode);
+      if (updatedNextCode > nextCode) await tx.globalShiftCatalogSequence.update({ where: { id: "global" }, data: { nextCode: updatedNextCode } });
     }
     await tx.auditLog.create({ data: {
-      userId: actor.userId, action: "UPDATE", entity: "EscalaShiftCatalog", entityId: tenantId,
+      userId: actor.userId, action: "UPDATE", entity: "EscalaShiftCatalog", entityId: "global",
       metadata: { tenantId, operation, changes: changes.map(({ id, code, nextCode, markings }) => ({
         id, code, nextCode, markings: [...markings],
       })) },

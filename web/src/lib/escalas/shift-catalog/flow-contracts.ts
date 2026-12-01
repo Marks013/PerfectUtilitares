@@ -54,6 +54,7 @@ export const TURNO_EMPLOYEE_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCU
 type TurnoSelectionCounts = { found: number; selected: number; includedEmployees: number; includedCodes: number;
   txt1Lines: number; txt2Lines: number; omitted: number; blockers: number };
 type ManifestCommon = { selectionVersion: 2; manifestId: string; expiresAt: string; selectionDigest: string;
+  catalogPreparation?: true;
   counts: TurnoSelectionCounts; omissions: TurnoSelectionOmission[]; blockers: TurnoSelectionBlocker[] };
 export type TurnoSelectionManifestDto = ManifestCommon & (
   | { mode: "CATALOG"; context: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }>;
@@ -66,7 +67,7 @@ export const turnoCatalogOptionsSchema = z.strictObject({
   workspaceId: id, expectedRevision: z.coerce.number().int().min(1).max(2_000_000_000), employeeId: id,
   effectiveFrom: z.string().refine(isDate), effectiveUntil: z.string().refine(isDate).optional(),
   search: z.string().trim().max(48).default(""),
-  cursor: z.union([z.string().regex(/^L:(?:0|[1-9]\d{0,2})$/), z.coerce.number().int().min(0).max(2_147_483_647)]).default(0),
+  cursor: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 }).refine(value => value.effectiveUntil === undefined || value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
 export type TurnoCatalogOptionsRequest = z.infer<typeof turnoCatalogOptionsSchema>;

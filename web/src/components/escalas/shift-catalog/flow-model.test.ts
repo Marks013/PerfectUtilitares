@@ -95,7 +95,7 @@ describe("manifest and byte identity", () => {
     const manifest = confirmManifest(catalogManifest(request), request);
     const html = renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
       manifest, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
-      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {},
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {},
       files: { TXT2: "blob:http://127.0.0.1/legacy", CADASTRO: "blob:http://127.0.0.1/primary" },
     } }));
     const [primary, compatibility] = html.split("<details");
@@ -105,6 +105,21 @@ describe("manifest and byte identity", () => {
     expect(compatibility).toContain("Preparar definições de turnos (TXT2)");
     expect(compatibility).toContain('download="turnos-2026-12-TXT2.txt"');
     expect(compatibility).not.toContain("Preparar arquivo de colaboradores");
+  });
+
+  it("oferece confirmação para turnos usados, sem antecipar download no período de preparação", () => {
+    const request: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }> = { selectionVersion: 2, mode: "CATALOG", scope: "USED",
+      month: 12, year: 2026, sources: [{ workspaceId: "w1", revision: 1 }], filters: emptyFilters(), codes: [1500] };
+    const manifest = { ...catalogManifest(request), catalogPreparation: true as const };
+    const preview = (value: typeof manifest) => renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
+      manifest: value, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {}, files: {},
+    } }));
+    expect(preview(manifest)).toMatch(/<button[^>]+disabled[^>]*>Fixar códigos e liberar arquivos/);
+    expect(preview(manifest)).toMatch(/<button[^>]+disabled[^>]*>Preparar cadastro em massa/);
+    const whole = { ...catalogManifest({ ...request, scope: "ALL", sources: [] }), catalogPreparation: true as const };
+    expect(preview(whole)).not.toContain("Fixar códigos e liberar arquivos");
+    expect(preview(whole)).toContain("A primeira emissão precisa usar");
   });
 
   it("accepts the same normalized explicit selection and emits exact TXT2 bytes without a fictitious registration", () => {

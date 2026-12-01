@@ -57,7 +57,10 @@ vi.mock("node:fs", async original => {
   };
 });
 vi.mock("./solver-client", async (original) => ({ ...await original<typeof import("./solver-client")>(), solveEscala: mocks.solve }));
-vi.mock("./shift-catalog/catalog", () => ({ getTurnoCatalogEntry: mocks.catalogEntry, getActiveTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null }));
+vi.mock("./shift-catalog/catalog", async original => ({
+  ...await original<typeof import("./shift-catalog/catalog")>(),
+  getTurnoCatalogEntry: mocks.catalogEntry, getActiveTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null,
+}));
 vi.mock("./solver-transport", async original => {
   const crypto = await import("node:crypto");
   return { ...await original<typeof import("./solver-transport")>(), candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "synthetic-receipt-key").update(payload).digest("hex") };
@@ -221,7 +224,7 @@ describe("canonical scheduling branch service", () => {
       vi.unstubAllGlobals(); vi.unstubAllEnvs(); rmSync(folder, { recursive: true });
     }
   });
-  it("binds a newly saved CSV selection to this actor's catalog before the CAS write", async () => {
+  it("binds a newly saved CSV selection to the locked global catalog before the CAS write", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.assignments = []; value.demands = [];
     value.employees[0].weeklyHoursMode = "BRANCH";
     value.employees[0].sourceSchedule = { report: "FPRE136", code: "X", description: "CSV", weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
@@ -232,6 +235,9 @@ describe("canonical scheduling branch service", () => {
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["07:00", "11:00", "12:00", "16:24"], name: "Synthetic" });
     const saved = await saveEscala(actor, "w1", 1, next);
     expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, expect.objectContaining({ escalaRevision: expect.any(Object) }));
+    const lockIndex = mocks.advisory.mock.calls.findIndex(([, key]) => key === "escalas-shift-catalog:global");
+    expect(lockIndex).toBeGreaterThanOrEqual(0);
+    expect(mocks.advisory.mock.invocationCallOrder[lockIndex]).toBeLessThan(mocks.catalogEntry.mock.invocationCallOrder[0]);
     expect(saved.input.employees[0].manualShiftOverrides).toEqual(next.employees[0].manualShiftOverrides);
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: actor.tenantId, revision: 1 } }));
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "13:00", "17:24"], name: "Different tenant/code binding" });

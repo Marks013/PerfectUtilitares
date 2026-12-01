@@ -5,9 +5,10 @@ import { createTurnoSelectionManifest, downloadTurnoSelection } from "./selectio
 import { POST } from "../../../app/api/escalas/turnos/export/manifest/route";
 import { GET } from "../../../app/api/escalas/turnos/export/route";
 
-const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; revision: number }>(), manifests: new Map<string, unknown>(),
+const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; revision: number; tenantId?: string }>(), manifests: new Map<string, unknown>(),
   actor: { userId: "admin", tenantId: "t", admin: true }, user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
-  workspace: vi.fn(), revision: vi.fn(), limit: vi.fn(), queryRaw: vi.fn() }));
+  lifecycle: { sealedAt: null as Date | null, firstIssuedAt: null as Date | null },
+  workspace: vi.fn(), revision: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: state.actor }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
@@ -17,17 +18,36 @@ vi.mock("@/lib/prisma", () => {
   $executeRaw: async () => 0,
   user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy },
   escalaBranchAccess: { findMany: state.grants },
-  escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
+  escalaWorkspace: { findFirst: state.workspace, findMany: async ({ where }: { where: { tenantId: string; id: { in: string[] } } }) =>
+    [...state.sources].filter(([id, value]) => where.id.in.includes(id) && (value.tenantId ?? "t") === where.tenantId)
+      .map(([id, value]) => ({ id, revision: value.revision })) },
+  escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: async () => null },
-  shiftCatalogEntry: { findMany: state.catalog, count: state.count }, turnoExportManifest: { create: state.create, findFirst: state.read },
+  globalShiftCatalogEntry: { findMany: state.catalog, count: state.count }, turnoExportManifest: { create: state.create, findFirst: state.read },
+  globalShiftCatalogSequence: { findUnique: async () => ({ ...state.lifecycle }),
+    updateMany: async ({ where, data }: { where: Partial<typeof state.lifecycle>; data: Partial<typeof state.lifecycle> }) => {
+      if ("sealedAt" in where && where.sealedAt !== state.lifecycle.sealedAt
+        || "firstIssuedAt" in where && where.firstIssuedAt !== state.lifecycle.firstIssuedAt) return { count: 0 };
+      Object.assign(state.lifecycle, data);
+      return { count: 1 };
+    } },
+  auditLog: { create: state.audit },
   };
   return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
 });
-const rows = [
-  { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
-  { code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 },
-  { code: 1502, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080 },
+const rows: { code: number; firstIn: number; firstOut: number; secondIn: number; secondOut: number; archivedAt: Date | null }[] = [
+  { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020, archivedAt: null },
+  { code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0, archivedAt: null },
+  { code: 1502, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null },
 ];
+function useCatalogRows(available = rows) {
+  state.catalog.mockImplementation(async ({ where } = {}) => available.filter(row =>
+    (where?.archivedAt !== null || row.archivedAt === null)
+    && (!where?.OR || where.OR.some((condition: Record<string, number>) =>
+      Object.entries(condition).every(([field, value]) => row[field as keyof typeof row] === value)))));
+  state.count.mockImplementation(async ({ where }) => available.filter(row =>
+    (where.archivedAt !== null || row.archivedAt === null) && (!where.code || where.code.in.includes(row.code))).length);
+}
 function input(branchCode = "01"): EscalaInput {
   return { schemaVersion: 1, branchCode, branchName: "Filial sintética", startDate: "2026-11-30", endDate: "2027-01-03", visibleMonth: "2026-12",
     defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
@@ -53,28 +73,72 @@ async function download(manifestId: string, format = "TXT1", accept = false) {
 }
 beforeEach(() => {
   vi.resetAllMocks(); state.sources.clear(); state.manifests.clear(); state.actor = { userId: "admin", tenantId: "t", admin: true };
+  state.lifecycle = { sealedAt: new Date("2026-12-01"), firstIssuedAt: new Date("2026-12-01") };
   state.sources.set("w1", { input: input(), revision: 1 });
-  state.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: "t", status: "ACTIVE", role: "ADMIN", securityVersion: 0 }));
+  state.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: where.tenantId, status: "ACTIVE", role: "ADMIN", securityVersion: 0 }));
   state.policy.mockResolvedValue({ tenantId: "t", mode: "SCOPED", version: 1 }); state.limit.mockResolvedValue(null);
   state.grants.mockResolvedValue([]);
-  state.queryRaw.mockResolvedValue([rows[0]]);
+  state.queryRaw.mockResolvedValue([]);
   state.workspace.mockImplementation(async ({ where }) => {
-    const row = where.tenantId === "t" && state.sources.get(where.id);
-    return row ? { id: where.id, tenantId: "t", branchCode: (row.input as EscalaInput).branchCode, branchName: "Filial", startDate: "2026-11-30",
+    const row = state.sources.get(where.id);
+    return row && (row.tenantId ?? "t") === where.tenantId ? { id: where.id, tenantId: where.tenantId, branchCode: (row.input as EscalaInput).branchCode, branchName: "Filial", startDate: "2026-11-30",
       endDate: "2027-01-03", revision: row.revision, status: "DRAFT", updatedAt: new Date("2026-12-01") } : null;
   });
   state.revision.mockImplementation(async ({ where }) => {
-    const scope = where.tenantId_workspaceId_revision, row = scope.tenantId === "t" && state.sources.get(scope.workspaceId);
-    return row && row.revision === scope.revision ? { input: row.input, status: "DRAFT", revision: row.revision, createdAt: new Date("2026-12-01"), approvedPolicyVersionId: null } : null;
+    const scope = where.tenantId_workspaceId_revision, row = state.sources.get(scope.workspaceId);
+    return row && (row.tenantId ?? "t") === scope.tenantId && row.revision === scope.revision
+      ? { input: row.input, status: "DRAFT", revision: row.revision, createdAt: new Date("2026-12-01"), approvedPolicyVersionId: null } : null;
   });
-  state.catalog.mockImplementation(async ({ where }) => rows.filter(row => where.tenantId === "t" && (!where.OR || where.OR.some((condition: Record<string, number>) =>
-    Object.entries(condition).every(([field, value]) => row[field as keyof typeof row] === value)))));
-  state.count.mockImplementation(async ({ where }) => rows.filter(row => where.tenantId === "t" && (!where.code || where.code.in.includes(row.code))).length);
+  useCatalogRows();
   state.create.mockImplementation(async ({ data }) => { const id = `manifest-${state.manifests.size + 1}`; state.manifests.set(id, data); return { id }; });
   state.read.mockImplementation(async ({ where }) => { const data = state.manifests.get(where.id) as Record<string, unknown> | undefined;
     return data && Object.entries(where).every(([field, value]) => field === "id" || data[field] === value) ? data : null; });
 });
 describe("exact shift selections and HTTP files", () => {
+  it("seals only a checked used selection and emits no full catalog before the first real TXT", async () => {
+    state.lifecycle = { sealedAt: null, firstIssuedAt: null };
+    const allRequest = { selectionVersion: 2, mode: "CATALOG", scope: "ALL", year: 2026, month: 12, sources: [], filters: filters(), codes: [1500, 1501] };
+    const fullResponse = await POST(http(allRequest));
+    expect(fullResponse.status).toBe(201);
+    const full = await fullResponse.json();
+    expect(full.catalogPreparation).toBe(true);
+    const finalize = (manifestId: string) => POST(http({ action: "FINALIZE_CODES", manifestId, acceptOmissions: false, confirm: true }));
+    expect((await download(full.manifestId, "CADASTRO")).status).toBe(409);
+    expect((await finalize(full.manifestId)).status).toBe(422);
+    expect(state.lifecycle).toEqual({ sealedAt: null, firstIssuedAt: null });
+
+    const preview = await (await POST(http(request()))).json();
+    state.actor = { userId: "another-admin", tenantId: "other-company", admin: true };
+    expect((await finalize(preview.manifestId)).status).toBe(404);
+    state.actor = { userId: "admin", tenantId: "t", admin: true };
+    const official = await finalize(preview.manifestId);
+    expect(official.status).toBe(201);
+    const authorized = await official.json();
+    expect(authorized.selectionDigest).toBe(preview.selectionDigest);
+    expect(authorized).not.toHaveProperty("catalogPreparation");
+    expect(state.lifecycle.sealedAt).toBeInstanceOf(Date);
+    expect(state.lifecycle.firstIssuedAt).toBeNull();
+    const fullBeforeFirst = await download(full.manifestId, "CADASTRO");
+    expect(fullBeforeFirst.status).toBe(409);
+    expect(await fullBeforeFirst.json()).toMatchObject({ error: { code: "TURNO_INITIAL_USED_ONLY" } });
+    const used = await download(authorized.manifestId, "CADASTRO");
+    expect(used.status).toBe(200);
+    expect(await used.text()).toBe("1500;08:00 12:00 13:00 17:00;08:00;12:00;13:00;17:00\r\n");
+    expect(state.lifecycle.firstIssuedAt).toBeInstanceOf(Date);
+    expect((await download(full.manifestId, "CADASTRO")).status).toBe(200);
+  });
+
+  it("does not fix the catalog if a temporary code changed since the reviewed preview", async () => {
+    state.lifecycle = { sealedAt: null, firstIssuedAt: null };
+    const preview = await (await POST(http(request()))).json();
+    useCatalogRows(rows.map(row => row.code === 1500 ? { ...row, code: 1600 } : row));
+    const result = await POST(http({ action: "FINALIZE_CODES", manifestId: preview.manifestId, acceptOmissions: false, confirm: true }));
+    expect(result.status).toBe(409);
+    expect(await result.json()).toMatchObject({ error: { code: "TURNO_MANIFEST_STALE" } });
+    expect(state.lifecycle).toEqual({ sealedAt: null, firstIssuedAt: null });
+    expect(state.manifests.size).toBe(1);
+  });
+
   it("keeps the legacy v1 HTTP success DTO and omissions with real service and authorization", async () => {
     const response = await POST(http({ month: 12, year: 2026, selections: [{ workspaceId: "w1", revision: 1,
       employees: [{ employeeId: "e1", localShiftId: "s1" }] }] }));
@@ -142,6 +206,51 @@ describe("exact shift selections and HTTP files", () => {
       expect(denied.status).toBe(403);
       expect(denied.headers.get("content-disposition")).toBeNull();
     }
+  });
+  it("uses one permanent code for independent company origins without sharing plans or manifests", async () => {
+    const second = input("02");
+    second.employees[0].registration = "008";
+    state.sources.set("w-company-b", { input: second, revision: 1, tenantId: "company-b" });
+    const firstRequest = request();
+    firstRequest.members = [firstRequest.members[0]];
+    const firstResponse = await POST(http(firstRequest));
+    expect(firstResponse.status).toBe(201);
+    const first = await firstResponse.json();
+    expect(first.rows).toMatchObject([{ workspaceId: "w1", registration: "0007", code: 1500 }]);
+    expect(await (await download(first.manifestId, "VINCULOS")).text()).toBe("0007;1500\r\n");
+
+    const foreignRequest = { ...firstRequest, sources: [{ workspaceId: "w-company-b", revision: 1 }],
+      members: [{ workspaceId: "w-company-b", employeeId: "e1", localShiftId: "s1" }] };
+    expect((await POST(http(foreignRequest))).status).toBe(404);
+    expect(state.manifests.size).toBe(1);
+
+    state.actor = { userId: "admin-b", tenantId: "company-b", admin: true };
+    expect((await download(first.manifestId)).status).toBe(404);
+    expect((await POST(http(firstRequest))).status).toBe(404);
+    const secondResponse = await POST(http(foreignRequest));
+    expect(secondResponse.status).toBe(201);
+    const secondManifest = await secondResponse.json();
+    expect(secondManifest.rows).toMatchObject([{ workspaceId: "w-company-b", registration: "008", code: 1500 }]);
+    expect(await (await download(secondManifest.manifestId, "VINCULOS")).text()).toBe("008;1500\r\n");
+    expect(state.catalog.mock.calls.every(([args]) => !args?.where || !("tenantId" in args.where))).toBe(true);
+  });
+  it("does not list archived codes as active, but keeps an already-linked archived code and rejects a mismatched one", async () => {
+    useCatalogRows([{ ...rows[0], archivedAt: new Date("2026-12-01") }, ...rows.slice(1)]);
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].manualShiftOverrides = [{ catalogCode: 1500, shiftId: "s1", markings: ["08:00", "12:00", "13:00", "17:00"],
+      effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31" }];
+    const all = { selectionVersion: 2, mode: "CATALOG", scope: "ALL", year: 2026, month: 12, sources: [], filters: filters(), codes: [1500] };
+    expect((await POST(http(all))).status).toBe(400);
+    const visible = await POST(http({ ...all, codes: [1501] }));
+    expect(visible.status).toBe(201);
+    expect((await visible.json()).counts.found).toBe(2);
+    const value = request();
+    const linked = await createTurnoSelectionManifest(state.actor, value);
+    expect(linked.rows).toMatchObject([{ code: 1500 }, { code: 1500 }]);
+    source.employees[0].manualShiftOverrides[0].catalogCode = 1502;
+    const mismatched = await createTurnoSelectionManifest(state.actor, value);
+    expect(mismatched.omissions).toMatchObject([{ employeeId: "e1", reason: "STALE_REFERENCE" }]);
+    expect(mismatched.rows).toMatchObject([{ employeeId: "e2", code: 1500 }]);
   });
   it("blocks a delimiter in a registration only for the new link file", async () => {
     const source = state.sources.get("w1");

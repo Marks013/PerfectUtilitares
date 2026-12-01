@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { employeeReferenceShiftChoices } from "./reference-choices";
-import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getEscala } from "../service";
 import { EscalaError } from "../errors";
@@ -17,10 +16,9 @@ import type {
 } from "./contracts";
 import { clockMinutes, markingsFromShift, renderTurnoTxt, type TurnoExportFormat, type TurnoTxtRow } from "./domain";
 import type { TurnoUnrepresentableReason } from "./domain";
-import { readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
+import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
 
-type CatalogCodeRow = { code: number; firstIn: number; firstOut: number; secondIn: number; secondOut: number };
 type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection };
 
 function monthRange(year: number, month: number) {
@@ -75,8 +73,8 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
   return selected.sort((a, b) => a.workspace.input.branchCode.localeCompare(b.workspace.input.branchCode));
 }
 
-async function catalogCodeMap(actor: EscalaActor, selected: readonly SelectedWorkspace[]) {
-  const tuples = new Map<string, [number, number, number, number]>();
+async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
+  const tuples = new Map<string, { firstIn: number; firstOut: number; secondIn: number; secondOut: number }>();
   for (const { workspace, selection } of selected) {
     const shifts = new Map(workspace.input.shifts.map(shift => [shift.id, shift]));
     for (const choice of selection.employees) {
@@ -84,23 +82,28 @@ async function catalogCodeMap(actor: EscalaActor, selected: readonly SelectedWor
       if (!shift) continue;
       const markings = markingsFromShift(shift);
       if (!markings.ok) continue;
-      const tuple = markings.markings.map(value => (clockMinutes(value) as number)) as [number, number, number, number];
-      tuples.set(tuple.join("|"), tuple);
+      const tuple = markings.markings.map(value => clockMinutes(value) as number);
+      const [firstIn, firstOut, secondIn, secondOut] = tuple;
+      tuples.set(tuple.join("|"), { firstIn, firstOut, secondIn, secondOut });
     }
   }
-  if (tuples.size === 0) return new Map<string, number>();
-  const clauses = [...tuples.values()].map(([firstIn, firstOut, secondIn, secondOut]) => Prisma.sql`("firstIn" = ${firstIn} AND "firstOut" = ${firstOut} AND "secondIn" = ${secondIn} AND "secondOut" = ${secondOut})`);
-  const rows = await prisma.$queryRaw<CatalogCodeRow[]>`
-    SELECT "code", "firstIn", "firstOut", "secondIn", "secondOut"
-    FROM "ShiftCatalogEntry"
-    WHERE "tenantId" = ${actor.tenantId} AND (${Prisma.join(clauses, " OR ")})
-  `;
-  return new Map(rows.map(row => [[row.firstIn, row.firstOut, row.secondIn, row.secondOut].join("|"), row.code]));
+  const codes = new Map<string, number>();
+  const predicates = [...tuples.values()];
+  for (let offset = 0; offset < predicates.length; offset += 250) {
+    // The permanent company-independent number is resolved only after each
+    // source and selected employee has been authorized.
+    const rows = await prisma.globalShiftCatalogEntry.findMany({
+      where: { OR: predicates.slice(offset, offset + 250) },
+      select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true },
+    });
+    for (const row of rows) codes.set([row.firstIn, row.firstOut, row.secondIn, row.secondOut].join("|"), row.code);
+  }
+  return codes;
 }
 
 async function buildExportRows(actor: EscalaActor, month: number, year: number, selections: readonly TurnoExportSelection[]) {
   const selected = await selectedWorkspaces(actor, month, year, selections);
-  const codes = await catalogCodeMap(actor, selected);
+  const codes = await catalogCodeMap(selected);
   const { start, end } = monthRange(year, month);
   const rows: TurnoTxtRow[] = [];
   const omissions: TurnoExportOmissionDto[] = [];
@@ -188,7 +191,15 @@ export async function createTurnoExportManifest(actor: EscalaActor, request: Tur
 
 export async function downloadTurnoExport(actor: EscalaActor, manifestId: string, format: TurnoExportFormat, acceptOmissions: boolean) {
   const payload = await readTurnoManifest(actor, manifestId);
-  if (payload.version === 2) return downloadTurnoSelection(actor, payload, format, acceptOmissions);
+  // The irreversible seal must precede any reads used to render the file.
+  if (!await isTurnoCatalogSealed()) {
+    throw new EscalaError(409, "TURNO_CATALOG_PREPARATION", "Fixe a numeração ao conferir a seleção da primeira emissão.");
+  }
+  if (payload.version === 2) {
+    const result = await downloadTurnoSelection(actor, payload, format, acceptOmissions);
+    await admitTurnoFile(actor, payload.request.mode !== "CATALOG" || payload.request.scope === "USED");
+    return result;
+  }
   if (format !== "TXT1" && format !== "TXT2") {
     throw new EscalaError(400, "TURNO_FORMAT_FORBIDDEN", "Confira a seleção atual para gerar este formato.");
   }
@@ -196,8 +207,10 @@ export async function downloadTurnoExport(actor: EscalaActor, manifestId: string
   if (hashRows(rows) !== payload.rowsHash) throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O recorte da exportação mudou. Gere uma nova prévia.");
   if (rows.length === 0) throw new EscalaError(409, "TURNO_EXPORT_EMPTY", "Não há horários válidos para exportar.");
   if (omissions.length > 0 && !acceptOmissions) throw new EscalaError(409, "TURNO_EXPORT_OMISSIONS", "Revise os horários omitidos e confirme explicitamente para baixar o arquivo.");
+  const bytes = renderTurnoTxt(format, rows);
+  await admitTurnoFile(actor, true);
   return {
-    bytes: renderTurnoTxt(format, rows),
+    bytes,
     omissions,
     month: payload.month,
     year: payload.year,

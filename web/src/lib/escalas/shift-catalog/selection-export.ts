@@ -12,7 +12,7 @@ import { operationalDates } from "../dates";
 import { employeeReferenceShiftChoices } from "./reference-choices";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
-import { storeTurnoManifest, turnoCatalogStamp } from "./catalog";
+import { isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp } from "./catalog";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
   type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoSelectionBlocker } from "./flow-contracts";
 
@@ -89,7 +89,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
   return { people, rawEmployeeKeys, administrativeKeys };
 }
 
-async function catalogEntries(actor: EscalaActor, people: Person[], explicitCodes: number[], activeOnly: boolean) {
+async function catalogEntries(people: Person[], explicitCodes: number[], activeOnly: boolean) {
   const tuples = new Map<string, { firstIn: number; firstOut: number; secondIn: number; secondOut: number }>();
   for (const person of people) for (const reference of person.references) if (reference.markings) {
     const [firstIn, firstOut, secondIn, secondOut] = reference.markings.map(value => clockMinutes(value) as number);
@@ -98,7 +98,7 @@ async function catalogEntries(actor: EscalaActor, people: Person[], explicitCode
   const entries = new Map<number, TurnoCatalogEntryDto>();
   const predicates = [...tuples.values(), ...explicitCodes.map(code => ({ code }))];
   for (let offset = 0; offset < predicates.length; offset += 250) {
-    const rows = await prisma.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId, ...(activeOnly ? { archivedAt: null } : {}), OR: predicates.slice(offset, offset + 250) },
+    const rows = await prisma.globalShiftCatalogEntry.findMany({ where: { ...(activeOnly ? { archivedAt: null } : {}), OR: predicates.slice(offset, offset + 250) },
       select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true }, orderBy: { code: "asc" } });
     for (const row of rows) {
       if (row.firstOut <= row.firstIn || ((row.secondIn !== 0 || row.secondOut !== 0)
@@ -158,7 +158,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     return error("TURNO_SELECTION_OUTSIDE_FILTER", "Nenhuma pessoa do filtro pertence ao recorte operacional.");
   }
   request.filters = { ...request.filters, employeeKeys: operationalEmployeeKeys, sectors: operationalSectors };
-  const entries = await catalogEntries(actor, people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
+  const entries = await catalogEntries(people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
   const filtered = people.filter(person => matchesPerson(person, request)
     && (!request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
   const omissions: TurnoSelectionOmission[] = [], blockers: TurnoSelectionBlocker[] = [];
@@ -170,10 +170,10 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     for (const selected of request.codes) {
       if (!available.has(selected) || (request.filters.catalogCodes.length && !request.filters.catalogCodes.includes(selected))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "Um código não pertence ao recorte conferido.");
       const entry = entries.get(selected);
-      if (!entry) return error("TURNO_NOT_FOUND", "O código não existe nesta empresa.", 404);
+      if (!entry) return error("TURNO_NOT_FOUND", "O código não existe no catálogo de horários.", 404);
       catalogRows.push(entry);
     }
-    if (request.scope === "ALL") found = await prisma.shiftCatalogEntry.count({ where: { tenantId: actor.tenantId, archivedAt: null,
+    if (request.scope === "ALL") found = await prisma.globalShiftCatalogEntry.count({ where: { archivedAt: null,
       ...(request.filters.catalogCodes.length ? { code: { in: request.filters.catalogCodes } } : {}) } });
     else found = usedCodes.size;
   } else {
@@ -229,18 +229,40 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   return { request, rows, omissions, blockers, counts, selectionDigest };
 }
 
-export async function createTurnoSelectionManifest(actor: EscalaActor, value: TurnoSelectionManifestRequest): Promise<TurnoSelectionManifestDto> {
+export async function createTurnoSelectionManifest(actor: EscalaActor, value: TurnoSelectionManifestRequest,
+  seal?: { reviewedDigest: string; acceptOmissions: boolean }): Promise<TurnoSelectionManifestDto> {
   const stamp = await turnoCatalogStamp(actor);
   const snapshot = await selectionSnapshot(actor, value);
   await requireEscalaCapability(actor, "export.integration");
+  if (seal) {
+    if (snapshot.selectionDigest !== seal.reviewedDigest) return error("TURNO_MANIFEST_STALE", "A seleção ou os códigos mudaram. Confira novamente antes de fixar a numeração.", 409);
+    if (snapshot.request.mode === "CATALOG" && snapshot.request.scope === "ALL") {
+      return error("TURNO_INITIAL_USED_ONLY", "Para a primeira emissão, selecione apenas turnos usados ou prepare o arquivo por colaborador.", 422);
+    }
+    if (snapshot.blockers.length || !snapshot.rows.length) return error("TURNO_EXPORT_BLOCKED", "Resolva os bloqueios e confira ao menos uma linha válida antes de fixar os códigos.", 409);
+    if (snapshot.omissions.length && !seal.acceptOmissions) return error("TURNO_EXPORT_OMISSIONS", "Confira as omissões e confirme o arquivo parcial.", 409);
+    if (snapshot.request.mode === "EMPLOYEES" && !supportsTurnoVinculos(snapshot.rows as TurnoEmployeeExportLine[])) {
+      return error("TURNO_REGISTRATION_UNSUPPORTED", "Corrija as matrículas com ponto e vírgula antes de fixar os códigos.", 422);
+    }
+  }
   const expiresAt = new Date(Date.now() + 15 * 60_000);
-  const manifestId = await storeTurnoManifest(actor, { version: 2, request: snapshot.request, selectionDigest: snapshot.selectionDigest }, expiresAt, stamp);
+  const manifestId = await storeTurnoManifest(actor, { version: 2, request: snapshot.request, selectionDigest: snapshot.selectionDigest }, expiresAt, stamp, Boolean(seal));
+  const catalogPreparation = !seal && !await isTurnoCatalogSealed();
   await requireEscalaCapability(actor, "export.integration");
   const common = { selectionVersion: 2 as const, manifestId, expiresAt: expiresAt.toISOString(), selectionDigest: snapshot.selectionDigest,
+    ...(catalogPreparation ? { catalogPreparation: true as const } : {}),
     counts: snapshot.counts, omissions: snapshot.omissions, blockers: snapshot.blockers };
   return snapshot.request.mode === "CATALOG"
     ? { ...common, mode: "CATALOG", context: snapshot.request, rows: snapshot.rows as TurnoCatalogEntryDto[], formats: TURNO_CATALOG_EXPORT_FORMATS }
     : { ...common, mode: "EMPLOYEES", context: snapshot.request, rows: snapshot.rows as TurnoEmployeeExportLine[], formats: TURNO_EMPLOYEE_EXPORT_FORMATS };
+}
+
+export async function finalizeTurnoSelection(actor: EscalaActor, manifestId: string, acceptOmissions: boolean) {
+  await requireEscalaCapability(actor, "export.integration");
+  await requireEscalaCapability(actor, "settings.manage");
+  const payload = await readTurnoManifest(actor, manifestId);
+  if (payload.version !== 2) return error("TURNO_INITIAL_USED_ONLY", "Confira uma seleção atual por colaborador ou de turnos usados.", 422);
+  return createTurnoSelectionManifest(actor, payload.request, { reviewedDigest: payload.selectionDigest, acceptOmissions });
 }
 
 export async function downloadTurnoSelection(actor: EscalaActor, payload: TurnoSelectionPayload, format: TurnoExportFormat, acceptOmissions: boolean) {

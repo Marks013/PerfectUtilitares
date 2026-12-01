@@ -6,17 +6,20 @@ import type { EscalaWorkspace } from "../types";
 const state = vi.hoisted(() => ({
   payload: null as unknown,
   getEscala: vi.fn(),
-  queryRaw: vi.fn(),
+  catalogFind: vi.fn(),
   store: vi.fn(),
   read: vi.fn(),
+  sealed: vi.fn(), admit: vi.fn(),
   user: vi.fn(), policy: vi.fn(),
 }));
-vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: state.queryRaw, user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalogFind },
+  user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy } } }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: { userId: "u1", tenantId: "t1", admin: true } }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 vi.mock("../service", () => ({ getEscala: state.getEscala }));
-vi.mock("./catalog", () => ({ storeTurnoManifest: state.store, readTurnoManifest: state.read, turnoCatalogStamp: async () => "catalog-stamp" }));
+vi.mock("./catalog", () => ({ storeTurnoManifest: state.store, readTurnoManifest: state.read,
+  turnoCatalogStamp: async () => "catalog-stamp", isTurnoCatalogSealed: state.sealed, admitTurnoFile: state.admit }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 function workspace(revision = 3): EscalaWorkspace {
@@ -46,15 +49,27 @@ const selections = [{ workspaceId: "w1", revision: 3, employees: [{ employeeId: 
 beforeEach(() => {
   vi.clearAllMocks();
   state.payload = null;
+  state.sealed.mockResolvedValue(true);
+  state.admit.mockResolvedValue(undefined);
   state.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
   state.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
   state.getEscala.mockImplementation(async (_actor, _id) => workspace());
-  state.queryRaw.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 }]);
+  state.catalogFind.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 }]);
   state.store.mockImplementation(async (_actor, payload) => { state.payload = payload; return "manifest-1"; });
   state.read.mockImplementation(async () => state.payload);
 });
 
 describe("turn TXT manifest", () => {
+  it("refuses a download that starts before finalization without rebuilding rows", async () => {
+    const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
+    state.getEscala.mockClear();
+    state.catalogFind.mockClear();
+    state.sealed.mockResolvedValueOnce(false);
+    await expect(downloadTurnoExport(actor, manifest.manifestId, "TXT1", false)).rejects.toMatchObject({ code: "TURNO_CATALOG_PREPARATION" });
+    expect(state.getEscala).not.toHaveBeenCalled();
+    expect(state.catalogFind).not.toHaveBeenCalled();
+    expect(state.admit).not.toHaveBeenCalled();
+  });
   it.each(["TXT1", "TXT2"] as const)("delivers real %s bytes through HTTP with current authorization", async format => {
     await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
     const response = await GET(new Request(`http://localhost/api/escalas/turnos/export?manifestId=manifest-1&format=${format}`));
@@ -67,7 +82,7 @@ describe("turn TXT manifest", () => {
   });
   it.each(["blocked", "demoted", "security-version"])("withholds real TXT after access becomes %s while rebuilding it", async change => {
     await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
-    state.queryRaw.mockImplementationOnce(async () => {
+    state.catalogFind.mockImplementationOnce(async () => {
       state.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: change === "blocked" ? "BLOCKED" : "ACTIVE",
         role: change === "demoted" ? "OPERATOR" : "ADMIN", securityVersion: change === "security-version" ? 1 : 0 });
       return [{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 }];
@@ -96,7 +111,7 @@ describe("turn TXT manifest", () => {
     value.input.employees[0].sourceSchedule = { report: "FPRE136", code: "0", description: "Synthetic", weekday: "07:00-00:00 / 00:00-00:00", saturday: "00:00-00:00" };
     value.input.employees[1].scheduleMode = "TIMED"; value.input.employees[1].shiftIds = ["single"];
     value.input.shifts.push({ id: "single", name: "Single", segments: [{ start: 420, end: 660, kind: "WORK" }] });
-    state.getEscala.mockResolvedValue(value); state.queryRaw.mockResolvedValue([{ code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 }]);
+    state.getEscala.mockResolvedValue(value); state.catalogFind.mockResolvedValue([{ code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 }]);
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: [{ ...selections[0], employees: [selections[0].employees[0], { employeeId: "e2", localShiftId: "single" }] }] });
     expect(manifest.omissions).toContainEqual(expect.objectContaining({ employeeId: "e1", reason: "MISSING" }));
     const downloaded = await downloadTurnoExport(actor, manifest.manifestId, "TXT1", true);
@@ -107,12 +122,12 @@ describe("turn TXT manifest", () => {
     value.input.shifts.push({ id: "manual", name: "Manual", segments: [{ start: 420, end: 660, kind: "WORK" }, { start: 660, end: 720, kind: "BREAK" }, { start: 720, end: 960, kind: "WORK" }] });
     value.input.employees[0].manualShiftOverrides = [{ catalogCode: 1501, shiftId: "manual", markings: ["07:00", "11:00", "12:00", "16:00"], effectiveFrom: "2026-12-03", effectiveUntil: "2026-12-10" }];
     state.getEscala.mockResolvedValue(value);
-    state.queryRaw.mockResolvedValue([{ code: 1501, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960 }]);
+    state.catalogFind.mockResolvedValue([{ code: 1501, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960 }]);
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: [{ workspaceId: "w1", revision: 3, employees: [{ employeeId: "e1", localShiftId: "manual" }] }] });
     expect(manifest.rowCount).toBe(1);
     expect(value.input.employees[0].shiftIds).not.toContain("manual"); expect(value.input.assignments).toEqual([]);
     expect(state.getEscala).toHaveBeenCalledWith(actor, "w1");
-    expect(JSON.stringify(state.queryRaw.mock.calls[0])).toContain(actor.tenantId);
+    expect(state.catalogFind.mock.calls[0]?.[0].where).toEqual({ OR: [{ firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960 }] });
     expect(manifest.omissions).toContainEqual(expect.objectContaining({ employeeId: "e2", reason: "NO_REFERENCE" }));
     await expect(downloadTurnoExport(actor, manifest.manifestId, "TXT1", false)).rejects.toMatchObject({ status: 409, code: "TURNO_EXPORT_OMISSIONS" });
     const result = await downloadTurnoExport(actor, manifest.manifestId, "TXT1", true);

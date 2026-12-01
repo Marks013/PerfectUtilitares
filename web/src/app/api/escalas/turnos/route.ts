@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireEscalaAccess } from "@/lib/escalas/access.server";
-import { allowedBranches } from "@/lib/escalas/access";
+import { allowedBranches, requireEscalaCapability } from "@/lib/escalas/access";
+import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -12,7 +13,7 @@ import {
 } from "@/lib/api/security";
 import { escalaFailure, escalaJson } from "../http";
 import { createTurnoCatalogEntry, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "@/lib/escalas/shift-catalog/catalog";
-import { applyCatalogMaintenance, previewCatalogMaintenance } from "@/lib/escalas/shift-catalog/catalog-maintenance";
+import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance } from "@/lib/escalas/shift-catalog/catalog-maintenance";
 import { CATALOG_MAINTENANCE_OPERATIONS } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
 import { applyTurnoSwap, previewTurnoSwap } from "@/lib/escalas/shift-catalog/swap";
 
@@ -24,8 +25,8 @@ const catalogCode = z.number().int().min(1500).max(2_000_000_000);
 const clock = z.string().length(5);
 const createCatalog = z.object({ action: z.literal("CREATE_CATALOG"), markings: z.tuple([clock, clock, clock, clock]) }).strict();
 const changeCatalog = z.object({ action: z.literal("SET_CATALOG_ARCHIVED"), code: catalogCode, archived: z.boolean(), confirm: z.literal(true) }).strict();
-const maintenanceOperation = z.enum(CATALOG_MAINTENANCE_OPERATIONS);
 const previewId = z.string().regex(/^[a-f0-9]{64}$/);
+const maintenanceOperation = z.enum(CATALOG_MAINTENANCE_OPERATIONS);
 const previewMaintenance = z.object({ action: z.literal("PREVIEW_CATALOG_MAINTENANCE"), operation: maintenanceOperation }).strict();
 const applyMaintenance = z.object({ action: z.literal("APPLY_CATALOG_MAINTENANCE"), operation: maintenanceOperation, previewId, confirm: z.literal(true) }).strict();
 const sync = z.object({
@@ -41,38 +42,46 @@ const swapCore = {
   workspaceId: id,
   expectedRevision: revision,
   employeeId: id,
-  catalogCode: catalogCode.optional(),
-  branchShiftId: z.string().min(8).max(110).regex(/^(?:branch|workspace):[\p{L}\p{N}_.:-]+$/u).optional(),
+  catalogCode,
   effectiveFrom: clockDate,
   effectiveUntil: clockDate.optional(),
 };
 const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict();
 const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict();
-const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance])
-  .refine(data => data.action !== "PREVIEW_SWAP" && data.action !== "APPLY_SWAP"
-    || (data.catalogCode === undefined) !== (data.branchShiftId === undefined));
+const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance]);
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
   if (!guard.ok) return guard.response;
-  if (!guard.actor.admin) return jsonError(403, "ESCALA_ACTION_FORBIDDEN", "Consulte os horários da sua filial na Base Global.");
   const params = new URL(request.url).searchParams;
+  if (!guard.actor.admin && !params.has("branchCode")) {
+    return jsonError(403, "ESCALA_ACTION_FORBIDDEN", "Consulte o catálogo pelo horário padrão na Base Global.");
+  }
   const parsed = z.object({
+    branchCode: z.string().trim().min(1).max(160).transform(canonicalBranchCode).optional(),
     search: z.string().max(48).default(""),
     cursor: z.coerce.number().int().min(0).max(2_000_000_000).default(0),
     limit: z.coerce.number().int().min(1).max(100).default(30),
   }).strict().safeParse({
+    branchCode: params.get("branchCode") ?? undefined,
     search: params.get("search") ?? "",
     cursor: params.get("cursor") ?? "0",
     limit: params.get("limit") ?? "30",
   });
-  if (!parsed.success) return jsonError(400, "TURNO_INVALID_QUERY", "Informe uma busca e uma página válidas.");
+  if (!parsed.success || params.getAll("branchCode").length > 1) return jsonError(400, "TURNO_INVALID_QUERY", "Informe uma filial, busca e página válidas.");
   try {
-    const grants = await allowedBranches(guard.actor);
-    if (grants && grants.length === 0) return jsonError(403, "ESCALA_BRANCH_FORBIDDEN", "Você não possui acesso a filiais desta empresa.");
+    const { branchCode, search, cursor, limit } = parsed.data;
+    if (branchCode) {
+      await requireEscalaCapability(guard.actor, "employee.manage", branchCode);
+      await requireEscalaCapability(guard.actor, "shift.manage", branchCode);
+    } else {
+      const grants = await allowedBranches(guard.actor);
+      if (grants && grants.length === 0) return jsonError(403, "ESCALA_BRANCH_FORBIDDEN", "Você não possui acesso a filiais desta empresa.");
+    }
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-turnos-read", limit: 60, windowMs: 60_000 });
     if (limited) return limited;
-    return escalaJson(await listTurnoCatalog(guard.actor, parsed.data.search, parsed.data.cursor, parsed.data.limit));
+    const page = await listTurnoCatalog(guard.actor, search, cursor, limit, Boolean(branchCode));
+    return escalaJson(branchCode ? page : { ...page, sealedAt: await getTurnoCatalogSeal() });
   } catch (error) {
     return escalaFailure(error);
   }

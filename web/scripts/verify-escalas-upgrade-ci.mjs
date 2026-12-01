@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { removeOperatorGrantFixtures, seedOperatorGrants, verifyOperatorGrants } from "./escalas-operator-actions-upgrade-fixture.mjs";
+import { verifySystemShiftCatalogMigration } from "./escalas-system-catalog-upgrade-fixture.mjs";
 
 const container = process.env.ESCALAS_CI_POSTGRES_CONTAINER;
 const runId = process.env.GITHUB_RUN_ID;
@@ -19,6 +20,7 @@ if (service.Id !== container || service.Config.Image !== "postgres:17"
 
 const migration = "20261114072100_escalas_scoped_access";
 const operatorActions = "20261201160000_escalas_operator_branch_actions";
+const systemCatalog = "20261201230000_escalas_system_shift_catalog";
 const migrations = new URL("../prisma/migrations/", import.meta.url);
 const fixtures = new URL("../../docs/sql/", import.meta.url);
 const read = (dir, path) => readFileSync(new URL(path, dir), "utf8");
@@ -31,6 +33,7 @@ if (!successors.includes("20261122190000_escalas_december_cutover")) {
   throw new Error("Missing December 2026 calendar migration.");
 }
 if (!successors.includes(operatorActions)) throw new Error("Missing scoped operator actions migration.");
+if (!successors.includes(systemCatalog)) throw new Error("Missing system shift catalog migration.");
 for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state"]) {
   if (!successors.includes(version)) throw new Error(`Missing global workforce migration: ${version}.`);
 }
@@ -159,6 +162,8 @@ SELECT NOT EXISTS (SELECT FROM "EscalaWorkspace" WHERE "workforceState" IS NOT N
     }
     psql(db, decemberCalendarProof);
   }
+  await verifySystemShiftCatalogMigration(input => psql(legacyDb, input), read(migrations, systemCatalog + "/migration.sql"),
+    ["20261113041144_escala_shift_catalog", "20261130120000_escalas_catalog_archive"].map(path => read(migrations, path + "/migration.sql")));
   console.log("Synthetic Escalas legacy upgrade, rollback, restore and constraint checks passed.");
 } finally {
   for (const db of created.reverse()) pg("dropdb", ["--if-exists", db]);

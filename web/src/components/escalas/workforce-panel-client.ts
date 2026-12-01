@@ -80,6 +80,7 @@ export type WorkforceChange =
   | { action: "REMOVE_ABSENCE"; registration: string; startDate: string }
   | { action: "SET_RETURN_DATE"; registration: string; startDate: string; returnDate: string }
   | { action: "SET_PERSON_SHIFT"; registration: string; shiftId: string }
+  | { action: "SET_PERSON_SHIFT"; registration: string; catalogCode: number; expectedMarkings: TurnoClockMarks }
   | { action: "DISMISS_PERSON"; registration: string; dismissedFrom: string };
 
 type ImportCommand = { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[]; sourceCompanyCode?: string } & (

@@ -7,9 +7,10 @@ import {
   type CatalogMaintenancePreview,
   type CatalogMaintenanceResult,
 } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
+import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
-import { catalogPost } from "./client";
+import { catalogPost, catalogRequest } from "./client";
 import local from "./flow.module.css";
 import type { useCatalogTask } from "./use-catalog-task";
 
@@ -18,12 +19,21 @@ const actionLabel: Record<CatalogMaintenanceOperation, string> = {
   BY_TIME: "Ordenar pelo horário de entrada",
   DELETE_UNUSED: "Encontrar horários sem uso",
 };
-// Only these operations read all saved references; allow the server's bounded transaction to finish.
 const MAINTENANCE_TIMEOUT_MS = 40_000;
+const sampleSize = 12;
+const endpoint = "/api/escalas/turnos";
 
-export function CatalogMaintenancePanel({ disabled, task, onChange }: {
-  disabled: boolean; task: ReturnType<typeof useCatalogTask>; onChange: () => void;
+export async function readCatalogPreparationSeal(signal: AbortSignal) {
+  const status = await catalogRequest<{ sealedAt: string | null }>(`${endpoint}?limit=1`, { signal });
+  if (status.sealedAt === null) return false;
+  if (typeof status.sealedAt === "string" && Number.isFinite(Date.parse(status.sealedAt))) return true;
+  throw new Error("Não foi possível conferir se os códigos já foram fixados. Consulte novamente.");
+}
+
+export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChange }: {
+  disabled: boolean; sealed: boolean; task: ReturnType<typeof useCatalogTask>; onSeal: () => void; onChange: () => void;
 }) {
+  const [ready, setReady] = useState(false);
   const [preview, setPreview] = useState<CatalogMaintenancePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [notice, setNotice] = useState("");
@@ -36,75 +46,104 @@ export function CatalogMaintenancePanel({ disabled, task, onChange }: {
     setNotice("");
   }
 
+  async function checkStatus() {
+    if (busy || sealed) return;
+    await task.run("Conferindo a situação dos códigos…", readCatalogPreparationSeal, current => {
+      if (current) onSeal();
+      else setReady(true);
+    }, { focusOnError: true });
+  }
+
   async function buildPreview(operation: CatalogMaintenanceOperation) {
-    if (busy) return;
+    if (busy || sealed || !ready) return;
     reset();
-    await task.run("Conferindo os horários da empresa…", async signal => {
-      const result = await catalogPost<CatalogMaintenancePreview>("/api/escalas/turnos", { action: "PREVIEW_CATALOG_MAINTENANCE", operation }, signal, MAINTENANCE_TIMEOUT_MS);
-      if (result.operation !== operation || !Array.isArray(result.changes) ||
-        (typeof result.blockedReason !== "string" && !/^[a-f0-9]{64}$/.test(result.previewId))) {
+    const finished = await task.run("Conferindo o catálogo global…", async signal => {
+      if (await readCatalogPreparationSeal(signal)) return null;
+      const result = await catalogPost<CatalogMaintenancePreview>(endpoint,
+        { action: "PREVIEW_CATALOG_MAINTENANCE", operation }, signal, MAINTENANCE_TIMEOUT_MS);
+      if (result.operation !== operation || !Array.isArray(result.changes) || !Number.isInteger(result.protectedCount) || result.protectedCount < 0
+        || result.changes.some(row => !row || !Number.isInteger(row.code) || row.code < 1500
+          || (row.nextCode !== null && (!Number.isInteger(row.nextCode) || row.nextCode < 1500))
+          || !Array.isArray(row.markings) || !readTurnoClockMarks(row.markings.join(" ")))
+        || (typeof result.blockedReason !== "string" && !/^[a-f0-9]{64}$/.test(result.previewId))) {
         throw new Error("O servidor não retornou a prévia solicitada. Consulte novamente.");
       }
       return result;
-    }, setPreview, { focusOnError: true });
+    }, result => {
+      if (result) setPreview(result);
+      else onSeal();
+    }, { focusOnError: true });
+    if (!finished) setReady(false);
   }
 
   async function apply() {
-    if (busy || !preview || !confirmed || preview.blockedReason || !preview.changes.length) return;
+    if (busy || sealed || !ready || !preview || !confirmed || preview.blockedReason || !preview.changes.length) return;
     const { operation, previewId } = preview;
     // A nova tentativa sempre começa por uma nova prévia, inclusive após conflito ou resposta perdida.
     reset();
-    await task.run("Aplicando alterações no catálogo…", async signal => {
-      const result = await catalogPost<CatalogMaintenanceResult>("/api/escalas/turnos", { action: "APPLY_CATALOG_MAINTENANCE", operation, previewId, confirm: true }, signal, MAINTENANCE_TIMEOUT_MS);
+    const finished = await task.run("Aplicando alterações no catálogo global…", async signal => {
+      if (await readCatalogPreparationSeal(signal)) return null;
+      const result = await catalogPost<CatalogMaintenanceResult>(endpoint,
+        { action: "APPLY_CATALOG_MAINTENANCE", operation, previewId, confirm: true }, signal, MAINTENANCE_TIMEOUT_MS);
       if (!Number.isInteger(result.changedCount) || result.changedCount < 0) {
         throw new Error("O servidor não confirmou a atualização. Consulte o catálogo para verificar o resultado.");
       }
       return result;
     },
-    ({ changedCount }) => {
+    result => {
+      if (!result) { onSeal(); return; }
+      const { changedCount } = result;
       setNotice(operation === "DELETE_UNUSED"
-        ? `${changedCount} ${changedCount === 1 ? "horário excluído" : "horários excluídos"} do catálogo.`
-        : `${changedCount} ${changedCount === 1 ? "código atualizado" : "códigos atualizados"}. Gere novamente os arquivos TXT que usavam os códigos alterados.`);
+        ? `${changedCount} ${changedCount === 1 ? "horário excluído" : "horários excluídos"} do catálogo global.`
+        : `${changedCount} ${changedCount === 1 ? "código atualizado" : "códigos atualizados"}. Se já preparou algum TXT, gere um novo com os códigos atualizados.`);
       onChange();
-    }, { focusOnError: true, onError: message => `${message} Gere uma nova prévia antes de tentar novamente.` });
+    }, { focusOnError: true, onError: message => `${message} Consulte a situação e gere uma nova prévia antes de tentar novamente.` });
+    if (!finished) setReady(false);
   }
 
   return <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Organizar códigos e horários</summary>
-    <p className={styles.muted}>Estas ações abrangem o catálogo de toda a empresa. Escolha o que deseja conferir; nada será alterado até você confirmar.</p>
-    <div className={styles.actions}>
-      {CATALOG_MAINTENANCE_OPERATIONS.map(operation => <button key={operation} type="button" className={buttonClass}
-        disabled={busy} onClick={() => void buildPreview(operation)}>{actionLabel[operation]}</button>)}
-    </div>
-    {preview && <div className={styles.stackSmall}>
-      <h3 className={styles.sectionTitle}>{removal ? "Horários indicados para exclusão" : "Prévia de códigos: de / para"}</h3>
-      <p role="status">{preview.changes.length} {preview.changes.length === 1 ? "alteração indicada" : "alterações indicadas"}.
-        {preview.protectedCount > 0 && ` ${preview.protectedCount} ${preview.protectedCount === 1 ? "horário protegido" : "horários protegidos"}.`}</p>
-      {preview.blockedReason && <p role="alert" className={styles.errorText}>{preview.blockedReason}</p>}
-      {!preview.changes.length && !preview.blockedReason && <p>Nenhum horário precisa ser alterado por esta ação.</p>}
-      {preview.changes.length > 0 && <ul className={local.rows}>
-        {preview.changes.map(({ code, nextCode, markings }) => <li key={code} className={local.row}>
-          <strong>{markings.join(" · ")}</strong>
-          <p>Código atual: {code}. {nextCode === null ? "Exclusão proposta." : `Novo código: ${nextCode}.`}</p>
-        </li>)}
-      </ul>}
-      {preview.changes.length > 0 && !preview.blockedReason && <>
-        <p>{removal
-          ? "Não foi encontrado uso no PerfectUtilitares. Isso não confirma se os horários são usados em outro sistema. Confira os arquivos TXT já enviados antes de excluir."
-          : "Compare os arquivos TXT já enviados com os códigos acima. Não é possível confirmar o uso em outros sistemas. Depois da alteração, gere novamente os arquivos com os novos códigos."}</p>
-        <label className={styles.check}>
-          <input type="checkbox" className={styles.checkInput} checked={confirmed} disabled={busy}
-            onChange={event => setConfirmed(event.target.checked)} />
-          <span>{removal ? "Conferi a lista e autorizo a exclusão dos horários indicados." : "Conferi os códigos e autorizo as alterações indicadas."}</span>
-        </label>
+    <summary className={styles.disclosureTrigger}>Preparar códigos e horários</summary>
+    {sealed ? <p role="status"><strong>Códigos definitivos.</strong> Este catálogo não permite mais renumerar nem excluir horários.
+      Você ainda pode cadastrar novos horários, arquivar ou restaurar pelo mesmo código.</p> : <>
+      <p className={styles.muted}>A preparação abrange todas as empresas. Ela termina quando os códigos são fixados ou quando sai o primeiro TXT oficial.
+        Horários em uso ou protegidos pelo sistema são preservados. Nada muda até você confirmar.</p>
+      {!ready ? <button type="button" className={buttonClass} disabled={busy} onClick={() => void checkStatus()}>Consultar situação dos códigos</button> :
         <div className={styles.actions}>
-          <button type="button" className={primaryClass} disabled={busy || !confirmed} onClick={() => void apply()}>
-            {removal ? "Confirmar exclusão" : "Confirmar alteração de códigos"}
-          </button>
-          <button type="button" className={buttonClass} disabled={busy} onClick={reset}>Cancelar prévia</button>
-        </div>
-      </>}
-    </div>}
-    {notice && <p role="status">{notice}</p>}
+          {CATALOG_MAINTENANCE_OPERATIONS.map(operation => <button key={operation} type="button" className={buttonClass}
+            disabled={busy} onClick={() => void buildPreview(operation)}>{actionLabel[operation]}</button>)}
+        </div>}
+      {preview && <div className={styles.stackSmall}>
+        <h3 className={styles.sectionTitle}>{removal ? "Horários indicados para exclusão" : "Prévia de códigos: de / para"}</h3>
+        <p role="status">{preview.changes.length} {preview.changes.length === 1 ? "alteração indicada" : "alterações indicadas"}.
+          {" "}{preview.protectedCount} {preview.protectedCount === 1 ? "horário protegido" : "horários protegidos"}.</p>
+        {preview.blockedReason && <p role="alert" className={styles.errorText}>{preview.blockedReason}</p>}
+        {!preview.changes.length && !preview.blockedReason && <p>Nenhum horário precisa ser alterado por esta ação.</p>}
+        {preview.changes.length > 0 && <>
+          {preview.changes.length > sampleSize && <p>Mostrando {sampleSize} de {preview.changes.length} alterações. A confirmação vale para a prévia inteira.</p>}
+          <ul className={local.rows}>{preview.changes.slice(0, sampleSize).map(({ code, nextCode, markings }) =>
+            <li key={code} className={local.row}>
+              <strong>{markings.join(" · ")}</strong>
+              <p>Código atual: {code}. {nextCode === null ? "Exclusão proposta." : `Novo código: ${nextCode}.`}</p>
+            </li>)}</ul>
+        </>}
+        {preview.changes.length > 0 && !preview.blockedReason && <>
+          <p>{removal
+            ? "Não foi encontrado uso no PerfectUtilitares. Isso não confirma se os horários são usados em outro sistema."
+            : "Os códigos da prévia podem mudar. Confira se algum deles já foi usado em outro sistema antes de confirmar."}</p>
+          <label className={styles.check}>
+            <input type="checkbox" className={styles.checkInput} checked={confirmed} disabled={busy}
+              onChange={event => setConfirmed(event.target.checked)} />
+            <span>{removal ? "Conferi a quantidade e autorizo a exclusão dos horários indicados." : "Conferi a quantidade e autorizo as alterações de código indicadas."}</span>
+          </label>
+          <div className={styles.actions}>
+            <button type="button" className={primaryClass} disabled={busy || !confirmed} onClick={() => void apply()}>
+              {removal ? "Confirmar exclusão" : "Confirmar alteração de códigos"}
+            </button>
+            <button type="button" className={buttonClass} disabled={busy} onClick={reset}>Cancelar prévia</button>
+          </div>
+        </>}
+      </div>}
+      {notice && <p role="status">{notice}</p>}
+    </>}
   </details>;
 }

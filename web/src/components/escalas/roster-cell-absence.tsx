@@ -15,7 +15,7 @@ import type { AbsenceCommand } from "./workspace-team-actions";
 type Period = { startDate: string; endDate: string | null };
 type LocalChange = (command: AbsenceCommand) => Promise<boolean>;
 
-export function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
+function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
   return operationalDates(input).includes(date) && person.planningEnabled !== false
     && date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
     && assignment?.kind !== "HOLIDAY" && !input.policy.closedDates.includes(date) && !holidayRestDates(input).has(date)

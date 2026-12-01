@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTurnoSwap, previewTurnoSwap } from "./swap";
 import type { EscalaAssignment, EscalaInput } from "../types";
-import { assertManualCatalogSelections } from "../draft-save-policy";
 import { assertEscalaOperationalInput } from "../operational-input-policy";
 import { escalaInputSchema } from "../schema";
 vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(), requireEscalaCapability: async () => undefined }));
 
-const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn(), workforce: vi.fn() }));
+const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn() }));
 vi.mock("../service", () => ({ getEscala: state.get, parseEscalaInput: state.parse, saveEscala: state.save }));
 vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("../validation", () => ({ validateEscala: state.validate }));
-vi.mock("../global-workforce-draft", () => ({ readWorkforceForDraft: state.workforce }));
 vi.mock("./catalog", () => ({ getActiveTurnoCatalogEntry: state.entry, findTurnoCatalogCode: state.oldCode }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
@@ -54,67 +52,37 @@ beforeEach(() => {
   state.validate.mockReturnValue({ valid: true, issues: [] });
   state.parse.mockImplementation(value => value);
   state.save.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
-  state.workforce.mockResolvedValue(null);
 });
 
-it("applies a branch-only clock and verifies its scope, geometry and manual interval under the save transaction", async () => {
+it("assigns a global code that is not in the approved branch clocks, preserving attendance and provenance", async () => {
   const nominal = { tenantId: "t1", userId: null, admin: false, moduleSessionId: "branch-session" };
   const [changed, , absent, rest] = current().input.assignments;
   const plan = current(undefined, [changed, absent, rest]);
-  state.get.mockResolvedValue(plan);
-  const clock = (start = 540) => ({ id: "new-branch", name: "Novo", segments: [
-    { start, end: start + 240, kind: "WORK" }, { start: start + 240, end: start + 300, kind: "BREAK" },
-    { start: start + 300, end: start + 540, kind: "WORK" },
-  ] });
-  const base = (branchCode: string, start = 540) => ({ revision: 2, snapshot: {
-    catalogs: [{ branchCode, shifts: [clock(start)] }], people: [], absences: [],
-  } });
-  state.workforce.mockResolvedValue(base("01"));
-  const local = { ...request, catalogCode: undefined, branchShiftId: "branch:new-branch" };
-  const preview = await previewTurnoSwap(nominal, local);
-  expect(preview).toMatchObject({ canApply: true, target: { code: null, branchShiftId: local.branchShiftId },
-    affected: [{ date: changed.date, nextCatalogCode: null, nextShiftId: "new-branch" }],
+  state.get.mockResolvedValue({ ...plan, approvedPolicyVersionId: "approved" });
+  state.approval.mockResolvedValue({ snapshot: { seed: { employees: plan.input.employees, shifts: plan.input.shifts } } });
+  const preview = await previewTurnoSwap(nominal, request);
+  expect(preview).toMatchObject({ canApply: true, target: { code: 1500 },
+    affected: [{ date: changed.date, nextCatalogCode: 1500, nextShiftId: "catalog-1500" }],
     preserved: [{ date: absent.date, reason: "ABSENCE" }, { date: rest.date, reason: "OFF" }] });
-  expect(state.entry).not.toHaveBeenCalled();
-  const confirmed = { ...local, previewId: preview.previewId, confirm: true } as const;
-  await applyTurnoSwap(nominal, confirmed);
+  expect(state.approval).toHaveBeenCalled();
+  await applyTurnoSwap(nominal, { ...request, previewId: preview.previewId, confirm: true });
   const written = state.save.mock.lastCall?.[3] as EscalaInput;
-  const intent = state.save.mock.lastCall?.[5].assignedLocalCatalog;
-  expect(intent).toEqual({ id: local.branchShiftId, employeeId: "e1", shiftId: "new-branch",
-    from: local.effectiveFrom, until: local.effectiveUntil, markings: ["09:00", "13:00", "14:00", "18:00"] });
-  expect(written.assignments).toEqual([{ ...changed, shiftId: "new-branch" }, absent, rest]);
-  const tx = {} as Parameters<typeof assertManualCatalogSelections>[3];
-  const persisted = { input: plan.input as EscalaInput };
-  await expect(assertManualCatalogSelections(nominal, written, persisted.input, tx, false, { current: persisted, intent })).resolves.toBeUndefined();
-  expect(state.workforce).toHaveBeenLastCalledWith(tx, nominal.tenantId, "01");
-  await expect(assertManualCatalogSelections(nominal, written, persisted.input, tx)).rejects.toMatchObject({ code: "TURNO_CATALOG_REQUIRED" });
-  const forged = structuredClone(written);
-  const selection = forged.employees[0].manualShiftOverrides?.[0];
-  if (!selection) throw new Error("Fixture without local selection");
-  selection.effectiveFrom = "2026-11-30";
-  await expect(assertManualCatalogSelections(nominal, forged, persisted.input, tx, false, { current: persisted, intent }))
-    .rejects.toMatchObject({ code: "TURNO_CATALOG_REQUIRED" });
-  state.workforce.mockResolvedValue(base("01", 600));
-  await expect(applyTurnoSwap(nominal, confirmed)).rejects.toMatchObject({ code: "TURNO_PREVIEW_STALE" });
-  await expect(assertManualCatalogSelections(nominal, written, persisted.input, tx, false, { current: persisted, intent }))
-    .rejects.toMatchObject({ code: "TURNO_OPTIONS_CHANGED" });
-  state.workforce.mockResolvedValue(base("02"));
-  await expect(previewTurnoSwap(nominal, local)).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
-  expect(state.save).toHaveBeenCalledOnce();
+  expect(written.assignments).toEqual([{ ...changed, shiftId: "catalog-1500" }, absent, rest]);
+  expect(written.employees[0].manualShiftOverrides?.[0].catalogCode).toBe(1500);
+  expect(written.employees[0]).not.toHaveProperty("originalShiftIds");
+  expect(state.save.mock.lastCall?.[5]).toEqual({ catalogIntent: true, assignedCatalogCode: 1500 });
 });
 
-it("explains an incompatible branch duration and never applies it", async () => {
+it("rejects a new uncoded clock and does not change an incompatible global clock", async () => {
   const nominal = { tenantId: "t1", userId: null, admin: false, moduleSessionId: "branch-session" };
   state.get.mockResolvedValue(current(undefined, []));
-  state.workforce.mockResolvedValue({ revision: 2, snapshot: { catalogs: [{ branchCode: "01", shifts: [{
-    id: "reduced", name: "07:20", segments: [{ start: 480, end: 720, kind: "WORK" },
-      { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 980, kind: "WORK" }],
-  }] }], people: [], absences: [] } });
-  const local = { ...request, catalogCode: undefined, branchShiftId: "branch:reduced" };
-  const preview = await previewTurnoSwap(nominal, local);
-  expect(preview).toMatchObject({ canApply: false, target: { unavailableReason: expect.stringContaining("distribuição semanal") },
-    validationIssues: expect.arrayContaining([{ code: "TURNO_OPTION_INCOMPATIBLE", message: expect.any(String) }]) });
-  await expect(applyTurnoSwap(nominal, { ...local, confirm: true, previewId: preview.previewId }))
+  await expect(previewTurnoSwap(nominal, { ...request, catalogCode: undefined, branchShiftId: "branch:old" }))
+    .rejects.toMatchObject({ code: "TURNO_CATALOG_REQUIRED" });
+  state.entry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "13:00", "16:20"], name: "Reduzido" });
+  const preview = await previewTurnoSwap(nominal, request);
+  expect(preview).toMatchObject({ canApply: false, target: { code: 1500 },
+    validationIssues: expect.arrayContaining([expect.objectContaining({ code: "MANUAL_SHIFT_WEEKLY_HOURS" })]) });
+  await expect(applyTurnoSwap(nominal, { ...request, confirm: true, previewId: preview.previewId }))
     .rejects.toMatchObject({ code: "TURNO_VALIDATION_FAILED" });
   expect(state.save).not.toHaveBeenCalled();
 });

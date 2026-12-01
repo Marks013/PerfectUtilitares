@@ -92,7 +92,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
     } catch (cause) { task.reportError(cause instanceof Error ? cause.message : "Confira a seleção.", true); }
   }
   async function prepareFile(format: Format) {
-    if (disabled || !manifest || manifest.blockers.length || manifest.omissions.length && !acceptOmissions) return;
+    if (disabled || !manifest || manifest.catalogPreparation || manifest.blockers.length || manifest.omissions.length && !acceptOmissions) return;
     if (Date.parse(manifest.expiresAt) <= Date.now()) { invalidate(); task.reportError("A conferência expirou. Confira novamente.", true); return; }
     const expected = expectedBytes(manifest, format);
     const old = urls.current[format]; if (old) URL.revokeObjectURL(old);
@@ -101,6 +101,24 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       if (!expected.length || bytes.length !== expected.length || bytes.some((value, i) => value !== expected[i])) throw new Error("O arquivo recebido difere das linhas conferidas. Nenhum download foi liberado; confira novamente.");
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "text/plain;charset=utf-8" }));
       urls.current = { ...urls.current, [format]: url }; setFiles(urls.current);
+    }, { focusOnError: true });
+  }
+  async function finalizeCodes() {
+    if (disabled || !canDefine || !manifest?.catalogPreparation || manifest.blockers.length || !manifest.rows.length
+      || manifest.mode === "CATALOG" && manifest.context.scope === "ALL"
+      || manifest.omissions.length && !acceptOmissions) return;
+    const reviewed = manifest;
+    await task.run("Fixando os códigos da primeira emissão…", async signal => {
+      const result = await catalogPost<TurnoSelectionManifestDto>("/api/escalas/turnos/export/manifest", {
+        action: "FINALIZE_CODES", manifestId: reviewed.manifestId, confirm: true, acceptOmissions,
+      }, signal);
+      const value = confirmManifest(result, reviewed.context, entries);
+      if (value.catalogPreparation || value.selectionDigest !== reviewed.selectionDigest) throw new Error("A emissão não corresponde à seleção conferida. Atualize antes de baixar.");
+      return value;
+    }, value => {
+      setManifest(value);
+      setNotice("Códigos definitivos. Os arquivos podem ser preparados com a seleção conferida.");
+      window.dispatchEvent(new Event("escalas:catalog-sealed"));
     }, { focusOnError: true });
   }
   async function syncMissing() {
@@ -121,7 +139,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
   }
   return { task, mode, scope, period, periodRef, periodError, sources, loaded, entries, complete, filters, selected, choices, manifest, acceptOmissions, confirmSync, files, notice,
     relational, summaries, groups, selectedPlans, people, matchingPeople, matchingEntries, keys, pages, currentPage, visibleKeys,
-    consult, preview, prepareFile, syncMissing, changeFilters, changeSelected, setPage, setConfirmSync,
+    consult, preview, prepareFile, finalizeCodes, syncMissing, changeFilters, changeSelected, setPage, setConfirmSync,
     setMode: (value: "CATALOG" | "EMPLOYEES") => { resetData(); setMode(value); },
     setScope: (value: "ALL" | "USED") => { resetData(); setScope(value); },
     setPeriod: (value: string) => { resetData(); setSources({}); setPeriod(value); },

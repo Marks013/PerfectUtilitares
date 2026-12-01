@@ -7,12 +7,12 @@ import { EscalaAccessProvider } from "../access-context";
 import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { TurnoExport } from "./turno-export";
 
-// Exercise the real handlers and transport without introducing a browser dependency into Vitest.
-const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], simulated: true }));
+// Exercise the real handlers and HTTP transport without introducing a browser dependency into Vitest.
+const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], simulated: true, sealed: false }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
   return { ...actual, useState<T>(initial: T) {
-    // biome-ignore lint/correctness/useHookAtTopLevel: renderToStaticMarkup exercises the actual React hook; handler tests use isolated in-memory slots.
+    // biome-ignore lint/correctness/useHookAtTopLevel: SSR exercises the actual React hook; handler tests use isolated in-memory slots.
     if (!state.simulated) return actual.useState(initial);
     const slot = state.cursor++;
     if (!(slot in state.slots)) state.slots[slot] = initial;
@@ -33,7 +33,10 @@ const task: Parameters<typeof CatalogMaintenancePanel>[0]["task"] = {
   },
 };
 type Props = { children?: ReactNode; type?: string; disabled?: boolean; onClick?: () => void; onChange?: (event: { target: { checked: boolean } }) => void };
-const panel = () => { state.cursor = 0; return CatalogMaintenancePanel({ disabled: false, task, onChange }); };
+const panel = () => {
+  state.cursor = 0;
+  return CatalogMaintenancePanel({ disabled: false, sealed: state.sealed, task, onSeal: () => { state.sealed = true; }, onChange });
+};
 function nodes(tree: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(tree)) return tree.flatMap(nodes);
   if (!isValidElement<Props>(tree)) return [];
@@ -52,57 +55,80 @@ function payload(operation: CatalogMaintenanceOperation, blockedReason: string |
   return { previewId: "f".repeat(64), operation, changes: [{ code: 1513, nextCode: operation === "DELETE_UNUSED" ? null : 1510,
     markings: ["08:00", "12:00", "14:00", "18:24"] }], protectedCount: 2, blockedReason };
 }
+const open = () => Response.json({ sealedAt: null });
 
-beforeEach(() => { state.simulated = true; state.slots = []; fetcher.mockReset(); onChange.mockClear(); onError.mockClear(); vi.stubGlobal("fetch", fetcher); });
+beforeEach(() => {
+  state.simulated = true; state.slots = []; state.sealed = false;
+  fetcher.mockReset(); onChange.mockClear(); onError.mockClear(); vi.stubGlobal("fetch", fetcher);
+});
 afterEach(() => vi.unstubAllGlobals());
 
-describe("manutenção administrativa de códigos e horários", () => {
-  it("mostra a seção separada somente a administradores no ponto de entrada real", () => {
+describe("preparação administrativa de códigos", () => {
+  it("mostra o painel apenas para administradores e não oferece alteração antes de ler a situação", () => {
+    expect(button("Encontrar horários sem uso")).toBeUndefined();
+    expect(button("Consultar situação dos códigos")).toBeDefined();
     state.simulated = false;
     const html = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><TurnoExport plans={[]} disabled={false} /></EscalaAccessProvider>);
-    expect(html(administrator)).toContain("Organizar códigos e horários");
-    expect(html(operator)).not.toContain("Organizar códigos e horários");
+    expect(html(administrator)).toContain("Preparar códigos e horários");
+    expect(html(operator)).not.toContain("Preparar códigos e horários");
   });
 
-  it("lista candidatos e só grava a exclusão depois da confirmação", async () => {
-    const result = payload("DELETE_UNUSED");
-    fetcher.mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json({ changedCount: 1 }));
+  it("limita a amostra, anuncia o total e só envia a exclusão depois de confirmar", async () => {
+    const base = payload("DELETE_UNUSED");
+    const result = { ...base, changes: Array.from({ length: 14 }, (_, i) => ({ ...base.changes[0], code: 1513 + i })) };
+    fetcher.mockResolvedValueOnce(open()).mockResolvedValueOnce(open()).mockResolvedValueOnce(Response.json(result))
+      .mockResolvedValueOnce(open()).mockResolvedValueOnce(Response.json({ changedCount: 14 }));
+    button("Consultar situação dos códigos")?.onClick?.();
+    await vi.waitFor(() => expect(button("Encontrar horários sem uso")).toBeDefined());
     button("Encontrar horários sem uso")?.onClick?.();
     await vi.waitFor(() => expect(button("Confirmar exclusão")?.disabled).toBe(true));
-    expect(command(0)).toEqual({ action: "PREVIEW_CATALOG_MAINTENANCE", operation: "DELETE_UNUSED" });
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(command(2)).toEqual({ action: "PREVIEW_CATALOG_MAINTENANCE", operation: "DELETE_UNUSED" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
     expect(onChange).not.toHaveBeenCalled();
     const html = renderToStaticMarkup(panel());
     expect(html).toContain("08:00 · 12:00 · 14:00 · 18:24");
     expect(html).toContain("Código atual: 1513");
-    expect(html).toContain("Isso não confirma se os horários são usados em outro sistema");
+    expect(html).toContain("Mostrando 12 de 14 alterações");
+    expect(html).not.toContain("Código atual: 1525");
+    expect(html).toContain("horários protegidos");
     confirm();
     expect(button("Confirmar exclusão")?.disabled).toBe(false);
     button("Confirmar exclusão")?.onClick?.();
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledOnce());
-    expect(command(1)).toEqual({ action: "APPLY_CATALOG_MAINTENANCE", operation: "DELETE_UNUSED", previewId: result.previewId, confirm: true });
+    expect(command(4)).toEqual({ action: "APPLY_CATALOG_MAINTENANCE", operation: "DELETE_UNUSED", previewId: result.previewId, confirm: true });
     expect(button("Confirmar exclusão")).toBeUndefined();
   });
 
-  it("descarta a prévia num conflito e não reaplica antes de nova consulta", async () => {
-    fetcher.mockResolvedValueOnce(Response.json(payload("KEEP_ORDER")))
-      .mockResolvedValueOnce(Response.json({ error: { message: "O catálogo mudou." } }, { status: 409 }))
-      .mockResolvedValueOnce(Response.json({ ...payload("BY_TIME", "Há uma exportação de horários vigente."), changes: [], previewId: "" }));
-    button("Preencher lacunas mantendo a ordem")?.onClick?.();
+  it("não aplica a prévia se os códigos forem fixados entre a conferência e a confirmação", async () => {
+    fetcher.mockResolvedValueOnce(open()).mockResolvedValueOnce(open()).mockResolvedValueOnce(Response.json(payload("BY_TIME")))
+      .mockResolvedValueOnce(Response.json({ sealedAt: "2026-12-01T19:00:00.000Z" }));
+    button("Consultar situação dos códigos")?.onClick?.();
+    await vi.waitFor(() => expect(button("Ordenar pelo horário de entrada")).toBeDefined());
+    button("Ordenar pelo horário de entrada")?.onClick?.();
     await vi.waitFor(() => expect(button("Confirmar alteração de códigos")?.disabled).toBe(true));
-    const html = renderToStaticMarkup(panel());
-    expect(html).toContain("Código atual: 1513");
-    expect(html).toContain("Novo código: 1510");
-    expect(html).toContain("Compare os arquivos TXT já enviados");
+    expect(renderToStaticMarkup(panel())).toContain("Novo código: 1510");
     confirm();
     button("Confirmar alteração de códigos")?.onClick?.();
-    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringContaining("Gere uma nova prévia")));
+    await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Códigos definitivos"));
     expect(button("Confirmar alteração de códigos")).toBeUndefined();
-    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(button("Encontrar horários sem uso")).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(4);
+    expect(fetcher.mock.calls[3]?.[1]?.body).toBeUndefined();
     expect(onChange).not.toHaveBeenCalled();
-    button("Ordenar pelo horário de entrada")?.onClick?.();
-    await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Há uma exportação de horários vigente."));
-    expect(command(2)).toEqual({ action: "PREVIEW_CATALOG_MAINTENANCE", operation: "BY_TIME" });
+  });
+
+  it("descarta a prévia em conflito e exige nova leitura antes de tentar outra operação", async () => {
+    fetcher.mockResolvedValueOnce(open()).mockResolvedValueOnce(open()).mockResolvedValueOnce(Response.json(payload("KEEP_ORDER")))
+      .mockResolvedValueOnce(open()).mockResolvedValueOnce(Response.json({ error: { message: "O catálogo mudou." } }, { status: 409 }));
+    button("Consultar situação dos códigos")?.onClick?.();
+    await vi.waitFor(() => expect(button("Preencher lacunas mantendo a ordem")).toBeDefined());
+    button("Preencher lacunas mantendo a ordem")?.onClick?.();
+    await vi.waitFor(() => expect(button("Confirmar alteração de códigos")?.disabled).toBe(true));
+    confirm();
+    button("Confirmar alteração de códigos")?.onClick?.();
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledWith(expect.stringContaining("gere uma nova prévia")));
+    await vi.waitFor(() => expect(button("Consultar situação dos códigos")).toBeDefined());
     expect(button("Confirmar alteração de códigos")).toBeUndefined();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

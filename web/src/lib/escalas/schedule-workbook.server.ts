@@ -3,7 +3,7 @@ import { requireEscalaCapability, type EscalaActor } from "./access";
 import { addDays } from "./dates";
 import { EscalaError } from "./errors";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
-import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings } from "./shift-catalog/catalog";
+import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
 import { manualAssignmentIssues, manualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys } from "./schedule-workbook";
@@ -79,10 +79,12 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     return { preview };
   }
   if (previewId !== command.previewId) throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "A planilha ou os horários disponíveis mudaram. Confira novamente.");
+  if (plan.missing.length && !actor.admin) throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.");
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
   const workspace = await saveEscala(actor, current.id, current.revision, next, false, {
     scheduleWorkbook: {
       bind: async (tx, candidate) => {
+        await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();
         for (const [key, marks] of workbookClockKeys(rows)) {
           const expected = catalog.get(key);

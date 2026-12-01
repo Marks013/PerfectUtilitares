@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { fitsTurnoWorkBlockLimit, minutesClock, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
+import { CatalogMaintenancePanel, readCatalogPreparationSeal } from "./catalog-maintenance-panel";
 import local from "./flow.module.css";
 import { catalogPost, catalogRequest } from "./client";
-import { CatalogMaintenancePanel } from "./catalog-maintenance-panel";
 import { useCatalogTask } from "./use-catalog-task";
 
 const emptyMarks = ["", "", "", ""] as const;
@@ -26,7 +26,32 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
   const [result, setResult] = useState<TurnoCatalogPageDto | null>(null);
   const [pending, setPending] = useState<TurnoCatalogEntryDto | null>(null);
   const [notice, setNotice] = useState("");
-  const [catalogVersion, setCatalogVersion] = useState(0);
+  const [sealed, setSealed] = useState(false);
+  const [maintenanceVersion, setMaintenanceVersion] = useState(0);
+  const [checkingSeal, setCheckingSeal] = useState(false);
+  const reportError = task.reportError;
+  useEffect(() => {
+    let active: AbortController | undefined;
+    function refreshSeal() {
+      active?.abort();
+      const request = new AbortController();
+      active = request;
+      setMaintenanceVersion(version => version + 1);
+      setCheckingSeal(true);
+      void readCatalogPreparationSeal(request.signal).then(current => {
+        if (!request.signal.aborted && current) setSealed(true);
+      }).catch(() => {
+        if (!request.signal.aborted) reportError("Não foi possível conferir a situação dos códigos. Consulte novamente no painel de preparação.");
+      }).finally(() => {
+        if (!request.signal.aborted) setCheckingSeal(false);
+      });
+    }
+    window.addEventListener("escalas:catalog-sealed", refreshSeal);
+    return () => {
+      active?.abort();
+      window.removeEventListener("escalas:catalog-sealed", refreshSeal);
+    };
+  }, [reportError]);
   const [entered, left, returned, ended] = marks;
   const simple = !returned && !ended;
   const markings = readTurnoClockMarks([entered, left, simple ? "00:00" : returned, simple ? "00:00" : ended].join(" "));
@@ -39,8 +64,11 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
     if (cursor) query.set("cursor", cursor);
     setPending(null);
     setNotice("");
-    await task.run("Consultando horários…", signal => catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${query}`, { signal }),
-      value => setResult(value), { focusOnError: true });
+    await task.run("Consultando horários…", signal => catalogRequest<TurnoCatalogPageDto & { sealedAt?: string | null }>(`/api/escalas/turnos?${query}`, { signal }),
+      value => {
+        if (typeof value.sealedAt === "string") setSealed(true);
+        setResult(value);
+      }, { focusOnError: true });
   }
 
   async function create() {
@@ -53,7 +81,6 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
       setMarks(emptyMarks);
       setResult(null);
       setPending(null);
-      setCatalogVersion(version => version + 1);
       onChange();
     }, { focusOnError: true });
   }
@@ -65,7 +92,6 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
       setResult(previous => previous && { ...previous, entries: previous.entries.map(row => row.code === changed.code ? changed : row) });
       setPending(null);
       setNotice(changed.archived ? "Horário retirado das novas escolhas. O histórico foi preservado." : "Horário disponível novamente com o mesmo código.");
-      setCatalogVersion(version => version + 1);
       onChange();
     }, { focusOnError: true });
   }
@@ -73,8 +99,8 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
   return <>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{task.error}</div>}
     <details className={panelClass}>
-    <summary className={styles.disclosureTrigger}>Cadastrar ou excluir horários da empresa</summary>
-    <p className={styles.muted}>Cadastre um horário uma só vez. O código é automático e não precisa ser digitado.</p>
+    <summary className={styles.disclosureTrigger}>Cadastrar ou arquivar horários do catálogo global</summary>
+    <p className={styles.muted}>Cada horário é cadastrado uma só vez no sistema. O código é automático e compartilhado por todas as empresas.</p>
     <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); void create(); }}>
       <fieldset className={styles.stackSmall} disabled={busy}>
         <legend className={styles.sectionTitle}>Novo horário</legend>
@@ -118,22 +144,21 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
           : `${entry.markings[0]}–${entry.markings[1]} / ${entry.markings[2]}–${entry.markings[3]}`}</strong> · Código {entry.code}{entry.archived && " · Arquivado"}</p>
         <p className={styles.muted}>Tempo trabalhado: {durationLabel(entry.markings)}</p>
         {pending?.code === entry.code ? <div className={styles.stackSmall}>
-          <p>{entry.archived ? "Voltar a oferecer este horário para novas escolhas?" : "Excluir das novas escolhas? As escalas e o código anterior serão preservados."}</p>
+          <p>{entry.archived ? "Restaurar este horário no catálogo global com o mesmo código?" : "Arquivar no catálogo global? O turno deixará de ser oferecido em todas as empresas, mas as escalas e o código serão preservados."}</p>
           <div className={styles.actions}>
-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void changeArchived(entry)}>{entry.archived ? "Confirmar restauração" : "Confirmar exclusão"}</button>
+            <button type="button" className={buttonClass} disabled={busy} onClick={() => void changeArchived(entry)}>{entry.archived ? "Confirmar restauração" : "Confirmar arquivamento"}</button>
             <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending(null)}>Cancelar</button>
           </div>
-        </div> : <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending(entry)}>{entry.archived ? "Restaurar horário" : "Excluir horário"}</button>}
+        </div> : <button type="button" className={buttonClass} disabled={busy} onClick={() => setPending(entry)}>{entry.archived ? "Restaurar horário" : "Arquivar horário"}</button>}
       </li>)}
     </ul>}
     {result && !result.entries.length && <p>Nenhum horário encontrado.</p>}
     {result?.nextCursor && <button type="button" disabled={busy} className={buttonClass} onClick={() => void consult(result.nextCursor ?? undefined)}>Próxima página de horários</button>}
     {notice && <p role="status">{notice}</p>}
     </details>
-    <CatalogMaintenancePanel key={catalogVersion} disabled={disabled} task={task} onChange={() => {
+    <CatalogMaintenancePanel key={maintenanceVersion} disabled={disabled || checkingSeal} sealed={sealed} task={task} onSeal={() => setSealed(true)} onChange={() => {
       setResult(null);
       setPending(null);
-      setNotice("");
       onChange();
     }} />
     {task.busy && <p role="status">{task.busy}</p>}

@@ -716,7 +716,7 @@ test("nominal operator configures branch generation and saves independent fixed 
   }
 });
 
-test("nominal clock search offers used 8h24 shifts, disables short branch clocks and preserves protected days", async () => {
+test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async () => {
   const scope = nominalScope();
   const { admin, headers } = scope;
   const branch = "90", outsideBranch = "91", registration = "900090";
@@ -768,6 +768,19 @@ test("nominal clock search offers used 8h24 shifts, disables short branch clocks
     input: { ...initial.input, employees: initial.input.employees.map(item => item.id === person.id
       ? { ...item, shiftIds: [...new Set([...item.shiftIds, first.id, second.id])] } : item), assignments: [firstDay, secondDay, absence] } }));
   expect(saved.validation.issues.filter(issue => issue.severity === "ERROR").map(issue => issue.code)).toEqual([]);
+  const createCode = async (markings: TurnoSwapPreviewDto["target"]["markings"]) => {
+    const response = await admin.request.post("/api/escalas/turnos", { headers, data: { action: "CREATE_CATALOG", markings } });
+    expect(response.status()).toBe(201);
+    const entry = await response.json() as import("../src/lib/escalas/shift-catalog/contracts").TurnoCatalogEntryDto;
+    expect(entry).toMatchObject({ code: expect.any(Number), markings });
+    expect(entry.code).toBeGreaterThanOrEqual(1500);
+    return entry;
+  };
+  const shortClock = await createCode(["07:10", "11:10", "12:10", "15:30"]);
+  const availableClock = await createCode(["08:33", "12:33", "13:33", "17:57"]);
+  expect(availableClock.code).not.toBe(shortClock.code);
+  const availableSegments = clock("candidate", 513).segments;
+  expect(saved.input.shifts.map(shift => shift.segments)).not.toContainEqual(availableSegments);
 
   const operator = await scope.createOperator([{ branchCode: branch, active: true, capabilities: [...operationalCapabilities] }]);
   const context = await scope.newContext("nominal-clock-options");
@@ -790,31 +803,76 @@ test("nominal clock search offers used 8h24 shifts, disables short branch clocks
       expect(result.status()).toBe(200);
       return await result.json() as import("../src/lib/escalas/shift-catalog/flow-contracts").TurnoCatalogOptionsDto;
     };
-    expect((await searchFor("07:10")).entries).toMatchObject([{ code: null, unavailableReason: expect.stringContaining("distribuição semanal") }]);
-    await expect(swap.getByRole("radio", { name: /Horário da filial · 07:10/ })).toBeDisabled();
+    expect((await searchFor(String(shortClock.code))).entries).toMatchObject([{ code: shortClock.code, markings: shortClock.markings,
+      unavailableReason: expect.stringContaining("distribuição semanal") }]);
+    await expect(swap.getByRole("radio", { name: new RegExp(`^${shortClock.code} · 07:10`) })).toBeDisabled();
+    const previewShort = await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id,
+      effectiveFrom: "2026-12-08", catalogCode: shortClock.code,
+    } });
+    expect(previewShort.status()).toBe(200);
+    const rejected = await previewShort.json() as TurnoSwapPreviewDto;
+    expect(rejected).toMatchObject({ canApply: false, target: { code: shortClock.code },
+      validationIssues: expect.arrayContaining([{ code: "MANUAL_SHIFT_WEEKLY_HOURS", message: expect.any(String), date: secondDay.date }]) });
+    expect((await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "APPLY_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id, effectiveFrom: "2026-12-08",
+      catalogCode: shortClock.code, previewId: rejected.previewId, confirm: true,
+    } })).status()).toBe(422);
     expect((await searchFor("10:01")).entries).toEqual([]);
+    expect((await searchFor("09:17")).entries).toEqual([]);
+    const uncoded = await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id,
+      effectiveFrom: "2026-12-08", branchShiftId: `workspace:${first.id}`,
+    } });
+    expect(uncoded.status()).toBe(400);
+    expect(await uncoded.json()).toMatchObject({ error: { code: "TURNO_INVALID_COMMAND" } });
     const deniedQuery = new URLSearchParams({ workspaceId: outside.id, expectedRevision: String(outside.revision),
       employeeId: outside.input.employees[0].id, effectiveFrom: "2026-12-08" });
     expect((await page.request.get(`/api/escalas/turnos/opcoes?${deniedQuery}`)).status()).toBe(403);
-    expect((await searchFor("09:17")).entries).toMatchObject([{ code: null, branchShiftId: `workspace:${first.id}` }]);
-    await swap.getByRole("radio", { name: /Horário da grade · 09:17/ }).check();
+    expect((await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: outside.id, expectedRevision: outside.revision, employeeId: outside.input.employees[0].id,
+      effectiveFrom: "2026-12-08", catalogCode: availableClock.code,
+    } })).status()).toBe(403);
+    expect((await searchFor(String(availableClock.code))).entries).toMatchObject([{ code: availableClock.code, markings: availableClock.markings }]);
+    await swap.getByRole("radio", { name: new RegExp(`^${availableClock.code} · 08:33`) }).check();
     const capture = (action: "PREVIEW_SWAP" | "APPLY_SWAP") => page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos"
       && response.request().method() === "POST" && response.request().postDataJSON()?.action === action);
     const review = capture("PREVIEW_SWAP");
     await swap.getByRole("button", { name: "Conferir troca de turno", exact: true }).click();
     const reviewed = await review;
     expect(reviewed.status()).toBe(200);
-    expect(await reviewed.json()).toMatchObject({ canApply: true, target: { code: null, branchShiftId: `workspace:${first.id}` },
-      affected: [{ date: secondDay.date, nextCatalogCode: null }], preserved: [{ date: absence.date, reason: "ABSENCE" }] });
+    const proposed = await reviewed.json() as TurnoSwapPreviewDto;
+    expect(reviewed.request().postDataJSON()).toMatchObject({ catalogCode: availableClock.code });
+    expect(proposed).toMatchObject({ canApply: true, target: { code: availableClock.code, markings: availableClock.markings },
+      affected: [{ date: secondDay.date, nextCatalogCode: availableClock.code }], preserved: [{ date: absence.date, reason: "ABSENCE" }] });
     expect((await readWorkspace(admin, saved.id)).revision).toBe(saved.revision);
     const confirm = capture("APPLY_SWAP");
     await swap.getByRole("button", { name: "Salvar troca de turno", exact: true }).click();
     const confirmation = await confirm;
     expect(confirmation.status()).toBe(200);
     const updated = await confirmation.json() as EscalaWorkspace;
+    const nextShiftId = proposed.affected[0].nextShiftId;
     expect(updated).toMatchObject({ revision: saved.revision + 1, status: "DRAFT",
-      input: { assignments: [firstDay, { ...secondDay, shiftId: first.id }, absence] } });
+      input: { assignments: [firstDay, { ...secondDay, shiftId: nextShiftId }, absence],
+        employees: [{ manualShiftOverrides: [{ catalogCode: availableClock.code, shiftId: nextShiftId, markings: availableClock.markings }] }] } });
+    expect(updated.input.shifts.find(shift => shift.id === nextShiftId)?.segments).toEqual(availableSegments);
     expect((await readWorkspace(admin, outside.id)).revision).toBe(outside.revision);
+    const archive = await admin.request.post("/api/escalas/turnos", { headers, data: {
+      action: "SET_CATALOG_ARCHIVED", code: availableClock.code, archived: true, confirm: true,
+    } });
+    expect(archive.status()).toBe(200);
+    const archivedQuery = new URLSearchParams({ workspaceId: updated.id, expectedRevision: String(updated.revision),
+      employeeId: person.id, effectiveFrom: "2026-12-08", search: availableClock.markings.join(" ") });
+    const archivedOptions = await page.request.get(`/api/escalas/turnos/opcoes?${archivedQuery}`);
+    expect(archivedOptions.status()).toBe(200);
+    expect(await archivedOptions.json()).toMatchObject({ entries: [] });
+    const archivedSwap = await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: updated.id, expectedRevision: updated.revision, employeeId: person.id,
+      effectiveFrom: "2026-12-08", catalogCode: availableClock.code,
+    } });
+    expect(archivedSwap.status()).toBe(409);
+    expect(await archivedSwap.json()).toMatchObject({ error: { code: "TURNO_ARCHIVED" } });
+    expect((await readWorkspace(admin, updated.id)).input.assignments).toEqual(updated.input.assignments);
   } finally {
     await context.close();
     await scope.setMode("ADMIN_ONLY");

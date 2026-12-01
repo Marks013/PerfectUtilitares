@@ -4,11 +4,12 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { inheritMonthlyCatalogClocks } from "./monthly-creation.server";
 import { escalaInputSchema } from "./schema";
 import { EscalaError } from "./errors";
+import { buildEscalaApprovedPolicy } from "./approved-policy";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { EscalaInput, EscalaManualShiftOverride } from "./types";
 
-const catalog = vi.hoisted(() => vi.fn());
-vi.mock("./shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: catalog }));
+const [catalog, lock] = vi.hoisted(() => [vi.fn(), vi.fn()]);
+vi.mock("./shift-catalog/catalog", () => ({ getActiveTurnoCatalogEntry: catalog, lockGlobalTurnoCatalog: lock }));
 
 const db = {} as Prisma.TransactionClient;
 const admin = { tenantId: "company-one", userId: "u1", admin: true };
@@ -45,6 +46,7 @@ describe("monthly catalog clock continuity", () => {
     expect(result.assignments).toEqual(before.assignments);
     expect(january).toEqual(before);
     expect(catalog).toHaveBeenLastCalledWith(admin, selection.catalogCode, db);
+    expect(lock).toHaveBeenCalledWith(db);
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
   });
 
@@ -58,5 +60,24 @@ describe("monthly catalog clock continuity", () => {
     expect(await inheritMonthlyCatalogClocks(db, { ...admin, admin: false }, january, december)).toEqual(january);
     january.employees[0].activeFrom = "2027-01-02";
     expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
+  });
+
+  it("carries a valid global code for an authorized next month even if the code was not in the policy seed", async () => {
+    const december = fixture("2026-12"), calendar = newInput("07", "Synthetic", "2027-01", 42);
+    const january = fixture("2027-01");
+    const { startDate, endDate } = calendar;
+    Object.assign(january, { startDate, endDate });
+    Object.assign(january.policy, { validFrom: startDate, validUntil: endDate });
+    december.employees[0] = withManualShiftOverride(december.employees[0], selection);
+    const approval = buildEscalaApprovedPolicy({ input: january, version: 1, selectedSeedAssignments: [],
+      regimeModelSelections: [{ id: "model", employeeId: "e1", label: "Referência de jornada" }],
+      provenance: { tenantId: admin.tenantId, approvedById: "u1", approvedAt: "2027-01-01T12:00:00.000Z", origin: null } });
+    if (!approval.ok) throw new Error("Fixture de aprovação inválida");
+    expect(approval.value.snapshot.seed.shifts.map(shift => shift.id)).not.toContain(selection.shiftId);
+    catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
+    const nominal = { tenantId: admin.tenantId, userId: null, admin: false, moduleSessionId: "synthetic-operator" };
+    const next = await inheritMonthlyCatalogClocks(db, nominal, january, december, approval.value.snapshot);
+    expect(next.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: selection.catalogCode, markings: selection.markings }]);
+    expect(next.assignments).toEqual(january.assignments);
   });
 });

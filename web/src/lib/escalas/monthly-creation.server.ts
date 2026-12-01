@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
-import { approvedShiftIdsForEmployee, buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
+import { buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { monthBounds, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
@@ -57,7 +57,8 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
     if (!selection || selection.catalogCode === null) continue;
     const marks = markingKey(selection.markings);
     if (!catalog.has(selection.catalogCode)) {
-      const { getActiveTurnoCatalogEntry } = await import("./shift-catalog/catalog");
+      const { getActiveTurnoCatalogEntry, lockGlobalTurnoCatalog } = await import("./shift-catalog/catalog");
+      if (!catalog.size) await lockGlobalTurnoCatalog(db);
       try { catalog.set(selection.catalogCode, (await getActiveTurnoCatalogEntry(actor, selection.catalogCode, db)).markings); }
       catch (error) {
         if (!(error instanceof EscalaError) || ![404, 409, 422].includes(error.status)) throw error;
@@ -65,12 +66,10 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
       }
     }
     if (catalog.get(selection.catalogCode)?.join(" ") !== selection.markings.join(" ")) continue;
-    const allowed = approval && approvedShiftIdsForEmployee(approval, person);
     const sameClock = (shift: EscalaInput["shifts"][number]) => {
       const value = markingsFromShift(shift);
       return value.ok && markingKey(value.markings) === marks;
     };
-    if (approval && !approval.seed.shifts.some(shift => allowed?.has(shift.id) && sameClock(shift))) continue;
     const local = [...shifts.values()].find(sameClock);
     const shiftId = local?.id ?? `catalog-${selection.catalogCode}`;
     if (!local && shifts.has(shiftId)) continue;

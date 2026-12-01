@@ -14,14 +14,7 @@ export type TurnoCatalogPageDto = {
   pageSize: number;
 };
 
-export type TurnoLocalCatalogOptionDto = {
-  code: null;
-  branchShiftId: string;
-  markings: TurnoClockMarks;
-  name: string;
-  unavailableReason?: string;
-};
-export type TurnoCatalogOptionDto = (TurnoCatalogEntryDto & { unavailableReason?: string }) | TurnoLocalCatalogOptionDto;
+export type TurnoCatalogOptionDto = TurnoCatalogEntryDto & { unavailableReason?: string };
 
 export type TurnoCatalogSyncSource = {
   workspaceId: string;
@@ -80,7 +73,7 @@ export type TurnoSwapPreviewDto = {
   expectedRevision: number;
   employeeId: string;
   registration: string;
-  target: TurnoCatalogOptionDto;
+  target: TurnoCatalogEntryDto;
   effectiveFrom?: string;
   effectiveUntil?: string;
   continues?: boolean;

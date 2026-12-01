@@ -1,9 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
-import { dateRange } from "./dates";
 import { EscalaError } from "./errors";
 import { assignmentKey } from "./manual-absence";
-import type { AssignedLocalCatalogIntent } from "./shift-catalog/local-options";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
 /** Server-created intent only; no HTTP SAVE command accepts this object or its callback. */
@@ -15,16 +13,13 @@ export type AdminImportSaveIntent = {
 };
 
 export async function assertManualCatalogSelections(actor: EscalaActor, input: EscalaInput, previous: EscalaInput | undefined, tx: Prisma.TransactionClient,
-  workbook = false, local?: { current: Pick<EscalaWorkspace, "input"> & { approvedPolicyVersionId?: string | null }; intent: AssignedLocalCatalogIntent }) {
-  if (local) {
-    const { assertLocalCatalogChoice } = await import("./shift-catalog/local-options");
-    await assertLocalCatalogChoice(actor, local.current, local.intent, tx);
-  }
+  workbook = false) {
   const oldPeople = new Map(previous?.employees.map(person => [person.id, person]));
   const changed = input.employees.filter(person => person.manualShiftOverrides?.length
     && JSON.stringify(person.manualShiftOverrides) !== JSON.stringify(oldPeople.get(person.id)?.manualShiftOverrides));
   if (!changed.length) return;
   const checked = new Map<number, readonly string[]>();
+  let catalog: typeof import("./shift-catalog/catalog") | undefined;
   for (const person of changed) for (const choice of person.manualShiftOverrides ?? []) {
     if (choice.catalogCode === null) {
       const old = oldPeople.get(person.id);
@@ -33,20 +28,18 @@ export async function assertManualCatalogSelections(actor: EscalaActor, input: E
       ) ?? [];
       if (workbook || existing.some(reference => reference.effectiveFrom <= choice.effectiveFrom
         && reference.effectiveUntil >= choice.effectiveUntil)) continue;
-      const intent = local?.intent;
-      if (intent && person.id === intent.employeeId && choice.shiftId === intent.shiftId
-        && choice.markings.join("|") === intent.markings.join("|")
-        && dateRange(choice.effectiveFrom, choice.effectiveUntil).every(day => day >= intent.from && day <= intent.until
-          || existing.some(reference => day >= reference.effectiveFrom && day <= reference.effectiveUntil))) continue;
       throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Importe a planilha para criar um horário local sem código permanente.");
     }
     let markings = checked.get(choice.catalogCode);
     if (!markings) {
-      const { getTurnoCatalogEntry } = await import("./shift-catalog/catalog");
-      markings = (await getTurnoCatalogEntry(actor, choice.catalogCode, tx)).markings;
+      if (!catalog) {
+        catalog = await import("./shift-catalog/catalog");
+        await catalog.lockGlobalTurnoCatalog(tx);
+      }
+      markings = (await catalog.getTurnoCatalogEntry(actor, choice.catalogCode, tx)).markings;
       checked.set(choice.catalogCode, markings);
     }
-    if (markings.join("|") !== choice.markings.join("|")) throw new EscalaError(422, "TURNO_CATALOG_CHANGED", "As marcações não correspondem ao código no catálogo desta empresa. Atualize a prévia antes de salvar.");
+    if (markings.join("|") !== choice.markings.join("|")) throw new EscalaError(422, "TURNO_CATALOG_CHANGED", "As marcações não correspondem ao código no catálogo global. Atualize a prévia antes de salvar.");
   }
 }
 

@@ -2,14 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "./route";
 
 const calls = vi.hoisted(() => ({ guard: vi.fn(), limit: vi.fn(), user: vi.fn(), policy: vi.fn(), session: vi.fn(),
-  lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn() }));
+  lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(),
+  catalogList: vi.fn(), catalogCreate: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: calls.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: calls.limit }));
 vi.mock("@/lib/prisma", () => {
   const db = { $executeRaw: calls.lock, $queryRaw: vi.fn(), user: { findFirst: calls.user }, escalaModuleAccessPolicy: { findUnique: calls.policy },
     escalaModuleSession: { findFirst: calls.session }, escalaWorkforce: { findUnique: calls.find, create: calls.create, updateMany: calls.update },
-    shiftCatalogEntry: { findUnique: calls.catalogFind }, auditLog: { create: calls.audit } };
+    globalShiftCatalogEntry: { findUnique: calls.catalogFind, findMany: calls.catalogList, create: calls.catalogCreate },
+    globalShiftCatalogSequence: { findUnique: async () => ({ nextCode: 1510 }), upsert: vi.fn(), update: vi.fn() },
+    auditLog: { create: calls.audit } };
   return { prisma: { ...db, $transaction: (work: (transaction: typeof db) => unknown) => work(db) } };
 });
 
@@ -51,12 +54,13 @@ beforeEach(() => {
   calls.policy.mockResolvedValue({ tenantId: "t1", mode: "SCOPED", version: 1 });
   calls.session.mockResolvedValue(nominalSession());
   calls.find.mockResolvedValue(null);
+  calls.catalogList.mockResolvedValue([]);
   calls.create.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return data; });
   calls.update.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return { count: 1 }; });
 });
 
 describe("base global de Escalas por HTTP", () => {
-  it("cadastra e relê um horário na própria filial sem acesso ao catálogo da empresa", async () => {
+  it("não permite cadastro de horário pelo operador e registra novo código permanente pelo administrador", async () => {
     const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
     const { preview } = await (await POST(upload(importCommand))).json();
     expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
@@ -66,10 +70,16 @@ describe("base global de Escalas por HTTP", () => {
     expect((await POST(manual(command))).status).toBe(403);
     calls.session.mockResolvedValue(nominalSession(["employee.manage", "shift.manage"]));
     expect((await POST(manual({ ...command, branchCode: "03" }))).status).toBe(403);
+    expect((await POST(manual(command))).status).toBe(403);
+    expect(calls.catalogCreate).not.toHaveBeenCalled();
+    calls.guard.mockResolvedValue({ ok: true, actor: admin });
     const result = await POST(manual(command));
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({ revision: 2, changed: true });
-    expect(calls.catalogFind).not.toHaveBeenCalled();
+    expect(calls.catalogCreate).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080,
+    }) });
+    calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const after = await (await GET(new Request(`${url}?branchCode=02`))).json();
     expect(after.catalogs).toEqual([expect.objectContaining({ branchCode: "02", shifts: expect.arrayContaining([
       expect.objectContaining({ name: "09:00 13:00 14:00 18:00" }),
@@ -107,8 +117,9 @@ describe("base global de Escalas por HTTP", () => {
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const configUrl = `${url}?branchCode=02`;
     const before = await (await GET(new Request(configUrl))).json();
-    const shiftId = before.catalogs[0].shifts[0].id;
-    const command = { action: "SET_PERSON_SHIFT", branchCode: "02", expectedRevision: 1, registration: "0007", shiftId };
+    const command = { action: "SET_PERSON_SHIFT", branchCode: "02", expectedRevision: 1, registration: "0007", catalogCode: 1510,
+      expectedMarkings: ["09:00", "13:00", "14:00", "18:00"] };
+    calls.catalogFind.mockResolvedValue({ code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null });
     calls.find.mockClear();
     expect((await POST(manual(command))).status).toBe(403);
     calls.session.mockResolvedValue(nominalSession(["employee.manage", "shift.manage"]));
@@ -118,10 +129,14 @@ describe("base global de Escalas por HTTP", () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({ revision: 2, changed: true });
     const after = await (await GET(new Request(configUrl))).json();
+    const shiftId = after.people[0].employee.fixedImportedShiftId;
+    expect(shiftId).toMatch(/^global-clock-[a-f0-9]{24}$/);
     expect(after.people[0].employee).toMatchObject({
       shiftIds: [shiftId], originalShiftIds: [shiftId], fixedImportedShiftId: shiftId, sourceSchedule: before.people[0].employee.sourceSchedule,
     });
-    expect(after.catalogs).toEqual(before.catalogs);
+    expect(after.catalogs[0].shifts).toEqual([...before.catalogs[0].shifts,
+      expect.objectContaining({ id: shiftId, name: "09:00 13:00 14:00 18:00" })]);
+    expect(calls.catalogCreate).not.toHaveBeenCalled();
     expect(await (await POST(manual({ ...command, expectedRevision: 2 }))).json()).toEqual({ revision: 2, changed: false });
     expect(calls.update).toHaveBeenCalledOnce();
   });

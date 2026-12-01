@@ -39,16 +39,34 @@ describe("Escalas route authorization contract, before handler integration", () 
     });
   });
 
-  it("distinguishes a filtered collection and tenant catalog from an individual workspace", () => {
+  it("distinguishes a filtered collection and global catalog from an individual workspace", () => {
     expect(policy({ route: root, method: "GET" })).toMatchObject({ scope: "branch-collection", requiredChecks: ["filtered-branches"] });
     const catalog = { route: `${root}/turnos`, method: "GET" };
-    expect(policy(catalog)).toMatchObject({ scope: "tenant-catalog", requiredChecks: ["administrator", "filtered-branches"] });
+    expect(policy(catalog)).toMatchObject({ scope: "global-catalog", requiredChecks: ["administrator", "filtered-branches"] });
     expect(hasCapabilities(catalog)).toBe(false);
     expect(hasCapabilities(catalog, administrator)).toBe(true);
     expect(policy({ route: root, method: "GET", workspaceId: "workspace-a" })).toMatchObject({ scope: "workspace", requiredChecks: ["canonical-resource"] });
     for (const workspaceId of [null, "", " ", 1, "a".repeat(101)]) {
       expect(classifyEscalaRoute({ route: root, method: "GET", workspaceId }).kind).toBe("denied");
     }
+  });
+
+  it("allows active global codes for workforce assignment in the authorized branch only", () => {
+    const catalog = { route: `${root}/turnos`, method: "GET", branchCode: "01" };
+    expect(policy(catalog)).toMatchObject({ scope: "branch-context", allOf: ["employee.manage", "shift.manage"],
+      requiredChecks: ["canonical-resource", "active-shifts-only"] });
+    expect(hasCapabilities(catalog, operator(["employee.manage", "shift.manage"]))).toBe(true);
+    expect(hasCapabilities(catalog, operator(["employee.manage", "shift.manage"]), "02")).toBe(false);
+    for (const capability of ["employee.manage", "shift.manage"]) expect(hasCapabilities(catalog, operator([capability]))).toBe(false);
+    expect(classifyEscalaRoute({ ...catalog, branchCode: "" })).toEqual({ kind: "denied", reason: "INVALID_SELECTOR" });
+  });
+
+  it("keeps shared catalog registration through workforce administrative", () => {
+    const request = { route: `${root}/workforce`, method: "POST", action: "CREATE_BRANCH_SHIFT" };
+    expect(policy(request)).toMatchObject({ scope: "branch-context", allOf: ["settings.manage", "shift.manage"],
+      requiredChecks: expect.arrayContaining(["administrator", "authorization-recheck"]) });
+    expect(hasCapabilities(request, operator(["employee.manage", "shift.manage"]))).toBe(false);
+    expect(hasCapabilities(request, administrator)).toBe(true);
   });
 
   it("keeps approved configuration, protected diffs and canonical validation as outstanding gates", () => {
@@ -187,6 +205,16 @@ describe("Escalas route authorization contract, before handler integration", () 
     }
   });
 
+  it("requires administration and an owned, checked manifest to make codes permanent", () => {
+    const command = { route: `${root}/turnos/export/manifest`, method: "POST", action: "FINALIZE_CODES" };
+    expect(hasCapabilities(command)).toBe(false);
+    expect(hasCapabilities(command, administrator)).toBe(true);
+    expect(policy(command)).toMatchObject({
+      scope: "own-manifest", allOf: ["export.integration", "settings.manage"],
+      requiredChecks: expect.arrayContaining(["owned-manifest", "selection-revisions", "preview-hash", "atomic-transaction"]),
+    });
+  });
+
   it("allows scoped publication and preserves re-opening for a legacy APPROVER", () => {
     const approver: EscalaPrincipal = { kind: "account", id: "a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR",
       branchGrants: [{ tenantId: "tenant-a", userId: "a", branchCode: "01", role: "APPROVER" }] };
@@ -247,22 +275,22 @@ describe("closed inventory of the current route files and literal action schemas
     expect(actions(source(""))).toEqual(expected);
     expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
     for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {
-      expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "tenant-catalog" });
+      expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "global-catalog" });
       expect(hasCapabilities(shift(action))).toBe(false);
     }
     for (const action of expected) expect(classifyEscalaRoute(command(action)).kind).toBe("resource");
     for (const action of actions(source("turnos"))) expect(classifyEscalaRoute(shift(action)).kind).toBe("resource");
   });
 
-  it("models catalog maintenance as tenant-wide administration, binding apply to the preview", () => {
-    const shared = ["administrator", "canonical-resource", "authorization-recheck"];
+  it("restricts global catalog maintenance to administrators and requires an unsealed catalog", () => {
     for (const action of ["PREVIEW_CATALOG_MAINTENANCE", "APPLY_CATALOG_MAINTENANCE"] as const) {
       const request = shift(action);
-      expect(policy(request)).toMatchObject({ allOf: ["settings.manage"], scope: "tenant-catalog",
-        requiredChecks: expect.arrayContaining(action === "APPLY_CATALOG_MAINTENANCE" ? [...shared, "preview-hash"] : shared) });
+      expect(policy(request)).toMatchObject({ scope: "global-catalog", allOf: ["settings.manage"],
+        requiredChecks: expect.arrayContaining(["administrator", "unsealed-catalog", "authorization-recheck"]) });
       expect(hasCapabilities(request, administrator)).toBe(true);
       expect(hasCapabilities(request, operator(["settings.manage", "shift.manage", "workspace.save"]))).toBe(false);
     }
+    expect(policy(shift("APPLY_CATALOG_MAINTENANCE")).requiredChecks).toEqual(expect.arrayContaining(["locked-global-references", "preview-hash"]));
   });
 
   it("detects changes in exported methods and keeps the currently refused methods denied", () => {

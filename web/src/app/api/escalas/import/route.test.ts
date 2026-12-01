@@ -24,7 +24,7 @@ vi.mock("next/headers", async (original) => ({
   headers: async () => new Headers(),
 }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findUnique: mocks.grant }, shiftCatalogEntry: { findUnique: mocks.catalog } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findUnique: mocks.grant }, globalShiftCatalogEntry: { findUnique: mocks.catalog } } }));
 vi.mock("@/lib/escalas/service", async original => ({
   ...await original<typeof import("@/lib/escalas/service")>(), getEscala: mocks.workspace, saveEscala: mocks.save,
 }));
@@ -93,15 +93,15 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("permite ao operador aplicar um horário local sem acessar outra filial nem gravar código permanente", async () => {
+  it("requer código global no XLSX do operador, sem permitir acesso a outra filial", async () => {
     if (mocks.session) mocks.session.user.role = "OPERATOR";
     const current = scheduleFixture(), date = "2026-12-15", shiftId = current.input.shifts[0].id;
     current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
       sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED" }];
     current.input.assignments = [{ employeeId: "p1", date, kind: "WORK", shiftId, locked: false }];
     const source = structuredClone(current);
-    source.input.shifts[0].segments = [{ kind: "WORK", start: 480, end: 780 },
-      { kind: "BREAK", start: 780, end: 840 }, { kind: "WORK", start: 840, end: 1044 }];
+    source.input.shifts[0].segments = [{ kind: "WORK", start: 540, end: 780 },
+      { kind: "BREAK", start: 780, end: 840 }, { kind: "WORK", start: 840, end: 1104 }];
     const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
     mocks.workspace.mockResolvedValue({ ...current, input: { ...current.input, branchCode: "08" } });
     const denied = await POST(scheduleUpload(file, command));
@@ -109,18 +109,30 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(mocks.catalog).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
     mocks.workspace.mockResolvedValue(current);
-    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
-      ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({}, input),
-    }));
     const preview = await POST(scheduleUpload(file, command));
     expect(preview.status, JSON.stringify(await preview.clone().json())).toBe(200);
     const { preview: ready } = await preview.json();
-    expect(ready).toMatchObject({ registersNewShifts: false, newShifts: [["08:00", "13:00", "14:00", "17:24"]] });
-    const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: ready.previewId, confirmNewShifts: true }));
+    expect(ready).toMatchObject({ registersNewShifts: false, newShifts: [["09:00", "13:00", "14:00", "18:24"]] });
+    const uncoded = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: ready.previewId, confirmNewShifts: true }));
+    expect(uncoded.status).toBe(422);
+    expect((await uncoded.json()).error.code).toBe("TURNO_CATALOG_REQUIRED");
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
+    const withCode = await POST(scheduleUpload(file, command));
+    expect(withCode.status).toBe(200);
+    const { preview: registered } = await withCode.json();
+    const lock = vi.fn();
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
+      ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
+        $executeRaw: lock, globalShiftCatalogEntry: { findUnique: mocks.catalog },
+      }, input),
+    }));
+    const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: registered.previewId, confirmNewShifts: false }));
     expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
     expect((await response.json()).workspace.input.employees[0].manualShiftOverrides).toEqual([
-      expect.objectContaining({ catalogCode: null, markings: ["08:00", "13:00", "14:00", "17:24"] }),
+      expect.objectContaining({ catalogCode: 1501, markings: ["09:00", "13:00", "14:00", "18:24"] }),
     ]);
+    expect(lock).toHaveBeenCalledOnce();
   });
 
   it("detalha horários de cada linha inválida e permite conferir novamente após a correção", async () => {
@@ -190,7 +202,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("requires a new workbook preview after a catalog code changes and then uses the same clock", async () => {
+  it("rejects an archived workbook clock and restores the same permanent code after a new preview", async () => {
     const current = scheduleFixture(), shiftId = current.input.shifts[0].id;
     current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
       sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED" }];
@@ -207,16 +219,19 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(before.status, JSON.stringify(await before.clone().json())).toBe(200);
     const { preview } = await before.json();
     expect(mocks.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: {
-      tenantId_firstIn_firstOut_secondIn_secondOut: { tenantId: "t1", firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
+      firstIn_firstOut_secondIn_secondOut: { firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
     } }));
 
-    mocks.catalog.mockResolvedValue({ code: 1500, archivedAt: null });
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: new Date("2026-12-20") });
     const apply = { ...command, action: "APPLY", confirmNewShifts: false } as const;
     const stale = await POST(scheduleUpload(file, { ...apply, previewId: preview.previewId }));
-    expect(stale.status).toBe(409);
-    expect((await stale.json()).error.code).toBe("ESCALA_WORKBOOK_STALE");
+    expect(stale.status).toBe(422);
+    const archiveError = (await stale.json()).error;
+    expect(archiveError.code).toBe("ESCALA_WORKBOOK_CONTENT");
+    expect(JSON.stringify(archiveError)).toContain("código 1501");
     expect(mocks.save).not.toHaveBeenCalled();
 
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
     const refreshed = await POST(scheduleUpload(file, command));
     expect(refreshed.status).toBe(200);
     const { preview: refreshedPreview } = await refreshed.json();
@@ -225,7 +240,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
     const { workspace } = await applied.json();
     expect(workspace.input.employees[0].manualShiftOverrides).toEqual(expect.arrayContaining([
-      expect.objectContaining({ catalogCode: 1500, markings: ["08:00", "12:00", "13:00", "17:24"] }),
+      expect.objectContaining({ catalogCode: 1501, markings: ["08:00", "12:00", "13:00", "17:24"] }),
     ]));
   });
 });

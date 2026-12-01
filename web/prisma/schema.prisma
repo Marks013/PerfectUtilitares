@@ -392,6 +392,28 @@ model ShiftCatalogEntry {
   @@unique([tenantId, firstIn, firstOut, secondIn, secondOut], map: "shift_catalog_tenant_clocks_key")
 }
 
+model GlobalShiftCatalogSequence {
+  id            String    @id
+  nextCode      Int       @default(1500)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sealedAt      DateTime?
+  firstIssuedAt DateTime?
+}
+
+model GlobalShiftCatalogEntry {
+  id         String   @id @default(cuid())
+  code       Int      @unique
+  firstIn    Int
+  firstOut   Int
+  secondIn   Int
+  secondOut  Int
+  createdAt  DateTime @default(now())
+  archivedAt DateTime?
+
+  @@unique([firstIn, firstOut, secondIn, secondOut], map: "global_shift_catalog_clocks_key")
+}
+
 model TurnoExportManifest {
   id                        String   @id @default(cuid())
   tenantId                  String
