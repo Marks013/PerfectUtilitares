@@ -398,27 +398,50 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
   });
 
   describe("generation intent epoch", () => {
+    it("does not flush or start generation while a revision conflict is open", async () => {
+      const server = workspace(); server.revision = 7; server.input.defaultWeeklyHours = 40;
+      sources.set(server.id, server);
+      current.compareLatest(); await settle();
+      const edited = structuredClone(current.input);
+      if (!edited) throw new Error("Workspace not open");
+      edited.employees[0].name = "Edição em conflito";
+      current.update(edited); await settle();
+      expect(current.conflict?.revision).toBe(7);
+      expect(current.canGenerate).toBe(false);
+      await generate();
+      expect(calls).toEqual([]);
+    });
+
     async function pendingDraftWithConflict() {
       await generate();
       const selected = workspace(); selected.revision = 7; selected.input.defaultWeeklyHours = 40;
       sources.set(selected.id, selected);
       current.compareLatest(); await settle();
       expect(current.conflict?.revision).toBe(7);
+      // Simulate a server-selection handler retained from the conflict UI.
+      // The live UI blocks generation until the conflict panel is closed.
+      const selectServerRevision = current.useServerRevision;
+      current.closeConflict(); await settle();
       const edited = structuredClone(current.input);
       if (!edited) throw new Error("Workspace not open");
       edited.employees[0].name = "Edição antes da geração";
       current.update(edited); await settle();
+      const queuedDraft = current.input;
+      expect(queuedDraft?.employees[0].name).toBe("Edição antes da geração");
       const pending = deferred<Reply>(); pendingSave = pending.promise;
+      expect(current.canGenerate).toBe(true);
       current.generate(); await settle();
-      expect(calls.filter(body => body.action === "SAVE")).toHaveLength(1);
+      expect(calls.filter(body => body.action === "SAVE")).toEqual([
+        { action: "SAVE", id: selected.id, expectedRevision: 2, input: queuedDraft },
+      ]);
       expect(generations()).toHaveLength(1);
-      return { pending, edited, selected };
+      return { pending, queuedDraft, selectServerRevision };
     }
 
     it("does not redirect generation after a successful old SAVE when the server revision was selected during the flush", async () => {
-      const { pending, edited } = await pendingDraftWithConflict();
-      current.useServerRevision(); await settle();
-      pending.resolve({ status: 200, body: { ...workspace(), revision: 3, input: edited } }); await settle();
+      const { pending, queuedDraft, selectServerRevision } = await pendingDraftWithConflict();
+      selectServerRevision(); await settle();
+      pending.resolve({ status: 200, body: { ...workspace(), revision: 3, input: queuedDraft } }); await settle();
       expect(current.workspace?.revision).toBe(7); expect(current.input?.defaultWeeklyHours).toBe(40);
       expect(current.generated).toBeNull(); expect(current.error).toBe(""); expect(current.busy).toBe("");
       expect(calls.filter(body => body.action === "START_GENERATION")).toHaveLength(1);
@@ -426,8 +449,8 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     });
 
     it("ignores a rejected old SAVE without showing its error or restoring a proposal in the newly selected context", async () => {
-      const { pending } = await pendingDraftWithConflict();
-      current.useServerRevision(); await settle();
+      const { pending, selectServerRevision } = await pendingDraftWithConflict();
+      selectServerRevision(); await settle();
       const notice = current.notice;
       pending.reject(new TypeError("Falha do SAVE antigo")); await settle();
       expect(current.workspace?.revision).toBe(7); expect(current.input?.defaultWeeklyHours).toBe(40);
@@ -537,9 +560,12 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     await generate();
     const server = workspace(); server.revision = 3; server.input.defaultWeeklyHours = 40; sources.set(server.id, server);
     current.compareLatest(); await settle(); expect(current.conflict?.revision).toBe(3);
+    const selectServerRevision = current.useServerRevision;
+    current.closeConflict(); await settle();
     const pending = deferred<Reply>(); generation = () => pending.promise;
     current.generate(); await settle();
-    current.useServerRevision(); await settle();
+    expect(generations()[1]).toMatchObject({ id: server.id, expectedRevision: 2 });
+    selectServerRevision(); await settle();
     pending.resolve({ status: 200, body: candidate(workspace(), 2) }); await settle();
     expect(current.workspace?.revision).toBe(3); expect(current.input?.defaultWeeklyHours).toBe(40); expect(current.generated).toBeNull();
   });
@@ -549,8 +575,13 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     const server = workspace("plan-07", "07");
     sources.set("plan-08", { ...server, id: "plan-08", revision: 3 });
     current.compareLatest(); await settle();
+    expect(current.conflict?.revision).toBe(3);
+    const selectServerRevision = current.useServerRevision;
+    current.closeConflict(); await settle();
     const pending = deferred<Reply>(); generation = () => pending.promise;
-    current.generate(); await settle(); current.useServerRevision(); await settle();
+    current.generate(); await settle();
+    expect(generations()[1]).toMatchObject({ id: "plan-08", expectedRevision: 2 });
+    selectServerRevision(); await settle();
     pending.resolve({ status: 503, body: { error: { code: "UNAVAILABLE", message: "Tente novamente." } } }); await settle();
     expect(current.input?.branchCode).toBe("07"); expect(current.generated).toBeNull();
     expect(current.error).toBe("");

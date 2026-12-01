@@ -22,14 +22,14 @@ vi.mock("./workforce-panel", () => ({
   },
 }));
 
-// Capture real screen callbacks and keep its hook primitives between static renders.
+// Capture real screen callbacks and keep only the root screen's hooks between static renders.
 // Effects, DOM focus and browser navigation are deliberately outside this harness.
 const ui = vi.hoisted(() => {
   type Button = { children?: unknown; "aria-controls"?: string; disabled?: boolean; onClick?: () => void };
   type DisclosureToggle = (event: { currentTarget: { open: boolean } }) => void;
   const buttons = new Map<string, Button>();
   return {
-    slots: [] as unknown[], cursor: 0, buttons,
+    slots: [] as unknown[], cursor: 0, captureRootHooks: false, buttons,
     workforceChanged: undefined as (() => void) | undefined,
     toggleWorkforce: undefined as DisclosureToggle | undefined,
     capture(type: unknown, raw: unknown) {
@@ -50,6 +50,8 @@ vi.mock("react", async importOriginal => {
   const actual = await importOriginal<typeof import("react")>();
   return { ...actual,
     useState<T>(initial?: T | (() => T)) {
+      const local = actual.useState<T | undefined>(ui.captureRootHooks ? undefined : initial);
+      if (!ui.captureRootHooks) return local;
       const slot = ui.cursor++;
       if (!(slot in ui.slots)) ui.slots[slot] = typeof initial === "function" ? (initial as () => T)() : initial;
       return [ui.slots[slot] as T, (next: T | ((previous: T) => T)) => {
@@ -57,6 +59,8 @@ vi.mock("react", async importOriginal => {
       }];
     },
     useRef<T>(initial: T) {
+      const local = actual.useRef(initial);
+      if (!ui.captureRootHooks) return local;
       const slot = ui.cursor++;
       if (!(slot in ui.slots)) ui.slots[slot] = { current: initial };
       return ui.slots[slot];
@@ -110,10 +114,16 @@ function model(): ReturnType<typeof useEscalasWorkspace> {
   };
 }
 
+function WorkspaceHarness() {
+  ui.captureRootHooks = true;
+  try { return EscalasWorkspace(); }
+  finally { ui.captureRootHooks = false; }
+}
+
 function markup(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaClientAccess = previewAccess) {
   ui.cursor = 0; ui.buttons.clear();
   vi.mocked(useEscalasWorkspace).mockReturnValue(state);
-  return renderToStaticMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+  return renderToStaticMarkup(<EscalaAccessProvider value={access}><WorkspaceHarness /></EscalaAccessProvider>);
 }
 
 function click(label: string) {
