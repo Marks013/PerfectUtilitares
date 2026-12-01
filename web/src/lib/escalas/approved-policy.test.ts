@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { addEmployeeFromEscalaApprovedModel, buildEscalaApprovedPolicy,
   createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
-import type { EscalaInput } from "./types";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
+import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
+import { branchWorkforceClockId } from "./global-workforce-shift-rules";
+import { manualCatalogShift } from "./shift-catalog/manual-override";
+import type { EscalaInput } from "./types";
 
 function request() {
   const input: EscalaInput = {
@@ -51,6 +54,42 @@ it("does not carry a new workforce clock past the approved period's geometry", (
   expect(() => assertApprovedWorkforceClocks(prior, next, approval)).not.toThrow();
   shift.segments = [{ start: 540, end: 780, kind: "WORK" }];
   expect(() => assertApprovedWorkforceClocks(prior, next, approval)).toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" }));
+});
+
+it("admits only the valid default created and selected in the same branch workforce", () => {
+  const prior = request().input, approval = candidate().snapshot;
+  const unchangedApproval = structuredClone(approval);
+  const markings = ["09:00", "13:00", "00:00", "00:00"] as const;
+  const shiftId = branchWorkforceClockId("02", markings);
+  const shift = manualCatalogShift({ shiftId, markings, catalogCode: null, effectiveFrom: prior.startDate, effectiveUntil: prior.endDate });
+  const next = structuredClone(prior);
+  next.shifts.push(shift);
+  const person = { ...next.employees[0], shiftIds: [shiftId], originalShiftIds: [shiftId], fixedImportedShiftId: shiftId };
+  next.employees[0] = person;
+  const base: EscalaWorkforceSnapshot = {
+    version: 1, people: [{ branchCode: "02", employee: { ...person, manualShiftOverrides: undefined }, dismissedFrom: null }],
+    catalogs: [{ branchCode: "02", shifts: [shift] }], absences: [],
+  };
+  expect(() => assertApprovedWorkforceClocks(prior, next, approval, base)).not.toThrow();
+  expect(approval).toEqual(unchangedApproval);
+  const denied = expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" });
+  expect(() => assertApprovedWorkforceClocks(prior, next, approval)).toThrow(denied);
+  expect(() => assertApprovedWorkforceClocks(prior, next, approval, {
+    ...base, catalogs: [{ branchCode: "03", shifts: [shift] }],
+  })).toThrow(denied);
+  expect(() => assertApprovedWorkforceClocks(prior, next, approval, {
+    ...base, people: [{ ...base.people[0], branchCode: "03" }],
+  })).toThrow(denied);
+  const forged = structuredClone(next);
+  forged.shifts[1].segments[0].end++;
+  expect(() => assertApprovedWorkforceClocks(prior, forged, approval, base)).toThrow(denied);
+  const importedShift = { ...shift, id: "arquivo-importado" };
+  const importedPerson = { ...person, shiftIds: [importedShift.id], originalShiftIds: [importedShift.id], fixedImportedShiftId: importedShift.id };
+  expect(() => assertApprovedWorkforceClocks(prior, { ...next, employees: [importedPerson], shifts: [...prior.shifts, importedShift] }, approval, {
+    ...base,
+    people: [{ ...base.people[0], employee: { ...importedPerson, manualShiftOverrides: undefined } }],
+    catalogs: [{ branchCode: "02", shifts: [importedShift] }],
+  })).toThrow(denied);
 });
 
 describe("approved branch/period policy candidate", () => {

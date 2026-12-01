@@ -23,7 +23,7 @@ function state(workspace: EscalaWorkspace | null = null) {
     pendingOpen: null, setPendingOpen: action, update: action, open: action, create: action, createApproved: action, createMonth: action,
     addEmployee: vi.fn(async () => false), removeEmployee: vi.fn(async () => false), changeAbsence: vi.fn(async () => false), replaceImport: vi.fn(async () => null), rebaseApproved: action,
     upgradeCalendar: action, save: action,
-    validate: action, generate: action, canGenerate: Boolean(workspace?.canEdit), readOnlyDraft: false, applyGenerated: action,
+    validate: action, generate: action, canGenerate: Boolean(workspace?.canEdit), generationBlockedReason: null, readOnlyDraft: false, applyGenerated: action,
     undoRoster: vi.fn(async () => false), publish: action,
     discard: action, deleteWorkspace: action, resetKey: 0, cancellable: false, cancelLabel: "Cancelar análise",
     cancelAnalysis: action, dismissProposals: action, canEdit: Boolean(workspace?.canEdit),
@@ -109,7 +109,7 @@ describe("guided scheduling workspace", () => {
     expect(navigation).toContain('aria-current="step"');
     expect(html).toMatch(/<section hidden="" inert="" id="escala-area-generate"/);
     expect(html).toContain("Conferir equipe");
-    expect(html).toMatch(/<nav aria-label="Relatórios opcionais"[^>]*><button[^>]*aria-controls="escala-area-reports"[^>]*>Relatórios e gráficos PDF<\/button><\/nav>/);
+    expect(html).not.toContain('aria-label="Relatórios opcionais"');
     expect(html).not.toContain("Relatórios operacionais (opcional)");
     expect(html).toContain("Conferências e configurações");
     expect(html).not.toContain("Conteúdo do PDF e XLSX");
@@ -135,7 +135,7 @@ describe("guided scheduling workspace", () => {
     expect(model.generate).not.toHaveBeenCalled();
     expect(model.update).not.toHaveBeenCalled();
   });
-  it("guides the branch operator to generate without offering imports or administrative rules", () => {
+  it("offers branch generation settings and reports without exposing administrative rules or team imports", () => {
     const workspace = plan();
     workspace.input.employees = [{ ...newEmployee(42, workspace.input.shifts[0].id), id: "branch-person", registration: "002", name: "Pessoa da filial" }];
     const model = state(workspace);
@@ -149,15 +149,16 @@ describe("guided scheduling workspace", () => {
 
     expect(html).toContain("Continuar para montar escala");
     expect(html).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Gerar escala e horários<\/button>/);
-    expect(html).toContain("Modo definido pela administração");
-    expect(html).toContain("42 horas semanais.");
-    expect(html).not.toContain("Jornada semanal");
-    expect(html).not.toContain("O que gerar?");
+    expect(html).not.toContain("Modo definido pela administração");
+    expect(html).toContain("Jornada semanal");
+    expect(html).toContain("O que gerar?");
+    expect(html).toContain("Fechamento da loja");
+    expect(html).toContain("Alternar dias de 8h e 9h");
     expect(html).toContain("Equipe da filial 07: cadastro, afastamentos e horários");
     expect(html).not.toContain("Importar ou atualizar arquivos da equipe");
     expect(html).not.toContain("Equilibrar os dois períodos de trabalho em até 05:00 cada");
     expect(html).not.toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
-    expect(html).not.toContain("Relatórios e gráficos PDF");
+    expect(html).not.toContain('aria-label="Relatórios opcionais"');
     expect(model.generate).not.toHaveBeenCalled();
   });
 });

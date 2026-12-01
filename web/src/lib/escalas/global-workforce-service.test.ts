@@ -28,6 +28,8 @@ const target = { branchCode: "002", registration: "0007", expectedRevision: 3 };
 const startDate = "2026-12-09";
 const addClock = { action: "ADD_BRANCH_SHIFT", branchCode: "02", expectedRevision: 3,
   catalogCode: 1510, expectedMarkings: ["09:00", "13:00", "14:00", "18:00"], confirm: true };
+const createClock = { action: "CREATE_BRANCH_SHIFT", branchCode: "02", expectedRevision: 3,
+  markings: ["09:00", "13:00", "14:00", "18:00"], confirm: true };
 const clockRow = { code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null };
 
 function fixture(): EscalaWorkforceSnapshot {
@@ -129,6 +131,46 @@ beforeEach(() => {
 });
 
 describe("serviço interno da base global de Escalas", () => {
+  it("cadastra e permite selecionar um horário novo só na filial concedida, sem mexer no catálogo da empresa", async () => {
+    const base = shiftFixture();
+    db.session.mockResolvedValue(session(["employee.manage", "shift.manage"]));
+    db.find.mockResolvedValue({ revision: 3, snapshot: base });
+    await expect(editEscalaWorkforce(operator, createClock)).resolves.toEqual({ revision: 4, changed: true });
+    expect(db.catalogFind).not.toHaveBeenCalled();
+    expect(changes().snapshot.catalogs[1]).toEqual(base.catalogs[1]);
+    expect(changes().snapshot.people).toEqual(base.people);
+    const added = changes().snapshot.catalogs[0].shifts.at(-1);
+    expect(added).toMatchObject({
+      id: expect.stringMatching(/^global-clock-[a-f0-9]{24}$/), name: "09:00 13:00 14:00 18:00",
+      segments: [{ kind: "WORK", start: 540, end: 780 }, { kind: "BREAK", start: 780, end: 840 },
+        { kind: "WORK", start: 840, end: 1080 }],
+    });
+    expect(db.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "CREATE_BRANCH_SHIFT" }) }));
+    db.find.mockResolvedValue(changes());
+    await expect(editEscalaWorkforce(operator, { ...createClock, expectedRevision: 4 })).resolves.toEqual({ revision: 4, changed: false });
+    expect(db.update).toHaveBeenCalledOnce();
+    await expect(editEscalaWorkforce(operator, { ...target, expectedRevision: 4, action: "SET_PERSON_SHIFT", shiftId: added?.id }))
+      .resolves.toEqual({ revision: 5, changed: true });
+    expect(changes().snapshot.people[0].employee.fixedImportedShiftId).toBe(added?.id);
+    expect(changes().snapshot.people[1]).toEqual(base.people[1]);
+  });
+
+  it("rejeita criação sem escopo, sem as duas capacidades ou com relógio inválido", async () => {
+    await expect(editEscalaWorkforce(operator, createClock)).rejects.toMatchObject({ status: 403 });
+    db.session.mockResolvedValue(session(["shift.manage"]));
+    await expect(editEscalaWorkforce(operator, createClock)).rejects.toMatchObject({ status: 403 });
+    db.session.mockResolvedValue(session(["employee.manage", "shift.manage"]));
+    await expect(editEscalaWorkforce(operator, { ...createClock, branchCode: "03" })).rejects.toMatchObject({ status: 403 });
+    expect(db.find).not.toHaveBeenCalled();
+    await expect(editEscalaWorkforce(operator, { ...createClock, expectedRevision: 2 })).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_STALE" });
+    await expect(editEscalaWorkforce(operator, { ...createClock, markings: ["09:00", "13:00", "13:30", "17:30"] }))
+      .rejects.toMatchObject({ code: "TURNO_MEAL_MINIMUM" });
+    await expect(editEscalaWorkforce(operator, { ...createClock, markings: ["07:59", "13:00", "14:00", "17:00"] }))
+      .rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    expect(db.update).not.toHaveBeenCalled();
+    expect(db.catalogFind).not.toHaveBeenCalled();
+  });
+
   it("reutiliza código ativo sob o lock e habilita a geometria da filial sem atribuir pessoas nem duplicar", async () => {
     db.catalogFind.mockResolvedValue(clockRow);
     const base = fixture();

@@ -9,7 +9,7 @@ import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escal
 import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, responseMessage, scenarioDefinitionChanged } from "./workspace-model";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
-import { EscalaRequestError, generationSuccessNotice, invalidatesCandidate, responseCode, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, responseCode, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { pendingNavigation } from "./workspace-navigation";
@@ -445,10 +445,12 @@ export function useEscalasWorkspace() {
   }
 
   const approval = workspace as Partial<EscalaWorkspaceAccessMetadata> | null;
-  const readOnlyDraft = !isEscalaAdministrator(access) && approval?.approvedPolicyVersionId === null;
-  const canGenerate = Boolean(workspace?.status === "DRAFT" && input && !busy && !recovery && !sessionLocked && !readOnlyDraft && !approval?.approvedPolicyRevoked
-    && !workspace.workforce?.needsSync && canDisplayEscalaAction(access, "schedule.generate", input.branchCode)
-    && (!dirty || workspace.canEdit && canDisplayEscalaAction(access, "workspace.save", input.branchCode)));
+  const canGenerateForBranch = Boolean(input && canDisplayEscalaAction(access, "schedule.generate", input.branchCode));
+  const readOnlyDraft = Boolean(workspace?.status === "DRAFT" && !workspace.canEdit && !workspace.canPublish && !canGenerateForBranch);
+  const generationBlockedReason = generationBlockReason(workspace, { sessionLocked, revoked: Boolean(approval?.approvedPolicyRevoked),
+    allowed: canGenerateForBranch, busy: Boolean(busy), pending: Boolean(recovery || conflict),
+    unsavableEdit: Boolean(dirty && (!workspace?.canEdit || !canDisplayEscalaAction(access, "workspace.save", input?.branchCode))) });
+  const canGenerate = Boolean(workspace && input && !generationBlockedReason);
 
   function generate() {
     if (!canGenerate || !workspace || !input || working.current) return;
@@ -705,6 +707,7 @@ export function useEscalasWorkspace() {
     validate,
     generate,
     canGenerate,
+    generationBlockedReason,
     readOnlyDraft,
     applyGenerated,
     undoRoster,

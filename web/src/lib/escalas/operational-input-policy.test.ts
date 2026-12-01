@@ -27,6 +27,18 @@ describe("raw operational field comparison", () => {
       expect(() => assertEscalaOperationalInput(old, next, ["schedule.apply", "employee.manage", "shift.manage"])).toThrow();
     }
   });
+  it("allows an authorized branch to configure generation without accepting administrative fields or removing mandatory coverage", () => {
+    const old = { ...fixture(), defaultWeeklyHours: 42 as const, demands: [] };
+    old.employees[0].weeklyHoursMode = "INDIVIDUAL";
+    const next = { ...old, defaultWeeklyHours: 40 as const, storeClosingMinutes: 1140,
+      needsRegeneration: true, generationMode: "REST_ONLY" as const };
+    const granted = ["workspace.save", "schedule.generate"] as const;
+    expect(() => assertEscalaOperationalInput(old, next, granted)).not.toThrow();
+    expect(() => assertEscalaOperationalInput(old, next, ["workspace.save"])).toThrow();
+    expect(() => assertEscalaOperationalInput(old, { ...next, branchCode: "07" }, granted)).toThrow();
+    expect(() => assertEscalaOperationalInput(old, { ...next, policy: { ...old.policy, maxConsecutiveWorkDays: 7 } }, granted)).toThrow();
+    expect(() => assertEscalaOperationalInput(old, { ...next, employees: [{ ...old.employees[0], weeklyHours: 44 }] }, granted)).toThrow();
+  });
   it("allows manual assignment only with apply and preserves absences and unknown locks", () => {
     const old = fixture(), next = structuredClone(old);
     next.assignments[0] = { ...next.assignments[0], kind: "OFF", shiftId: undefined };

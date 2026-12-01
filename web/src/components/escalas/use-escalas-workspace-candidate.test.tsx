@@ -7,6 +7,7 @@ import { newEmployee, newInput } from "./workspace-model";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { EscalaAccessProvider } from "./access-context";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 
 // Run the real hook, queue, requests and generation helper with stateful hook primitives.
 // This exercises async lifecycles without installing a DOM/browser test dependency.
@@ -181,7 +182,9 @@ describe("scoped preview and independent application authority", () => {
 
   it("generates twice from a clean saved revision without SAVE and sends its candidate receipt, without granting edit or apply", async () => {
     const source = sources.get("plan-08"); if (!source) throw new Error("Workspace not found");
-    source.canEdit = false; source.canPublish = false; access = previewAccess(); await open();
+    source.canEdit = false; source.canPublish = false; access = previewAccess();
+    (source as EscalaWorkspace & EscalaWorkspaceAccessMetadata).approvedPolicyVersionId = null;
+    await open();
     const original = structuredClone(source);
     expect(current.canEdit).toBe(false); expect(current.canGenerate).toBe(true);
     await generate(); const first = current.generated; await generate();
@@ -193,6 +196,16 @@ describe("scoped preview and independent application authority", () => {
     expect(current.dirty).toBe(false); expect(current.input).toEqual(original.input);
     expect(sources.get("plan-08")).toEqual(original);
     expect(calls.some(body => ["SAVE", "APPLY_PROPOSAL", "PUBLISH"].includes(String(body.action)))).toBe(false);
+  });
+
+  it("shows the reason and does not generate when the linked configuration is revoked", async () => {
+    const source = sources.get("plan-08"); if (!source) throw new Error("Workspace not found");
+    Object.assign(source, { canEdit: false, canPublish: false, approvedPolicyVersionId: "synthetic-approval", approvedPolicyRevoked: true });
+    access = previewAccess(); await open();
+    expect(current.canGenerate).toBe(false);
+    expect(current.generationBlockedReason).toContain("revogada");
+    await generate();
+    expect(calls.some(body => body.action === "START_GENERATION" || body.action === "GENERATE")).toBe(false);
   });
 
   it("does not send a dirty draft after SAVE permission is removed", async () => {

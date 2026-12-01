@@ -117,6 +117,42 @@ function catalogClockLabel(marks: TurnoClockMarks) {
   return `${marks[0]}–${marks[1]}${last ? ` / ${marks[2]}–${marks[3]}` : ""} · ${clock(first + last)} de trabalho`;
 }
 
+export function WorkforceNewBranchShift({ disabled, mutate }: {
+  disabled: boolean; mutate: (command: WorkforceChange) => Promise<boolean>;
+}) {
+  const [input, setInput] = useState("");
+  const [review, setReview] = useState(false);
+  const trimmed = input.trim();
+  const marks = readTurnoClockMarks(trimmed.split(/\s+/).length === 2 ? `${trimmed} 00:00 00:00` : trimmed);
+
+  async function save() {
+    if (disabled || !review || !marks) return;
+    setReview(false);
+    if (await mutate({ action: "CREATE_BRANCH_SHIFT", markings: marks, confirm: true })) setInput("");
+  }
+
+  return <details className={styles.disclosure}>
+    <summary className={styles.disclosureTrigger}>Cadastrar horário na filial</summary>
+    <div className={styles.stackSmall}>
+      <p className={styles.muted}>O horário fica disponível apenas nesta filial. O cadastro não atribui o horário a ninguém.</p>
+      <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); if (!disabled) setReview(true); }}>
+        <Field label="Marcações do horário" hint="Exemplo: 08:00 12:00 14:00 18:24. Se não houver intervalo, informe apenas entrada e saída.">
+          {id => <input id={id} className={controlClass} value={input} disabled={disabled} required maxLength={35}
+            onChange={event => { setInput(event.target.value); setReview(false); }} />}
+        </Field>
+        {review && !marks && <p role="alert" className={styles.errorText}>Informe as marcações em ordem, no formato HH:MM.</p>}
+        {review && marks ? <div className={styles.stackSmall}>
+          <p role="status">Cadastrar {catalogClockLabel(marks)}?</p>
+          <div className={styles.actions}>
+            <button type="button" className={primaryClass} disabled={disabled} onClick={() => void save()}>Confirmar cadastro do horário</button>
+            <button type="button" className={buttonClass} disabled={disabled} onClick={() => setReview(false)}>Voltar</button>
+          </div>
+        </div> : <button type="submit" className={buttonClass} disabled={disabled || !trimmed}>Conferir novo horário</button>}
+      </form>
+    </div>
+  </details>;
+}
+
 export function WorkforceBranchCatalog({ branchCode, disabled, mutate }: {
   branchCode: string; disabled: boolean; mutate: (command: WorkforceChange) => Promise<boolean>;
 }) {

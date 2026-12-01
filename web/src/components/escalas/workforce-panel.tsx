@@ -10,7 +10,7 @@ import {
   type WorkforceAbsence, type WorkforceChange, type WorkforceImportPreview, type WorkforceImportPurpose,
   type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
 } from "./workforce-panel-client";
-import { WorkforceBranchCatalog, WorkforceShifts } from "./workforce-shifts";
+import { WorkforceBranchCatalog, WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
 type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void> };
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
@@ -100,7 +100,8 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   }
 
   const mutate: Mutate = async command => {
-    if (!snapshot || command.action === "SET_PERSON_SHIFT" && !canChangeShift || command.action === "ADD_BRANCH_SHIFT" && !canAddBranchShifts) return false;
+    if (!snapshot || (command.action === "SET_PERSON_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") && !canChangeShift
+      || command.action === "ADD_BRANCH_SHIFT" && !canAddBranchShifts) return false;
     const result = await run(signal => changeWorkforce(branchCode, snapshot.revision, command, signal));
     if (!result) return false;
     await updated(result);
@@ -124,6 +125,8 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
       {snapshot && <>
         {canAddBranchShifts && snapshot.catalogs.some(item => item.branchCode === branchCode) && <WorkforceBranchCatalog
           key={snapshot.revision} branchCode={branchCode} disabled={disabled} mutate={mutate} />}
+        {canChangeShift && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
+          && <WorkforceNewBranchShift key={snapshot.revision} disabled={disabled} mutate={mutate} />}
         {snapshot.catalogs.length ? <details>
           <summary className={styles.disclosureTrigger}>Cadastrar colaborador</summary>
           <PersonForm key={snapshot.revision} disabled={disabled} mutate={mutate} />

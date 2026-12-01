@@ -1,8 +1,22 @@
-import type { EscalaGenerationConflict, EscalaSolveResult } from "@/lib/escalas/types";
+import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster";
 export type EscalaProblem = { message: string; explanation: string; tone: "error" | "warning"; action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated" };
+
+export function generationBlockReason(workspace: EscalaWorkspace | null, options: {
+  sessionLocked: boolean; revoked: boolean; allowed: boolean; busy: boolean; pending: boolean; unsavableEdit: boolean;
+}): string | null {
+  if (!workspace) return null;
+  if (workspace.status !== "DRAFT") return "Reabra a escala como rascunho para gerar uma proposta.";
+  if (options.sessionLocked) return "Entre novamente para gerar uma proposta.";
+  if (options.revoked) return "A configuração deste rascunho foi revogada. Solicite à administração uma configuração vigente.";
+  if (!options.allowed) return "Seu acesso não permite gerar propostas nesta filial.";
+  if (options.busy) return "Aguarde a operação atual terminar.";
+  if (options.pending) return "Resolva as alterações pendentes antes de gerar.";
+  if (workspace.workforce?.needsSync) return "Atualize a equipe deste rascunho para gerar uma proposta.";
+  return options.unsavableEdit ? "Há alterações locais que seu acesso não permite salvar. Confira a última revisão salva antes de gerar." : null;
+}
 
 /** Keep structured API context without exposing response bodies or stack traces in the workspace. */
 export class EscalaRequestError extends Error {

@@ -23,10 +23,10 @@ async function eligibleContext(actor: EscalaActor, request: TurnoCatalogOptionsR
   }
   let permitted: Set<string> | null = null;
   if (!actor.admin) {
-    if (!workspace.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Solicite a aprovação administrativa deste período.");
-    const approval = await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input);
-    const ids = approvedShiftIdsForEmployee(approval.snapshot, employee);
-    permitted = new Set(approval.snapshot.seed.shifts.flatMap(shift => {
+    const approval = workspace.approvedPolicyVersionId
+      ? await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input) : null;
+    const ids = approval ? approvedShiftIdsForEmployee(approval.snapshot, employee) : new Set(employee.shiftIds);
+    permitted = new Set((approval?.snapshot.seed.shifts ?? workspace.input.shifts).flatMap(shift => {
       const result = markingsFromShift(shift);
       return ids.has(shift.id) && result.ok ? [markingKey(result.markings)] : [];
     }));

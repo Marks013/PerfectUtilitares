@@ -165,9 +165,12 @@ describe("Escalas route authorization contract, before handler integration", () 
     for (const projection of [null, "admin", "", {}]) expect(classifyEscalaRoute({ ...request, projection }).kind).toBe("denied");
   });
 
-  it("keeps operational reports, integration manifests and all four TXT formats administrative", () => {
+  it("scopes operational reports to the branch and keeps integration manifests and TXT formats administrative", () => {
+    const report = { route: `${root}/operational-report`, method: "GET" };
+    expect(hasCapabilities(report)).toBe(true);
+    expect(hasCapabilities(report, operator(["workspace.read"]))).toBe(false);
+    expect(hasCapabilities(report, operator(), "07")).toBe(false);
     const requests = [
-      { route: `${root}/operational-report`, method: "GET" },
       { route: `${root}/turnos/export/manifest`, method: "POST" },
       ...["TXT1", "TXT2", "CADASTRO", "VINCULOS"].map(format => ({ route: `${root}/turnos/export`, method: "GET", format })),
     ];
@@ -176,7 +179,7 @@ describe("Escalas route authorization contract, before handler integration", () 
       expect(hasCapabilities(request, administrator)).toBe(true);
       expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
     }
-    for (const request of requests.slice(2)) {
+    for (const request of requests.slice(1)) {
       expect(policy(request)).toMatchObject({
         scope: "own-manifest", allOf: ["export.integration"],
         requiredChecks: expect.arrayContaining(["owned-manifest", "authorization-recheck"]),

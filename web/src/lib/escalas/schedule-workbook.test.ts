@@ -257,7 +257,11 @@ describe("round trip do XLSX de planejamento", () => {
     expect(escalaInputSchema.safeParse({ ...input, scheduleWorkbookDates: ["2026-12-14", "2026-12-13"] }).success).toBe(false);
   });
 
-  it.each([false, true])("trata a mudança de segunda para terça respeitando a folga bloqueada: %s", async locked => {
+  it.each([
+    { locked: false, bareWorkedMark: false },
+    { locked: true, bareWorkedMark: false },
+    { locked: false, bareWorkedMark: true },
+  ])("trata mudança de folga fixa com bloqueio=$locked e T isolado=$bareWorkedMark", async ({ locked, bareWorkedMark }) => {
     const target = fixture();
     const person = target.input.employees[0];
     person.offMode = "MIXED";
@@ -270,11 +274,14 @@ describe("round trip do XLSX de planejamento", () => {
     workbook.input.assignments = workbook.input.assignments.map(day => mondays.includes(day.date)
       ? { employeeId: day.employeeId, date: day.date, kind: "WORK", shiftId, locked: false }
       : tuesdays.includes(day.date) ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
-    const rows = await readScheduleWorkbook(hideDates(exportEscalaXlsx(workbook, "rest"), 1, 12), target.input);
+    const exported = exportEscalaXlsx(workbook, "rest");
+    const edited = bareWorkedMark ? [14, 21, 28].reduce((book, day) => changeCell(book, day, /T\d+/, "t"), exported) : exported;
+    const rows = await readScheduleWorkbook(hideDates(edited, 1, 12), target.input);
     const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
     const result = planScheduleWorkbook(target.input, rows, catalog);
-    expect(result.input.employees[0].fixedOffDays).toEqual(locked ? [0] : [1]);
-    expect(result.input.assignments.filter(day => mondays.includes(day.date)).every(day => day.kind === (locked ? "OFF" : "WORK"))).toBe(true);
+    const keepsFixedRest = locked || bareWorkedMark;
+    expect(result.input.employees[0].fixedOffDays).toEqual(keepsFixedRest ? [0] : [1]);
+    expect(result.input.assignments.filter(day => mondays.includes(day.date)).every(day => day.kind === (keepsFixedRest ? "OFF" : "WORK"))).toBe(true);
     expect(result.input.assignments.filter(day => tuesdays.includes(day.date)).every(day => day.kind === "OFF")).toBe(true);
     expect(result.input.assignments.find(day => day.date === mondays[0])?.locked).toBe(locked);
   });

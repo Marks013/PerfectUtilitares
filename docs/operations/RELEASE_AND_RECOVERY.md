@@ -1,6 +1,6 @@
 # Operação segura: release, incidente e recuperação
 
-**Objetivo:** procedimentos de conferência; comandos de produção dependem de autorização e do recibo de qualidade previsto em `AGENTS.md`.
+**Objetivo:** procedimentos de conferência; releases normais dependem de autorização e do recibo de qualidade previsto em `AGENTS.md`. A exceção para incidentes está descrita abaixo.
 
 ## Antes de editar / integrar
 
@@ -21,6 +21,18 @@ npm run quality
 O recibo local da qualidade vale 24 horas e é vinculado ao conteúdo exato. Comitar conteúdo idêntico e exigir checkout limpo antes de usar **um único** `npm run docker:deploy`, que já realiza build. Nunca repetir build cegamente ou reescrever histórico para contornar um gate.
 
 Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema antes de alterações de banco.
+
+### Implantação emergencial sem migração
+
+Use apenas para incidente urgente com autorização explícita do responsável para dispensar a suíte e o recibo. Registre o incidente, o motivo sem dados sensíveis, o SHA integral a implantar, a revisão ativa e as imagens dos três serviços para retorno. Confirme a distribuição do ambiente e os mounts de produção sem imprimir segredos. Execute o comando abaixo no checkout autorizado e limpo, com a composição de produção carregada, sob o lock exclusivo `/run/lock/server-operations.lock`. O exemplo deve receber o SHA aprovado, não um SHA descoberto implicitamente durante a execução.
+
+```sh
+npm run docker:deploy:emergency -- <sha-completo> "<motivo-do-incidente>"
+```
+
+O comando não cria recibo nem serve como validação para outra implantação. Ele recusa um SHA diferente de `HEAD`, uma origem divergente ou mudanças em `web/prisma` e `web/prisma.config.ts` desde a revisão ativa do app. Se o código exigir migração ou seed, use o fluxo normal com qualidade e preparo de banco; não há opção para forçar essa operação em emergência.
+
+Com a configuração Compose válida e o banco já saudável, o comando constrói somente App, PDF e Solver. Atualiza esses serviços juntos com `--no-deps`, sem migrar, sem executar seed, sem recriar o banco e sem limpar o cache. Confere saúde e revisão dos serviços, confirma que o contêiner do banco permanece o mesmo e registra os SHAs e o motivo no log. Preserve o log e faça conferência imediata dos fluxos afetados; se não estiverem íntegros, execute a reversão planejada. O procedimento normal de `docker:deploy` continua exigindo comprovante.
 
 ## Diagnóstico de Escalas
 

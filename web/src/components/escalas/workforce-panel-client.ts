@@ -74,6 +74,7 @@ type PersonFields = { name: string; sector: string; role: string; activeFrom: st
 export type WorkforceChange =
   | ({ action: "CREATE_PERSON"; registration: string } & PersonFields)
   | { action: "ADD_BRANCH_SHIFT"; catalogCode: number; expectedMarkings: TurnoClockMarks; confirm: true }
+  | { action: "CREATE_BRANCH_SHIFT"; markings: TurnoClockMarks; confirm: true }
   | ({ action: "UPDATE_PERSON"; registration: string } & Partial<PersonFields>)
   | { action: "SET_ABSENCE"; registration: string; startDate: string; endDate: string | null; previousStartDate?: string }
   | { action: "REMOVE_ABSENCE"; registration: string; startDate: string }

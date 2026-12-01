@@ -64,8 +64,7 @@ export async function startGenerationOperation(actor: EscalaActor, ownerKey: str
       const current = await tx.escalaWorkspace.findFirst({ where: { id: workspaceId, tenantId: actor.tenantId, revision: expectedRevision }, select: { revision: true } });
       if (!current) throw new EscalaError(409, "ESCALA_REVISION_CONFLICT", "A revisão mudou antes do início do cálculo.");
       await checkWorkforceWrite(tx, actor.tenantId, workspace);
-      if (!actor.admin) {
-        if (!workspace.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária aprovação administrativa.");
+      if (!actor.admin && workspace.approvedPolicyVersionId) {
         await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, tx, workspace.input);
       }
       const existing = await tx.escalaSolveOperation.count({ where: { tenantId: actor.tenantId, ownerKey, state: { in: [...active] }, expiresAt: { gt: new Date() } } });

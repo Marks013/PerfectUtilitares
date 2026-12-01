@@ -37,11 +37,11 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const window = resolveManualShiftWindow(workspace.input, employee, request.effectiveFrom, request.effectiveUntil);
   const target = await getActiveTurnoCatalogEntry(actor, request.catalogCode);
   if (!actor.admin) {
-    if (!workspace.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária uma configuração aprovada.");
-    const approval = await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input);
-    const permittedIds = approvedShiftIdsForEmployee(approval.snapshot, employee);
-    if (!approval.snapshot.seed.shifts.some(shift => permittedIds.has(shift.id) && sameMarkings(markingsFromShift(shift), target.markings))) {
-      throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O turno não está aprovado para este colaborador e período.");
+    const approval = workspace.approvedPolicyVersionId
+      ? await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input) : null;
+    const permittedIds = approval ? approvedShiftIdsForEmployee(approval.snapshot, employee) : new Set(employee.shiftIds);
+    if (!(approval?.snapshot.seed.shifts ?? workspace.input.shifts).some(shift => permittedIds.has(shift.id) && sameMarkings(markingsFromShift(shift), target.markings))) {
+      throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O turno não está disponível para este colaborador e período.");
     }
   }
 

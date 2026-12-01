@@ -1,6 +1,7 @@
 import { applyLocalHolidayCalendar, closedHolidayDates } from "./calendar";
 import { EscalaError } from "./errors";
 import type { EscalaCapability } from "./permissions";
+import { planningWeeklyHours } from "./preparation";
 import type { EscalaInput } from "./types";
 
 export function stableEscalaJson(value: unknown): string {
@@ -12,6 +13,11 @@ export function stableEscalaJson(value: unknown): string {
 }
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
 const forbidden = () => { throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "A alteração contém campos administrativos ou registros protegidos. Os dados foram preservados."); };
+const generationFields = ["generationMode", "defaultWeeklyHours", "storeClosingMinutes", "mixed42Sectors"] as const;
+
+export function escalaGenerationSettingsChanged(previous: EscalaInput, next: EscalaInput) {
+  return generationFields.some(field => !same(previous[field], next[field]));
+}
 
 function onlyUpdatesUnlockedWorkShifts(previous: EscalaInput["assignments"], next: EscalaInput["assignments"]) {
   return previous.length === next.length && previous.every((old, index) => {
@@ -63,6 +69,19 @@ export function assertEscalaOperationalInput(previous: EscalaInput, next: Escala
   }
   if (trustedProposal) return false;
   const rootExceptions = new Set(["employees", "assignments", ...(catalogIntent ? ["shifts"] : [])]);
+  const generationChanged = escalaGenerationSettingsChanged(previous, next);
+  const weeklyHoursChanged = previous.defaultWeeklyHours !== next.defaultWeeklyHours;
+  if (generationChanged) {
+    if (!has("workspace.save") || !has("schedule.generate") || catalogIntent
+      || (!same(previous.demands, next.demands) && !same(previous.demands.filter(demand => demand.estimated !== true), next.demands))
+      || (!same(previous.needsRegeneration, next.needsRegeneration) && next.needsRegeneration !== true)) forbidden();
+    for (const field of [...generationFields, "demands", "needsRegeneration"]) rootExceptions.add(field);
+    if (!same(previous.mixed42Sectors, next.mixed42Sectors) && next.mixed42Sectors?.length) {
+      if (next.defaultWeeklyHours !== 42 || next.simulation !== true
+        || next.mixed42Sectors.some(sector => !previous.employees.some(person => person.sector === sector))) forbidden();
+      rootExceptions.add("simulation");
+    }
+  }
   for (const field of new Set([...Object.keys(previous), ...Object.keys(next)])) {
     if (!rootExceptions.has(field) && !same(previous[field as keyof EscalaInput], next[field as keyof EscalaInput])) forbidden();
   }
@@ -72,8 +91,13 @@ export function assertEscalaOperationalInput(previous: EscalaInput, next: Escala
   for (const person of next.employees) {
     const old = oldById.get(person.id);
     if (!old) forbidden();
+    const permittedHours = old && weeklyHoursChanged ? {
+      ...old, ...planningWeeklyHours(old, previous.defaultWeeklyHours, next.defaultWeeklyHours),
+    } : undefined;
     for (const field of new Set([...Object.keys(old ?? {}), ...Object.keys(person)])) {
       if (same(old?.[field as keyof typeof person], person[field as keyof typeof person])) continue;
+      if ((field === "weeklyHours" || field === "weeklyHoursMode") && permittedHours
+        && same(permittedHours[field], person[field])) continue;
       if ((field === "name" || field === "preferredOffDays") && has("employee.manage")) continue;
       if ((field === "offMode" || field === "fixedOffDays" || field === "fixedRestSlots")
         && previous.generationMode !== "HOURS_ONLY" && has("employee.manage")) {

@@ -79,10 +79,11 @@ function dayLabel(day: EscalaAssignment | undefined, shifts: EscalaInput["shifts
 
 const weeklyRestLabels = ["às segundas-feiras", "às terças-feiras", "às quartas-feiras", "às quintas-feiras", "às sextas-feiras", "aos sábados", "aos domingos"];
 
-export function CellEditor({ employee, date, assignment, input, canUnlock, canSetFixedRest, managedTeam = false, readOnly = false, onApply, onCancel, onEditSchedule, editScheduleDisabled }: {
+export function CellEditor({ employee, date, assignment, input, canUnlock, canSetFixedRest, managedTeam = false, readOnly = false, onApply, onCancel, onEditSchedule, editScheduleDisabled, dedicatedAbsences = false }: {
   employee: EscalaEmployee; date: string; assignment?: EscalaAssignment; input: EscalaInput; canUnlock: boolean;
   onApply: (input: EscalaInput) => void; onCancel: () => void; canSetFixedRest?: boolean;
   managedTeam?: boolean; readOnly?: boolean; onEditSchedule?: () => void; editScheduleDisabled?: boolean;
+  dedicatedAbsences?: boolean;
 }) {
   const editor = useRef<HTMLFormElement>(null);
   useEffect(() => { editor.current?.scrollIntoView?.({ block: "nearest" }); editor.current?.focus(); }, []);
@@ -113,7 +114,7 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   const fixedWeekend = usesFixedWeekendProfile(input);
   const holiday = holidayRestDates(input).has(date);
   const branchLocked = !administrative && assignment !== undefined && !canEditBranchRosterDay(assignment);
-  const canChange = !readOnly && canApply && canChangeRosterDay(assignment, administrative, canUnlock, managedTeam)
+  const canChange = !readOnly && canApply && !(dedicatedAbsences && assignment?.kind === "ABSENCE") && canChangeRosterDay(assignment, administrative, canUnlock, managedTeam)
     && (!fixedWeekend || wasLocked && mayUnlock);
   const fixedRest = canSetFixedRest && canChange && !wasLocked && !holiday && assignment?.kind !== "ABSENCE"
     && canManageTeam ? rosterFixedRestOption(input, employee, date) : null;
@@ -129,7 +130,7 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
     try {
       if (!canChange || current || setWeekly && !fixedRest?.employee || fixedWeekend && nextKind !== assignment?.kind) return;
       if (wasLocked && (!mayUnlock || locked)) throw new Error("Desbloqueie e salve este dia antes de alterar a jornada.");
-      if (nextKind === "ABSENCE" && (managedTeam || !administrative)) return;
+      if (nextKind === "ABSENCE" && (dedicatedAbsences || managedTeam || !administrative)) return;
       if (nextKind === "WORK" && !shiftId) throw new Error("Defina o horário vigente do colaborador antes de marcar trabalho neste dia.");
       const next: EscalaAssignment = {
         employeeId: employee.id, date, kind: nextKind,
@@ -147,14 +148,14 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   }}>
     <h3 id="escala-day-editor-title" className="font-semibold">{employee.name} · {displayDate(date)}</h3>
     <p className={styles.muted}><strong>Na escala:</strong> {dayLabel(assignment, input.shifts)}. {canEditSchedule && "Para trocar o horário, escolha a data em que ele começa."}</p>
-    {fixedWeekend && <p className={styles.muted}>A filial tem folgas fixas aos sábados e domingos. {!managedTeam && "Para lançar afastamentos, use o cadastro do colaborador."}</p>}
+    {fixedWeekend && <p className={styles.muted}>A filial tem folgas fixas aos sábados e domingos. {!managedTeam && !dedicatedAbsences && "Para lançar afastamentos, use o cadastro do colaborador."}</p>}
     {fixedWeekend && canEditSchedule && assignment?.kind === "WORK" && !wasLocked && !untimed
       && <button type="button" className={buttonClass} disabled={editScheduleDisabled} onClick={onEditSchedule}>Alterar horário a partir deste dia</button>}
     {employee.scheduleMode === "MISSING" && <p className={styles.muted}>A presença sem horário definido não entra na contagem por hora.</p>}
     {wasLocked && <p className="text-sm">{canChange ? "Desmarque a proteção e confirme o desbloqueio antes de alterar este dia." : "Dia bloqueado. O administrador pode conferir a proteção."}</p>}
     {branchLocked && !protectedDay && !wasLocked && <p className={styles.muted}>Este dia registrado não está liberado para edição pela filial. Consulte o administrador.</p>}
-    {protectedDay && !managedAbsence && <p className={styles.muted}>Afastamentos e feriados registrados são preservados. Consulte o administrador para corrigir este dia.</p>}
-    {managedTeam && (managedAbsence || canChange && administrative) && <p className={styles.muted}>{canManageTeam
+    {protectedDay && !managedAbsence && (!dedicatedAbsences || assignment?.kind === "HOLIDAY") && <p className={styles.muted}>Afastamentos e feriados registrados são preservados. Consulte o administrador para corrigir este dia.</p>}
+    {!dedicatedAbsences && managedTeam && (managedAbsence || canChange && administrative) && <p className={styles.muted}>{canManageTeam
       ? "Para lançar ou corrigir afastamentos, use a área de equipe e afastamentos da filial."
       : "Afastamento registrado na base da filial. Solicite a correção a quem gerencia a equipe."}</p>}
     {holiday && canChange && <p className={styles.muted}>{manualHolidayRestMessage}</p>}
@@ -176,7 +177,7 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
         : <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Opções de edição</summary>
           <Check label="Preservar esta decisão nas próximas gerações" checked={locked} onChange={setLocked} />
-          {!managedTeam && <button type="button" className={`${buttonClass} ${styles.areaTab}`} aria-pressed={kind === "ABSENCE"} onClick={() => { setError(""); setKind("ABSENCE"); }}>Marcar afastamento</button>}
+          {!managedTeam && !dedicatedAbsences && <button type="button" className={`${buttonClass} ${styles.areaTab}`} aria-pressed={kind === "ABSENCE"} onClick={() => { setError(""); setKind("ABSENCE"); }}>Marcar afastamento</button>}
         </details>)}
       {(wasLocked || kind !== "OFF") && <div className={styles.actions}>
         <button ref={trigger} type="submit" className={primaryClass} disabled={wasLocked && locked || kind === "WORK" && !shiftId}>Conferir alteração</button>

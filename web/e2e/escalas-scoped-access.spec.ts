@@ -277,29 +277,24 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     ]);
     const draft = await responseWorkspace(draftResponse);
     expect(draft).toMatchObject({ id: draftTarget.id, revision: draftTarget.expectedRevision, status: "DRAFT",
-      canEdit: false, canPublish: false, approvedPolicyVersionId: null, input: { visibleMonth: "2027-01" } });
-    const deniedDraftActions = await Promise.all([
-      post({ action: "GENERATE", ...draftTarget }), post({ action: "SAVE", ...draftTarget, input: draft.input }),
-      page.request.get(`/api/escalas/export?id=${draftTarget.id}&revision=${draftTarget.expectedRevision}&format=pdf`),
-    ]);
-    for (const denied of deniedDraftActions) {
-      expect(denied.status()).toBe(409);
-      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_CONFIG_APPROVAL_REQUIRED" } });
-    }
+      canEdit: true, canPublish: true, approvedPolicyVersionId: null, input: { visibleMonth: "2027-01" } });
+    const validation = await post({ action: "VALIDATE", ...draftTarget, input: draft.input });
+    expect(validation.status()).toBe(200);
+    expect(await validation.json()).toMatchObject({ valid: expect.any(Boolean) });
     expect((await page.request.get(`/api/escalas?id=${adminOnlyWorkspace.id}`)).status()).toBe(403);
     expect((await post({ action: "GENERATE", id: adminOnlyWorkspace.id, expectedRevision: adminOnlyWorkspace.revision })).status()).toBe(403);
     await openEscalasArea(page, "generate");
-    await expect(page.getByRole("region", { name: "Modo definido pela administração" })).toContainText("40 horas semanais");
-    await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
     await expect(page.getByText(/^Alternar dias de 8h e 9h/)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Relatórios e gráficos PDF", exact: true, includeHidden: true })).toHaveCount(0);
+    await openEscalasArea(page, "roster");
+    await expect(page.locator("#escala-area-roster #escala-area-reports > summary")).toHaveText("Relatórios e gráficos PDF");
     await expect(page.getByText("Turnos e arquivos de integração", { exact: true })).toHaveCount(0);
     await openEscalasArea(page, "team");
     await expect(page.getByText("Importar ou atualizar arquivos da equipe", { exact: true })).toHaveCount(0);
 
     // Administrative definitions are denied by real routes, with a valid input/revision baseline.
     const alterations: EscalaInput[] = [
-      { ...workspace.input, defaultWeeklyHours: 42 }, { ...workspace.input, mixed42Sectors: ["Loja"] },
+      { ...workspace.input, mixed42Sectors: ["Loja"] },
       { ...workspace.input, shifts: workspace.input.shifts.map(shift => ({ ...shift, name: "Definição indevida" })) },
       { ...workspace.input, policy: { ...workspace.input.policy, maxConsecutiveWorkDays: 4 } },
       { ...workspace.input, assignments: [] },

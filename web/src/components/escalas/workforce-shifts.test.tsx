@@ -5,7 +5,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { Field } from "./controls";
 import { EscalaWorkforcePanel } from "./workforce-panel";
 import { changeWorkforce, readWorkforce, type WorkforceSnapshot } from "./workforce-panel-client";
-import { WorkforceBranchCatalog, WorkforceShifts } from "./workforce-shifts";
+import { WorkforceBranchCatalog, WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
 const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], scope: null as EscalaClientAccess | null }));
 vi.mock("react", async original => ({
@@ -98,6 +98,18 @@ describe("horário padrão da base global", () => {
     expect(nodes(render(true, snapshot.people[2])).filter(item => item.type === "select")).toHaveLength(0);
     expect(nodes(render(false)).filter(item => item.type === "select")).toHaveLength(0);
     expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("confere marcações, mostra o almoço e cadastra só após confirmação", () => {
+    const entry = () => { state.cursor = 0; return WorkforceNewBranchShift({ disabled: false, mutate }); };
+    nodes(entry()).find(item => item.type === "input")?.props.onChange?.({ target: { value: "08:00 12:00 14:00 18:24" } });
+    nodes(entry()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
+    expect(renderToStaticMarkup(entry())).toContain("Cadastrar 08:00–12:00 / 14:00–18:24 · 08:24 de trabalho?");
+    expect(mutate).not.toHaveBeenCalled();
+    nodes(entry()).find(item => item.type === "button" && item.props.children === "Confirmar cadastro do horário")?.props.onClick?.();
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({
+      action: "CREATE_BRANCH_SHIFT", markings: ["08:00", "12:00", "14:00", "18:24"], confirm: true,
+    });
   });
 
   it("decodifica horários da mesma filial e envia matrícula textual e revisão no comando", async () => {

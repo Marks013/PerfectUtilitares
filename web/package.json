@@ -36,6 +36,7 @@
     "build:unimed-worker": "node scripts/build-unimed-worker.mjs",
     "docker:build": "node scripts/docker-production.mjs build",
     "docker:deploy": "node scripts/docker-production.mjs deploy",
+    "docker:deploy:emergency": "node scripts/docker-production.mjs deploy-emergency",
     "security:containers": "node scripts/audit-container-images.mjs",
     "security:python": "node scripts/audit-python-locks.mjs",
     "postbuild": "npm run clean:optional-wasm",

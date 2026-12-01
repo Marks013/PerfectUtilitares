@@ -63,11 +63,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     throw new EscalaError(409, "ESCALA_CIVIL_MONTH_REQUIRED", "Este rascunho inclui dias de outro mês. Crie um rascunho só deste mês antes de gerar uma proposta. O original foi preservado.");
   }
   checkWorkforceReady(current);
-  let currentApprovalVerified = false;
-  if (!actor.admin) {
-    if (!current.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária aprovação administrativa.");
+  if (!actor.admin && current.approvedPolicyVersionId) {
     await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
-    currentApprovalVerified = true;
   }
   if (current.input.generationMode === "HOURS_ONLY" && !isHoursReferenceOnly(current.input)) {
     const existing = new Set(current.input.assignments.map(day => `${day.employeeId}\0${day.date}`));
@@ -100,7 +97,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     canUseMonthlySolverHints(current.input) ? precedingSchedules(prisma, actor, current.input) : undefined,
   ]);
   const { contextual, origin } = context.policy.planningProfile === qualityReference.policy.planningProfile
-    ? await prepareDecemberCoverage(actor, id, qualityReference, context, currentApprovalVerified)
+    ? await prepareDecemberCoverage(actor, id, qualityReference, context, true)
     : { contextual: context, origin: undefined };
   const closingConflict = workAfterStoreClosing(contextual).find(day => day.locked);
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);

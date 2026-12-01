@@ -953,7 +953,7 @@ describe("Escalas revision service", () => {
     });
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
-  it("lists and opens a current draft for its branch without expanding operational or historical access", async () => {
+  it("opens current drafts and publications in the granted branch without exposing unapproved historical revisions", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     const approved = row({ revision: 2, status: "PUBLISHED" });
     const draft = row({ id: "draft", revision: 3 });
@@ -972,19 +972,13 @@ describe("Escalas revision service", () => {
     });
 
     const listed = await listEscalas(scoped);
-    expect(listed.map(({ id, revision }) => ({ id, revision }))).toEqual([{ id: draft.id, revision: 3 }, { id: approved.id, revision: 2 }]);
+    expect(listed.map(({ id, revision }) => ({ id, revision }))).toEqual([{ id: draft.id, revision: 3 }, { id: publishedWithoutApproval.id, revision: 4 }, { id: approved.id, revision: 2 }]);
     expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: actor.tenantId, branchCode: { in: ["02"] } } }));
-    expect(mocks.revision.findMany).toHaveBeenCalledExactlyOnceWith({
-      where: { tenantId: actor.tenantId, approvedPolicyVersionId: { not: null }, OR: [
-        { workspaceId: approved.id, revision: 2 }, { workspaceId: publishedWithoutApproval.id, revision: 4 },
-      ] },
-      select: { workspaceId: true },
-    });
     await expect(getEscalaForRead(scoped, draft.id)).resolves.toMatchObject({ id: draft.id, revision: 3, input: baseline,
-      approvedPolicyVersionId: null, canEdit: false, canPublish: false });
+      approvedPolicyVersionId: null, canEdit: true, canPublish: true });
     await expect(getEscalaForRead(scoped, approved.id)).resolves.toMatchObject({ approvedPolicyVersionId: "approval", canEdit: true });
-    await expect(getEscalaForRead(scoped, publishedWithoutApproval.id)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
-    await expect(getEscala(scoped, draft.id)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
+    await expect(getEscalaForRead(scoped, publishedWithoutApproval.id)).resolves.toMatchObject({ status: "PUBLISHED", revision: 4 });
+    await expect(getEscala(scoped, draft.id, 3)).resolves.toMatchObject({ canEdit: true, canPublish: true });
     await expect(getEscala(scoped, draft.id, 2)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
     await expect(getEscala(scoped, draft.id, 1)).resolves.toMatchObject({ revision: 1, approvedPolicyVersionId: "approval" });
     mocks.revision.findUnique.mockClear();
@@ -993,7 +987,6 @@ describe("Escalas revision service", () => {
     expect(mocks.revision.findUnique).not.toHaveBeenCalled();
     expect((await listEscalas(actor)).map(workspace => workspace.id)).toEqual([draft.id, publishedWithoutApproval.id, approved.id]);
     await expect(getEscala(actor, draft.id)).resolves.toMatchObject({ id: draft.id, revision: 3, approvedPolicyVersionId: null, canEdit: true });
-    expect(mocks.revision.findMany).toHaveBeenCalledTimes(1);
   });
   it("does not disclose a workspace belonging to another company", async () => {
     mocks.workspace.findFirst.mockResolvedValue(null);
@@ -2352,7 +2345,7 @@ describe("approved operational write boundary", () => {
     expect(administrative).toMatchObject({ approvedPolicyVersionId: null });
     mocks.revision.findUnique.mockResolvedValue({ ...version(administrative.input, 2), approvedPolicyVersionId: null });
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
-    await expect(getEscala(scoped, "w1")).rejects.toMatchObject({ code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
+    await expect(getEscala(scoped, "w1")).resolves.toMatchObject({ approvedPolicyVersionId: null, canEdit: true });
   });
   it("rejects overlapping registrations in the current roster, including enrollments after approval", async () => {
     const { scoped } = scopedSavedFixture();

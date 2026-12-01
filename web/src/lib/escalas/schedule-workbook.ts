@@ -163,8 +163,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
       if (["F", "F*", "FOLGA"].includes(value)) rests.add(date);
       else if (value === "ENC") duties.add(date);
       else if (!value || ["NP", "FE", "FE*", "AF", "FV"].includes(value)) held.add(date);
-      else if (/^T(?:\d+)?$/.test(value)) works.add(date);
-      // Txx describes a workday. Only Horário proposto determines the clock.
+      else if (/^T\d+$/.test(value)) works.add(date);
+      // T sozinho não confirma troca de folga fixa. O relógio vem do Horário proposto.
     }
     const clocks = clockValues(text(row[4]), dates, line, weekly.get(registration));
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),

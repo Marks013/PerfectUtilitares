@@ -175,6 +175,8 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
         ? ["employee.manage", "shift.manage"] : ["settings.manage", "shift.manage"];
       return resource("workforce.edit", capabilities, "branch-context", ["canonical-resource", "current-revision", "authorization-recheck"]);
     }
+    if (request.action === "CREATE_BRANCH_SHIFT") return resource("workforce.edit", ["employee.manage", "shift.manage"], "branch-context",
+      ["canonical-resource", "current-revision", "authorization-recheck"]);
     if (typeof request.action !== "string" || !["CREATE_PERSON", "UPDATE_PERSON", "SET_ABSENCE", "REMOVE_ABSENCE", "SET_RETURN_DATE", "DISMISS_PERSON"].includes(request.action)) return denied("UNKNOWN_ACTION");
     return resource("workforce.edit", ["employee.manage"], "branch-context",
       ["canonical-resource", "current-revision", "authorization-recheck"]);
@@ -201,7 +203,7 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
       ["canonical-resource", "current-revision", "export-projection-before-cache", "hours-only-state"], projection);
   }
   if (request.route === "/api/escalas/operational-report") return request.method === "GET"
-    ? resource("report.analytics", ["report.analytics"], "workspace", ["canonical-resource", "current-revision", "hours-only-state"])
+    ? resource("report.analytics", ["workspace.read", "schedule.generate"], "workspace", ["canonical-resource", "current-revision", "hours-only-state", "authorization-recheck"])
     : denied("UNKNOWN_METHOD");
   if (request.route === "/api/escalas/turnos/export/manifest") return request.method === "POST"
     ? resource("integration.manifest", ["export.integration"], "workspace-selection", ["canonical-resource", "selection-revisions", "owned-manifest"])

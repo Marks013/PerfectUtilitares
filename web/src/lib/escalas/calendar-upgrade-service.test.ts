@@ -145,8 +145,9 @@ describe("December origin ruler", () => {
     }, body: JSON.stringify({ action: "GENERATE", id, expectedRevision }) }));
   }
 
-  it("generates via HTTP for a nominal operator using only the immutable unapproved origin internally", async () => {
+  it.each([true, false])("generates via HTTP for a nominal operator using only the immutable origin internally (approval linked: %s)", async linked => {
     const { created, legacy, original, stored } = await approvedConversion();
+    if (!linked) stored.approvedPolicyVersionId = null;
     const sourceRow = db.rows.get("source");
     if (!sourceRow) throw new Error("Missing synthetic origin");
     sourceRow.revision = 8;
@@ -163,7 +164,8 @@ describe("December origin ruler", () => {
       expect(await response.json()).toMatchObject({ result: { status: "FEASIBLE" }, validation: { valid: true }, proposalProof: expect.any(String) });
       expect(db.solve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ demands: legacy.demands.slice(0, 2) }),
         expect.objectContaining({ admittedDecemberOrigin: expect.objectContaining({ demands: legacy.demands.slice(0, 2) }) }));
-      expect(db.approval).toHaveBeenCalledTimes(2);
+      if (linked) expect(db.approval).toHaveBeenCalled();
+      else expect(db.approval).not.toHaveBeenCalled();
       expect([original, stored]).toEqual(before);
       expect(db.updates).not.toHaveBeenCalled();
     } finally {
@@ -204,13 +206,12 @@ describe("December origin ruler", () => {
     expect(db.solve).not.toHaveBeenCalled();
   });
 
-  it.each(["absent", "revoked"] as const)("refuses a nominal generation with %s current approval", async failure => {
-    const { created, stored, approval } = await approvedConversion();
-    if (failure === "absent") delete stored.approvedPolicyVersionId;
-    else approval.revokedAt = new Date();
+  it("refuses nominal generation when the linked approval was revoked", async () => {
+    const { created, approval } = await approvedConversion();
+    approval.revokedAt = new Date();
     const response = await generateViaRoute(created.id, created.revision);
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: { code: failure === "absent" ? "ESCALA_CONFIG_APPROVAL_REQUIRED" : "ESCALA_CONFIG_REVOKED" } });
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_CONFIG_REVOKED" } });
     expect(db.solve).not.toHaveBeenCalled();
   });
 

@@ -17,25 +17,33 @@ import { buttonClass, controlClass, Field, panelClass } from "./controls";
 import { indexEmployees, searchEmployees } from "./employee-search";
 import type { EscalaRecoveryRequest } from "./recovery-navigation";
 import { ShiftSummary } from "./shift-summary";
+import { RosterCellAbsence } from "./roster-cell-absence";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
 import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
+import type { AbsenceCommand } from "./workspace-team-actions";
 
 export { CellEditor } from "./roster-editor";
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, onChange, mode, onModeChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, review, active = true }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, onChange, mode, onModeChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
   canSetFixedRest?: boolean; managedTeam?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
   review?: EscalaRecoveryRequest; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void; onReviewEmployee?: (employeeId: string) => void; onReviewCoverage?: () => void; onUndo?: (previous: EscalaInput, applied: EscalaInput) => Promise<boolean>; active?: boolean;
   onSwap?: (employee: EscalaEmployee, effectiveFrom: string) => void; swapDisabled?: boolean;
+  changeAbsence?: (command: AbsenceCommand) => Promise<boolean>;
+  legacyAbsenceDays?: readonly [employeeId: string, date: string][];
+  absenceEditDisabled?: boolean;
+  onGlobalAbsenceChanged?: () => void;
 }) {
   const input = useActiveSnapshot(nextInput, active);
   const restOmissions = useActiveSnapshot(openEndedAbsenceEmployeeIds, active);
   const access = useEscalaClientAccess();
   const analytics = canDisplayEscalaAction(access, "report.analytics", input.branchCode);
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
+  const dedicatedAbsences = Boolean(changeAbsence || onGlobalAbsenceChanged);
+  const editAbsence = active && dedicatedAbsences && !absenceEditDisabled;
   const canAssignShift = canDisplayEscalaAction(access, "shift.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
@@ -186,9 +194,12 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     {selected && selectedEmployee && <div className={styles.stackSmall}>
       <CellEditor key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`} employee={selectedEmployee} date={selected.date}
         assignment={selectedAssignment} input={input} canUnlock={canUnlock} canSetFixedRest={canSetFixedRest} managedTeam={managedTeam}
-        readOnly={!canEditRosterDays} editScheduleDisabled={swapDisabled}
+        readOnly={!canEditRosterDays} editScheduleDisabled={swapDisabled} dedicatedAbsences={dedicatedAbsences}
         onEditSchedule={selectedScheduleStart ? () => openSchedule(selectedEmployee, selectedScheduleStart) : undefined}
         onCancel={closeEditor} onApply={apply} />
+      {editAbsence && <RosterCellAbsence key={`${input.branchCode}:${selected.employeeId}:${selected.date}`}
+        input={input} person={selectedEmployee} date={selected.date} assignment={selectedAssignment} administrator={administrative}
+        managed={managedTeam} legacyDays={legacyAbsenceDays} onLocalChange={changeAbsence} onGlobalChange={onGlobalAbsenceChanged} />}
       {canSwapSelected && <SwapEditor key={`${selected.employeeId}:${selected.date}`} input={input} first={selected} dates={dates} onApply={apply} />}
     </div>}
     <div className={styles.formGrid}>

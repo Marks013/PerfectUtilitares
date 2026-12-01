@@ -142,16 +142,19 @@ describe("GET daily coverage map", () => {
     expect(mocks.afterRender).not.toHaveBeenCalled();
   });
 
-  it("does not expose the daily map to an approver who lacks analytics permission", async () => {
+  it.each([["06", "PLANNER", 200], ["07", "PLANNER", 403], ["06", "VIEWER", 403]])("scopes PDF reports to the branch (%s, %s)", async (branchCode, role, status) => {
     mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: false } });
     mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
     mocks.policy.mockResolvedValue({ mode: "SCOPED" });
-    mocks.branches.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode: "06", role: "APPROVER" }]);
+    mocks.branches.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode, role }]);
     const response = await GET(coverageMapRequest("2026-12-01"));
-    expect(response.status).toBe(403);
-    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
-    expect(mocks.get).not.toHaveBeenCalled();
-    expect(mocks.afterRender).not.toHaveBeenCalled();
+    expect(response.status).toBe(status);
+    if (status === 200) {
+      expect((await PDFDocument.load(new Uint8Array(await response.arrayBuffer()))).getPageCount()).toBeGreaterThan(0);
+    } else {
+      expect(await response.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
+      expect(mocks.afterRender).not.toHaveBeenCalled();
+    }
   });
 });
 

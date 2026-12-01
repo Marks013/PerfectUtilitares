@@ -56,6 +56,27 @@ beforeEach(() => {
 });
 
 describe("base global de Escalas por HTTP", () => {
+  it("cadastra e relê um horário na própria filial sem acesso ao catálogo da empresa", async () => {
+    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const { preview } = await (await POST(upload(importCommand))).json();
+    expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
+    calls.guard.mockResolvedValue({ ok: true, actor: operator });
+    const command = { action: "CREATE_BRANCH_SHIFT", branchCode: "02", expectedRevision: 1,
+      markings: ["09:00", "13:00", "14:00", "18:00"], confirm: true };
+    expect((await POST(manual(command))).status).toBe(403);
+    calls.session.mockResolvedValue(nominalSession(["employee.manage", "shift.manage"]));
+    expect((await POST(manual({ ...command, branchCode: "03" }))).status).toBe(403);
+    const result = await POST(manual(command));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ revision: 2, changed: true });
+    expect(calls.catalogFind).not.toHaveBeenCalled();
+    const after = await (await GET(new Request(`${url}?branchCode=02`))).json();
+    expect(after.catalogs).toEqual([expect.objectContaining({ branchCode: "02", shifts: expect.arrayContaining([
+      expect.objectContaining({ name: "09:00 13:00 14:00 18:00" }),
+    ]) })]);
+    expect((await GET(new Request(`${url}?branchCode=03`))).status).toBe(403);
+  });
+
   it("habilita horário existente na filial via POST admin, sem atribuir; operador não habilita", async () => {
     const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
     const { preview } = await (await POST(upload(importCommand))).json();

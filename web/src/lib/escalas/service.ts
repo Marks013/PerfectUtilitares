@@ -29,7 +29,7 @@ import { lockEscalaAccess, requireEscalaCapability } from "./access";
 import { loadEscalaApproval, inputFromEscalaApproval, hasCarriedApproval } from "./approved-policy-service";
 import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
 import { addEmployeeFromEscalaApprovedModel, createInputFromEscalaApprovedPolicy } from "./approved-policy";
-import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, stableEscalaJson } from "./operational-input-policy";
+import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaGenerationSettingsChanged, stableEscalaJson } from "./operational-input-policy";
 import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./permissions";
 import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof";
 import type { EscalaAbsenceCommand, EscalaWorkspaceAccessMetadata } from "./access-contracts";
@@ -80,20 +80,6 @@ export async function listEscalas(actor: EscalaActor) {
     where: { tenantId: actor.tenantId, ...(branches ? { branchCode: { in: branches } } : {}) },
     orderBy: [{ branchCode: "asc" }, { startDate: "desc" }, { id: "asc" }],
   });
-  if (!actor.admin && rows.length) {
-    const approvalRequired = rows.filter(row => row.status !== "DRAFT");
-    const approvedWorkspaceIds = new Set<string>();
-    const batchSize = 1000;
-    for (let offset = 0; offset < approvalRequired.length; offset += batchSize) {
-      const approvals = await prisma.escalaRevision.findMany({
-        where: { tenantId: actor.tenantId, approvedPolicyVersionId: { not: null },
-          OR: approvalRequired.slice(offset, offset + batchSize).map(({ id, revision }) => ({ workspaceId: id, revision })) },
-        select: { workspaceId: true },
-      });
-      for (const approval of approvals) approvedWorkspaceIds.add(approval.workspaceId);
-    }
-    rows = rows.filter(row => row.status === "DRAFT" || approvedWorkspaceIds.has(row.id));
-  }
   rows = await excludeSupersededDecemberDrafts(actor.tenantId, rows);
   return rows.sort((a, b) => compareBranches(a, b) || b.startDate.localeCompare(a.startDate) || a.id.localeCompare(b.id)).map((row) => {
     const sunday = { planningWeekStartsOn: "SUNDAY" as const };
@@ -108,7 +94,7 @@ export async function listEscalas(actor: EscalaActor) {
   }); });
 }
 
-// The consultation endpoint may read the current draft; every other loader still requires approval.
+// Branch authorization permits work on the current revision; historical unapproved revisions remain private.
 export function getEscalaForRead(actor: EscalaActor, id: string) { return loadEscala(actor, id, undefined, true); }
 export function getEscala(actor: EscalaActor, id: string, revision?: number) { return loadEscala(actor, id, revision, false); }
 
@@ -120,13 +106,11 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
     tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: row.id, revision: revision ?? row.revision },
   } });
   if (!version) throw new EscalaError(404, "ESCALA_REVISION_NOT_FOUND", "Versão da escala não encontrada.");
-  const readOnlyDraft = !actor.admin && !version.approvedPolicyVersionId;
-  if (readOnlyDraft && !(consultation && revision === undefined && version.revision === row.revision
-    && row.status === "DRAFT" && version.status === "DRAFT")) {
+  if (!actor.admin && !version.approvedPolicyVersionId && version.revision !== row.revision) {
     throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "O planejamento precisa de aprovação administrativa antes do acesso operacional.");
   }
   const input = parseEscalaInput(version.input);
-  const linkedApproval = consultation && !actor.admin && version.status === "DRAFT" && version.approvedPolicyVersionId
+  const linkedApproval = !actor.admin && version.status === "DRAFT" && version.approvedPolicyVersionId
     ? await prisma.escalaBranchPolicyVersion.findFirst({ where: { tenantId: actor.tenantId, id: version.approvedPolicyVersionId }, select: { revokedAt: true, snapshot: true } })
     : null;
   let unavailable = Boolean(linkedApproval?.revokedAt);
@@ -137,7 +121,8 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
       unavailable = true;
     }
   }
-  const effectivePermission = readOnlyDraft || unavailable ? { canEdit: false, canPublish: false } : permission;
+  if (unavailable && !consultation) throw new EscalaError(409, "ESCALA_CONFIG_REVOKED", "A configuração não está mais vigente. Consulte o administrador.");
+  const effectivePermission = unavailable ? { canEdit: false, canPublish: false } : permission;
   let workforce: EscalaWorkspace["workforce"];
   if (version.status === "DRAFT" && version.revision === row.revision) {
     workforce = await workforceDraftInfo(prisma, actor.tenantId, input, row.workforceState);
@@ -223,7 +208,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     }
     const projection = base ? projectWorkforceForDraft(input, carryWorkforceState(input, originWorkforce), base) : null;
     if (projection) {
-      if (applicableApproval) assertApprovedWorkforceClocks(input, projection.input, applicableApproval);
+      if (applicableApproval) assertApprovedWorkforceClocks(input, projection.input, applicableApproval, base?.snapshot);
       input = projection.input;
     }
     await assertManualCatalogSelections(actor, input, undefined, tx);
@@ -259,7 +244,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     throw error;
   });
   if (row.kind === "existing") return { ...await getEscalaForRead(actor, row.id), openedExisting: true };
-  return { ...view(row.row, input, scopedMonth && !actor.admin && !approvedPolicyVersionId ? { canEdit: false, canPublish: false } : permission), approvedPolicyVersionId: approvedPolicyVersionId ?? null, ...(workforce ? { workforce } : {}),
+  return { ...view(row.row, input, permission), approvedPolicyVersionId: approvedPolicyVersionId ?? null, ...(workforce ? { workforce } : {}),
     ...(reuseImportedTeam ? { teamSeed: importedFrom ? "LATEST_IMPORT" : "APPROVED_CONFIGURATION" } : {}) };
 }
 
@@ -364,8 +349,7 @@ export async function validateEscalaOperational(actor: EscalaActor, id: string, 
   const context = await requireEscalaCapability(actor, "workspace.save", current.input.branchCode);
   preserveManualAbsences(current.input, input);
   if (!actor.admin) {
-    if (!current.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária aprovação administrativa.");
-    await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
+    if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
     assertEscalaOperationalInput(current.input, input, ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission(context, capability).allowed));
   }
   return validateEscala(materializeManualShiftOverrides(input));
@@ -499,14 +483,14 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   let approvalId = options.rebaseId ?? current.approvedPolicyVersionId;
   if (options.adminImport?.invalidatesApproval) approvalId = null;
   const rawInput = structuredClone(input);
+  const operatorChangedGeneration = !actor.admin && !workbook && !options.proposalProof && escalaGenerationSettingsChanged(current.input, rawInput);
   const lockedKeys = new Set(current.input.assignments.filter(day => day.locked === true).map(assignmentKey));
   const requiresUnlockAuthority = !publish && !options.proposalProof
     && rawInput.assignments.some(day => day.locked === false && lockedKeys.has(assignmentKey(day)));
   if (options.rebaseId) await requireEscalaCapability(actor, "settings.manage");
   let fixedRestChanged = false;
   if (!actor.admin) {
-    if (!approvalId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária aprovação administrativa.");
-    await loadEscalaApproval(actor, approvalId, prisma, current.input);
+    if (approvalId) await loadEscalaApproval(actor, approvalId, prisma, current.input);
     if (options.proposalProof) verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current), input);
     if (workbook) assertEscalaProtectedAssignments(current.input, input);
     else if (!options.serverEnrollment && !removal && !absence) fixedRestChanged = assertEscalaOperationalInput(current.input, input,
@@ -576,6 +560,10 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
+    if (operatorChangedGeneration) {
+      await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, tx);
+      await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode, tx);
+    }
     const workforce = await checkWorkforceWrite(tx, actor.tenantId, current, rawInput, {
       legacyTeamWrite: Boolean(options.adminImport || options.serverEnrollment || removal), absenceCommand: options.manualAbsence,
     });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { assertRunningRevision, productionServices, releaseProduction } from "./docker-production.mjs";
+import { assertRunningRevision, productionServices, releaseEmergency, releaseProduction } from "./docker-production.mjs";
 
 const revision = "a".repeat(40);
 const env = { SOURCE_REVISION: revision };
@@ -105,4 +105,90 @@ test("Compose failure stops build and deploy; invalid mode never calls Docker", 
   assert.throws(() => releaseProduction("deploy", f), /Compose invalid/);
   assert.equal(f.events.some(event => event[2] === "build"), false);
   assert.throws(() => releaseProduction("other", f), /Uso/);
+});
+
+function emergencyFixture() {
+  const calls = [], messages = [];
+  const state = {
+    head: revision, dirty: "", database: "db-1", health: "true healthy", deployed: "b".repeat(40),
+    prismaDiff: "", ancestor: true, afterBuild() {},
+  };
+  return {
+    calls, messages, state, environment: { ENABLE_BUILDKIT_GC: "1" }, report: message => messages.push(message),
+    execute(command, args, options) {
+      calls.push([command, ...args]);
+      if (command === "git") {
+        if (args[0] === "rev-parse") return state.head;
+        if (args[0] === "status") return state.dirty;
+        if (args[0] === "diff") return state.prismaDiff;
+        if (!state.ancestor) throw new Error("incompatible base");
+        return "";
+      }
+      if (args[0] === "inspect") {
+        if (args.includes(state.database)) return state.health;
+        return args[4].startsWith("{{.State.Running}}") ? `true ${revision}` : state.deployed;
+      }
+      assert.equal(options.env.SOURCE_REVISION, revision);
+      if (args[1] === "ps" && args.includes("--quiet")) return args.at(-1) === "db" ? state.database : args.at(-1);
+      if (args[1] === "build") state.afterBuild();
+      return "";
+    },
+  };
+}
+
+test("emergency release deploys only app, PDF and solver, without dependencies or cache cleanup", () => {
+  const f = emergencyFixture();
+  releaseEmergency(revision, "Falha de Escalas", f);
+  assert.deepEqual(f.calls.filter(call => call[2] === "build"), [["docker", "compose", "build", ...productionServices]]);
+  assert.deepEqual(f.calls.filter(call => call[2] === "up"), [[
+    "docker", "compose", "up", "-d", "--no-build", "--no-deps", "--wait", "--wait-timeout", "180", ...productionServices,
+  ]]);
+  assert.equal(f.calls.filter(call => call[1] === "inspect" && call[5].startsWith("{{.State.Running}} {{index")).length, 3);
+  assert.equal(f.calls.filter(call => call[1] === "inspect" && call.at(-1) === "db-1").length, 3);
+  assert.equal(f.calls.some(call => call[1] === "builder" || call.includes("migrate")), false);
+  assert.match(f.messages[0], /Falha de Escalas.*Sem suíte nem emissão de comprovante/);
+  assert.match(f.messages[1], /concluída/);
+});
+
+test("emergency release refuses incomplete SHA, unsafe reason, dirty or mismatched HEAD before touching Docker", () => {
+  for (const [sha, reason, changes, error] of [
+    ["abcd", "Incidente", {}, /SHA completo/],
+    [revision, " ", {}, /motivo/],
+    [revision, "Incidente\nfalso", {}, /motivo/],
+    [revision, "Incidente", { dirty: " M tracked" }, /limpo/],
+    [revision, "Incidente", { head: "b".repeat(40) }, /mesma revisão/],
+  ]) {
+    const f = emergencyFixture();
+    Object.assign(f.state, changes);
+    assert.throws(() => releaseEmergency(sha, reason, f), error);
+    assert.equal(f.calls.some(call => call[0] === "docker"), false);
+  }
+});
+
+test("emergency release refuses incompatible origins, Prisma changes and an unhealthy database before build", () => {
+  for (const [changes, error] of [
+    [{ deployed: "unlabeled" }, /revisão inequívoca/],
+    [{ ancestor: false }, /ancestral/],
+    [{ prismaDiff: "web/prisma/migrations/new/migration.sql" }, /mudanças em Prisma/],
+    [{ health: "true starting" }, /banco de produção saudável/],
+  ]) {
+    const f = emergencyFixture();
+    Object.assign(f.state, changes);
+    assert.throws(() => releaseEmergency(revision, "Incidente", f), error);
+    assert.equal(f.calls.some(call => call[2] === "build"), false);
+  }
+});
+
+test("emergency release stops after build if source, deployed app or database changes", () => {
+  for (const [changes, error] of [
+    [{ head: "c".repeat(40) }, /mesma revisão/],
+    [{ deployed: "c".repeat(40) }, /origem mudou/],
+    [{ database: "db-2" }, /banco ou a revisão/],
+  ]) {
+    const f = emergencyFixture();
+    f.state.afterBuild = () => Object.assign(f.state, changes);
+    assert.throws(() => releaseEmergency(revision, "Incidente", f), error);
+    assert.equal(f.calls.some(call => call[2] === "up"), false);
+    assert.equal(f.messages.some(message => message.includes("concluída")), false);
+  }
 });
