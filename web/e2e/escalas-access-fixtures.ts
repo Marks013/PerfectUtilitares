@@ -187,7 +187,7 @@ export async function responseWorkspace(response: APIResponse, status = 200): Pr
 }
 
 export async function readWorkspace(page: Page, id: string) {
-  return responseWorkspace(await page.request.get("/api/escalas?id=" + encodeURIComponent(id)));
+  return responseWorkspace(await page.request.get("/api/escalas?id=" + encodeURIComponent(id), { maxRetries: 1 }));
 }
 
 /** Delete only the exact draft created by this test, after verifying its branch identity. */
