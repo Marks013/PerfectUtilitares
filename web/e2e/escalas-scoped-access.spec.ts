@@ -24,8 +24,11 @@ function usesIsolatedNominalProfile() {
 
 async function warmDevelopmentRoutes(admin: Page) {
   if (process.env.E2E_PRODUCTION === "1") return;
-  // Warm route compilation only. The invalid GET never reaches the export cache or touches a workspace.
-  for (const [path, status] of [["/escala", 200], ["/api/escalas/export", 400]] as const) {
+  // Compile routes using requests that never load a workspace, change permissions or warm the PDF cache.
+  for (const [path, status] of [
+    ["/escala", 200], ["/api/escalas/export", 400],
+    ["/api/escalas/operational-report", 400], ["/api/escalas/turnos/export/manifest", 405],
+  ] as const) {
     const response = await admin.request.get(path, { maxRedirects: 0, timeout: 40_000 });
     try { expect(response.status(), "Development warmup " + path).toBe(status); }
     finally { await response.dispose(); }
@@ -66,7 +69,8 @@ const test = base.extend<{ nominalInfrastructure: NominalInfrastructure }>({
 // The runner reserves one disposable tenant before server boot. Scenarios use separate
 // operators, workspaces and browser contexts, and run serially because the mode is tenant-wide.
 test.skip(() => !usesIsolatedNominalProfile(), "Requires an explicitly authorized disposable nominal database");
-test.use({ trace: "off", screenshot: "off", video: "off" });
+// Routes compiled on demand can take longer than the app response itself on the isolated runner.
+test.use({ trace: "off", screenshot: "off", video: "off", actionTimeout: 40_000 });
 test.describe.configure({ mode: "serial", retries: 0, timeout: 240_000 });
 
 test.beforeAll(async ({ browser }) => {
