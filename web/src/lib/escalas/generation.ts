@@ -1,5 +1,5 @@
 import { EscalaError } from "./errors";
-import { applyBranchRestCalendar } from "./rest-configuration";
+import { applyBranchRestCalendar, applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { fixedRestConfigurationError } from "./fixed-rest";
 import { applyLocalHolidayCalendar, assertHolidayLocks } from "./calendar";
 import { isHoursReferenceOnly } from "./hours-reference";
@@ -21,7 +21,10 @@ export { matchesRestOnlyReferences } from "./generation-references";
 
 /** Prepare a preview, without approving documents, inventing attendance or overwriting branch decisions. */
 export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; preparation: EscalaGenerationPreparation } {
-  const input: EscalaInput = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...rawInput, restRulesVersion: 3, simulation: true, policy: { ...rawInput.policy, maxConsecutiveWorkDays: effectiveWorkDayLimit(rawInput.policy) } }));
+  const defaults = withBranchPlanningDefaults({ ...rawInput, restRulesVersion: 3, simulation: true,
+    policy: { ...rawInput.policy, maxConsecutiveWorkDays: effectiveWorkDayLimit(rawInput.policy) } });
+  const input = applyBranchRestCalendar(applyLocalHolidayCalendar(applyFixedWeekendProfile(defaults)));
+  const entryOnly = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
   const workbookHistory = workbookHistoryDates(input);
   const operational = operationalEscalaInput(input);
   for (const person of operational.employees) {
@@ -91,7 +94,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     const mixedWeeks = usesMixed42(input, { ...person, ...reference }) && weekHours.includes(42);
     const targets = new Set(weekHours.map(hours => mixedWeeks ? 480 : Math.min(hours * 12, person.simulationDailyMinutes ?? Infinity)));
     const allowed = person.shiftIds.map((id) => shifts.get(id)).filter((shift): shift is EscalaShift => Boolean(shift));
-    const explicitReferences = allowed.filter(shift => !isAutomaticPreparedShift(shift) && !isGeneratedMixed42Shift(shift.id) && !exceedsShiftWorkBlock(shift)
+    const explicitReferences = entryOnly ? [] : allowed.filter(shift => !isAutomaticPreparedShift(shift) && !isGeneratedMixed42Shift(shift.id) && !exceedsShiftWorkBlock(shift)
       && (targets.has(paidMinutes(shift)) || mixedWeeks && isMixed42LongShift(shift))).map(shift => shift.id);
     // Explicit normal options stay registered; the fixed reference still prevents free daily clock rotation.
     const needsClosingAdjustment = allowed.some(shift => !fitsStoreClosing(shift, closing));
@@ -110,7 +113,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     // Five matching workdays prove compatibility with this scenario, not the original employment contract.
     const usesBaseReference = !person.manualShiftOverrides?.length || dateRange(input.startDate, input.endDate).some(date =>
       date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil) && !manualShiftAt(person, date));
-    if (imported && compatibleImport && !mixedWeeks && usesBaseReference
+    if (!entryOnly && imported && compatibleImport && !mixedWeeks && usesBaseReference
       && mealMinutes(imported) > maximumMealMinutes(input.policy, input.startDate)
       && allowed.some(shift => preparedShiftSignature(shift) === preparedShiftSignature(imported) || isAutomaticPreparedShift(shift))) {
       throw new EscalaError(422, "ESCALA_IMPORTED_MEAL_CONFLICT", "O horário importado já corresponde à jornada escolhida, mas o intervalo excede o máximo configurado. Ele não foi alterado. Confira o horário individual ou a configuração documentada do intervalo antes de gerar.");
@@ -130,7 +133,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
         ?? (imported && usable.find(shift => targets.has(paidMinutes(shift)) && preparedShiftSignature(shift) === preparedShiftSignature(imported)));
       return { ...restOnlyReferences({ ...person, ...reference }, shifts), fixedImportedShiftId: !mixedWeeks && targets.size === 1 ? preferred?.id : undefined };
     }
-    if (imported && compatibleImport && !mixedWeeks && !exceedsShiftWorkBlock(imported)
+    if (!entryOnly && imported && compatibleImport && !mixedWeeks && !exceedsShiftWorkBlock(imported)
       && mealMinutes(imported) >= minimumMealMinutes(input.policy, paidMinutes(imported), input.simulation)
       && allowed.some(shift => preparedShiftSignature(shift) === preparedShiftSignature(imported) || isAutomaticPreparedShift(shift))) {
       if (!fitsStoreClosing(imported, closing)) throw new EscalaError(422, "ESCALA_IMPORTED_CLOSING_CONFLICT", `O horário importado já corresponde à jornada escolhida, mas termina após ${storeClosingLabel(input)}. Ele não foi alterado. Corrija o horário na equipe ou ajuste o fechamento da loja antes de gerar.`);
@@ -148,7 +151,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     // Keep a sole compatible clock used on editable days, not a lock-only exception
     // or a rotation between multiple clocks.
     const workedClocks = savedWorkClocks.get(person.id);
-    const savedClock = workedClocks?.size === 1 && employeesWithEditableWork.has(person.id) && !rawInput.needsRegeneration && !mixedWeeks
+    const savedClock = !entryOnly && workedClocks?.size === 1 && employeesWithEditableWork.has(person.id) && !rawInput.needsRegeneration && !mixedWeeks
       && !person.manualShiftOverrides?.length && hours === person.weeklyHours && targets.size === 1
       ? allowed.find(shift => workedClocks.has(shift.id) && isAutomaticPreparedShift(shift)
         && targets.has(paidMinutes(shift)) && !invalidAutomaticMeal(shift) && fitsStoreClosing(shift, closing)
@@ -159,7 +162,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
         fixedImportedShiftId: savedClock.id };
     }
     // Preserve custom distributions. Imported references require adaptation from 6x1 to the requested 5x2 target.
-    const refreshed = allowed.map(shift => {
+    const refreshed = entryOnly ? allowed : allowed.map(shift => {
       const paid = paidMinutes(shift), maximum = maximumMealMinutes(input.policy, input.startDate);
       return refreshProposedWorkBlocks(person, shift, true, closing,
         Math.max(turnoMealMinimum(paid, input.simulation), minimumMealMinutes(input.policy, paid, input.simulation)),
@@ -168,7 +171,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     const needsBlockBalance = refreshed.some((shift, index) => shift.id !== allowed[index].id);
     const needsMixedAdjustment = mixedWeeks && (Boolean(imported) || !allowed.some(isMixed42LongShift) || !allowed.some(shift => paidMinutes(shift) === 480));
     const removingMixed = !mixedWeeks && allowed.some(shift => isGeneratedMixed42Shift(shift.id));
-    const needsHoursAdjustment = needsClosingAdjustment || needsMixedAdjustment || removingMixed || hours !== person.weeklyHours
+    const needsHoursAdjustment = entryOnly || needsClosingAdjustment || needsMixedAdjustment || removingMixed || hours !== person.weeklyHours
       || refreshed.some(exceedsShiftWorkBlock)
       || ((person.sourceSchedule || person.weeklyHoursMode === "BRANCH") && [...targets].some(target => !allowed.some(shift => paidMinutes(shift) === target)));
     if (needsMealRepair && !needsHoursAdjustment && refreshed.some(shift => invalidAutomaticMeal(shift))) {
@@ -200,9 +203,9 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
       ? { ...rosterReference, shifts: refreshed, employees: [{ ...person, shiftIds: refreshed.map(shift => shift.id) }] }
       : mixedWeeks ? prepareRoster(rosterReference, hours, "EXCLUDE", "BOTH", true)
         : prepareRoster({ ...rosterReference, simulation: false }, hours, "EXCLUDE", strategy, true);
-    if (!mixedWeeks && prepared.employees[0].planningEnabled === false) prepared = prepareRoster({ ...rosterReference, simulation: false }, hours, "EXCLUDE", "PRESERVE_END", true);
+    if (!entryOnly && !mixedWeeks && prepared.employees[0].planningEnabled === false) prepared = prepareRoster({ ...rosterReference, simulation: false }, hours, "EXCLUDE", "PRESERVE_END", true);
     // Prefer a daytime adaptation. Retain short/night references as a bounded civil-minute simulation when needed.
-    if (!mixedWeeks && prepared.employees[0].planningEnabled === false) {
+    if (!entryOnly && !mixedWeeks && prepared.employees[0].planningEnabled === false) {
       const arrival = prepareRoster(rosterReference, hours, "EXCLUDE", "PRESERVE_START", true);
       const departure = prepareRoster(rosterReference, hours, "EXCLUDE", "PRESERVE_END", true);
       prepared = nightWorkMinutes(departure, targets) < nightWorkMinutes(arrival, targets) ? departure : arrival;
@@ -220,6 +223,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
         ? stableCandidates[0].id : undefined } : preparedPerson;
     const commitments = input.assignments.filter((item) => item.employeeId === person.id && (item.locked || item.kind === "ABSENCE" || item.kind === "HOLIDAY"));
     if (candidate.planningEnabled === false) {
+      if (entryOnly) throw new EscalaError(422, "ESCALA_FIRST_ENTRY_CONFLICT", `A jornada de ${person.registration} · ${person.name} (${person.sector}) não cabe alterando apenas a primeira entrada. Confira o horário de referência. Intervalo, saída, bloqueios e afastamentos foram preservados.`);
       if (needsMealRepair) throw new EscalaError(422, "ESCALA_MEAL_REFERENCE_CONFLICT", "Não foi possível encaixar o intervalo nos limites configurados e antes do fechamento. Confira entrada, saída e intervalo da equipe; nenhum dado foi alterado.");
       if (mixedWeeks) throw new EscalaError(422, "ESCALA_MIXED_42_SHIFT_REQUIRED", `Não há horário diurno compatível com 9h de trabalho e 3h de intervalo para ${person.registration} · ${person.name} (${person.sector}). Confira a entrada ou a saída de referência, ou retire o setor da jornada mista. Nenhum registro foi alterado.`);
       if (commitments.length) throw new EscalaError(422, "ESCALA_REFERENCE_REVIEW_REQUIRED", "Há um horário importado incompatível com a jornada 5×2 e dias bloqueados ou ausências já registrados. Confira as exceções da equipe antes de gerar; os registros foram preservados.");
@@ -244,7 +248,9 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     adjustedEmployeeIds.push(person.id);
     adaptedOptions.set(person.id, new Set(candidate.shiftIds));
     const lockedShiftIds = commitments.flatMap((item) => item.shiftId ? [item.shiftId] : []);
-    const shiftIds = [...new Set([...candidate.shiftIds, ...explicitReferences, ...(person.manualShiftOverrides?.length ? [] : lockedShiftIds)])];
+    // A locked clock is still in its assignment and shift definition. For this profile
+    // it must not become an alternative on another, editable day.
+    const shiftIds = [...new Set([...candidate.shiftIds, ...explicitReferences, ...(entryOnly || person.manualShiftOverrides?.length ? [] : lockedShiftIds)])];
     if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "Os horários propostos e os dias bloqueados excedem 12 alternativas por pessoa. Confira os bloqueios antes de gerar.");
     return { ...person, ...reference, planningEnabled: true, simulationDailyMinutes: candidate.simulationDailyMinutes, originalShiftIds: candidate.originalShiftIds, fixedImportedShiftId: candidate.fixedImportedShiftId, shiftIds };
   });

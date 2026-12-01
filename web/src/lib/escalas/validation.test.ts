@@ -38,6 +38,71 @@ function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
 function codes(input: EscalaInput) { return validateEscala(input).issues.map((issue) => issue.code); }
 
 describe("independent Escalas validation", () => {
+  it("honors a locked old clock only on its fixed-weekend workday", () => {
+    const value = fixture();
+    value.branchCode = "01";
+    value.restRulesVersion = 3;
+    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    value.demands = [];
+    const old = { ...value.shifts[0], id: "old-clock",
+      segments: value.shifts[0].segments.map(segment => ({ ...segment, start: segment.start + 10, end: segment.end + 10 })) };
+    value.shifts.push(old);
+    value.assignments[0] = { ...value.assignments[0], shiftId: old.id, locked: true };
+    expect(codes(value)).not.toContain("SHIFT_NOT_ALLOWED");
+    value.assignments[0].locked = false;
+    expect(codes(value)).toContain("SHIFT_NOT_ALLOWED");
+  });
+
+  it("validates fixed weekends in the clipped December first week without an extra weekday off", () => {
+    const value = fixture();
+    value.branchCode = "01";
+    value.simulation = true;
+    value.restRulesVersion = 3;
+    value.visibleMonth = "2026-12";
+    value.planningWeekStartsOn = "SUNDAY";
+    value.startDate = "2026-12-01";
+    value.endDate = "2026-12-31";
+    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    value.demands = [];
+    const person = value.employees[0];
+    person.activeFrom = value.startDate;
+    person.history = [];
+    person.fixedOffDays = [1];
+    person.offMode = "MIXED";
+    value.assignments = dateRange(value.startDate, value.endDate).map(date => dayOfWeek(date) >= 5
+      ? { employeeId: person.id, date, kind: "OFF" } : { employeeId: person.id, date, kind: "WORK", shiftId: "day" });
+    expect(validateEscala(value).issues.filter(issue => issue.severity === "ERROR")).toEqual([]);
+    value.assignments[0] = { ...value.assignments[0], kind: "OFF", shiftId: undefined };
+    value.assignments[4] = { ...value.assignments[4], kind: "WORK", shiftId: "day" };
+    expect(codes(value)).toEqual(expect.arrayContaining(["FIXED_WEEKEND_WEEKDAY_REST", "FIXED_OFF"]));
+    value.assignments[0] = { ...value.assignments[0], kind: "WORK", shiftId: "day" };
+    value.assignments[4] = { ...value.assignments[4], kind: "OFF", shiftId: undefined };
+    person.fixedOffDays = [];
+    person.offMode = "VARIABLE";
+    value.policy.closedDates = ["2026-12-04"];
+    value.assignments[3] = { ...value.assignments[3], kind: "OFF", shiftId: undefined };
+    expect(validateEscala(value).issues.filter(issue => issue.severity === "ERROR")).toEqual([]);
+  });
+
+  it("preserves a closed holiday on Saturday without reducing weekday work", () => {
+    const value = fixture(40);
+    value.branchCode = "10";
+    value.restRulesVersion = 3;
+    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    value.startDate = "2027-12-20";
+    value.endDate = "2027-12-26";
+    value.demands = [];
+    value.policy.closedDates = value.policy.holidayDates = value.policy.paidHolidayDates = ["2027-12-25"];
+    const person = value.employees[0];
+    person.activeFrom = value.startDate;
+    person.history = [];
+    person.offPattern = "CONSECUTIVE";
+    value.assignments = dateRange(value.startDate, value.endDate).map(date => date === "2027-12-25"
+      ? { employeeId: person.id, date, kind: "HOLIDAY" } : dayOfWeek(date) === 6 ? { employeeId: person.id, date, kind: "OFF" }
+        : { employeeId: person.id, date, kind: "WORK", shiftId: "day" });
+    expect(validateEscala(value).valid).toBe(true);
+  });
+
   it("rejects manual work on a different date or clock without treating OFF as work", () => {
     let value = fixture(); value.demands = [];
     const person = value.employees[0];

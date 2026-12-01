@@ -4,6 +4,7 @@ import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { dayOfWeek } from "@/lib/escalas/dates";
 import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holiday-rest";
 import { usesMixed42Week } from "@/lib/escalas/labor-rules";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
@@ -104,9 +105,11 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   const [preview, setPreview] = useState<(Preview & { assignment: EscalaAssignment; fixedRest: boolean }) | null>(null);
   const [error, setError] = useState("");
   const wasLocked = assignment?.locked === true;
+  const fixedWeekend = usesFixedWeekendProfile(input);
   const holiday = holidayRestDates(input).has(date);
   const branchLocked = !administrative && assignment !== undefined && !canEditBranchRosterDay(assignment);
-  const canChange = canApply && canChangeRosterDay(assignment, administrative, canUnlock);
+  const canChange = canApply && canChangeRosterDay(assignment, administrative, canUnlock)
+    && (!fixedWeekend || wasLocked && mayUnlock);
   const fixedRest = canSetFixedRest && canChange && !wasLocked && !holiday && assignment?.kind !== "ABSENCE"
     && canDisplayEscalaAction(access, "employee.manage", input.branchCode) ? rosterFixedRestOption(input, employee, date) : null;
   const current = canChange && preview?.source === input
@@ -118,7 +121,7 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   function previewDay(nextKind: EscalaAssignment["kind"], setWeekly = false) {
     setError("");
     try {
-      if (!canChange || current || setWeekly && !fixedRest?.employee) return;
+      if (!canChange || current || setWeekly && !fixedRest?.employee || fixedWeekend && nextKind !== assignment?.kind) return;
       if (wasLocked && (!mayUnlock || locked)) throw new Error("Desbloqueie e salve este dia antes de alterar a jornada.");
       if (!administrative && nextKind === "ABSENCE") throw new Error("Peça ao administrador para ajustar afastamentos.");
       if (nextKind === "WORK" && !shiftId) throw new Error("Defina o horário vigente do colaborador antes de marcar trabalho neste dia.");
@@ -138,6 +141,9 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   }}>
     <h3 id="escala-day-editor-title" className="font-semibold">{employee.name} · {displayDate(date)}</h3>
     <p className={styles.muted}><strong>Na escala:</strong> {dayLabel(assignment, input.shifts)}. Para trocar o horário, escolha a data em que ele começa.</p>
+    {fixedWeekend && <p className={styles.muted}>A filial tem folgas fixas aos sábados e domingos. Para lançar afastamentos, use o cadastro do colaborador.</p>}
+    {fixedWeekend && assignment?.kind === "WORK" && !wasLocked && onEditSchedule && !untimed
+      && <button type="button" className={buttonClass} disabled={editScheduleDisabled} onClick={onEditSchedule}>Alterar horário a partir deste dia</button>}
     {employee.scheduleMode === "MISSING" && <p className={styles.muted}>A presença sem horário definido não entra na contagem por hora.</p>}
     {wasLocked && <p className="text-sm">{canChange ? "Desmarque a proteção e confirme o desbloqueio antes de alterar este dia." : "Dia bloqueado. O administrador pode conferir a proteção."}</p>}
     {branchLocked && !protectedDay && !wasLocked && <p className={styles.muted}>Este dia registrado não está liberado para edição pela filial. Consulte o administrador.</p>}

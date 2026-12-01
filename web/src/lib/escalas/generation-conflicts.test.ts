@@ -40,6 +40,17 @@ it("diagnoses an open holiday conflict only inside the workbook selection", () =
   expect(findFixedHolidayRestConflicts(input).map(conflict => conflict.date)).toEqual(["2026-11-11"]);
 });
 
+it("does not block a required Saturday rest on an open holiday in the weekend profile", () => {
+  const input = fixture();
+  input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+  input.policy.holidayDates = ["2026-11-07"];
+  input.policy.holidayRestAllowed = false;
+  input.employees[0] = { ...input.employees[0], activeFrom: input.startDate, offMode: "FIXED", fixedOffDays: [5, 6] };
+  expect(findFixedHolidayRestConflicts(input)).toEqual([]);
+  delete input.policy.planningProfile;
+  expect(findFixedHolidayRestConflicts(input).map(conflict => conflict.date)).toEqual(["2026-11-07"]);
+});
+
 function lockedLongTurn(month = "2027-01"): EscalaInput {
   const input = newInput("01", "Loja", month, 42);
   const person = { ...fixture().employees[0], weeklyHours: 42 as const, shiftIds: ["long"] };

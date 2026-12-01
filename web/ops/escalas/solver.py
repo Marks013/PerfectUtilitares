@@ -16,7 +16,7 @@ from hints import (balanced_rest_hints, december_holiday_rest_forbidden, holiday
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
 from model_input import (coverage_advisory_estimate_dates, validate_fixed_rest_settings,
                          validate_manual_shifts, validate_planning_horizon)
-from rest_configuration import add_variable_rest_constraints, effective_rest_input, repeated_variable_pattern
+from rest_configuration import add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile, repeated_variable_pattern
 from planning_calendar import (ICARAIMA_DECEMBER_CLOSING_WEEK, icaraima_december_rest_dates,
                                is_civil_month_period, is_december_cutover, planning_week_end,
                                planning_week_start, planning_week_starts_on, planning_weeks)
@@ -41,6 +41,14 @@ def days_between(start, end):
 def _coverage_month(data):
     """Match TS visibleDates for legacy monthly horizons without rewriting data."""
     return visible_month(data)
+
+
+def _workbook_history_dates(data, dates):
+    imported = set(data.get("scheduleWorkbookDates") or ())
+    if not imported:
+        return set()
+    visible = _coverage_month(data)
+    return {day for day in dates if not visible or day.startswith(visible + "-")} - imported
 
 
 def _clock_profiles(choices, shifts):
@@ -375,7 +383,7 @@ def retained_disabled_records(data):
 
 def _saturday_off_forbidden(data, day, old=None):
     return saturday_rest_forbidden({'_restRulesVersion': data.get('restRulesVersion', 1),
-                                    '_visibleMonth': _coverage_month(data)}, day, old)
+                                    'planningProfile': data['policy'].get('planningProfile')}, day, old)
 
 
 def _contract_conflict(started, message):
@@ -397,6 +405,9 @@ def solve(data, control=None):
     if hours_only and len(baseline) != len(data['assignments']):
         return _contract_conflict(started, 'A grade contém dias duplicados. Corrija a grade antes de ajustar horários.')
     dates = days_between(data['startDate'], data['endDate'])
+    fixed_weekend = fixed_weekend_profile(data['policy'])
+    workbook_history = _workbook_history_dates(data, dates)
+    closed = set(data['policy']['closedDates'])
     holidays = paid_holiday_dates(data['policy'])
     for person in data['employees']:
         if person.get('planningEnabled') is False:
@@ -411,6 +422,10 @@ def solve(data, control=None):
                 if (old['kind'] == 'DUTY') != has_no_clock(person):
                     return _contract_conflict(started, 'O tipo de dia da grade não combina com o perfil de horário. Revise o perfil sem substituir os dias da grade.')
             protected_kind = old and old['kind'] in ('ABSENCE', 'HOLIDAY')
+            if (fixed_weekend and day not in workbook_history and old and (hours_only or old.get('locked'))
+                    and not protected_kind and day not in holidays
+                    and (old['kind'] == 'OFF') != (day in closed or date.fromisoformat(day).weekday() >= 5)):
+                return _contract_conflict(started, 'Há um dia protegido incompatível com as folgas fixas de sábado e domingo. A grade foi preservada.')
             if (_saturday_off_forbidden(data, day, old) and not protected_kind
                     and day not in holidays
                     and (5 in person['fixedOffDays']
@@ -456,10 +471,7 @@ def _solve(data, control=None, started=None):
         control.checkpoint()
     weeks = planning_weeks(data)
     dates = [day for week in weeks for day in week['dates']]
-    imported_dates = set(data.get("scheduleWorkbookDates") or ())
-    visible = _coverage_month(data)
-    workbook_history = ({day for day in dates if not visible or day.startswith(visible + "-")} - imported_dates
-                        if imported_dates else set())
+    workbook_history = _workbook_history_dates(data, dates)
     if workbook_history:
         data = {**data, "demands": [demand for demand in data["demands"] if demand["date"] not in workbook_history]}
     cutover = is_december_cutover(data)
@@ -481,6 +493,7 @@ def _solve(data, control=None, started=None):
     baseline = {(a["employeeId"], a["date"]): a for a in data["assignments"]}
     closed_dates = set(policy["closedDates"])
     paid_holidays = paid_holiday_dates(policy) - workbook_history
+    fixed_weekend = fixed_weekend_profile(policy)
 
     @lru_cache(maxsize=None)
     def shift_calendar(sid, day, mixed_42=False):
@@ -584,7 +597,9 @@ def _solve(data, control=None, started=None):
             if data.get('generationMode') == 'HOURS_ONLY':
                 conflicts.track(model.add(off[key] == int(old['kind'] == 'OFF')), 'BLOCKS')
                 conflicts.track(model.add(work[key] == int(old['kind'] in ('WORK', 'DUTY'))), 'BLOCKS')
-            if not historical and weekday in person["fixedOffDays"] and not absent and not holiday:
+            if fixed_weekend and not historical and not absent and not holiday:
+                conflicts.track(model.add(off[key] == int(weekday >= 5 or closed)), "BLOCKS")
+            elif not historical and weekday in person["fixedOffDays"] and not absent and not holiday:
                 conflicts.track(model.add(off[key] == 1), "BLOCKS")
             if not historical and holiday_rest_forbidden(policy, day):
                 conflicts.track(model.add(off[key] == 0), "AVAILABILITY")
@@ -636,7 +651,14 @@ def _solve(data, control=None, started=None):
                                  and (day < dates[0] or day > dates[-1]) and a['kind'] in ('WORK', 'DUTY')]
             boundary_minutes = sum(metrics[a['shiftId']][0] for a in boundary_work
                                    if a['kind'] == 'WORK' and a.get('shiftId') in metrics)
-            if (complete_week or first_cutover_week) and not absences:
+            if fixed_weekend:
+                conflicts.track(model.add(sum(work[pid, d] for d in group) <= max(0, 5 - len(boundary_work))), "DAYS_WORKED")
+                unavailable = set(absences) | holidays_in_group | closed_dates
+                available_weekdays = [d for d in group if date.fromisoformat(d).weekday() < 5 and d not in unavailable]
+                if complete_week and len(available_weekdays) == 5 and not untimed:
+                    conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
+                                    == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
+            elif (complete_week or first_cutover_week) and not absences:
                 work_target = max(0, (3 if first_cutover_week else 5) - closed_weekdays)
                 conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target), "DAYS_WORKED")
                 conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays)), "DAYS_WORKED")
@@ -665,7 +687,7 @@ def _solve(data, control=None, started=None):
         for day in active[pid]:
             if control is not None:
                 control.checkpoint()
-            if person["offPattern"] == "CONSECUTIVE" and day not in workbook_history:
+            if not fixed_weekend and person["offPattern"] == "CONSECUTIVE" and day not in workbook_history:
                 neighbors = []
                 for delta in (-1, 1):
                     adjacent = (date.fromisoformat(day) + timedelta(days=delta)).isoformat()
@@ -681,7 +703,7 @@ def _solve(data, control=None, started=None):
                     neighbors.append(1 if sunday_holiday and baseline.get((pid, adjacent), {}).get("kind") != "ABSENCE" else off.get((pid, adjacent), int(boundary.get(adjacent, {}).get("kind") == "OFF" or fixed_boundary)))
                 regular_rest = 1 if day in paid_holidays and date.fromisoformat(day).weekday() == 6 and baseline.get((pid, day), {}).get("kind") != "ABSENCE" else off[pid, day]
                 model.add(regular_rest <= sum(neighbors))
-        if person["offPattern"] == "CONSECUTIVE":
+        if not fixed_weekend and person["offPattern"] == "CONSECUTIVE":
             first_future = (date.fromisoformat(dates[-1]) + timedelta(days=1)).isoformat()
             next_future = (date.fromisoformat(dates[-1]) + timedelta(days=2)).isoformat()
             if (future.get(first_future, {}).get("kind") == "OFF"

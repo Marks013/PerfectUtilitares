@@ -104,6 +104,7 @@ export type EscalaPolicy = {
   dailyLimitMinutes: number;
   compensationAuthorized: boolean;
   normativeProfile?: "CUSTOM" | "SINDECOMU_SUPERMARKETS_2026_2027";
+  planningProfile?: "FIXED_WEEKEND_ENTRY_ONLY";
   transitionWeekAccepted?: boolean;
   coverageReview?: "SUGGESTED" | "CONFIRMED";
   collectiveAgreement?: {

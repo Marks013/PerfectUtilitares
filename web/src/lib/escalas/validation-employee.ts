@@ -28,6 +28,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
   const closedHolidays = closedHolidayDates(input);
+  const closedDates = new Set(input.policy.closedDates);
+  const fixedWeekend = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
   const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
   const outsideWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
   const minutesByWeek = new Map<string, number>();
@@ -56,11 +58,11 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   }
   issues.push(...manualAssignmentIssues({ ...input, employees: [person], assignments: [...current] }));
   if (!person.sector || !person.role) issue("ORGANIZATION_PENDING", "Informe setor e cargo antes da publicação.", undefined, "PENDING");
-  if (enforceRestSpacing && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
+  if (!fixedWeekend && enforceRestSpacing && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
     if (record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
       issue("SATURDAY_REST_FORBIDDEN", "Sábado não permite folga comum neste planejamento. Gere novamente; afastamentos e feriados de fechamento serão preservados. Se o dia estiver bloqueado, confira o bloqueio antes de gerar.", record.date);
   }
-  if (enforceRestSpacing) for (const date of regularRestQuality(input, person, current).longWindows.filter(date => !outsideWorkbook(date))) {
+  if (!fixedWeekend && enforceRestSpacing) for (const date of regularRestQuality(input, person, current).longWindows.filter(date => !outsideWorkbook(date))) {
     // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.
     issue("CONSECUTIVE_REST_LIMIT", "Há três folgas comuns seguidas. Gere uma nova proposta para distribuí-las; bloqueios e afastamentos serão preservados.", date, (input.restRulesVersion ?? 0) >= 1 ? "ERROR" : "WARNING");
   }
@@ -90,12 +92,18 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       issue("DAY_PENDING", "Dia de vínculo ainda sem trabalho, folga ou ausência definido.", day, "PENDING");
       continue;
     }
+    const lockedClock = assignment.locked === true && (fixedWeekend || Boolean(person.manualShiftOverrides?.length));
     if (assignment.kind === "WORK" && !person.shiftIds.includes(assignment.shiftId ?? "")
-      && manualShiftAt(person, day) !== assignment.shiftId && !(person.manualShiftOverrides?.length && assignment.locked))
+      && manualShiftAt(person, day) !== assignment.shiftId && !lockedClock)
       issue("SHIFT_NOT_ALLOWED", "Turno não autorizado para este colaborador.", day);
     if ((assignment.kind === "DUTY") !== untimed && (assignment.kind === "DUTY" || assignment.kind === "WORK")) issue("SCHEDULE_MODE", "Dia de trabalho incompatível com o modo de horário do colaborador.", day);
-    if ((assignment.kind === "WORK" || assignment.kind === "DUTY") && person.fixedOffDays.includes(dayOfWeek(day))) issue("FIXED_OFF", "Trabalho em dia de folga fixa aprovada.", day);
-    if (assignment.kind === "OFF" && dayOfWeek(day) !== 6 && !input.policy.holidayRestAllowed && input.policy.holidayDates.includes(day)) issue("HOLIDAY_REST", "Este feriado aberto não deve substituir a folga semanal. Escolha outro dia; domingos continuam permitidos.", day);
+    const weekday = dayOfWeek(day);
+    const fixedOff = fixedWeekend ? weekday >= 5 : person.fixedOffDays.includes(weekday);
+    if ((assignment.kind === "WORK" || assignment.kind === "DUTY") && fixedOff) issue("FIXED_OFF", "Trabalho em dia de folga fixa aprovada.", day);
+    if (fixedWeekend && assignment.kind === "OFF" && weekday < 5 && !closedDates.has(day))
+      issue("FIXED_WEEKEND_WEEKDAY_REST", "A folga comum deste planejamento deve ocorrer no sábado ou no domingo.", day);
+    const fixedWeekendException = fixedWeekend && (weekday === 5 || closedDates.has(day));
+    if (assignment.kind === "OFF" && weekday !== 6 && !fixedWeekendException && !input.policy.holidayRestAllowed && input.policy.holidayDates.includes(day)) issue("HOLIDAY_REST", "Este feriado aberto não deve substituir a folga semanal. Escolha outro dia; domingos continuam permitidos.", day);
     if (assignment.kind === "HOLIDAY" && !closedHolidays.has(day)) issue("HOLIDAY_INVALID", "Feriado fechado informado fora do calendário de fechamento. Confira a data.", day);
     if (closedHolidays.has(day) && assignment.kind !== "ABSENCE" && assignment.kind !== "HOLIDAY") issue("HOLIDAY_CLOSURE", "A loja fecha neste feriado. Gere a proposta para marcar FE, sem usar a folga semanal nem inventar horas trabalhadas.", day);
     if (assignment.kind === "HOLIDAY" && allWork.some(journey => journey.occupiedDates.includes(day))) issue("HOLIDAY_OCCUPIED", "Há uma jornada anterior entrando no feriado fechado. Ajuste o dia anterior antes de aplicar.", day);
@@ -182,7 +190,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (entries.some((entry) => !entry)) continue;
     const work = entries.filter((entry) => entry?.kind === "WORK" || entry?.kind === "DUTY").length;
     const offs = entries.filter((entry) => entry?.kind === "OFF").map((entry) => entry?.date ?? "");
-    const closedWeekdays = entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) !== 6).length;
+    const closedWeekdays = fixedWeekend
+      ? active.filter(day => dayOfWeek(day) < 5 && (closedDates.has(day) || byDate.get(day)?.kind === "HOLIDAY")).length
+      : entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) !== 6).length;
     const closedSundays = entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) === 6).length;
     const firstCutoverWeek = cutover && start === input.startDate;
     const expectedWork = Math.max(0, (firstCutoverWeek ? 3 : 5) - closedWeekdays), expectedOff = Math.max(0, 2 - closedSundays);
@@ -197,12 +207,15 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       const long = longByWeek.get(start) ?? 0;
       if (long > 2 || (!limitedAvailability && !closedWeekdays && long !== 2)) issue("MIXED_42_WEEK", "Na jornada mista, a semana completa deve ter dois dias de 9h e três de 8h; em semanas com afastamento ou feriado fechado, não ultrapasse dois dias de 9h.", start);
     }
-    if (work > Math.max(0, 5 - boundaryWork.length) || enforceRestCount && (work !== expectedWork || offs.length !== expectedOff)) issue("FIVE_BY_TWO", `Semana 5×2: esperados ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares, além dos feriados fechados. Encontrados ${work} dia(s) de trabalho e ${offs.length} folga(s), de ${formatDate(start)} a ${formatDate(week.at(-1) ?? start)}.`, start);
-    if (!limitedAvailability && !closedWeekdays && !untimed && minutes !== target * 60) issue("WEEKLY_MINUTES", `Carga semanal de ${minutes} minutos difere dos ${target * 60} minutos vigentes nesta semana.`, start);
+    if (work > Math.max(0, 5 - boundaryWork.length) || !fixedWeekend && enforceRestCount && (work !== expectedWork || offs.length !== expectedOff)) issue("FIVE_BY_TWO", `Semana 5×2: esperados ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares, além dos feriados fechados. Encontrados ${work} dia(s) de trabalho e ${offs.length} folga(s), de ${formatDate(start)} a ${formatDate(week.at(-1) ?? start)}.`, start);
+    const fullWorkWeek = fixedWeekend
+      ? active.length === 7 && !active.some(day => dayOfWeek(day) < 5 && byDate.get(day)?.kind === "ABSENCE")
+      : !limitedAvailability;
+    if (fullWorkWeek && !closedWeekdays && !untimed && minutes !== target * 60) issue("WEEKLY_MINUTES", `Carga semanal de ${minutes} minutos difere dos ${target * 60} minutos vigentes nesta semana.`, start);
     if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta, folga semanal nem horas a repor; a ferramenta não calcula folha de pagamento.", start, "WARNING");
     const regularRests = [...offs, ...entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) === 6).map(entry => entry?.date ?? "")];
     const isRegularRest = (date: string) => byDate.get(date)?.kind === "OFF" || byDate.get(date)?.kind === "HOLIDAY" && dayOfWeek(date) === 6;
-    if (person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
+    if (!fixedWeekend && person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
       for (const off of regularRests) {
         const before = addDays(off, -1);
         const after = addDays(off, 1);

@@ -8,6 +8,22 @@ import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
 import { EscalaAccessProvider } from "./access-context";
 
 describe("independent explicit fixed rests", () => {
+  it.each([["01", "Matriz"], ["10", "Atacado"]])("shows branch-level fixed rests without editable rotation in %s", (code, name) => {
+    const input = newInput(code, name, "2026-11", 42), employee = newEmployee(42);
+    input.employees = [employee];
+    const editor = <EmployeeEditor input={input} employee={employee} onSave={vi.fn()} onCancel={vi.fn()} />;
+    const operator = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code, label: name, capabilities: ["workspace.read", "workspace.save", "employee.manage"] }] } as const;
+    for (const html of [renderToStaticMarkup(editor), renderMarkup(<EscalaAccessProvider value={operator}>{editor}</EscalaAccessProvider>)]) {
+      expect(html).toContain("Folgas fixas aos sábados e domingos");
+      expect(html).not.toContain("No rodízio");
+      expect(html).not.toContain("Organização das folgas");
+      expect(html).not.toContain("Dias de folga preferidos");
+      expect(html).not.toContain("Preferências de folga");
+    }
+    expect(employee.fixedOffDays).toEqual([]);
+  });
+
   it("shows the same two selectors to the operator of the planning branch", () => {
     const input = newInput("11", "Teste", "2026-11", 42), employee = newEmployee(42);
     input.employees = [employee];

@@ -44,6 +44,7 @@ import { inheritMonthlyPattern } from "./monthly-pattern";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
 import { generateEscalaWith } from "./service-generation";
 import { preservesWorkbookHistory } from "./generation-references";
+import { applyFixedWeekendProfile, fixedWeekendEditIssue, withBranchPlanningDefaults } from "./rest-configuration";
 
 type WorkspaceRow = {
   id: string; tenantId: string; branchCode: string; branchName: string;
@@ -232,7 +233,10 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     } });
     input = await planningContext(actor, created.id, input, tx);
     if (prior) input = parseEscalaInput(await inheritMonthlyCatalogClocks(tx, actor, input, prior.input, applicableApproval));
-    if (previous?.pattern) input = parseEscalaInput(inheritMonthlyPattern(applyLocalHolidayCalendar(input), previous.pattern));
+    if (actor.admin && !approvedPolicyVersionId && !origin) input = withBranchPlanningDefaults(input);
+    if (previous?.pattern && previous.pattern.policy.planningProfile === input.policy.planningProfile)
+      input = parseEscalaInput(inheritMonthlyPattern(applyLocalHolidayCalendar(input), previous.pattern));
+    input = applyFixedWeekendProfile(input);
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
       workforce = { needsSync: false, ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };
@@ -314,7 +318,7 @@ export async function addEscalaEmployee(actor: EscalaActor, id: string, expected
     activeFrom: "", preferredOffDays: [],
   }, current.input);
   if (!enrollmentResult.ok) throw new EscalaError(422, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Modelo ou matrícula não permitido nesta aprovação.");
-  return saveEscala(actor, id, expectedRevision, enrollmentResult.value, false, { serverEnrollment: { employeeId: personId, regimeModelId: enrollment.regimeModelId } });
+  return saveEscala(actor, id, expectedRevision, applyFixedWeekendProfile(enrollmentResult.value), false, { serverEnrollment: { employeeId: personId, regimeModelId: enrollment.regimeModelId } });
 }
 
 export async function removeEscalaEmployee(actor: EscalaActor, id: string, expectedRevision: number, employeeId: string) {
@@ -523,6 +527,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     throw new EscalaError(409, "ESCALA_IDENTITY_CHANGED", "Filial e período identificam esta escala. Crie outra proposta para alterar esses campos.");
   }
   if (!options.proposalProof) assertNoNewManualHolidayRest(current.input, input);
+  const restConflict = fixedWeekendEditIssue(current.input, input);
+  if (restConflict) throw new EscalaError(422, "ESCALA_FIXED_WEEKEND", `A filial tem folgas fixas no sábado e no domingo. Confira a marcação de ${restConflict.date.split("-").reverse().join("/")}.`);
   if (absence && !absence.changedDates.size) return current;
   input = materializeManualShiftOverrides(input);
   if (!options.proposalProof && !options.adminImport && !options.rebaseId && !options.serverEnrollment && !removal) {

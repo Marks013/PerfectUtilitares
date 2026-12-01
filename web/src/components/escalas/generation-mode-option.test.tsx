@@ -22,6 +22,20 @@ function fixture() {
 }
 
 describe("calculation scope choice", () => {
+  it("keeps full grade generation and distinguishes the profile's entry-only suggestion", () => {
+    const input = { ...fixture(), branchCode: "01", branchName: "Matriz" };
+    const onChange = vi.fn();
+    const full = renderToStaticMarkup(<GenerationModeOption input={input} disabled={false} onChange={onChange} />);
+    expect(full).toMatch(/<input(?=[^>]*value="DAYS_AND_HOURS")(?=[^>]*checked="")[^>]*>/);
+    expect(full).toContain("Grade e ajuste de entrada");
+    expect(full).toContain("Grade com folgas fixas");
+    expect(full).toContain("Ajustar só a entrada");
+    expect(full).toContain("folgas aos sábados e domingos");
+    const hours = renderToStaticMarkup(<GenerationModeOption input={changeGenerationMode(input, "HOURS_ONLY")} disabled={false} onChange={onChange} />);
+    expect(hours).toContain("mantém a saída, o intervalo e os dias já registrados");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("defaults to days and hours with three explicitly labelled radio choices", () => {
     const onChange = vi.fn();
     const html = renderToStaticMarkup(<GenerationModeOption input={fixture()} disabled={false} onChange={onChange} />);

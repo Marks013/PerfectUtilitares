@@ -2,6 +2,10 @@
 from datetime import date, timedelta
 
 
+def fixed_weekend_profile(policy):
+    return policy.get('planningProfile') == 'FIXED_WEEKEND_ENTRY_ONLY'
+
+
 def fixed_rest_projection(person):
     """Validate optional independent slots against the existing transport contract."""
     slots = person.get('fixedRestSlots')
@@ -33,6 +37,12 @@ def effective_rest_input(data):
     """v3 branch 02 Sundays are closures, not paid holidays or personal settings."""
     for person in data['employees']:
         fixed_rest_projection(person)
+    if fixed_weekend_profile(data['policy']):
+        data = {**data, 'employees': [
+            {**person, 'offMode': 'FIXED', 'fixedOffDays': [5, 6],
+             'fixedRestSlots': [{'enabled': True, 'weekday': weekday} for weekday in (5, 6)]}
+            if person.get('planningEnabled') is not False else person for person in data['employees']
+        ]}
     code = data.get('branchCode', '').strip()
     if data.get('restRulesVersion', 1) < 3 or not code.isascii() or not code.isdigit() or int(code) != 2:
         return data

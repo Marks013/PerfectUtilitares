@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderAsAdministrator } from "./access-test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HoursProposal, hoursArePrepared, hoursProposalGroups, prepareHoursProposal } from "./hours-proposal";
+import { ContinuousWorkOption, HoursProposal, hoursArePrepared, hoursProposalGroups, prepareHoursProposal } from "./hours-proposal";
+import { BulkControls } from "./bulk-controls";
 import { groupValidationIssues } from "./validation-guidance";
 import { ValidationResults } from "./results";
 import { changeBranchWeeklyHours, coverageDefinitionChanged, newEmployee, newInput } from "./workspace-model";
@@ -21,6 +22,21 @@ function reference() {
 }
 
 describe("explicit branch hours selection before mass days off", () => {
+  it("keeps reference comparison and suppresses clock replacement shortcuts for the fixed-weekend branch", () => {
+    const input = { ...reference(), branchCode: "10", branchName: "Atacado" };
+    const onChange = vi.fn();
+    const proposal = renderAsAdministrator(<HoursProposal input={input} disabled={false} onChange={onChange} />);
+    const bulk = renderAsAdministrator(<BulkControls input={input} disabled={false} onChange={onChange} />);
+    const blocks = renderAsAdministrator(<ContinuousWorkOption input={input} disabled={false} onChange={onChange} />);
+    expect(proposal).toContain("Comparar horário original e proposto");
+    expect(proposal).toContain("ajustar só a entrada");
+    expect(proposal).not.toContain("ajustar a saída");
+    expect(bulk).not.toContain("Usar horário padrão");
+    expect(bulk).toContain("sábados e domingos");
+    expect(blocks).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("checks prepared hours against the selected week convention across the December transition", () => {
     const input = newInput("06", "Loja sintética", "2026-12", 44);
     delete input.visibleMonth;

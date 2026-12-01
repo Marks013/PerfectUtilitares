@@ -1,5 +1,6 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaInput } from "./types";
 
 export type ScheduleStrategy = "PRESERVE_START" | "PRESERVE_END" | "BOTH";
@@ -7,6 +8,7 @@ export type ScheduleException = { employeeId: string; registration: string; name
 
 /** Explicit draft action: compatible people are adjusted, never silently excluded. */
 export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleStrategy) {
+  const entryOnly = usesFixedWeekendProfile(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const exceptions: ScheduleException[] = [];
   const preservedShiftIds = new Set<string>();
@@ -29,7 +31,7 @@ export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleS
     const source = importedShiftReference(person);
     const references = source ? [source] : (person.manualShiftBaseIds ?? person.originalShiftIds ?? person.shiftIds)
       .flatMap(id => { const shift = shifts.get(id); return shift ? [shift] : []; });
-    const movedAnchor = strategy !== "BOTH" && candidate.shiftIds.some(id => {
+    const movedAnchor = !entryOnly && strategy !== "BOTH" && candidate.shiftIds.some(id => {
       const proposed = prepared.shifts.find(shift => shift.id === id);
       return proposed && !references.some(reference => strategy === "PRESERVE_START"
         ? reference.segments[0].start === proposed.segments[0].start

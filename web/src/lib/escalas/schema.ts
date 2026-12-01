@@ -111,6 +111,7 @@ const policy = z.strictObject({
   reviewed: z.boolean(), reviewedBy: z.string().trim().max(160), weeklyLimit: weeklyHours,
   dailyLimitMinutes: z.number().int().min(1).max(600), compensationAuthorized: z.boolean(),
   normativeProfile: z.enum(["CUSTOM", "SINDECOMU_SUPERMARKETS_2026_2027"]).optional(),
+  planningProfile: z.literal("FIXED_WEEKEND_ENTRY_ONLY").optional(),
   transitionWeekAccepted: z.boolean().optional(),
   coverageReview: z.enum(["SUGGESTED", "CONFIRMED"]).optional(),
   collectiveAgreement: z.strictObject({

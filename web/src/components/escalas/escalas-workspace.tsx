@@ -10,6 +10,7 @@ import { planningMonth } from "@/lib/escalas/planning-month";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
 import { ManualAbsences } from "./manual-absences";
@@ -159,6 +160,8 @@ export function EscalasWorkspace() {
   const [exportSelection, setExportSelection] = useState<{ workspaceId: string; generationMode: NonNullable<EscalaInput["generationMode"]>; mode: EscalaExportMode } | null>(null);
   const generationMode = input?.generationMode ?? "DAYS_AND_HOURS";
   const hoursOnly = generationMode === "HOURS_ONLY";
+  const fixedWeekend = Boolean(input && usesFixedWeekendProfile(input));
+  const fixedWeekendAction = hoursOnly ? "Ajustar só a entrada" : generationMode === "REST_ONLY" ? "Montar grade com folgas fixas" : "Montar grade e ajustar a entrada";
   const activeDates = input ? operationalDates(input) : [];
   const scopeDates = input?.scheduleWorkbookDates ? new Set(activeDates) : null;
   const visibleAssignments = input?.assignments.filter(day => !scopeDates || scopeDates.has(day.date));
@@ -341,7 +344,7 @@ export function EscalasWorkspace() {
       </nav>
       {can("report.analytics") && visited.has("reports") && <section hidden={area !== "reports"} inert={area !== "reports"} id="escala-area-reports" aria-label="Área de relatórios e gráficos PDF"><OperationalReports key={`${workspace.id}:${workspace.revision}`} workspace={workspace} disabled={Boolean(model.busy || model.dirty || model.recovery || model.saveState !== "saved")} /></section>}
       <section hidden={area !== "generate"} inert={area !== "generate"} id="escala-area-generate" className={`${panelClass} ${styles.generationPanel}`} aria-labelledby="escala-generate-title">
-        <div><h2 id="escala-generate-title" className={styles.sectionTitle}>Monte uma proposta para conferir</h2><p className={styles.muted}>{hoursOnly ? "Ajusta horários sem redistribuir os dias. Se ainda não há grade, prepara referências de horários para conferência." : generationMode === "REST_ONLY" ? "Distribui as folgas mantendo os horários já configurados. Você revisa antes de aplicar." : "Os horários, as folgas e a cobertura estimada são calculados juntos. Você revisa antes de aplicar."}</p></div>
+        <div><h2 id="escala-generate-title" className={styles.sectionTitle}>Monte uma proposta para conferir</h2><p className={styles.muted}>{fixedWeekend ? "Folgas fixas aos sábados e domingos. As sugestões de horário ajustam só a entrada." : hoursOnly ? "Ajusta horários sem redistribuir os dias. Se ainda não há grade, prepara referências de horários para conferência." : generationMode === "REST_ONLY" ? "Distribui as folgas mantendo os horários já configurados. Você revisa antes de aplicar." : "Os horários, as folgas e a cobertura estimada são calculados juntos. Você revisa antes de aplicar."}</p></div>
         <GenerationModeOption input={input} disabled={!manageSettings || !generate || !model.canEdit || !can("workspace.save")} onChange={model.update} />
         <div className={styles.contextBar}>
           <fieldset disabled={!model.canEdit || !manageSettings} className={styles.journeyField}>
@@ -350,7 +353,7 @@ export function EscalasWorkspace() {
           <p className={styles.muted}>{input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? <>Distribuição administrativa de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.<br />Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.</> : <><strong className="text-[color:var(--app-fg)]">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.<br />O intervalo fica à parte.</>} Afastamentos, bloqueios e exceções individuais são preservados.</p>
           <div className={styles.mainActions}>
             {model.dirty && canSaveDraft && <button type="button" className={buttonClass} disabled={!model.canEdit || model.saveState === "saving"} onClick={model.save}>{["error", "conflict", "invalid"].includes(model.saveState) ? "Tentar salvar" : "Salvar agora"}</button>}
-            <button type="button" className={primaryClass} disabled={!generate || included === 0} onClick={model.generate}>{model.busy ? "Processando…" : hoursOnly ? referencesOnly ? "Preparar horários da equipe" : "Gerar proposta de horários" : hasRoster ? "Gerar nova proposta" : generationMode === "REST_ONLY" ? "Gerar folgas" : "Gerar escala e horários"}</button>
+            <button type="button" className={primaryClass} disabled={!generate || included === 0} onClick={model.generate}>{model.busy ? "Processando…" : fixedWeekend ? fixedWeekendAction : hoursOnly ? referencesOnly ? "Preparar horários da equipe" : "Gerar proposta de horários" : hasRoster ? "Gerar nova proposta" : generationMode === "REST_ONLY" ? "Gerar folgas" : "Gerar escala e horários"}</button>
           </div>
         </div>
         {model.dirty && !canSaveDraft && <div className={styles.stackSmall}>
@@ -426,7 +429,7 @@ export function EscalasWorkspace() {
 
       {visited.has("roster") && <section hidden={area !== "roster"} inert={area !== "roster"} id="escala-area-roster" className={styles.stackSmall} aria-label="Revisar escala mensal">
         {can("report.analytics") && <EstimatedCoverageNotice validation={model.validation} hasRoster={hasCalculatedRoster} outdated={model.outdated} onReview={() => { setReviewSection("coverage"); setArea("review"); }} />}
-        <div><h2 className={styles.sectionTitle}>{readOnlyDraft ? "Confira a escala" : "Revise e baixe os arquivos"}</h2><p className={styles.muted}>{referencesOnly ? "Confira os horários de referência por setor. Nenhuma presença ou folga foi inventada." : hoursOnly ? "Confira os horários. Os dias de trabalho, folgas e afastamentos foram mantidos." : "Confira os horários e as folgas. Para ajustar um dia, selecione a célula na grade."}</p></div>
+        <div><h2 className={styles.sectionTitle}>{readOnlyDraft ? "Confira a escala" : "Revise e baixe os arquivos"}</h2><p className={styles.muted}>{referencesOnly ? "Confira os horários de referência por setor. Nenhuma presença ou folga foi inventada." : hoursOnly ? "Confira os horários. Os dias de trabalho, folgas e afastamentos foram mantidos." : fixedWeekend ? "Confira a grade salva e abra um dia para consultar o horário." : "Confira os horários e as folgas. Para ajustar um dia, selecione a célula na grade."}</p></div>
         {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-coral)] bg-[color:var(--app-danger-soft)] p-4 text-sm"><strong>Cenário alterado.</strong> A grade anterior fica visível para comparação, mas precisa ser gerada novamente antes de exportar.</div>}
         <Proposals active={area === "roster"} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
         {workspace.status === "DRAFT" && workspace.canEdit && can("import.schedule.xlsx")
@@ -451,8 +454,8 @@ export function EscalasWorkspace() {
         <ValidationResults active={area === "review"} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} />
         <section className={panelClass}><h2 className={styles.sectionTitle}>Sugestões e critérios do planejamento</h2>
           <p className={styles.muted}>Nada é corrigido apenas por abrir esta área. Uma nova proposta pode ser comparada e descartada antes de aplicar.</p>
-          <div className={styles.actions}><button type="button" className={buttonClass} disabled={!generate || !included} onClick={model.generate}>{hoursOnly ? "Sugerir novos horários" : generationMode === "REST_ONLY" ? "Sugerir nova distribuição de folgas" : "Sugerir nova distribuição de folgas e horários"}</button>{can("report.analytics") && !referencesOnly && <button type="button" className={buttonClass} onClick={() => setArea("coverage")}>Conferir desfalques por horário</button>}</div>
-          <p className="text-sm">{referencesOnly ? "Prioridades: preparar referências coerentes com a jornada e o fechamento. Não cria dias de trabalho, folgas ou cobertura diária." : hoursOnly ? "Prioridades: preservar os dias de trabalho, folgas, afastamentos e bloqueios; ajustar somente os horários permitidos para melhorar a cobertura." : "Prioridades: preservar restrições obrigatórias; melhorar a cobertura estimada por setor e cargo; distribuir folgas e fins de semana; reduzir alterações; respeitar preferências individuais."} Pessoas com cargos diferentes não se substituem automaticamente.</p>
+          <div className={styles.actions}><button type="button" className={buttonClass} disabled={!generate || !included} onClick={model.generate}>{fixedWeekend ? fixedWeekendAction : hoursOnly ? "Sugerir novos horários" : generationMode === "REST_ONLY" ? "Sugerir nova distribuição de folgas" : "Sugerir nova distribuição de folgas e horários"}</button>{can("report.analytics") && !referencesOnly && <button type="button" className={buttonClass} onClick={() => setArea("coverage")}>Conferir desfalques por horário</button>}</div>
+          <p className="text-sm">{referencesOnly ? "Prioridades: preparar referências coerentes com a jornada e o fechamento. Não cria dias de trabalho, folgas ou cobertura diária." : fixedWeekend ? "As propostas consideram folgas fixas aos sábados e domingos, afastamentos e bloqueios. O ajuste de entrada mantém o intervalo e a saída." : hoursOnly ? "Prioridades: preservar os dias de trabalho, folgas, afastamentos e bloqueios; ajustar somente os horários permitidos para melhorar a cobertura." : "Prioridades: preservar restrições obrigatórias; melhorar a cobertura estimada por setor e cargo; distribuir folgas e fins de semana; reduzir alterações; respeitar preferências individuais."} Pessoas com cargos diferentes não se substituem automaticamente.</p>
           <p className="text-sm">Preferências são as escolhas explícitas cadastradas para esta equipe. Não há aprendizado automático nem envio de dados a serviços externos. Ausência de interação não significa aprovação.</p>
           <p className="text-sm">FPRE136 fornece horários originais, não comprova a carga semanal contratual. A jornada selecionada orienta o cenário; cargas individuais explicitamente informadas são preservadas.</p>
         </section>

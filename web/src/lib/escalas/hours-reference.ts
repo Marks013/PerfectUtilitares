@@ -3,6 +3,7 @@ import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { referenceNotices } from "./reference-notices";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift, EscalaValidation } from "./types";
 import { validateJourney, workJourney } from "./validation-time";
@@ -54,10 +55,18 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
   if (previous.assignments.length !== next.assignments.length) return false;
   const records = new Map(next.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
   const people = new Map(next.employees.map(person => [person.id, person]));
+  const entryOnly = usesFixedWeekendProfile(previous);
+  const beforeShifts = new Map(entryOnly ? previous.shifts.map(shift => [shift.id, shift.segments]) : []);
+  const afterShifts = new Map(entryOnly ? next.shifts.map(shift => [shift.id, shift.segments]) : []);
   return previous.assignments.every(day => {
     const proposed = records.get(`${day.employeeId}\0${day.date}`);
     const person = people.get(day.employeeId);
     const stable = person && (manualShiftAt(person, day.date) ?? (person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined));
+    if (entryOnly && day.kind === "WORK" && !day.locked) {
+      const before = beforeShifts.get(day.shiftId ?? ""), after = afterShifts.get(proposed?.shiftId ?? "");
+      if (!before || !after || before.length !== after.length || before.some((part, index) =>
+        part.kind !== after[index].kind || part.end !== after[index].end || (index > 0 && part.start !== after[index].start))) return false;
+    }
     return proposed?.kind === day.kind && proposed.locked === day.locked
       && (day.kind === "WORK" && !day.locked ? !stable || proposed.shiftId === stable : proposed.shiftId === day.shiftId);
   });

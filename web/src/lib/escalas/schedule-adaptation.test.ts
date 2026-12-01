@@ -63,4 +63,35 @@ describe("explicit compatible schedule adaptation", () => {
     expect(result.input.employees[0].weeklyHours).toBe(40); expect(result.input.employees[0].fixedOffDays).toEqual([0]);
     expect(result.input.employees[1]).toEqual(input.employees[1]);
   });
+  it.each(["PRESERVE_START", "PRESERVE_END", "BOTH"] as const)("adapta somente a primeira entrada no perfil fixo: %s", strategy => {
+    const input = sample();
+    input.branchCode = "01";
+    input.branchName = "Matriz";
+    input.shifts[0].segments[2].end = 1000;
+    const before = structuredClone(input);
+    const result = adaptCompatibleSchedules(input, strategy);
+    const proposed = result.input.shifts.find(shift => shift.id === result.input.employees[0].shiftIds[0]);
+    expect(proposed?.segments).toEqual([{ ...input.shifts[0].segments[0], start: 376 }, ...input.shifts[0].segments.slice(1)]);
+    expect(result.exceptions).toEqual([]);
+    expect(input).toEqual(before);
+  });
+  it.each(["block", "meal", "closing"] as const)("mantém o horário se apenas a primeira entrada não resolve: %s", limit => {
+    const input = sample();
+    input.branchCode = "10";
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    if (limit === "block") input.shifts[0].segments[2].end = 970;
+    if (limit === "meal") {
+      input.shifts[0].segments[1].end = 720;
+      input.shifts[0].segments[2].start = 720;
+      input.policy.minMealMinutes = 90;
+    }
+    if (limit === "closing") {
+      input.shifts[0].segments[2].end = 990;
+      input.storeClosingMinutes = 985;
+    }
+    const result = adaptCompatibleSchedules(input, "BOTH");
+    expect(result.input.shifts).toEqual(input.shifts);
+    expect(result.input.employees).toEqual(input.employees);
+    expect(result.exceptions).toEqual([expect.objectContaining({ reason: expect.stringContaining("primeira entrada") })]);
+  });
 });

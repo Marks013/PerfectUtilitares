@@ -45,6 +45,22 @@ def fixture(untimed=False):
 
 
 class DecemberCutoverTests(unittest.TestCase):
+    def test_fixed_weekend_profile_keeps_four_weekdays_in_december_first_block(self):
+        for branch in ('01', '10'):
+            with self.subTest(branch=branch):
+                data = fixture()
+                data['branchCode'] = branch
+                data['policy']['planningProfile'] = 'FIXED_WEEKEND_ENTRY_ONLY'
+                days = self.get_assignments(data)
+                self.assertEqual([days[f'2026-12-0{day}']['kind'] for day in range(1, 6)],
+                                 ['WORK', 'WORK', 'WORK', 'WORK', 'OFF'])
+                self.assertEqual(days['2026-12-06']['kind'], 'OFF')
+                data['assignments'] = [{'employeeId': 'p0', 'date': '2026-12-05', 'kind': 'WORK',
+                                        'shiftId': 'day', 'locked': True}]
+                result = solve(data)
+                self.assertEqual(result['status'], 'INFEASIBLE')
+                self.assertIn('dia protegido', result['solverDiagnostics'][0]['message'])
+
     def test_severe_rest_concentration_is_an_objective_not_a_staffing_floor(self):
         day = '2026-12-23'
         employees = [{'id': f'p{index}', 'sector': 'Caixa', 'role': 'Operador'} for index in range(4)]

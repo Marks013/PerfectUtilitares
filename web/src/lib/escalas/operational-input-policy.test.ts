@@ -38,6 +38,16 @@ describe("raw operational field comparison", () => {
     next.assignments = [{ ...old.assignments[0], locked: false }, old.assignments[1]];
     expect(() => assertEscalaOperationalInput(old, next, ["schedule.apply"])).toThrow();
   });
+  it("permits retaining a previously locked clock outside the weekend profile's automatic choices", () => {
+    const old = fixture();
+    old.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    old.assignments[0] = { ...old.assignments[0], locked: true, shiftId: "historic" };
+    const next = structuredClone(old);
+    next.employees[0].name = "Atualizado";
+    expect(() => assertEscalaOperationalInput(old, next, ["employee.manage"])).not.toThrow();
+    next.assignments[0].shiftId = "different";
+    expect(() => assertEscalaOperationalInput(old, next, ["employee.manage", "schedule.apply"])).toThrow();
+  });
   it("permits only an unlocked work shift change through the authorized catalog operation", () => {
     const old = fixture(), next = structuredClone(old);
     next.employees[0].shiftIds.push("approved");

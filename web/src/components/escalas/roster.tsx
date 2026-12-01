@@ -9,6 +9,7 @@ import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { holidayLabel } from "@/lib/escalas/calendar";
 import { sortHoursEmployees, sortScheduleEntries } from "@/lib/escalas/order";
 import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { assignmentPresentation, buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
@@ -38,6 +39,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const canAssignShift = canDisplayEscalaAction(access, "shift.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
+  const fixedWeekend = usesFixedWeekendProfile(input);
   const [localMode, setLocalMode] = useState<EscalaExportMode>(() => hoursOnly ? "hours" : input.generationMode === "REST_ONLY" ? "rest" : "both");
   const view = hoursOnly ? "hours" : mode ?? localMode;
   const [hoursDate, setHoursDate] = useState("");
@@ -104,7 +106,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }, [review, input.employees, dates, active]);
   const selectedEmployee = selected && dates.includes(selected.date) ? input.employees.find((person) => person.id === selected.employeeId) : undefined;
   const selectedAssignment = selected ? assignments.get(`${selected.employeeId}:${selected.date}`) : undefined;
-  const canSwapSelected = selectedAssignment !== undefined && selectedAssignment.locked !== true
+  const canSwapSelected = !fixedWeekend && selectedAssignment !== undefined && selectedAssignment.locked !== true
     && (selectedAssignment.kind === "OFF" || selectedAssignment.kind === "WORK" || selectedAssignment.kind === "DUTY")
     && canChangeRosterDay(selectedAssignment, administrative, canUnlock);
   const canUndo = useMemo(() => Boolean(undo && isCurrentRosterChange(undo.applied, input)), [undo, input]);
@@ -172,7 +174,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         onChange(undo.previous); setUndo(null); setSelected(null); setNotice("Última alteração desfeita. A proposta anterior foi restaurada.");
       }}>Desfazer última alteração</button>
     </div>
-    <p className={styles.muted}>Filial {input.branchCode} · {input.branchName}. {displayDate(dates[0])} a {displayDate(dates.at(-1) ?? dates[0])}. Selecione um dia para ajustar a folga ou use Alterar horário para definir uma vigência.</p>
+    <p className={styles.muted}>Filial {input.branchCode} · {input.branchName}. {displayDate(dates[0])} a {displayDate(dates.at(-1) ?? dates[0])}. {fixedWeekend ? "As novas propostas seguem folgas fixas aos sábados e domingos. Use Alterar horário para definir uma vigência." : "Selecione um dia para ajustar a folga ou use Alterar horário para definir uma vigência."}</p>
     {!hoursOnly && selected && selectedEmployee && selectedAssignment?.kind !== "HOLIDAY" && <fieldset disabled={disabled} className={styles.stackSmall}>
       <CellEditor key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`} employee={selectedEmployee} date={selected.date}
         assignment={selectedAssignment} input={input} canUnlock={canUnlock} canSetFixedRest={canSetFixedRest} editScheduleDisabled={swapDisabled}
@@ -262,7 +264,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const label = assignmentPresentation(employee, date, assignment, codes);
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const gap = coverageIndex.bySectorAndDate.has(`${date}:${employee.sector}`);
-                const action = canChangeRosterDay(assignment, administrative, canUnlock) ? "Editar" : "Consultar dia";
+                const action = !fixedWeekend && canChangeRosterDay(assignment, administrative, canUnlock) ? "Editar" : "Consultar dia";
                 return <td key={date} className={styles.dayCell}>
                   {employee.planningEnabled === false || inactive || assignment?.kind === "HOLIDAY" ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{label.code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
                     : <button type="button" disabled={disabled} onClick={event => openEditor({ employeeId: employee.id, date }, event.currentTarget)}
@@ -291,7 +293,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const heading = employee.sector !== lastHoursSector; lastHoursSector = employee.sector;
           const cell = scheduleByEmployee.get(employee.id)?.cells.find((item) => item.date === currentDate);
           const unavailable = cell?.code === "FV" || cell?.code === "FE" || cell?.code === "FE*";
-          const action = !unavailable && !canChangeRosterDay(assignments.get(`${employee.id}:${currentDate}`), administrative, canUnlock) ? "Consultar dia" : "Revisar dia";
+          const action = fixedWeekend || !unavailable && !canChangeRosterDay(assignments.get(`${employee.id}:${currentDate}`), administrative, canUnlock) ? "Consultar dia" : "Revisar dia";
             return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className="block">{employee.registration} · {employee.name}</span><span className="block text-xs">{employee.sector} · {employee.role}</span><div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
               {hoursOnly ? onReviewEmployee && !scheduleStart(employee, currentDate) && <button type="button" className={buttonClass} disabled={disabled} onClick={() => onReviewEmployee(employee.id)}>Conferir horários do colaborador</button> : <button type="button" className={buttonClass} disabled={disabled || unavailable} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>{action}</button>}

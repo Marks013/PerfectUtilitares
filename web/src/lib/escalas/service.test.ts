@@ -1360,6 +1360,27 @@ describe("Escalas revision service", () => {
     expect(mocks.solve).not.toHaveBeenCalled();
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
+
+  it("replaces a legacy Matriz draft with a signed weekend-fixed proposal and preserves its recorded absence", async () => {
+    const value = { ...input(), branchCode: "01", branchName: "Matriz", generationMode: "DAYS_AND_HOURS" as const };
+    const absence = { employeeId: "e1", date: "2026-10-29", kind: "ABSENCE" as const, absenceSource: "MANUAL" as const, locked: true };
+    const complete = value.assignments.map(day => day.date === absence.date ? absence : day);
+    value.assignments = [absence];
+    value.policy.holidayRestAllowed = false;
+    value.policy.holidayDates = ["2026-10-31"];
+    value.demands = value.demands.filter(day => day.date !== absence.date);
+    useCurrent(value);
+    mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: complete, wallTimeSeconds: 0.1, message: "Proposta" });
+    const proposal = await generateEscala(actor, "w1", 1);
+    expect(proposal.validation.valid).toBe(true);
+    expect(proposal.proposalInput.employees[0].fixedOffDays).toEqual([5, 6]);
+    expect(proposal.proposalInput.assignments).toContainEqual(absence);
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+    expect(proposal.proposalProof).toEqual(expect.any(String));
+    const saved = await saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
+    expect(saved).toMatchObject({ status: "DRAFT", revision: 2 });
+    expect(saved.input.assignments).toEqual(complete);
+  });
   it("permits internal publication with documentary warnings but still rejects operational violations", async () => {
     const pending = { ...input(), simulation: true };
     pending.policy.compensationAuthorized = false;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { fixedRestConfigurationError, fixedRestProjection, fixedRestSlots, withFixedRestSlots } from "./fixed-rest";
-import { applyBranchRestCalendar, variableRestGroups, variableRestIssues } from "./rest-configuration";
+import { applyBranchRestCalendar, applyFixedWeekendProfile, fixedWeekendEditIssue, variableRestGroups, variableRestIssues, withBranchPlanningDefaults } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation";
 import { generationScenarioBasis } from "./hours-reference";
@@ -24,6 +24,30 @@ function fixture(branchCode = "06"): EscalaInput {
 }
 
 describe("explicit personal rest configuration", () => {
+  it.each([["01", "Matriz"], ["10", "Atacado"]])("sets Saturday and Sunday for %s while preserving the saved grid", (code, name) => {
+    const before = { ...fixture(code), branchName: name };
+    const result = applyFixedWeekendProfile(withBranchPlanningDefaults(before));
+    expect(result.policy.planningProfile).toBe("FIXED_WEEKEND_ENTRY_ONLY");
+    expect(result.employees[0]).toMatchObject({ offMode: "FIXED", fixedOffDays: [5, 6] });
+    expect(result.assignments).toEqual(before.assignments);
+    expect(result.policy.closedDates).toEqual(before.policy.closedDates);
+  });
+  it("keeps Multi Atacado and synthetic branches with the same numeric code outside this default", () => {
+    for (const input of [{ ...fixture("16"), branchName: "Multi Atacado" }, fixture("10")]) {
+      expect(withBranchPlanningDefaults(input)).toBe(input);
+    }
+  });
+  it("allows a weekday closure and preserves legacy entries, but rejects new variable leaves or weekend work", () => {
+    const before = { ...fixture("01"), branchName: "Matriz" };
+    const change = (date: string, kind: "OFF" | "WORK", closedDates: string[] = []) => ({
+      ...before, policy: { ...before.policy, closedDates },
+      assignments: before.assignments.map(day => day.date === date ? { ...day, kind } : day),
+    });
+    expect(fixedWeekendEditIssue(before, before)).toBeUndefined();
+    expect(fixedWeekendEditIssue(before, change("2026-12-04", "OFF", ["2026-12-04"]))).toBeUndefined();
+    expect(fixedWeekendEditIssue(before, change("2026-12-04", "OFF"))?.date).toBe("2026-12-04");
+    expect(fixedWeekendEditIssue(before, change("2026-12-06", "WORK"))?.date).toBe("2026-12-06");
+  });
   it("projects all four enable combinations and preserves independent stored weekdays", () => {
     const employee = fixture().employees[0];
     for (const first of [false, true]) for (const second of [false, true]) {

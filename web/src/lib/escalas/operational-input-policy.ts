@@ -88,6 +88,8 @@ export function assertEscalaOperationalInput(previous: EscalaInput, next: Escala
   for (const assignment of next.assignments) {
     if (assignment.kind !== "WORK") continue;
     const person = people.get(assignment.employeeId);
+    // The preservation check above already requires a locked assignment to be identical.
+    if (person && assignment.locked === true && previous.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY") continue;
     if (!person || !(person.shiftIds.includes(assignment.shiftId ?? "")
       || person.manualShiftByDate?.[assignment.date] === assignment.shiftId)) forbidden();
   }

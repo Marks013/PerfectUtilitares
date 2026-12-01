@@ -7,7 +7,7 @@ import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
 import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holiday-rest";
 import { usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { preparedShiftSignature } from "@/lib/escalas/preparation";
-import { branchClosesOnSunday } from "@/lib/escalas/rest-configuration";
+import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "@/lib/escalas/types";
 import { validateEscala } from "@/lib/escalas/validation";
@@ -53,7 +53,7 @@ export function canEditBranchRosterDay(assignment: EscalaAssignment) {
 
 export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee, date: string) {
   const scope = operationalDates(input);
-  if (input.generationMode === "HOURS_ONLY" || !scope.includes(date)) return null;
+  if (input.generationMode === "HOURS_ONLY" || usesFixedWeekendProfile(input) || !scope.includes(date)) return null;
   const weekday = dayOfWeek(date);
   const slots = fixedRestSlots(person);
   if (slots.some(slot => slot.enabled && slot.weekday === weekday)) return { message: "Este dia da semana já é uma folga fixa." };

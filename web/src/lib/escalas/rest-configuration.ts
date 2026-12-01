@@ -1,10 +1,51 @@
 import { canonicalBranchCode } from "./branch-code";
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart } from "./dates";
+import { isEscalaPlanningParticipant } from "./eligibility";
+import { withFixedRestSlots } from "./fixed-rest";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
 /** Operational instruction for branch 02, independent of holiday or employee settings. */
 export function branchClosesOnSunday(input: Pick<EscalaInput, "branchCode">): boolean {
   return canonicalBranchCode(input.branchCode) === "02";
+}
+
+export function hasFixedWeekendBranch(input: Pick<EscalaInput, "branchCode" | "branchName">): boolean {
+  const branch = canonicalBranchCode(input.branchCode);
+  if (branch !== "01" && branch !== "10") return false;
+  const name = input.branchName.trim().toUpperCase();
+  return (branch === "01" && name === "MATRIZ") || (branch === "10" && name === "ATACADO");
+}
+
+export function usesFixedWeekendProfile(input: Pick<EscalaInput, "branchCode" | "branchName" | "policy">): boolean {
+  return input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" || hasFixedWeekendBranch(input);
+}
+
+export function withBranchPlanningDefaults(input: EscalaInput): EscalaInput {
+  if (input.policy.planningProfile || !hasFixedWeekendBranch(input)) return input;
+  return { ...input, coverageBasis: undefined, policy: { ...input.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY" } };
+}
+
+/** Apply the branch rule to the proposal's employee settings, never to stored assignments. */
+export function applyFixedWeekendProfile(input: EscalaInput): EscalaInput {
+  if (input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY") return input;
+  return { ...input, employees: input.employees.map(person => isEscalaPlanningParticipant(person)
+    ? withFixedRestSlots(person, [{ enabled: true, weekday: 5 }, { enabled: true, weekday: 6 }])
+    : person) };
+}
+
+export function fixedWeekendEditIssue(previous: EscalaInput, next: EscalaInput) {
+  if (!usesFixedWeekendProfile(previous)) return undefined;
+  const before = new Map(previous.assignments.map(day => [day.employeeId + "\0" + day.date, day]));
+  const included = new Set(next.employees.filter(isEscalaPlanningParticipant).map(person => person.id));
+  const closedDates = new Set(next.policy.closedDates);
+  return next.assignments.find(day => {
+    if (!included.has(day.employeeId)) return false;
+    const old = before.get(day.employeeId + "\0" + day.date);
+    if (old?.kind === day.kind) return false;
+    const weekend = dayOfWeek(day.date) >= 5;
+    return (day.kind === "OFF" && !weekend && !closedDates.has(day.date))
+      || ((day.kind === "WORK" || day.kind === "DUTY") && weekend);
+  });
 }
 
 /** v3 generation/validation only. Historical revisions and personal settings stay intact. */
@@ -20,7 +61,7 @@ export function applyBranchRestCalendar(input: EscalaInput): EscalaInput {
 
 export function variableRestGroups(input: EscalaInput, person: EscalaEmployee,
   baseline: readonly EscalaAssignment[] = input.assignments): string[][][] {
-  if ((input.restRulesVersion ?? 1) < 3 || input.generationMode === "HOURS_ONLY"
+  if (input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" || (input.restRulesVersion ?? 1) < 3 || input.generationMode === "HOURS_ONLY"
     || person.planningEnabled === false || person.offMode === "FIXED" || person.offPattern === "CONSECUTIVE") return [];
   const records = new Map(baseline.filter(item => item.employeeId === person.id).map(item => [item.date, item]));
   const holidays = new Set([...input.policy.holidayDates, ...(input.policy.paidHolidayDates ?? [])]);

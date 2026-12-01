@@ -10,6 +10,7 @@ import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, Schedu
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala } from "./validation";
+import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 
 function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
@@ -66,7 +67,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     const entry = await findTurnoCatalogMarkings(actor, marks);
     if (entry) catalog.set(key, entry);
   }
-  const plan = planScheduleWorkbook(current.input, rows, catalog, !actor.admin);
+  const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
+  const plan = planScheduleWorkbook(configured, rows, catalog, !actor.admin);
   const next = parseEscalaInput(plan.input);
   checkNewIssues(current.input, next, rows);
   const previewId = createHash("sha256").update(bytes)

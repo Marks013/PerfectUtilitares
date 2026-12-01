@@ -233,7 +233,8 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (row.rests.has(date) && (!keepsAssignment || old?.kind === "OFF")) return [{ date, status: "OFF" }];
       return [{ date, status: !protectedAssignment(old) && explicitWork(date) ? "WORK" : "UNKNOWN" }];
     });
-    const fixed = observedFixedRest(original.fixedOffDays, observations, partial);
+    const fixed = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
+      ? original.fixedOffDays : observedFixedRest(original.fixedOffDays, observations, partial);
     const activeDates = row.dates.filter(date => {
       if (!visible.has(date) || !active(original, date)) return false;
       const old = rosterDay(date);

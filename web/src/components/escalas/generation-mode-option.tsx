@@ -1,6 +1,7 @@
 "use client";
 
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "./workspace-model";
@@ -17,15 +18,26 @@ export function GenerationModeOption({ input, disabled, onChange }: {
 }) {
   const id = useId();
   const mode = input.generationMode ?? "DAYS_AND_HOURS";
+  const fixedWeekend = usesFixedWeekendProfile(input);
+  const options = [
+    { value: "DAYS_AND_HOURS", label: fixedWeekend ? "Grade e ajuste de entrada" : "Folgas e horários" },
+    { value: "REST_ONLY", label: fixedWeekend ? "Grade com folgas fixas" : "Só folgas" },
+    { value: "HOURS_ONLY", label: fixedWeekend ? "Ajustar só a entrada" : "Só horários" },
+  ] as const;
+  const branchDescription = {
+    DAYS_AND_HOURS: "Monta a grade com folgas aos sábados e domingos. A sugestão pode ajustar a entrada e mantém o intervalo e a saída.",
+    REST_ONLY: "Monta a grade com folgas aos sábados e domingos e mantém os horários cadastrados.",
+    HOURS_ONLY: "Ajusta só a entrada e mantém a saída, o intervalo e os dias já registrados. Sem grade, prepara referências de horário para conferência.",
+  };
   return <fieldset disabled={disabled} aria-describedby={id + "-help"} className={styles.stackSmall}>
     <legend className={styles.fieldLabel}>O que gerar?</legend>
     <div className={styles.actions}>
-      {([{ value: "DAYS_AND_HOURS", label: "Folgas e horários" }, { value: "REST_ONLY", label: "Só folgas" }, { value: "HOURS_ONLY", label: "Só horários" }] as const).map(option => <label key={option.value} className={styles.check}>
+      {options.map(option => <label key={option.value} className={styles.check}>
         <input type="radio" name={id} value={option.value} checked={mode === option.value} className={styles.checkInput} onChange={() => onChange(changeGenerationMode(input, option.value))} />
         <span>{option.label}</span>
       </label>)}
     </div>
-    <p id={id + "-help"} className={styles.muted}>{mode === "HOURS_ONLY"
+    <p id={id + "-help"} className={styles.muted}>{fixedWeekend ? branchDescription[mode] : mode === "HOURS_ONLY"
       ? "Ajusta somente os horários. Folgas, afastamentos e dias de trabalho já definidos são mantidos. Sem grade, gera referências de horário para conferir e exportar, sem criar presenças ou folgas."
       : mode === "REST_ONLY"
       ? "Sugere apenas folgas e mantém os horários configurados, sem otimizar entradas e saídas. Quando a regra de 8h/9h está ativa, distribui os dias de 8h e 9h entre os horários permitidos. Horários bloqueados são preservados."

@@ -31,6 +31,7 @@ import { decemberHolidayRestConflict, hasBlockingDecemberHolidayRest } from "./h
 import { precedingSchedules } from "./monthly-creation.server";
 import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-hints";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
+import { withBranchPlanningDefaults } from "./rest-configuration";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -77,7 +78,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   }
   const qualityReference = structuredClone(current.input);
   const scope = { tenantId: actor.tenantId, owner: JSON.stringify([actor.userId, actor.moduleSessionId, actor.accountSessionId]), workspaceId: id, revision: expectedRevision };
-  const prepared = prepareWithMonthlyCarry(current.input, prepareGeneration);
+  const configured = actor.admin ? withBranchPlanningDefaults(current.input) : current.input;
+  const prepared = prepareWithMonthlyCarry(configured, prepareGeneration);
   if (isHoursReferenceOnly(prepared.input)) {
     const proposalInput = parseEscalaInput({ ...prepared.input, needsRegeneration: false, generationBasis: generationScenarioBasis(prepared.input) });
     try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
@@ -97,10 +99,13 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     planningContext(actor, id, parseEscalaInput(prepared.input)),
     canUseMonthlySolverHints(current.input) ? precedingSchedules(prisma, actor, current.input) : undefined,
   ]);
-  const { contextual, origin } = await prepareDecemberCoverage(actor, id, qualityReference, context, currentApprovalVerified);
+  const { contextual, origin } = context.policy.planningProfile === qualityReference.policy.planningProfile
+    ? await prepareDecemberCoverage(actor, id, qualityReference, context, currentApprovalVerified)
+    : { contextual: context, origin: undefined };
   const closingConflict = workAfterStoreClosing(contextual).find(day => day.locked);
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);
-  const monthlyHints = prior?.pattern && monthlySolverHints(current.input, prior.pattern);
+  const monthlyHints = prior?.pattern && prior.pattern.policy.planningProfile === context.policy.planningProfile
+    ? monthlySolverHints(current.input, prior.pattern) : undefined;
   const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual);
   const admitted: ReturnType<typeof admitCandidateReference> = offeredReference.input && hasBlockingDecemberHolidayRest(contextual, offeredReference.input, !actor.admin)
     ? { comparison: { admission: "INCOMPATIBLE" as const, selection: "NOT_USED" as const, reason: "REFERENCE_NOT_REUSABLE" } }

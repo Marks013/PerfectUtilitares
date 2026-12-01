@@ -8,6 +8,34 @@ from test_solver import fixture
 
 
 class ModelRuleTests(unittest.TestCase):
+    def test_fixed_weekend_keeps_saturday_holiday_and_does_not_move_its_rest_to_a_weekday(self):
+        data = fixture(40, start_date='2027-12-20')
+        data['branchCode'] = '10'
+        data['restRulesVersion'] = 3
+        data['policy'].update(planningProfile='FIXED_WEEKEND_ENTRY_ONLY', closedDates=['2027-12-25'],
+                              holidayDates=['2027-12-25'], paidHolidayDates=['2027-12-25'])
+        data['employees'][0]['offPattern'] = 'CONSECUTIVE'
+        before = copy.deepcopy(data)
+        result = solve(data)
+        self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+        self.assertEqual([day['kind'] for day in result['assignments']], ['WORK'] * 5 + ['HOLIDAY', 'OFF'])
+        self.assertEqual(data, before)
+
+    def test_fixed_weekend_uses_attendance_without_clocks_and_preserves_protected_absence(self):
+        data = fixture(42)
+        data['branchCode'] = '01'
+        data['restRulesVersion'] = 3
+        data['policy']['planningProfile'] = 'FIXED_WEEKEND_ENTRY_ONLY'
+        person = data['employees'][0]
+        person.update(scheduleMode='UNTIMED', shiftIds=[], history=[])
+        data['assignments'] = [{'employeeId': 'p0', 'date': '2026-11-04', 'kind': 'ABSENCE', 'locked': True}]
+        result = solve(data)
+        self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+        self.assertEqual([day['kind'] for day in result['assignments']],
+                         ['DUTY', 'DUTY', 'ABSENCE', 'DUTY', 'DUTY', 'OFF', 'OFF'])
+        self.assertTrue(all('shiftId' not in day for day in result['assignments']))
+        self.assertIn(data['assignments'][0], result['assignments'])
+
     def test_42_and_44h_simulation_does_not_fabricate_compensation_authorization(self):
         for hours, daily in ((42, 504), (44, 528)):
             with self.subTest(hours=hours):

@@ -28,6 +28,18 @@ describe("manual holiday rest", () => {
     const previouslyScheduled = { ...existing, assignments: [day] };
     expect(() => assertNoNewManualHolidayRest(previouslyScheduled, previouslyScheduled)).not.toThrow();
   });
+
+  it("accepts required Saturday rest on an open holiday but requires the holiday marking after closure", () => {
+    const input = scopedMonthDraft("01", "2027-05");
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    input.policy.calendarMode = "MANUAL";
+    input.policy.holidayDates = ["2027-05-01"];
+    const after = { ...input, assignments: [{ employeeId: "person", date: "2027-05-01", kind: "OFF" as const }] };
+    expect(() => assertNoNewManualHolidayRest(input, after)).not.toThrow();
+    expect(() => assertNoNewManualHolidayRest(input, { ...after, policy: { ...after.policy,
+      paidHolidayDates: ["2027-05-01"], closedDates: ["2027-05-01"],
+    } })).toThrow("feriado");
+  });
 });
 
 describe("December holiday rest during recalculation", () => {

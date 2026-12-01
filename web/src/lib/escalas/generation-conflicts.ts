@@ -21,7 +21,7 @@ export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerat
   for (const date of [...new Set(policy.holidayDates)].sort()) {
     if (date < input.startDate || date > input.endDate || closed.has(date) || workbookHistory.has(date)) continue;
     const weekday = dayOfWeek(date);
-    if (weekday === 6) continue;
+    if (weekday === 6 || (weekday === 5 && policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY")) continue;
     for (const person of input.employees) {
       if (!isEscalaPlanningParticipant(person) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
         || !person.fixedOffDays.includes(weekday) || unavailable.has(`${person.id}\0${date}`)) continue;

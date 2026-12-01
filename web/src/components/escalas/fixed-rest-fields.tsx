@@ -2,18 +2,23 @@
 
 import { useId } from "react";
 import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
-import { branchClosesOnSunday } from "@/lib/escalas/rest-configuration";
+import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { controlClass, Field } from "./controls";
+import styles from "./escalas.module.css";
 
 const SLOTS = [{ label: "Primeira folga", index: 0 }, { label: "Segunda folga", index: 1 }] as const;
 const DAYS = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
 
-/** The only writer for personal fixed slots; closing rules never enable these controls. */
+/** Personal controls apply only when the branch lets each person choose their weekly rest. */
 export function FixedRestFields({ employee, input, onChange }: {
   employee: EscalaEmployee; input: EscalaInput; onChange: (person: EscalaEmployee) => void;
 }) {
   const id = useId();
+  if (usesFixedWeekendProfile(input)) return <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+    <p className="text-sm font-semibold">Folgas fixas aos sábados e domingos</p>
+    <p className={styles.muted}>Esta regra é definida para toda a filial.</p>
+  </div>;
   const slots = fixedRestSlots(employee);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
   const sundayClosed = branchClosesOnSunday(input);

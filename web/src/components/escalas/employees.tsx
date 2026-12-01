@@ -12,6 +12,7 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { BulkControls } from "./bulk-controls";
 import { FixedRestFields } from "./fixed-rest-fields";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { ExcludedEmployees } from "./excluded-employees";
 import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { LeadershipFields } from "./leadership-fields";
@@ -161,6 +162,7 @@ export function EmployeeEditor({
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const canManage = canDisplayEscalaAction(access, "employee.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
+  const fixedWeekend = usesFixedWeekendProfile(input);
   const existing = input.employees.find((item) => item.id === employee.id);
   const [draft, setDraft] = useState(employee);
   const [history, setHistory] = useState(employee.history);
@@ -186,7 +188,7 @@ export function EmployeeEditor({
   if (!canManage) return null;
   if (!administrative) {
     if (!existing) return null;
-    const canEditRests = input.generationMode !== "HOURS_ONLY";
+    const canEditRests = input.generationMode !== "HOURS_ONLY" && !fixedWeekend;
     return (
       <form id="escala-employee-editor" tabIndex={-1} aria-labelledby="escala-employee-editor-title"
         className={panelClass} onSubmit={(event) => {
@@ -335,12 +337,13 @@ export function EmployeeEditor({
             />
           )}
         </Field>
-        {input.generationMode === "HOURS_ONLY" && <details>
+        {fixedWeekend && <FixedRestFields employee={draft} input={input} onChange={setDraft} />}
+        {!fixedWeekend && input.generationMode === "HOURS_ONLY" && <details>
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Consultar regras dos dias já registrados</summary>
           <p className="text-sm text-[color:var(--app-muted)]">Neste modo, os dias já registrados são preservados. A organização das folgas não será recalculada.</p>
           <p className="text-sm">Organização registrada: {draft.offMode === "VARIABLE" ? "variável" : draft.offMode === "MIXED" ? "uma folga fixa" : "duas folgas fixas"}. Dias fixos: {draft.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") || "nenhum"}. Limite de domingos seguidos: {draft.maxConsecutiveSundays}.</p>
         </details>}
-        {input.generationMode !== "HOURS_ONLY" && <>
+        {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && <>
         <FixedRestFields employee={draft} input={input} onChange={setDraft} />
         <Field label="Organização das folgas">
           {(id, accessibility) => (
@@ -412,7 +415,7 @@ export function EmployeeEditor({
       </Field>
       {draft.scheduleMode === "MISSING" && <p className="text-sm">{input.generationMode === "HOURS_ONLY" ? "Nenhuma referência fictícia será atribuída." : "Essa pessoa participa das folgas."} Se o arquivo trouxe horários zerados, eles ficam identificados como sem horário fixo (ENC). Acrescente um horário somente se houver uma referência real.</p>}
       {draft.scheduleMode === "UNTIMED" && <p className="text-sm">
-        {input.generationMode === "HOURS_ONLY" ? "Os dias já registrados são mantidos; sem grade, não são criadas presenças ou folgas." : "Incluído no rodízio 5×2 e descanso quinzenal protetivo, com no máximo cinco dias seguidos de trabalho."}
+        {input.generationMode === "HOURS_ONLY" ? "Os dias já registrados são mantidos. Sem grade, não são criadas presenças ou folgas." : fixedWeekend ? "Participa da grade com as folgas fixas da filial." : "Incluído no rodízio 5×2 e descanso quinzenal protetivo, com no máximo cinco dias seguidos de trabalho."}
         Os dias de trabalho não recebem turno nem horas fictícias. A carga semanal é apenas uma referência cadastral.
       </p>}
       {isAdministrativeEscalaSector(draft.sector) ? <p className={styles.muted}>Setor administrativo: o cadastro fica salvo, mas não entra na escala nem na cobertura.</p> : <Check
@@ -422,7 +425,7 @@ export function EmployeeEditor({
       />}
       {draft.planningEnabled === false && <Field label="Motivo da não inclusão" hint="Explique a decisão ou a informação que precisa ser corrigida. O cadastro permanece na equipe.">{(id, accessibility) => <input id={id} {...accessibility} maxLength={240} value={draft.planningExclusionReason ?? ""} onChange={(event) => change("planningExclusionReason", event.target.value)} className={controlClass} />}</Field>}
       {draft.scheduleMode !== "UNTIMED" && draft.scheduleMode !== "MISSING" && <EmployeeClockChoices shifts={input.shifts} ids={draft.shiftIds} onChange={ids => change("shiftIds", ids)} />}
-      {input.generationMode !== "HOURS_ONLY" && <DayChoices
+      {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && <DayChoices
         label="Preferências de folga (não são bloqueios)"
         values={draft.preferredOffDays}
         change={(values) => change("preferredOffDays", values)}
@@ -588,7 +591,7 @@ export function Employees({
           Adicionar colaborador
         </button>}
       </div>
-      {managedTeam ? <p className={styles.muted}>Cadastros e afastamentos são editados na base global. Ajustes de folga e turno continuam na proposta.</p> : administrative ? <>
+      {managedTeam ? <p className={styles.muted}>Cadastros e afastamentos são editados na base global. {usesFixedWeekendProfile(input) ? "Ajustes de turno continuam na proposta." : "Ajustes de folga e turno continuam na proposta."}</p> : administrative ? <>
         <p className="text-sm text-[color:var(--app-muted)]">
           A importação já prepara a equipe. Abra um cadastro somente para ajustar uma exceção. Alterações são salvas automaticamente.
         </p>

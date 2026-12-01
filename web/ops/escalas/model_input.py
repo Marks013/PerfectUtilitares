@@ -230,6 +230,8 @@ def validate_model_input(data):
     if "storeClosingMinutes" in data:
         _integer(data["storeClosingMinutes"], "storeClosingMinutes", 300, 1440)
     policy = _object(data.get("policy"), "policy")
+    if "planningProfile" in policy:
+        _require(policy["planningProfile"] == "FIXED_WEEKEND_ENTRY_ONLY", "policy.planningProfile")
     for field, lower, upper in (("dailyLimitMinutes", 1, 600), ("minInterShiftMinutes", 660, 1440),
                                 ("minWeeklyRestMinutes", 2100, 4320), ("minMealMinutes", 30, 180),
                                 ("maxConsecutiveWorkDays", 1, 6)):

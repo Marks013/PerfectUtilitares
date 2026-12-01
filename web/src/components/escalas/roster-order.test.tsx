@@ -56,6 +56,23 @@ function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest") {
 beforeEach(() => { state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0; });
 
 describe("monthly roster presentation order", () => {
+  it("shows a saved day in the fixed-weekend profile while keeping manual clock selection accessible", () => {
+    const input = { ...fixture(), branchCode: "10", branchName: "Atacado" };
+    const employee = input.employees[0];
+    const assignment = { employeeId: employee.id, date: "2026-12-01", kind: "WORK", shiftId: employee.shiftIds[0], locked: false } as const;
+    const admin: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
+    const onApply = vi.fn();
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}>
+      <CellEditor input={input} employee={employee} date={assignment.date} assignment={assignment} canSetFixedRest canUnlock onEditSchedule={vi.fn()} onApply={onApply} onCancel={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(html).toContain("folgas fixas aos sábados e domingos");
+    expect(html).toContain("Alterar horário a partir deste dia");
+    expect(html).not.toContain("Marcar folga");
+    expect(html).not.toContain("Marcar trabalho");
+    expect(onApply).not.toHaveBeenCalled();
+    expect(assignment.kind).toBe("WORK");
+  });
+
   it("oferece folga semanal no dia da grade para administração e operador autorizado", () => {
     const input = fixture();
     const employee = { ...input.employees[0], activeFrom: "2026-12-01" };

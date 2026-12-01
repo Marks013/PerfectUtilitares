@@ -7,6 +7,7 @@ import { escalaCatalogActions } from "@/lib/escalas/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
 import { applyLocalHolidayCalendar, holidayCalendarFor } from "@/lib/escalas/calendar";
 import { effectiveWorkDayLimit } from "@/lib/escalas/labor-rules";
+import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import styles from "./escalas.module.css";
 import type { EscalaInput, EscalaPolicy, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -44,10 +45,11 @@ export function Rules({ input, disabled, onChange }: { input: EscalaInput; disab
   }
   const calendar = holidayCalendarFor(input);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
+  const fixedWeekend = usesFixedWeekendProfile(input);
   return <section className={panelClass} aria-labelledby="escala-rules-title">
     <div><h2 id="escala-rules-title" className={styles.sectionTitle}>Premissas da simulação</h2><p className={styles.subtitle}>O algoritmo aplica os descansos e preserva as restrições informadas. Nada aqui precisa ser preenchido para gerar um rascunho.</p></div>
     <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
-      {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Regime</dt><dd className="font-semibold">5 dias + 2 folgas</dd></div>}
+      {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Regime</dt><dd className="font-semibold">{fixedWeekend ? "Trabalho de segunda a sexta" : "5 dias + 2 folgas"}</dd></div>}
       <div><dt className="text-[color:var(--app-muted)]">Jornada escolhida</dt><dd className="font-semibold">{input.defaultWeeklyHours}h · {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? "distribuição mista por setor" : clock(input.defaultWeeklyHours * 12) + " por dia no modelo uniforme"}</dd></div>
       <div><dt className="text-[color:var(--app-muted)]">Entre jornadas</dt><dd className="font-semibold">{clock(input.policy.minInterShiftMinutes)} mínimas</dd></div>
       {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Sequência máxima</dt><dd className="font-semibold">{effectiveWorkDayLimit(input.policy)} dias</dd></div>}
@@ -64,7 +66,7 @@ export function Rules({ input, disabled, onChange }: { input: EscalaInput; disab
       }}>
         <option value="LOCAL">Local automático · {calendar.label}</option><option value="MANUAL">Manual · usar as datas informadas</option>
       </select>}</Field>
-      <p className={styles.muted}>{input.policy.calendarMode !== "LOCAL" ? "Usa as datas informadas abaixo, sem acrescentar o calendário local." : `Referência local: ${calendar.label}. Fechamento padrão em 01/01, 01/05 e 25/12. Os demais feriados são sinalizados; as folgas de domingo continuam no rodízio.`}</p>
+      <p className={styles.muted}>{input.policy.calendarMode !== "LOCAL" ? "Usa as datas informadas abaixo, sem acrescentar o calendário local." : `Referência local: ${calendar.label}. Fechamento padrão em 01/01, 01/05 e 25/12. Os demais feriados são sinalizados. ${fixedWeekend ? "Os sábados e domingos são folgas fixas da filial." : "As folgas de domingo continuam no rodízio."}`}</p>
       <details className="space-y-4 border-t border-[color:var(--app-border)] pt-2">
         <summary className={styles.disclosureTrigger}>Datas especiais da filial</summary>
         <DateList label="Datas de fechamento obrigatório" value={input.policy.closedDates} onChange={(value) => change("closedDates", value)} />

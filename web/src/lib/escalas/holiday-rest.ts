@@ -73,9 +73,11 @@ export const decemberHolidayRestConflict = () => new EscalaError(422, "ESCALA_DE
 export function assertNoNewManualHolidayRest(previous: EscalaInput | undefined, next: EscalaInput): void {
   const holidays = holidayRestDates(next);
   if (previous) for (const date of holidayRestDates(previous)) holidays.add(date);
+  const paid = closedHolidayDates(next);
   const existing = new Set(previous?.assignments.filter(day => day.kind === "OFF")
     .map(day => JSON.stringify([day.employeeId, day.date])));
   const added = next.assignments.find(day => day.kind === "OFF" && holidays.has(day.date)
+    && !(next.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" && dayOfWeek(day.date) >= 5 && !paid.has(day.date))
     && !existing.has(JSON.stringify([day.employeeId, day.date])));
   if (added) throw new EscalaError(422, "ESCALA_MANUAL_HOLIDAY_REST", manualHolidayRestMessage);
   if (introducesDecemberHolidayRest(previous, next)) {

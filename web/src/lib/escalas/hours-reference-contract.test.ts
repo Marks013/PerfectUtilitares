@@ -85,4 +85,18 @@ describe("reference-only and fixed-day contracts", () => {
     next.assignments = [{ ...value.assignments[0], kind: "OFF" }, value.assignments[1]];
     expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
   });
+  it("allows only the first entry to change in a weekend-profile clock-only recalculation", () => {
+    const value = { ...fixture(), branchCode: "10", branchName: "Atacado" };
+    value.assignments = [{ employeeId: "person", date: "2026-11-02", kind: "WORK", shiftId: "day", locked: false }];
+    const next = structuredClone(value);
+    next.shifts[0].id = "later-entry";
+    next.shifts[0].segments[0].start += 24;
+    next.assignments[0].shiftId = "later-entry";
+    expect(matchesHoursOnlyAssignments(value, next)).toBe(true);
+    next.shifts[0].segments[2].end -= 15;
+    expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
+    next.shifts[0].segments[2].end += 15;
+    next.shifts[0].segments[2].start -= 15;
+    expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
+  });
 });
