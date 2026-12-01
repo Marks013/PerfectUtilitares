@@ -276,8 +276,9 @@ test("nominal access owns its scope, preserves admin configuration, operates the
       { id: draftTarget.id, revision: draftTarget.expectedRevision }, { id: workspace.id, revision: workspace.revision },
     ]);
     const draft = await responseWorkspace(draftResponse);
+    expect(access.context.branches[0].capabilities).not.toContain("workspace.publish");
     expect(draft).toMatchObject({ id: draftTarget.id, revision: draftTarget.expectedRevision, status: "DRAFT",
-      canEdit: true, canPublish: true, approvedPolicyVersionId: null, input: { visibleMonth: "2027-01" } });
+      canEdit: true, canPublish: false, approvedPolicyVersionId: null, input: { visibleMonth: "2027-01" } });
     const validation = await post({ action: "VALIDATE", ...draftTarget, input: draft.input });
     expect(validation.status()).toBe(200);
     expect(await validation.json()).toMatchObject({ valid: expect.any(Boolean) });
