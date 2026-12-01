@@ -10,6 +10,18 @@ import { parse } from "csv-parse/sync";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
+const catalogTest = test.extend<{ catalogScope: Awaited<ReturnType<typeof ownedAccountScope>> }>({
+  catalogScope: [async ({ browser }, use, info) => {
+    info.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated E2E database");
+    const scope = await ownedAccountScope(browser);
+    try {
+      await use(scope);
+    } finally {
+      await scope.cleanup();
+    }
+  }, { timeout: 90_000 }],
+});
+
 async function queryReferences(panel: Locator, workspaces: EscalaWorkspace[]) {
   await panel.getByLabel("O que deseja exportar?", { exact: true }).selectOption("EMPLOYEES");
   await panel.getByLabel("Mês dos planejamentos", { exact: true }).fill("2026-12");
@@ -54,10 +66,9 @@ async function expectTxt(page: Page, panel: Locator, manifest: TurnoSelectionMan
 }
 
 function registerCatalogChoices() {
-test("catalog choices, two files and a revision conflict use real saved data", async ({ browser }) => {
-  test.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated E2E database");
-  test.setTimeout(150_000);
-  const scope = await ownedAccountScope(browser); const page = scope.admin;
+catalogTest("catalog choices, two files and a revision conflict use real saved data", async ({ catalogScope: scope }) => {
+  catalogTest.setTimeout(150_000);
+  const page = scope.admin;
   const branch = "9" + Date.now().toString().slice(-7);
   const input = newInput(branch, "Catálogo sintético", "2026-12", 42);
   input.generationMode = "HOURS_ONLY";
@@ -76,7 +87,7 @@ test("catalog choices, two files and a revision conflict use real saved data", a
   const create = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
   expect(create.status()).toBe(201);
   const workspace = scope.trackWorkspace(await create.json() as EscalaWorkspace);
-  try {
+  await catalogTest.step("Conferir seleção, exportação e revisão", async () => {
     const sync = await page.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [
       { workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["first", "second", "manual", "after-closing"] },
     ] } });
@@ -213,19 +224,7 @@ test("catalog choices, two files and a revision conflict use real saved data", a
     const afterConflict: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(afterConflict.input.assignments).toEqual(afterSwap.input.assignments);
     expect(afterConflict.input.employees.find(person => person.id === "person")?.shiftIds).toEqual(afterSwap.input.employees.find(person => person.id === "person")?.shiftIds);
-  } finally {
-    // Only extend the budget after the functional scenario, for cold administrative cleanup routes.
-    test.setTimeout(210_000);
-    const response = await page.request.get("/api/escalas?id=" + workspace.id);
-    if (response.status() !== 404) {
-      expect(response.status()).toBe(200);
-      const current: EscalaWorkspace = await response.json();
-      expect(current.input.branchCode).toBe(branch);
-      expect(current.status).toBe("DRAFT");
-      expect((await page.request.delete("/api/escalas", { headers, data: { workspaceId: current.id, expectedRevision: current.revision } })).status()).toBe(200);
-    }
-    await scope.cleanup();
-  }
+  });
 });
 }
 
