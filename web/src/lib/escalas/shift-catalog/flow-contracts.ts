@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isDate } from "../dates";
-import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoExportOmissionDto } from "./contracts";
+import type { TurnoCatalogEntryDto, TurnoCatalogOptionDto, TurnoCatalogPageDto, TurnoExportOmissionDto } from "./contracts";
 
 /** Additive contract. Existing manifest bodies and DTOs keep version 1 semantics. */
 const id = z.string().min(1).max(100);
@@ -64,11 +64,12 @@ export type TurnoSelectionManifestDto = ManifestCommon & (
 
 export const turnoCatalogOptionsSchema = z.strictObject({
   workspaceId: id, expectedRevision: z.coerce.number().int().min(1).max(2_000_000_000), employeeId: id,
-  effectiveFrom: z.string().refine(isDate), effectiveUntil: z.string().refine(isDate),
-  search: z.string().trim().max(48).default(""), cursor: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
+  effectiveFrom: z.string().refine(isDate), effectiveUntil: z.string().refine(isDate).optional(),
+  search: z.string().trim().max(48).default(""),
+  cursor: z.union([z.string().regex(/^L:(?:0|[1-9]\d{0,2})$/), z.coerce.number().int().min(0).max(2_147_483_647)]).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30),
-}).refine(value => value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
+}).refine(value => value.effectiveUntil === undefined || value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
 export type TurnoCatalogOptionsRequest = z.infer<typeof turnoCatalogOptionsSchema>;
-export type TurnoCatalogOptionsDto = TurnoCatalogPageDto & { context: {
+export type TurnoCatalogOptionsDto = Omit<TurnoCatalogPageDto, "entries"> & { entries: TurnoCatalogOptionDto[]; context: {
   workspaceId: string; revision: number; employeeId: string; effectiveFrom: string; effectiveUntil: string;
 } };

@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 import type { EscalaInput } from "../types";
 import { getEscala, parseEscalaInput, saveEscala } from "../service";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access";
-import { loadEscalaApproval } from "../approved-policy-service";
-import { approvedShiftIdsForEmployee } from "../approved-policy";
 import { canAssignCatalogShift } from "./reference-choices";
 import { validateEscala } from "../validation";
 import { findTurnoCatalogCode, getActiveTurnoCatalogEntry } from "./catalog";
@@ -13,10 +11,12 @@ import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, TURNO_WORK_BLOC
 import { manualAssignmentIssues, manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./manual-override";
 import { generationScenarioBasis } from "../hours-reference";
 import { workbookHistoryDates } from "../dates";
+import { type AssignedLocalCatalogIntent, catalogApproval, contextualCatalogReferences, localCatalogOptions } from "./local-options";
 
 type SwapComputation = {
   preview: TurnoSwapPreviewDto;
   nextInput: EscalaInput;
+  localIntent?: AssignedLocalCatalogIntent;
 };
 
 function sameMarkings(left: ReturnType<typeof markingsFromShift>, right: TurnoSwapPreviewDto["target"]["markings"]): boolean {
@@ -24,6 +24,9 @@ function sameMarkings(left: ReturnType<typeof markingsFromShift>, right: TurnoSw
 }
 
 async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promise<SwapComputation> {
+  if ((request.catalogCode === undefined) === (request.branchShiftId === undefined)) {
+    throw new EscalaError(422, "TURNO_INVALID_COMMAND", "Escolha um único horário para a troca.");
+  }
   const workspace = await getEscala(actor, request.workspaceId);
   await requireEscalaCapability(actor, "shift.manage", workspace.input.branchCode);
   if (workspace.revision !== request.expectedRevision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize a prévia antes de confirmar.");
@@ -35,18 +38,16 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   }
 
   const window = resolveManualShiftWindow(workspace.input, employee, request.effectiveFrom, request.effectiveUntil);
-  const target = await getActiveTurnoCatalogEntry(actor, request.catalogCode);
-  if (!actor.admin) {
-    const approval = workspace.approvedPolicyVersionId
-      ? await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input) : null;
-    const permittedIds = approval ? approvedShiftIdsForEmployee(approval.snapshot, employee) : new Set(employee.shiftIds);
-    if (!(approval?.snapshot.seed.shifts ?? workspace.input.shifts).some(shift => permittedIds.has(shift.id) && sameMarkings(markingsFromShift(shift), target.markings))) {
-      throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O turno não está disponível para este colaborador e período.");
-    }
+  const approval = await catalogApproval(actor, workspace);
+  const [local] = request.branchShiftId === undefined ? [] : await localCatalogOptions(actor, workspace, employee, window, approval, undefined, request.branchShiftId);
+  const target = request.catalogCode === undefined ? local?.entry : await getActiveTurnoCatalogEntry(actor, request.catalogCode);
+  if (!target || (!actor.admin && target.code !== null && !contextualCatalogReferences(workspace, employee, approval)
+    .some(shift => sameMarkings(markingsFromShift(shift), target.markings)))) {
+    throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O turno não está disponível para este colaborador e período.");
   }
 
   const existingShifts = workspace.input.shifts;
-  let targetShift = existingShifts.find(shift => sameMarkings(markingsFromShift(shift), target.markings));
+  let targetShift = local?.shift ?? existingShifts.find(shift => sameMarkings(markingsFromShift(shift), target.markings));
   const candidate = manualCatalogShift({ catalogCode: target.code, shiftId: `catalog-${target.code}`, markings: target.markings, ...window });
   if (!targetShift) {
     const idCollision = existingShifts.find(shift => shift.id === candidate.id);
@@ -115,7 +116,10 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     ...window,
   });
   // A branch may choose an approved shift but must not create or alter imported provenance.
-  if (!actor.admin && employee.originalShiftIds === undefined) delete nextEmployee.originalShiftIds;
+  if (!actor.admin) {
+    if (employee.originalShiftIds === undefined) delete nextEmployee.originalShiftIds;
+    if (employee.scheduleMode === undefined) delete nextEmployee.scheduleMode;
+  }
   const nextInput = materializeManualShiftOverrides({
     ...workspace.input,
     employees: workspace.input.employees.map(person => person.id === employee.id ? nextEmployee : person),
@@ -151,10 +155,12 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     validationLevel,
     canApply: workspace.canEdit && (validation?.valid ?? true) && !referenceIssues.length && !assignmentIssues.length && !clockIssues.length,
   };
-  const intent = [request.workspaceId, request.expectedRevision, request.employeeId, request.catalogCode, request.effectiveFrom, request.effectiveUntil];
-  const previewId = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, intent, previewCore, generationScenarioBasis(nextInput)])).digest("hex");
+  const intent = [request.workspaceId, request.expectedRevision, request.employeeId, request.catalogCode, request.branchShiftId, request.effectiveFrom, request.effectiveUntil];
+  const previewId = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, intent, previewCore, generationScenarioBasis(nextInput)])).digest("hex");
   await requireEscalaCapability(actor, "shift.manage", workspace.input.branchCode);
-  return { preview: { previewId, ...previewCore }, nextInput };
+  return { preview: { previewId, ...previewCore }, nextInput,
+    ...(target.code === null ? { localIntent: { id: target.branchShiftId, employeeId: employee.id,
+      markings: target.markings, shiftId: targetShift.id, from: window.effectiveFrom, until: window.effectiveUntil } } : {}) };
 }
 
 export async function previewTurnoSwap(actor: EscalaActor, request: Omit<TurnoSwapPreviewRequest, "action">): Promise<TurnoSwapPreviewDto> {
@@ -162,8 +168,10 @@ export async function previewTurnoSwap(actor: EscalaActor, request: Omit<TurnoSw
 }
 
 export async function applyTurnoSwap(actor: EscalaActor, request: Omit<TurnoSwapApplyRequest, "action">) {
-  const { preview, nextInput } = await computeSwap(actor, request);
+  const { preview, nextInput, localIntent } = await computeSwap(actor, request);
   if (preview.previewId !== request.previewId) throw new EscalaError(409, "TURNO_PREVIEW_STALE", "A prévia mudou. Revise novamente antes de confirmar.");
   if (!preview.canApply) throw new EscalaError(422, "TURNO_VALIDATION_FAILED", "A troca não passou pela validação integral da grade.");
-  return saveEscala(actor, request.workspaceId, request.expectedRevision, parseEscalaInput(nextInput), false, { catalogIntent: true, assignedCatalogCode: request.catalogCode });
+  return saveEscala(actor, request.workspaceId, request.expectedRevision, parseEscalaInput(nextInput), false, {
+    catalogIntent: true, ...(localIntent ? { assignedLocalCatalog: localIntent } : { assignedCatalogCode: request.catalogCode }),
+  });
 }

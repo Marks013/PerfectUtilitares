@@ -14,6 +14,14 @@ export type TurnoCatalogPageDto = {
   pageSize: number;
 };
 
+export type TurnoLocalCatalogOptionDto = {
+  code: null;
+  branchShiftId: string;
+  markings: TurnoClockMarks;
+  name: string;
+};
+export type TurnoCatalogOptionDto = TurnoCatalogEntryDto | TurnoLocalCatalogOptionDto;
+
 export type TurnoCatalogSyncSource = {
   workspaceId: string;
   expectedRevision: number;
@@ -37,7 +45,8 @@ export type TurnoSwapRequest = {
   workspaceId: string;
   expectedRevision: number;
   employeeId: string;
-  catalogCode: number;
+  catalogCode?: number;
+  branchShiftId?: string;
   effectiveFrom: string;
   /** Omit to keep the new clock in force until another change. */
   effectiveUntil?: string;
@@ -56,7 +65,7 @@ export type TurnoSwapAffectedDayDto = {
   previousShiftId: string | null;
   previousCatalogCode: number | null;
   nextShiftId: string;
-  nextCatalogCode: number;
+  nextCatalogCode: number | null;
 };
 
 export type TurnoSwapPreservedDayDto = {
@@ -70,7 +79,7 @@ export type TurnoSwapPreviewDto = {
   expectedRevision: number;
   employeeId: string;
   registration: string;
-  target: TurnoCatalogEntryDto;
+  target: TurnoCatalogOptionDto;
   effectiveFrom?: string;
   effectiveUntil?: string;
   continues?: boolean;

@@ -6,13 +6,13 @@ import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { GET, POST } from "./route";
 
-const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
+const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), workforce: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
   actor: { userId: null as string | null, tenantId: "t", admin: false, moduleSessionId: "session" }, limit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: state.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
-  escalaWorkforce: { findUnique: async () => null },
+  escalaWorkforce: { findUnique: state.workforce },
   escalaModuleAccessPolicy: { findUnique: state.policy }, escalaModuleSession: { findFirst: state.session }, user: { findFirst: state.user },
   escalaBranchPolicyVersion: { findFirst: state.approval }, shiftCatalogEntry: { findMany: state.catalog } } }));
 function fixture(): EscalaInput {
@@ -42,6 +42,7 @@ beforeEach(() => {
     createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
     operator: { id: "o", tenantId: "t", active: true, permissionVersion: 1, branchGrants: [{ tenantId: "t", operatorId: "o", branchCode: "01", active: true, capabilities: ["workspace.read", "shift.manage"] }] } });
   state.catalog.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
+  state.workforce.mockResolvedValue(null);
 });
 describe("contextual catalog options with real access and services", () => {
   it("returns only permitted existing definitions with exact context through HTTP", async () => {
@@ -106,10 +107,32 @@ describe("contextual catalog options with real access and services", () => {
       expect(state.catalog).not.toHaveBeenCalled();
     },
   );
-  it("returns an empty page instead of global fallback when no approved tuple matches", async () => {
+  it("falls back to the employee reference only when no approved company code matches", async () => {
     state.catalog.mockResolvedValue([{ code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 }]);
-    expect((await listTurnoCatalogOptions(state.actor, query)).entries).toEqual([]);
-    state.catalog.mockResolvedValue([]); expect((await listTurnoCatalogOptions(state.actor, query)).entries).toEqual([]);
+    const fallback = [{ code: null, branchShiftId: "workspace:s1", name: "08:00 12:00 13:00 17:00",
+      markings: ["08:00", "12:00", "13:00", "17:00"] }];
+    expect((await listTurnoCatalogOptions(state.actor, query)).entries).toEqual(fallback);
+    state.catalog.mockResolvedValue([]); expect((await listTurnoCatalogOptions(state.actor, query)).entries).toEqual(fallback);
+  });
+  it("searches and paginates compatible local clocks in the selected branch only", async () => {
+    const clock = (id: string, start: number, duration = 480) => ({ id, name: id, segments: [
+      { start, end: start + 240, kind: "WORK" }, { start: start + 240, end: start + 300, kind: "BREAK" },
+      { start: start + 300, end: start + 60 + duration, kind: "WORK" },
+    ] });
+    state.workforce.mockResolvedValue({ revision: 2, snapshot: { version: 1, people: [], absences: [], catalogs: [
+      { branchCode: "01", shifts: [clock("branch-am", 540), clock("branch-pm", 600), clock("wrong-load", 450, 504)] },
+      { branchCode: "02", shifts: [clock("outside", 660)] },
+    ] } });
+    const first = await (await GET(request())).json();
+    expect(first.entries).toMatchObject([{ code: 1500 }]);
+    const second = await (await GET(request("&cursor=1500"))).json();
+    expect(second.entries).toMatchObject([{ code: null, branchShiftId: "branch:branch-am" }]);
+    expect(second.nextCursor).toBe("L:1");
+    const third = await (await GET(request("&cursor=L%3A1"))).json();
+    expect(third.entries).toMatchObject([{ code: null, branchShiftId: "branch:branch-pm" }]);
+    expect(third.nextCursor).toBeNull();
+    expect((await (await GET(request("&search=10%3A00"))).json()).entries).toMatchObject([{ branchShiftId: "branch:branch-pm" }]);
+    expect((await (await GET(request("&search=11%3A00"))).json()).entries).toEqual([]);
   });
   it("rejects stale revision, missing person, outside dates and revoked approval", async () => {
     expect((await GET(new Request(request().url.replace("expectedRevision=1", "expectedRevision=2")))).status).toBe(409);

@@ -12,7 +12,7 @@ import { buttonClass, Check, controlClass, Field, primaryClass } from "./control
 import { applyRosterChanges, canEditBranchRosterDay, inspectRosterChanges, rosterFixedRestOption, rosterShiftOptions, rosterWorkShift, swapRosterDays, type RosterDay } from "./roster-model";
 import { displayDate, errorMessage } from "./workspace-model";
 import { employeeClockGroups, employeeClockLabel } from "./employee-clock-choices";
-import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
+import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
 
 type Preview = { source: EscalaInput; input: EscalaInput; impact: ReturnType<typeof inspectRosterChanges> };
 
@@ -44,7 +44,7 @@ function Impact({ preview, summary, confirm, cancel }: { preview: Preview; summa
   }, []);
   const access = useEscalaClientAccess();
   const { impact } = preview;
-  const analytics = canDisplayEscalaAction(access, "report.analytics", preview.source.branchCode);
+  const analytics = canReadEscalaCoverage(access, preview.source.branchCode);
   const newErrors = analytics ? impact.newErrors : impact.newErrors.filter((issue) =>
     issue.code !== "COVERAGE_DEFICIT" && issue.code !== "ESTIMATED_COVERAGE_GAP");
   const issues = [...newErrors, ...(analytics ? impact.coverageIssues.filter((issue) => issue.severity !== "ERROR") : [])];

@@ -39,16 +39,18 @@ describe("branch-scoped display permissions", () => {
     const html = contextMarkup(other, <EscalasWorkspace />);
     for (const text of ["Pessoa teste", "Comparar conflito de revisão", "Rascunho recuperável", "Prior access notice", "Prior access failure"]) expect(html).not.toContain(text);
   });
-  it("never exposes capacity analysis inside shared proposal and review descendants to a branch operator", () => {
+  it("shows operational coverage in the granted branch but not when the grant is absent", () => {
     const workspace = plan();
     const review = contextMarkup(operator, <ValidationResults input={workspace.input} validation={workspace.validation} section="coverage" />);
-    expect(review).not.toContain(">Desfalques (");
-    expect(review).not.toContain("capacidade");
+    expect(review).toContain(">Desfalques (");
+    const other = { ...operator, branches: [{ ...operator.branches[0], code: "08" }] };
+    expect(contextMarkup(other, <ValidationResults input={workspace.input} validation={workspace.validation} section="coverage" />)).not.toContain(">Desfalques (");
     if (!workspace.validation) throw new Error("Fixture requires validation");
     const proposal = { proposalInput: workspace.input, validation: workspace.validation, result: { status: "FEASIBLE", message: "Proposta" } };
     const html = contextMarkup(operator, <Proposals input={workspace.input} generated={proposal} disabled={false} onGenerated={vi.fn()} onDismiss={vi.fn()} />);
     expect(html).toContain("Aplicar proposta à grade");
-    expect(html).not.toContain("Conferir capacidade e desfalques");
+    expect(html).toContain("Conferir capacidade e desfalques");
+    expect(contextMarkup(other, <Proposals input={workspace.input} generated={proposal} disabled={false} onGenerated={vi.fn()} onDismiss={vi.fn()} />)).not.toContain("Conferir capacidade e desfalques");
   });
   it("fails closed without context, for another branch and ambiguous duplicate grants", () => {
     expect(canDisplayEscalaAction(null, "settings.manage", "07")).toBe(false);
@@ -96,9 +98,9 @@ describe("branch-scoped display permissions", () => {
       busy: "", notice: "", error: "", dirty: false, localBackup: true, saveState: "saved", validation: workspace.validation });
     const html = contextMarkup(operator, <EscalasWorkspace />);
     expect(html).toContain("Montar escala"); expect(html).toContain("Horários, folgas e arquivos");
-    expect(html).toContain("Modo definido pela administração");
+    expect(html).toContain("O que gerar?");
     expect(html).not.toContain("Importar ou atualizar arquivos"); expect(html).not.toContain("Relatórios e gráficos PDF");
-    expect(html).not.toContain("Regras de jornada e intervalos"); expect(html).not.toContain("Configurações da filial</button>");
+    expect(html).toContain("Fechamento da loja e dias de 8h/9h"); expect(html).not.toContain("Configurações da filial</button>");
     expect(html).toContain("Criar planejamento");
     expect(html).toContain("Criar ou abrir rascunho");
     expect(html).not.toContain("Código da filial</label>");

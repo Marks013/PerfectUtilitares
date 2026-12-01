@@ -26,3 +26,9 @@ export function canDisplayEscalaAction(access: EscalaClientAccess | null, capabi
   const branches = access.branches.filter(branch => canonicalBranchCode(branch.code) === code);
   return branches.length === 1 && branches[0].capabilities.includes(capability);
 }
+
+/** Read operational coverage in the same branch as proposal generation; no administrative report grant. */
+export function canReadEscalaCoverage(access: EscalaClientAccess | null, branchCode?: string): boolean {
+  return canDisplayEscalaAction(access, "report.analytics", branchCode)
+    || canDisplayEscalaAction(access, "schedule.generate", branchCode);
+}

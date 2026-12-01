@@ -1,7 +1,7 @@
 "use client";
 
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
+import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
@@ -40,7 +40,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const input = useActiveSnapshot(nextInput, active);
   const restOmissions = useActiveSnapshot(openEndedAbsenceEmployeeIds, active);
   const access = useEscalaClientAccess();
-  const analytics = canDisplayEscalaAction(access, "report.analytics", input.branchCode);
+  const analytics = canReadEscalaCoverage(access, input.branchCode);
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const dedicatedAbsences = Boolean(changeAbsence || onGlobalAbsenceChanged);
   const editAbsence = active && dedicatedAbsences && !absenceEditDisabled;

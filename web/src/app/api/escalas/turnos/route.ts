@@ -41,13 +41,16 @@ const swapCore = {
   workspaceId: id,
   expectedRevision: revision,
   employeeId: id,
-  catalogCode,
+  catalogCode: catalogCode.optional(),
+  branchShiftId: z.string().min(8).max(110).regex(/^(?:branch|workspace):[\p{L}\p{N}_.:-]+$/u).optional(),
   effectiveFrom: clockDate,
   effectiveUntil: clockDate.optional(),
 };
 const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict();
 const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict();
-const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance]);
+const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance])
+  .refine(data => data.action !== "PREVIEW_SWAP" && data.action !== "APPLY_SWAP"
+    || (data.catalogCode === undefined) !== (data.branchShiftId === undefined));
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();

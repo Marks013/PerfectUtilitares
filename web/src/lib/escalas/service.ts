@@ -25,6 +25,7 @@ import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "./types";
 import { storeClosingLabel, storeClosingMinutes, workAfterStoreClosing } from "./store-hours";
 import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
+import type { AssignedLocalCatalogIntent } from "./shift-catalog/local-options";
 import { lockEscalaAccess, requireEscalaCapability } from "./access";
 import { loadEscalaApproval, inputFromEscalaApproval, hasCarriedApproval } from "./approved-policy-service";
 import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
@@ -438,7 +439,7 @@ type ScheduleWorkbookSave = {
 };
 
 export async function saveEscala(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput, publish = false,
-  options: { proposalProof?: string; catalogIntent?: boolean; assignedCatalogCode?: number; serverEnrollment?: { employeeId: string; regimeModelId: string }; serverRemoval?: { employeeId: string }; rebaseId?: string; adminImport?: AdminImportSaveIntent; manualAbsence?: EscalaAbsenceCommand; scheduleWorkbook?: ScheduleWorkbookSave } = {}) {
+  options: { proposalProof?: string; catalogIntent?: boolean; assignedCatalogCode?: number; assignedLocalCatalog?: AssignedLocalCatalogIntent; serverEnrollment?: { employeeId: string; regimeModelId: string }; serverRemoval?: { employeeId: string }; rebaseId?: string; adminImport?: AdminImportSaveIntent; manualAbsence?: EscalaAbsenceCommand; scheduleWorkbook?: ScheduleWorkbookSave } = {}) {
   input = { ...input, branchCode: canonicalBranchCode(input.branchCode) };
   const current = await getEscala(actor, id);
   requireEscalaPermission(current, publish ? "publish" : "edit");
@@ -577,7 +578,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       input = await workbook.bind(tx, input);
       validation = validateEscala(input);
     }
-    await assertManualCatalogSelections(actor, input, current.input, tx, Boolean(workbook));
+    await assertManualCatalogSelections(actor, input, current.input, tx, Boolean(workbook),
+      options.assignedLocalCatalog && { current, intent: options.assignedLocalCatalog });
     if (absence) {
       await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
       await assertNoPublishedAbsenceChanges(tx, actor.tenantId, id, current.input, absence);

@@ -178,6 +178,15 @@ describe("/api/escalas/turnos", () => {
     expect(await response.json()).toMatchObject({ workspaceId: "w1", canApply: true });
     expect(mocks.preview).toHaveBeenCalledWith(actor, { action: "PREVIEW_SWAP", ...base });
   });
+  it("accepts a local branch clock without a company code and rejects ambiguous selectors", async () => {
+    const base = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", branchShiftId: "branch:workforce-clock", effectiveFrom: "2026-12-01" };
+    expect((await POST(post({ action: "PREVIEW_SWAP", ...base }))).status).toBe(200);
+    expect(mocks.preview).toHaveBeenCalledExactlyOnceWith(actor, { action: "PREVIEW_SWAP", ...base });
+    expect((await POST(post({ action: "PREVIEW_SWAP", ...base, catalogCode: 1500 }))).status).toBe(400);
+    expect((await POST(post({ action: "PREVIEW_SWAP", ...base, branchShiftId: undefined }))).status).toBe(400);
+    expect((await POST(post({ action: "APPLY_SWAP", ...base, confirm: true, previewId: "a".repeat(64) }))).status).toBe(200);
+    expect(mocks.apply).toHaveBeenCalledExactlyOnceWith(actor, { action: "APPLY_SWAP", ...base, confirm: true, previewId: "a".repeat(64) });
+  });
 
   it("rejects unauthenticated, foreign-origin and malformed requests", async () => {
     mocks.guard.mockResolvedValueOnce({ ok: false, response: new Response(null, { status: 401 }) });

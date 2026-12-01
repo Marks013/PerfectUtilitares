@@ -41,7 +41,7 @@ import type { ReviewTarget } from "./validation-guidance";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import type { EscalaProblem, EscalaRecoveryAction } from "./workspace-feedback-model";
 import { changeBranchWeeklyHours, clock, displayDate, errorMessage, HOURS, newInput, pruneMixed42Sectors } from "./workspace-model";
-import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
+import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { ApprovedEmployeeForm, CreateApprovedPlan } from "./approved-forms";
 import { ApprovalAdministration } from "./approval-administration";
@@ -116,7 +116,7 @@ export function EscalasWorkspace() {
   const manageSettings = can("settings.manage");
   const importTeam = can("import.manage");
   const canConfigureGeneration = manageSettings || can("schedule.generate") && can("workspace.save");
-  const canReadReports = can("report.analytics") || can("schedule.generate");
+  const canReadReports = canReadEscalaCoverage(access, input?.branchCode);
   const generate = model.canGenerate && can("schedule.generate");
   const canSaveDraft = Boolean(workspace?.status === "DRAFT" && workspace.canEdit && can("workspace.save"));
   const editRoster = model.canEdit && can("schedule.apply") && can("workspace.save");

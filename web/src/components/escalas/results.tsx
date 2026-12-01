@@ -25,7 +25,7 @@ import type {
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import { addDate, clock, displayDate } from "./workspace-model";
-import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
+import { canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
 import { groupValidationIssues, isReviewInformation, reviewNoticeText, type ReviewTarget } from "./validation-guidance";
 
 function changesBetween(previous: EscalaAssignment[], next: EscalaAssignment[]) {
@@ -278,7 +278,7 @@ export const Proposals = memo(function Proposals({ input: nextInput, generated: 
 }) {
   const { input, generated } = useActiveSnapshot({ input: nextInput, generated: nextGenerated }, active);
   const access = useEscalaClientAccess();
-  const analytics = canDisplayEscalaAction(access, "report.analytics", input.branchCode);
+  const analytics = canReadEscalaCoverage(access, input.branchCode);
   const diagnostics = useActiveDiagnostics(generated?.proposalInput ?? input, generated?.validation.issues, active);
   const emptySectors = useMemo(() => generated && active ? sectorPresenceGaps(generated.proposalInput) : [], [generated, active]);
   if (!generated || !diagnostics) return null;
@@ -302,7 +302,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
   const [selectedView, setView] = useState<ReviewSection>();
   const { input, validation } = useActiveSnapshot({ input: nextInput, validation: nextValidation }, active);
   const access = useEscalaClientAccess();
-  const analytics = canDisplayEscalaAction(access, "report.analytics", input.branchCode);
+  const analytics = canReadEscalaCoverage(access, input.branchCode);
   const diagnostics = useActiveDiagnostics(input, validation?.issues, active);
   const emptySectors = useMemo(() => active && input.assignments.some(record => record.kind === "WORK" || record.kind === "DUTY") ? sectorPresenceGaps(input) : [], [input, active]);
   const sundayCounts = useMemo(() => monthlySundays(input), [input]);

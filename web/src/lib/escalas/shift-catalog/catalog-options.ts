@@ -1,14 +1,14 @@
 import { prisma } from "@/lib/prisma";
 import { getEscala } from "../service";
 import { requireEscalaCapability, type EscalaActor } from "../access";
-import { loadEscalaApproval } from "../approved-policy-service";
-import { approvedShiftIdsForEmployee } from "../approved-policy";
 import { stableEscalaJson } from "../operational-input-policy";
 import { EscalaError } from "../errors";
 import { canAssignCatalogShift } from "./reference-choices";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock } from "./domain";
 import { turnoCatalogOptionsSchema, type TurnoCatalogOptionsRequest, type TurnoCatalogOptionsDto } from "./flow-contracts";
 import type { TurnoCatalogEntryDto } from "./contracts";
+import { catalogApproval, contextualCatalogReferences, localCatalogOptions } from "./local-options";
+import { resolveManualShiftWindow } from "./manual-override";
 
 async function eligibleContext(actor: EscalaActor, request: TurnoCatalogOptionsRequest) {
   const workspace = await getEscala(actor, request.workspaceId);
@@ -17,22 +17,19 @@ async function eligibleContext(actor: EscalaActor, request: TurnoCatalogOptionsR
   if (workspace.status !== "DRAFT") throw new EscalaError(409, "TURNO_PUBLISHED_IMMUTABLE", "Abra uma proposta em rascunho para atribuir turnos.");
   const employee = workspace.input.employees.find(person => person.id === request.employeeId);
   if (!employee) throw new EscalaError(404, "TURNO_EMPLOYEE_NOT_FOUND", "O colaborador não pertence a esta revisão.");
-  if (request.effectiveFrom < workspace.input.startDate || request.effectiveUntil > workspace.input.endDate
-    || request.effectiveFrom < employee.activeFrom || (employee.activeUntil && request.effectiveUntil > employee.activeUntil)) {
-    throw new EscalaError(400, "TURNO_DATES_OUTSIDE_PLAN", "Confira o período do planejamento e o vínculo da pessoa.");
-  }
+  const window = resolveManualShiftWindow(workspace.input, employee, request.effectiveFrom, request.effectiveUntil);
+  const approval = await catalogApproval(actor, workspace);
   let permitted: Set<string> | null = null;
   if (!actor.admin) {
-    const approval = workspace.approvedPolicyVersionId
-      ? await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input) : null;
-    const ids = approval ? approvedShiftIdsForEmployee(approval.snapshot, employee) : new Set(employee.shiftIds);
-    permitted = new Set((approval?.snapshot.seed.shifts ?? workspace.input.shifts).flatMap(shift => {
+    permitted = new Set(contextualCatalogReferences(workspace, employee, approval).flatMap(shift => {
       const result = markingsFromShift(shift);
-      return ids.has(shift.id) && result.ok ? [markingKey(result.markings)] : [];
+      return result.ok ? [markingKey(result.markings)] : [];
     }));
   }
-  if (!canAssignCatalogShift(employee)) permitted = new Set();
-  return { workspace, permitted };
+  const eligible = canAssignCatalogShift(employee);
+  if (!eligible) permitted = new Set();
+  const local = eligible && !actor.admin ? (await localCatalogOptions(actor, workspace, employee, window, approval)).map(({ entry }) => entry) : [];
+  return { workspace, permitted, local, window };
 }
 
 export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCatalogOptionsRequest): Promise<TurnoCatalogOptionsDto> {
@@ -44,11 +41,16 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
     return { firstIn, firstOut, secondIn, secondOut };
   });
   const search = request.search.toLocaleLowerCase("pt-BR");
+  const numericCursor = typeof request.cursor === "number" ? request.cursor : 0;
+  const localOffset = typeof request.cursor === "string" ? Number(request.cursor.slice(2)) : 0;
+  if (actor.admin && typeof request.cursor === "string") {
+    throw new EscalaError(400, "TURNO_INVALID_OPTIONS", "A paginação desta consulta não corresponde às opções disponíveis.");
+  }
   // Filtering before paging avoids presenting a global page as a contextual result.
   const entries: TurnoCatalogEntryDto[] = [];
-  let cursor = request.cursor;
+  let cursor = actor.admin ? numericCursor : 0;
   if (tuples === null || tuples.length) {
-    while (entries.length <= request.limit) {
+    while (!actor.admin || entries.length <= request.limit) {
       const rows = await prisma.shiftCatalogEntry.findMany({ where: { tenantId: actor.tenantId, archivedAt: null, code: { gt: cursor },
         ...(tuples ? { OR: tuples } : {}) }, orderBy: { code: "asc" }, take: 100,
         select: { code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true } });
@@ -61,7 +63,7 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
           if (!search || `${row.code} ${name}`.toLocaleLowerCase("pt-BR").includes(search)) entries.push({ code: row.code, name, markings });
         }
       }
-      if (rows.length < 100 || entries.length > request.limit) break;
+      if (rows.length < 100 || actor.admin && entries.length > request.limit) break;
       const next = rows.at(-1)?.code ?? cursor;
       if (next <= cursor) throw new EscalaError(503, "TURNO_OPTIONS_UNAVAILABLE", "Não foi possível continuar a consulta.");
       cursor = next;
@@ -69,11 +71,26 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
   }
   const latest = await eligibleContext(actor, request);
   if (initial.workspace.approvedPolicyVersionId !== latest.workspace.approvedPolicyVersionId
+    || initial.window.effectiveUntil !== latest.window.effectiveUntil
+    || stableEscalaJson(initial.local) !== stableEscalaJson(latest.local)
     || stableEscalaJson(initial.permitted === null ? null : [...initial.permitted].sort()) !== stableEscalaJson(latest.permitted === null ? null : [...latest.permitted].sort())) {
     throw new EscalaError(409, "TURNO_OPTIONS_CHANGED", "A configuração mudou. Consulte as opções novamente.");
   }
-  const page = entries.slice(0, request.limit);
+  const globalMarks = new Set(entries.map(entry => markingKey(entry.markings)));
+  const local = initial.local.filter(entry => {
+    const key = markingKey(entry.markings);
+    if (globalMarks.has(key) || search && !entry.name.toLocaleLowerCase("pt-BR").includes(search)) return false;
+    globalMarks.add(key);
+    return true;
+  }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.branchShiftId.localeCompare(b.branchShiftId));
+  const globals = typeof request.cursor === "string" ? [] : entries.filter(entry => entry.code > numericCursor);
+  const combined = [...globals, ...local.slice(localOffset)];
+  const page = combined.slice(0, request.limit);
+  const last = page.at(-1);
+  const nextCursor = combined.length > request.limit && last
+    ? last.code === null ? `L:${localOffset + page.length - globals.length}` : String(last.code)
+    : null;
   return { context: { workspaceId: request.workspaceId, revision: request.expectedRevision, employeeId: request.employeeId,
-    effectiveFrom: request.effectiveFrom, effectiveUntil: request.effectiveUntil }, entries: page,
-    nextCursor: entries.length > request.limit ? String(page.at(-1)?.code) : null, pageSize: request.limit };
+    effectiveFrom: initial.window.effectiveFrom, effectiveUntil: initial.window.effectiveUntil }, entries: page,
+    nextCursor, pageSize: request.limit };
 }
