@@ -3,11 +3,11 @@ import { proposeAutomaticCoverage } from "./automatic-coverage";
 import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
 import { fitProposalToClosing, fitsStoreClosing, storeClosingMinutes } from "./store-hours";
 import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
-import { usesFixedWeekendProfile } from "./rest-configuration";
+import { FIXED_WEEKEND_STANDARD_MARKS, usesFixedWeekendProfile, usesFixedWeekendStandardClock } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./types";
 
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
-import { materializeManualShiftOverrides } from "./shift-catalog/manual-override";
+import { manualCatalogShift, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { exceedsShiftWorkBlock, MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
 import { workforceClock } from "./workforce-clock";
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
@@ -33,6 +33,17 @@ function shiftId(shift: EscalaShift): string {
   let hash = 2166136261;
   for (const character of preparedShiftSignature(shift)) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
   return `prep-${(hash >>> 0).toString(16)}`;
+}
+
+export function fixedWeekendClockReference(input: EscalaInput, person: EscalaEmployee): EscalaShift | undefined {
+  return usesFixedWeekendStandardClock(input, person) ? manualCatalogShift({ shiftId: "branch-weekend-standard", catalogCode: null,
+    markings: FIXED_WEEKEND_STANDARD_MARKS, effectiveFrom: input.startDate, effectiveUntil: input.endDate }) : undefined;
+}
+
+/** REST_ONLY can reuse an existing clock derived from the standard without changing its marks. */
+export function keepsClockAfterFirstEntry(reference: EscalaShift, shift: EscalaShift): boolean {
+  return preparedShiftSignature(reference) === preparedShiftSignature({ ...shift, segments: shift.segments.map((segment, index) =>
+    index === 0 ? { ...segment, start: reference.segments[0].start } : segment) });
 }
 
 function defaultShift(): EscalaShift {
@@ -354,8 +365,9 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     if ((person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return { ...person, planningEnabled: true, planningExclusionReason: undefined, shiftIds: [] };
     const configured = workforceClock(person, shifts);
     const source = configured ?? originalShift(person);
+    const branchClock = fixedWeekendClockReference(input, person);
     const originalShiftIds = !person.sourceSchedule ? person.manualShiftBaseIds ?? person.originalShiftIds : undefined;
-    const base = person.sourceSchedule ? (source ? [source] : []) : (originalShiftIds ?? person.shiftIds)
+    const base = branchClock ? [branchClock] : person.sourceSchedule ? (source ? [source] : []) : (originalShiftIds ?? person.shiftIds)
       .filter(id => !isGeneratedMixed42Shift(id)).map(id => shifts.get(id))
       .filter((shift): shift is EscalaShift => Boolean(shift));
     // Never silently turn a short/undefined imported contract into a full-time journey.
@@ -365,7 +377,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     if (needsDefault && (entryOnly || missingSchedule === "EXCLUDE")) return { ...person, planningEnabled: false,
       planningExclusionReason: !base.length ? "Horário não definido no FPRE136" : "Jornada curta: não ampliada automaticamente" };
     const sources = needsDefault ? [defaultShift()] : base;
-    const existing = new Map([...person.shiftIds, ...(entryOnly ? person.originalShiftIds ?? [] : [])].flatMap(id => {
+    const existing = new Map([...(branchClock ? shifts.keys() : []), ...(entryOnly ? person.originalShiftIds ?? [] : []), ...person.shiftIds].flatMap(id => {
       const shift = shifts.get(id);
       return shift ? [[preparedShiftSignature(shift), shift] as const] : [];
     }));
@@ -394,7 +406,8 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
           minimumMealMinutes(input.policy, target, input.simulation), maximumMealMinutes(input.policy, input.startDate), true, existing);
     }));
     // Old drafts lacking provenance cannot recover discarded manual references.
-    const retainedOriginalIds = configured ? person.originalShiftIds : (entryOnly && !person.sourceSchedule) || person.manualShiftOverrides?.length
+    const retainedOriginalIds = configured || (branchClock && person.sourceSchedule && person.originalShiftIds) ? person.originalShiftIds
+      : (entryOnly && !person.sourceSchedule) || person.manualShiftOverrides?.length
       ? person.originalShiftIds ?? [...person.shiftIds] : needsLong && !person.sourceSchedule
       ? originalShiftIds ?? (!person.shiftIds.some(isGeneratedMixed42Shift) ? [...person.shiftIds] : undefined)
       : undefined;

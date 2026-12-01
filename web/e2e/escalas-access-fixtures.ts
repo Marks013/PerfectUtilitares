@@ -150,7 +150,8 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
       for (const id of identities) await attempt(`account ${id}`, async () => {
         // REVOKE keeps approvedById/FK Restrict. Block this historical identity; never delete it or its tenant indirectly.
         if (retainedApprovers.has(id)) expect((await root.request.patch(`/api/admin/users/${id}`, { headers, data: { status: "BLOCKED" } })).status()).toBe(200);
-        else expect((await root.request.delete(`/api/admin/users/${id}`, { headers })).status()).toBe(200);
+        // The first DELETE can spend most of the default 15 s compiling this route in isolation.
+        else expect((await root.request.delete(`/api/admin/users/${id}`, { headers, timeout: 40_000 })).status()).toBe(200);
       });
     } finally {
       for (const [index, context] of contexts.entries()) await attempt(`context ${index}`, () => context.close());

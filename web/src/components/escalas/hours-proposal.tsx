@@ -9,7 +9,7 @@ import { effectiveWeeklyMinutes } from "@/lib/escalas/labor-rules";
 import { planningWeekDates } from "@/lib/escalas/dates";
 import { sortEmployees } from "@/lib/escalas/order";
 import { planningWeeklyHours, requiresWorkBlockBalance } from "@/lib/escalas/preparation";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
@@ -110,7 +110,10 @@ function ManualHoursProposal({ input, disabled, onChange }: HoursProposalProps) 
   }
   return <details className={panelClass} aria-labelledby="escala-adjust-hours-title">
     <summary id="escala-adjust-hours-title" className={styles.disclosureTrigger}>{fixedWeekend ? "Conferir horários da equipe" : `Horários para ${input.defaultWeeklyHours}h · conferir ou ajustar manualmente`}</summary>
-    {fixedWeekend ? <p className={styles.muted}>Confira os horários de referência. Use a geração de propostas para ajustar só a entrada e manter a saída e o intervalo.</p> : <>
+    {fixedWeekend ? <>
+      {hasFixedWeekendBranch(input) && <p className="text-sm font-semibold">Referência da filial de segunda a sexta, {FIXED_WEEKEND_STANDARD_MARKS[0]}–{FIXED_WEEKEND_STANDARD_MARKS[1]} e {FIXED_WEEKEND_STANDARD_MARKS[2]}–{FIXED_WEEKEND_STANDARD_MARKS[3]}.</p>}
+      <p className={styles.muted}>Use a geração de propostas para ajustar só a entrada e manter a saída e o intervalo.</p>
+    </> : <>
     <p className={styles.muted}>O padrão compara alternativas de entrada e saída conforme a jornada e a cobertura disponível. Sem grade, prepara referências, sem prometer cobertura. Abra esta área somente para comparar os originais ou fazer um ajuste manual. Intervalos e dias bloqueados são preservados.</p>
     {mixed ? <p className={styles.muted}>Com setores em jornada mista, use {input.generationMode === "HOURS_ONLY" ? "Gerar referências de horários ou Gerar proposta de horários" : "Gerar escala e horários"} para preparar as duas durações. Para voltar ao ajuste uniforme manual, desmarque os setores.</p> : timed ? <fieldset disabled={disabled} className="flex flex-wrap items-end gap-3">
       <Field label="Como ajustar os horários?">{id => <select id={id} className={controlClass} value={anchor} onChange={event => setAnchor(event.target.value as Anchor)}>

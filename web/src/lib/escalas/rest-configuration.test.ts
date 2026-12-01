@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { fixedRestConfigurationError, fixedRestProjection, fixedRestSlots, withFixedRestSlots } from "./fixed-rest";
-import { applyBranchRestCalendar, applyFixedWeekendProfile, fixedWeekendEditIssue, variableRestGroups, variableRestIssues, withBranchPlanningDefaults } from "./rest-configuration";
+import { applyBranchRestCalendar, applyFixedWeekendProfile, fixedWeekendEditIssue, usesFixedWeekendStandardClock, variableRestGroups, variableRestIssues, withBranchPlanningDefaults } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation";
 import { generationScenarioBasis } from "./hours-reference";
@@ -36,6 +36,16 @@ describe("explicit personal rest configuration", () => {
     for (const input of [{ ...fixture("16"), branchName: "Multi Atacado" }, fixture("10")]) {
       expect(withBranchPlanningDefaults(input)).toBe(input);
     }
+  });
+  it("recognizes only controlled branch-level clocks, including legacy clocks with registered references", () => {
+    const branch = { ...fixture("10"), branchName: "Atacado" };
+    const legacy = { ...branch.employees[0], weeklyHoursMode: "BRANCH" as const };
+    expect(usesFixedWeekendStandardClock(branch, legacy)).toBe(true);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, shiftIds: [] })).toBe(false);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, scheduleMode: "MISSING" })).toBe(false);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, scheduleMode: "UNTIMED" })).toBe(false);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, weeklyHoursMode: "INDIVIDUAL" })).toBe(false);
+    expect(usesFixedWeekendStandardClock({ ...branch, branchCode: "16", branchName: "Multi Atacado" }, legacy)).toBe(false);
   });
   it("allows a weekday closure and preserves legacy entries, but rejects new variable leaves or weekend work", () => {
     const before = { ...fixture("01"), branchName: "Matriz" };

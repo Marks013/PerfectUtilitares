@@ -5,6 +5,10 @@ import { paidMinutes } from "./generation-references";
 import { prepareRoster } from "./preparation";
 import type { EscalaInput } from "./types";
 
+const standardSegments: EscalaInput["shifts"][number]["segments"] = [
+  { start: 456, end: 690, kind: "WORK" }, { start: 690, end: 810, kind: "BREAK" }, { start: 810, end: 1080, kind: "WORK" },
+];
+
 function fixture(): EscalaInput {
   const input = newInput("02", "Teste", "2026-11", 42);
   input.shifts = [{ id: "source", name: "Importado", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] }];
@@ -46,24 +50,31 @@ describe("stable endpoint selection in clock generation", () => {
     expect(result.employees[0].fixedImportedShiftId).toBeTruthy();
     expect(result.shifts.find(shift => shift.id === result.employees[0].fixedImportedShiftId)?.segments).toEqual(input.shifts[0].segments);
   });
-  it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("mantém todas as batidas salvo a primeira entrada nas sugestões: %s", mode => {
+  it.each([["01", "Matriz", "DAYS_AND_HOURS"], ["10", "Atacado", "HOURS_ONLY"]] as const)(
+    "usa as quatro batidas de 42h em %s %s no modo %s", (code, name, mode) => {
     const input = fixture();
-    input.branchCode = "01";
-    input.branchName = "Matriz";
+    input.branchCode = code;
+    input.branchName = name;
     input.generationMode = mode;
+    input.shifts.push({ id: "padrao-registrado", name: "Horário cadastrado", segments: standardSegments });
+    input.employees.push({ ...input.employees[0], id: "sem-controle", registration: "2", scheduleMode: "UNTIMED", shiftIds: [] });
+    input.employees.push({ ...input.employees[0], id: "individual", registration: "3", weeklyHoursMode: "INDIVIDUAL", weeklyHours: 40 });
     const snapshot = structuredClone(input);
     const result = prepareGeneration(input).input;
     const shift = result.shifts.find(shift => shift.id === result.employees[0].fixedImportedShiftId);
-    expect(shift?.segments).toEqual([{ ...input.shifts[0].segments[0], start: 456 }, ...input.shifts[0].segments.slice(1)]);
+    expect(shift).toMatchObject({ id: "padrao-registrado", segments: standardSegments });
     expect(result.employees[0].fixedOffDays).toEqual([5, 6]);
+    expect(result.employees[0].sourceSchedule).toEqual(input.employees[0].sourceSchedule);
+    expect(result.employees[1]).toMatchObject({ scheduleMode: "UNTIMED", shiftIds: [] });
+    expect(result.employees[2]).toMatchObject({ weeklyHoursMode: "INDIVIDUAL", weeklyHours: 40, shiftIds: ["source"] });
     expect(input).toEqual(snapshot);
   });
   it("bloqueia sugestão inviável em vez de refazer intervalo e saída no perfil de entrada única", () => {
     const input = fixture();
     input.branchCode = "10";
-    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    input.branchName = "Atacado";
     input.generationMode = "DAYS_AND_HOURS";
-    input.storeClosingMinutes = 1019;
+    input.storeClosingMinutes = 1079;
     const original = structuredClone(input);
     expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_FIRST_ENTRY_CONFLICT" }));
     expect(input).toEqual(original);
@@ -74,7 +85,7 @@ describe("stable endpoint selection in clock generation", () => {
     const input = { ...newInput("01", "Matriz", "2026-12", 44), shifts: original.shifts, employees: original.employees };
     input.employees[0].weeklyHours = 44;
     const [source] = input.shifts;
-    const saved = { ...source, id: "salvo-42", segments: [{ ...source.segments[0], start: 456 }, ...source.segments.slice(1)] };
+    const saved = { ...source, id: "salvo-42", segments: standardSegments };
     input.shifts.push(saved);
     input.employees[0].shiftIds.push(saved.id);
     input.employees[0].fixedImportedShiftId = saved.id;
@@ -82,13 +93,14 @@ describe("stable endpoint selection in clock generation", () => {
     const allowed = result.shifts.filter(shift => result.employees[0].shiftIds.includes(shift.id));
     expect(allowed).toContainEqual(saved);
     expect(allowed.map(paidMinutes).sort()).toEqual([504, 528]);
-    expect(allowed.every(shift => JSON.stringify(shift.segments.slice(1)) === JSON.stringify(source.segments.slice(1)))).toBe(true);
+    for (const shift of allowed) expect(shift.segments.slice(1)).toEqual(standardSegments.slice(1));
+    expect(allowed.find(shift => paidMinutes(shift) === 528)?.segments[0].start).toBe(432);
   });
 
   it("mantém o dia de 9h do regime misto mesmo com referência normal de 8h já salva", () => {
     const input = fixture();
     input.branchCode = "10";
-    input.branchName = "Atacado";
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
     input.mixed42Sectors = ["Loja"];
     input.policy.mealIntervalAgreement = { maximumMinutes: 180, validFrom: "", validUntil: "", reviewed: false, reviewedBy: "", source: "" };
     const person = input.employees[0];
@@ -126,6 +138,40 @@ describe("stable endpoint selection in clock generation", () => {
     expect(result.shifts).toContainEqual(other);
     const allowed = result.shifts.filter(shift => result.employees[0].shiftIds.includes(shift.id));
     expect(allowed.map(paidMinutes).sort()).toEqual([504, 528]);
-    expect(allowed.map(shift => shift.segments.slice(1))).toEqual([input.shifts[0].segments.slice(1), input.shifts[0].segments.slice(1)]);
+    expect(allowed.map(shift => shift.segments.slice(1))).toEqual([standardSegments.slice(1), standardSegments.slice(1)]);
+  });
+
+  it("só permite gerar folgas mantendo o padrão da filial já cadastrado", () => {
+    const input = fixture();
+    input.branchCode = "10";
+    input.branchName = "Atacado";
+    input.generationMode = "REST_ONLY";
+    input.shifts[0].segments[2].end = 1044; // 08:24 de trabalho, mas saída e refeição não são as da filial.
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    input.shifts.push({ id: "padrao", name: "Padrão", segments: standardSegments });
+    input.employees[0].shiftIds.push("padrao");
+    const result = prepareGeneration(input).input;
+    expect(result.employees[0]).toMatchObject({ shiftIds: ["padrao"], fixedImportedShiftId: "padrao" });
+    expect(result.shifts.find(shift => shift.id === "padrao")?.segments).toEqual(standardSegments);
+  });
+
+  it("mantém a seleção manual fora do domínio do padrão e só na data autorizada", () => {
+    const input = fixture(), [person] = input.employees;
+    input.branchCode = "01";
+    input.branchName = "Matriz";
+    input.generationMode = "HOURS_ONLY";
+    const day = "2026-11-03";
+    const selection = { shiftId: "escolha-datada", catalogCode: 1500, effectiveFrom: day, effectiveUntil: day,
+      markings: ["08:00", "12:00", "13:00", "17:24"] as const };
+    person.manualShiftOverrides = [selection];
+    person.manualShiftBaseIds = ["source"];
+    input.assignments = [{ employeeId: person.id, date: day, kind: "WORK", shiftId: selection.shiftId, locked: false }];
+    const result = prepareGeneration(input).input;
+    const [prepared] = result.employees;
+    expect(prepared.manualShiftOverrides).toEqual([selection]);
+    expect(prepared.manualShiftByDate).toEqual({ [day]: selection.shiftId });
+    expect(prepared.shiftIds).not.toContain(selection.shiftId);
+    expect(result.assignments).toEqual(input.assignments);
+    expect(result.shifts.find(shift => shift.id === prepared.fixedImportedShiftId)?.segments).toEqual(standardSegments);
   });
 });

@@ -1363,14 +1363,24 @@ describe("Escalas revision service", () => {
 
   it("replaces a legacy Matriz draft with a signed weekend-fixed proposal and preserves its recorded absence", async () => {
     const value = { ...input(), branchCode: "01", branchName: "Matriz", generationMode: "DAYS_AND_HOURS" as const };
+    value.employees[0].weeklyHoursMode = "BRANCH";
+    value.employees[0].scheduleMode = "TIMED";
     const absence = { employeeId: "e1", date: "2026-10-29", kind: "ABSENCE" as const, absenceSource: "MANUAL" as const, locked: true };
     const complete = value.assignments.map(day => day.date === absence.date ? absence : day);
     value.assignments = [absence];
     value.policy.holidayRestAllowed = false;
     value.policy.holidayDates = ["2026-10-31"];
-    value.demands = value.demands.filter(day => day.date !== absence.date);
+    value.demands = value.demands.filter(day => day.date !== absence.date).map(day => ({ ...day, end: 690 }));
     useCurrent(value);
-    mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: complete, wallTimeSeconds: 0.1, message: "Proposta" });
+    let solved = complete;
+    mocks.solve.mockImplementation(async (candidate: EscalaInput) => {
+      const shiftId = candidate.employees[0].shiftIds[0];
+      expect(candidate.shifts.find(shift => shift.id === shiftId)?.segments).toEqual([
+        { start: 456, end: 690, kind: "WORK" }, { start: 690, end: 810, kind: "BREAK" }, { start: 810, end: 1080, kind: "WORK" },
+      ]);
+      solved = complete.map(day => day.kind === "WORK" ? { ...day, shiftId } : day);
+      return { status: "FEASIBLE", assignments: solved, wallTimeSeconds: 0.1, message: "Proposta" };
+    });
     const proposal = await generateEscala(actor, "w1", 1);
     expect(proposal.validation.valid).toBe(true);
     expect(proposal.proposalInput.employees[0].fixedOffDays).toEqual([5, 6]);
@@ -1379,7 +1389,7 @@ describe("Escalas revision service", () => {
     expect(proposal.proposalProof).toEqual(expect.any(String));
     const saved = await saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
     expect(saved).toMatchObject({ status: "DRAFT", revision: 2 });
-    expect(saved.input.assignments).toEqual(complete);
+    expect(saved.input.assignments).toEqual(solved);
   });
   it("permits internal publication with documentary warnings but still rejects operational violations", async () => {
     const pending = { ...input(), simulation: true };

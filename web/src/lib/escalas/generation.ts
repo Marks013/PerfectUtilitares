@@ -8,7 +8,7 @@ import { applyRestEligibility, isAdministrativeEscalaSector, isEscalaPlanningPar
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { dateRange, planningWeekDates, workbookHistoryDates } from "./dates";
 import { effectiveWeeklyHours, effectiveWorkDayLimit, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
-import { automaticShiftAlternatives, importedShiftReference, isAutomaticPreparedShift, isGeneratedMixed42Shift, planningWeeklyHours, preparedShiftSignature, prepareRoster, proposeCoverage, refreshProposedWorkBlocks, stableShiftReferences } from "./preparation";
+import { automaticShiftAlternatives, fixedWeekendClockReference, importedShiftReference, isAutomaticPreparedShift, isGeneratedMixed42Shift, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature, prepareRoster, proposeCoverage, refreshProposedWorkBlocks, stableShiftReferences } from "./preparation";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaEmployee, EscalaGenerationPreparation, EscalaInput, EscalaShift } from "./types";
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
@@ -87,7 +87,8 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     const hours = reference.weeklyHours;
     const weekHours = weeks.filter(week => person.activeFrom <= week[week.length - 1] && (!person.activeUntil || person.activeUntil >= week[0]))
       .map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
-    const imported = configured ?? importedShiftReference(person);
+    const branchClock = fixedWeekendClockReference(input, person);
+    const imported = branchClock ?? configured ?? importedShiftReference(person);
     const compatibleImport = Boolean(imported && weekHours.length && weekHours.every(week => paidMinutes(imported) === week * 12));
     // A legacy short-clock marker must not activate mixed hours only after the clock choice is frozen.
     if (compatibleImport) person.simulationDailyMinutes = undefined;
@@ -121,7 +122,8 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     if (input.generationMode === "REST_ONLY") {
       // Only select an existing reference. Rebalancing blocks, moving clocks, or
       // converting a 6×1 journey are hour changes and require the other mode.
-      const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift));
+      const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
+        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift)));
       if (usesBaseReference && ([...targets].some(target => !usable.some(shift => paidMinutes(shift) === target))
         || mixedWeeks && !usable.some(isMixed42LongShift))) {
         throw new EscalaError(422, "ESCALA_REST_ONLY_CLOCK_REQUIRED",
@@ -130,8 +132,9 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
       const saved = savedOrdinaryClocks.get(person.id);
       const active = (id: string | undefined) => usable.find(shift => shift.id === id && targets.has(paidMinutes(shift)));
       const preferred = active(original.fixedImportedShiftId) ?? (saved?.size === 1 ? active([...saved][0]) : undefined)
-        ?? (imported && usable.find(shift => targets.has(paidMinutes(shift)) && preparedShiftSignature(shift) === preparedShiftSignature(imported)));
-      return { ...restOnlyReferences({ ...person, ...reference }, shifts), fixedImportedShiftId: !mixedWeeks && targets.size === 1 ? preferred?.id : undefined };
+        ?? (imported && usable.find(shift => targets.has(paidMinutes(shift)) && (branchClock || preparedShiftSignature(shift) === preparedShiftSignature(imported))));
+      const refs = branchClock ? { ...person, ...reference, shiftIds: usable.map(shift => shift.id) } : restOnlyReferences({ ...person, ...reference }, shifts);
+      return { ...refs, fixedImportedShiftId: !mixedWeeks && targets.size === 1 ? preferred?.id : undefined };
     }
     if (!entryOnly && imported && compatibleImport && !mixedWeeks && !exceedsShiftWorkBlock(imported)
       && mealMinutes(imported) >= minimumMealMinutes(input.policy, paidMinutes(imported), input.simulation)
