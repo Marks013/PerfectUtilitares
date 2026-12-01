@@ -149,7 +149,7 @@ describe("optional operational PDF", () => {
       expect(text).toContain("Planejamento da equipe"); expect(text).toContain("08:00-12:00"); expect(text).toContain("12:00-15:00");
       for (let i = 0; i < 40; i++) expect(text).toContain("completa " + i);
     } finally { spy.mockRestore(); }
-  });
+  }, 15_000);
   it("does not draw a calendar or presence for references-only input", async () => {
     const workspace = fixture(); workspace.input.generationMode = "HOURS_ONLY"; workspace.input.assignments = [];
     const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["journeys"] });

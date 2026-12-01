@@ -133,7 +133,7 @@ const malformedContexts: { label: string; context: unknown; access?: "ACCOUNT" }
   { label: "account global flag without administrator", access: "ACCOUNT", context: { ...administrator, administrator: false } },
   { label: "account administrator without global flag", access: "ACCOUNT", context: { ...administrator, allBranches: false } },
   { label: "non-admin account administrative capability", access: "ACCOUNT", context: { ...operatorContext(), channel: "ACCOUNT", branches: [{ code: "02", label: "Filial 02", capabilities: ["settings.manage"] }] } },
-  ...["workspace.publish", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"].map(capability => ({
+  ...["workspace.reopen", "workspace.unlock", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"].map(capability => ({
     label: `nominal forbidden ${capability}`, context: { ...operatorContext(), branches: [{ code: "02", label: "Filial 02", capabilities: [capability] }] },
   })),
 ];
@@ -239,13 +239,17 @@ describe("real entry page with scoped context", () => {
 });
 
 describe("real nominal boundary and session client", () => {
-  it("submits only username and mounts the returned provider on success", async () => {
+  it("submits only username and mounts the granted nominal publication and XLSX capabilities", async () => {
     await mount(<EscalaAccessBoundary initialAccess={null}><EscalasWorkspace /></EscalaAccessBoundary>);
-    vi.mocked(fetch).mockResolvedValueOnce(reply(200, operatorResponse())); fill("  Operador sintético  ");
+    const response = operatorResponse(), grant = response.context.branches[0];
+    const context: EscalaClientAccess = { ...response.context, branches: [
+      { ...grant, capabilities: [...grant.capabilities, "workspace.publish", "import.schedule.xlsx"] },
+    ] };
+    vi.mocked(fetch).mockResolvedValueOnce(reply(200, { ...response, context })); fill("  Operador sintético  ");
     await submit(); await settle();
     expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ username: "Operador sintético" });
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/escalas/access/session");
-    expect(mocks.workspace).toHaveBeenLastCalledWith(operatorContext()); expect(html).toContain("Planejamento protegido");
+    expect(mocks.workspace).toHaveBeenLastCalledWith(context); expect(html).toContain("Planejamento protegido");
     expect(html).not.toContain("Nome cadastrado"); expect(html).not.toContain("tenantId");
   });
   it("uses an account response as the whole context without unioning the submitted name", async () => {
