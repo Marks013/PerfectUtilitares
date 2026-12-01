@@ -17,8 +17,14 @@ function BuildVersion() {
   if (!/^[a-f0-9]{40}$/.test(revision)) return null;
   const buildTime = new Date(process.env.BUILD_DATE ?? "");
   const hasBuildTime = Number.isFinite(buildTime.valueOf()) && buildTime.valueOf() > 0;
-  return <p className="tabular-nums">Build <code>{revision.slice(0, 12)}</code>{hasBuildTime &&
-    <> · <time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)</>}</p>;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 leading-relaxed tabular-nums">
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--app-border)] px-2 py-0.5">
+        Build <code className="font-medium text-[color:var(--app-fg)]">{revision.slice(0, 12)}</code>
+      </span>
+      {hasBuildTime && <span><time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)</span>}
+    </p>
+  );
 }
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
@@ -107,11 +113,8 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
         {children}
       </main>
       <footer className="relative z-10 mx-auto max-w-7xl px-4 pb-8 sm:px-6">
-        <div className="flex flex-col gap-3 border-t border-[color:var(--app-border)] pt-5 text-xs text-[color:var(--app-muted)] sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <p>PerfectUtilitares · ferramentas online para tarefas do dia a dia.</p>
-            <BuildVersion />
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t border-[color:var(--app-border)] pt-5 text-xs leading-relaxed text-[color:var(--app-muted)]">
+          <p>PerfectUtilitares · ferramentas online para tarefas do dia a dia.</p>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Informações legais">
             <Link href="/privacidade" className="hover:text-[color:var(--app-fg)]">
               Privacidade
@@ -126,6 +129,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
               Contato
             </Link>
           </nav>
+          <BuildVersion />
         </div>
       </footer>
     </div>
