@@ -214,6 +214,8 @@ test("catalog choices, two files and a revision conflict use real saved data", a
     expect(afterConflict.input.assignments).toEqual(afterSwap.input.assignments);
     expect(afterConflict.input.employees.find(person => person.id === "person")?.shiftIds).toEqual(afterSwap.input.employees.find(person => person.id === "person")?.shiftIds);
   } finally {
+    // Only extend the budget after the functional scenario, for cold administrative cleanup routes.
+    test.setTimeout(210_000);
     const response = await page.request.get("/api/escalas?id=" + workspace.id);
     if (response.status() !== 404) {
       expect(response.status()).toBe(200);
