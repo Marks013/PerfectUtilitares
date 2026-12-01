@@ -24,9 +24,9 @@ type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];
 const choiceKey = (entry: ShiftChoice) => entry.code === null ? entry.branchShiftId : `code:${entry.code}`;
 const choiceTarget = (entry: ShiftChoice) => entry.code === null ? { branchShiftId: entry.branchShiftId } : { catalogCode: entry.code };
 function validShiftChoice(entry: ShiftChoice) {
+  if (!entry || entry.unavailableReason !== undefined && typeof entry.unavailableReason !== "string") return false;
   return entry?.code === null ? typeof entry.branchShiftId === "string" && /^(?:branch|workspace):.+$/.test(entry.branchShiftId)
     && typeof entry.name === "string" && Array.isArray(entry.markings) && entry.markings.length === 4
-    && (entry.unavailableReason === undefined || typeof entry.unavailableReason === "string")
     && entry.markings.every(mark => typeof mark === "string" && clockMinutes(mark) !== null)
     : validCatalogEntry(entry);
 }
@@ -89,7 +89,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const invalidateTask = task.invalidate, runTask = task.run;
   const queryKey = JSON.stringify([workspace.id, workspace.revision, employee.id, from, until, search, retry]);
   const entries = page?.key === queryKey ? page.entries : [], cursor = page?.key === queryKey ? page.cursor : null;
-  const chosen = entries.find(entry => choiceKey(entry) === selection), currentPreview = preview?.key === `${queryKey}:${selection}` ? preview.value : null;
+  const chosen = entries.find(entry => choiceKey(entry) === selection && !entry.unavailableReason), currentPreview = preview?.key === `${queryKey}:${selection}` ? preview.value : null;
   const enabled = !disabled && workspace.canEdit && workspace.status === "DRAFT" && employee.planningEnabled !== false && employee.scheduleMode !== "MISSING" && employee.scheduleMode !== "UNTIMED" && Boolean(employee.shiftIds.length && dates.length);
   const showReview = enabled && currentPreview !== null;
   useEffect(() => {
@@ -163,7 +163,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       {entries.length > 0 && <fieldset className={local.filterOptions}>
         <legend className={styles.fieldLabel}>Novo turno</legend>
         <ul className={local.rows}>{entries.map(entry => {
-          const unavailable = entry.code === null ? entry.unavailableReason : undefined;
+          const unavailable = entry.unavailableReason;
           return <li key={choiceKey(entry)}><label className={styles.check}>
             <input type="radio" className={styles.checkInput} name={`permitted-${employee.id}`} disabled={!enabled || Boolean(task.busy) || Boolean(unavailable)}
               checked={selection === choiceKey(entry)} onChange={() => { setSelection(choiceKey(entry)); setPreview(null); }} />

@@ -162,6 +162,22 @@ describe("contextual catalog options with real access and services", () => {
     expect(unavailable.entries).toMatchObject([{ branchShiftId: "branch:base-7h20", unavailableReason: expect.any(String) }]);
     expect((await (await GET(request("&search=10%3A00"))).json()).entries).toEqual([]);
   });
+  it("keeps a duplicated company code searchable but warns when the branch marks that clock as incompatible", async () => {
+    const revision = await state.revision();
+    revision.input.defaultWeeklyHours = 42;
+    revision.input.employees[0].weeklyHoursMode = "BRANCH";
+    const shift = revision.input.shifts[0];
+    state.workforce.mockResolvedValue({ revision: 2, snapshot: { version: 1, people: [], absences: [], catalogs: [
+      { branchCode: "01", shifts: [{ ...shift, id: "local-equivalent" }] },
+    ] } });
+    const response = await GET(request("&search=1500"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ entries: [{ code: 1500, unavailableReason: expect.stringContaining("distribuição semanal") }],
+      nextCursor: null });
+    expect((await (await GET(request("&search=08%3A00"))).json()).entries).toMatchObject([
+      { code: 1500, unavailableReason: expect.any(String) },
+    ]);
+  });
   it("rejects stale revision, missing person, outside dates and revoked approval", async () => {
     expect((await GET(new Request(request().url.replace("expectedRevision=1", "expectedRevision=2")))).status).toBe(409);
     expect((await GET(new Request(request().url.replace("employeeId=e1", "employeeId=foreign")))).status).toBe(404);

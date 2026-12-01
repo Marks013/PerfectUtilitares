@@ -51,9 +51,23 @@ export function canEditBranchRosterDay(assignment: EscalaAssignment) {
   return assignment.locked === false && assignment.kind !== "ABSENCE" && assignment.kind !== "HOLIDAY";
 }
 
-export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee, date: string) {
+export function isFixedRosterRest(input: EscalaInput, person: EscalaEmployee, date: string) {
+  const weekday = dayOfWeek(date);
+  return fixedRestSlots(person).some(slot => slot.enabled && slot.weekday === weekday)
+    || (weekday === 6 && branchClosesOnSunday(input))
+    || (weekday >= 5 && usesFixedWeekendProfile(input));
+}
+
+export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee, date: string, branchScoped = false):
+  { employee: EscalaEmployee; replacements: EscalaAssignment[]; message?: never }
+  | { employee?: never; replacements?: never; message: string } | null {
   const scope = operationalDates(input);
-  if (input.generationMode === "HOURS_ONLY" || usesFixedWeekendProfile(input) || !scope.includes(date)) return null;
+  const selected = input.assignments.find(day => day.employeeId === person.id && day.date === date);
+  if (input.generationMode === "HOURS_ONLY" || usesFixedWeekendProfile(input) || !scope.includes(date)
+    || !isEscalaPlanningParticipant(person) || (person.activeFrom && date < person.activeFrom)
+    || (person.activeUntil && date > person.activeUntil) || holidayRestDates(input).has(date)
+    || (selected && (selected.locked === true || selected.kind === "ABSENCE" || selected.kind === "HOLIDAY"
+      || branchScoped && !canEditBranchRosterDay(selected)))) return null;
   const weekday = dayOfWeek(date);
   const slots = fixedRestSlots(person);
   if (slots.some(slot => slot.enabled && slot.weekday === weekday)) return { message: "Este dia da semana já é uma folga fixa." };
@@ -71,11 +85,41 @@ export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee
   for (const day of input.assignments) {
     if (day.employeeId === person.id && day.kind === "OFF" && week.includes(day.date)) rests.add(day.date);
   }
-  if (!rests.has(date) && rests.size >= 2) {
-    return { message: "Esta semana já tem duas folgas. Troque uma delas na grade e depois fixe o dia escolhido." };
+  const mustReplace = !rests.has(date) && rests.size >= 2;
+  const replacements: EscalaAssignment[] = [];
+  if (mustReplace) {
+    if (rests.size > 2) return { message: "Esta semana já tem mais de duas folgas. Revise os dias antes de fixar uma nova folga." };
+    const protectedDates = new Set([...holidayRestDates(input), ...closed, ...input.policy.closedDates]);
+    const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
+    for (const day of input.assignments) {
+      if (day.employeeId !== person.id || day.kind !== "OFF" || !rests.has(day.date) || day.locked === true
+        || (branchScoped && !canEditBranchRosterDay(day)) || protectedDates.has(day.date) || isFixedRosterRest(input, person, day.date)
+        || (person.activeFrom && day.date < person.activeFrom) || (person.activeUntil && day.date > person.activeUntil)) continue;
+      if (untimed) replacements.push({ employeeId: person.id, date: day.date, kind: "DUTY", locked: false });
+      else {
+        const shiftId = rosterWorkShift(input, person, day.date);
+        if (shiftId) replacements.push({ employeeId: person.id, date: day.date, kind: "WORK", shiftId, locked: false });
+      }
+    }
+    if (!replacements.length) return { message: "Esta semana já tem duas folgas e nenhuma pode ser substituída com segurança. Confira as folgas semanais e o horário do colaborador." };
   }
   slots[available] = { enabled: true, weekday };
-  return { employee: withFixedRestSlots(person, slots) };
+  return { employee: withFixedRestSlots(person, slots), replacements: replacements.sort((a, b) => a.date.localeCompare(b.date)) };
+}
+
+export function applyRosterFixedRest(input: EscalaInput, employeeId: string, date: string, replacementDate?: string, branchScoped = false) {
+  const person = input.employees.find(employee => employee.id === employeeId);
+  const option = person && rosterFixedRestOption(input, person, date, branchScoped);
+  if (!option?.employee) throw new Error(option?.message ?? "Não é possível fixar a folga neste dia.");
+  const fixed = option.employee;
+  const replacement = option.replacements.find(day => day.date === replacementDate);
+  if (option.replacements.length ? !replacement : replacementDate !== undefined) {
+    throw new Error("Escolha uma folga móvel desta semana para substituir. Nenhum dia foi alterado.");
+  }
+  const next = applyRosterChanges(input, [
+    { employeeId, date, kind: "OFF", locked: false }, ...(replacement ? [replacement] : []),
+  ]);
+  return { ...next, employees: next.employees.map(employee => employee.id === employeeId ? fixed : employee) };
 }
 
 /** A confirmed edit never changes another cell or bypasses a previously locked decision. */
@@ -130,6 +174,10 @@ export function swapRosterDays(input: EscalaInput, first: RosterDay, second: Ros
   }
   const person = input.employees.find(employee => employee.id === rest.employeeId);
   if (!person) throw new Error("Selecione um colaborador incluído no planejamento.");
+  if (isFixedRosterRest(input, person, rest.date) || holidayRestDates(input).has(rest.date)
+    || input.policy.closedDates.includes(rest.date)) {
+    throw new Error("Folgas fixas e feriados não entram na troca rápida. Ajuste as folgas semanais primeiro.");
+  }
   const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
   const shiftId = untimed ? undefined : rosterWorkShift(input, person, rest.date, work.employeeId === rest.employeeId ? work.shiftId : undefined);
   if (!untimed && !shiftId) throw new Error("Não há um único horário permitido para retomar o trabalho. Defina o horário do colaborador antes de trocar a folga.");

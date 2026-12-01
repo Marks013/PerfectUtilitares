@@ -80,13 +80,31 @@ describe("monthly roster presentation order", () => {
     const operator: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [branch] };
     const admin: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
     const editor = (access: EscalaClientAccess, date = "2026-12-01") => renderToStaticMarkup(<EscalaAccessProvider value={access}>
-      <CellEditor input={input} employee={employee} date={date} canSetFixedRest canUnlock={false} onApply={vi.fn()} onCancel={vi.fn()} />
+      <CellEditor input={input} employee={employee} date={date} canSetFixedRest canUnlock={false}
+        assignment={input.assignments.find(day => day.employeeId === employee.id && day.date === date)} onApply={vi.fn()} onCancel={vi.fn()} />
     </EscalaAccessProvider>);
+    input.assignments = input.assignments.map(day => day.employeeId === employee.id && day.date === "2026-12-01"
+      ? { ...day, locked: false } : day);
     expect(editor(operator)).toContain("Marcar folga fixa às terças-feiras");
     expect(editor(admin)).toContain("Marcar folga fixa às terças-feiras");
     expect(editor({ ...operator, branches: [{ ...branch, capabilities: ["workspace.save", "schedule.apply"] }] })).not.toContain("Marcar folga fixa");
     expect(editor({ ...operator, branches: [{ ...branch, code: "07" }] })).not.toContain("Marcar folga fixa");
     expect(editor(admin, "2026-12-25")).not.toContain("Marcar folga fixa");
+  });
+
+  it("não esconde a folga fixa no dia de trabalho quando duas folgas já estão marcadas", () => {
+    const input = fixture(), employee = input.employees[0];
+    const date = "2026-12-08", assignment = { employeeId: employee.id, date, kind: "WORK", shiftId: employee.shiftIds[0], locked: false } as const;
+    input.assignments.push(assignment, { employeeId: employee.id, date: "2026-12-09", kind: "OFF", locked: false },
+      { employeeId: employee.id, date: "2026-12-10", kind: "OFF", locked: true });
+    const operator: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.save", "schedule.apply", "employee.manage"] }] };
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={operator}>
+      <CellEditor input={input} employee={employee} date={date} assignment={assignment} canSetFixedRest canUnlock={false} onApply={vi.fn()} onCancel={vi.fn()} />
+    </EscalaAccessProvider>);
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*>Marcar folga fixa às terças-feiras/);
+    expect(html).toContain(">Marcar folga</button>");
+    expect(html).not.toContain("Folga móvel que será substituída");
   });
 
   it("keeps read-only cells and hours rows consultable without rendering day mutations", () => {

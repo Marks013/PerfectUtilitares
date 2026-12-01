@@ -181,7 +181,7 @@ export async function nominalEntry(page: Page, username: string, { reuseOpenForm
   return session.json() as Promise<import("../src/lib/escalas/access-contracts").EscalaSessionResponse>;
 }
 
-export async function responseWorkspace(response: APIResponse, status = 200): Promise<EscalaWorkspace> {
+export async function responseWorkspace(response: Pick<APIResponse, "status" | "json">, status = 200): Promise<EscalaWorkspace> {
   expect(response.status()).toBe(status);
   return response.json();
 }

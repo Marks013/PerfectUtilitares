@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
-import { applyRosterChanges, canEditBranchRosterDay, inspectRosterChanges, rosterFixedRestOption, rosterShiftOptions, rosterWorkShift, swapRosterDays, type RosterDay } from "./roster-model";
+import { applyRosterChanges, applyRosterFixedRest, canEditBranchRosterDay, inspectRosterChanges, isFixedRosterRest, rosterFixedRestOption, rosterShiftOptions, rosterWorkShift, swapRosterDays, type RosterDay } from "./roster-model";
 import { displayDate, errorMessage } from "./workspace-model";
 import { employeeClockGroups, employeeClockLabel } from "./employee-clock-choices";
 import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
@@ -26,14 +26,14 @@ export function canChangeRosterDay(assignment: EscalaAssignment | undefined, adm
 
 function usePreviewTrigger(showingPreview: boolean) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const returning = useRef<HTMLButtonElement | null>(null);
+  const returning = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!showingPreview && returning.current) {
       returning.current.focus();
       returning.current = null;
     }
   }, [showingPreview]);
-  return { trigger, returnFocus: (target = trigger.current) => { returning.current = target; } };
+  return { trigger, returnFocus: (target: HTMLElement | null = trigger.current) => { returning.current = target; } };
 }
 
 function Impact({ preview, summary, confirm, cancel }: { preview: Preview; summary: string; confirm: () => void; cancel: () => void }) {
@@ -108,7 +108,9 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   const shiftId = canChooseDailyShift && !assignment?.locked ? mixedShiftId : referenceShiftId;
   const clockOnDate = shifts.find(shift => shift.id === shiftId);
   const [locked, setLocked] = useState(true);
-  const [preview, setPreview] = useState<(Preview & { assignment: EscalaAssignment; fixedRest: boolean }) | null>(null);
+  const [preview, setPreview] = useState<(Preview & { assignment: EscalaAssignment; fixedRest: boolean; replacementDate?: string }) | null>(null);
+  const [chooseReplacement, setChooseReplacement] = useState(false);
+  const [replacementDate, setReplacementDate] = useState<string>();
   const [error, setError] = useState("");
   const wasLocked = assignment?.locked === true;
   const fixedWeekend = usesFixedWeekendProfile(input);
@@ -117,7 +119,10 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   const canChange = !readOnly && canApply && !(dedicatedAbsences && assignment?.kind === "ABSENCE") && canChangeRosterDay(assignment, administrative, canUnlock, managedTeam)
     && (!fixedWeekend || wasLocked && mayUnlock);
   const fixedRest = canSetFixedRest && canChange && !wasLocked && !holiday && assignment?.kind !== "ABSENCE"
-    && canManageTeam ? rosterFixedRestOption(input, employee, date) : null;
+    && canManageTeam ? rosterFixedRestOption(input, employee, date, !administrative) : null;
+  const replacements = fixedRest?.replacements;
+  const replacingRest = Boolean(chooseReplacement && replacements?.length);
+  const replacement = replacements?.find(day => day.date === replacementDate);
   const current = canChange && preview?.source === input
     && (!preview.fixedRest || fixedRest?.employee)
     && (!managedTeam || preview.assignment.kind !== "ABSENCE")
@@ -125,7 +130,9 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   const { trigger, returnFocus } = usePreviewTrigger(Boolean(current));
   const offTrigger = useRef<HTMLButtonElement>(null);
   const fixedOffTrigger = useRef<HTMLButtonElement>(null);
-  function previewDay(nextKind: EscalaAssignment["kind"], setWeekly = false) {
+  const replacementField = useRef<HTMLSelectElement>(null);
+  useEffect(() => { if (replacingRest) replacementField.current?.focus(); }, [replacingRest]);
+  function previewDay(nextKind: EscalaAssignment["kind"], setWeekly = false, replace?: string) {
     setError("");
     try {
       if (!canChange || current || setWeekly && !fixedRest?.employee || fixedWeekend && nextKind !== assignment?.kind) return;
@@ -137,14 +144,16 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
         ...(nextKind === "WORK" ? { shiftId } : {}),
         locked: administrative && !setWeekly ? locked : false,
       };
-      const updated = applyRosterChanges(input, [next], mayUnlock);
-      const fixedPerson = setWeekly ? fixedRest?.employee : undefined;
-      const proposed = fixedPerson ? { ...updated, employees: updated.employees.map(person => person.id === employee.id ? fixedPerson : person) } : updated;
-      setPreview({ source: input, input: proposed, assignment: next, fixedRest: Boolean(fixedPerson), impact: inspectRosterChanges(input, proposed, fixedPerson?.id) });
+      const proposed = setWeekly ? applyRosterFixedRest(input, employee.id, date, replace, !administrative)
+        : applyRosterChanges(input, [next], mayUnlock);
+      setPreview({ source: input, input: proposed, assignment: next, fixedRest: setWeekly, replacementDate: replace,
+        impact: inspectRosterChanges(input, proposed, setWeekly ? employee.id : undefined) });
     } catch (cause) { setError(errorMessage(cause)); }
   }
   return <form ref={editor} id="escala-day-editor" tabIndex={-1} aria-labelledby="escala-day-editor-title" className={`${styles.editor} ${styles.feedbackFocus}`} onSubmit={event => {
-    event.preventDefault(); previewDay(kind);
+    event.preventDefault();
+    if (replacingRest) { if (replacement) previewDay("OFF", true, replacement.date); }
+    else previewDay(kind);
   }}>
     <h3 id="escala-day-editor-title" className="font-semibold">{employee.name} · {displayDate(date)}</h3>
     <p className={styles.muted}><strong>Na escala:</strong> {dayLabel(assignment, input.shifts)}. {canEditSchedule && "Para trocar o horário, escolha a data em que ele começa."}</p>
@@ -161,12 +170,27 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
     {holiday && canChange && <p className={styles.muted}>{manualHolidayRestMessage}</p>}
     {canChange && <fieldset disabled={Boolean(current)} className={styles.stackSmall}>
       {!wasLocked && <div className={styles.actions}>
-        {!holiday && <button ref={offTrigger} type="button" className={buttonClass} onClick={() => { setKind("OFF"); previewDay("OFF"); }}>Marcar folga</button>}
-        {fixedRest?.employee && <button ref={fixedOffTrigger} type="button" className={buttonClass} onClick={() => { setKind("OFF"); previewDay("OFF", true); }}>Marcar folga fixa {weeklyRestLabels[dayOfWeek(date)]}</button>}
-        <button type="button" className={`${buttonClass} ${styles.areaTab}`} aria-pressed={kind === workKind} onClick={() => { setError(""); setKind(workKind); }}>{untimed ? "Marcar presença" : canChooseDailyShift ? "Trabalho · 8h ou 9h" : "Marcar trabalho"}</button>
+        {!holiday && <button ref={offTrigger} type="button" className={buttonClass} onClick={() => { setChooseReplacement(false); setKind("OFF"); previewDay("OFF"); }}>Marcar folga</button>}
+        {fixedRest?.employee && <button ref={fixedOffTrigger} type="button" className={buttonClass}
+          aria-expanded={replacements?.length ? replacingRest : undefined} aria-controls={replacements?.length ? "escala-fixed-rest-replacement" : undefined}
+          onClick={() => {
+            setKind("OFF"); setError(""); setReplacementDate(undefined);
+            if (replacements?.length) setChooseReplacement(value => !value);
+            else previewDay("OFF", true);
+          }}>Marcar folga fixa {weeklyRestLabels[dayOfWeek(date)]}</button>}
+        <button type="button" className={`${buttonClass} ${styles.areaTab}`} aria-pressed={kind === workKind} onClick={() => { setChooseReplacement(false); setError(""); setKind(workKind); }}>{untimed ? "Marcar presença" : canChooseDailyShift ? "Trabalho · 8h ou 9h" : "Marcar trabalho"}</button>
         {canEditSchedule && !untimed && <button type="button" className={buttonClass} disabled={editScheduleDisabled} onClick={onEditSchedule}>Alterar horário a partir deste dia</button>}
       </div>}
       {fixedRest && <p className={styles.muted}>{fixedRest.message ?? "Marcar folga ajusta só este dia. A folga fixa também orienta a próxima geração da escala."}</p>}
+      {replacingRest && <div id="escala-fixed-rest-replacement" className={styles.stackSmall}>
+        <p className={styles.muted}>Esta semana já tem duas folgas. Escolha qual folga móvel volta a ser dia de trabalho. Os dois ajustes serão confirmados juntos.</p>
+        <Field label="Folga móvel que será substituída">{id => <select ref={replacementField} id={id} className={controlClass}
+          value={replacement?.date ?? ""} onChange={event => { setReplacementDate(event.target.value); setError(""); }}>
+          <option value="">Escolha o dia</option>
+          {replacements?.map(day => <option key={day.date} value={day.date}>{displayDate(day.date)}</option>)}
+        </select>}</Field>
+        <button type="submit" className={primaryClass} disabled={!replacement}>Conferir troca e folga fixa</button>
+      </div>}
       {!wasLocked && kind === "WORK" && canChooseDailyShift && <Field label="Horário de trabalho neste dia (jornada 8h/9h)">{(id) => <select id={id} required value={shiftId} className={controlClass} onChange={(event) => setMixedShiftId(event.target.value)}>
           <option value="">Escolha um turno permitido</option>
           {choices.map(({ key, clocks, title }) => <option key={key} value={(clocks.find(shift => shift.id === shiftId) ?? clocks[0]).id}>{title}</option>)}
@@ -188,8 +212,11 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
       <p className={styles.muted}>{employee.sourceSchedule.weekday}. Referência {employee.sourceSchedule.code} · {employee.sourceSchedule.description}.</p>
     </details>}
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
-    {current && <Impact preview={current} summary={`${displayDate(date)} · ${current.fixedRest ? `Folga fixa ${weeklyRestLabels[dayOfWeek(date)]}` : wasLocked ? "Desbloquear dia" : dayLabel(current.assignment, input.shifts)}`}
-      confirm={() => onApply(current.input)} cancel={() => { returnFocus(current.fixedRest ? fixedOffTrigger.current : !wasLocked && current.assignment.kind === "OFF" ? offTrigger.current : undefined); setPreview(null); }} />}
+    {current && <Impact preview={current} summary={`${displayDate(date)} · ${current.fixedRest ? `Folga fixa ${weeklyRestLabels[dayOfWeek(date)]}` : wasLocked ? "Desbloquear dia" : dayLabel(current.assignment, input.shifts)}${current.replacementDate ? ` · ${displayDate(current.replacementDate)} volta a ser dia de trabalho` : ""}`}
+      confirm={() => onApply(current.input)} cancel={() => {
+        returnFocus(current.replacementDate ? replacementField.current : current.fixedRest ? fixedOffTrigger.current : !wasLocked && current.assignment.kind === "OFF" ? offTrigger.current : undefined);
+        setPreview(null);
+      }} />}
     <button type="button" className={buttonClass} onClick={onCancel}>{canChange ? "Cancelar edição" : "Fechar consulta"}</button>
   </form>;
 }
@@ -210,10 +237,14 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
     const visible = new Set(dates);
     const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map(person => [person.id, person]));
     const targets = new Map<string, EscalaAssignment[]>();
+    const protectedDates = new Set([...input.policy.closedDates, ...holidayRestDates(input)]);
+    const source = people.get(first.employeeId);
+    if (!source || protectedDates.has(first.date) || (firstKind === "OFF" && isFixedRosterRest(input, source, first.date))) return targets;
     for (const day of input.assignments) {
       const person = people.get(day.employeeId);
       if (!person || !visible.has(day.date) || !canChangeRosterDay(day, administrative, false)
-        || (firstKind === "OFF" ? day.kind !== "WORK" && day.kind !== "DUTY" : day.kind !== "OFF")) continue;
+        || protectedDates.has(day.date)
+        || (firstKind === "OFF" ? day.kind !== "WORK" && day.kind !== "DUTY" : day.kind !== "OFF" || isFixedRosterRest(input, person, day.date))) continue;
       if (day.employeeId === first.employeeId && day.date === first.date) continue;
       if (person.activeFrom && day.date < person.activeFrom || person.activeUntil && day.date > person.activeUntil) continue;
       const entries = targets.get(day.employeeId);
@@ -221,7 +252,7 @@ export function SwapEditor({ input, first, dates, onApply }: { input: EscalaInpu
       else targets.set(day.employeeId, [day]);
     }
     return targets;
-  }, [input.assignments, input.employees, dates, first.employeeId, first.date, administrative, firstKind]);
+  }, [input, dates, first.employeeId, first.date, administrative, firstKind]);
   const choices = [...(targetsByEmployee.get(employeeId) ?? [])].sort((a, b) => a.date.localeCompare(b.date));
   const target = choices.find(day => day.date === (date || first.date));
   return <details className={styles.editorImpact}>

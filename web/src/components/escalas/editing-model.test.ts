@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { visibleDates } from "@/lib/escalas/dates";
-import { applyRosterChanges, inspectRosterChanges, isCurrentRosterChange, rosterFixedRestOption, swapRosterDays } from "./roster-model";
+import { applyRosterChanges, applyRosterFixedRest, inspectRosterChanges, isCurrentRosterChange, rosterFixedRestOption, swapRosterDays } from "./roster-model";
 import { changeBranchWeeklyHours, newEmployee, newInput } from "./workspace-model";
 
 function sample() {
@@ -47,8 +47,47 @@ describe("monthly roster editing and operational feedback", () => {
       { employeeId: person.id, date: "2026-11-05", kind: "OFF", locked: false },
     );
     const variable = input.employees[0];
-    expect(rosterFixedRestOption(input, variable, "2026-11-03")?.message).toContain("semana já tem duas folgas");
+    expect(rosterFixedRestOption(input, variable, "2026-11-03")?.replacements?.map(day => day.date)).toEqual(["2026-11-04", "2026-11-05"]);
     expect(rosterFixedRestOption(input, variable, "2026-11-04")?.employee?.fixedOffDays).toEqual([2]);
+    input.assignments.push({ employeeId: person.id, date: "2026-11-06", kind: "OFF", locked: false });
+    expect(rosterFixedRestOption(input, variable, "2026-11-03")?.message).toContain("mais de duas folgas");
+  });
+
+  it.each(["WORK", "EMPTY"] as const)("fixa uma nova folga em %s apenas com substituição explícita no mesmo bloco", original => {
+    const input = sample(), person = input.employees[0];
+    input.shifts[0].id = person.shiftIds[0];
+    input.assignments = input.assignments.filter(day => day.employeeId !== person.id);
+    if (original === "WORK") input.assignments.push({ employeeId: person.id, date: "2026-11-03", kind: "WORK", shiftId: person.shiftIds[0], locked: false });
+    input.assignments.push(
+      { employeeId: person.id, date: "2026-11-04", kind: "OFF", locked: false },
+      { employeeId: person.id, date: "2026-11-05", kind: "OFF", locked: true },
+      { employeeId: person.id, date: "2026-11-11", kind: "OFF", locked: false },
+    );
+    const before = structuredClone(input);
+    expect(rosterFixedRestOption(input, person, "2026-11-03", true)?.replacements?.map(day => day.date)).toEqual(["2026-11-04"]);
+    for (const replacement of [undefined, "2026-11-05", "2026-11-11"]) {
+      expect(() => applyRosterFixedRest(input, person.id, "2026-11-03", replacement, true)).toThrow(/folga móvel desta semana/);
+    }
+    const saved = applyRosterFixedRest(input, person.id, "2026-11-03", "2026-11-04", true);
+    expect(saved.employees[0].fixedOffDays).toEqual([1]);
+    expect(saved.assignments).toEqual(expect.arrayContaining([
+      { employeeId: person.id, date: "2026-11-03", kind: "OFF", locked: false, shiftId: undefined },
+      { employeeId: person.id, date: "2026-11-04", kind: "WORK", locked: false, shiftId: person.shiftIds[0] },
+      ...before.assignments.filter(day => day.date !== "2026-11-03" && day.date !== "2026-11-04"),
+    ]));
+    expect(input).toEqual(before);
+  });
+
+  it("não oferece uma folga semanal fixa para substituição nem permite movê-la pela troca rápida", () => {
+    const input = sample(), person = input.employees[0];
+    person.offMode = "MIXED";
+    person.fixedOffDays = [2];
+    input.shifts[0].id = person.shiftIds[0];
+    input.assignments.push({ employeeId: person.id, date: "2026-11-04", kind: "OFF", locked: false },
+      { employeeId: person.id, date: "2026-11-05", kind: "OFF", locked: false });
+    expect(rosterFixedRestOption(input, person, "2026-11-03")?.replacements?.map(day => day.date)).toEqual(["2026-11-05"]);
+    expect(() => swapRosterDays(input, { employeeId: person.id, date: "2026-11-03" },
+      { employeeId: person.id, date: "2026-11-04" })).toThrow(/Folgas fixas/);
   });
 
   it("keeps the whole visible month without generating technical days", () => {

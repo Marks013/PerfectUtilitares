@@ -21,7 +21,7 @@ export type TurnoLocalCatalogOptionDto = {
   name: string;
   unavailableReason?: string;
 };
-export type TurnoCatalogOptionDto = TurnoCatalogEntryDto | TurnoLocalCatalogOptionDto;
+export type TurnoCatalogOptionDto = (TurnoCatalogEntryDto & { unavailableReason?: string }) | TurnoLocalCatalogOptionDto;
 
 export type TurnoCatalogSyncSource = {
   workspaceId: string;

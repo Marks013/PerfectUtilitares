@@ -19,7 +19,7 @@ import { withFixedRestSlots } from "./fixed-rest";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
-import { newInput } from "../../components/escalas/workspace-model";
+import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
 import { preparedShiftSignature } from "./preparation";
 
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
@@ -1687,12 +1687,38 @@ describe("personal rest settings in a branch draft", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  it("preserves the mode for hours-only work and denies administrative changes mixed with a rest edit", async () => {
+  it("protects rest rules in hours-only mode and denies administrative changes mixed with a rest edit", async () => {
     const { scoped, baseline } = scopedSavedFixture();
-    await expect(saveEscala(scoped, "w1", 1, { ...fixed(baseline), defaultWeeklyHours: 40 })).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
+    await expect(saveEscala(scoped, "w1", 1, { ...fixed(baseline),
+      policy: { ...baseline.policy, maxConsecutiveWorkDays: 4 },
+    })).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
     const seed = input(); seed.generationMode = "HOURS_ONLY";
     const hours = scopedSavedFixture(false, seed);
     await expect(saveEscala(hours.scoped, "w1", 1, fixed(hours.baseline))).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
+  it("stores branch generation settings and approved rest edits without changing individual hours or attendance", async () => {
+    const seed = input();
+    seed.employees[0].weeklyHoursMode = "INDIVIDUAL";
+    const { scoped, baseline } = scopedSavedFixture(false, seed);
+    const next = { ...changeBranchWeeklyHours(fixed(baseline), 40), generationMode: "REST_ONLY" as const, storeClosingMinutes: 1170 };
+    const saved = await saveEscala(scoped, "w1", 1, next);
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval", input: {
+      defaultWeeklyHours: 40, generationMode: "REST_ONLY", storeClosingMinutes: 1170, needsRegeneration: true,
+      employees: [{ ...next.employees[0], weeklyHours: baseline.employees[0].weeklyHours }],
+      assignments: baseline.assignments,
+    } });
+  });
+
+  it("rechecks generation permission before committing branch generation settings", async () => {
+    const { scoped, baseline, session } = scopedSavedFixture();
+    const grant = session.operator.branchGrants[0];
+    mocks.advisory.mockImplementationOnce(async () => {
+      grant.capabilities = grant.capabilities.filter(capability => capability !== "schedule.generate");
+      return 1;
+    });
+    await expect(saveEscala(scoped, "w1", 1, { ...baseline, storeClosingMinutes: 1170 })).rejects.toMatchObject({ status: 403 });
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
@@ -2098,13 +2124,17 @@ describe("canonical comparison composed with current operational authority", () 
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
-  it("rejects a stale generation delivery through the shared guard before checking approval", async () => {
+  it("rejects stale generation delivery before loading the full approval or signing", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
     mocks.revision.findUnique.mockResolvedValue({ ...version(baseline, 2), approvedPolicyVersionId: "approval" });
     await expect(recheckEscalaGeneration(scoped, "w1", 1)).rejects.toMatchObject({ status: 409, code: "ESCALA_STALE_REVISION" });
-    expect(mocks.approval).not.toHaveBeenCalled();
+    expect(mocks.approval).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "approval", tenantId: scoped.tenantId },
+      select: { revokedAt: true, snapshot: true },
+    });
     expect(mocks.solve).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
   });
   it("retains V and emits both proofs for V, then applies V once and rejects edited content", async () => {
     const { scoped, worse } = scopedComparisonFixture();
