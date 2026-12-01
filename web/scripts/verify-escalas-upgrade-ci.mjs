@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
+import { removeOperatorGrantFixtures, seedOperatorGrants, verifyOperatorGrants } from "./escalas-operator-actions-upgrade-fixture.mjs";
 
 const container = process.env.ESCALAS_CI_POSTGRES_CONTAINER;
 const runId = process.env.GITHUB_RUN_ID;
@@ -17,6 +18,7 @@ if (service.Id !== container || service.Config.Image !== "postgres:17"
 }
 
 const migration = "20261114072100_escalas_scoped_access";
+const operatorActions = "20261201160000_escalas_operator_branch_actions";
 const migrations = new URL("../prisma/migrations/", import.meta.url);
 const fixtures = new URL("../../docs/sql/", import.meta.url);
 const read = (dir, path) => readFileSync(new URL(path, dir), "utf8");
@@ -28,6 +30,7 @@ const successors = chain.filter(name => name > migration);
 if (!successors.includes("20261122190000_escalas_december_cutover")) {
   throw new Error("Missing December 2026 calendar migration.");
 }
+if (!successors.includes(operatorActions)) throw new Error("Missing scoped operator actions migration.");
 for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state"]) {
   if (!successors.includes(version)) throw new Error(`Missing global workforce migration: ${version}.`);
 }
@@ -129,7 +132,17 @@ SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name='Esca
   if (fingerprint(restoredDb) !== before) throw new Error("The restored legacy rows differ.");
   for (const db of [legacyDb, restoredDb]) {
     psql(db, sql);
-    for (const path of successors) psql(db, read(migrations, path + "/migration.sql"));
+    for (const path of successors) {
+      const upgrade = read(migrations, path + "/migration.sql");
+      if (path === operatorActions) psql(db, seedOperatorGrants);
+      psql(db, upgrade);
+      if (path === operatorActions) {
+        psql(db, verifyOperatorGrants);
+        psql(db, upgrade);
+        psql(db, verifyOperatorGrants);
+        psql(db, removeOperatorGrantFixtures);
+      }
+    }
     if (fingerprint(db) !== before || psql(db, 'SELECT "approvedPolicyVersionId" IS NULL FROM "EscalaRevision" WHERE id = \'upgrade-test-revision\';') !== "t") {
       throw new Error("The upgrade changed protected legacy data.");
     }
