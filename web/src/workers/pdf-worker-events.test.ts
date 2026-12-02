@@ -62,8 +62,9 @@ afterEach(() => {
 describe("Events maintenance suspension", () => {
   it("keeps PDF work running without loading or scheduling Events", async () => {
     vi.stubEnv("EVENTS_ENABLED", "false");
+    vi.stubEnv("PDF_WORKER_CONCURRENCY", "2");
     await import("@/workers/pdf-worker");
-    expect(mocks.work).toHaveBeenCalledOnce();
+    expect(mocks.work).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(2);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(mocks.cleanupPdf).toHaveBeenCalledTimes(2);

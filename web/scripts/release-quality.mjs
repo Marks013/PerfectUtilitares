@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
 
-const steps = ["quality:code", "test:e2e:isolated"];
+const steps = ["security:containers", "quality:code", "test:e2e:isolated"];
 const codeChecks = ["prisma:validate", "typecheck", "lint", "test:ops", "test:coverage", "quality:dead-code", "quality:module-size", "quality:route-tests"];
 const maxAgeMs = 24 * 60 * 60 * 1000;
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -68,21 +68,27 @@ export function qualityProfile(env = process.env, args = []) {
       || /^(E2E_PRODUCTION|E2E_STANDALONE_DIR|E2E_EXTERNAL_URL)$/i.test(key);
   });
   if (forbidden.length) throw new Error(`Perfil de quality limitado ou externo: ${forbidden.sort().join(", ")}`);
+  const officeImage = env.E2E_PDF_OFFICE_SANDBOX_IMAGE;
+  if (!env.E2E_PDF_WORKER_IMAGE?.trim() || !/^sha256:[0-9a-f]{64}$/.test(officeImage ?? "")) {
+    throw new Error("Quality exige E2E_PDF_WORKER_IMAGE e o ID imutável sha256 da imagem E2E_PDF_OFFICE_SANDBOX_IMAGE.");
+  }
   const releasePg = releaseTestPostgresId(env);
   return {
-    mode: "complete-isolated-development-v1",
+    mode: "complete-isolated-development-v2",
     ...(releasePg ? { isolatedPostgres: digest(releasePg) } : {}),
     privateCsv: Boolean(env.E2E_REAL_CSV_PATH), privateAbsences: Boolean(env.E2E_REAL_ABSENCES_PATH),
     privatePdf: Boolean(env.PDF_REGRESSION_SOURCE), emptyCatalog: env.E2E_EMPTY_TURNO_CATALOG === "1",
     ci: Boolean(env.CI), events: env.EVENTS_ENABLED === "true",
     solverImage: digest(env.E2E_ESCALAS_SOLVER_IMAGE ?? "web-escalas-solver"),
-    pdfWorkerImage: digest(env.E2E_PDF_WORKER_IMAGE ?? "native-worker"),
+    pdfWorkerImage: digest(env.E2E_PDF_WORKER_IMAGE.trim()),
+    officeSandboxImage: digest(officeImage),
   };
 }
 
 export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = execute) {
   const scripts = JSON.parse(readFileSync(path.join(cwd, "package.json"), "utf8")).scripts;
   if (scripts.quality !== "node scripts/release-quality.mjs"
+    || scripts["security:containers"] !== "node scripts/audit-container-images.mjs"
     || scripts["quality:code"] !== codeChecks.map(name => `npm run ${name}`).join(" && ")
     || scripts["test:e2e:isolated"] !== "node scripts/run-isolated-e2e.mjs"
     || scripts["test:coverage"] !== "vitest run --coverage") {
@@ -149,7 +155,8 @@ export function runReleaseQuality({ cwd = process.cwd(), env = process.env, run 
   const before = sourceSnapshot(cwd, env, run);
   const completed = [];
   for (const name of steps) {
-    run("npm", ["run", name], { cwd, env: checkEnv });
+    const targets = name === "security:containers" ? ["--", env.E2E_PDF_OFFICE_SANDBOX_IMAGE] : [];
+    run("npm", ["run", name, ...targets], { cwd, env: name === "security:containers" ? env : checkEnv });
     completed.push({ name, exit: 0 });
   }
   const after = sourceSnapshot(cwd, env, run);

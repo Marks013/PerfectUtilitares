@@ -38,17 +38,18 @@ O editor salva rascunhos em sequência e aguarda a última gravação antes de p
 
 Os testes Python geram PDFs sintéticos, reabrem DOCX/XLSX e renderizam DOCX novamente com LibreOffice. Cobrem tipografia, imagens, tabelas/mesclas, colunas, acentuação, CropBox, rotação, paginação, OCR, limites e erros sem conteúdo privado.
 
-No servidor, após construir uma imagem com as dependências:
+Em ambiente isolado, use a imagem de regressão. Ela instala o LibreOffice Writer somente para reabrir documentos **sintéticos** dos testes. A imagem produtiva do worker não o contém:
 
 ```sh
+docker build --target pdf-office-regression -t perfectutilitares-pdf-office-regression .
 docker run --rm --network none --read-only --memory 2g --cpus 2 \
   --tmpfs /tmp:rw,nosuid,nodev,size=512m -e XDG_CACHE_HOME=/tmp/cache \
-  -v /home/ubuntu/PerfectUtilitares/web/src/lib/pdf:/source:ro -w /source \
-  --entrypoint /opt/pdf-office/bin/python3 web-pdf-worker \
+  -v "$PWD/src/lib/pdf:/source:ro" -w /source \
+  --entrypoint /opt/pdf-office/bin/python3 perfectutilitares-pdf-office-regression \
   office-export-tests.py
 ```
 
-Os testes Vitest cobrem o subprocesso, timeout/limpeza, persistência dos arquivos, tipos MIME, rollback e renderização real JPG. Os testes Playwright cobrem seleção, limites de lote, reset e persistência das opções JPG.
+Os testes Vitest cobrem o subprocesso, timeout/limpeza, persistência dos arquivos, tipos MIME, rollback e renderização real JPG. Os testes Playwright cobrem seleção, limites de lote, reset, persistência das opções JPG e conversão DOCX/XLSX → PDF pelo [sandbox isolado](pdf-office-isolated-pilot.md).
 
 O CI instala Poppler para os testes de renderização. O job Docker usa um runner ARM64 e `docker-compose.ci.yml`, que remove apenas a referência aos arquivos de ambiente de produção durante a validação de build. A publicação continua usando o Compose de produção e seus arquivos protegidos.
 

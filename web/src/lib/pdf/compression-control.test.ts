@@ -136,6 +136,7 @@ function pdfPage(width = 595, height = 842) {
 function pdfDocument(pages: ReturnType<typeof pdfPage>[]) {
   return {
     catalog: { has: vi.fn().mockReturnValue(false) },
+    context: { enumerateIndirectObjects: () => [] },
     getPage: (index: number) => pages[index],
     getPageCount: () => pages.length,
   };
@@ -314,6 +315,32 @@ describe("PDF compression control paths", () => {
       selectedCandidate: { kind: "JPEG_XOBJECT_RECOMPRESSION" },
       preservation: { semanticValidated: true },
     });
+  });
+
+  it("skips structural refinement when a later validated image candidate reaches the early target", async () => {
+    vi.stubEnv("PDF_COMPRESSION_MIN_SAVINGS_RATIO", "0.005");
+    vi.stubEnv("PDF_COMPRESSION_MIN_VISUAL_SAVINGS_RATIO", "0.03");
+    mockQpdfClose(0); // JPEG is valid, but the reduction is only 4%.
+    mockQpdfClose(0); // Image optimization with qpdf produces no reduction.
+    mockQpdfClose(0); // Ghostscript is valid and reaches the balanced target.
+    mocks.stat.mockImplementation(async (filePath: string) => ({
+      size: filePath.endsWith(".jpeg-xobjects.pdf") ? 960 :
+        filePath.endsWith(".gs-images.pdf") ? 750 : 1_000,
+    }));
+
+    const result = await compressPdfFile({
+      inputStorageKey: "jobs/job-1/input.pdf",
+      jobId: "job-1",
+      options: compressionOptions("AUTO"),
+      outputName: "compressed.pdf",
+    });
+
+    expect(result).toMatchObject({
+      outcome: "COMPRESSED",
+      selectedCandidate: { kind: "GS_IMAGE_RECOMPRESSION" },
+      preservation: { semanticValidated: true },
+    });
+    expect(mocks.spawn.mock.calls.map(([tool]) => tool)).toEqual(["python3", "qpdf", "gs"]);
   });
 
   it("cleans up the candidate and reservation if moving the winner fails", async () => {

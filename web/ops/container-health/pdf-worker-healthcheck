@@ -10,7 +10,7 @@ age=$(( $(date +%s) - $(stat -c %Y "$heartbeat") ))
 [ "$age" -ge 0 ]
 [ "$age" -le "$max_age" ]
 
-for dependency in node libreoffice gs qpdf ocrmypdf tesseract python3 jbig2 pdfinfo pdftoppm; do
+for dependency in node gs qpdf ocrmypdf tesseract python3 jbig2 pdfinfo pdftoppm; do
   command -v "$dependency" >/dev/null 2>&1
 done
 

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(),
@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   readFile: vi.fn(),
   readdir: vi.fn(),
   rm: vi.fn(),
+  sandbox: vi.fn(),
   spawn: vi.fn(),
 }));
 
@@ -23,6 +24,7 @@ vi.mock("pdf-lib", () => ({
 vi.mock("@/lib/pdf/storage", () => ({
   resolvePdfStorageKey: (key: string) => `/storage/${key}`,
 }));
+vi.mock("./office-sandbox-client", () => ({ convertOfficeThroughSandbox: mocks.sandbox }));
 
 import { runWithPdfAbortSignal } from "./execution-abort";
 import { convertOfficeToPdf, PdfOfficeError } from "./office";
@@ -48,8 +50,38 @@ describe("office-to-PDF conversion boundary", () => {
     mocks.load.mockResolvedValue({ getPageCount: () => 1 });
     mocks.spawn.mockImplementation(() => childProcess("close", 0));
   });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("validates the sandbox PDF in the same way as the local conversion", async () => {
+    vi.stubEnv("PDF_OFFICE_SOCKET", "/pilot/convert.sock");
+    mocks.sandbox.mockResolvedValueOnce(Buffer.from("%PDF-pilot"));
+    const output = await convertOfficeToPdf({ jobId: "job-1", storageKey: "job-1/input/demo.xlsx" });
+    expect(Buffer.from(output).toString()).toBe("%PDF-pilot");
+    expect(mocks.sandbox).toHaveBeenCalledWith("/pilot/convert.sock", "/storage/job-1/input/demo.xlsx");
+    expect(mocks.load).toHaveBeenCalledWith(output, { updateMetadata: false });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("does not fall back to local LibreOffice when the sandbox is configured and unavailable", async () => {
+    vi.stubEnv("PDF_OFFICE_SOCKET", "/pilot/convert.sock");
+    const error = new Error("sandbox unavailable");
+    mocks.sandbox.mockRejectedValueOnce(error);
+    await expect(convertOfficeToPdf({ jobId: "job-1", storageKey: "job-1/input/demo.docx" })).rejects.toBe(error);
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("requires isolation in production even when the socket setting is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PDF_OFFICE_SOCKET", undefined);
+    await expect(convertOfficeToPdf({ jobId: "job-1", storageKey: "job-1/input/demo.docx" }))
+      .rejects.toMatchObject({ code: "OFFICE_TOOL_UNAVAILABLE" });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
 
   it("runs LibreOffice with an isolated profile and validates the PDF", async () => {
+    vi.stubEnv("DATABASE_URL", "synthetic-database-value");
+    vi.stubEnv("RESEND_API_KEY", "synthetic-api-value");
+    vi.stubEnv("LANG", "pt_BR.UTF-8");
     const onProgress = vi.fn();
     const result = await convertOfficeToPdf({
       jobId: "job-1",
@@ -71,6 +103,10 @@ describe("office-to-PDF conversion boundary", () => {
         stdio: ["ignore", "ignore", "pipe"],
       }),
     );
+    const { env } = mocks.spawn.mock.calls[0][2];
+    expect(env).toMatchObject({ LANG: "pt_BR.UTF-8", PATH: process.env.PATH, HOME: env.TMPDIR, TMP: env.TMPDIR, TEMP: env.TMPDIR });
+    expect(env).not.toHaveProperty("DATABASE_URL");
+    expect(env).not.toHaveProperty("RESEND_API_KEY");
     expect(mocks.rm).toHaveBeenCalledWith(
       expect.stringContaining("/storage/job-1/work/"),
       { force: true, recursive: true },

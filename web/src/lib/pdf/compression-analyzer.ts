@@ -211,8 +211,8 @@ function normalizeEncoding(value: string): Exclude<PdfImageEncoding, null> {
   return "OTHER";
 }
 
-async function readSelectableText(inputPath: string, pageNumbers: number[]) {
-  const bytes = new Uint8Array(await readFile(inputPath));
+async function readSelectableText(sourceBytes: Buffer, pageNumbers: number[]) {
+  const bytes = new Uint8Array(sourceBytes);
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loadingTask = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
   const document = await loadingTask.promise;
@@ -242,9 +242,10 @@ async function readSelectableText(inputPath: string, pageNumbers: number[]) {
 
 export async function analyzePdfCompressionProfile(
   inputPath: string,
+  loaded?: { bytes: Buffer; document: PDFDocument },
 ): Promise<PdfCompressionProfile> {
-  const sourceBytes = await readFile(inputPath);
-  const source = await PDFDocument.load(sourceBytes, { updateMetadata: false });
+  const sourceBytes = loaded?.bytes ?? (await readFile(inputPath));
+  const source = loaded?.document ?? (await PDFDocument.load(sourceBytes, { updateMetadata: false }));
   const pageCount = source.getPageCount();
   if (!pageCount) {
     throw new PdfToolError("PDF_EMPTY", "O PDF não possui páginas para analisar.");
@@ -252,7 +253,7 @@ export async function analyzePdfCompressionProfile(
   const sampledPages = selectCompressionSamplePages(pageCount);
   const [imageList, textLayer] = await Promise.all([
     runCommand("pdfimages", ["-list", inputPath]),
-    readSelectableText(inputPath, sampledPages),
+    readSelectableText(sourceBytes, sampledPages),
   ]);
   const rows = parsePdfImagesList(imageList);
   const rowsByPage = new Map<number, PdfImageRow[]>();

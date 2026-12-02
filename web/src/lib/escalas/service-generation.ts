@@ -6,7 +6,7 @@ import { validateEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
 import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./generation-conflicts";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments } from "./hours-reference";
-import { dateRange } from "./dates";
+import { dateRange, workbookHistoryDates } from "./dates";
 import { admitDecemberCandidate, calculateWithDecemberFallback, prepareDecemberCoverage, selectDecemberCandidate } from "./december-origin.server";
 import { planningContext } from "./planning-context.server";
 import { checkWorkforceReady } from "./global-workforce-binding";
@@ -24,14 +24,13 @@ import { assertEscalaProtectedAssignments } from "./operational-input-policy";
 import { signEscalaProposal } from "./proposal-proof";
 import { preserveManualAbsences } from "./manual-absence";
 import { preserveLockedAssignments } from "./draft-save-policy";
-import { prepareWithMonthlyCarry, retainMonthlyCarry } from "./monthly-carry-guard";
-import { scheduledMonth } from "./monthly-creation";
-import { isCivilMonthPeriod } from "./planning-calendar";
+import { inheritedOpenHolidayRestKeys, prepareWithMonthlyCarry, preservesInheritedOpenHolidayRests, retainMonthlyCarry } from "./monthly-carry-guard";
 import { decemberHolidayRestConflict, hasBlockingDecemberHolidayRest } from "./holiday-rest";
 import { precedingSchedules } from "./monthly-creation.server";
 import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-hints";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { withBranchPlanningDefaults } from "./rest-configuration";
+import { assertGenerationRosterReady } from "./generation-readiness";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -40,13 +39,25 @@ type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "pa
 function requireSolverSetup(input: EscalaInput) {
   const included = input.employees.filter((person) => isEscalaPlanningParticipant(person) && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate));
   const timed = included.filter((person) => (person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING"));
-  if (!included.length || (timed.length > 0 && (!input.shifts.length || timed.some((person) => !person.shiftIds.length)))) throw new EscalaError(422, "ESCALA_SETUP_REQUIRED", "Inclua pelo menos um colaborador e defina horários para quem tem jornada controlada. Pessoas sem horário fixo participam do rodízio de folgas sem turno fictício.");
+  const history = workbookHistoryDates(input);
+  const dates = dateRange(input.startDate, input.endDate).filter(date => !history.has(date));
+  const activeOn = (person: typeof timed[number], date: string) => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date);
+  if (!included.length || timed.some(person => !person.shiftIds.length && dates.some(date => activeOn(person, date) && !person.manualShiftByDate?.[date]))) {
+    throw new EscalaError(422, "ESCALA_SETUP_REQUIRED", "Inclua pelo menos um colaborador e defina horários para quem tem jornada controlada. Pessoas sem horário fixo participam do rodízio de folgas sem turno fictício.");
+  }
   if (input.policy.normativeProfile === SUPERMARKET_CCT && input.policy.holidayRestAllowed) throw new EscalaError(422, "ESCALA_CCT_HOLIDAY_REST", "A CCT de supermercados veda compensar o DSR em feriado. Corrija a configuração antes de gerar.");
   const minutes = new Map(input.shifts.map((shift) => [shift.id, shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)]));
   const longMixed = new Set(input.shifts.filter(isMixed42LongShift).map(shift => shift.id));
-  if (dateRange(input.startDate, input.endDate).some((date) => timed.some((person) => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date)
-    && person.shiftIds.every((shiftId) => !(longMixed.has(shiftId) && usesMixed42Week(input, person, date))
-      && (minutes.get(shiftId) ?? Infinity) > Math.min(input.policy.dailyLimitMinutes, dailyMinuteCeiling(date)))))) {
+  if (dates.some(date => {
+    const ceiling = Math.min(input.policy.dailyLimitMinutes, dailyMinuteCeiling(date));
+    return timed.some(person => {
+      if (!activeOn(person, date)) return false;
+      const manual = person.manualShiftByDate?.[date];
+      const clocks = manual ? [manual] : person.shiftIds;
+      return clocks.every(shiftId => !(longMixed.has(shiftId) && usesMixed42Week(input, person, date))
+        && (minutes.get(shiftId) ?? Infinity) > ceiling);
+    });
+  })) {
     throw new EscalaError(422, "ESCALA_DAILY_LIMIT", "Os horários excedem o limite diário na vigência selecionada. Reaplique a configuração em lote da equipe para propor horários compatíveis; um acordo não amplia o teto deste regime.");
   }
   // Administrative compensation evidence is classified by referenceNotices; operational ceilings above remain mandatory.
@@ -59,20 +70,11 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   assertRevision(current, expectedRevision);
   await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode);
   if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de gerar uma proposta.");
-  if (scheduledMonth(current.input) && !isCivilMonthPeriod(current.input)) {
-    throw new EscalaError(409, "ESCALA_CIVIL_MONTH_REQUIRED", "Este rascunho inclui dias de outro mês. Crie um rascunho só deste mês antes de gerar uma proposta. O original foi preservado.");
-  }
   checkWorkforceReady(current);
-  if (!actor.admin && current.approvedPolicyVersionId) {
+  if (current.approvedPolicyVersionId) {
     await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
   }
-  if (current.input.generationMode === "HOURS_ONLY" && !isHoursReferenceOnly(current.input)) {
-    const existing = new Set(current.input.assignments.map(day => `${day.employeeId}\0${day.date}`));
-    const incomplete = current.input.employees.some(person => isEscalaPlanningParticipant(person)
-      && dateRange(current.input.startDate, current.input.endDate).some(date => date >= person.activeFrom
-        && (!person.activeUntil || date <= person.activeUntil) && !existing.has(`${person.id}\0${date}`)));
-    if (incomplete) throw new EscalaError(422, "ESCALA_HOURS_BASELINE_INCOMPLETE", "A grade está incompleta. Complete os dias ou gere folgas e horários antes de ajustar somente os horários; nenhum dia foi inventado.");
-  }
+  assertGenerationRosterReady(current.input);
   const qualityReference = structuredClone(current.input);
   const scope = { tenantId: actor.tenantId, owner: JSON.stringify([actor.userId, actor.moduleSessionId, actor.accountSessionId]), workspaceId: id, revision: expectedRevision };
   const configured = actor.admin ? withBranchPlanningDefaults(current.input) : current.input;
@@ -103,8 +105,11 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);
   const monthlyHints = prior?.pattern && prior.pattern.policy.planningProfile === context.policy.planningProfile
     ? monthlySolverHints(current.input, prior.pattern) : undefined;
+  const inheritedHolidayRests = inheritedOpenHolidayRestKeys(contextual);
   const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual);
-  const admitted: ReturnType<typeof admitCandidateReference> = offeredReference.input && hasBlockingDecemberHolidayRest(contextual, offeredReference.input, !actor.admin)
+  const admitted: ReturnType<typeof admitCandidateReference> = offeredReference.input && (
+    hasBlockingDecemberHolidayRest(contextual, offeredReference.input, !actor.admin)
+    || !preservesInheritedOpenHolidayRests(inheritedHolidayRests, offeredReference.input.assignments))
     ? { comparison: { admission: "INCOMPATIBLE" as const, selection: "NOT_USED" as const, reason: "REFERENCE_NOT_REUSABLE" } }
     : admitDecemberCandidate(offeredReference, origin);
   const admission: typeof admitted = admitted.input && monthlyHints?.clocks.size
@@ -173,6 +178,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   }
   if ((result.status === "FEASIBLE" || result.status === "OPTIMAL")
     && hasBlockingDecemberHolidayRest(contextual, proposalInput, !actor.admin)) throw decemberHolidayRestConflict();
+  if ((result.status === "FEASIBLE" || result.status === "OPTIMAL")
+    && !preservesInheritedOpenHolidayRests(inheritedHolidayRests, proposalInput.assignments)) throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
   // Recheck after selection, even for a terminal result with no proposal proof.
   const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
   const extra: EscalaCandidateResponse = { comparison };

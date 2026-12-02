@@ -13,6 +13,7 @@ import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abo
 
 const MAX_JPEG_PIXELS = 40_000_000;
 const MAX_JPEG_DIMENSION = 8_192;
+const USER_UNIT = PDFName.of("UserUnit");
 
 function assertJpegDimensions(width: number, height: number) {
   if (
@@ -156,13 +157,14 @@ type RenderPdfPageOptions = {
   inputPath: string;
   pageNumber: number;
   cropBox?: boolean;
-  enforceJpegLimits?: boolean;
 };
 
 async function renderPageToPng(
   options: RenderPdfPageOptions,
   source?: PDFDocument,
+  popplerDpi = options.dpi,
 ) {
+  throwIfPdfExecutionAborted();
   assertRenderOptions(options.dpi, [options.pageNumber]);
   if (process.env.PDF_RENDERER === "pdfjs") {
     return renderPdfPageWithPdfJs(options);
@@ -171,7 +173,7 @@ async function renderPageToPng(
   assertPopplerPageLimits(
     source ?? await loadPdfForRendering(options.inputPath),
     [options.pageNumber],
-    options.dpi,
+    popplerDpi,
     options.cropBox,
   );
   const temporaryDirectory = await mkdtemp(
@@ -189,7 +191,7 @@ async function renderPageToPng(
       "-singlefile",
       "-png",
       "-r",
-      String(options.dpi),
+      String(popplerDpi),
       options.inputPath,
       outputPrefix,
     ]);
@@ -241,7 +243,7 @@ function assertPopplerPageLimits(
     }
     const page = source.getPage(number - 1);
     const box = cropBox ? page.getCropBox() : page.getMediaBox();
-    const userUnit = page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber)?.asNumber() ?? 1;
+    const userUnit = page.node.lookupMaybe(USER_UNIT, PDFNumber)?.asNumber() ?? 1;
     const width = Math.ceil(box.width * dpi / 72 * userUnit);
     const height = Math.ceil(box.height * dpi / 72 * userUnit);
     assertJpegDimensions(width, height);
@@ -315,11 +317,12 @@ export async function renderPdfPagesToPng({
   const first = uniquePages[0];
   const last = uniquePages[uniquePages.length - 1];
   if (first === undefined || last === undefined) return result;
-  assertPopplerPageLimits(await loadPdfForRendering(inputPath), uniquePages, dpi);
+  const source = await loadPdfForRendering(inputPath);
+  assertPopplerPageLimits(source, uniquePages, dpi);
   const contiguous = last - first + 1 === uniquePages.length;
   if (!contiguous) {
     for (const pageNumber of uniquePages) {
-      result.set(pageNumber, await renderPdfPageToPng({ dpi, inputPath, pageNumber }));
+      result.set(pageNumber, await renderPageToPng({ dpi, inputPath, pageNumber }, source));
     }
     return result;
   }
@@ -393,26 +396,39 @@ export async function renderPdfPagesToJpeg({
   const inputPath = path.join(temporaryDirectory, "page.pdf");
   try {
     // Reuse the editor's crop/rotation contract, reading each source only once.
-    const preparedBytes = await buildStructuralPdf({ inputs, manifest });
+    let preparedBytes = await buildStructuralPdf({ inputs, manifest });
     const preparedDocument = await PDFDocument.load(preparedBytes);
-    for (const page of preparedDocument.getPages()) {
+    const usePoppler = process.env.PDF_RENDERER !== "pdfjs";
+    let normalizeUnits = false;
+    const pageDpis = preparedDocument.getPages().map((page) => {
       const box = page.getCropBox();
-      const userUnit = page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber)?.asNumber() ?? 1;
+      const userUnit = page.node.lookupMaybe(USER_UNIT, PDFNumber)?.asNumber() ?? 1;
+      const physicalDpi = dpi * userUnit;
       assertJpegDimensions(
-        Math.ceil(box.width * dpi / 72 * userUnit),
-        Math.ceil(box.height * dpi / 72 * userUnit),
+        Math.ceil(box.width * physicalDpi / 72),
+        Math.ceil(box.height * physicalDpi / 72),
       );
+      if (usePoppler && userUnit !== 1) {
+        // The supported pdftoppm ignores /UserUnit. Normalize only the scratch
+        // PDF so the explicit sampling resolution cannot apply the scale twice.
+        page.node.delete(USER_UNIT);
+        normalizeUnits = true;
+      }
+      return usePoppler ? physicalDpi : dpi;
+    });
+    if (normalizeUnits) {
+      preparedBytes = await preparedDocument.save({ addDefaultPage: false, useObjectStreams: true });
     }
     await writeFile(inputPath, preparedBytes);
-    // Only one raster page is held at a time, even for long documents.
+    // Reuse the validated document for Poppler preflight; keep one raster page in memory.
     for (const [index, instruction] of manifest.pages.entries()) {
-      const pngBytes = await renderPdfPageToPng({
+      const pngBytes = await renderPageToPng({
         dpi,
         inputPath,
         pageNumber: index + 1,
         cropBox: true,
-        enforceJpegLimits: true,
-      });
+      }, preparedDocument, pageDpis[index]);
+      throwIfPdfExecutionAborted();
       const bytes = await sharp(pngBytes, { failOn: "error", limitInputPixels: MAX_JPEG_PIXELS })
         .flatten({ background: "#FFFFFF" })
         .withMetadata({ density: dpi })
@@ -424,7 +440,9 @@ export async function renderPdfPagesToJpeg({
           quality,
         })
         .toBuffer();
+      throwIfPdfExecutionAborted();
       await onOutput(instruction, bytes, index);
+      throwIfPdfExecutionAborted();
       await onProgress?.(10 + ((index + 1) / manifest.pages.length) * 80);
     }
   } finally {

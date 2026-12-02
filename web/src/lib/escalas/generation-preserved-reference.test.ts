@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { newEmployee } from "@/components/escalas/workspace-model";
+import { newEmployee, newInput as newCivilInput } from "@/components/escalas/workspace-model";
+import { dateRange } from "./dates";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { usesMixed42 } from "./labor-rules";
 import { preparedShiftSignature, prepareRoster } from "./preparation";
 import { escalaInputSchema } from "./schema";
+import { withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { EscalaInput, EscalaShift, WeeklyHours } from "./types";
 
 const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -26,6 +28,15 @@ function fixture(imported: WeeklyHours = 42, requested: WeeklyHours = imported):
     } }];
   input.assignments = []; input.demands = [];
   return input;
+}
+
+function decemberWithManualClock(effectiveFrom = "2026-12-01", effectiveUntil = "2026-12-31"): EscalaInput {
+  const monthly = newCivilInput("08", "Loja", "2026-12", 42), imported = fixture();
+  return { ...monthly, generationMode: "DAYS_AND_HOURS", storeClosingMinutes: 990, shifts: imported.shifts,
+    employees: [withManualShiftOverride(imported.employees[0], {
+      shiftId: "catalog-1500", catalogCode: 1500, effectiveFrom, effectiveUntil,
+      markings: ["07:00", "11:00", "12:00", "16:24"],
+    })] };
 }
 
 describe("imported clocks already compatible with the chosen 5x2 journey", () => {
@@ -148,5 +159,72 @@ describe("imported clocks already compatible with the chosen 5x2 journey", () =>
   it("requires an explicit correction when an unchanged compatible import exceeds the store closing", () => {
     const input = fixture(); input.storeClosingMinutes = 1020;
     expect(() => prepareGeneration(input)).toThrow(/importado.*fechamento|fechamento.*importado/i);
+  });
+
+  it.each(["DAYS_AND_HOURS", "HOURS_ONLY", "REST_ONLY"] as const)("prepares %s without adapting an unused imported clock", generationMode => {
+    const input = { ...decemberWithManualClock(), generationMode };
+    input.assignments = [{ employeeId: "p1", date: "2026-12-04", kind: "ABSENCE", locked: true },
+      { employeeId: "p1", date: "2026-12-05", kind: "OFF", locked: true }];
+    const snapshot = structuredClone(input), prepared = prepareGeneration(input);
+    const person = prepared.input.employees[0];
+    expect(person.shiftIds).toEqual(["imported"]);
+    expect(person.manualShiftByDate).toEqual(Object.fromEntries(dateRange(input.startDate, input.endDate).map(date => [date, "catalog-1500"])));
+    expect(prepared.input.shifts.map(shift => shift.id)).toEqual(["imported", "catalog-1500"]);
+    expect(prepared.input.assignments).toEqual(expect.arrayContaining(snapshot.assignments));
+    expect(prepared.preparation.adjustedEmployeeIds).not.toContain("p1");
+    expect(escalaInputSchema.safeParse(prepared.input).success).toBe(true);
+    expect(input).toEqual(snapshot);
+  });
+
+  it("does not require an ordinary clock for dates governed by retained workbook history", () => {
+    const input = decemberWithManualClock("2026-12-02");
+    input.scheduleWorkbookDates = dateRange("2026-12-02", input.endDate);
+    const historical = { employeeId: "p1", date: "2026-12-01", kind: "WORK" as const, shiftId: "imported", locked: true };
+    input.assignments = [historical];
+    const prepared = prepareGeneration(input).input;
+    expect(prepared.assignments).toContainEqual(historical);
+    expect(prepared.employees[0].manualShiftByDate).not.toHaveProperty(historical.date);
+    expect(prepared.employees[0].shiftIds).toEqual(["imported"]);
+  });
+
+  it("still rejects a closing conflict when any editable date needs the imported clock", () => {
+    const input = decemberWithManualClock("2026-12-01", "2026-12-30");
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOSING_CONFLICT" }));
+  });
+
+  it("still rejects a blocked clock beyond closing when a manual clock covers the month", () => {
+    const input = decemberWithManualClock();
+    input.assignments = [{ employeeId: "p1", date: "2026-12-04", kind: "WORK", shiftId: "imported", locked: true }];
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_CLOSING_LOCK_CONFLICT" }));
+  });
+
+  it("validates the selected clock itself against the closing time", () => {
+    const input = { ...decemberWithManualClock(), generationMode: "HOURS_ONLY" as const, storeClosingMinutes: 960 };
+    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "STORE_CLOSING_EXCEEDED" }));
+  });
+
+  it.each([["late", "early"], ["early", "late"]])("restricts REST_ONLY to usable ordinary clocks (%s, %s)", (first, second) => {
+    const input = newCivilInput("08", "Loja", "2026-12", 42);
+    const early: EscalaShift = { id: "early", name: "Válido", segments: [
+      { kind: "WORK", start: 480, end: 730 }, { kind: "BREAK", start: 730, end: 790 },
+      { kind: "WORK", start: 790, end: 1044 },
+    ] };
+    const late: EscalaShift = { id: "late", name: "Histórico", segments: early.segments.map(part => ({
+      ...part, start: part.start + 60, end: part.end + 60,
+    })) };
+    input.generationMode = "REST_ONLY";
+    input.storeClosingMinutes = 1080;
+    input.shifts = [early, late];
+    const history = { employeeId: "p1", date: "2026-12-01", kind: "WORK" as const, shiftId: "late", locked: true };
+    input.scheduleWorkbookDates = dateRange("2026-12-02", input.endDate);
+    input.assignments = [history];
+    input.employees = [{ ...newEmployee(42, [first, second]), id: "p1", registration: "001", name: "Pessoa", sector: "Caixa",
+      role: "Operador" }];
+
+    const prepared = prepareGeneration(input).input;
+    expect(prepared.employees[0].shiftIds).toEqual(["early"]);
+    expect(prepared.assignments).toContainEqual(history);
+    expect(prepared.shifts).toContainEqual(late);
+    expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
   });
 });

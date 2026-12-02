@@ -139,6 +139,26 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     expect(mocks.captureException).toHaveBeenCalledTimes(2);
   });
 
+  it("returns an accepted job for a 20-file Office batch", async () => {
+    const workbook = {
+      ...draftJob,
+      operation: "EXCEL_TO_PDF",
+      artifacts: Array.from({ length: 20 }, (_, index) => ({
+        id: `input-${index}`,
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      })),
+    };
+    mocks.findFirst.mockResolvedValueOnce(workbook);
+    mocks.findUniqueOrThrow.mockResolvedValueOnce({ ...workbook, status: "QUEUED" });
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ job: { id: workbook.id, status: "QUEUED" } });
+    expect(mocks.publisher).toHaveBeenCalledExactlyOnceWith(workbook.id, { key: workbook.principalKey, tier: "authenticated" });
+    expect(mocks.publish).toHaveBeenCalledOnce();
+  });
+
   it("returns the current job for an idempotent queued request", async () => {
     mocks.findFirst.mockResolvedValueOnce({ ...draftJob, status: "QUEUED" });
     mocks.findUnique.mockResolvedValueOnce({ ...draftJob, status: "QUEUED" });

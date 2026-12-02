@@ -66,7 +66,7 @@ function expectViableWorkerResult(input: EscalaInput) {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-it("restores provenance only to equivalent inherited decisions in the final proposal", async () => {
+it.each([false, true])("protects inherited holiday provenance and rejects moving it (changed=%s)", async changed => {
   vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
   const input: EscalaInput = { ...fixture(), startDate: "2026-11-01", endDate: "2026-11-30" };
   const candidate = completeAssignments();
@@ -82,9 +82,18 @@ it("restores provenance only to equivalent inherited decisions in the final prop
   const worker = vi.fn(async (_url: URL, options: RequestInit) => {
     const sent: EscalaInput = JSON.parse(String(options.body)).input;
     expect(sent.assignments.every(day => !day.monthlyCarry && !day.carriedHolidayRest)).toBe(true);
-    return Response.json({ status: "FEASIBLE", assignments: candidate, wallTimeSeconds: 1, message: "Candidata válida" });
+    expect(sent.assignments[0]).toMatchObject({ kind: "OFF", locked: true });
+    expect(sent.assignments[2]).toMatchObject({ kind: "OFF", locked: false });
+    const assignments = candidate.map((day, index) => index === 0
+      ? { ...day, locked: true, ...(changed ? { kind: "WORK", shiftId: "day" } : {}) } : day);
+    return Response.json({ status: "FEASIBLE", assignments, wallTimeSeconds: 1, message: "Candidata válida" });
   });
   vi.stubGlobal("fetch", worker);
+  if (changed) {
+    await expect(solveEscala(input)).rejects.toMatchObject({ code: "SOLVER_PROTECTED_RECORD_CHANGED" });
+    expect(worker).toHaveBeenCalledOnce();
+    return;
+  }
   const proposal = await solveEscala(input);
   expect(worker).toHaveBeenCalledOnce();
   expect(proposal.assignments.find(day => day.date === candidate[0].date)).toEqual(input.assignments[0]);

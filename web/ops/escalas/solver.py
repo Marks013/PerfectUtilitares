@@ -426,7 +426,7 @@ def solve(data, control=None):
                     and not protected_kind and day not in holidays
                     and (old['kind'] == 'OFF') != (day in closed or date.fromisoformat(day).weekday() >= 5)):
                 return _contract_conflict(started, 'Há um dia protegido incompatível com as folgas fixas de sábado e domingo. A grade foi preservada.')
-            if (_saturday_off_forbidden(data, day, old) and not protected_kind
+            if (day not in workbook_history and _saturday_off_forbidden(data, day, old) and not protected_kind
                     and day not in holidays
                     and (5 in person['fixedOffDays']
                          or old and old['kind'] == 'OFF' and (hours_only or old.get('locked')))):
@@ -490,6 +490,9 @@ def _solve(data, control=None, started=None):
     mixed_people = set()
     shifts = {s["id"]: s for s in data["shifts"]}
     metrics = {key: shift_metrics(value) for key, value in shifts.items()}
+    closing = data.get('storeClosingMinutes')
+    beyond_closing = {sid for sid, shift in shifts.items() if any(
+        segment['start'] < 0 or segment['end'] > closing for segment in shift['segments'])} if closing is not None else set()
     baseline = {(a["employeeId"], a["date"]): a for a in data["assignments"]}
     closed_dates = set(policy["closedDates"])
     paid_holidays = paid_holiday_dates(policy) - workbook_history
@@ -502,7 +505,7 @@ def _solve(data, control=None, started=None):
         shift = shifts[sid]
         if day in workbook_history:
             return occupied_dates(day, shift), False
-        if not admissible(shift, policy, day, mixed_42):
+        if sid in beyond_closing or not admissible(shift, policy, day, mixed_42):
             return None
         occupied = occupied_dates(day, shift)
         return occupied, not closed_dates.isdisjoint(occupied)
@@ -544,11 +547,12 @@ def _solve(data, control=None, started=None):
             reference_shifts = []
             for sid in person["shiftIds"]:
                 duration = metrics[sid][0]
-                if duration not in durations and not exceeds_work_block_limit(shifts[sid]):
+                if sid not in beyond_closing and duration not in durations and not exceeds_work_block_limit(shifts[sid]):
                     reference_shifts.append(sid)
                     durations.add(duration)
         active[pid] = [d for d in dates if person["activeFrom"] <= d
                        and (not person.get("activeUntil") or d <= person["activeUntil"])]
+        sunday_holidays = set()
         for day in active[pid]:
             if control is not None:
                 control.checkpoint()
@@ -559,6 +563,8 @@ def _solve(data, control=None, started=None):
             absent = old is not None and old["kind"] == "ABSENCE"
             holiday = (old is not None and old['kind'] == 'HOLIDAY'
                        or day in paid_holidays and data.get('generationMode') != 'HOURS_ONLY') and not absent
+            if holiday and date.fromisoformat(day).weekday() == 6:
+                sunday_holidays.add(day)
             off[key] = model.new_bool_var(f"o:{pid}:{day}")
             work[key] = model.new_bool_var(f"w:{pid}:{day}")
             current = {}
@@ -691,23 +697,29 @@ def _solve(data, control=None, started=None):
                 neighbors = []
                 for delta in (-1, 1):
                     adjacent = (date.fromisoformat(day) + timedelta(days=delta)).isoformat()
+                    weekday = date.fromisoformat(adjacent).weekday()
                     fixed_boundary = (day == dates[-1] and delta == 1
                                       and person["offMode"] in ("FIXED", "MIXED")
-                                      and date.fromisoformat(adjacent).weekday() in person["fixedOffDays"]
+                                      and weekday in person["fixedOffDays"]
                                       and adjacent not in boundary
                                       and adjacent not in paid_holidays
                                       and (not person.get("activeUntil") or adjacent <= person["activeUntil"])
                                       and not holiday_rest_forbidden(policy, adjacent))
-                    sunday_holiday = (date.fromisoformat(adjacent).weekday() == 6
-                                      and (adjacent in paid_holidays or boundary.get(adjacent, {}).get("kind") == "HOLIDAY"))
-                    neighbors.append(1 if sunday_holiday and baseline.get((pid, adjacent), {}).get("kind") != "ABSENCE" else off.get((pid, adjacent), int(boundary.get(adjacent, {}).get("kind") == "OFF" or fixed_boundary)))
-                regular_rest = 1 if day in paid_holidays and date.fromisoformat(day).weekday() == 6 and baseline.get((pid, day), {}).get("kind") != "ABSENCE" else off[pid, day]
+                    adjacent_kind = boundary.get(adjacent, {}).get("kind")
+                    boundary_rest = (fixed_boundary or adjacent_kind == "OFF" or
+                                     weekday == 6 and (adjacent_kind == "HOLIDAY"
+                                                       or adjacent_kind is None and adjacent in paid_holidays))
+                    neighbors.append(1 if adjacent in sunday_holidays else off.get((pid, adjacent), int(boundary_rest)))
+                regular_rest = 1 if day in sunday_holidays else off[pid, day]
                 model.add(regular_rest <= sum(neighbors))
         if not fixed_weekend and person["offPattern"] == "CONSECUTIVE":
             first_future = (date.fromisoformat(dates[-1]) + timedelta(days=1)).isoformat()
             next_future = (date.fromisoformat(dates[-1]) + timedelta(days=2)).isoformat()
+            next_kind = future.get(next_future, {}).get("kind")
+            next_rest = next_kind == "OFF" or next_kind == "HOLIDAY" and date.fromisoformat(next_future).weekday() == 6
             if (future.get(first_future, {}).get("kind") == "OFF"
-                    and future.get(next_future, {}).get("kind") in ("WORK", "DUTY", "ABSENCE")
+                    and next_kind is not None and not next_rest
+                    and dates[-1] not in sunday_holidays
                     and (pid, dates[-1]) in off):
                 # Preserve the pair of a published first-day rest. Unknown later
                 # information is not silently treated as either work or rest.
@@ -1374,19 +1386,34 @@ def _feasibility_hints(model, employees, dates, off, work, choices, active, base
                        and all(day in available and baseline.get((pid, day), {}).get('kind') != 'ABSENCE'
                                for day in ICARAIMA_DECEMBER_CLOSING_WEEK)
                        and sum(source.get((pid, day), {}).get('kind') == 'OFF' for day in icaraima_rests) != 1}
+    workbook_history = policy.get('_workbookHistoryDates', ())
+    def usable_seed_day(person, day):
+        key = person['id'], day
+        prior, old = baseline.get(key, {}), source.get(key)
+        if old is None:
+            return False
+        kind = old['kind']
+        if day in workbook_history:
+            # Match the immutable record, not the rules for new decisions.
+            if kind != prior.get('kind') or old.get('shiftId') != prior.get('shiftId'):
+                return False
+        else:
+            holiday = day in holidays or prior.get('kind') == 'HOLIDAY'
+            if kind != 'ABSENCE' and holiday != (kind == 'HOLIDAY'):
+                return False
+            if kind in ('WORK', 'DUTY') and day in policy['closedDates']:
+                return False
+            if kind == 'OFF' and (holiday_rest_forbidden(policy, day)
+                    or december_holiday_rest_forbidden(policy, person, day, prior)
+                    or saturday_rest_forbidden(policy, day, prior)):
+                return False
+        return (kind in ('OFF', 'ABSENCE', 'HOLIDAY')
+                or kind == 'DUTY' and has_no_clock(person)
+                or kind == 'WORK' and not has_no_clock(person) and old.get('shiftId') in choices[key])
+
     comparable = {sector for sector, members in sectors.items()
                   if prefer_baseline and sector not in repeating_sectors and all(
-        person['id'] not in closing_repairs and (old := source.get((person['id'], day))) is not None
-        and (old['kind'] == 'ABSENCE' or (day in holidays or baseline.get((person['id'], day), {}).get('kind') == 'HOLIDAY') == (old['kind'] == 'HOLIDAY'))
-        and not (old['kind'] in ('WORK', 'DUTY') and day in policy["closedDates"])
-        and not (old['kind'] == 'OFF' and (holiday_rest_forbidden(policy, day)
-                 or december_holiday_rest_forbidden(policy, person, day, baseline.get((person['id'], day)))))
-        and not (old['kind'] == 'OFF' and saturday_rest_forbidden(policy, day, baseline.get((person['id'], day))))
-        and (old['kind'] in ('OFF', 'ABSENCE')
-             or old['kind'] == 'HOLIDAY'
-             or (old['kind'] == 'DUTY' and has_no_clock(person))
-             or (old['kind'] == 'WORK' and not has_no_clock(person)
-                 and old.get('shiftId') in choices[person['id'], day]))
+        person['id'] not in closing_repairs and usable_seed_day(person, day)
         for person in members for day in active[person['id']])}
     # Never repair the saved draft while declaring it the comparison baseline.
     # The fixed-hint CP-SAT pass checks this exact candidate against current rules.

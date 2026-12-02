@@ -115,6 +115,7 @@ vi.mock("@/lib/system/resource-capacity", () => ({
 }));
 
 import { PdfToolError } from "@/lib/pdf/compression";
+import { PdfOfficeError } from "@/lib/pdf/office-error";
 import { processPdfJob } from "@/lib/pdf/processor";
 
 function inputArtifact(overrides: Record<string, unknown> = {}) {
@@ -225,6 +226,27 @@ describe("PDF processor lifecycle", () => {
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect(mocks.removeStorage).toHaveBeenCalledExactlyOnceWith(compressedOutput.storageKey);
     expect(mocks.jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("discards a partial Office batch when its processing deadline expires", async () => {
+    const controller = new AbortController();
+    const timeout = new PdfOfficeError("OFFICE_BATCH_TIMEOUT", "Divida o lote de arquivos.");
+    const artifacts = Array.from({ length: 3 }, (_, index) => inputArtifact({
+      id: `input-${index}`, originalName: `arquivo-${index}.docx`, storageKey: `jobs/job-1/input-${index}.docx`,
+    }));
+    mocks.findUnique.mockResolvedValueOnce(makeJob({ artifacts, operation: "WORD_TO_PDF" }));
+    mocks.convertOffice.mockResolvedValueOnce(new Uint8Array([1])).mockImplementationOnce(async () => {
+      controller.abort(timeout);
+      throw timeout;
+    });
+    mocks.writePdf.mockResolvedValueOnce(compressedOutput);
+
+    await expect(processPdfJob(attempt, controller.signal)).rejects.toBe(timeout);
+    expect(mocks.convertOffice).toHaveBeenCalledTimes(2);
+    expect(mocks.writePdf).toHaveBeenCalledOnce();
+    expect(mocks.removeStorage).toHaveBeenCalledExactlyOnceWith(compressedOutput.storageKey);
+    expect(mocks.artifactCreateMany).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it("rejects an operation without an available processor", async () => {

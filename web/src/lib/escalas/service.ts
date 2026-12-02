@@ -168,13 +168,17 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       if (!latest || latest.revision !== origin.revision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento original mudou. Recarregue antes de atualizar a semana.");
       originWorkforce = latest.workforceState;
     }
+    const periodPolicy = scopedMonth ? await tx.escalaBranchPolicyVersion.findFirst({
+      where: { tenantId: actor.tenantId, branchCode: input.branchCode, startDate: input.startDate, endDate: input.endDate,
+        visibleMonth: input.visibleMonth },
+      orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }], select: { id: true, revokedAt: true },
+    }) : null;
+    if (!actor.admin && periodPolicy?.revokedAt) {
+      throw new EscalaError(409, "ESCALA_CONFIG_REVOKED", "A configuração deste período foi revogada. Consulte o administrador.");
+    }
+    const configured = periodPolicy && !periodPolicy.revokedAt ? periodPolicy : null;
     const previous = origin ? undefined : await precedingSchedules(tx, actor, input);
     const prior = previous?.configuration;
-    const configured = scopedMonth ? await tx.escalaBranchPolicyVersion.findFirst({
-      where: { tenantId: actor.tenantId, branchCode: input.branchCode, startDate: input.startDate, endDate: input.endDate,
-        visibleMonth: input.visibleMonth, revokedAt: null },
-      orderBy: { version: "desc" }, select: { id: true },
-    }) : null;
     if (configured) {
       const approved = await loadEscalaApproval(actor, configured.id, tx, input);
       const explicit = createInputFromEscalaApprovedPolicy(approved.row.snapshot, approved.row.snapshotHash);

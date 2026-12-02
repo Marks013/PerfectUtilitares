@@ -1,7 +1,8 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_ADAPTIVE_V4_2
-import { copyFile, rename, rm, stat } from "node:fs/promises";
+import { copyFile, readFile, rename, rm, stat } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { PDFDocument } from "pdf-lib";
 import { analyzePdfCompressionProfile } from "./compression-analyzer";
 import { withRasterCompressionSlot } from "./compression-concurrency";
 import {
@@ -14,6 +15,7 @@ import { planPdfCompression } from "./compression-planner";
 import { hasEarlyJpegSavings } from "./compression-policy";
 import { COMPRESSION_REFINEMENT_TIMEOUT_MS } from "./compression-process";
 import { validateSemanticCandidate } from "./compression-semantic";
+import { hasPdfDigitalSignature } from "./compression-signature";
 import {
   PDF_COMPRESSION_PROTOCOL_REVISION,
   PdfToolError,
@@ -232,31 +234,42 @@ async function hasPreferredImageCandidate(
   candidates: PdfCompressionCandidate[],
   quality: PdfCompressionOptions["quality"],
 ) {
-  const adaptive = candidates.find(
+  const adaptive = candidates.filter(
     (candidate) =>
       candidate.kind === "MONO_XOBJECT_JBIG2" ||
       candidate.kind === "JPEG_XOBJECT_RECOMPRESSION" ||
       candidate.kind === "GS_IMAGE_RECOMPRESSION",
   );
-  if (!adaptive) return false;
-  try {
-    const [input, output] = await Promise.all([
-      stat(inputPath),
-      stat(adaptive.path),
-    ]);
-    return (
-      ((adaptive.kind !== "JPEG_XOBJECT_RECOMPRESSION" &&
-        adaptive.kind !== "GS_IMAGE_RECOMPRESSION") ||
+  if (!adaptive.length) return false;
+  const input = await stat(inputPath).catch(() => null);
+  if (!input) return false;
+
+  for (const candidate of adaptive) {
+    const output = await stat(candidate.path).catch(() => null);
+    if (!output) continue;
+    if (
+      (candidate.kind === "MONO_XOBJECT_JBIG2" ||
         hasEarlyJpegSavings(input.size, output.size, quality)) &&
-      hasRequiredPdfSavings(
-        input.size,
-        output.size,
-        minimumSavingsRatioForCandidate(adaptive),
-      )
-    );
-  } catch {
-    return false;
+      hasRequiredPdfSavings(input.size, output.size, minimumSavingsRatioForCandidate(candidate))
+    ) {
+      return true;
+    }
   }
+  return false;
+}
+
+async function inspectCompressionInput(inputPath: string, options: PdfCompressionOptions) {
+  const bytes = await readFile(inputPath);
+  throwIfPdfExecutionAborted();
+  const document = await PDFDocument.load(bytes, { updateMetadata: false });
+  throwIfPdfExecutionAborted();
+  const signed = hasPdfDigitalSignature(document);
+  const lossless = options.method === "LOSSLESS" &&
+    (options.quality !== "AUTOMATIC" || options.userOverrides.method);
+  const profile = signed || lossless
+    ? null
+    : await analyzePdfCompressionProfile(inputPath, { bytes, document });
+  return { signed, profile };
 }
 
 export async function compressPdfFile({
@@ -308,11 +321,7 @@ export async function compressPdfFile({
     }
 
     await onProgress?.(2);
-    const profile =
-      options.method === "LOSSLESS" &&
-      (options.quality !== "AUTOMATIC" || options.userOverrides.method)
-        ? null
-        : await analyzePdfCompressionProfile(inputPath);
+    const { signed, profile } = await inspectCompressionInput(inputPath, options);
     const plan = planPdfCompression(options, profile);
     await onProgress?.(10);
 
@@ -322,7 +331,7 @@ export async function compressPdfFile({
     let integrityRejected = false;
     let belowMinimumSavings = false;
 
-    if (plan.strategy === "SKIP") {
+    if (signed || plan.strategy === "SKIP") {
       await copyFile(inputPath, reservation.temporaryPath);
       outcome = "UNCHANGED";
     } else if (plan.strategy === "STRUCTURAL") {
@@ -537,8 +546,9 @@ export async function compressPdfFile({
         ...(selectedCandidate?.notApplied ?? []),
       ]),
     ];
-    const planReason =
-      outcome === "UNCHANGED" && plan.strategy !== "SKIP"
+    const planReason = signed
+      ? "Original mantido (0% de redução) para preservar a assinatura digital ou o carimbo do tempo."
+      : outcome === "UNCHANGED" && plan.strategy !== "SKIP"
         ? integrityRejected
           ? "Original mantido (0% de redução). Pelo menos uma versão falhou na verificação de integridade; nenhuma alternativa aprovada atingiu o ganho mínimo."
           : belowMinimumSavings

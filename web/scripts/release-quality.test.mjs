@@ -5,12 +5,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { assertReleaseQuality, qualityProfile, runReleaseQuality, sourceSnapshot } from "./release-quality.mjs";
 
+const pdfRuntime = {
+  E2E_PDF_WORKER_IMAGE: "web-pdf-worker-e2e",
+  E2E_PDF_OFFICE_SANDBOX_IMAGE: "sha256:" + "a".repeat(64),
+};
+
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), "release-quality-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = path.join(root, "web");
   mkdirSync(cwd); mkdirSync(path.join(root, ".git"));
-  const scripts = { quality: "node scripts/release-quality.mjs",
+  const scripts = { quality: "node scripts/release-quality.mjs", "security:containers": "node scripts/audit-container-images.mjs",
     "quality:code": "npm run prisma:validate && npm run typecheck && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs", "test:coverage": "vitest run --coverage" };
   const packageFile = path.join(cwd, "package.json");
@@ -34,13 +39,13 @@ function fixture(t) {
     if (command === "npm" && args[0] === "run") { onStep(args[1]); return ""; }
     throw new Error("Unexpected command");
   };
-  const options = { cwd, env: {}, run, now: () => clock };
+  const options = { cwd, env: { ...pdfRuntime }, run, now: () => clock };
   return { ...options, options, root, calls, file, source, lock, packageFile, scripts,
     track: (...files) => files.forEach(file => tracked.add(file)),
     setStep: value => { onStep = value; }, setClock: value => { clock = value; }, setNpm: value => { npm = value; } };
 }
 
-test("proof requires both complete canonical stages, runs once, and survives a content-identical commit", t => {
+test("proof requires all canonical stages once and survives a content-identical commit", t => {
   const f = fixture(t);
   runReleaseQuality(f.options);
   const beforeCommit = assertReleaseQuality(f.options);
@@ -48,8 +53,11 @@ test("proof requires both complete canonical stages, runs once, and survives a c
   writeFileSync(path.join(path.dirname(f.file), "HEAD"), "ref: refs/heads/committed-after-quality\n");
   assert.deepEqual(assertReleaseQuality(f.options), beforeCommit);
   assert.equal(f.calls.some(call => call[0] === "git" && call.includes("HEAD")), false);
-  assert.deepEqual(f.calls.filter(call => call[1] === "run"), [["npm", "run", "quality:code"], ["npm", "run", "test:e2e:isolated"]]);
-  assert.equal(JSON.parse(readFileSync(f.file)).snapshot.profile.mode, "complete-isolated-development-v1");
+  assert.deepEqual(f.calls.filter(call => call[1] === "run"), [
+    ["npm", "run", "security:containers", "--", pdfRuntime.E2E_PDF_OFFICE_SANDBOX_IMAGE],
+    ["npm", "run", "quality:code"], ["npm", "run", "test:e2e:isolated"],
+  ]);
+  assert.equal(JSON.parse(readFileSync(f.file)).snapshot.profile.mode, "complete-isolated-development-v2");
   assert.equal(readFileSync(f.file, "utf8").includes(f.cwd), false);
 });
 
@@ -68,7 +76,7 @@ test("absent, failed, partial, malformed and old proof never authorizes release"
   assert.throws(() => assertReleaseQuality(f.options));
 });
 
-for (const failed of ["quality:code", "test:e2e:isolated"]) {
+for (const failed of ["security:containers", "quality:code", "test:e2e:isolated"]) {
   test(`failure of ${failed} removes prior proof and cannot produce partial approval`, t => {
     const f = fixture(t); runReleaseQuality(f.options);
     f.setStep(name => { if (name === failed) throw new Error("simulated failure"); });
@@ -117,7 +125,7 @@ test("extra arguments and scope-reducing environment reject and invalidate old p
 
 test("filtered or reduced package scripts cannot issue canonical proof", t => {
   const f = fixture(t);
-  for (const [name, value] of [["quality:code", "npm run typecheck"], ["test:e2e:isolated", "node scripts/run-isolated-e2e.mjs --grep one"],
+  for (const [name, value] of [["security:containers", "echo skipped"], ["quality:code", "npm run typecheck"], ["test:e2e:isolated", "node scripts/run-isolated-e2e.mjs --grep one"],
     ["test:coverage", "vitest run --coverage one.test.ts"], ["quality", "echo skipped"]]) {
     writeFileSync(f.packageFile, JSON.stringify({ scripts: { ...f.scripts, [name]: value } }));
     assert.throws(() => runReleaseQuality(f.options), /canônica/);
@@ -126,9 +134,21 @@ test("filtered or reduced package scripts cannot issue canonical proof", t => {
 });
 
 test("native conditional fixtures are recorded as presence only, never as private values", () => {
-  const profile = qualityProfile({ E2E_REAL_CSV_PATH: "/private/team.csv", E2E_REAL_ABSENCES_PATH: "/private/absence.csv", E2E_EMPTY_TURNO_CATALOG: "1" });
+  const profile = qualityProfile({ ...pdfRuntime, E2E_REAL_CSV_PATH: "/private/team.csv", E2E_REAL_ABSENCES_PATH: "/private/absence.csv", E2E_EMPTY_TURNO_CATALOG: "1" });
   assert.equal(profile.privateCsv, true); assert.equal(profile.privateAbsences, true); assert.equal(profile.emptyCatalog, true);
   assert.equal(JSON.stringify(profile).includes("/private"), false);
+});
+
+test("requires the Office runtime and invalidates approval when its image identity changes", t => {
+  const f = fixture(t);
+  runReleaseQuality(f.options);
+  for (const officeImage of [undefined, "web-pdf-office-sandbox:latest", "sha256:" + "b".repeat(64)]) {
+    assert.throws(() => assertReleaseQuality({
+      ...f.options, env: { ...pdfRuntime, E2E_PDF_OFFICE_SANDBOX_IMAGE: officeImage },
+    }), /imagem|incompatível/);
+  }
+  assert.throws(() => runReleaseQuality({ ...f.options, env: {} }), /E2E_PDF_WORKER_IMAGE/);
+  assert.equal(existsSync(f.file), false);
 });
 
 test("tracked symlink to an internal tracked file is admissible and target edits invalidate proof", t => {

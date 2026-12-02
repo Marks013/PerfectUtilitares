@@ -1,5 +1,6 @@
 "use client";
 
+import { PDF_RESULT_RETENTION_MINUTES } from "@/lib/pdf/constants";
 import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
 
 type Model = ReturnType<typeof usePdfOrganizerWorkspaceController>;
@@ -245,7 +246,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
                   ? "PDF pronto"
                   : `${processing.outputs.length} PDFs prontos`}
               </strong>
-              <small>Downloads disponíveis durante 30 minutos.</small>
+              <small>Downloads disponíveis por {PDF_RESULT_RETENTION_MINUTES} minutos após a conclusão.</small>
             </div>
           </div>
 

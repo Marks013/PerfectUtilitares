@@ -211,6 +211,33 @@ services:
     networks:
       - escalas-internal
 
+  pdf-office-sandbox:
+    <<: *runtime-hardening
+    image: ${PDF_OFFICE_RUNTIME_IMAGE:-web-pdf-office-sandbox}
+    pull_policy: never
+    build:
+      context: ./ops/pdf-office-sandbox
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+        BUILD_DATE: ${BUILD_DATE:-unknown}
+    restart: unless-stopped
+    user: "1001:1001"
+    init: true
+    network_mode: none
+    logging: *default-logging
+    volumes:
+      - type: volume
+        source: pdf-office-socket
+        target: /run/pdf-office
+        volume:
+          nocopy: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=768m,uid=1001,gid=1001,mode=0700
+    cpus: "1.5"
+    mem_limit: 2g
+    pids_limit: 128
+    stop_grace_period: 20s
+
   pdf-worker:
     <<: *runtime-hardening
     build:
@@ -243,6 +270,7 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
       PDF_STORAGE_DIR: /app/data/pdf-jobs
+      PDF_OFFICE_SOCKET: /run/pdf-office/convert.sock
       PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY: ${PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY:-2}
       PDF_WORKER_CONCURRENCY: ${PDF_WORKER_CONCURRENCY:-2}
       PDF_COMPRESSION_FILE_CONCURRENCY: ${PDF_COMPRESSION_FILE_CONCURRENCY:-2}
@@ -262,6 +290,12 @@ services:
     volumes:
       - ${PDF_DATA_DIR:-../storage/pdf-jobs}:/app/data/pdf-jobs
       - /var/lib/server-resource-guard:/run/server-resource-guard:ro
+      - type: volume
+        source: pdf-office-socket
+        target: /run/pdf-office
+        read_only: true
+        volume:
+          nocopy: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=512m,uid=${APP_UID:-1001},gid=${APP_GID:-1001},mode=1770
     healthcheck:
@@ -279,6 +313,14 @@ services:
 networks:
   escalas-internal:
     internal: true
+
+volumes:
+  pdf-office-socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1m,uid=1001,gid=1001,mode=0755,noexec,nosuid,nodev
 
 secrets:
   password_recovery_secret:

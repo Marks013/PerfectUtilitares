@@ -73,16 +73,28 @@ type QueueJob = {
   data: { jobId: string; recoveryAttempt?: number };
   retryCount: number;
   retryLimit: number;
+  priority?: number;
+  expireInSeconds?: number;
   signal?: AbortSignal;
 };
 
 let handleJobs: (jobs: QueueJob[]) => Promise<void>;
+let handleOfficeJobs: typeof handleJobs;
+let workRegistrations: typeof mocks.work.mock.calls;
 let recoveryReadyBeforeHeartbeat = false;
 
 beforeAll(async () => {
   vi.spyOn(console, "info").mockImplementation(() => undefined);
-  await import("@/workers/pdf-worker");
-  handleJobs = mocks.work.mock.calls[0]?.[2] as typeof handleJobs;
+  vi.stubEnv("PDF_WORKER_CONCURRENCY", "4");
+  try {
+    await import("@/workers/pdf-worker");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  workRegistrations = [...mocks.work.mock.calls];
+  handleJobs = workRegistrations.find(([, options]) => options.maxPriority === 0)?.[2]
+    ?? workRegistrations[0]?.[2];
+  handleOfficeJobs = workRegistrations.find(([, options]) => options.maxPriority === undefined)?.[2];
   recoveryReadyBeforeHeartbeat = mocks.registerRecovery.mock.calls.length === 1
     && mocks.registerRecovery.mock.calls[0]?.[0]?.work === mocks.work
     && mocks.registerRecovery.mock.invocationCallOrder[0] < mocks.writeFile.mock.invocationCallOrder[0];
@@ -250,7 +262,7 @@ describe("PDF worker idempotency", () => {
     );
   });
 
-  it("does not let an expired callback requeue the application job", async () => {
+  it.each([{}, { priority: 1, expireInSeconds: 2_400 }])("does not let an expired callback requeue the application job (%o)", async (delivery) => {
     const controller = new AbortController();
     const error = new Error("queue delivery expired");
     mocks.updateMany.mockResolvedValueOnce({ count: 1 });
@@ -258,7 +270,7 @@ describe("PDF worker idempotency", () => {
       controller.abort(error);
       throw error;
     });
-    await expect(handleJobs([{ ...queueJob(), signal: controller.signal }])).rejects.toBe(error);
+    await expect(handleJobs([{ ...queueJob(), ...delivery, signal: controller.signal }])).rejects.toBe(error);
     expect(mocks.updateMany).toHaveBeenCalledOnce();
     expect(mocks.cleanupInputs).not.toHaveBeenCalled();
   });
@@ -283,5 +295,135 @@ describe("PDF worker idempotency", () => {
         },
       }),
     );
+  });
+});
+
+describe("Office batch deadlines", () => {
+  const startedAt = new Date("2026-12-02T12:00:00Z");
+  const failedAt = new Date("2026-12-02T12:21:00Z");
+  const activeExpiry = new Date("2026-12-02T13:10:00Z");
+  const officeJob = (retryCount = 0): QueueJob => ({
+    ...queueJob(retryCount), priority: 1, expireInSeconds: 2_400,
+  });
+
+  it("reserves one Office-capable slot without increasing configured concurrency", () => {
+    expect(workRegistrations).toHaveLength(2);
+    expect(workRegistrations).toEqual(expect.arrayContaining([
+      ["perfect-pdf-processing", expect.objectContaining({ maxPriority: 0, localConcurrency: 3 }), handleJobs],
+      ["perfect-pdf-processing", expect.objectContaining({
+        priority: true, localConcurrency: 1, includeMetadata: true,
+      }), handleOfficeJobs],
+    ]));
+    const [, flexibleOptions] = workRegistrations.find(([, options]) => options.maxPriority === undefined) ?? [];
+    expect(flexibleOptions).toBeDefined();
+    expect(flexibleOptions).not.toHaveProperty("minPriority");
+  });
+
+  it("keeps a long Office job recoverable through its budget plus 30 minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(startedAt);
+      mocks.updateMany.mockResolvedValueOnce({ count: 1 });
+      mocks.findUnique.mockResolvedValueOnce(null);
+
+      await handleOfficeJobs([officeJob()]);
+
+      expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        where: expect.objectContaining({
+          id: "job-12345678", status: "QUEUED", recoveryAttempt: 0,
+          operation: { in: ["WORD_TO_PDF", "EXCEL_TO_PDF"] },
+        }),
+        data: expect.objectContaining({ status: "RUNNING", startedAt, expiresAt: activeExpiry }),
+      }));
+      expect(mocks.processJob).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { priority: 0, expireInSeconds: 2_400 },
+    { priority: 1, expireInSeconds: 2_401 },
+  ])("does not extend retention without qualifying Office metadata (%o)", async (metadata) => {
+    mocks.updateMany.mockResolvedValueOnce({ count: 1 });
+    mocks.findUnique.mockResolvedValueOnce(null);
+
+    await handleOfficeJobs([{ ...queueJob(), ...metadata }]);
+
+    expect(mocks.updateMany.mock.calls[0]?.[0].data).not.toHaveProperty("expiresAt");
+  });
+
+  it("stops a slow Office batch before queue expiry without retrying it", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(startedAt);
+    const queueController = new AbortController();
+    let finishProcessing: ((reason: unknown) => void) | undefined;
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+    mocks.findUnique.mockResolvedValue({ id: "job-12345678" });
+    mocks.processJob.mockImplementationOnce(async (_attempt, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      return new Promise<never>((_resolve, reject) => {
+        finishProcessing = reject;
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    });
+    const processing = handleOfficeJobs([{ ...officeJob(), signal: queueController.signal }]);
+    const settled = processing.catch(() => undefined);
+    try {
+      await vi.advanceTimersByTimeAsync(39 * 60_000 - 1);
+      const signal = mocks.processJob.mock.calls[0]?.[1] as AbortSignal;
+      expect(signal.aborted).toBe(false);
+      expect(mocks.updateMany).toHaveBeenCalledOnce();
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(signal.aborted).toBe(true);
+      expect(queueController.signal.aborted).toBe(false);
+      await expect(processing).resolves.toBeUndefined();
+      expect(mocks.updateMany).toHaveBeenCalledTimes(2);
+      expect(mocks.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ status: "RUNNING" }),
+        data: expect.objectContaining({
+          status: "FAILED",
+          errorCode: "OFFICE_BATCH_TIMEOUT",
+          errorMessage: expect.stringMatching(/divid/i),
+          completedAt: new Date("2026-12-02T12:39:00Z"),
+          expiresAt: new Date("2026-12-02T12:49:00Z"),
+        }),
+      }));
+      expect(mocks.cleanupInputs).not.toHaveBeenCalled();
+    } finally {
+      queueController.abort();
+      finishProcessing?.(queueController.signal.reason);
+      await settled;
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([0, 2])("keeps active retention on retry and restores the normal TTL on terminal failure at attempt %i", async (retryCount) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(startedAt);
+      const error = Object.assign(new Error("Office timeout"), { code: "OFFICE_CONVERSION_TIMEOUT" });
+      mocks.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 });
+      mocks.processJob.mockImplementationOnce(async () => {
+        vi.setSystemTime(failedAt);
+        throw error;
+      });
+
+      await expect(handleOfficeJobs([officeJob(retryCount)])).rejects.toBe(error);
+
+      const update = mocks.updateMany.mock.calls[1]?.[0].data;
+      if (retryCount < 2) {
+        expect(update).toMatchObject({ status: "QUEUED", completedAt: null });
+        expect(update).not.toHaveProperty("expiresAt");
+      } else {
+        expect(update).toMatchObject({
+          status: "FAILED", completedAt: failedAt, expiresAt: new Date("2026-12-02T12:31:00Z"),
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

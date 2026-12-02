@@ -192,6 +192,7 @@ jobs:
       APP_URL: http://localhost:3002
       SOURCE_REVISION: ${{ github.sha }}
       E2E_PDF_WORKER_IMAGE: web-pdf-worker-e2e
+      E2E_PDF_OFFICE_SANDBOX_IMAGE: web-pdf-office-sandbox-e2e
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
@@ -213,6 +214,9 @@ jobs:
         run: |
           docker build -t web-escalas-solver ops/escalas
           docker build --target pdf-worker --build-arg SOURCE_REVISION="$SOURCE_REVISION" --tag "$E2E_PDF_WORKER_IMAGE" .
+          docker build --build-arg SOURCE_REVISION="$SOURCE_REVISION" --build-arg BUILD_DATE="$(git show -s --format=%cI HEAD)" --tag "$E2E_PDF_OFFICE_SANDBOX_IMAGE" ops/pdf-office-sandbox
+      - name: Test Office sandbox protocol and isolation
+        run: node --test ops/pdf-office-sandbox/server.test.mjs
       - name: Build web application
         run: npm run build
         env:
@@ -250,6 +254,7 @@ jobs:
     timeout-minutes: 45
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+      SOURCE_REVISION: ${{ github.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -269,4 +274,7 @@ jobs:
         run: docker compose config --quiet
       - name: Build every runtime image
         working-directory: web
-        run: docker compose build app migrate pdf-worker escalas-solver
+        run: BUILD_DATE="$(git show -s --format=%cI HEAD)" docker compose build app migrate pdf-worker pdf-office-sandbox escalas-solver
+      - name: Audit the Office sandbox image
+        working-directory: web
+        run: npm run security:containers -- web-pdf-office-sandbox

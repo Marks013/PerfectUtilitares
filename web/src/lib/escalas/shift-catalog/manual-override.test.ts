@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { dateRange } from "../dates";
 import type { EscalaInput } from "../types";
 import { escalaInputSchema } from "../schema";
 import { matchesRestOnlyReferences, prepareGeneration } from "../generation";
@@ -27,6 +28,43 @@ function selected(hours: 42 | 44 = 42) {
   return materializeManualShiftOverrides(value);
 }
 describe("dated catalog selection on real-shaped CSV references", () => {
+  it("looks up protected assignments without rescanning the full roster for each selected day", () => {
+    const value = fixture();
+    value.startDate = "2026-12-01"; value.endDate = "2026-12-31";
+    const dated = { ...choice, effectiveFrom: value.startDate, effectiveUntil: value.endDate };
+    const dates = dateRange(value.startDate, value.endDate);
+    const template = value.employees[0];
+    value.employees = Array.from({ length: 80 }, (_, index) => withManualShiftOverride({ ...template, id: `branch-person-${index}`, activeFrom: value.startDate }, dated));
+    value.assignments = value.employees.flatMap(person => dates.map(date => ({ employeeId: person.id, date, kind: "OFF" as const })));
+    value.assignments[value.assignments.length - 1] = { employeeId: value.employees[79].id, date: value.endDate, kind: "WORK", shiftId: "source", locked: true };
+    const prepared = materializeManualShiftOverrides(value);
+    const scan = vi.spyOn(prepared.assignments, "find");
+    try {
+      expect(manualShiftIssues(prepared)).toEqual([expect.objectContaining({
+        code: "MANUAL_SHIFT_LOCK_CONFLICT", employeeId: "branch-person-79", date: "2026-12-31",
+      })]);
+      expect(scan.mock.calls.length).toBe(0);
+    } finally { scan.mockRestore(); }
+  });
+
+  it("materializes only the dates inside the visible workbook and employment window", () => {
+    const value = fixture();
+    value.startDate = "2026-12-01"; value.endDate = "2026-12-31";
+    value.scheduleWorkbookDates = dateRange("2026-12-13", value.endDate);
+    value.employees[0] = withManualShiftOverride({ ...value.employees[0], activeFrom: "2026-12-11", activeUntil: "2026-12-15" },
+      { ...choice, effectiveFrom: "2026-12-11", effectiveUntil: "2026-12-15" });
+    const result = materializeManualShiftOverrides(value);
+    expect(result.employees[0].manualShiftByDate).toEqual({ "2026-12-13": choice.shiftId, "2026-12-14": choice.shiftId, "2026-12-15": choice.shiftId });
+    expect(result.assignments).toEqual([]);
+    expect(escalaInputSchema.safeParse(result).success).toBe(true);
+    const byDate = result.employees[0].manualShiftByDate as Record<string, string>;
+    byDate["2026-12-12"] = "source";
+    expect(escalaInputSchema.safeParse(result).success).toBe(false);
+    byDate["2026-12-12"] = choice.shiftId;
+    // Read compatible old maps; nothing on the historical day is sent as a manual choice.
+    expect(escalaInputSchema.safeParse(result).success).toBe(true);
+  });
+
   it("leaves old administrative selections and protected assignments intact without validating them as work", () => {
     const value = selected();
     value.employees[0].sector = "  Afastados ";

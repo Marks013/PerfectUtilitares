@@ -118,7 +118,7 @@ export async function reservePdfJobForQueue(request: {
   isAuthenticated: boolean;
   jobId: string;
   principalKey: string;
-}, publish: (tx: Prisma.TransactionClient) => Promise<void>) {
+}, publish: (tx: Prisma.TransactionClient, operation: PdfOperation) => Promise<void>) {
   const job = await prisma.pdfJob.findUnique({
     where: { id: request.jobId },
     select: { inputBytes: true, operation: true },
@@ -139,7 +139,7 @@ export async function reservePdfJobForQueue(request: {
 
       const current = await tx.pdfJob.findUnique({
         where: { id: request.jobId },
-        select: { inputBytes: true, status: true },
+        select: { inputBytes: true, operation: true, status: true },
       });
       if (current?.status !== "DRAFT") return false;
 
@@ -192,7 +192,7 @@ export async function reservePdfJobForQueue(request: {
       });
       if (claimed.count !== 1) return false;
       // Roll back admission if the delivery cannot be inserted in this transaction.
-      await publish(tx);
+      await publish(tx, current.operation);
       return true;
     },
     { maxWait: 5_000, timeout: 15_000 },

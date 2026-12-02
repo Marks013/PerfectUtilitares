@@ -1,12 +1,22 @@
 import * as Sentry from "@sentry/node";
 import { constants as fsConstants } from "node:fs";
 import { access, rename, writeFile } from "node:fs/promises";
+import type { JobWithMetadata } from "pg-boss";
 import { prisma } from "@/lib/prisma";
 import { registerPasswordRecoveryWorker } from "@/lib/auth/password-recovery-worker";
 import { processPdfJob } from "@/lib/pdf/processor";
 import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 import { guardPdfExecution } from "@/lib/pdf/execution-guard";
 import { isNonRetryablePdfError } from "@/lib/pdf/retry-policy";
+import { getPdfResultExpiry } from "@/lib/pdf/constants";
+import { PdfOfficeError } from "@/lib/pdf/office-error";
+import {
+  getPdfOfficeActiveExpiry,
+  OFFICE_BATCH_SETTLEMENT_SECONDS,
+  PDF_DEFAULT_QUEUE_PRIORITY,
+  PDF_OFFICE_OPERATIONS,
+  readPdfOfficeDeliveryBudget,
+} from "@/lib/pdf/office-queue-budget";
 import {
   getPdfQueue,
   getPdfQueueJobId,
@@ -70,15 +80,16 @@ const workOptions = {
   pollingIntervalSeconds: 2,
 } as const;
 
-await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOptions>(
-  PDF_PROCESSING_QUEUE,
-  workOptions,
-  async ([job]) => {
+type PdfDelivery = { jobId: string; recoveryAttempt?: number };
+
+const processDelivery =
+  async ([job]: JobWithMetadata<PdfDelivery>[]) => {
     if (!job) return;
     const recoveryAttempt = job.data.recoveryAttempt ?? 0;
     if (recoveryAttempt !== 0 && recoveryAttempt !== PDF_RECOVERY_ATTEMPT) return;
     if (job.id !== getPdfQueueJobId(job.data.jobId, recoveryAttempt)) return;
     const delivery = { id: job.data.jobId, recoveryAttempt };
+    const officeBudget = readPdfOfficeDeliveryBudget(job);
 
     // Queue delivery is at-least-once. Claim the database row before touching
     // inputs so a delayed or duplicated message cannot reprocess a finished job.
@@ -87,6 +98,7 @@ await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOp
       where: {
         ...delivery,
         status: "QUEUED",
+        ...(officeBudget === undefined ? {} : { operation: { in: [...PDF_OFFICE_OPERATIONS] } }),
         ...(recoveryAttempt > 0 ? { expiresAt: { gt: startedAt } } : {}),
       },
       data: {
@@ -96,6 +108,7 @@ await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOp
         progress: 1,
         startedAt,
         status: "RUNNING",
+        ...(officeBudget === undefined ? {} : { expiresAt: getPdfOfficeActiveExpiry(startedAt, officeBudget) }),
       },
     });
     if (claimed.count !== 1) {
@@ -116,10 +129,19 @@ await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOp
       where: { ...attempt, status: { in: ["RUNNING", "SUCCEEDED"] } },
       select: { id: true },
     })), job.signal);
+    const deadline = officeBudget === undefined ? undefined : new AbortController();
+    const timeout = deadline && officeBudget !== undefined
+      ? setTimeout(() => deadline.abort(new PdfOfficeError(
+          "OFFICE_BATCH_TIMEOUT",
+          "O lote excedeu o tempo de conversão. Divida os arquivos em lotes menores e tente novamente.",
+        )), Math.max(0, startedAt.getTime() + (officeBudget - OFFICE_BATCH_SETTLEMENT_SECONDS) * 1_000 - Date.now()))
+      : undefined;
+    timeout?.unref();
+    const signal = deadline ? AbortSignal.any([guard.signal, deadline.signal]) : guard.signal;
     let invalidCompletedOutput = false;
     let completedSuccessfully = false;
     try {
-      await runWithPdfAbortSignal(guard.signal, () => processPdfJob(attempt, guard.signal));
+      await runWithPdfAbortSignal(signal, () => processPdfJob(attempt, signal));
       const completed = await prisma.pdfJob.findUnique({
         where: attempt,
         select: {
@@ -148,23 +170,26 @@ await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOp
       // A late converter must not put the application job back in QUEUED.
       if (guard.signal.aborted) throw error;
 
-      const errorCode = error instanceof Error && "code" in error && typeof error.code === "string"
-        ? error.code : "PDF_PROCESSING_FAILED";
+      const failure: unknown = deadline?.signal.aborted ? deadline.signal.reason : error;
+      const errorCode = failure instanceof Error && "code" in failure && typeof failure.code === "string"
+        ? failure.code : "PDF_PROCESSING_FAILED";
       const nonRetryable = isNonRetryablePdfError(errorCode);
       const willRetry = !nonRetryable && job.retryCount < job.retryLimit;
+      const completedAt = willRetry ? null : new Date();
       await prisma.pdfJob.updateMany({
         where: {
           ...attempt,
           status: invalidCompletedOutput ? "SUCCEEDED" : "RUNNING",
         },
         data: {
-          completedAt: willRetry ? null : new Date(),
+          completedAt,
           errorCode,
           errorMessage:
-            error instanceof Error
-              ? error.message
+            failure instanceof Error
+              ? failure.message
               : "Não foi possível concluir o processamento do PDF.",
           status: willRetry ? "QUEUED" : "FAILED",
+          ...(completedAt ? { expiresAt: getPdfResultExpiry(completedAt) } : {}),
         },
       });
       Sentry.captureException(error, {
@@ -178,6 +203,7 @@ await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOp
       if (nonRetryable) return;
       throw error;
     } finally {
+      clearTimeout(timeout);
       guard.stop();
     }
 
@@ -193,7 +219,21 @@ await boss.work<{ jobId: string; recoveryAttempt?: number }, void, typeof workOp
         },
       });
     }
-  },
+  };
+
+// Only one consumer can pick Office work. It also handles regular PDFs when
+// there is no Office work, keeping the configured total concurrency intact.
+if (workOptions.localConcurrency > 1) {
+  await boss.work(
+    PDF_PROCESSING_QUEUE,
+    { ...workOptions, localConcurrency: workOptions.localConcurrency - 1, maxPriority: PDF_DEFAULT_QUEUE_PRIORITY },
+    processDelivery,
+  );
+}
+await boss.work(
+  PDF_PROCESSING_QUEUE,
+  { ...workOptions, localConcurrency: 1, priority: workOptions.localConcurrency > 1 },
+  processDelivery,
 );
 
 await registerPasswordRecoveryWorker(boss);

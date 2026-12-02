@@ -31,6 +31,8 @@ describe("PDF-to-Office subprocess boundary", () => {
   it("runs the configured isolated runtime, parses fragmented progress and removes scratch output", async () => {
     vi.stubEnv("PDF_OFFICE_PYTHON", "/runtime/python3");
     vi.stubEnv("PDF_OFFICE_SCRIPT", "/runtime/export.py");
+    vi.stubEnv("DATABASE_URL", "synthetic-database-value");
+    vi.stubEnv("TESSDATA_PREFIX", "/runtime/tessdata");
     const child = childProcess();
     mocks.spawn.mockImplementation(() => {
       queueMicrotask(() => {
@@ -53,6 +55,8 @@ describe("PDF-to-Office subprocess boundary", () => {
     expect(PYTHONDONTWRITEBYTECODE).toBe("1");
     expect(TMPDIR).toMatch(/^\/storage\/job-1\/work\/[^/]+$/);
     expect(XDG_CACHE_HOME).toBe(join(TMPDIR, "cache"));
+    expect(env).toMatchObject({ HOME: TMPDIR, TESSDATA_PREFIX: "/runtime/tessdata", PATH: process.env.PATH });
+    expect(env).not.toHaveProperty("DATABASE_URL");
     expect(args).toEqual(["/runtime/export.py", "/storage/job-1/input/source.pdf", join(TMPDIR, "converted.docx"), "docx"]);
     expect(mocks.rm).toHaveBeenCalledExactlyOnceWith(TMPDIR, { recursive: true, force: true });
   });

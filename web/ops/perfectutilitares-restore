@@ -33,6 +33,13 @@ if [ "$include_files" = true ] && [ -f "$backup/host-files.tar.gz" ]; then
   tar -C / -xzf "$backup/host-files.tar.gz" --no-overwrite-dir
 fi
 
+# This only starts the previously approved container. Never pull or build
+# an unapproved converter when restoring the database.
+if docker compose config --services | grep -qx pdf-office-sandbox; then
+  if ! docker compose start --wait --wait-timeout 60 pdf-office-sandbox; then
+    echo "Conversor Office indisponível; restauração seguirá sem as conversões Word/Excel para PDF." >&2
+  fi
+fi
 docker compose up -d app pdf-worker
 logger -t perfectutilitares-backup "restauracao concluida: $backup"
 printf 'Restauracao concluida: %s\n' "$backup"

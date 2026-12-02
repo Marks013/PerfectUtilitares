@@ -43,7 +43,7 @@
     "start": "node server.js",
     "worker:pdf": "node dist/pdf-worker.mjs",
     "test": "vitest run",
-    "test:ops": "node --test scripts/verify-pr-change-scope.test.mjs scripts/check-toolchain.test.mjs ops/perfectutilitares-backup-config.test.mjs ops/server-resource-guard.test.mjs ops/perfectutilitares-backup-verify.test.mjs scripts/audit-container-images.test.mjs scripts/audit-python-locks.test.mjs scripts/cleanup-artifacts.test.mjs scripts/docker-production.test.mjs scripts/release-quality.test.mjs scripts/release-test-postgres.test.mjs scripts/e2e-pdf-runtime.test.mjs",
+    "test:ops": "node --test scripts/verify-pr-change-scope.test.mjs scripts/check-toolchain.test.mjs ops/perfectutilitares-backup-config.test.mjs ops/server-resource-guard.test.mjs ops/perfectutilitares-backup-verify.test.mjs scripts/audit-container-images.test.mjs scripts/audit-python-locks.test.mjs scripts/cleanup-artifacts.test.mjs scripts/docker-production.test.mjs scripts/release-quality.test.mjs scripts/release-test-postgres.test.mjs scripts/e2e-pdf-runtime.test.mjs ops/pdf-office-sandbox/server.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs",
     "test:e2e:smoke": "playwright test e2e/auth.spec.ts",
@@ -143,8 +143,12 @@
     "esbuild": "0.28.2",
     "mysql2": "3.24.4",
     "fast-uri": "3.1.9",
+    "glob": {
+      ".": "14.0.6",
+      "minimatch": "11.0.8"
+    },
     "readdir-glob": {
-      "minimatch": "11.0.4"
+      "minimatch": "11.0.8"
     },
     "vite": {
       "lightningcss": "1.32.0"

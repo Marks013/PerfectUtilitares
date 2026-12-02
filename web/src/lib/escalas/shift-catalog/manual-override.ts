@@ -93,13 +93,17 @@ export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput
     const base = person.manualShiftBaseIds ?? person.shiftIds;
     const selections = [...person.manualShiftOverrides].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
     const byDate: Record<string, string> = {};
+    const activeStart = person.activeFrom > input.startDate ? person.activeFrom : input.startDate;
+    const activeEnd = person.activeUntil && person.activeUntil < input.endDate ? person.activeUntil : input.endDate;
     for (const choice of selections) {
       const shift = manualCatalogShift(choice), existing = shifts.get(shift.id);
       if (existing && signature(existing) !== signature(shift)) throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "O turno manual conflita com uma definição local. Revise a seleção; os dados foram preservados.");
       if (!existing) shifts.set(shift.id, shift);
       if (person.planningEnabled === false) continue;
-      for (const day of dateRange(input.startDate, input.endDate)) {
-        if (!history.has(day) && day >= choice.effectiveFrom && day <= choice.effectiveUntil && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) byDate[day] = choice.shiftId;
+      const from = choice.effectiveFrom > activeStart ? choice.effectiveFrom : activeStart;
+      const until = choice.effectiveUntil < activeEnd ? choice.effectiveUntil : activeEnd;
+      for (const day of dateRange(from, until)) {
+        if (!history.has(day)) byDate[day] = choice.shiftId;
       }
     }
     const shiftIds = [...new Set(base)];
@@ -115,8 +119,11 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
   const issues: EscalaIssue[] = [];
   const history = workbookHistoryDates(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const closing = storeClosingMinutes(input);
+  let assignments: Map<string, EscalaInput["assignments"][number]> | undefined;
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person)) continue;
+    const hours = person.weeklyHoursMode === "BRANCH" ? input.defaultWeeklyHours : person.weeklyHours;
     for (const choice of person.manualShiftOverrides ?? []) {
       const issue = (code: string, message: string, date?: string) => issues.push({ code, message, severity: "ERROR", employeeId: person.id, ...(date ? { date } : {}) });
       if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") {
@@ -128,23 +135,31 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
       const shift = shifts.get(choice.shiftId);
       if (!shift) { issue("MANUAL_SHIFT_MISSING", "O turno manual não foi materializado nesta revisão."); continue; }
       const paid = shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+      if (!assignments) {
+        assignments = new Map();
+        for (const day of input.assignments) {
+          const key = `${day.employeeId}\0${day.date}`;
+          // Keep the same result as the former first-match lookup.
+          if (!assignments.has(key)) assignments.set(key, day);
+        }
+      }
       for (const date of dateRange(choice.effectiveFrom, choice.effectiveUntil)) {
         if (history.has(date)) continue;
-        const old = input.assignments.find(day => day.employeeId === person.id && day.date === date);
+        const old = assignments.get(`${person.id}\0${date}`);
         if (old?.kind === "WORK" && old.locked && old.shiftId !== choice.shiftId) {
           issue("MANUAL_SHIFT_LOCK_CONFLICT", "Há trabalho bloqueado com outro turno na vigência. Revise o bloqueio; a seleção não foi aplicada.", date); continue;
         }
         // This clock is conditional WORK, never attendance. Non-work records stay intact.
         if (old && ["ABSENCE", "HOLIDAY", "OFF"].includes(old.kind)) continue;
         if (input.generationMode !== "HOURS_ONLY" && (!old || flexibleDays && !old.locked)) continue;
-        if (!fitsStoreClosing(shift, storeClosingMinutes(input))) issue("STORE_CLOSING_EXCEEDED", "O turno manual termina após o fechamento configurado.", date);
-        const hours = person.weeklyHoursMode === "BRANCH" ? input.defaultWeeklyHours : person.weeklyHours;
+        if (!fitsStoreClosing(shift, closing)) issue("STORE_CLOSING_EXCEEDED", "O turno manual termina após o fechamento configurado.", date);
         const expected = effectiveWeeklyHours({ weeklyHours: hours }, addDays(weekStart(date, input), 6), input) * 12;
-        if (usesMixed42Week(input, person, date) ? paid !== 480 && paid !== 540 : paid !== Math.min(expected, person.simulationDailyMinutes ?? Infinity)) {
+        const mixedWeek = usesMixed42Week(input, person, date);
+        if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== Math.min(expected, person.simulationDailyMinutes ?? Infinity)) {
           issue("MANUAL_SHIFT_WEEKLY_HOURS", "O turno escolhido não corresponde à distribuição semanal vigente. Escolha um código compatível; a referência não será ajustada automaticamente.", date);
         }
         try {
-          const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, usesMixed42Week(input, person, date));
+          const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, mixedWeek);
           issues.push(...referenceNotices(checks).filter(entry => entry.severity === "ERROR" && !["CLOSED_DATE", "HOLIDAY_WORK", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE"].includes(entry.code)));
         } catch { issue("CIVIL_TIME_INVALID", "O turno manual não pôde ser conferido no fuso desta data.", date); }
       }

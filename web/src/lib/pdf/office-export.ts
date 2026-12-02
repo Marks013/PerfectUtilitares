@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { PdfOfficeError } from "./office";
+import { officeProcessEnvironment } from "./office-process-environment";
 import { resolvePdfStorageKey } from "./storage";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
 
@@ -39,8 +40,7 @@ export async function convertPdfToOffice({
       ], {
         shell: false, detached: process.platform !== "win32", windowsHide: true,
         stdio: ["ignore", "pipe", "ignore"],
-        env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", OMP_THREAD_LIMIT: "1", TMPDIR: workDirectory,
-          XDG_CACHE_HOME: path.join(workDirectory, "cache") },
+        env: { ...officeProcessEnvironment(workDirectory), PYTHONDONTWRITEBYTECODE: "1", OMP_THREAD_LIMIT: "1" },
       });
       const abortSignal = bindPdfProcessAbort(child, true);
       let errorCode = "PDF_OFFICE_CONVERSION_FAILED";

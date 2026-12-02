@@ -83,7 +83,7 @@ describe("createPdfDraftWithCapacity", () => {
 });
 
 describe("reservePdfJobForQueue", () => {
-  const publish = vi.fn<(tx: unknown) => Promise<void>>();
+  const publish = vi.fn<(tx: unknown, operation: string) => Promise<void>>();
   it("locks global, principal and job before claiming capacity", async () => {
     mocks.prisma.pdfJob.findUnique.mockResolvedValue({
       inputBytes: 1024n,
@@ -91,6 +91,7 @@ describe("reservePdfJobForQueue", () => {
     });
     mocks.tx.pdfJob.findUnique.mockResolvedValue({
       inputBytes: 1024n,
+      operation: "COMPRESS",
       status: "DRAFT",
     });
     mocks.tx.pdfJob.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
@@ -111,7 +112,7 @@ describe("reservePdfJobForQueue", () => {
       "pdf:job:job-1",
     ]);
     expect(mocks.tx.pdfJob.updateMany).toHaveBeenCalledTimes(1);
-    expect(publish).toHaveBeenLastCalledWith(mocks.tx);
+    expect(publish).toHaveBeenLastCalledWith(mocks.tx, "COMPRESS");
     expect(publish.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
       mocks.tx.pdfJob.updateMany.mock.invocationCallOrder[0] ?? 0,
     );
@@ -129,6 +130,7 @@ describe("reservePdfJobForQueue", () => {
     });
     mocks.tx.pdfJob.findUnique.mockResolvedValue({
       inputBytes: 1024n,
+      operation: "COMPRESS",
       status: "DRAFT",
     });
     mocks.tx.pdfJob.count.mockResolvedValueOnce(12).mockResolvedValueOnce(0);
@@ -146,8 +148,8 @@ describe("reservePdfJobForQueue", () => {
   });
 
   it("propagates delivery failure through the transaction instead of committing admission", async () => {
-    mocks.prisma.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, operation: "COMPRESS" });
-    mocks.tx.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, status: "DRAFT" });
+    mocks.prisma.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, operation: "WORD_TO_PDF" });
+    mocks.tx.pdfJob.findUnique.mockResolvedValue({ inputBytes: 1024n, operation: "WORD_TO_PDF", status: "DRAFT" });
     mocks.tx.pdfJob.count.mockResolvedValue(0);
     mocks.tx.pdfJob.aggregate.mockResolvedValue({ _sum: { inputBytes: 0n } });
     mocks.tx.pdfJob.updateMany.mockResolvedValue({ count: 1 });
@@ -156,6 +158,6 @@ describe("reservePdfJobForQueue", () => {
     await expect(reservePdfJobForQueue({
       isAuthenticated: false, jobId: "job-1", principalKey: draftRequest.principalKey,
     }, publish)).rejects.toBe(failure);
-    expect(publish).toHaveBeenCalledWith(mocks.tx);
+    expect(publish).toHaveBeenCalledWith(mocks.tx, "WORD_TO_PDF");
   });
 });

@@ -28,6 +28,11 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
   const closedHolidays = closedHolidayDates(input);
+  const isRegularRest = (date: string) => {
+    const kind = byDate.get(date)?.kind;
+    return kind === "OFF" || kind === "HOLIDAY" && dayOfWeek(date) === 6
+      && (date < input.startDate || date > input.endDate || closedHolidays.has(date));
+  };
   const closedDates = new Set(input.policy.closedDates);
   const fixedWeekend = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
   const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
@@ -214,7 +219,6 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (fullWorkWeek && !closedWeekdays && !untimed && minutes !== target * 60) issue("WEEKLY_MINUTES", `Carga semanal de ${minutes} minutos difere dos ${target * 60} minutos vigentes nesta semana.`, start);
     if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta, folga semanal nem horas a repor; a ferramenta não calcula folha de pagamento.", start, "WARNING");
     const regularRests = [...offs, ...entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) === 6).map(entry => entry?.date ?? "")];
-    const isRegularRest = (date: string) => byDate.get(date)?.kind === "OFF" || byDate.get(date)?.kind === "HOLIDAY" && dayOfWeek(date) === 6;
     if (!fixedWeekend && person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
       for (const off of regularRests) {
         const before = addDays(off, -1);
@@ -232,9 +236,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   if (person.offPattern === "CONSECUTIVE") {
     for (const future of person.planningFuture ?? []) {
       if (future.kind !== "OFF" || future.date !== addDays(input.endDate, 1)) continue;
-      const before = byDate.get(input.endDate), after = byDate.get(addDays(future.date, 1));
-      if (before?.kind === "OFF" || after?.kind === "OFF") continue;
-      if (!before || !after) issue("CONSECUTIVE_PENDING", "A primeira folga publicada no próximo período depende de outro descanso adjacente ainda não informado.", future.date, "PENDING");
+      const after = addDays(future.date, 1);
+      if (isRegularRest(input.endDate) || isRegularRest(after)) continue;
+      if (!byDate.has(input.endDate) || !byDate.has(after)) issue("CONSECUTIVE_PENDING", "A primeira folga publicada no próximo período depende de outro descanso adjacente ainda não informado.", future.date, "PENDING");
       else issue("CONSECUTIVE_OFF", "A alteração rompe o par de folgas consecutivas já publicado na fronteira do próximo período.", future.date);
     }
   }

@@ -11,25 +11,55 @@ const workerEnvironment = [
   "PASSWORD_RECOVERY_SECRET_FILE", "RESEND_API_KEY", "RESEND_FROM_EMAIL",
   "RESEND_API_BASE_URL",
 ];
+const officeSocketDirectory = "/run/pdf-office";
+const officeSocketPath = officeSocketDirectory + "/convert.sock";
 
-export function assertPdfWorkerImageRevision(actual, expected) {
+export function assertE2ePdfRuntimeProfile(pdfWorkerImage, officeSandboxImage, platform) {
+  if (Boolean(pdfWorkerImage) !== Boolean(officeSandboxImage)) {
+    throw new Error("Set E2E_PDF_WORKER_IMAGE and E2E_PDF_OFFICE_SANDBOX_IMAGE together; the container worker cannot use local LibreOffice.");
+  }
+  if (pdfWorkerImage && platform !== "linux") {
+    throw new Error("The container PDF E2E worker requires Linux host networking and a Unix socket.");
+  }
+}
+
+export function resolveE2ePdfRuntimeImage(image, expectedRevision, capture, kind = "worker") {
+  // Resolve the ID and revision in one inspection so later tag changes cannot
+  // replace the image that actually passed the preflight.
+  const output = capture("docker", ["image", "inspect", "--format",
+    '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}', image]);
+  const [id, actualRevision] = output.split(/\s+/);
+  assertPdfWorkerImageRevision(actualRevision, expectedRevision, kind);
+  if (!/^sha256:[0-9a-f]{64}$/.test(id)) throw new Error("Invalid E2E PDF runtime image ID.");
+  return id;
+}
+
+export function assertPdfWorkerImageRevision(actual, expected, kind = "worker") {
   if (!expected || actual !== expected) {
-    throw new Error("Build the E2E PDF worker from the current SOURCE_REVISION before running browser tests.");
+    throw new Error(`Build the E2E PDF ${kind} from the current SOURCE_REVISION before running browser tests.`);
   }
 }
 
 export function pdfWorkerPreflightArguments(image) {
   return [
-    "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+    "run", "--rm", "--network", "none", "--read-only", "--pull", "never", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--memory", "256m", "--cpus", "1", "--pids-limit", "64",
     "--entrypoint", "sh", image, "-ec",
-    'for tool in qpdf gs pdftoppm pdftotext python3; do command -v "$tool" >/dev/null; done; ' +
-    "test -r /app/jpeg-xobject-resample.py; test -r /app/mono-xobject-resample.py; " +
-    'python3 -B -c "import pikepdf; from PIL import Image"',
+    'test "$(id -u)" != 0; ' +
+    'for tool in qpdf gs pdfinfo pdfimages pdftoppm pdftotext python3 ocrmypdf tesseract jbig2 pngquant unpaper; do command -v "$tool" >/dev/null; done; ' +
+    'if command -v libreoffice >/dev/null || command -v soffice >/dev/null; then echo "Unexpected local Office converter" >&2; exit 1; fi; ' +
+    'test "$(command -v python3)" = /opt/pdf-runtime/bin/python3; ' +
+    'test "$(command -v ocrmypdf)" = /opt/pdf-runtime/bin/ocrmypdf; ' +
+    'test "$PDF_OFFICE_PYTHON" = /opt/pdf-office/bin/python3; ' +
+    'test "$PDF_OFFICE_SCRIPT" = /app/pdf-office/office-export.py; ' +
+    'for script in "$PDF_OFFICE_SCRIPT" /app/pdf-office/office-export-word.py /app/pdf-office/office-export-excel.py /app/jpeg-xobject-resample.py /app/mono-xobject-resample.py; do test -r "$script"; done; ' +
+    'languages="$(tesseract --list-langs)"; printf "%s\\n" "$languages" | grep -qx por; printf "%s\\n" "$languages" | grep -qx eng; ' +
+    'python3 -B -c "import ocrmypdf, pikepdf; from PIL import Image"; ' +
+    '"$PDF_OFFICE_PYTHON" -B -c "import docx, openpyxl, pdfplumber, pypdfium2"',
   ];
 }
 
-export function pdfWorkerContainerArguments({ image, name, storageDirectory, heartbeatDirectory, recoverySecretPath, uid, gid }) {
+export function pdfWorkerContainerArguments({ image, name, storageDirectory, heartbeatDirectory, recoverySecretPath, officeVolume, uid, gid }) {
   if (!path.isAbsolute(storageDirectory) || !path.isAbsolute(heartbeatDirectory) || !path.isAbsolute(recoverySecretPath)) {
     throw new Error("The E2E PDF mounts must use absolute temporary paths.");
   }
@@ -37,7 +67,7 @@ export function pdfWorkerContainerArguments({ image, name, storageDirectory, hea
     throw new Error("The E2E PDF worker requires a non-root Linux user.");
   }
   return [
-    "create", "--name", name, "--label", "perfectutilitares.e2e=" + name,
+    "create", "--name", name, "--label", "perfectutilitares.e2e=" + name, "--pull", "never",
     "--network", "host", "--read-only", "--cap-drop", "ALL",
     "--security-opt", "no-new-privileges", "--memory", "1536m", "--cpus", "2", "--pids-limit", "256",
     "--user", uid + ":" + gid, "--workdir", "/app",
@@ -45,9 +75,52 @@ export function pdfWorkerContainerArguments({ image, name, storageDirectory, hea
     "--volume", storageDirectory + ":" + storageDirectory,
     "--volume", heartbeatDirectory + ":/app/data/pdf-jobs",
     "--volume", recoverySecretPath + ":/run/secrets/password_recovery_secret:ro",
+    "--mount", officeMount(officeVolume, true),
+    "--env", "PDF_OFFICE_SOCKET=" + officeSocketPath,
     ...workerEnvironment.flatMap(name => ["--env", name]),
     image, "node", "/app/dist/pdf-worker.mjs",
   ];
+}
+
+function officeMount(volume, readOnly) {
+  if (!/^perfectutilitares_e2e_[a-z0-9_]+-office-socket$/.test(volume || "")) {
+    throw new Error("An owned E2E Office socket volume is required.");
+  }
+  return `type=volume,src=${volume},dst=${officeSocketDirectory},volume-nocopy${readOnly ? ",readonly" : ""}`;
+}
+
+export function officeSandboxContainerArguments({ image, run, volume }) {
+  if (volume !== run + "-office-socket") throw new Error("An owned E2E Office socket volume is required.");
+  return [
+    "create", "--name", run + "-office", "--label", "perfectutilitares.e2e=" + run,
+    "--network", "none", "--read-only", "--init", "--pull", "never",
+    "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true",
+    "--pids-limit", "128", "--cpus", "1.5", "--memory", "2g", "--user", "1001:1001",
+    "--mount", officeMount(volume, false),
+    "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=768m,uid=1001,gid=1001,mode=0700",
+    image,
+  ];
+}
+
+export function createOfficeSandboxVolume(capture, run) {
+  const volume = run + "-office-socket";
+  officeMount(volume, false);
+  const existing = capture("docker", ["volume", "ls", "--format", "{{.Name}}"]).split(/\r?\n/);
+  if (existing.includes(volume)) throw new Error("E2E Office socket volume already exists.");
+  const created = capture("docker", ["volume", "create", "--label", "perfectutilitares.e2e=" + run,
+    "--driver", "local", "--opt", "type=tmpfs", "--opt", "device=tmpfs",
+    "--opt", "o=size=1m,uid=1001,gid=1001,mode=0755,noexec,nosuid,nodev", volume]);
+  if (created !== volume) throw new Error("Could not identify the E2E Office socket volume.");
+  return volume;
+}
+
+export function removeOfficeSandboxVolume(capture, run, volume) {
+  officeMount(volume, false);
+  const owner = capture("docker", ["volume", "inspect", "--format", '{{index .Labels "perfectutilitares.e2e"}}', volume]);
+  if (volume !== run + "-office-socket" || owner !== run) {
+    throw new Error("E2E Office socket ownership changed; refusing cleanup.");
+  }
+  capture("docker", ["volume", "rm", volume]);
 }
 
 export async function linkPdfWorkerHeartbeat(hostPath, workerDirectory) {

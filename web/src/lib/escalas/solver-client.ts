@@ -7,7 +7,7 @@ import { dateRange, workbookHistoryDates } from "./dates";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaSolveResult } from "./types";
 import { refineRoster } from "./roster-refinement";
-import { retainMonthlyCarry, usesSoftMonthlyCarry } from "./monthly-carry-guard";
+import { inheritedOpenHolidayRestKeys, preservesInheritedOpenHolidayRests, retainMonthlyCarry, usesSoftMonthlyCarry } from "./monthly-carry-guard";
 import { restPairSummary } from "./rest-quality";
 import { alignPersistedCoverageTarget, compareRosterCoverage, completeRoster, frozenCoverageComparison, isOperationallyReusable, isReusableRoster, preservesAdmittedDecemberCoverage, sameCoverageScenario, selectVerifiedRoster } from "./roster-quality";
 import { validateEscala } from "./validation";
@@ -170,13 +170,16 @@ export async function solveEscala(
     }
   }
   const pinMonthlyCarry = !usesSoftMonthlyCarry(parsed);
-  if (workbookHistory.size || preserveImplicitLocks || pinMonthlyCarry && parsed.assignments.some(day => day.monthlyCarry)) {
+  const inheritedHolidayRests = inheritedOpenHolidayRestKeys(parsed);
+  if (workbookHistory.size || preserveImplicitLocks || inheritedHolidayRests.size || pinMonthlyCarry && parsed.assignments.some(day => day.monthlyCarry)) {
     const beforePreparation = rawQualityReference ? operationalEscalaInput(escalaInputSchema.parse(rawQualityReference)) : parsed;
     const preparedDays = new Map(parsed.assignments.map(day => [assignmentKey(day), day]));
     for (const day of beforePreparation.assignments) {
+      const key = assignmentKey(day);
       const historicalPin = workbookHistory.has(day.date) && day.locked !== true;
-      if ((!historicalPin && !(pinMonthlyCarry && day.monthlyCarry) && (!preserveImplicitLocks || day.locked !== undefined)) || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
-      const key = assignmentKey(day), prepared = preparedDays.get(key);
+      const carryPin = inheritedHolidayRests.has(key) || pinMonthlyCarry && day.monthlyCarry;
+      if ((!historicalPin && !carryPin && (!preserveImplicitLocks || day.locked !== undefined)) || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
+      const prepared = preparedDays.get(key);
       if (prepared?.kind !== day.kind || prepared.shiftId !== day.shiftId || prepared.locked !== day.locked) {
         logSolverRejection("preservation", "LOCK_CHANGED");
         throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
@@ -198,7 +201,9 @@ export async function solveEscala(
   const searchInput = implicit.size ? { ...parsed, assignments: pin(parsed.assignments) } : parsed;
   const monthlyClocks = inheritedMonthlyClocks(searchInput, rawQualityReference ?? parsed, monthlyHints?.clocks);
   const holidayCompatible = (roster: EscalaInput) => !hasBlockingDecemberHolidayRest(parsed, roster, preserveImplicitLocks);
-  const canReuseRoster = (roster: EscalaInput) => preservesWorkbookHistory(parsed, roster.assignments) && monthlyClocks.accepts(roster.assignments) && holidayCompatible(roster) && verifiedCompleteRoster(roster);
+  const canReuseRoster = (roster: EscalaInput) => preservesWorkbookHistory(parsed, roster.assignments)
+    && preservesInheritedOpenHolidayRests(inheritedHolidayRests, roster.assignments)
+    && monthlyClocks.accepts(roster.assignments) && holidayCompatible(roster) && verifiedCompleteRoster(roster);
   const holidayRepairRequired = !holidayCompatible(parsed);
   const reduceConcentration = isDecember2026Cutover(parsed) && parsed.generationMode !== "HOURS_ONLY";
   const reference = admittedDecemberOrigin ?? rawQualityReference;

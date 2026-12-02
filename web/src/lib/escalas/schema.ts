@@ -190,12 +190,15 @@ export const escalaInputSchema = z.strictObject({
     if (month.startDate < value.startDate || month.endDate > value.endDate)
       context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O horizonte técnico deve conter todo o mês selecionado" });
   }
+  const workbookHistory = new Set<string>();
   if (value.scheduleWorkbookDates && (!value.visibleMonth || /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth))) {
     const month = value.visibleMonth ? monthBounds(value.visibleMonth) : value;
     if (month.startDate >= value.startDate && month.endDate <= value.endDate) {
       const dates = new Set(visibleDates(value));
       if (value.scheduleWorkbookDates.some((day, index, ordered) => !dates.has(day) || index > 0 && day <= ordered[index - 1]))
         context.addIssue({ code: "custom", path: ["scheduleWorkbookDates"], message: "As datas da planilha devem estar em ordem e pertencer ao período do rascunho" });
+      const editableDates = new Set(value.scheduleWorkbookDates);
+      for (const day of dates) if (!editableDates.has(day)) workbookHistory.add(day);
     }
   }
   for (const field of ["employees", "shifts", "demands"] as const) {
@@ -240,6 +243,9 @@ export const escalaInputSchema = z.strictObject({
     if (person.manualShiftByDate) {
       const expected: Record<string, string> = {};
       if (isDate(value.startDate) && isDate(value.endDate) && person.planningEnabled !== false) for (const day of dateRange(value.startDate, value.endDate)) {
+        // Older revisions may still store a correct, redundant projection for
+        // a workbook history date. Such a choice is never applied to that date.
+        if (workbookHistory.has(day) && !Object.hasOwn(person.manualShiftByDate, day)) continue;
         const selection = intervals.find(entry => day >= entry.effectiveFrom && day <= entry.effectiveUntil);
         if (selection && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) expected[day] = selection.shiftId;
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dateRange } from "./dates";
+import { addDays, dateRange, monthBounds } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { prepareRoster } from "./preparation";
 import { escalaInputSchema } from "./schema";
@@ -59,6 +59,25 @@ it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("uses the branch's new default
   const prepared = prepareGeneration(raw).input;
   expect(prepared.employees[0]).toMatchObject({ fixedImportedShiftId: shift.id, shiftIds: [shift.id], sourceSchedule: evidence, weeklyHours: 42 });
   expect(minutes(prepared, shift.id)).toBe(504);
+});
+
+it.each(["2027-01", "2027-02"])("never exchanges the confirmed clock for another registered option in REST_ONLY for %s", month => {
+  const raw = input(), bounds = monthBounds(month), person = raw.employees[0];
+  Object.assign(raw, bounds, { visibleMonth: month, planningWeekStartsOn: "SUNDAY", generationMode: "REST_ONLY", storeClosingMinutes: 1140 });
+  const final = { id: "global-clock-definitivo", name: "Horário definitivo", segments: [
+    { start: 510, end: 750, kind: "WORK" as const }, { start: 750, end: 870, kind: "BREAK" as const },
+    { start: 870, end: 1134, kind: "WORK" as const },
+  ] };
+  const earlier = { ...final, id: "historico", segments: final.segments.map(part => ({ ...part, start: part.start - 60, end: part.end - 60 })) };
+  raw.shifts = [earlier, final];
+  person.shiftIds = [earlier.id, final.id];
+  person.originalShiftIds = [final.id];
+  person.fixedImportedShiftId = final.id;
+  const before = structuredClone(raw);
+  const prepared = prepareGeneration(raw).input;
+  expect(prepared.employees[0].fixedImportedShiftId).toBe(final.id);
+  expect(() => prepareGeneration({ ...raw, storeClosingMinutes: 1080 })).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT" }));
+  expect(raw).toEqual(before);
 });
 
 it("preserves the explicit base clock through adaptation, saved work, and a new calculation", () => {

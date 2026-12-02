@@ -5,7 +5,10 @@ import { pathToFileURL } from "node:url";
 
 const scanner =
   "aquasec/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969";
-const defaultImages = ["web-app", "web-pdf-worker", "web-migrate", "web-escalas-solver"];
+const defaultImages = ["web-app", "web-pdf-worker", "web-pdf-office-sandbox", "web-migrate", "web-escalas-solver"];
+// The families in use or under qualification for this project's pinned Trivy.
+const supportedFamilies = new Set(["alpine", "debian", "ubuntu", "wolfi", "chainguard"]);
+const officeTitle = "PerfectUtilitares PDF Office Sandbox";
 
 // A component-only release may retain other images at an explicit Git revision.
 // Omitted revisions still require HEAD; never infer trust from an image's label.
@@ -31,6 +34,22 @@ export function validImageMetadata(labels, version, revision) {
     labels["org.opencontainers.image.version"] === version &&
     labels["org.opencontainers.image.revision"] === revision &&
     Number.isFinite(Date.parse(labels["org.opencontainers.image.created"]));
+}
+
+export function summarizeImageScan(report, requireOffice = false) {
+  const os = report?.Metadata?.OS;
+  if (!supportedFamilies.has(os?.Family) || typeof os.Name !== "string" || !os.Name.trim() || os.EOSL || !Array.isArray(report?.Results)) {
+    throw new Error("Trivy não comprovou cobertura de um sistema operacional suportado e em manutenção.");
+  }
+  const inventory = report.Results.find(result => result.Class === "os-pkgs" && result.Type === os.Family)?.Packages;
+  if (!Array.isArray(inventory) || inventory.length === 0) {
+    throw new Error("Trivy não inventariou os pacotes do sistema operacional.");
+  }
+  if (requireOffice && !inventory.some(pkg => /^(libreoffice-core|libreoffice-26\.8)$/.test(pkg.Name ?? ""))) {
+    throw new Error("Trivy não inventariou o pacote do conversor LibreOffice.");
+  }
+  const findings = report.Results.flatMap(result => result.Vulnerabilities ?? []);
+  return { family: os.Family, packages: inventory.length, findings };
 }
 
 function main() {
@@ -62,7 +81,7 @@ function main() {
   for (const { image, revision } of targets) {
     const inspect = spawnSync(
       "docker",
-      ["image", "inspect", image, "--format", "{{json .Config.Labels}}"],
+      ["image", "inspect", image, "--format", "{{.Id}}\n{{json .Config.Labels}}"],
       { encoding: "utf8" },
     );
     if (inspect.error) throw inspect.error;
@@ -71,17 +90,16 @@ function main() {
       failed = true;
       continue;
     }
-    const labels = JSON.parse(inspect.stdout.trim() || "{}");
-    if (!validImageMetadata(labels, packageVersion, revision)) {
+    const [id, labelsJson] = inspect.stdout.trim().split(/\r?\n/);
+    const labels = JSON.parse(labelsJson || "{}");
+    if (!/^sha256:[a-f0-9]{64}$/.test(id) || !validImageMetadata(labels, packageVersion, revision)) {
       console.error(`Rastreabilidade OCI invalida em ${image}.`);
       failed = true;
-    } else {
-      console.log(
-        `OCI: ${image} -> ${revision.slice(0, 12)} @ ${labels["org.opencontainers.image.created"]}`,
-      );
+      continue;
     }
+    console.log(`OCI: ${image} -> ${revision.slice(0, 12)} @ ${labels["org.opencontainers.image.created"]}`);
 
-    console.log(`\nAuditoria de vulnerabilidades: ${image}`);
+    console.log(`\nAuditoria de vulnerabilidades: ${image} (${id})`);
     const result = spawnSync(
       "docker",
       [
@@ -101,12 +119,33 @@ function main() {
         "HIGH,CRITICAL",
         "--exit-code",
         "1",
-        image,
+        "--exit-on-eol",
+        "1",
+        "--list-all-pkgs",
+        "--format",
+        "json",
+        "--no-progress",
+        id,
       ],
-      { stdio: "inherit" },
+      { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     );
     if (result.error) throw result.error;
     if (result.status !== 0) failed = true;
+    try {
+      const report = JSON.parse(result.stdout);
+      if (report.ArtifactName !== id) throw new Error("Trivy retornou um artefato diferente do ID congelado.");
+      const { family, packages, findings } = summarizeImageScan(report, labels["org.opencontainers.image.title"] === officeTitle);
+      console.log(`Trivy: ${family}, ${packages} pacotes do sistema, ${findings.length} ocorrências altas/críticas.`);
+      // Nothing is ignored for acceptance; only the number of log lines is bounded.
+      if (findings.length) failed = true;
+      for (const item of findings.slice(0, 25)) {
+        console.log(`${item.Severity} ${item.VulnerabilityID} ${item.PkgName} ${item.InstalledVersion} → ${item.FixedVersion || "sem versão corrigida"}`);
+      }
+      if (findings.length > 25) console.log(`Mais ${findings.length - 25} ocorrências no relatório Trivy do ID acima.`);
+    } catch (error) {
+      console.error(`Relatório de scan rejeitado para ${image}: ${error instanceof SyntaxError ? "JSON ausente ou inválido." : error.message}`);
+      failed = true;
+    }
   }
 
   process.exit(failed ? 1 : 0);

@@ -116,8 +116,6 @@ ENV NODE_ENV=production
 RUN apk add --no-cache \
     font-dejavu \
     font-liberation \
-    libreoffice-calc \
-    libreoffice-writer \
     'giflib>=5.2.2-r2' \
     ghostscript \
     jbig2enc \
@@ -159,12 +157,13 @@ ENV PDF_OFFICE_PYTHON=/opt/pdf-office/bin/python3 \
     PYTHONDONTWRITEBYTECODE=1
 COPY --from=pdf-office-deps /opt/pdf-runtime /opt/pdf-runtime
 COPY --from=pdf-office-deps /opt/pdf-office /opt/pdf-office
-COPY src/lib/pdf/office-export.py src/lib/pdf/office-export-word.py src/lib/pdf/office-export-excel.py /app/pdf-office/
+COPY --chmod=0444 src/lib/pdf/office-export.py src/lib/pdf/office-export-word.py src/lib/pdf/office-export-excel.py /app/pdf-office/
 COPY --from=pdf-worker-deps --chown=1001:1001 /app/node_modules ./node_modules
 COPY --from=pdf-worker-builder --chown=1001:1001 /app/dist ./dist
-COPY --chown=1001:1001 src/lib/pdf/mono-xobject-resample.py ./mono-xobject-resample.py
-COPY --chown=1001:1001 src/lib/pdf/jpeg-xobject-resample.py ./jpeg-xobject-resample.py
+COPY --chmod=0444 src/lib/pdf/mono-xobject-resample.py ./mono-xobject-resample.py
+COPY --chmod=0444 src/lib/pdf/jpeg-xobject-resample.py ./jpeg-xobject-resample.py
 COPY ops/container-health/pdf-worker-healthcheck /usr/local/bin/pdf-worker-healthcheck
+COPY --chmod=0444 ops/pdf-office-sandbox/healthcheck.mjs /app/pdf-office-healthcheck.mjs
 RUN chmod 0555 /usr/local/bin/pdf-worker-healthcheck \
     && command -v pngquant \
     && command -v unpaper \
@@ -191,6 +190,13 @@ LABEL org.opencontainers.image.title="PerfectUtilitares PDF Worker" \
 USER 1001:1001
 HEALTHCHECK --interval=60s --timeout=10s --start-period=45s --retries=3 CMD ["/usr/local/bin/pdf-worker-healthcheck"]
 CMD ["node", "dist/pdf-worker.mjs"]
+
+# Only the synthetic PDF→DOCX fidelity suite re-renders a generated DOCX locally.
+# This target is never installed as the worker or included in Docker Compose.
+FROM pdf-worker AS pdf-office-regression
+USER root
+RUN apk add --no-cache libreoffice-writer
+USER 1001:1001
 
 FROM runtime-base AS runner
 RUN apk add --no-cache 'zlib>=1.3.2-r1'

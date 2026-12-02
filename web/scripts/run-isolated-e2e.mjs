@@ -11,8 +11,9 @@ import dotenv from "dotenv";
 import pg from "pg";
 import { cleanupPhase, listedCases, parseSuiteArguments, phaseEnvironment, selectedPhases, suitePhases } from "./e2e-suite-plan.mjs";
 import {
-  assertPdfWorkerImageRevision, linkPdfWorkerHeartbeat, pdfWorkerContainerArguments,
-  pdfWorkerPreflightArguments, unlinkPdfWorkerHeartbeat,
+  assertE2ePdfRuntimeProfile, createOfficeSandboxVolume, linkPdfWorkerHeartbeat,
+  officeSandboxContainerArguments, pdfWorkerContainerArguments, pdfWorkerPreflightArguments,
+  removeOfficeSandboxVolume, resolveE2ePdfRuntimeImage, unlinkPdfWorkerHeartbeat,
 } from "./e2e-pdf-runtime.mjs";
 
 import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
@@ -23,10 +24,18 @@ const suiteArguments = parseSuiteArguments(process.argv.slice(2));
 const productionBuild = process.env.E2E_PRODUCTION === "1";
 const releasePg = releaseTestPostgresId();
 if (!releasePg) dotenv.config({ path: path.join(cwd, ".env"), quiet: true });
-if (!releasePg && !process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
 const pdfWorkerImage = process.env.E2E_PDF_WORKER_IMAGE?.trim();
+const officeSandboxImage = process.env.E2E_PDF_OFFICE_SANDBOX_IMAGE?.trim();
+assertE2ePdfRuntimeProfile(pdfWorkerImage, officeSandboxImage, process.platform);
+if (!releasePg && !process.env.DATABASE_URL) throw new Error("DATABASE_URL is required.");
 const sourceRevision = pdfWorkerImage
   ? process.env.SOURCE_REVISION || capture("git", ["rev-parse", "HEAD"]) : undefined;
+// `--list` only collects browser cases and does not need Docker resources.
+const officeImageId = !suiteArguments.list && officeSandboxImage
+  ? resolveE2ePdfRuntimeImage(officeSandboxImage, sourceRevision, capture, "Office sandbox") : undefined;
+const workerImageId = !suiteArguments.list && pdfWorkerImage
+  ? resolveE2ePdfRuntimeImage(pdfWorkerImage, sourceRevision, capture) : undefined;
+if (workerImageId) capture("docker", pdfWorkerPreflightArguments(workerImageId));
 
 function capture(command, args, env = process.env) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
@@ -35,6 +44,17 @@ function capture(command, args, env = process.env) {
     throw new Error(`${command} failed: ${detail}`);
   }
   return result.stdout?.trim() ?? "";
+}
+
+async function waitForOfficeSandbox(id) {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const state = capture("docker", ["inspect", "--format", "{{.State.Status}} {{.State.Health.Status}}", id]);
+    if (state === "running healthy") return;
+    if (state !== "running starting") break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error("Isolated Office converter did not become healthy.");
 }
 
 function databaseHost() {
@@ -317,6 +337,8 @@ let app;
 let worker;
 let solverId;
 let pdfWorkerId;
+let officeSandboxId;
+let officeSocketVolume;
 let pdfHeartbeatLink;
 let created = false;
 
@@ -335,12 +357,13 @@ try {
   const solverSecretPath = path.join(temp, "solver.secret");
   const solverContainerSecretPath = path.join(temp, "solver-container.secret");
   const recoverySecretPath = path.join(temp, "recovery.secret");
-  if (pdfWorkerImage) {
-    if (process.platform !== "linux") throw new Error("The container PDF E2E worker requires Linux host networking.");
-    const imageRevision = capture("docker", ["image", "inspect", "--format",
-      '{{index .Config.Labels "org.opencontainers.image.revision"}}', pdfWorkerImage]);
-    assertPdfWorkerImageRevision(imageRevision, sourceRevision);
-    capture("docker", pdfWorkerPreflightArguments(pdfWorkerImage));
+  if (officeImageId) {
+    officeSocketVolume = createOfficeSandboxVolume(capture, name);
+    officeSandboxId = capture("docker", officeSandboxContainerArguments({
+      image: officeImageId, run: name, volume: officeSocketVolume,
+    }));
+    capture("docker", ["start", officeSandboxId]);
+    await waitForOfficeSandbox(officeSandboxId);
   }
   // Exercise the real current processor without using or restarting the production solver.
   const solverPort = await freePort();
@@ -378,6 +401,7 @@ try {
   const composed = phaseEnvironment(process.env, phase, { runId, adminPassword });
   const commonEnv = {
     ...(pdfWorkerImage ? { SOURCE_REVISION: sourceRevision } : {}),
+    E2E_PDF_OFFICE_ISOLATED: officeSandboxId ? "1" : "0",
     NEXT_DIST_DIR: productionBuild ? ".next" : nextDistDir,
     NODE_ENV: productionBuild ? "production" : "development",
     DATABASE_URL: testUrl.toString(),
@@ -465,9 +489,9 @@ try {
       PASSWORD_RECOVERY_SECRET_FILE: "/run/secrets/password_recovery_secret",
     };
     pdfWorkerId = capture("docker", pdfWorkerContainerArguments({
-      image: pdfWorkerImage, name: name + "-pdf-worker",
+      image: workerImageId, name: name + "-pdf-worker",
       storageDirectory: env.PDF_STORAGE_DIR, heartbeatDirectory: pdfHeartbeatLink.directory,
-      recoverySecretPath,
+      recoverySecretPath, officeVolume: officeSocketVolume,
       uid: process.getuid(), gid: process.getgid(),
     }), workerEnv);
     worker = start("docker", ["start", "--attach", pdfWorkerId], workerEnv);
@@ -486,6 +510,12 @@ try {
     await cleanupPhase([
     ["PDF container", async () => {
       if (pdfWorkerId) capture("docker", ["rm", "--force", pdfWorkerId]);
+    }],
+    ["Office sandbox", async () => {
+      if (officeSandboxId) capture("docker", ["rm", "--force", officeSandboxId]);
+    }],
+    ["Office socket volume", async () => {
+      if (officeSocketVolume) removeOfficeSandboxVolume(capture, name, officeSocketVolume);
     }],
     ["application", () => stop(app)],
     ["worker", () => stop(worker)],

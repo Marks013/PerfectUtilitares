@@ -1,9 +1,13 @@
-import { addDays, dayOfWeek, visibleDates, weekStart } from "./dates";
+import { addDays, dayOfWeek, visibleDates, weekStart, workbookHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { currentLeadership } from "./leadership";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "./types";
 import { validateEscala } from "./validation";
+
+function sundaySpread({ summaries }: EscalaValidation): number {
+  return summaries.length === 2 ? Math.abs(summaries[0].sundaysWorked - summaries[1].sundaysWorked) : Infinity;
+}
 
 /** Apply soft preferences only through equivalent daily staffing and clock coverage. */
 export function refineInheritedMonthlyRest(input: EscalaInput, preferences: ReadonlyMap<string, readonly number[]>,
@@ -12,17 +16,18 @@ export function refineInheritedMonthlyRest(input: EscalaInput, preferences: Read
   const deadline = performance.now() + 150;
   const holidays = new Set([...input.policy.closedDates, ...input.policy.authorizedHolidayDates, ...input.policy.holidayDates,
     ...(input.policy.paidHolidayDates ?? []), ...(input.policy.calendarProvenance?.dates ?? [])]);
+  const workbookHistory = workbookHistoryDates(input);
   const weeks = new Map<string, { date: string; weekday: number; before: string; after: string }[]>();
   for (const date of visibleDates(input)) {
     const weekday = dayOfWeek(date);
-    if (weekday >= 5 || holidays.has(date)) continue;
+    if (weekday === 5 || holidays.has(date) || workbookHistory.has(date)) continue;
     const week = weekStart(date, input);
     const days = weeks.get(week) ?? [];
     days.push({ date, weekday, before: addDays(date, -1), after: addDays(date, 1) });
     weeks.set(week, days);
   }
   const clocks = new Set(input.shifts.filter(shift => shift.segments.every(segment => segment.start >= 0 && segment.end <= 1440)).map(shift => shift.id));
-  const people = input.employees.filter(person => isEscalaPlanningParticipant(person) && person.offMode === "VARIABLE"
+  const people = input.employees.filter(person => isEscalaPlanningParticipant(person) && person.offMode !== "FIXED"
     && person.offPattern === "ANY" && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING");
   const groups = new Map<string, EscalaEmployee[]>();
   const group = (person: EscalaEmployee) => {
@@ -89,10 +94,20 @@ export function refineInheritedMonthlyRest(input: EscalaInput, preferences: Read
           [ownWork, off(work)], [ownOff, { ...rest, kind: "WORK", shiftId: clock }],
           [peerOff, { ...otherRest, kind: "WORK", shiftId: clock }], [peerWork, off(otherWork)],
         ]);
-        const pair = [...own.values(), ...other.values()].map(index => replacements.get(index) ?? current.assignments[index]);
+        const pair = [...own.values(), ...other.values()];
+        const scope = { ...current, employees: [person, peer], demands: [] };
         validations++;
         // Same-day coverage is identical by construction. The caller checks the complete roster once.
-        if (!validateEscala({ ...current, employees: [person, peer], assignments: pair, demands: [] }).valid) continue;
+        const proposed = validateEscala({ ...scope, assignments: pair.map(index => replacements.get(index) ?? current.assignments[index]) });
+        if (!proposed.valid) continue;
+        if (first.weekday === 6 || second.weekday === 6) {
+          if (validations >= 4 || performance.now() >= deadline) return current;
+          validations++;
+          const previous = validateEscala({ ...scope, assignments: pair.map(index => current.assignments[index]) });
+          // Preserve balance using the same civil-day counting as validation, including any overnight work.
+          const previousSpread = sundaySpread(previous);
+          if (!previous.valid || !Number.isFinite(previousSpread) || sundaySpread(proposed) > previousSpread) continue;
+        }
         if (performance.now() >= deadline) return current;
         const assignments = current.assignments.slice();
         for (const [index, day] of replacements) assignments[index] = day;

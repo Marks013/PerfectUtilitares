@@ -28,6 +28,7 @@ import {
   PdfQueueUnavailableError,
   stopPdfQueue,
 } from "@/lib/pdf/queue";
+import { getPdfOfficeBatchBudget } from "./office-queue-budget";
 
 const previousDatabaseUrl = process.env.DATABASE_URL;
 
@@ -48,8 +49,8 @@ describe("PDF queue publication", () => {
     const expectedId = getPdfQueueJobId("job-12345678");
     mocks.send.mockResolvedValueOnce(expectedId).mockResolvedValueOnce(null);
     const publish = await createPdfQueuePublisher("job-12345678", principal);
-    await expect(publish(transaction)).resolves.toBeUndefined();
-    await expect(publish(transaction)).rejects.toBeInstanceOf(PdfQueueUnavailableError);
+    await expect(publish(transaction, "COMPRESS")).resolves.toBeUndefined();
+    await expect(publish(transaction, "COMPRESS")).rejects.toBeInstanceOf(PdfQueueUnavailableError);
     expect(mocks.fromPrisma).toHaveBeenCalledWith(transaction);
     expect(expectedId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/,
@@ -59,10 +60,45 @@ describe("PDF queue publication", () => {
     expect(getPdfQueueJobId("job-12345678", 1)).toBe(recoveryId);
     expect(mocks.send).toHaveBeenCalledTimes(2);
     expect(mocks.send.mock.calls[0]?.[2]).toEqual(
-      expect.objectContaining({ db: { executeSql: expect.any(Function) }, id: expectedId, singletonKey: "job-12345678" }),
+      expect.objectContaining({ db: { executeSql: expect.any(Function) }, id: expectedId, singletonKey: "job-12345678", group: { id: principal.key, tier: principal.tier } }),
     );
+    expect(mocks.send.mock.calls[0]?.[2]).not.toHaveProperty("expireInSeconds");
+    expect(mocks.send.mock.calls[0]?.[2]).not.toHaveProperty("priority");
     expect(mocks.send.mock.calls[1]?.[2]).toEqual(
       expect.objectContaining({ id: expectedId, singletonKey: "job-12345678" }),
     );
+  });
+
+  it.each(["WORD_TO_PDF", "EXCEL_TO_PDF"])("sets the deadline for the real admitted %s batch", async (operation) => {
+    const principal = { key: "principal-2", tier: "public" } as const;
+    const count = vi.fn().mockResolvedValue(20);
+    const transaction = { pdfArtifact: { count } } as unknown as Parameters<Awaited<ReturnType<typeof createPdfQueuePublisher>>>[0];
+    const id = getPdfQueueJobId("office-job");
+    mocks.send.mockResolvedValueOnce(id);
+
+    const publish = await createPdfQueuePublisher("office-job", principal);
+    expect(count).not.toHaveBeenCalled();
+    await publish(transaction, operation);
+
+    expect(count).toHaveBeenCalledExactlyOnceWith({ where: { jobId: "office-job", kind: "INPUT" } });
+    expect(mocks.send).toHaveBeenLastCalledWith("perfect-pdf-processing", { jobId: "office-job" }, expect.objectContaining({
+      id,
+      group: { id: principal.key, tier: principal.tier },
+      priority: 1,
+      expireInSeconds: 2_400,
+    }));
+  });
+
+  it.each([[1, 1_200], [10, 2_220], [20, 2_400]])("budgets %i Office files with a 40-minute ceiling", (files, seconds) => {
+    expect(getPdfOfficeBatchBudget(files)).toBe(seconds);
+  });
+
+  it("does not publish an invalid Office batch if the locked artifact count exceeds the limit", async () => {
+    const count = vi.fn().mockResolvedValue(21);
+    const transaction = { pdfArtifact: { count } } as unknown as Parameters<Awaited<ReturnType<typeof createPdfQueuePublisher>>>[0];
+    const before = mocks.send.mock.calls.length;
+    const publish = await createPdfQueuePublisher("invalid-office-job", { key: "owner", tier: "authenticated" });
+    await expect(publish(transaction, "WORD_TO_PDF")).rejects.toBeInstanceOf(PdfQueueUnavailableError);
+    expect(mocks.send.mock.calls).toHaveLength(before);
   });
 });

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { buildCoveragePresence, coverageAt } from "./coverage-presence";
 import { dateRange } from "./dates";
+import { withFixedRestSlots } from "./fixed-rest";
 import { refineInheritedMonthlyRest } from "./monthly-rest-refinement";
 import type { EscalaAssignment, EscalaInput } from "./types";
 import { validateEscala } from "./validation";
@@ -44,6 +45,74 @@ it("honors an inherited weekday with the same sector, role and hourly minimum", 
   expect(input).toEqual(original);
 });
 
+it("honors a mixed employee's inherited variable rest without moving either fixed rest", () => {
+  const input = fixture();
+  input.employees = input.employees.map(person => withFixedRestSlots(person, [{ enabled: true, weekday: 6 }, { enabled: false, weekday: null }]));
+  expect(validateEscala(input).valid).toBe(true);
+
+  const refined = refineInheritedMonthlyRest(input, preferences, () => false);
+
+  expect(record(refined, "a", wanted)?.kind).toBe("OFF");
+  expect(record(refined, "b", donor)?.kind).toBe("OFF");
+  for (const person of input.employees) expect(record(refined, person.id, sunday)).toEqual(record(input, person.id, sunday));
+  expect(refined.employees).toEqual(input.employees);
+  expect(validateEscala(refined).valid).toBe(true);
+  const before = buildCoveragePresence(input), after = buildCoveragePresence(refined);
+  for (const date of [wanted, donor]) for (const minute of [480, 720, 780, 1044]) {
+    expect(coverageAt(after, date, "Loja", minute, "Operador")).toHaveLength(coverageAt(before, date, "Loja", minute, "Operador").length);
+  }
+});
+
+it("does not offer a mixed employee's fixed rest as the donor day", () => {
+  const input = fixture();
+  input.employees[0] = withFixedRestSlots(input.employees[0], [{ enabled: true, weekday: 3 }, { enabled: false, weekday: null }]);
+  expect(validateEscala(input).valid).toBe(true);
+  expect(refineInheritedMonthlyRest(input, preferences, () => false)).toBe(input);
+});
+
+function sundayFixture(peerWorksFollowingSunday = false) {
+  const input = fixture();
+  const followingSunday = "2026-12-13", last = "2026-12-19";
+  input.employees = input.employees.map(person => ({ ...person, activeUntil: last, sundayRestRule: "COMMERCE", maxConsecutiveSundays: 2 }));
+  input.assignments = input.employees.flatMap(person => {
+    const firstWeekRest = person.id === "a" ? [wanted, donor] : [sunday, wanted];
+    const secondWeekRest = person.id === "b" && peerWorksFollowingSunday ? ["2026-12-14", "2026-12-17"] : [followingSunday, "2026-12-16"];
+    return dateRange(sunday, last).map((date): EscalaAssignment => [...firstWeekRest, ...secondWeekRest].includes(date)
+      ? { employeeId: person.id, date, kind: "OFF" }
+      : { employeeId: person.id, date, kind: "WORK", shiftId: "clock" });
+  });
+  input.demands = [sunday, donor].map(date => ({ id: date, date, sector: "Loja", role: "Operador", start: 480, end: 720, minimum: 1 }));
+  return input;
+}
+
+it("uses a safe inherited Sunday without worsening the pair's distribution", () => {
+  const input = sundayFixture();
+  const before = validateEscala(input);
+  expect(before.valid).toBe(true);
+  const refined = refineInheritedMonthlyRest(input, new Map([["a", [6]]]), () => false);
+  const after = validateEscala(refined);
+  expect(after.valid).toBe(true);
+  expect(record(refined, "a", sunday)?.kind).toBe("OFF");
+  expect(record(refined, "b", sunday)?.kind).toBe("WORK");
+  expect(after.summaries.map(person => person.sundaysWorked)).toEqual([0, 1]);
+  expect(before.summaries.map(person => person.sundaysWorked)).toEqual([1, 0]);
+});
+
+it("does not try a Sunday inheritance if the swap would concentrate Sunday work", () => {
+  const input = sundayFixture(true);
+  const before = validateEscala(input);
+  const otherwiseValid = validateEscala({ ...input, assignments: input.assignments.map(day => {
+    if (day.date !== sunday && day.date !== donor) return day;
+    const { shiftId: _shiftId, ...record } = day;
+    return day.kind === "WORK" ? { ...record, kind: "OFF" } : { ...record, kind: "WORK", shiftId: "clock" };
+  }) });
+  expect(before.valid).toBe(true);
+  expect(otherwiseValid.valid).toBe(true);
+  expect(before.summaries.map(person => person.sundaysWorked)).toEqual([1, 1]);
+  expect(otherwiseValid.summaries.map(person => person.sundaysWorked)).toEqual([0, 2]);
+  expect(refineInheritedMonthlyRest(input, new Map([["a", [6]]]), () => false)).toBe(input);
+});
+
 it.each([
   ["a separate role", (input: EscalaInput) => { input.employees[1].role = "Fiscal"; }],
   ["a separate leadership scope", (input: EscalaInput) => {
@@ -53,6 +122,7 @@ it.each([
   ["a carry pin", (input: EscalaInput) => { Object.assign(record(input, "b", wanted) ?? {}, { monthlyCarry: true }); }],
   ["a lock", (input: EscalaInput) => { Object.assign(record(input, "b", wanted) ?? {}, { locked: true }); }],
   ["an authorized holiday", (input: EscalaInput) => { input.policy.authorizedHolidayDates.push(wanted); }],
+  ["the preserved history of a partial workbook", (input: EscalaInput) => { input.scheduleWorkbookDates = dateRange(donor, end); }],
   ["an adjacent regular rest", (input: EscalaInput) => { Object.assign(record(input, "a", "2026-12-07") ?? {}, { kind: "OFF" }); }],
   ["a superior explicit preference", (input: EscalaInput) => { input.employees[0].preferredOffDays = [3]; }],
 ] as const)("keeps the original when the swap would touch %s", (_name, change) => {

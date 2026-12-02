@@ -1,6 +1,7 @@
 """Production boundary and weekly allocation in the selected civil calendar."""
 import copy
 import unittest
+from datetime import date
 from unittest.mock import patch
 
 from model_input import ModelInputError, validate_model_input
@@ -10,6 +11,10 @@ from solver import shift_metrics, solve
 from test_solver import fixture, make_untimed
 
 SUNDAY = {'planningWeekStartsOn': 'SUNDAY'}
+CIVIL_MONTH_ENDS = (
+    ('2027-01', '2027-01-31', '2027-02-01', '2027-02-02'),
+    ('2027-02', '2027-02-28', '2027-03-01', '2027-03-02'),
+)
 
 
 def locked_roster(data, rests, long_days=()):
@@ -86,6 +91,20 @@ class SundayWeekBoundaryTests(unittest.TestCase):
 
 
 class SundayWeekAllocationTests(unittest.TestCase):
+    def month_end_rest(self, start, last, first_future, next_future, following_kind, closed, week_start):
+        data = fixture(42, start_date=start)
+        data.update(planningWeekStartsOn=week_start, branchCode='08', endDate=last,
+                    restRulesVersion=3, generationMode='REST_ONLY')
+        data['policy'].update(validUntil=f'{next_future[:4]}-12-31', closedDates=closed.copy(),
+                              holidayDates=closed.copy(), paidHolidayDates=closed.copy())
+        person = data['employees'][0]
+        make_untimed(person)
+        person.update(history=[], offPattern='CONSECUTIVE', planningFuture=[
+            {'employeeId': 'p0', 'date': first_future, 'kind': 'OFF'},
+            {'employeeId': 'p0', 'date': next_future, 'kind': following_kind},
+        ])
+        return data
+
     def assert_preserved(self, data):
         before = copy.deepcopy(data)
         result = solve(data)
@@ -123,6 +142,59 @@ class SundayWeekAllocationTests(unittest.TestCase):
         self.assertEqual(len(result['assignments']), 7)
         self.assertTrue(all(a['date'] <= '2026-11-07' for a in result['assignments']))
         self.assertFalse(person.get('planningFuture'))
+
+    def test_paid_sunday_holiday_can_complete_a_published_monday_rest(self):
+        last = '2033-12-25'
+        data = self.month_end_rest('2033-12-19', last, '2033-12-26', '2033-12-27', 'DUTY', [last], 'MONDAY')
+        data['employees'][0]['activeFrom'] = last
+        before = copy.deepcopy(data)
+        validate_model_input(data)
+        result = solve(data)
+        self.assertIn(result['status'], ('FEASIBLE', 'OPTIMAL'))
+        self.assertEqual(len(result['assignments']), 1)
+        self.assertEqual(result['assignments'][0]['kind'], 'HOLIDAY')
+        self.assertEqual(result['assignments'][0]['date'], last)
+        self.assertEqual(data, before)
+
+    def test_paid_weekday_holiday_cannot_complete_a_published_rest(self):
+        last, next_future = '2029-12-30', '2030-01-01'
+        data = self.month_end_rest('2029-12-24', last, '2029-12-31', next_future, 'HOLIDAY', [next_future], 'MONDAY')
+        person = data['employees'][0]
+        person['activeFrom'] = last
+        data['assignments'] = [{'employeeId': 'p0', 'date': last, 'kind': 'DUTY', 'locked': True}]
+        validate_model_input(data)
+        result = solve(data)
+        self.assertEqual(result['status'], 'INFEASIBLE')
+        self.assertEqual(result['assignments'], [])
+        # The same Sunday duty is feasible when the Monday rest already
+        # has a qualifying partner on Tuesday.
+        person['planningFuture'][-1]['kind'] = 'OFF'
+        for field in ('closedDates', 'holidayDates', 'paidHolidayDates'):
+            data['policy'][field] = []
+        self.assert_preserved(data)
+
+    def test_civil_month_boundary_preserves_fixed_mondays_and_published_rest(self):
+        for month, last, first_future, next_future in CIVIL_MONTH_ENDS:
+            with self.subTest(month=month):
+                holidays = ['2027-01-01'] if month == '2027-01' else []
+                data = self.month_end_rest(f'{month}-01', last, first_future, next_future, 'DUTY', holidays, 'SUNDAY')
+                data['visibleMonth'] = month
+                person = data['employees'][0]
+                person.update(offMode='MIXED', fixedOffDays=[0], fixedRestSlots=[
+                    {'enabled': True, 'weekday': 0}, {'enabled': False, 'weekday': None},
+                ])
+                before = copy.deepcopy(data)
+                result = solve(data)
+                self.assertIn(result['status'], ('FEASIBLE', 'OPTIMAL'))
+                weeks = planning_weeks(data)
+                self.assertEqual([len(week['dates']) for week in weeks],
+                                 [2, 7, 7, 7, 7, 1] if month == '2027-01' else [6, 7, 7, 7, 1])
+                expected_dates = [day for week in weeks for day in week['dates']]
+                self.assertEqual([a['date'] for a in result['assignments']], expected_dates)
+                self.assertEqual(result['assignments'][-1]['kind'], 'OFF')
+                mondays = [a['kind'] for a in result['assignments'] if date.fromisoformat(a['date']).weekday() == 0]
+                self.assertEqual(mondays, ['OFF'] * 4)
+                self.assertEqual(data, before)
 
     def test_untimed_people_use_sunday_weeks_without_fictitious_hours(self):
         data = fixture(40, weeks=2, start_date='2026-11-01')

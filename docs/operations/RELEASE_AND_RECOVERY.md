@@ -11,20 +11,26 @@
 
 ## Antes de implantar
 
-No checkout autorizado do servidor, conferir `AGENTS.md` e executar a qualidade integral **uma única vez**:
+No checkout autorizado e limpo, mantenha o override operacional do PostgreSQL e prepare o PostgreSQL **isolado** e as imagens de teste da revisão candidata. Confira `AGENTS.md` e execute a qualidade integral **uma única vez**. Além da imagem de Solver do perfil, prepare as duas imagens PDF:
 
 ```sh
-cd /home/ubuntu/PerfectUtilitares/web
+release_sha="$(git rev-parse HEAD)"
+build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+export E2E_PDF_WORKER_IMAGE="web-pdf-worker-e2e:$release_sha"
+office_candidate="web-pdf-office-sandbox-e2e:$release_sha"
+docker build --target pdf-worker --build-arg "SOURCE_REVISION=$release_sha" --build-arg "BUILD_DATE=$build_date" -t "$E2E_PDF_WORKER_IMAGE" .
+docker build --build-arg "SOURCE_REVISION=$release_sha" --build-arg "BUILD_DATE=$build_date" -t "$office_candidate" ops/pdf-office-sandbox
+export E2E_PDF_OFFICE_SANDBOX_IMAGE="$(docker image inspect --format '{{.Id}}' "$office_candidate")"
 npm run quality
 ```
 
-O recibo local da qualidade vale 24 horas e é vinculado ao conteúdo exato. Comitar conteúdo idêntico e exigir checkout limpo antes de usar **um único** `npm run docker:deploy`, que já realiza build. Nunca repetir build cegamente ou reescrever histórico para contornar um gate.
+O recibo local da qualidade vale 24 horas. Ele vincula conteúdo, runtime e o ID da imagem Office escaneada e usada no E2E. Preserve a imagem e o perfil da execução (sem copiar credenciais), inclusive o ID exportado acima. Execute **um único** `npm run docker:deploy`, que constrói App, worker PDF, Solver e migrador e promove a **mesma** imagem Office já aprovada, sem reconstruí-la. O sandbox precisa ficar saudável na revisão e imagem esperadas antes da atualização do app e do worker. O smoke do script confirma acesso ao socket a partir do worker. Faça também smoke funcional DOCX/XLSX com dados sintéticos. Nunca substituir uma imagem aprovada por outra com apenas o mesmo rótulo de commit.
 
 Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema antes de alterações de banco.
 
 ### Implantação emergencial sem migração
 
-Use apenas para incidente urgente com autorização explícita do responsável para dispensar a suíte e o recibo. Registre o incidente, o motivo sem dados sensíveis, o SHA integral a implantar, a revisão ativa e as imagens dos três serviços para retorno. Confirme a distribuição do ambiente e os mounts de produção sem imprimir segredos. Execute o comando abaixo no checkout autorizado e limpo, com a composição de produção carregada, sob o lock exclusivo `/run/lock/server-operations.lock`. O exemplo deve receber o SHA aprovado, não um SHA descoberto implicitamente durante a execução.
+Use apenas para incidente urgente com autorização explícita do responsável para dispensar a suíte e o recibo. Registre o incidente, o motivo sem dados sensíveis, o SHA integral a implantar e os IDs do App, worker PDF, Solver e sandbox Office. Confirme a distribuição do ambiente e os mounts de produção sem imprimir segredos. Execute o comando abaixo no checkout autorizado e limpo, com a composição de produção carregada, sob o lock exclusivo `/run/lock/server-operations.lock`. O exemplo deve receber o SHA aprovado, não um SHA descoberto implicitamente durante a execução.
 
 ```sh
 npm run docker:deploy:emergency -- <sha-completo> "<motivo-do-incidente>"
@@ -32,7 +38,7 @@ npm run docker:deploy:emergency -- <sha-completo> "<motivo-do-incidente>"
 
 O comando não cria recibo nem serve como validação para outra implantação. Ele recusa um SHA diferente de `HEAD`, uma origem divergente ou mudanças em `web/prisma` e `web/prisma.config.ts` desde a revisão ativa do app. Se o código exigir migração ou seed, use o fluxo normal com qualidade e preparo de banco; não há opção para forçar essa operação em emergência.
 
-Com a configuração Compose válida e o banco já saudável, o comando constrói somente App, PDF e Solver. Atualiza esses serviços juntos com `--no-deps`, sem migrar, sem executar seed, sem recriar o banco e sem limpar o cache. Confere saúde e revisão dos serviços, confirma que o contêiner do banco permanece o mesmo e registra os SHAs e o motivo no log. Preserve o log e faça conferência imediata dos fluxos afetados; se não estiverem íntegros, execute a reversão planejada. O procedimento normal de `docker:deploy` continua exigindo comprovante.
+Com Compose válido, banco saudável e conversor isolado previamente aprovado e saudável, a emergência constrói somente App, PDF e Solver. A primeira promoção do sandbox e mudanças de sua imagem, contrato de socket ou Compose exigem o fluxo normal. Na emergência o sandbox é preservado no mesmo ID e revisão; ele não é reconstruído ou atualizado. A atualização usa `--no-deps`, sem migração, seed, recriação do banco ou limpeza de cache. Preserve o log e faça conferência imediata dos fluxos afetados.
 
 ## Diagnóstico de Escalas
 
@@ -63,4 +69,5 @@ Registrar última execução válida, última restauração isolada, existência
 - Interromper novas publicações **somente por procedimento operacional autorizado** e preservar logs sem PII.
 - Registrar o SHA da aplicação e das imagens, revision do banco, resultado da última CI e último snapshot íntegro.
 - Verificar a compatibilidade de dados novos com versão anterior. Reversão não pode usar leitor legado incapaz de interpretar schemas/calendários recentes.
+- Para reverter após a promoção Office, use a última combinação compatível e aprovada de worker PDF, sandbox e montagem de socket; não use o LibreOffice antigo como fallback. Preserve os dados e o PostgreSQL. O socket é efêmero e não requer backup; nunca use `down -v` para recuperá-lo.
 - Validar login, permissões, geração, exportação, Unimed, PDF, presença e jobs após qualquer rollback autorizado.

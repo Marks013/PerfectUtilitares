@@ -6,30 +6,18 @@ import { pathToFileURL } from "node:url";
 import { PDFDocument } from "pdf-lib";
 import { resolvePdfStorageKey } from "@/lib/pdf/storage";
 import { bindPdfProcessAbort, terminatePdfProcess, throwIfPdfExecutionAborted } from "./execution-abort";
+import { PdfOfficeError } from "./office-error";
+import { officeProcessEnvironment } from "./office-process-environment";
+import { convertOfficeThroughSandbox } from "./office-sandbox-client";
 
-export class PdfOfficeError extends Error {
-  constructor(
-    public readonly code: string,
-    message: string,
-    details?: string,
-  ) {
-    super(message, {
-      cause: details ? new Error(details.slice(0, 8_000)) : undefined,
-    });
-    this.name = "PdfOfficeError";
-  }
-}
+export { PdfOfficeError } from "./office-error";
 
 function runLibreOffice(args: string[], profileDirectory: string) {
   return new Promise<void>((resolve, reject) => {
     const binary = process.env.LIBREOFFICE_BIN || "soffice";
     throwIfPdfExecutionAborted();
     const child = spawn(binary, args, {
-      env: {
-        ...process.env,
-        HOME: profileDirectory,
-        TMPDIR: profileDirectory,
-      },
+      env: officeProcessEnvironment(profileDirectory),
       shell: false,
       detached: process.platform !== "win32",
       stdio: ["ignore", "ignore", "pipe"],
@@ -90,25 +78,15 @@ function runLibreOffice(args: string[], profileDirectory: string) {
   });
 }
 
-export async function convertOfficeToPdf({
-  jobId,
-  onProgress,
-  storageKey,
-}: {
-  jobId: string;
-  onProgress?: (progress: number) => Promise<void> | void;
-  storageKey: string;
-}) {
+async function convertLocally(inputPath: string, jobId: string) {
   const workKey = `${jobId}/work/${randomUUID()}`;
   const workDirectory = resolvePdfStorageKey(workKey);
   const profileDirectory = path.join(workDirectory, "profile");
   const outputDirectory = path.join(workDirectory, "output");
   try {
     throwIfPdfExecutionAborted();
-    await mkdir(profileDirectory, { recursive: true });
-    await mkdir(outputDirectory, { recursive: true });
-    await onProgress?.(10);
-    await onProgress?.(20);
+    await mkdir(profileDirectory, { recursive: true, mode: 0o700 });
+    await mkdir(outputDirectory, { recursive: true, mode: 0o700 });
     await runLibreOffice(
       [
         "--headless",
@@ -121,11 +99,10 @@ export async function convertOfficeToPdf({
         "pdf",
         "--outdir",
         outputDirectory,
-        resolvePdfStorageKey(storageKey),
+        inputPath,
       ],
       profileDirectory,
     );
-    await onProgress?.(70);
     const outputName = (await readdir(outputDirectory)).find((fileName) =>
       fileName.toLowerCase().endsWith(".pdf"),
     );
@@ -135,25 +112,47 @@ export async function convertOfficeToPdf({
         "A conversão não gerou um arquivo PDF.",
       );
     }
-    const output = new Uint8Array(
+    return new Uint8Array(
       await readFile(path.join(outputDirectory, outputName)),
     );
-    await onProgress?.(85);
-    try {
-      const document = await PDFDocument.load(output, { updateMetadata: false });
-      if (!document.getPageCount()) throw new Error("PDF sem páginas");
-    } catch (error) {
-      throw new PdfOfficeError(
-        "OFFICE_OUTPUT_INVALID",
-        "A conversão gerou um PDF inválido ou vazio.",
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-    await onProgress?.(95);
-    return output;
   } finally {
     await rm(workDirectory, { force: true, recursive: true }).catch(
       () => undefined,
     );
   }
+}
+
+export async function convertOfficeToPdf({
+  jobId, onProgress, storageKey,
+}: {
+  jobId: string;
+  onProgress?: (progress: number) => Promise<void> | void;
+  storageKey: string;
+}) {
+  throwIfPdfExecutionAborted();
+  const inputPath = resolvePdfStorageKey(storageKey);
+  const socketPath = process.env.PDF_OFFICE_SOCKET;
+  if (socketPath === undefined && process.env.NODE_ENV === "production") {
+    throw new PdfOfficeError("OFFICE_TOOL_UNAVAILABLE", "O conversor isolado não está configurado neste ambiente.");
+  }
+  await onProgress?.(10);
+  await onProgress?.(20);
+  const output = socketPath === undefined
+    ? await convertLocally(inputPath, jobId)
+    : await convertOfficeThroughSandbox(socketPath, inputPath);
+  throwIfPdfExecutionAborted();
+  await onProgress?.(70);
+  await onProgress?.(85);
+  try {
+    const document = await PDFDocument.load(output, { updateMetadata: false });
+    if (!document.getPageCount()) throw new Error("PDF sem páginas");
+  } catch (error) {
+    throw new PdfOfficeError(
+      "OFFICE_OUTPUT_INVALID",
+      "A conversão gerou um PDF inválido ou vazio.",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  await onProgress?.(95);
+  return output;
 }

@@ -2,8 +2,9 @@
 import copy
 import unittest
 from datetime import date, timedelta
+from unittest.mock import patch
 
-from solver import admissible, effective_weekly_minutes, shift_metrics, solve
+from solver import _feasibility_hints, admissible, effective_weekly_minutes, shift_metrics, solve
 from test_solver import fixture
 
 
@@ -113,6 +114,50 @@ class ModelRuleTests(unittest.TestCase):
         missing = solve(data)
         self.assertEqual(missing["status"], "INFEASIBLE")
         self.assertEqual(missing["assignments"], [])
+
+    def test_partial_workbook_does_not_reject_a_locked_historical_saturday_rest(self):
+        data = fixture(start_date="2026-12-01")
+        data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
+                    restRulesVersion=3, generationMode="REST_ONLY")
+        data["scheduleWorkbookDates"] = [f"2026-12-{day:02}" for day in range(13, 32)]
+        data["employees"][0].update(history=[], offMode="MIXED", fixedOffDays=[1],
+                                    fixedRestSlots=[{"enabled": True, "weekday": 1},
+                                                    {"enabled": False, "weekday": None}])
+        for day in range(1, 13):
+            entry = dict(employeeId="p0", date=f"2026-12-{day:02}", kind="OFF")
+            if day not in (4, 5, 6, 9):
+                entry.update(kind="WORK", shiftId="day")
+            if day == 5:
+                entry["locked"] = True
+            data["assignments"].append(entry)
+
+        original = copy.deepcopy(data)
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertEqual(result["assignments"][:12], original["assignments"])
+        self.assertEqual(data, original)
+        assignments = {row["date"]: row["kind"] for row in result["assignments"]}
+        self.assertTrue(all(assignments[day] == "OFF" for day in ("2026-12-15", "2026-12-22", "2026-12-29")))
+
+        reused = []
+
+        def collect_seed_reuse(*args, **kwargs):
+            value = _feasibility_hints(*args, **kwargs)
+            reused.append(value)
+            return value
+
+        saved = {**data, "assignments": result["assignments"]}
+        with patch("solver._feasibility_hints", side_effect=collect_seed_reuse):
+            recalculated = solve(saved)
+        self.assertIn(recalculated["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(recalculated["assignments"][:12], original["assignments"])
+        self.assertTrue(reused and reused[0], "A valid saved roster should be reused as the initial seed")
+
+        data["assignments"].append(dict(employeeId="p0", date="2026-12-19", kind="OFF", locked=True))
+        conflict = solve(data)
+        self.assertEqual(conflict["status"], "INFEASIBLE")
+        self.assertEqual(conflict["rejectionStage"], "INPUT_CHECK")
+        self.assertEqual(conflict["assignments"], [])
 
     def test_partial_workbook_ignores_old_violations_but_enforces_crossing_work_streak(self):
         data = fixture(weeks=2)

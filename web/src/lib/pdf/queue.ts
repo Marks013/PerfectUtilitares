@@ -3,6 +3,12 @@ import type { Prisma } from "@/generated/prisma/client";
 import { getWorkQueue, stopWorkQueue } from "@/lib/jobs/queue";
 import { createHash } from "node:crypto";
 import type { PdfPrincipal } from "@/lib/pdf/access";
+import {
+  getPdfOfficeBatchBudget,
+  isPdfOfficeOperation,
+  PDF_OFFICE_QUEUE_PRIORITY,
+  PDF_QUEUE_DEFAULT_EXPIRY_SECONDS,
+} from "@/lib/pdf/office-queue-budget";
 
 export const PDF_PROCESSING_QUEUE = "perfect-pdf-processing";
 export const PDF_RECOVERY_ATTEMPT = 1;
@@ -16,7 +22,7 @@ async function startPdfQueue() {
   if (!(await boss.getQueue(PDF_PROCESSING_QUEUE))) {
     await boss.createQueue(PDF_PROCESSING_QUEUE, {
       deleteAfterSeconds: 24 * 60 * 60,
-      expireInSeconds: 20 * 60,
+      expireInSeconds: PDF_QUEUE_DEFAULT_EXPIRY_SECONDS,
       heartbeatSeconds: 60,
       notify: true,
       retentionSeconds: 24 * 60 * 60,
@@ -66,14 +72,19 @@ export async function createPdfQueuePublisher(jobId: string, principal: PdfPrinc
     throw new PdfQueueUnavailableError(error);
   });
   const deliveryId = getPdfQueueJobId(jobId);
-  return async (tx: Prisma.TransactionClient) => {
+  return async (tx: Prisma.TransactionClient, operation: string) => {
     try {
+      // Count in the winning admission transaction, after upload/queue locking.
+      const officeBudget = isPdfOfficeOperation(operation)
+        ? getPdfOfficeBatchBudget(await tx.pdfArtifact.count({ where: { jobId, kind: "INPUT" } }))
+        : undefined;
       const published = await boss.send(
         PDF_PROCESSING_QUEUE,
         { jobId },
         {
           db: fromPrisma(tx),
           group: { id: principal.key, tier: principal.tier },
+          ...(officeBudget === undefined ? {} : { expireInSeconds: officeBudget, priority: PDF_OFFICE_QUEUE_PRIORITY }),
           id: deliveryId,
           singletonKey: jobId,
           singletonSeconds: 24 * 60 * 60,

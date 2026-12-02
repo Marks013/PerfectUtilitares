@@ -28,6 +28,7 @@ const older = new Date("2026-11-05T17:55:00Z");
 const snapshot = { id: "job-1", status: "RUNNING", updatedAt: older, recoveryAttempt: 0 };
 const row = {
   ...snapshot, expiresAt: new Date("2026-11-05T18:10:00Z"),
+  operation: "COMPRESS",
   principalKey: "principal-key", artifacts: [{ id: "input-1" }],
 };
 const failedDelivery = {
@@ -74,6 +75,34 @@ describe("reconcileInterruptedPdfJobs", () => {
     await Promise.all([run(), run()]);
     expect(mocks.send).toHaveBeenCalledOnce();
     expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("recovers a long Office batch once with the same deadline and principal", async () => {
+    const admitted = { ...row, operation: "WORD_TO_PDF", expiresAt: new Date("2026-11-05T18:26:00Z") };
+    mocks.findMany.mockResolvedValue([admitted]);
+    mocks.findJobs.mockResolvedValueOnce([{ ...failedDelivery, priority: 1, expireInSeconds: 2_400 }]);
+
+    await run();
+
+    expect(mocks.txUpdate).toHaveBeenCalledExactlyOnceWith({
+      where: { ...snapshot, expiresAt: { gt: now } },
+      data: expect.objectContaining({ status: "QUEUED", recoveryAttempt: 1, expiresAt: new Date("2026-11-05T19:10:00Z") }),
+    });
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing", { jobId: row.id, recoveryAttempt: 1 }, expect.objectContaining({
+      priority: 1, expireInSeconds: 2_400, retryLimit: 0, group: { id: row.principalKey, tier: "authenticated" },
+    }));
+  });
+
+  it("keeps a terminal Office interruption visible for the ordinary result window", async () => {
+    mocks.findMany.mockResolvedValue([{ ...row, operation: "EXCEL_TO_PDF", recoveryAttempt: 1, expiresAt: older }]);
+    mocks.findJobs.mockResolvedValueOnce([{ ...failedDelivery, priority: 1, expireInSeconds: 2_400 }]);
+
+    await run();
+
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "FAILED", expiresAt: new Date("2026-11-05T18:10:00Z") }),
+    }));
   });
 
   it("rejects the transaction if the recovery delivery was not created", async () => {

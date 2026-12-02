@@ -192,6 +192,25 @@ class WordExportTests(unittest.TestCase):
         self.assertEqual(len(document.inline_shapes), 1)
         self.assertEqual(sum(paragraph.text.count("Ação") for paragraph in document.paragraphs), 1)
 
+    def test_digital_artwork_keeps_overlaid_text_editable_and_separate(self):
+        document, metrics, _ = self.convert([{
+            "backgrounds": ["q 160 0 0 40 40 620 cm /Im1 Do Q"],
+            "texts": [(45, 641, "Assinatura: João — revisão")],
+        }])
+        self.assertEqual(metrics, {"pages": 1, "tables": 0})
+        self.assertEqual("".join(document.element.xpath("//w:t/text()")), "Assinatura: João — revisão")
+        anchors = document.element.xpath("//wp:anchor")
+        self.assertEqual(len(anchors), 1)
+        self.assertEqual(anchors[0].get("behindDoc"), "1")
+        offsets = anchors[0].xpath("./wp:positionH/wp:posOffset/text() | ./wp:positionV/wp:posOffset/text()")
+        self.assertEqual([int(value) / 12700 for value in offsets], [40, 140])
+        relation = anchors[0].xpath(".//a:blip")[0].get(qn("r:embed"))
+        with Image.open(io.BytesIO(document.part.related_parts[relation].blob)) as image:
+            self.assertEqual(image.size, (320, 80))
+            with image.convert("RGB") as rgb:
+                self.assertTrue(any(max(pixel) - min(pixel) > 120 for pixel in rgb.getdata()))
+                self.assertFalse(any(max(pixel) < 50 for pixel in rgb.getdata()))
+
     def test_scanned_mark_is_anchored_without_reinserting_the_page_or_duplicate_ocr(self):
         with Image.new("RGB", (600, 800), "white") as scan:
             draw = ImageDraw.Draw(scan)

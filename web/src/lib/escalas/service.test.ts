@@ -1523,6 +1523,42 @@ describe("Shared operational provenance", () => {
     expect(created).toMatchObject({ canEdit: true, canPublish: true, approvedPolicyVersionId: "jan-explicit" });
     expect(created.input.policy.dailyLimitMinutes).toBe(480);
     expect(mocks.createApproval).not.toHaveBeenCalled();
+    expect(mocks.approval).toHaveBeenCalledWith({
+      where: { tenantId: actor.tenantId, branchCode: "02", startDate: "2027-01-01", endDate: "2027-01-31", visibleMonth: "2027-01" },
+      orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }],
+      select: { id: true, revokedAt: true },
+    });
+  });
+
+  it.each([
+    { month: "2027-01", configuration: "revoked" },
+    { month: "2027-02", configuration: "revoked" },
+    { month: "2027-02", configuration: "absent" },
+  ])("keeps monthly operator creation distinct for $configuration policy in $month", async ({ month, configuration }) => {
+    const revoked = configuration === "revoked";
+    mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
+      accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
+      operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
+        tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }] } });
+    mocks.workspace.findFirst.mockResolvedValue(null);
+    const target = scopedMonthDraft("02", month);
+    const revokedAt = new Date("2026-12-01T12:00:00Z");
+    mocks.approval.mockImplementation(async ({ where }) => revoked && where.revokedAt !== null ? { id: "revoked-target", revokedAt } : null);
+    if (revoked) {
+      await expect(createEscalaMonth(shared, "02", month)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_REVOKED" });
+      expect(mocks.workspace.create).not.toHaveBeenCalled();
+      expect(mocks.createApproval).not.toHaveBeenCalled();
+      expect(mocks.revision.create).not.toHaveBeenCalled();
+    }
+    const created = await createEscalaMonth(revoked ? actor : shared, "02", month);
+    expect(created).toMatchObject({ canEdit: true, approvedPolicyVersionId: null, input: { visibleMonth: month } });
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: null }) });
+
+    // Existing drafts are reopened, not recreated, even for a blocked new operator creation.
+    mocks.workspace.create.mockClear();
+    useCurrent(target);
+    await expect(createEscalaMonth(shared, "02", month)).resolves.toMatchObject({ openedExisting: true, input: { visibleMonth: month } });
+    expect(mocks.workspace.create).not.toHaveBeenCalled();
   });
 
   it("opens January with authenticated draft configuration and uses the valid publication for the inherited Friday rest", async () => {
@@ -1544,9 +1580,14 @@ describe("Shared operational provenance", () => {
       selectedSeedAssignments: [], regimeModelSelections: [{ id: "model", label: "Modelo aprovado", employeeId: "e1" }] });
     if (!built.ok) throw new Error("Invalid approval fixture");
     const parent = { ...built.value, id: "dec-approval", approvedAt: new Date(built.value.approvedAt), revokedAt: null as Date | null };
-    let child: { id: string; revokedAt: null } | undefined;
-    mocks.approval.mockImplementation(async ({ where }) => where.id === parent.id ? parent : where.id === child?.id ? child : null);
-    mocks.createApproval.mockImplementation(async ({ data }) => (child = { ...data, id: "jan-derived", revokedAt: null }));
+    const carried = new Map<string, { id: string; revokedAt: null }>();
+    mocks.approval.mockImplementation(async ({ where }) => where.id === parent.id ? parent : carried.get(where.id) ?? null);
+    mocks.createApproval.mockImplementation(async ({ data }) => {
+      const id = data.visibleMonth === "2027-01" ? "jan-derived" : "feb-derived";
+      const approval = { ...data, id, revokedAt: null };
+      carried.set(id, approval);
+      return approval;
+    });
     mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
       accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
       operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
@@ -1570,8 +1611,21 @@ describe("Shared operational provenance", () => {
     expect(mocks.createApproval).toHaveBeenCalledWith({ data: expect.objectContaining({
       originWorkspaceId: "dec-draft", originRevision: 8, approvedAt: parent.approvedAt,
     }) });
+    mocks.peers.mockResolvedValueOnce([{ id: "jan-draft", revision: 1, status: "DRAFT" }]);
+    mocks.revision.findUnique.mockImplementation(async ({ where }) => where.tenantId_workspaceId_revision.workspaceId === "jan-draft"
+      ? { input: created.input, approvedPolicyVersionId: "jan-derived" }
+      : { input: december, approvedPolicyVersionId: parent.id });
+    const february = await createEscalaMonth(shared, "02", "2027-02");
+    expect(february).toMatchObject({ approvedPolicyVersionId: "feb-derived", input: {
+      visibleMonth: "2027-02", startDate: "2027-02-01", endDate: "2027-02-28", defaultWeeklyHours: 42,
+      policy: { validFrom: "2027-02-01", validUntil: "2027-02-28", reviewed: false },
+    } });
+    expect(mocks.createApproval).toHaveBeenLastCalledWith({ data: expect.objectContaining({
+      originWorkspaceId: "jan-draft", originRevision: 1, approvedAt: parent.approvedAt,
+    }) });
     parent.revokedAt = new Date();
     await expect(loadEscalaApproval(shared, "jan-derived", undefined, created.input)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
+    await expect(loadEscalaApproval(shared, "feb-derived", undefined, february.input)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
     mocks.workspace.findFirst.mockResolvedValue(row({ branchCode: "02", startDate: created.input.startDate, endDate: created.input.endDate }));
     mocks.revision.findUnique.mockImplementation(async ({ where }) => where.tenantId_workspaceId_revision.workspaceId === "dec-draft"
       ? { input: december, approvedPolicyVersionId: parent.id }
@@ -2307,6 +2361,40 @@ describe("account grant revalidation on save", () => {
   });
 });
 describe("approved operational write boundary", () => {
+  it("sends the authorized manual clock to the solver without enforcing an unused longer reference", async () => {
+    let value = input();
+    value.branchCode = "08"; value.branchName = "Loja de teste";
+    value.startDate = "2026-12-01"; value.endDate = "2026-12-31";
+    value.visibleMonth = "2026-12"; value.planningWeekStartsOn = "SUNDAY"; value.generationMode = "DAYS_AND_HOURS";
+    value.policy.dailyLimitMinutes = 504;
+    value.shifts[0].segments[2].end = 1068;
+    value.demands = [];
+    value.assignments = [{ employeeId: "e1", date: "2026-12-24", kind: "ABSENCE", absenceSource: "MANUAL" }];
+    value.employees[0] = withManualShiftOverride({ ...value.employees[0], activeFrom: value.startDate }, {
+      catalogCode: 1500, shiftId: "catalog-1500", markings: ["07:00", "11:00", "12:00", "16:24"],
+      effectiveFrom: value.startDate, effectiveUntil: value.endDate,
+    });
+    value = materializeManualShiftOverrides(value);
+    const { scoped, session } = scopedSavedFixture();
+    useCurrent(value);
+    const grant = session.operator.branchGrants[0];
+    grant.branchCode = "08"; grant.capabilities = ["workspace.read", "schedule.generate"];
+    mocks.solve.mockResolvedValue({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.1, message: "Busca sintética" });
+
+    const generated = await generateEscala(scoped, "w1", 1);
+
+    expect(mocks.solve).toHaveBeenCalledOnce();
+    const [payload, options] = mocks.solve.mock.calls[0];
+    expect(payload.employees[0].manualShiftByDate["2026-12-31"]).toBe("catalog-1500");
+    expect(options.preserveImplicitLocks).toBe(true);
+    expect(generated.proposalInput.assignments).toEqual(value.assignments);
+    grant.branchCode = "07";
+    await expect(generateEscala(scoped, "w1", 1)).rejects.toMatchObject({ status: 403 });
+    expect(mocks.solve).toHaveBeenCalledOnce();
+    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
   it("requires apply even when a signed hours-reference proposal keeps identical assignments", async () => {
     const { scoped, baseline, session } = scopedSavedFixture();
     baseline.generationMode = "HOURS_ONLY";

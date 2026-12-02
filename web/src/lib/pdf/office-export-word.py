@@ -329,6 +329,14 @@ def artwork_background(document, page, scale):
         positioned_picture(document, image, page.bbox, page, scale)
 
 
+def position_picture_regions(document, image, page, boxes, scale):
+    x_scale, y_scale = image.width / page.width, image.height / page.height
+    for box in boxes:
+        region = tuple(round((v-page.bbox[i % 2])*(x_scale, y_scale)[i % 2]) for i, v in enumerate(box))
+        with image.crop(region) as picture:
+            positioned_picture(document, picture, box, page, scale)
+
+
 def scan_ink_regions(image, page, lines, emitted):
     """Keep localized raster marks outside recognized text on searchable scans."""
     left, top, right, bottom = page.bbox
@@ -388,11 +396,7 @@ def positioned_scan_images(document, page, boxes, lines, scale, exclusions=()):
     # Keep the additional scan render bounded on poster/oversized media boxes.
     resolution = min(144, max(1, int(3600*72 / max(page.width, page.height))))
     with page.to_image(resolution=resolution).original as image:
-        x_scale, y_scale = image.width / page.width, image.height / page.height
-        for box in boxes:
-            region = tuple(round((v-page.bbox[i % 2])*(x_scale, y_scale)[i % 2]) for i, v in enumerate(box))
-            with image.crop(region) as picture:
-                positioned_picture(document, picture, box, page, scale)
+        position_picture_regions(document, image, page, boxes, scale)
         for picture, box in scan_ink_regions(image, page, lines, [*boxes, *exclusions]):
             with picture:
                 positioned_picture(document, picture, box, page, scale)
@@ -526,12 +530,19 @@ def export_word(pdf, output_path):
         boxes = [box for box in boxes if box not in cell_images]
         # Decorative frames spanning a page must not swallow editable text.
         artwork = not tables and page.chars and any((b[2]-b[0])*(b[3]-b[1]) > page.width*page.height*.6 for b in boxes)
-        if artwork or scanned and not tables:
+        # A localized stamp or graphic can also overlap editable native text.
+        overlay = bool(boxes) and not tables and not artwork and not scanned and any(
+            inside(char, box) for char in page.chars for box in boxes
+        )
+        if artwork or overlay or scanned and not tables:
             section.left_margin = section.right_margin = Pt(0)
             section.top_margin = section.bottom_margin = Pt(0)
             lines = text_lines(page, [])
             if artwork:
                 artwork_background(document, page, scale)
+            elif overlay:
+                with artwork_image(page) as image:
+                    position_picture_regions(document, image, page, boxes, scale)
             else:
                 positioned_scan_images(document, page, boxes, lines, scale)
             positioned_text(document, lines, page, scale)
