@@ -818,7 +818,7 @@ test("nominal clock search finds new company codes, refuses an incompatible work
       return await result.json() as import("../src/lib/escalas/shift-catalog/flow-contracts").TurnoCatalogOptionsDto;
     };
     expect((await searchFor(String(shortClock.code))).entries).toMatchObject([{ code: shortClock.code, markings: shortClock.markings,
-      unavailableReason: expect.stringContaining("distribuição semanal") }]);
+      unavailableReason: "O horário soma 07:20 de trabalho. A duração prevista para esta jornada é 08:24." }]);
     await expect(swap.getByRole("radio", { name: new RegExp(`^${shortClock.code} · 07:10`) })).toBeDisabled();
     const previewShort = await page.request.post("/api/escalas/turnos", { headers, data: {
       action: "PREVIEW_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id,
