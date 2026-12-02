@@ -115,6 +115,51 @@ class ModelRuleTests(unittest.TestCase):
         self.assertEqual(missing["status"], "INFEASIBLE")
         self.assertEqual(missing["assignments"], [])
 
+    def test_december_workbook_can_omit_the_prefix_and_keep_an_isolated_absence(self):
+        data = fixture(40, start_date="2026-12-01")
+        imported = [f"2026-12-{day:02}" for day in range(13, 32)]
+        absence = dict(employeeId="p0", date="2026-12-09", kind="ABSENCE", locked=True)
+        data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
+                    scheduleWorkbookDates=imported, scheduleWorkbookLegacyPrefixOmitted=True,
+                    assignments=[absence])
+        data["employees"][0]["history"] = []
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertEqual([row["date"] for row in result["assignments"]], [absence["date"], *imported])
+        self.assertEqual(result["assignments"][0], absence)
+
+        clocks_only = solve({**data, "assignments": result["assignments"], "generationMode": "HOURS_ONLY"})
+        self.assertIn(clocks_only["status"], ("OPTIMAL", "FEASIBLE"), clocks_only)
+        self.assertEqual([row["date"] for row in clocks_only["assignments"]], [absence["date"], *imported])
+        later_gap = solve({**data, "scheduleWorkbookDates": imported[1:]})
+        self.assertEqual(later_gap["status"], "INFEASIBLE")
+        self.assertEqual(later_gap["assignments"], [])
+
+    def test_december_workbook_blocks_historical_overnight_work_on_a_current_absence(self):
+        data = fixture(40, start_date="2026-12-01")
+        data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
+                    scheduleWorkbookDates=[f"2026-12-{day:02}" for day in range(13, 32)],
+                    scheduleWorkbookLegacyPrefixOmitted=True)
+        data["employees"][0].update(history=[], sex="F")
+        data["shifts"].append(dict(id="night", name="Noturno histórico",
+                                   segments=[dict(start=1200, end=1500, kind="WORK")]))
+        night = dict(employeeId="p0", date="2026-12-12", kind="WORK", shiftId="night", locked=True)
+        absence = dict(employeeId="p0", date="2026-12-13", kind="ABSENCE", locked=True)
+        # A conflict entirely inside the immutable prefix stays historical.
+        legacy = solve({**data, "assignments": [
+            {**night, "date": "2026-12-10"}, {**absence, "date": "2026-12-11"},
+        ]})
+        self.assertIn(legacy["status"], ("OPTIMAL", "FEASIBLE"), legacy)
+        self.assertEqual(legacy["assignments"][:2], [
+            {**night, "date": "2026-12-10"}, {**absence, "date": "2026-12-11"},
+        ])
+
+        full = solve({**data, "assignments": [night, absence]})
+        self.assertEqual(full["status"], "INFEASIBLE", full)
+        after_overlap = [row for row in legacy["assignments"] if row["date"] > absence["date"]]
+        hours = solve({**data, "generationMode": "HOURS_ONLY", "assignments": [night, absence, *after_overlap]})
+        self.assertEqual(hours["status"], "INFEASIBLE", hours)
+
     def test_partial_workbook_preserves_historical_and_locked_current_saturday_rests(self):
         data = fixture(start_date="2026-12-01")
         data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",

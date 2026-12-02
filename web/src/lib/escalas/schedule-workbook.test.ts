@@ -246,6 +246,8 @@ describe("round trip do XLSX de planejamento", () => {
     const { input, stats } = planScheduleWorkbook(target.input, rows, catalog);
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
     expect(input.assignments.filter(day => day.date < "2026-12-13")).toEqual(snapshot);
+    expect(input.scheduleWorkbookLegacyPrefixOmitted).toBeUndefined();
+    expect(stats.legacyPrefix).toBeUndefined();
     expect(input.employees[0]).toMatchObject({ fixedOffDays: [1], offMode: "MIXED",
       fixedRestSlots: [{ enabled: true, weekday: 1 }, { enabled: false, weekday: null }] });
     expect(stats.fixed).toEqual([{ registration: "0001", days: ["terça"] }]);
@@ -255,6 +257,46 @@ describe("round trip do XLSX de planejamento", () => {
     const [roundTrip] = await readScheduleWorkbook(Buffer.from(exported), target.input);
     expect(roundTrip.dates).toEqual(operationalDates(input));
     expect(escalaInputSchema.safeParse({ ...input, scheduleWorkbookDates: ["2026-12-14", "2026-12-13"] }).success).toBe(false);
+  });
+
+  it.each([
+    { prefix: "sem colunas", preserveImplicitLocks: false, cleared: 10, protectedCount: 2 },
+    { prefix: "vazio e NP", preserveImplicitLocks: true, cleared: 9, protectedCount: 3 },
+  ])("limpa somente dias editáveis de 01 a 12/12 quando o prefixo está $prefix", async ({ prefix, preserveImplicitLocks, cleared, protectedCount }) => {
+    const target = fixture("07"), source = structuredClone(target);
+    const newPeriod = visibleDates(target.input).slice(12);
+    source.input.assignments = source.input.assignments.filter(day => day.date >= "2026-12-13");
+    if (prefix === "sem colunas") source.input.scheduleWorkbookDates = newPeriod;
+    let bytes = Buffer.from(exportEscalaXlsx(source, "both"));
+    if (prefix === "vazio e NP") bytes = changeCell(bytes, 2, /NP/, "");
+    const old = target.input.assignments.find(day => day.date === "2026-12-09");
+    if (old) delete old.locked;
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const { input, stats } = planScheduleWorkbook(target.input, rows, catalog, preserveImplicitLocks);
+    expect(escalaInputSchema.parse(input).scheduleWorkbookLegacyPrefixOmitted).toBe(true);
+    expect(operationalDates(input)).toEqual(newPeriod);
+    expect(stats.legacyPrefix).toEqual({ cleared, protected: protectedCount });
+    expect(input.assignments.filter(day => day.date < "2026-12-13").map(day => [day.date, day.kind]))
+      .toEqual([...(preserveImplicitLocks ? [["2026-12-09", "WORK"]] : []), ["2026-12-10", "ABSENCE"], ["2026-12-11", "WORK"]]);
+    expect(input.assignments.filter(day => day.date >= "2026-12-13")).toEqual(target.input.assignments.filter(day => day.date >= "2026-12-13"));
+    expect(target.input.assignments.filter(day => day.date < "2026-12-13")).toHaveLength(12);
+  });
+
+  it.each([false, true])("mantém a decisão do histórico ao reimportar menos datas com omissão anterior=%s", async omitted => {
+    const target = fixture("06");
+    if (omitted) target.input.scheduleWorkbookLegacyPrefixOmitted = true;
+    target.input.scheduleWorkbookDates = visibleDates(target.input).slice(12);
+    if (omitted) target.input.assignments = target.input.assignments.filter(day => day.date >= "2026-12-13" || day.locked === true);
+    const source = structuredClone(target);
+    source.input.scheduleWorkbookDates = ["2026-12-15", "2026-12-16"];
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const { input, stats } = planScheduleWorkbook(target.input, rows, catalog);
+    expect(input.scheduleWorkbookLegacyPrefixOmitted).toBe(omitted ? true : undefined);
+    expect(operationalDates(input)).toEqual(source.input.scheduleWorkbookDates);
+    expect(stats.legacyPrefix).toBeUndefined();
+    expect(input.assignments).toEqual(target.input.assignments);
   });
 
   it.each([

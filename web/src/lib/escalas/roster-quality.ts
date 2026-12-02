@@ -1,6 +1,6 @@
 import { buildCoveragePresence, coverageAt, sectorCoverageGaps, type SectorCoverageGap } from "./coverage-presence";
 import { coverageServiceScopes, type CoverageServiceScope } from "./coverage-protection";
-import { dateRange, dayOfWeek, operationalDates } from "./dates";
+import { dateRange, dayOfWeek, operationalDates, workbookOptionalHistoryDates } from "./dates";
 import { preparedShiftSignature } from "./preparation";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { currentLeadership } from "./leadership";
@@ -73,6 +73,7 @@ export function sameCoverageScenario(reference: EscalaInput, proposal: EscalaInp
       dates.map(date => effectiveWeeklyMinutes(person, date, input))])).sort();
   return reference.branchCode === proposal.branchCode && reference.timeZone === proposal.timeZone
     && planningWeekStartsOn(reference) === planningWeekStartsOn(proposal)
+    && reference.scheduleWorkbookLegacyPrefixOmitted === proposal.scheduleWorkbookLegacyPrefixOmitted
     && reference.startDate === proposal.startDate && reference.endDate === proposal.endDate
     && reference.defaultWeeklyHours === proposal.defaultWeeklyHours
     && storeClosingMinutes(reference) === storeClosingMinutes(proposal)
@@ -86,7 +87,8 @@ export function completeRoster(input: EscalaInput, requireKnownClocks = true): b
   if (requireKnownClocks && input.employees.some(person => person.planningEnabled !== false && person.scheduleMode === "MISSING")) return false;
   const knownShifts = new Set(input.shifts.map(shift => shift.id));
   if (requireKnownClocks && input.assignments.some(day => day.kind === "WORK" && !knownShifts.has(day.shiftId ?? ""))) return false;
-  const dates = dateRange(input.startDate, input.endDate);
+  const optionalHistory = workbookOptionalHistoryDates(input);
+  const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));
   return input.employees.filter(person => person.planningEnabled !== false).every(person => dates.every(date =>
     date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)));
 }

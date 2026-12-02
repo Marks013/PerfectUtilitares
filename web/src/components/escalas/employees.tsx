@@ -11,35 +11,13 @@ import { validateEmployeeForm } from "./employee-form";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { BulkControls } from "./bulk-controls";
-import { FixedRestFields } from "./fixed-rest-fields";
+import { FixedRestFields, PreferredRestDays } from "./fixed-rest-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { ExcludedEmployees } from "./excluded-employees";
 import { EmployeeClockChoices, employeeClockGroups } from "./employee-clock-choices";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
-import { addDate, displayDate, HOURS, newEmployee, replaceAssignment, WEEKDAYS } from "./workspace-model";
-
-function DayChoices({ values, change, label }: { values: number[]; change: (days: number[]) => void; label: string }) {
-  const hint = useId();
-  return (
-    <fieldset className="min-w-0" aria-describedby={hint}>
-      <legend className="text-sm font-semibold">{label}</legend>
-      <p id={hint} className={styles.fieldHint}>Marque os dias preferidos para as próximas escalas. Para mudar uma folga já marcada, abra a grade.</p>
-      <div className="flex flex-wrap gap-x-4">
-        {WEEKDAYS.map((day, index) => (
-          <Check
-            key={day}
-            label={day}
-            checked={values.includes(index)}
-            onChange={(checked) =>
-              change(checked ? [...values, index].sort() : values.filter((value) => value !== index))
-            }
-          />
-        ))}
-      </div>
-    </fieldset>
-  );
-}
+import { addDate, displayDate, HOURS, newEmployee, replaceAssignment } from "./workspace-model";
 
 function HistoryEditor({
   employee,
@@ -225,7 +203,7 @@ export function EmployeeEditor({
             value={draft.name} onChange={(event) => change("name", event.target.value)} />}
         </Field>}
         <FixedRestFields employee={draft} input={input} onChange={setDraft} />
-        {canEditRests && <DayChoices label="Dias de folga preferidos (não obrigatórios)"
+        {canEditRests && <PreferredRestDays label="Dias de folga preferidos (não obrigatórios)"
           values={draft.preferredOffDays} change={(days) => change("preferredOffDays", days)} />}
         {error && <p role="alert" className={styles.errorText}>{error}</p>}
         <div className={styles.actions}>
@@ -446,7 +424,7 @@ export function EmployeeEditor({
       />}
       {draft.planningEnabled === false && <Field label="Motivo da não inclusão" hint="Explique a decisão ou a informação que precisa ser corrigida. O cadastro permanece na equipe.">{(id, accessibility) => <input id={id} {...accessibility} maxLength={240} value={draft.planningExclusionReason ?? ""} onChange={(event) => change("planningExclusionReason", event.target.value)} className={controlClass} />}</Field>}
       {draft.scheduleMode !== "UNTIMED" && draft.scheduleMode !== "MISSING" && <EmployeeClockChoices shifts={input.shifts} ids={draft.shiftIds} onChange={ids => change("shiftIds", ids)} />}
-      {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && <DayChoices
+      {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && <PreferredRestDays
         label="Preferências de folga (não são bloqueios)"
         values={draft.preferredOffDays}
         change={(values) => change("preferredOffDays", values)}

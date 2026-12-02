@@ -3,7 +3,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { createHash } from "node:crypto";
 import { EscalaError } from "./errors";
 import { fixedBoundaryReservations } from "./boundary";
-import { addDays } from "./dates";
+import { addDays, workbookOptionalHistoryDates } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 
 function active(person: EscalaEmployee, date: string) {
@@ -82,6 +82,7 @@ export function publishedPlanningContext(input: EscalaInput, published: EscalaIn
 /** Shared technical days already published are commitments, not new opportunities to reschedule. */
 export function preservePublishedDays(input: EscalaInput, published: EscalaInput[]): EscalaInput {
   const peers = published.map(peer => indexPublishedPeer(peer, input.startDate, input.endDate));
+  const optionalHistory = workbookOptionalHistoryDates(input);
   const branchCode = canonicalBranchCode(input.branchCode);
   const shifts = [...input.shifts];
   const signatures = new Map(shifts.map(shift => [shiftSignature(shift), shift.id]));
@@ -93,6 +94,8 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
     for (const peer of peers) {
       if (peer.branchCode !== branchCode) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "A referência publicada pertence a outra filial.");
       for (const item of peer.byRegistration.get(person.registration) ?? []) {
+        // The confirmed transition leaves this prefix outside the new draft's scope.
+        if (optionalHistory.has(item.date)) continue;
         if (!active(person, item.date)) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Há um dia já publicado para uma pessoa não incluída ou fora do vínculo nesta proposta. Confira a equipe e o período antes de gerar.");
         const sourceShift = item.shiftId ? peer.shifts.get(item.shiftId) : undefined;
         if (item.kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Um horário publicado não foi encontrado; a escala anterior foi preservada.");

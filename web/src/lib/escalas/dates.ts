@@ -1,4 +1,4 @@
-import { isCivilMonthPeriod, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
+import { isCivilMonthPeriod, isDecember2026Cutover, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
 
 const DAY_MS = 86_400_000;
 const branchFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -95,4 +95,10 @@ export function workbookHistoryDates(input: PresentationPeriod & { scheduleWorkb
   if (!input.scheduleWorkbookDates) return new Set();
   const imported = new Set(input.scheduleWorkbookDates);
   return new Set(visibleDates(input).filter(date => !imported.has(date)));
+}
+
+/** The transition workbook may intentionally leave its 6×1 prefix unrecorded. */
+export function workbookOptionalHistoryDates(input: PresentationPeriod & { scheduleWorkbookLegacyPrefixOmitted?: true }): Set<string> {
+  return new Set(input.scheduleWorkbookLegacyPrefixOmitted && isDecember2026Cutover(input)
+    ? dateRange("2026-12-01", "2026-12-12") : []);
 }

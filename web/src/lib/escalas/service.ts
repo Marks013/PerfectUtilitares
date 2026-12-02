@@ -139,7 +139,7 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
 
 export async function createEscala(actor: EscalaActor, input: EscalaInput, approvedPolicyVersionId?: string, origin?: EscalaWorkspace,
   reuseImportedTeam = false, scopedMonth = false): Promise<EscalaWorkspace & { approvedPolicyVersionId: string | null; teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION"; openedExisting?: true }> {
-  if (input.scheduleWorkbookDates && !origin) throw new EscalaError(400, "ESCALA_WORKBOOK_PERIOD", "Importe a planilha no rascunho para definir os dias visíveis.");
+  if ((input.scheduleWorkbookDates || input.scheduleWorkbookLegacyPrefixOmitted) && !origin) throw new EscalaError(400, "ESCALA_WORKBOOK_PERIOD", "Importe a planilha no rascunho para definir os dias visíveis.");
   if (input.planningCalendarSource && (!origin || input.planningCalendarSource.workspaceId !== origin.id
     || input.planningCalendarSource.revision !== origin.revision))
     throw new EscalaError(400, "ESCALA_CALENDAR_SOURCE_INVALID", "Use a ação de atualização da semana para criar uma proposta com origem conferida.");
@@ -345,6 +345,7 @@ export async function rebaseEscalaApproval(actor: EscalaActor, id: string, expec
   const { carriedApproval: _inherited, ...configuration } = approved.snapshot.configuration;
   const input = parseEscalaInput({ ...configuration, planningCalendarSource: current.input.planningCalendarSource,
     scheduleWorkbookDates: current.input.scheduleWorkbookDates,
+    scheduleWorkbookLegacyPrefixOmitted: current.input.scheduleWorkbookLegacyPrefixOmitted,
     employees: current.input.employees,
     shifts: current.input.shifts, assignments: current.input.assignments, needsRegeneration: true });
   return saveEscala(actor, id, expectedRevision, input, false, { rebaseId: approvalId });
@@ -441,7 +442,7 @@ const workbookCapabilities = ["import.schedule.xlsx", "schedule.apply", "shift.m
 
 type ScheduleWorkbookSave = {
   bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
-  audit: { people: number; restChanges: number; clockChanges: number };
+  audit: { people: number; restChanges: number; clockChanges: number; legacyPrefix?: { cleared: number; protected: number } };
 };
 
 export async function saveEscala(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput, publish = false,
@@ -452,7 +453,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   assertRevision(current, expectedRevision);
   const workbook = options.scheduleWorkbook;
   if (workbook && (publish || Object.keys(options).length !== 1)) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "A planilha só pode alterar um rascunho.");
-  if (!workbook && stableEscalaJson(input.scheduleWorkbookDates) !== stableEscalaJson(current.input.scheduleWorkbookDates)) {
+  if (!workbook && (input.scheduleWorkbookLegacyPrefixOmitted !== current.input.scheduleWorkbookLegacyPrefixOmitted
+    || stableEscalaJson(input.scheduleWorkbookDates) !== stableEscalaJson(current.input.scheduleWorkbookDates))) {
     throw new EscalaError(409, "ESCALA_WORKBOOK_PERIOD", "Reabra o rascunho antes de editar os dias da planilha.");
   }
   if (!workbook && !options.serverRemoval && !preservesWorkbookHistory(current.input, input.assignments)) {

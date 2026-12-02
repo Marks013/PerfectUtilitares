@@ -21,6 +21,14 @@ describe("Escalas boundary schema", () => {
     expect(escalaInputSchema.safeParse({ ...empty(), endDate: "2026-10-31" }).success).toBe(false);
     expect(escalaInputSchema.safeParse({ ...empty(), endDate: "2026-12-13" }).success).toBe(false);
   });
+  it("limits the optional 6×1 history to a December 2026 workbook starting at the transition", () => {
+    const december = { ...empty(), startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY",
+      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31"), scheduleWorkbookLegacyPrefixOmitted: true };
+    expect(escalaInputSchema.safeParse(december).success).toBe(true);
+    expect(escalaInputSchema.safeParse({ ...december, scheduleWorkbookDates: ["2026-12-12", "2026-12-13"] }).success).toBe(false);
+    expect(escalaInputSchema.safeParse({ ...december, scheduleWorkbookDates: undefined }).success).toBe(false);
+    expect(escalaInputSchema.safeParse({ ...empty(), scheduleWorkbookDates: ["2026-11-01"], scheduleWorkbookLegacyPrefixOmitted: true }).success).toBe(false);
+  });
   it("accepts real admissions before 2000 while retaining the planning-period boundary", () => {
     const input = {
       ...empty(),

@@ -1,7 +1,25 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { WorkbookError } from "./schedule-workbook-import";
+import { WorkbookError, WorkbookPreviewPeriod } from "./schedule-workbook-import";
+
+describe("período na prévia da importação de escala", () => {
+  const dateRanges = [{ from: "2026-12-13", to: "2026-12-31" }];
+
+  it("avisa sobre a limpeza e mostra os totais antes de aplicar o recorte de dezembro", () => {
+    const html = renderToStaticMarkup(<WorkbookPreviewPeriod dateRanges={dateRanges} legacyPrefix={{ cleared: 3, protected: 4 }} />);
+    expect(html).toContain("13/12/2026 a 31/12/2026");
+    expect(html).toContain("Ao aplicar, serão retiradas do rascunho as marcações editáveis entre 01/12/2026 e 12/12/2026.");
+    expect(html).toContain("Marcações a retirar <strong>3</strong>. Registros protegidos a manter <strong>4</strong>.");
+    expect(html).not.toContain("Os demais dias ficam no histórico.");
+  });
+
+  it("mostra a orientação usual quando a planilha não pede limpeza", () => {
+    const html = renderToStaticMarkup(<WorkbookPreviewPeriod dateRanges={dateRanges} />);
+    expect(html).toContain("Os demais dias ficam no histórico.");
+    expect(html).not.toContain("Transição de dezembro");
+  });
+});
 
 describe("diagnósticos da importação de escala", () => {
   it("conserva o alerta do servidor e mostra todos os motivos junto à linha com origem, datas e ação", () => {

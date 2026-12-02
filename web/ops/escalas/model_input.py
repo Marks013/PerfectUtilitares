@@ -6,6 +6,8 @@ from planning_calendar import is_december_cutover, planning_week_starts_on, plan
 
 SERVICE_SCOPES = ("HORIZON", "MONTH", "SUNDAYS", "MONTH_SUNDAYS")
 DECEMBER_ADVISORY_DATES = frozenset(f"2026-12-{day:02d}" for day in range(1, 6))
+DECEMBER_WORKBOOK_DATES = frozenset(f"2026-12-{day:02d}" for day in range(13, 32))
+DECEMBER_OPTIONAL_HISTORY_DATES = frozenset(f"2026-12-{day:02d}" for day in range(1, 13))
 
 
 class ModelInputError(ValueError):
@@ -115,6 +117,17 @@ def validate_planning_horizon(data):
         planning_weeks(data)
     except (ValueError, TypeError):
         raise ModelInputError('endDate', 'INVALID_HORIZON') from None
+    if 'scheduleWorkbookLegacyPrefixOmitted' in data:
+        workbook_dates = data.get('scheduleWorkbookDates')
+        _require(data['scheduleWorkbookLegacyPrefixOmitted'] is True and is_december_cutover(data)
+                 and isinstance(workbook_dates, list) and workbook_dates
+                 and all(isinstance(day, str) and day in DECEMBER_WORKBOOK_DATES for day in workbook_dates),
+                 'scheduleWorkbookLegacyPrefixOmitted')
+
+
+def optional_workbook_history_dates(data):
+    # The cutover scope has already passed validate_planning_horizon.
+    return DECEMBER_OPTIONAL_HISTORY_DATES if data.get('scheduleWorkbookLegacyPrefixOmitted') is True else frozenset()
 
 
 def _validate_service_protection(data, roles_by_sector):

@@ -177,9 +177,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>
           <h3 id={previewTitleId} className={styles.sectionTitle}>Prévia da importação</h3>
-          <p className={styles.muted} role="status">
-            <strong>Dias da importação:</strong> {preview.dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join(", ")}. A grade e os arquivos mostrarão este recorte. Os demais dias ficam no histórico.
-          </p>
+          <WorkbookPreviewPeriod dateRanges={preview.dateRanges} legacyPrefix={preview.legacyPrefix} />
         </div>
         <dl className={styles.workbookCounts}>
           <div><dt>Colaboradores na planilha</dt><dd>{preview.people}</dd></div>
@@ -207,4 +205,18 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       </section>}
     </div>
   </details>;
+}
+
+export function WorkbookPreviewPeriod({ dateRanges, legacyPrefix }: Pick<ScheduleWorkbookPreview, "dateRanges" | "legacyPrefix">) {
+  return <div role="status">
+    <p className={styles.muted}>
+      <strong>Dias da importação:</strong> {dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join(", ")}. A grade e os arquivos mostrarão este recorte.
+      {!legacyPrefix && " Os demais dias ficam no histórico."}
+    </p>
+    {legacyPrefix && <p className={styles.muted}>
+      <strong>Transição de dezembro</strong><br />
+      Ao aplicar, serão retiradas do rascunho as marcações editáveis entre 01/12/2026 e 12/12/2026.
+      {" "}Marcações a retirar <strong>{legacyPrefix.cleared}</strong>. Registros protegidos a manter <strong>{legacyPrefix.protected}</strong>.
+    </p>}
+  </div>;
 }

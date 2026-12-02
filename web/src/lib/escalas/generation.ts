@@ -6,7 +6,7 @@ import { isHoursReferenceOnly } from "./hours-reference";
 import { retainCoverageReference } from "./automatic-coverage";
 import { applyRestEligibility, isAdministrativeEscalaSector, isEscalaPlanningParticipant, isRestPlanningExcludedRole, isShortFpre136Schedule, operationalEscalaInput } from "./eligibility";
 import { effectiveScheduleMode } from "./fpre136-schedule";
-import { dateRange, planningWeekDates, workbookHistoryDates } from "./dates";
+import { dateRange, planningWeekDates, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
 import { effectiveWeeklyHours, effectiveWorkDayLimit, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
 import { automaticShiftAlternatives, fixedWeekendClockReference, importedShiftReference, isAutomaticPreparedShift, isGeneratedMixed42Shift, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature, prepareRoster, proposeCoverage, refreshProposedWorkBlocks, stableShiftReferences } from "./preparation";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
@@ -26,6 +26,10 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
   const input = applyBranchRestCalendar(applyLocalHolidayCalendar(applyFixedWeekendProfile(defaults)));
   const entryOnly = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
   const workbookHistory = workbookHistoryDates(input);
+  const optionalHistoryEnd = [...workbookOptionalHistoryDates(input)].at(-1);
+  // Narrower workbook selections still keep 13–31 as the transition planning period.
+  const outsideWorkbookTransition = (person: EscalaEmployee) => optionalHistoryEnd !== undefined
+    && (person.activeFrom > input.endDate || Boolean(person.activeUntil && person.activeUntil <= optionalHistoryEnd));
   const dates = dateRange(input.startDate, input.endDate);
   const operational = operationalEscalaInput(input);
   for (const person of operational.employees) {
@@ -84,7 +88,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
   };
   const weeks = planningWeekDates(input);
   let adjustedEmployees = input.employees.map((original) => {
-    if (isAdministrativeEscalaSector(original.sector)) return original;
+    if (isAdministrativeEscalaSector(original.sector) || outsideWorkbookTransition(original)) return original;
     const configured = workforceClock(original, shifts);
     const person: EscalaEmployee = { ...applyRestEligibility(original), scheduleMode: effectiveScheduleMode(original), fixedImportedShiftId: configured?.id,
       shiftIds: original.manualShiftBaseIds ?? original.shiftIds };
@@ -305,7 +309,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
   // Capacity optimization does not authorize extra arrival, departure or meal variants.
   const alternatives = adjustedEmployees.map(person => {
     const automaticClockMode = input.generationMode === "DAYS_AND_HOURS" || input.generationMode === "HOURS_ONLY" || adaptedOptions.has(person.id);
-    if (!automaticClockMode || input.generationMode === "REST_ONLY" || manualOnlyEmployees.has(person.id) || !isEscalaPlanningParticipant(person) || person.fixedImportedShiftId
+    if (!automaticClockMode || input.generationMode === "REST_ONLY" || outsideWorkbookTransition(person) || manualOnlyEmployees.has(person.id) || !isEscalaPlanningParticipant(person) || person.fixedImportedShiftId
       || person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED" || usesMixed42(input, person)) return person;
     const proposed = new Map(person.shiftIds.map(id => [id, shifts.get(id)]).filter((entry): entry is [string, EscalaShift] => Boolean(entry[1])));
     const durations = new Set<number>();
@@ -329,9 +333,11 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     if (proposed.size > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "Os horários propostos e os dias bloqueados excedem 12 alternativas por pessoa. Confira os bloqueios antes de gerar.");
     return { ...person, shiftIds: [...proposed.keys()] };
   });
-  const employees = (input.generationMode === "REST_ONLY"
-    ? alternatives.map(person => administrativeIds.has(person.id) ? person : restOnlyReferences(person, shifts)) : alternatives).map(person => !administrativeIds.has(person.id) && person.manualShiftOverrides?.length
-      ? { ...person, manualShiftBaseIds: [...person.shiftIds] } : person);
+  const employees = alternatives.map(person => {
+    if (administrativeIds.has(person.id) || outsideWorkbookTransition(person)) return person;
+    const prepared = input.generationMode === "REST_ONLY" ? restOnlyReferences(person, shifts) : person;
+    return prepared.manualShiftOverrides?.length ? { ...prepared, manualShiftBaseIds: [...prepared.shiftIds] } : prepared;
+  });
   // A changed option does not invalidate work that still uses an unchanged permitted clock.
   // HOURS_ONLY keeps the saved work/rest cells; the processor may replace only their clocks.
   const people = new Map(employees.map(person => [person.id, person]));
@@ -368,7 +374,8 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     : retainCoverageReference(rawInput, prepared, true) ?? proposeCoverage(prepared);
   const generatedCoverageSlots = covered.demands.filter((demand) => demand.estimated === true).length;
   const proposal = covered;
-  const included = employees.filter((person) => isEscalaPlanningParticipant(person) && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate));
+  const included = employees.filter((person) => isEscalaPlanningParticipant(person) && !outsideWorkbookTransition(person)
+    && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate));
   return { input: proposal, preparation: { adjustedEmployeeIds, excludedEmployeeIds, generatedCoverageSlots,
     includedEmployees: included.length, untimedEmployees: included.filter((person) => (person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")).length } };
 }

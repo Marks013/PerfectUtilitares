@@ -47,7 +47,8 @@ async function loadDecemberOrigin(actor: EscalaActor, id: string, saved: EscalaI
 export async function prepareDecemberCoverage(actor: EscalaActor, id: string, saved: EscalaInput, context: EscalaInput, currentDraftAuthorized: boolean) {
   if (!isDecember2026Cutover(context)) return { contextual: context };
   const aligned = alignPersistedCoverageTarget(saved, context);
-  if (aligned !== context || !saved.needsRegeneration) return { contextual: aligned };
+  // A confirmed transition workbook can establish its own recorte without a 6×1 origin.
+  if (aligned !== context || !saved.needsRegeneration || saved.scheduleWorkbookLegacyPrefixOmitted) return { contextual: aligned };
   const origin = await loadDecemberOrigin(actor, id, saved, context, currentDraftAuthorized);
   return { origin, contextual: origin ? { ...context, demands: origin.demands, coverageBasis: origin.coverageBasis } : context };
 }

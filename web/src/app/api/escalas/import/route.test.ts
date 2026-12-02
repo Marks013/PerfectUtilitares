@@ -2,10 +2,11 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { dateRange } from "@/lib/escalas/dates";
 import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
-import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { DELETE, GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn() }));
@@ -76,6 +77,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     const { preview } = await previewResponse.json();
     expect(preview).toMatchObject({ previewId: expect.stringMatching(/^[a-f0-9]{64}$/), people: 1, restChanges: 1, newShifts: [],
       dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }] });
+    expect(preview).not.toHaveProperty("legacyPrefix");
     expect(mocks.save).not.toHaveBeenCalled();
     const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
     expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
@@ -83,6 +85,55 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect((await response.json()).workspace).toMatchObject({ revision: 5, input: { assignments, scheduleWorkbookDates: expect.arrayContaining(["2026-12-13", "2026-12-31"]) } });
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tenantId: "t1", admin: true }), "workbook-jornada", 4,
       expect.objectContaining({ assignments }), false, expect.any(Object));
+  });
+
+  it.each(["absent", "blank"] as const)("clears the editable 6×1 prefix only on APPLY when its columns are %s", async (columns) => {
+    const current = scheduleFixture(columns === "absent" ? "06" : "07");
+    const shiftId = current.input.shifts[0].id;
+    const person = { ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Administrativo", role: "Gestor", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" as const, shiftIds: [] };
+    current.input.employees = [person, { ...person, id: "p2", registration: "0002", scheduleMode: "TIMED", shiftIds: [shiftId] }];
+    current.input.restRulesVersion = 3;
+    const protectedDays: EscalaAssignment[] = [
+      { employeeId: "p1", date: "2026-12-04", kind: "ABSENCE", locked: false, absenceSource: "MANUAL" },
+      { employeeId: "p1", date: "2026-12-05", kind: "HOLIDAY", locked: false },
+      { employeeId: "p1", date: "2026-12-12", kind: "OFF", locked: true },
+    ];
+    const imported: EscalaAssignment = { employeeId: "p1", date: "2026-12-19", kind: "OFF", locked: false };
+    current.input.assignments = [
+      { employeeId: "p2", date: "2026-12-01", kind: "WORK", shiftId, locked: false },
+      { employeeId: "p1", date: "2026-12-02", kind: "OFF", locked: false },
+      { employeeId: "p1", date: "2026-12-03", kind: "DUTY", locked: false },
+      ...protectedDays,
+      { ...imported, kind: "DUTY" },
+    ];
+    const dates = dateRange("2026-12-13", "2026-12-31");
+    const source: EscalaWorkspace = { ...current, input: { ...current.input, employees: [person], assignments: [imported],
+      scheduleWorkbookDates: columns === "absent" ? dates : undefined } };
+    const parts = unzipSync(exportEscalaXlsx(source, "rest"));
+    if (columns === "blank") {
+      const part = "xl/worksheets/sheet1.xml";
+      const xml = strFromU8(parts[part]);
+      expect(xml).toContain('<t xml:space="preserve">NP</t>');
+      parts[part] = strToU8(xml.replaceAll('<t xml:space="preserve">NP</t>', '<t xml:space="preserve"></t>'));
+    }
+    const file = Uint8Array.from(zipSync(parts));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
+    const { preview } = await response.json();
+    expect(preview).toMatchObject({ dateRanges: [{ from: dates[0], to: dates.at(-1) }], legacyPrefix: { cleared: 3, protected: 3 } });
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(current.input.assignments).toHaveLength(7);
+
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
+    const input = { assignments: [...protectedDays, imported], scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true };
+    expect((await applied.json()).workspace).toMatchObject({ revision: 5, input });
+    expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tenantId: "t1", admin: true }), "workbook-jornada", 4,
+      expect.objectContaining(input), false, expect.any(Object));
   });
 
   it.each([false, true])("checks only the imported weekly distribution and retains the actual weekly ceiling (exceeds=%s)", async exceeds => {

@@ -47,7 +47,7 @@ type ImportSyncWarning = { code: "SOURCE_WARNING" | "NUMERIC_REGISTRATION_MATCH"
   message: string; line?: number; employeeId?: string };
 export type ImportSyncPersonChange = { id: string; registration: string; name: string; fields: string[] };
 export type ImportSyncMissingRegistration = { line: number; name: string; sector: string; role: string; resolved: boolean };
-export type ImportSyncMissingEmployeeDetails = { registration: string; name: string; needsSex: boolean; needsAdmission: boolean };
+type ImportSyncMissingEmployeeDetails = { registration: string; name: string; needsSex: boolean; needsAdmission: boolean };
 type ImportSyncAbsenceDay = { employeeId: string; registration: string; date: string };
 type ImportSyncAssignmentChange = { employeeId: string; registration: string; date: string;
   previousKind: EscalaAssignment["kind"] | null; nextKind: EscalaAssignment["kind"] | null;

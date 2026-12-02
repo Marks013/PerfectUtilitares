@@ -3,7 +3,7 @@ import { fixedRestConfigurationError } from "./fixed-rest";
 import { isPlanningClosedHoliday } from "./calendar";
 import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";
-import { planningWeeks } from "./planning-calendar";
+import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 const identifier = z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u, "Identificador inválido");
@@ -162,6 +162,7 @@ export const escalaInputSchema = z.strictObject({
   restRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   visibleMonth: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),
   scheduleWorkbookDates: z.array(date).min(1).max(42).optional(),
+  scheduleWorkbookLegacyPrefixOmitted: z.literal(true).optional(),
   defaultWeeklyHours: weeklyHours, timeZone: z.literal("America/Sao_Paulo"), policy,
   mixed42Sectors: z.array(label).max(250)
     .refine(sectors => new Set(sectors).size === sectors.length, "Setores duplicados na jornada mista").optional(),
@@ -192,6 +193,11 @@ export const escalaInputSchema = z.strictObject({
       context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O horizonte técnico deve conter todo o mês selecionado" });
   }
   const workbookHistory = new Set<string>();
+  if (value.scheduleWorkbookLegacyPrefixOmitted && (!isDecember2026Cutover(value)
+    || !value.scheduleWorkbookDates?.length || value.scheduleWorkbookDates.some(day => day < "2026-12-13" || day > "2026-12-31"))) {
+    context.addIssue({ code: "custom", path: ["scheduleWorkbookLegacyPrefixOmitted"],
+      message: "A dispensa do histórico 6×1 vale apenas para a planilha de dezembro de 2026 com datas a partir de 13/12" });
+  }
   if (value.scheduleWorkbookDates && (!value.visibleMonth || /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth))) {
     const month = value.visibleMonth ? monthBounds(value.visibleMonth) : value;
     if (month.startDate >= value.startDate && month.endDate <= value.endDate) {

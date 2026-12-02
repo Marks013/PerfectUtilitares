@@ -6,6 +6,7 @@ import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { usesMixed42Week } from "./labor-rules";
+import { dateRange } from "./dates";
 
 function fixture(): EscalaInput {
   const input = newInput("08", "Loja", "2026-11", 42);
@@ -19,6 +20,46 @@ function fixture(): EscalaInput {
   input.demands = [];
   return input;
 }
+
+function decemberWorkbook(generationMode: EscalaInput["generationMode"]): EscalaInput {
+  const input = fixture();
+  input.startDate = "2026-12-01";
+  input.endDate = "2026-12-31";
+  input.visibleMonth = "2026-12";
+  input.planningWeekStartsOn = "SUNDAY";
+  input.scheduleWorkbookDates = dateRange("2026-12-17", input.endDate);
+  input.scheduleWorkbookLegacyPrefixOmitted = true;
+  input.generationMode = generationMode;
+  const former = { ...input.employees[0], activeFrom: input.startDate, activeUntil: "2026-12-12", shiftIds: ["historic"] };
+  input.employees = [former, { ...input.employees[0], id: "p2", registration: "02", activeFrom: input.startDate }];
+  input.shifts.push({ id: "historic", name: "Horário histórico de 8h", segments: [
+    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" },
+  ] });
+  input.assignments = [
+    { employeeId: former.id, date: "2026-12-08", kind: "WORK", shiftId: "historic", locked: true },
+    { employeeId: former.id, date: "2026-12-09", kind: "ABSENCE", locked: true },
+  ];
+  return input;
+}
+
+describe("December workbook generation", () => {
+  it.each(["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const)("preserves prior-only employment in %s", (mode) => {
+    const input = decemberWorkbook(mode);
+    const result = prepareGeneration(input);
+    expect(result.input.employees.find(person => person.id === "p1")).toEqual(input.employees[0]);
+    expect(result.input.shifts.find(shift => shift.id === "historic")).toEqual(input.shifts.at(-1));
+    expect(result.input.assignments.filter(day => day.employeeId === "p1")).toEqual(input.assignments);
+    expect(result.preparation.includedEmployees).toBe(1);
+  });
+
+  it("keeps checking clocks without the marker and for employment within the new period", () => {
+    const input = decemberWorkbook("REST_ONLY");
+    const withoutMarker = { ...input, scheduleWorkbookLegacyPrefixOmitted: undefined };
+    expect(() => prepareGeneration(withoutMarker)).toThrow(/Não há horário cadastrado compatível/);
+    input.employees[0].activeUntil = "2026-12-13";
+    expect(() => prepareGeneration(input)).toThrow(/Não há horário cadastrado compatível/);
+  });
+});
 
 describe("REST_ONLY generation references", () => {
   it("keeps ordinary search as the default and accepts exactly the three supported modes", () => {

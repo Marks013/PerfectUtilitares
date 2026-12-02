@@ -3,7 +3,7 @@ import { EscalaSolverError } from "./solver-errors";
 import { requestSolver, type SolverOptions } from "./solver-transport";
 export { EscalaSolverError } from "./solver-errors";
 import { escalaInputSchema } from "./schema";
-import { dateRange, workbookHistoryDates } from "./dates";
+import { dateRange, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaSolveResult } from "./types";
 import { refineRoster } from "./roster-refinement";
@@ -122,7 +122,8 @@ function normalizeSkippedObjectives(optimization: NonNullable<EscalaSolveResult[
 function verifiedCompleteRoster(input: EscalaInput, restProtection: RestProtection): boolean {
   if (!input.assignments.length) return false;
   const assigned = new Set(input.assignments.map(day => `${day.employeeId}\0${day.date}`));
-  const dates = dateRange(input.startDate, input.endDate);
+  const optionalHistory = workbookOptionalHistoryDates(input);
+  const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));
   if (!input.employees.every(person => person.planningEnabled === false || dates.every(date =>
     date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)))) return false;
   return isReusableRoster(input, restProtection) && matchesRestOnlyReferences(input, input.assignments);
@@ -161,10 +162,12 @@ export async function solveEscala(
   const { qualityReference: rawQualityReference, admittedDecemberOrigin, preserveImplicitLocks, onRestSpacingProtected, monthlyHints, ...transportOptions } = options ?? {};
   const implicit = new Map<string, Assignment>();
   const workbookHistory = workbookHistoryDates(parsed);
+  const optionalWorkbookHistory = workbookOptionalHistoryDates(parsed);
+  const requiredWorkbookHistory = [...workbookHistory].filter(date => !optionalWorkbookHistory.has(date));
   const historicDays = new Map(parsed.assignments.filter(day => workbookHistory.has(day.date)).map(day => [assignmentKey(day), day]));
   for (const person of parsed.employees) {
     if (person.planningEnabled === false) continue;
-    if ([...workbookHistory].some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
+    if (requiredWorkbookHistory.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
       && !historicDays.has(assignmentKey({ employeeId: person.id, date })))) {
       throw new EscalaError(422, "ESCALA_WORKBOOK_HISTORY_REQUIRED", "Há dias fora do período da planilha sem registro na grade anterior. Confira o histórico antes de gerar uma proposta para este recorte.");
     }
@@ -386,6 +389,7 @@ export async function solveEscala(
         if (person.planningEnabled === false) continue;
         for (const day of dateRange(parsed.startDate, parsed.endDate)) {
           if (day < person.activeFrom || (person.activeUntil && day > person.activeUntil)) continue;
+          if (optionalWorkbookHistory.has(day) && !historicDays.has(assignmentKey({ employeeId: person.id, date: day }))) continue;
           expected++;
           if (!assignments.has(`${person.id}\0${day}`)) throw new Error("Incomplete processor result");
         }

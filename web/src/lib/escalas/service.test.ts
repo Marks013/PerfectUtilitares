@@ -363,6 +363,14 @@ describe("canonical scheduling branch service", () => {
     await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_HOURS_BASELINE_INCOMPLETE" });
     expect(mocks.solve).not.toHaveBeenCalled();
   });
+  it("does not let a normal save mark December history as optional", async () => {
+    const value = { ...period("2026-12-01"), endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" as const,
+      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31"), assignments: [], demands: [] };
+    useCurrent(value);
+    await expect(saveEscala(actor, "w1", 1, { ...value, scheduleWorkbookLegacyPrefixOmitted: true }))
+      .rejects.toMatchObject({ code: "ESCALA_WORKBOOK_PERIOD" });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
   it("independently rejects a solver changing HOURS_ONLY work and rest classifications", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; useCurrent(value);
     mocks.solve.mockResolvedValue({ status: "FEASIBLE", message: "Changed", wallTimeSeconds: 1,
@@ -453,6 +461,39 @@ describe("canonical scheduling branch service", () => {
     expect(generated.result.status).toBe("UNKNOWN");
     expect(mocks.solve.mock.calls[0]?.[0].assignments).toContainEqual(current.assignments.find(assignment => assignment.date === day));
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("generates and applies a December transition without copying separately published 6×1 days", async () => {
+    const current = period("2026-12-01");
+    const dates = dateRange("2026-12-13", "2026-12-31");
+    const absence = { employeeId: "e1", date: "2026-12-09", kind: "ABSENCE" as const, locked: true, absenceSource: "MANUAL" as const };
+    const proposalDays = dates.map(date => dayOfWeek(date) === 6 || dayOfWeek(date) === 1
+      ? { employeeId: "e1", date, kind: "OFF" as const }
+      : { employeeId: "e1", date, kind: "WORK" as const, shiftId: "day" });
+    Object.assign(current, { branchCode: "08", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY",
+      scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true, demands: [], assignments: [absence, ...proposalDays] });
+
+    const legacy = { ...period("2026-11-30", 2), branchCode: current.branchCode, demands: [],
+      assignments: [
+        { employeeId: "e1", date: "2026-12-05", kind: "WORK" as const, shiftId: "day" },
+        { employeeId: "e1", date: absence.date, kind: "OFF" as const },
+        { ...proposalDays[0] },
+      ] };
+    const original = structuredClone(legacy);
+    useCurrent(current);
+    mocks.workspace.findMany.mockResolvedValue([{ revisions: [{ input: legacy }] }]);
+    mocks.solve.mockImplementation(async (submitted: EscalaInput) => ({ status: "FEASIBLE", assignments: submitted.assignments,
+      wallTimeSeconds: 0.1, message: "Synthetic December proposal" }));
+
+    const generated = await generateEscala(actor, "w1", 1);
+    expect(generated.validation.valid).toBe(true);
+    expect(generated.proposalInput.assignments.filter(day => day.date < dates[0])).toEqual([absence]);
+    expect(generated.proposalInput.assignments).toContainEqual({ ...proposalDays[0], locked: true });
+    expect(generated.proposalProof).toBeTypeOf("string");
+    const saved = await saveEscala(actor, "w1", 1, generated.proposalInput, false, { proposalProof: generated.proposalProof });
+    expect(saved).toMatchObject({ revision: 2, input: { scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true } });
+    expect(saved.input.assignments.filter(day => day.date < dates[0])).toEqual([absence]);
+    expect(legacy).toEqual(original);
   });
 
   it("flags a legacy draft with actual work after closing without writing or modifying published history", async () => {

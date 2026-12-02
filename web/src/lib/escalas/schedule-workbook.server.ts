@@ -16,7 +16,8 @@ import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-con
 function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
   // Compare both grids over the same dates, keeping the earlier records for continuity.
-  const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates };
+  const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates,
+    scheduleWorkbookLegacyPrefixOmitted: after.scheduleWorkbookLegacyPrefixOmitted };
   const validationOptions = { workbookReview: true };
   const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
   const errors = new Map([...newWorkbookManualShiftIssues(before, after), ...validateEscala(after, validationOptions).issues]
@@ -65,8 +66,10 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const plan = planScheduleWorkbook(configured, rows, catalog, !actor.admin);
   const next = parseEscalaInput(plan.input);
   checkNewIssues(configured, next, rows);
-  const previewId = createHash("sha256").update(bytes)
-    .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates, [...catalog]])).digest("hex");
+  const proof = createHash("sha256").update(bytes)
+    .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates, [...catalog]]));
+  if (plan.stats.legacyPrefix) proof.update(JSON.stringify(plan.stats.legacyPrefix));
+  const previewId = proof.digest("hex");
   const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges };
   if (command.action === "PREVIEW") {
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
@@ -97,7 +100,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
         }
         return bindWorkbookCatalog(candidate, codes);
       },
-      audit: { people: plan.stats.people, restChanges: plan.stats.restChanges, clockChanges: plan.stats.clockChanges },
+      audit: { people: plan.stats.people, restChanges: plan.stats.restChanges, clockChanges: plan.stats.clockChanges,
+        ...(plan.stats.legacyPrefix ? { legacyPrefix: plan.stats.legacyPrefix } : {}) },
     },
   });
   return { workspace };

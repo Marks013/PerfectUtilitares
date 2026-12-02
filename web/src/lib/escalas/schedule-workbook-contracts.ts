@@ -54,4 +54,5 @@ export type ScheduleWorkbookPreview = {
   clockChanges: number;
   preserved: number;
   fixed: { registration: string; days: string[] }[];
+  legacyPrefix?: { cleared: number; protected: number };
 };

@@ -14,7 +14,7 @@ from diagnostics import ConflictRegistry
 from hints import (balanced_rest_hints, december_holiday_rest_forbidden, holiday_rest_forbidden,
                    paid_holiday_dates, saturday_rest_forbidden)
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
-from model_input import (coverage_advisory_estimate_dates, validate_fixed_rest_settings,
+from model_input import (coverage_advisory_estimate_dates, optional_workbook_history_dates, validate_fixed_rest_settings,
                          validate_manual_shifts, validate_planning_horizon)
 from rest_configuration import add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile, repeated_variable_pattern
 from planning_calendar import (ICARAIMA_DECEMBER_CLOSING_WEEK, icaraima_december_rest_dates,
@@ -407,6 +407,7 @@ def solve(data, control=None):
     dates = days_between(data['startDate'], data['endDate'])
     fixed_weekend = fixed_weekend_profile(data['policy'])
     workbook_history = _workbook_history_dates(data, dates)
+    optional_workbook_history = optional_workbook_history_dates(data)
     closed = set(data['policy']['closedDates'])
     holidays = paid_holiday_dates(data['policy'])
     for person in data['employees']:
@@ -416,6 +417,8 @@ def solve(data, control=None):
             if day < person['activeFrom'] or person.get('activeUntil') and day > person['activeUntil']:
                 continue
             old = baseline.get((person['id'], day))
+            if day in optional_workbook_history and old is None:
+                continue
             if hours_only and old is None:
                 return _contract_conflict(started, 'Apenas horários exige uma grade completa para todas as datas ativas. Complete ou selecione a grade antes de continuar.')
             if hours_only and old['kind'] in ('WORK', 'DUTY'):
@@ -467,6 +470,8 @@ def _solve(data, control=None, started=None):
     weeks = planning_weeks(data)
     dates = [day for week in weeks for day in week['dates']]
     workbook_history = _workbook_history_dates(data, dates)
+    current_dates = set(dates) - workbook_history
+    optional_workbook_history = optional_workbook_history_dates(data)
     if workbook_history:
         data = {**data, "demands": [demand for demand in data["demands"] if demand["date"] not in workbook_history]}
     cutover = is_december_cutover(data)
@@ -546,7 +551,8 @@ def _solve(data, control=None, started=None):
                     reference_shifts.append(sid)
                     durations.add(duration)
         active[pid] = [d for d in dates if person["activeFrom"] <= d
-                       and (not person.get("activeUntil") or d <= person["activeUntil"])]
+                       and (not person.get("activeUntil") or d <= person["activeUntil"])
+                       and (d not in optional_workbook_history or (pid, d) in baseline)]
         sunday_holidays = set()
         for day in active[pid]:
             if control is not None:
@@ -583,7 +589,17 @@ def _solve(data, control=None, started=None):
                     continue
                 occupied, overlaps_closure = calendar
                 current[sid] = model.new_bool_var(f"s:{pid}:{day}:{sid}")
-                if not historical and (closed or overlaps_closure or any(baseline.get((pid, d), {}).get("kind") == "ABSENCE" for d in occupied)):
+                if day in optional_workbook_history:
+                    # A preserved shift can still occupy a protected civil day
+                    # in the new roster after midnight.
+                    unavailable = any(d in current_dates and (
+                        baseline.get((pid, d), {}).get("kind") in ("ABSENCE", "HOLIDAY")
+                        or (d in paid_holidays and data.get("generationMode") != "HOURS_ONLY"))
+                        for d in occupied)
+                else:
+                    unavailable = not historical and (closed or overlaps_closure or any(
+                        baseline.get((pid, d), {}).get("kind") == "ABSENCE" for d in occupied))
+                if unavailable:
                     conflicts.track(model.add(current[sid] == 0), "AVAILABILITY")
             choices[key] = current
             if untimed:

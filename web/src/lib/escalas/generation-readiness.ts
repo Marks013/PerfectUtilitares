@@ -1,4 +1,4 @@
-import { dateRange } from "./dates";
+import { dateRange, workbookOptionalHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import { isHoursReferenceOnly } from "./hours-reference";
@@ -13,7 +13,8 @@ export function assertGenerationRosterReady(input: EscalaInput): void {
   }
   if (input.generationMode !== "HOURS_ONLY" || isHoursReferenceOnly(input)) return;
   const existing = new Set(input.assignments.map(day => `${day.employeeId}\0${day.date}`));
-  const dates = dateRange(input.startDate, input.endDate);
+  const optionalHistory = workbookOptionalHistoryDates(input);
+  const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));
   const incomplete = input.employees.some(person => isEscalaPlanningParticipant(person) && dates.some(date =>
     date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
     && !existing.has(`${person.id}\0${date}`)));

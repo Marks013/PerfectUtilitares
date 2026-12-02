@@ -66,6 +66,35 @@ function expectViableWorkerResult(input: EscalaInput) {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
+it.each([false, true])("checks the December transition result with an extra historical day=%s", async reinsertsDay => {
+  vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+  const imported = dateRange("2026-12-13", "2026-12-31");
+  const absence = { employeeId: "p1", date: "2026-12-09", kind: "ABSENCE" as const, locked: true };
+  const input: EscalaInput = { ...fixture(), branchCode: "08", startDate: "2026-12-01", endDate: "2026-12-31",
+    planningWeekStartsOn: "SUNDAY", scheduleWorkbookDates: imported, scheduleWorkbookLegacyPrefixOmitted: true,
+    assignments: [absence] };
+  const nonWorking = new Set([13, 15, 21, 23, 27, 29].map(day => `2026-12-${day}`));
+  const assignments = [absence, ...imported.map(date => ({ employeeId: "p1", date,
+    ...(nonWorking.has(date) ? { kind: "OFF" as const } : { kind: "WORK" as const, shiftId: "day" }) }))];
+  const fetch = vi.fn(async (_url: URL, request: RequestInit) => {
+    const sent = JSON.parse(String(request.body)).input as EscalaInput;
+    expect(sent.scheduleWorkbookLegacyPrefixOmitted).toBe(true);
+    expect(sent.assignments).toEqual([absence]);
+    const returned = reinsertsDay ? [{ employeeId: "p1", date: "2026-12-06", kind: "OFF" }, ...assignments] : assignments;
+    return Response.json({ status: "FEASIBLE", assignments: returned, wallTimeSeconds: 1, message: "Candidata de teste" });
+  });
+  vi.stubGlobal("fetch", fetch);
+  if (reinsertsDay) {
+    await expect(solveEscala(input)).rejects.toMatchObject({ code: "SOLVER_PROTECTED_RECORD_CHANGED" });
+  } else {
+    const result = await solveEscala(input);
+    expect(result.status).toBe("FEASIBLE");
+    expect(result.assignments.filter(day => day.date < imported[0])).toEqual([absence]);
+    expect(result.assignments.map(day => day.date)).toEqual([absence.date, ...imported]);
+  }
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it.each(["FIXED", "LOCKED", "LEGACY_OPERATOR", "HOURS_ONLY", "UNLOCKED", "NEW"] as const)(
   "uses the saved source to decide which Saturday rest a solver proposal can keep (%s)", async mode => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");

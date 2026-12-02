@@ -4,11 +4,34 @@ import { useId } from "react";
 import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
 import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { controlClass, Field } from "./controls";
+import { Check, controlClass, Field } from "./controls";
 import styles from "./escalas.module.css";
+import { WEEKDAYS } from "./workspace-model";
 
 const SLOTS = [{ label: "Primeira folga", index: 0 }, { label: "Segunda folga", index: 1 }] as const;
 const DAYS = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
+
+export function PreferredRestDays({ values, change, label }: { values: number[]; change: (days: number[]) => void; label: string }) {
+  const hint = useId();
+  return (
+    <fieldset className="min-w-0" aria-describedby={hint}>
+      <legend className="text-sm font-semibold">{label}</legend>
+      <p id={hint} className={styles.fieldHint}>Marque os dias preferidos para as próximas escalas. Para mudar uma folga já marcada, abra a grade.</p>
+      <div className="flex flex-wrap gap-x-4">
+        {WEEKDAYS.map((day, index) => (
+          <Check
+            key={day}
+            label={day}
+            checked={values.includes(index)}
+            onChange={(checked) =>
+              change(checked ? [...values, index].sort() : values.filter((value) => value !== index))
+            }
+          />
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 /** Personal controls apply only when the branch lets each person choose their weekly rest. */
 export function FixedRestFields({ employee, input, onChange }: {
