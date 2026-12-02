@@ -3,6 +3,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
 import { newEmployee, newInput, changeMixed42Sectors } from "../src/components/escalas/workspace-model";
+import type { WorkforceImportPreview } from "../src/components/escalas/workforce-panel-client";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
@@ -738,11 +739,23 @@ test("nominal clock search finds new company codes, refuses an incompatible work
     command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, ...command }),
     file: { name: "equipe-relogio-sintetica.csv", mimeType: "text/csv", buffer },
   } });
-  const importPreview = await importWorkforce({ action: "IMPORT_PREVIEW" });
+  const pendingPreview = await importWorkforce({ action: "IMPORT_PREVIEW" });
+  expect(pendingPreview.status()).toBe(200);
+  const { preview: pending } = await pendingPreview.json() as { preview: WorkforceImportPreview };
+  expect(pending).toMatchObject({ branchCodes: [branch, outsideBranch], canApply: false });
+  expect(pending.missingEmployeeDetails).toMatchObject([
+    { branchCode: branch, registration, needsSex: true, needsAdmission: true },
+    { branchCode: outsideBranch, registration: "900091", needsSex: true, needsAdmission: true },
+  ]);
+  const employeeDetails = [
+    { branchCode: branch, registration, sex: "F", activeFrom: "2026-12-07" },
+    { branchCode: outsideBranch, registration: "900091", sex: "F", activeFrom: "2020-01-01" },
+  ];
+  const importPreview = await importWorkforce({ action: "IMPORT_PREVIEW", employeeDetails });
   expect(importPreview.status()).toBe(200);
-  const { preview: imported } = await importPreview.json() as { preview: { revision: number; impactHash: string; branchCodes: string[]; canApply: boolean } };
+  const { preview: imported } = await importPreview.json() as { preview: WorkforceImportPreview };
   expect(imported).toMatchObject({ branchCodes: [branch, outsideBranch], canApply: true });
-  expect((await importWorkforce({ action: "IMPORT_APPLY", expectedRevision: imported.revision, impactHash: imported.impactHash })).status()).toBe(200);
+  expect((await importWorkforce({ action: "IMPORT_APPLY", expectedRevision: imported.revision, impactHash: imported.impactHash, employeeDetails })).status()).toBe(200);
 
   const clock = (id: string, start: number): EscalaInput["shifts"][number] => ({ id, name: id, segments: [
     { start, end: start + 240, kind: "WORK" }, { start: start + 240, end: start + 300, kind: "BREAK" },
