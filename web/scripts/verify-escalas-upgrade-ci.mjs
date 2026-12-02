@@ -34,7 +34,8 @@ if (!successors.includes("20261122190000_escalas_december_cutover")) {
 }
 if (!successors.includes(operatorActions)) throw new Error("Missing scoped operator actions migration.");
 if (!successors.includes(systemCatalog)) throw new Error("Missing system shift catalog migration.");
-for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state"]) {
+for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state",
+  "20261201231000_escalas_workforce_company_binding"]) {
   if (!successors.includes(version)) throw new Error(`Missing global workforce migration: ${version}.`);
 }
 const sql = read(migrations, migration + "/migration.sql");
@@ -157,7 +158,8 @@ SELECT NOT EXISTS (SELECT FROM "EscalaWorkspace" WHERE "workforceState" IS NOT N
     if (psql(db, 'SELECT NOT EXISTS (SELECT FROM "EscalaRevision" WHERE "restHiddenEmployeeIds" IS NOT NULL);') !== "t") {
       throw new Error("The upgrade initialized rest visibility for existing revisions.");
     }
-    for (const check of ["escalas-access-foundation.verify.sql", "escalas-approved-policy.verify.sql"]) {
+    for (const check of ["escalas-access-foundation.verify.sql", "escalas-approved-policy.verify.sql",
+      "escalas-workforce-company-binding.verify.sql"]) {
       psql(db, read(fixtures, check));
     }
     psql(db, decemberCalendarProof);
