@@ -52,7 +52,8 @@ export function pdfWorkerPreflightArguments(image) {
     'test "$(command -v ocrmypdf)" = /opt/pdf-runtime/bin/ocrmypdf; ' +
     'test "$PDF_OFFICE_PYTHON" = /opt/pdf-office/bin/python3; ' +
     'test "$PDF_OFFICE_SCRIPT" = /app/pdf-office/office-export.py; ' +
-    'for script in "$PDF_OFFICE_SCRIPT" /app/pdf-office/office-export-word.py /app/pdf-office/office-export-excel.py /app/jpeg-xobject-resample.py /app/mono-xobject-resample.py; do test -r "$script"; done; ' +
+    'for script in "$PDF_OFFICE_SCRIPT" /app/pdf-office/office-export-word.py /app/pdf-office/office-export-excel.py /app/jpeg-xobject-resample.py /app/mono-xobject-resample.py; do ' +
+      'test -r "$script" || { printf "PDF worker cannot read %s\\n" "$script" >&2; exit 1; }; done; ' +
     'languages="$(tesseract --list-langs)"; printf "%s\\n" "$languages" | grep -qx por; printf "%s\\n" "$languages" | grep -qx eng; ' +
     'python3 -B -c "import ocrmypdf, pikepdf; from PIL import Image"; ' +
     '"$PDF_OFFICE_PYTHON" -B -c "import docx, openpyxl, pdfplumber, pypdfium2"',

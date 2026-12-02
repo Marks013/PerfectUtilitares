@@ -164,7 +164,9 @@ COPY --chmod=0444 src/lib/pdf/mono-xobject-resample.py ./mono-xobject-resample.p
 COPY --chmod=0444 src/lib/pdf/jpeg-xobject-resample.py ./jpeg-xobject-resample.py
 COPY ops/container-health/pdf-worker-healthcheck /usr/local/bin/pdf-worker-healthcheck
 COPY --chmod=0444 ops/pdf-office-sandbox/healthcheck.mjs /app/pdf-office-healthcheck.mjs
-RUN chmod 0555 /usr/local/bin/pdf-worker-healthcheck \
+# BuildKit applies COPY --chmod to the new directory too. Allow traversal
+# without making the bundled Office scripts writable or executable.
+RUN chmod 0555 /app/pdf-office /usr/local/bin/pdf-worker-healthcheck \
     && command -v pngquant \
     && command -v unpaper \
     && test "$(command -v python3)" = "/opt/pdf-runtime/bin/python3" \
@@ -188,6 +190,9 @@ LABEL org.opencontainers.image.title="PerfectUtilitares PDF Worker" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 USER 1001:1001
+RUN for script in "$PDF_OFFICE_SCRIPT" /app/pdf-office/office-export-word.py /app/pdf-office/office-export-excel.py; do \
+      test -r "$script" && test ! -w "$script" || { echo "Invalid PDF worker script permissions: $script" >&2; exit 1; }; \
+    done
 HEALTHCHECK --interval=60s --timeout=10s --start-period=45s --retries=3 CMD ["/usr/local/bin/pdf-worker-healthcheck"]
 CMD ["node", "dist/pdf-worker.mjs"]
 

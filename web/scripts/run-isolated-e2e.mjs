@@ -40,7 +40,8 @@ if (workerImageId) capture("docker", pdfWorkerPreflightArguments(workerImageId))
 function capture(command, args, env = process.env) {
   const result = spawnSync(command, args, { cwd, encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
   if (result.status !== 0) {
-    const detail = result.error?.message || result.stderr?.trim() || result.stdout?.trim() || "unknown error";
+    const detail = result.error?.message || result.stderr?.trim() || result.stdout?.trim()
+      || (result.signal ? `signal ${result.signal}` : `exit status ${result.status ?? "not available"}`);
     throw new Error(`${command} failed: ${detail}`);
   }
   return result.stdout?.trim() ?? "";

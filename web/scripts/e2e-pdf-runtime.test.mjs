@@ -72,7 +72,7 @@ test("preflight requires both exact images, checks non-root tools, and refuses l
     "id -u", "qpdf", "gs", "pdfimages", "pdftoppm", "pdftotext", "pikepdf", "PIL",
     "jpeg-xobject-resample.py", "mono-xobject-resample.py", "Unexpected local Office converter", "tesseract --list-langs",
     "grep -qx por", "grep -qx eng", "/opt/pdf-runtime/bin/ocrmypdf", "/opt/pdf-office/bin/python3",
-    "office-export-word.py", "office-export-excel.py", "docx, openpyxl, pdfplumber, pypdfium2",
+    "office-export-word.py", "office-export-excel.py", "PDF worker cannot read %s", "docx, openpyxl, pdfplumber, pypdfium2",
   ]) {
     assert.ok(preflight.at(-1).includes(tool), tool);
   }
