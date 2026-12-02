@@ -59,6 +59,19 @@ describe("projeção da base global no rascunho", () => {
     expect(updated.input.coverageBasis).toBeUndefined();
   });
 
+  it("projeta sexo confirmado sem editar a regra dominical nem as atribuições do rascunho", () => {
+    const marks = [off(1, true), work(2)];
+    const { workspace, snapshot } = fixture(marks);
+    workspace.input.employees[0].sundayRestRule = "CLT_386";
+    snapshot.people[0].employee.sex = "M";
+    snapshot.people[0].employee.sundayRestRule = "COMMERCE";
+    snapshot.people[0].employee.maxConsecutiveSundays = 2;
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot);
+    expect(projected.input.employees[0]).toMatchObject({ sex: "M", sundayRestRule: "CLT_386", maxConsecutiveSundays: 1 });
+    expect(projected.input.assignments).toEqual(marks);
+    expect(workspace.input.employees[0].sex).toBeUndefined();
+  });
+
   it("não projeta outras filiais nem materializa uma filial sem origem confirmada", () => {
     const { workspace, snapshot } = fixture();
     snapshot.people.push({

@@ -98,6 +98,54 @@ describe("FPHI105 reports with page and branch sections", () => {
     expect(previewFphi105Import(buffer, decemberOptions).assignments).toEqual([{ employeeId: "p1", date: "2026-12-31", kind: "ABSENCE" }]);
   });
 
+  it("continues a section split after its heading before the footer of a sequential page", () => {
+    const footer = "FPHI105.COL - Empresa sintética";
+    const first = [decemberPage(1, [
+      { branch: "07", records: [row("0001", "12/12/2026", "12/12/2026")] },
+      { branch: "08", records: [] },
+    ]), footer].join("\r\n");
+    const next = [decemberPage(2, []), row("0002", "13/12/2026", "13/12/2026"), footer].join("\r\n");
+    const report = parseFphi105Report(decemberReport(first, next));
+    expect(report.issues).toEqual([]);
+    expect(report.records).toEqual([
+      expect.objectContaining({ branchCode: "07", registration: "0001" }),
+      expect.objectContaining({ branchCode: "08", registration: "0002" }),
+    ]);
+    expect(previewFphi105Import(decemberReport(first, next), { ...decemberOptions, branchCode: "08" }).assignments).toEqual([
+      { employeeId: "p2", date: "2026-12-13", kind: "ABSENCE" },
+    ]);
+
+    const previousWithRows = [decemberPage(1, [{ branch: "08", records: [row("0001", "12/12/2026", "12/12/2026")] }]), footer].join("\r\n");
+    const otherCompany = next.replace(/^0001/, "0002").replace("Pág.:,2", "Pág.:,1").replace('"0001","1"', '"0002","1"');
+    const gap = next.replace("Pág.:,2", "Pág.:,3");
+    for (const invalid of [decemberReport(previousWithRows, next), decemberReport(first, otherCompany),
+      decemberReport(first, gap), decemberReport(first.replace(footer, ""), next)]) {
+      expect(parseFphi105Report(invalid).issues).toContainEqual(expect.objectContaining({ code: "INVALID_REPORT_CONTEXT" }));
+      expect(parseFphi105Report(invalid).records).not.toContainEqual(expect.objectContaining({ registration: "0002" }));
+    }
+  });
+
+  it("reports type 15 Faltas separately without creating an open or day-long absence", () => {
+    const buffer = decemberReport(decemberPage(1, [{ branch: "07", records: [
+      row("0001", "13/12/2026", "", "Faltas", "0001", "0015"),
+      row("0001", "14/12/2026", "14/12/2026", "Faltas", "0001", "15"),
+      row("0002", "15/12/2026", "15/12/2026"),
+    ] }]));
+    const report = parseFphi105Report(buffer);
+    expect(report).toMatchObject({ totalRows: 3, invalidRows: 0, unrecognizedRows: 0, ignoredAttendanceRows: 2, issues: [] });
+    expect(report.records).toEqual([expect.objectContaining({ registration: "0002", startDate: "2026-12-15", endDate: "2026-12-15" })]);
+    expect(previewFphi105Import(buffer, decemberOptions)).toMatchObject({
+      ignoredAttendanceRows: 2,
+      assignments: [{ employeeId: "p2", date: "2026-12-15", kind: "ABSENCE" }],
+      counts: { matchedRows: 1, openEndedRows: 0 },
+    });
+    expect(JSON.stringify(report)).not.toMatch(/Faltas|MEDICAL/);
+    const invalidDate = parseFphi105Report(decemberReport(decemberPage(1, [{ branch: "07", records: [
+      row("0001", "31/02/2026", "", "Faltas", "0001", "15"),
+    ] }])));
+    expect(invalidDate).toMatchObject({ ignoredAttendanceRows: 0, invalidRows: 1 });
+  });
+
   it("keeps the Término day inclusive when a later report supplies the end of an open absence", () => {
     const report = (end: string) => decemberReport(decemberPage(1, [{ branch: "07", records: [row("0001", "27/12/2026", end)] }]));
     const open = report("");

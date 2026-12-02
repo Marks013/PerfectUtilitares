@@ -313,9 +313,9 @@ export function EmployeeEditor({
           )}
         </Field>
         <Field
-          label="Data real de admissão (opcional)"
+          label={existing ? "Data real de admissão (opcional)" : "Data real de admissão"}
           error={fieldErrors.activeFrom}
-          hint="Deixe em branco quando desconhecida. Não substitua pelo início da proposta."
+          hint={existing ? "Confira a data no cadastro de pessoal antes de preencher." : "Use a data registrada no cadastro de pessoal."}
         >
           {(id, accessibility) => (
             <input
@@ -325,9 +325,23 @@ export function EmployeeEditor({
               min="1900-01-01"
               value={draft.activeFrom}
               readOnly={managedTeam}
+              required={!existing}
               onChange={(event) => change("activeFrom", event.target.value)}
               className={controlClass}
             />
+          )}
+        </Field>
+        <Field label="Sexo cadastral" error={fieldErrors.sex}>
+          {(id, accessibility) => (
+            <select id={id} {...accessibility} className={controlClass} required={!existing} disabled={managedTeam}
+              value={draft.sex ?? ""} onChange={event => {
+                const sex = event.target.value;
+                change("sex", sex === "M" || sex === "F" ? sex : undefined);
+              }}>
+              <option value="">{existing ? "Não informado" : "Selecione"}</option>
+              <option value="F">Feminino</option>
+              <option value="M">Masculino</option>
+            </select>
           )}
         </Field>
         <Field label="Fim do vínculo, se aplicável" error={fieldErrors.activeUntil}>
@@ -457,7 +471,7 @@ export function EmployeeEditor({
       {(error || (attempt > 0 && !checked.employee)) && (
         <div role="alert" tabIndex={-1} className="text-sm text-[color:var(--app-coral)]">
           <p>{error || "Confira os campos indicados. O cadastro ainda não foi aplicado."}</p>
-          {Object.entries(fieldErrors).filter(([field]) => !["registration", "name", "sector", "role", "activeFrom", "activeUntil"].includes(field))
+          {Object.entries(fieldErrors).filter(([field]) => !["registration", "name", "sector", "role", "activeFrom", "activeUntil", "sex"].includes(field))
             .map(([field, message]) => <p key={field}>{message}</p>)}
         </div>
       )}

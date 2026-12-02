@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { EscalaError } from "@/lib/escalas/access";
+import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { EscalaSolverError } from "@/lib/escalas/solver-client";
 import { DELETE, GET, PATCH, POST } from "./route";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 
-const candidateDb = vi.hoisted(() => ({ row: vi.fn(), revision: vi.fn(), peers: vi.fn(), solver: vi.fn(), user: vi.fn(), policy: vi.fn(),
+const candidateDb = vi.hoisted(() => ({ row: vi.fn(), revision: vi.fn(), peers: vi.fn(), solver: vi.fn(), user: vi.fn(), policy: vi.fn(), approval: vi.fn(),
   updateWorkspace: vi.fn(), appendRevision: vi.fn(), appendAudit: vi.fn(), grants: vi.fn(), workforce: vi.fn(),
   findOperation: vi.fn(), updateOperation: vi.fn(), createOperation: vi.fn(), countOperation: vi.fn() }));
 vi.mock("@/lib/prisma", () => {
   const db = { escalaWorkspace: { findFirst: candidateDb.row, findMany: candidateDb.peers, updateMany: candidateDb.updateWorkspace }, escalaRevision: { findUnique: candidateDb.revision, create: candidateDb.appendRevision },
     auditLog: { create: candidateDb.appendAudit }, escalaBranchAccess: { findMany: candidateDb.grants }, escalaWorkforce: { findUnique: candidateDb.workforce },
-    user: { findFirst: candidateDb.user }, escalaModuleAccessPolicy: { findUnique: candidateDb.policy },
+    user: { findFirst: candidateDb.user }, escalaModuleAccessPolicy: { findUnique: candidateDb.policy }, escalaBranchPolicyVersion: { findFirst: candidateDb.approval },
     escalaSolveOperation: { findFirst: candidateDb.findOperation, findUniqueOrThrow: candidateDb.findOperation, updateMany: candidateDb.updateOperation,
       create: candidateDb.createOperation, count: candidateDb.countOperation, findMany: vi.fn(async () => []), deleteMany: vi.fn() },
     $executeRaw: vi.fn(), $queryRaw: vi.fn() };
@@ -24,7 +25,7 @@ vi.mock("@/lib/escalas/solver-transport", async original => {
     candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "route-synthetic-receipt-key").update(payload).digest("hex") };
 });
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, createScope: null as string[] | null, list: vi.fn(), get: vi.fn(), read: vi.fn(), create: vi.fn(), upgrade: vi.fn(), save: vi.fn(), generate: vi.fn(), recheck: vi.fn(), remove: vi.fn(), removeEmployee: vi.fn(), changeAbsence: vi.fn(), rate: vi.fn(), module: vi.fn(), startOperation: vi.fn(), runOperation: vi.fn(), cancelOperation: vi.fn(), operationStatus: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, createScope: null as string[] | null, list: vi.fn(), get: vi.fn(), read: vi.fn(), create: vi.fn(), upgrade: vi.fn(), save: vi.fn(), generate: vi.fn(), recheck: vi.fn(), remove: vi.fn(), addEmployee: vi.fn(), removeEmployee: vi.fn(), changeAbsence: vi.fn(), rate: vi.fn(), module: vi.fn(), startOperation: vi.fn(), runOperation: vi.fn(), cancelOperation: vi.fn(), operationStatus: vi.fn() }));
 vi.mock("@/lib/escalas/access", async original => ({ ...await original<typeof import("@/lib/escalas/access")>(),
   allowedBranches: async (actor: { admin: boolean }, capability?: string) => capability === "workspace.create" ? mocks.createScope : actor.admin ? null : ["02"] }));
 vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: mocks.module }));
@@ -40,7 +41,7 @@ vi.mock("next/headers", async (original) => ({
 }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/escalas/service", () => ({ listEscalas: mocks.list, getEscala: mocks.get, getEscalaForRead: mocks.read, createEscala: mocks.create, createEscalaApproved: mocks.create, createEscalaMonth: mocks.create, upgradeEscalaCalendar: mocks.upgrade,
-  addEscalaEmployee: vi.fn(), removeEscalaEmployee: mocks.removeEmployee, changeEscalaAbsence: mocks.changeAbsence, rebaseEscalaApproval: vi.fn(), validateEscalaOperational: vi.fn(), saveEscala: mocks.save, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck, deleteEscala: mocks.remove, parseEscalaInput: (value: unknown) => value }));
+  addEscalaEmployee: mocks.addEmployee, removeEscalaEmployee: mocks.removeEmployee, changeEscalaAbsence: mocks.changeAbsence, rebaseEscalaApproval: vi.fn(), validateEscalaOperational: vi.fn(), saveEscala: mocks.save, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck, deleteEscala: mocks.remove, parseEscalaInput: (value: unknown) => value }));
 
 const input = { branchCode: "2", branchName: "Filial 2", startDate: "2026-10-26", endDate: "2026-11-01" };
 const workspace = { id: "w1", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: true };
@@ -48,6 +49,7 @@ const command = (body: unknown, headers: HeadersInit = { origin: "http://localho
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.recheck.mockReset();
+  mocks.addEmployee.mockReset();
   mocks.createScope = null;
   for (const operation of [mocks.startOperation, mocks.runOperation, mocks.cancelOperation, mocks.operationStatus]) operation.mockReset();
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
@@ -58,6 +60,44 @@ beforeEach(() => {
 });
 
 describe("/api/escalas", () => {
+  it("persists declared sex and admission when registering from an approved model", async () => {
+    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    const value = newInput("02", "Filial sintética", "2026-12", 42);
+    const seed = { ...newEmployee(42), id: "seed", registration: "0012", name: "Pessoa modelo",
+      activeFrom: "2024-06-01", sex: "F" as const, role: "Caixa", sector: "Frente de Caixa", scheduleMode: "UNTIMED" as const };
+    value.employees = [seed];
+    const now = new Date("2026-12-01");
+    const candidate = buildEscalaApprovedPolicy({ input: value, version: 1, selectedSeedAssignments: [],
+      provenance: { tenantId: "t1", approvedById: "u1", approvedAt: now.toISOString(), origin: null },
+      regimeModelSelections: [{ id: "model", label: "Modelo caixa", employeeId: seed.id }] });
+    if (!candidate.ok) throw new Error("Expected a valid approval fixture");
+    const approval = { ...candidate.value, id: "approval", approvedAt: now, revokedAt: null };
+    const current = { id: "w1", tenantId: "t1", branchCode: value.branchCode, branchName: value.branchName, startDate: value.startDate,
+      endDate: value.endDate, revision: 1, status: "DRAFT", updatedAt: now, workforceState: null };
+    candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
+    candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
+    candidateDb.row.mockResolvedValue(current);
+    candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: now, approvedPolicyVersionId: approval.id });
+    candidateDb.approval.mockResolvedValue(approval);
+    candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });
+    mocks.addEmployee.mockImplementation(real.addEscalaEmployee);
+
+    const add = { action: "ADD_EMPLOYEE", id: current.id, expectedRevision: 1, regimeModelId: "model", name: "Nova pessoa", registration: "0034" };
+    expect((await POST(command({ ...add, sex: "M" }))).status).toBe(400);
+    expect(candidateDb.appendRevision).not.toHaveBeenCalled();
+    const saved = await POST(command({ ...add, sex: "M", activeFrom: "2026-11-03" }));
+    const person = { registration: "0034", sex: "M", activeFrom: "2026-11-03", weeklyHours: 42, role: "Caixa" };
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ revision: 2, approvedPolicyVersionId: approval.id, input: {
+      employees: [expect.objectContaining(seed), expect.objectContaining(person)],
+    } });
+    expect(candidateDb.appendRevision).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: approval.id,
+      input: expect.objectContaining({ employees: [expect.objectContaining(seed), expect.objectContaining(person)] }),
+    }) });
+    expect(candidateDb.appendAudit.mock.calls.at(-1)?.[0].data.metadata).not.toHaveProperty("sex");
+    expect(candidateDb.appendAudit.mock.calls.at(-1)?.[0].data.metadata).not.toHaveProperty("activeFrom");
+  });
+
   it("synchronizes the global team into a new draft revision without rewriting a publication", async () => {
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
     mocks.read.mockImplementation(real.getEscalaForRead);

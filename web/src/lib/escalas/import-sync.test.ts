@@ -20,9 +20,11 @@ vi.mock("./access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 const actor: EscalaActor = { tenantId: "tenant", userId: "admin", admin: true, accountSecurityVersion: 0 };
-const header = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos";
-const employeeRow = (registration: string, name = "Pessoa", hours = "") => `${registration};${name};Loja;Operador;${hours};08:00-12:00 / 13:00-17:24;2020-01-01;`;
-const file = (text = [header, employeeRow("0002"), employeeRow("0003")].join("\n")) => ({ buffer: Buffer.from(text), extension: "csv" as const });
+const header = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo";
+const employeeRow = (registration: string, name = "Pessoa", hours = "", sex: "" | "M" | "F" = "") =>
+  `${registration};${name};Loja;Operador;${hours};08:00-12:00 / 13:00-17:24;2020-01-01;;${sex}`;
+const newEmployeeRow = (registration: string, name = "Pessoa", sex: "M" | "F" = "M") => employeeRow(registration, name, "", sex);
+const file = (text = [header, employeeRow("0002"), newEmployeeRow("0003")].join("\n")) => ({ buffer: Buffer.from(text), extension: "csv" as const });
 const command = (purpose: "EMPLOYEES" | "ABSENCES" = "EMPLOYEES"): ImportSyncPreviewCommand => ({ action: "PREVIEW_REPLACE", purpose, workspaceId: "w1", expectedRevision: 1, startDate: purpose === "EMPLOYEES" ? "2026-11-30" : "2026-12-01", endDate: purpose === "EMPLOYEES" ? "2027-01-03" : "2026-12-31", completeScopeConfirmed: true });
 const absenceFile = (registration = "0002", start = "03/12/2026", end = "03/12/2026", extra = "") => file([
   "Período,01/12/2026,a,31/12/2026", "Empresa,Tipo,Cadastro,Nome,Função,Admissão,Afastamento,CID,Situação,Término,Dias",
@@ -93,18 +95,30 @@ describe("administrative replacement with real service and authorization", () =>
     expect(preview.blockers).toEqual([expect.objectContaining({ code: "SOURCE_IDENTITY", line: 12 })]);
     expect(preview.canApply).toBe(false);
     const correction = { ...settings, registrationCorrections: [{ line: 12, registration: "0003" }] };
-    const reviewedResponse = await http(correction, source);
+    const withoutDetails = await previewAdminImport(actor, correction, source);
+    expect(withoutDetails.canApply).toBe(false);
+    expect(withoutDetails.blockers).toContainEqual(expect.objectContaining({ code: "EMPLOYEE_DETAILS" }));
+    expect(withoutDetails.missingEmployeeDetails).toEqual([
+      { registration: "0003", name: "Pessoa", needsSex: true, needsAdmission: true },
+    ]);
+    await expect(apply(correction, source, withoutDetails)).rejects.toMatchObject({ code: "ESCALA_IMPORT_BLOCKED" });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    const employeeDetails = [{ registration: "0003", sex: "M" as const, activeFrom: "2026-11-18" }];
+    const completed = { ...correction, employeeDetails };
+    const reviewedResponse = await http(completed, source);
     expect(reviewedResponse.status).toBe(200);
     const { preview: reviewed }: { preview: ImportSyncPreview } = await reviewedResponse.json();
     expect(reviewed.canApply).toBe(true);
     expect(reviewed.missingRegistrations).toEqual([expect.objectContaining({ line: 12, resolved: true })]);
     expect(reviewed.impact.people.removed.map(person => person.registration)).toEqual(["0001"]);
     expect(reviewed.impact.people.added.map(person => person.registration)).toEqual(["0003"]);
-    const approval = { ...correction, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: reviewed.expectedImpactHash };
+    const approval = { ...completed, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: reviewed.expectedImpactHash };
     expect((await http({ ...approval, registrationCorrections: [{ line: 12, registration: "0004" }] }, source)).status).toBe(409);
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect((await http(approval, source)).status).toBe(200);
     expect(value.employees.map(person => person.registration).sort()).toEqual(["0002", "0003"]);
+    expect(value.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "M", activeFrom: "2026-11-18" });
+    expect(value.employees.find(person => person.registration === "0002")?.sex).toBeUndefined();
     expect(revision).toBe(2);
     expect(audits).toHaveLength(1);
     expect(mocks.importSeed).toHaveBeenCalledTimes(1);
@@ -113,7 +127,7 @@ describe("administrative replacement with real service and authorization", () =>
     const repeatedReview = await previewAdminImport(actor, repeated, source);
     expect(repeatedReview).toMatchObject({ canApply: false, blockers: [], effect: { noChanges: true, approvalInvalidated: false },
       counts: { updatedPeople: 0, addedPeople: 0, removedPeople: 0, unchangedPeople: 2, assignmentChanges: 0 } });
-    const noChanges = await http({ ...approval, expectedRevision: revision, expectedImpactHash: repeatedReview.expectedImpactHash }, source);
+    const noChanges = await http({ ...repeated, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: repeatedReview.expectedImpactHash }, source);
     expect(noChanges.status).toBe(422);
     expect(await noChanges.json()).toMatchObject({ error: { code: "ESCALA_IMPORT_NO_CHANGES" } });
     expect(value).toEqual(saved);
@@ -125,7 +139,7 @@ describe("administrative replacement with real service and authorization", () =>
   it("fills a blank template matrícula but protects a filled row, duplicates and an existing matrícula with another name", async () => {
     value = december();
     const settings = decemberCommand();
-    const source = file([header, employeeRow("0002"), employeeRow("", "Pessoa Nova")].join("\r\n"));
+    const source = file([header, employeeRow("0002"), newEmployeeRow("", "Pessoa Nova", "F")].join("\r\n"));
     for (const [line, registration, code] of [[2, "0005", "SOURCE_IDENTITY"], [3, "0002", "SOURCE_PARTIAL"], [3, "0001", "SOURCE_IDENTITY"]] as const) {
       const reviewed = await previewAdminImport(actor, { ...settings, registrationCorrections: [{ line, registration }] }, source);
       expect(reviewed.canApply).toBe(false);
@@ -166,7 +180,7 @@ describe("administrative replacement with real service and authorization", () =>
   });
   it.each([["0002", "1"], ["0008", "8"]])("requires the complete official number when a shorter numeric correction would duplicate a binding", async (existingRow, incomplete) => {
     value = december();
-    const source = file([header, employeeRow(existingRow), employeeRow("")].join("\n"));
+    const source = file([header, existingRow === "0002" ? employeeRow(existingRow) : newEmployeeRow(existingRow), employeeRow("")].join("\n"));
     const settings = { ...decemberCommand(), registrationCorrections: [{ line: 3, registration: incomplete }] };
     const reviewed = await previewAdminImport(actor, settings, source);
     expect(reviewed.canApply).toBe(false);
@@ -372,22 +386,24 @@ describe("administrative replacement with real service and authorization", () =>
     ];
     const original = structuredClone(value);
     const source = fpreFile([...fpreSection("1", 1, "0002"), ...fpreSection("1", 2, "0003", false), ...fpreSection("1", 3, "0004", false)]);
-    const settings = decemberCommand();
+    const settings = { ...decemberCommand(), employeeDetails: [
+      { registration: "0003", sex: "M" as const, activeFrom: "2026-11-18" },
+      { registration: "0004", sex: "F" as const, activeFrom: "2026-11-29" },
+    ] };
     const response = await http(settings, source);
     expect(response.status).toBe(200);
     const { preview } = await response.json() as { preview: ImportSyncPreview };
     expect(preview.canApply).toBe(true);
     expect(preview.impact.people.removed.map(person => person.registration)).toEqual(["0001"]);
     expect(preview.counts).toMatchObject({ removedPeople: 1, removedAbsenceDays: 1 });
-    expect(preview.warnings.filter(warning => warning.code === "UNKNOWN_BINDING")).toEqual([
-      { code: "UNKNOWN_BINDING", message: expect.stringContaining("Vínculos sem data no cadastro: 2") },
-    ]);
+    expect(preview.warnings.filter(warning => warning.code === "UNKNOWN_BINDING")).toEqual([]);
     const committed = await http({ ...settings, action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
     expect(committed.status).toBe(200);
     expect(revision).toBe(2);
     expect(value.assignments).toEqual(original.assignments.filter(day => day.employeeId === "e2"));
     expect(value.employees.find(person => person.id === "e2")?.activeFrom).toBe("2020-01-01");
-    expect(value.employees.find(person => person.registration === "0003")?.activeFrom).toBe("");
+    expect(value.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "M", activeFrom: "2026-11-18" });
+    expect(value.employees.find(person => person.registration === "0004")).toMatchObject({ sex: "F", activeFrom: "2026-11-29" });
     expect(value.policy.closedDates).toEqual(original.policy.closedDates);
     expect(audits).toHaveLength(1);
     expect(value.needsRegeneration).toBe(true);
@@ -601,7 +617,7 @@ describe("administrative replacement with real service and authorization", () =>
   });
   it("preserves proven outside bindings and distinguishes zero-prefixed textual employee registrations", async () => {
     value.employees.push({ ...value.employees[0], id: "outside", registration: "9", activeFrom: "2019-01-01", activeUntil: "2020-12-31", history: [] });
-    const source = file([header, employeeRow("0002"), employeeRow("2"), employeeRow("A7")].join("\n"));
+    const source = file([header, employeeRow("0002"), newEmployeeRow("2"), newEmployeeRow("A7", "Pessoa", "F")].join("\n"));
     const first = await previewAdminImport(actor, command(), source), second = await previewAdminImport(actor, command(), source);
     expect(first.impact.people.added[0].id).toBe(second.impact.people.added[0].id);
     await apply(command(), source, first);
@@ -611,7 +627,7 @@ describe("administrative replacement with real service and authorization", () =>
     const [kept, removed] = value.employees;
     kept.name = "Edição manual";
     value.employees = [kept, { ...removed, id: "manual-person", registration: "0999", history: [] }];
-    const source = file([header, employeeRow(kept.registration, "Nome do arquivo"), employeeRow(removed.registration)].join("\n"));
+    const source = file([header, employeeRow(kept.registration, "Nome do arquivo"), newEmployeeRow(removed.registration)].join("\n"));
 
     const result = await apply(command(), source);
     expect(result.workspace.input.employees).toEqual(expect.arrayContaining([

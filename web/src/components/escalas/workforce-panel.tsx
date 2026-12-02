@@ -8,28 +8,36 @@ import styles from "./escalas.module.css";
 import {
   applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce,
   type WorkforceAbsence, type WorkforceChange, type WorkforceImportPreview, type WorkforceImportPurpose,
-  type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
+  type WorkforceEmployeeDetails, type WorkforceEmployeeSex, type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
 } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
 type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void> };
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
-type ImportReview = { file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
+type ImportReview = { file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
+  employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
 const describeError = (error: unknown) => error instanceof Error ? error.message : "Não foi possível acessar a base de pessoal.";
 const labelDate = (iso: string) => iso.split("-").reverse().join("/");
 const value = (form: FormData, field: string) => String(form.get(field) ?? "").trim();
+const parseSex = (value: string): WorkforceEmployeeSex | undefined => value === "M" || value === "F" ? value : undefined;
+
+function EmployeeSexOptions() {
+  return <><option value="">Selecione</option><option value="F">Feminino</option><option value="M">Masculino</option></>;
+}
 
 export function EscalaWorkforcePanel(props: PanelProps) {
   const access = useEscalaClientAccess();
   const branchCode = canonicalBranchCode(props.branchCode);
   const canChangeShift = canDisplayEscalaAction(access, "employee.manage", branchCode) && canDisplayEscalaAction(access, "shift.manage", branchCode);
   const canAddBranchShifts = Boolean(props.canAddBranchShifts && isEscalaAdministrator(access));
-  return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${canChangeShift}:${canAddBranchShifts}`}
-    {...props} branchCode={branchCode} canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} /> : null;
+  const canEditSex = isEscalaAdministrator(access) && canDisplayEscalaAction(access, "settings.manage", branchCode);
+  return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${canChangeShift}:${canAddBranchShifts}:${canEditSex}`}
+    {...props} branchCode={branchCode} canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} canEditSex={canEditSex} /> : null;
 }
 
-function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts }: PanelProps & { canChangeShift: boolean }) {
+function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex }:
+  PanelProps & { canChangeShift: boolean; canEditSex: boolean }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -139,23 +147,28 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
         </Field>
         <WorkforceShifts key={`${registration}:${snapshot.revision}`} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts}
           canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
-        {person && <PersonOperations key={`${registration}:${snapshot.revision}`} person={person} absences={absences} disabled={disabled} mutate={mutate} />}
+        {person && <PersonOperations key={`${registration}:${snapshot.revision}`} person={person} absences={absences}
+          disabled={disabled} canEditSex={canEditSex} mutate={mutate} />}
       </>}
     </div>
   </details>;
 }
 
-function PersonForm({ person, disabled, mutate }: { person?: WorkforcePerson; disabled: boolean; mutate: Mutate }) {
+function PersonForm({ person, disabled, mutate, canEditSex = false }:
+  { person?: WorkforcePerson; disabled: boolean; mutate: Mutate; canEditSex?: boolean }) {
   const current = person?.employee;
+  const canSetSex = !current || canEditSex;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
     const data = new FormData(event.currentTarget);
     const name = value(data, "name"), sector = value(data, "sector"), role = value(data, "role"), activeFrom = value(data, "activeFrom");
+    const sex = canSetSex ? parseSex(value(data, "sex")) : undefined;
     const registration = current?.registration ?? value(data, "registration");
     if (!name || !registration) return;
-    if (current) void mutate({ action: "UPDATE_PERSON", registration, name, sector, role, ...(activeFrom ? { activeFrom } : {}) });
-    else if (activeFrom) void mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom });
+    if (current) void mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
+      ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) });
+    else if (activeFrom && sex) void mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex });
   }
   return <form onSubmit={submit} className={styles.stackSmall}>
     {!current && <p className={styles.muted}>O cadastro manual não atribui jornada automática.</p>}
@@ -166,16 +179,21 @@ function PersonForm({ person, disabled, mutate }: { person?: WorkforcePerson; di
       <Field label="Nome">{id => <input id={id} name="name" className={controlClass} required maxLength={160} defaultValue={current?.name ?? ""} disabled={disabled} />}</Field>
       <Field label="Setor">{id => <input id={id} name="sector" className={controlClass} maxLength={160} defaultValue={current?.sector ?? ""} disabled={disabled} />}</Field>
       <Field label="Cargo">{id => <input id={id} name="role" className={controlClass} maxLength={160} defaultValue={current?.role ?? ""} disabled={disabled} />}</Field>
+      <Field label="Sexo cadastral" hint={canSetSex ? "Use a informação registrada no RH." : "A edição deste dado é reservada ao administrador."}>
+        {(id, a11y) => <select id={id} {...a11y} name="sex" className={controlClass} required={canSetSex && (!current || Boolean(current.sex))}
+          defaultValue={current?.sex ?? ""} disabled={disabled || !canSetSex}><EmployeeSexOptions /></select>}
+      </Field>
       <Field label="Data de admissão">
-        {id => <input id={id} name="activeFrom" className={controlClass} type="date" required={!current} defaultValue={current?.activeFrom ?? ""} disabled={disabled} />}
+        {id => <input id={id} name="activeFrom" className={controlClass} type="date" min="1900-01-01" max="2099-12-31"
+          required={!current || Boolean(current.activeFrom)} defaultValue={current?.activeFrom ?? ""} disabled={disabled} />}
       </Field>
     </div>
     <button type="submit" className={primaryClass} disabled={disabled}>{current ? "Salvar cadastro" : "Cadastrar colaborador"}</button>
   </form>;
 }
 
-function PersonOperations({ person, absences, disabled, mutate }: {
-  person: WorkforcePerson; absences: WorkforceAbsence[]; disabled: boolean; mutate: Mutate;
+function PersonOperations({ person, absences, disabled, canEditSex, mutate }: {
+  person: WorkforcePerson; absences: WorkforceAbsence[]; disabled: boolean; canEditSex: boolean; mutate: Mutate;
 }) {
   const { registration, name } = person.employee;
   const [editing, setEditing] = useState<WorkforceAbsence>();
@@ -184,7 +202,7 @@ function PersonOperations({ person, absences, disabled, mutate }: {
   return <div className={styles.stackSmall}>
     <details>
       <summary className={styles.disclosureTrigger}>Editar cadastro de {name}</summary>
-      <PersonForm person={person} disabled={disabled} mutate={mutate} />
+      <PersonForm person={person} disabled={disabled} canEditSex={canEditSex} mutate={mutate} />
     </details>
     <details>
       <summary className={styles.disclosureTrigger}>Afastamentos de {name} ({absences.length})</summary>
@@ -279,11 +297,21 @@ export function EscalaCompanyImports({ onChanged }: { onChanged: () => void | Pr
 
 export const COMPANY_IMPORTS_ID = "escala-importacoes-empresa";
 
+const reportHint: Record<WorkforceImportPurpose, string> = {
+  EMPLOYEES: "Relatório FPRE136 em CSV, até 512 KB.",
+  ABSENCES: "FPHI105 em CSV, até 512 KB. Inclua as filiais no mesmo arquivo, mantendo o código oficial da empresa vinculada.",
+  DEMOGRAPHICS: "FPRE129 em CSV, até 512 KB. Atualiza o sexo cadastral de colaboradores encontrados na mesma filial.",
+};
+const employeeDetailsKey = ({ branchCode, registration }: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">) =>
+  JSON.stringify([branchCode, registration]);
+
 function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void> }) {
   const [file, setFile] = useState<File>();
   const [purpose, setPurpose] = useState<WorkforceImportPurpose>("EMPLOYEES");
   const [review, setReview] = useState<ImportReview>();
   const [corrections, setCorrections] = useState<Record<number, string>>({});
+  const [employeeDetails, setEmployeeDetails] = useState<Record<string, WorkforceEmployeeDetails>>({});
+  const [detailRows, setDetailRows] = useState<NonNullable<WorkforceImportPreview["missingEmployeeDetails"]>>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmedRemovals, setConfirmedRemovals] = useState(false);
   const [typedCompanyCode, setTypedCompanyCode] = useState("");
@@ -316,38 +344,59 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     }
   };
   const submitted = Object.entries(corrections).flatMap(([line, registration]) => registration.trim() ? [{ line: Number(line), registration: registration.trim() }] : []);
+  const submittedDetails = Object.values(employeeDetails).filter(detail => detail.sex || detail.activeFrom);
   const sourceCompanyCode = purpose === "EMPLOYEES" ? typedCompanyCode.trim() || undefined : undefined;
-  const currentReview = !needsReview && review?.file === file && review?.purpose === purpose
+  const matchedReview = review?.file === file && review?.purpose === purpose
     && review.sourceCompanyCode === sourceCompanyCode
     && JSON.stringify(review.corrections) === JSON.stringify(submitted) ? review : undefined;
+  const currentReview = !needsReview && matchedReview
+    && JSON.stringify(matchedReview.employeeDetails) === JSON.stringify(submittedDetails) ? matchedReview : undefined;
+  const missingDetails = matchedReview?.preview.missingEmployeeDetails ?? [];
+  const detailsForReview = matchedReview ? detailRows : [];
+  const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
   const requiresRemovals = Boolean(currentReview?.preview.requiresRemovalConfirmation);
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
   const canApply = Boolean(currentReview?.preview.canApply && currentReview.preview.changed
-    && hasRemovalImpact && !currentReview.preview.missingRegistrations?.some(row => !row.resolved));
+    && hasRemovalImpact && !missingDetails.length && !currentReview.preview.missingRegistrations?.some(row => !row.resolved));
   useEffect(() => { if (review) previewRef.current?.focus(); }, [review]);
 
   function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
-  function reset() { setReview(undefined); setCorrections({}); resetConfirmations(); setNeedsReview(false); }
+  function resetDetails() { setEmployeeDetails({}); setDetailRows([]); }
+  function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); }
+  function updateDetails(row: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">,
+    change: Pick<WorkforceEmployeeDetails, "activeFrom" | "sex">) {
+    const { branchCode, registration } = row;
+    const key = employeeDetailsKey(row);
+    setEmployeeDetails(previous => ({ ...previous, [key]: { ...(previous[key] ?? { branchCode, registration }), ...change } }));
+    resetConfirmations();
+  }
 
   async function preview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled || !file) return;
     resetConfirmations();
     setNeedsReview(true);
-    const result = await run("Conferindo arquivo da empresa…", signal => previewWorkforceImport(file, purpose, submitted, signal, sourceCompanyCode));
+    const result = await run("Conferindo arquivo da empresa…", signal => previewWorkforceImport(file, purpose, submitted, signal,
+      { sourceCompanyCode, employeeDetails: submittedDetails }));
     if (result) {
-      setReview({ file, purpose, corrections: submitted, sourceCompanyCode, preview: result });
+      setReview({ file, purpose, corrections: submitted, employeeDetails: submittedDetails, sourceCompanyCode, preview: result });
+      setDetailRows(previous => {
+        const known = new Set(previous.map(employeeDetailsKey));
+        return [...previous, ...(result.missingEmployeeDetails ?? []).filter(row => !known.has(employeeDetailsKey(row)))];
+      });
       setNeedsReview(false);
     }
   }
 
   async function apply() {
     if (disabled || !confirmed || !canApply || !currentReview || requiresRemovals && !confirmedRemovals) return;
-    const { file, purpose, corrections, preview, sourceCompanyCode } = currentReview;
+    const { file, purpose, corrections, preview, sourceCompanyCode, employeeDetails } = currentReview;
     resetConfirmations();
     setReview(undefined);
-    const result = await run("Aplicando importação da empresa…", signal => applyWorkforceImport(file, purpose, corrections, preview, signal, { sourceCompanyCode, confirmRemovals: confirmedRemovals }));
+    const result = await run("Aplicando importação da empresa…", signal => applyWorkforceImport(file, purpose, corrections, preview, signal,
+      { sourceCompanyCode, employeeDetails, confirmRemovals: confirmedRemovals }));
     if (!result) return;
+    resetDetails();
     setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
     if (!result.changed) return;
     try { await onChanged(); }
@@ -364,24 +413,29 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     <form className={styles.stackSmall} onSubmit={preview}>
       <div className={styles.formGrid}>
         <Field label="Tipo de importação">{id => <select id={id} className={controlClass} value={purpose} disabled={disabled} onChange={event => {
-          setPurpose(event.target.value === "ABSENCES" ? "ABSENCES" : "EMPLOYEES");
+          const selected = event.target.value;
+          if (selected !== "EMPLOYEES" && selected !== "ABSENCES" && selected !== "DEMOGRAPHICS") return;
+          setPurpose(selected);
           setFile(undefined); reset();
         }}>
-          <option value="EMPLOYEES">Equipe</option><option value="ABSENCES">Afastamentos</option>
+          <option value="EMPLOYEES">Equipe</option><option value="ABSENCES">Afastamentos</option><option value="DEMOGRAPHICS">Sexo cadastral da equipe</option>
         </select>}</Field>
-        <Field label="Arquivo da base de pessoal" hint={purpose === "ABSENCES" ? "FPHI105 em CSV, até 512 KB. Inclua as filiais no mesmo arquivo, mantendo o código oficial da empresa vinculada." : "Relatório FPRE136 em CSV, até 512 KB."}>{id => <input key={`${fileId}:${purpose}`} id={id} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
+        <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <input key={`${fileId}:${purpose}`} id={id} {...a11y} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
           setFile(event.target.files?.[0]); reset();
         }} />}</Field>
         {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>
           <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={typedCompanyCode} disabled={disabled} onChange={event => {
-            setTypedCompanyCode(event.target.value); resetConfirmations(); setNeedsReview(true);
+            setTypedCompanyCode(event.target.value); resetDetails(); resetConfirmations(); setNeedsReview(true);
           }} />}
         </Field>}
       </div>
       {review && <div ref={previewRef} tabIndex={-1} className={styles.feedback}>
         <h3 className={styles.sectionTitle}>Prévia da importação</h3>
         <p>Revisão {review.preview.revision} · {review.preview.rowCount} registro(s){review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.</p>
+        {ignoredAttendanceRows > 0 && <p>{ignoredAttendanceRows} {ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações.</p>}
         {review.preview.branchCodes?.length ? <p>Filiais no arquivo: {review.preview.branchCodes.join(", ")}.</p> : null}
+        {review.purpose === "DEMOGRAPHICS" && review.preview.matchedCount !== undefined &&
+          <p>{review.preview.matchedCount} encontrados na base · {review.preview.updatedCount ?? 0} a atualizar · {review.preview.unmatchedCount ?? 0} sem correspondência.</p>}
         {review.preview.recordsByBranch?.length ? <ul aria-label="Registros de afastamento por filial" className={styles.stackSmall}>
           {review.preview.recordsByBranch.map(impact => <li key={impact.branchCode}>
             <strong>Filial {impact.branchCode}</strong>: {impact.rowCount} {impact.rowCount === 1 ? "registro" : "registros"}, {impact.openRowCount} sem retorno.
@@ -398,16 +452,39 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           <Field key={row.line} label={`Matrícula da linha ${row.line}${row.name ? ` · ${row.name}` : ""}`} hint={row.branchCode ? `Filial ${row.branchCode}.` : undefined}>
             {id => <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={corrections[row.line] ?? ""} disabled={disabled} onChange={event => {
               const registration = event.target.value;
-              setCorrections(previous => ({ ...previous, [row.line]: registration })); resetConfirmations();
+              setCorrections(previous => ({ ...previous, [row.line]: registration })); resetDetails(); resetConfirmations();
             }} />}
           </Field>,
         )}</div> : null}
+        {detailsForReview.length > 0 && <div className={styles.stackSmall}>
+          <h4 className={styles.sectionTitle}>{canApply ? "Dados cadastrais conferidos" : "Dados cadastrais pendentes"}</h4>
+          <p className={styles.muted}>{canApply ? "Se alterar um campo, confira os dados novamente antes de importar." : "Preencha apenas os campos solicitados e confira os dados antes de confirmar a importação."}</p>
+          {detailsForReview.map(row => {
+            const key = employeeDetailsKey(row);
+            const detail = employeeDetails[key];
+            return <fieldset key={key} className={styles.formGrid} disabled={disabled}>
+              <legend>{row.name} · Filial {row.branchCode} · Matrícula {row.registration}</legend>
+              {row.needsSex && <Field label="Sexo cadastral">
+                {id => <select id={id} className={controlClass} required value={detail?.sex ?? ""}
+                  onChange={event => updateDetails(row, { sex: parseSex(event.target.value) })}><EmployeeSexOptions /></select>}
+              </Field>}
+              {row.needsAdmission && <Field label="Data de admissão">
+                {id => <input id={id} className={controlClass} type="date" min="1900-01-01" max="2099-12-31" required
+                  value={detail?.activeFrom ?? ""} onChange={event => updateDetails(row, { activeFrom: event.target.value || undefined })} />}
+              </Field>}
+            </fieldset>;
+          })}
+        </div>}
         {!currentReview && <p role="status">Os dados mudaram. Confira uma nova prévia antes de aplicar.</p>}
-        {currentReview && !review.preview.canApply && <p>Preencha os dados pendentes e confira o arquivo novamente.</p>}
-        {currentReview && review.preview.canApply && !review.preview.changed && <p>Nenhuma alteração encontrada.</p>}
+        {currentReview && !review.preview.canApply && review.purpose === "EMPLOYEES" && !missingDetails.length &&
+          <p>Preencha os dados pendentes e confira o arquivo novamente.</p>}
+        {currentReview && !review.preview.changed && !missingDetails.length
+          && !review.preview.missingRegistrations?.some(row => !row.resolved) && <p>Nenhuma alteração encontrada.</p>}
         {!hasRemovalImpact && <p role="alert">A prévia não informou as saídas por filial. Confira o arquivo novamente antes de confirmar.</p>}
       </div>}
-      <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>Conferir arquivo</button></div>
+      <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>
+        {detailsForReview.length ? "Conferir dados preenchidos" : "Conferir arquivo"}
+      </button></div>
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />

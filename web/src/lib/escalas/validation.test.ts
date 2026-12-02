@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaInput, WeeklyHours } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal, validateSavedEscala } from "./validation";
 
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
@@ -38,6 +38,49 @@ function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
 function codes(input: EscalaInput) { return validateEscala(input).issues.map((issue) => issue.code); }
 
 describe("independent Escalas validation", () => {
+  it("accepts recorded 6×1 Sundays in the workbook without changing the rules for new proposals", () => {
+    const input = fixture();
+    Object.assign(input, { branchCode: "08", startDate: "2026-12-01", endDate: "2026-12-31", demands: [] });
+    const person = input.employees[0];
+    Object.assign(person, { sex: "F", sundayRestRule: "CLT_386", maxConsecutiveSundays: 1, scheduleMode: "UNTIMED" });
+    person.shiftIds = [];
+    person.history = [{ employeeId: person.id, date: "2026-11-29", kind: "DUTY" }];
+    input.assignments = ["2026-12-06", "2026-12-13"].map(date => ({ employeeId: person.id, date, kind: "DUTY" }));
+    const rotationDates = (issues: ReturnType<typeof validateEscala>["issues"]) =>
+      issues.filter(issue => issue.code === "SUNDAY_ROTATION").map(issue => issue.date);
+    expect(rotationDates(validateEscala(input, { workbookReview: true }).issues)).toEqual(["2026-12-13"]);
+    expect(rotationDates(validateEscalaProposal(input).issues)).toEqual(["2026-12-06", "2026-12-13"]);
+    const imported = { ...input, scheduleWorkbookDates: dateRange(input.startDate, input.endDate) };
+    expect(rotationDates(validateSavedEscala(imported).issues)).toEqual(["2026-12-13"]);
+    expect(rotationDates(validateEscalaProposal(imported).issues)).toEqual(["2026-12-06", "2026-12-13"]);
+    person.sex = "M";
+    person.history = [];
+    expect(rotationDates(validateEscalaProposal(input).issues)).toEqual([]);
+    input.assignments.push({ employeeId: person.id, date: "2026-12-20", kind: "DUTY" });
+    expect(rotationDates(validateEscalaProposal(input).issues)).toEqual(["2026-12-20"]);
+  });
+
+  it("detects imported night work entering a saved rest and a civil Sunday outside the sheet", () => {
+    const input = fixture();
+    Object.assign(input, { branchCode: "08", startDate: "2026-12-14", endDate: "2026-12-20", scheduleWorkbookDates: ["2026-12-19"], demands: [] });
+    const person = input.employees[0];
+    person.sex = "F";
+    person.history = [{ employeeId: person.id, date: "2026-12-13", kind: "WORK", shiftId: "day" }];
+    const night = { ...input.shifts[0], id: "night", segments: input.shifts[0].segments.map(segment => ({
+      ...segment, start: segment.start + 840, end: segment.end + 840,
+    })) };
+    input.shifts.push(night);
+    person.shiftIds.push(night.id);
+    input.assignments = [
+      { employeeId: person.id, date: "2026-12-19", kind: "WORK", shiftId: night.id },
+      { employeeId: person.id, date: "2026-12-20", kind: "OFF" },
+    ];
+    expect(validateEscala(input).issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "OFF_OCCUPIED", date: "2026-12-20", periodStart: "2026-12-19" }),
+      expect.objectContaining({ code: "SUNDAY_ROTATION", date: "2026-12-20", periodStart: "2026-12-13" }),
+    ]));
+  });
+
   it("honors a locked old clock only on its fixed-weekend workday", () => {
     const value = fixture();
     value.branchCode = "01";

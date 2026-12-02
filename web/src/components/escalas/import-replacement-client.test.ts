@@ -56,6 +56,13 @@ describe("administrative replacement boundary", () => {
     expect(() => validateImportPreview(resolved, { ...command, registrationCorrections: [{ line: 9, registration: "0008" }] }, workspace)).toThrow();
     expect(validateImportPreview(resolved, { ...command, registrationCorrections: [{ line: 3, registration: "0008" }] }, workspace).canApply).toBe(true);
   });
+  it("preserves missing employee fields and rejects contradictory permission or duplicate registrations", () => {
+    const row = { registration: "0008", name: "Nova pessoa", needsSex: true, needsAdmission: false };
+    const pending = { ...preview(), canApply: false, missingEmployeeDetails: [row] };
+    expect(validateImportPreview(pending, command, workspace).missingEmployeeDetails).toEqual([row]);
+    expect(() => validateImportPreview({ ...pending, canApply: true }, command, workspace)).toThrow();
+    expect(() => validateImportPreview({ ...pending, missingEmployeeDetails: [row, row] }, command, workspace)).toThrow();
+  });
   it("accepts identical preview but rejects no-change status when the preview has changes", () => {
     const identical = preview(); identical.canApply = false; identical.effect.noChanges = true;
     expect(() => validateImportPreview(identical, command, workspace)).toThrow();

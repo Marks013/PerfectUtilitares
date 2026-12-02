@@ -5,11 +5,13 @@ import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 const endpoint = "/api/escalas/workforce";
 const revision = z.number().int().nonnegative();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const employeeSex = z.enum(["M", "F"]);
 const personSchema = z.object({
   branchCode: z.string().optional(),
   employee: z.object({
     registration: z.string().min(1), name: z.string(), sector: z.string(), role: z.string(),
     activeFrom: z.union([day, z.literal("")]).nullish(),
+    sex: employeeSex.optional(),
     shiftIds: z.array(z.string().min(1)).optional(),
     originalShiftIds: z.array(z.string().min(1)).optional(),
     fixedImportedShiftId: z.string().min(1).optional(),
@@ -42,6 +44,7 @@ const previewSchema = z.object({
     impactHash: z.string().min(1),
     rowCount: z.number().int().nonnegative(),
     openRowCount: z.number().int().nonnegative().optional(),
+    ignoredAttendanceRows: revision.optional(),
     branchCodes: z.array(z.string().min(1)).optional(),
     recordsByBranch: z.array(z.object({
       branchCode: z.string().min(1), rowCount: revision, openRowCount: revision,
@@ -54,6 +57,13 @@ const previewSchema = z.object({
     missingRegistrations: z.array(z.object({
       line: z.number().int().positive(), name: z.string().optional(), branchCode: z.string().optional(), resolved: z.boolean().optional(),
     })).optional(),
+    missingEmployeeDetails: z.array(z.object({
+      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(),
+      needsSex: z.boolean(), needsAdmission: z.boolean(),
+    })).optional(),
+    matchedCount: revision.optional(),
+    unmatchedCount: revision.optional(),
+    updatedCount: revision.optional(),
     canApply: z.boolean(),
     changed: z.boolean(),
   }),
@@ -68,9 +78,11 @@ export type WorkforcePerson = z.infer<typeof personSchema>;
 export type WorkforceAbsence = z.infer<typeof absenceSchema>;
 export type WorkforceBranchShift = z.infer<typeof branchShift>;
 export type WorkforceImportPreview = z.infer<typeof previewSchema>["preview"];
-export type WorkforceImportPurpose = "EMPLOYEES" | "ABSENCES";
+export type WorkforceImportPurpose = "EMPLOYEES" | "ABSENCES" | "DEMOGRAPHICS";
 export type WorkforceRegistrationCorrection = { line: number; registration: string };
-type PersonFields = { name: string; sector: string; role: string; activeFrom: string };
+export type WorkforceEmployeeSex = z.infer<typeof employeeSex>;
+export type WorkforceEmployeeDetails = { branchCode: string; registration: string; sex?: WorkforceEmployeeSex; activeFrom?: string };
+type PersonFields = { name: string; sector: string; role: string; activeFrom: string; sex: WorkforceEmployeeSex };
 export type WorkforceChange =
   | ({ action: "CREATE_PERSON"; registration: string } & PersonFields)
   | { action: "ADD_BRANCH_SHIFT"; catalogCode: number; expectedMarkings: TurnoClockMarks; confirm: true }
@@ -83,7 +95,8 @@ export type WorkforceChange =
   | { action: "SET_PERSON_SHIFT"; registration: string; catalogCode: number; expectedMarkings: TurnoClockMarks }
   | { action: "DISMISS_PERSON"; registration: string; dismissedFrom: string };
 
-type ImportCommand = { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[]; sourceCompanyCode?: string } & (
+type EmployeeImportSelection = { sourceCompanyCode?: string; employeeDetails?: WorkforceEmployeeDetails[] };
+type ImportCommand = EmployeeImportSelection & { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[] } & (
   | { action: "IMPORT_PREVIEW" }
   | { action: "IMPORT_APPLY"; expectedRevision: number; impactHash: string; confirmRemovals?: true }
 );
@@ -132,17 +145,20 @@ function importOptions(file: File, command: ImportCommand): RequestInit {
   return { method: "POST", body };
 }
 
-export async function previewWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[], signal: AbortSignal, sourceCompanyCode?: string) {
+export async function previewWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[],
+  signal: AbortSignal, { sourceCompanyCode, employeeDetails }: EmployeeImportSelection = {}) {
   const result = await request(previewSchema, endpoint, signal, importOptions(file, {
     action: "IMPORT_PREVIEW", purpose, ...(registrationCorrections.length ? { registrationCorrections } : {}),
     ...(purpose === "EMPLOYEES" && sourceCompanyCode ? { sourceCompanyCode } : {}),
+    ...(purpose === "EMPLOYEES" && employeeDetails?.length ? { employeeDetails } : {}),
   }));
   return result.preview;
 }
 
-export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[], preview: WorkforceImportPreview, signal: AbortSignal, selection: { sourceCompanyCode?: string; confirmRemovals?: boolean } = {}) {
-  if (!preview.changed || !preview.canApply || preview.missingRegistrations?.some(row => !row.resolved)) {
-    throw new Error("Confira o arquivo e as matrículas antes de confirmar a importação.");
+export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[], preview: WorkforceImportPreview,
+  signal: AbortSignal, selection: EmployeeImportSelection & { confirmRemovals?: boolean } = {}) {
+  if (!preview.changed || !preview.canApply || preview.missingRegistrations?.some(row => !row.resolved) || preview.missingEmployeeDetails?.length) {
+    throw new Error("Confira o arquivo e os dados pendentes antes de confirmar a importação.");
   }
   if (preview.requiresRemovalConfirmation && (!preview.impactByBranch?.length || !selection.confirmRemovals)) {
     throw new Error("Confira e confirme separadamente as saídas da equipe antes de importar.");
@@ -151,6 +167,7 @@ export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose
     action: "IMPORT_APPLY", purpose, expectedRevision: preview.revision, impactHash: preview.impactHash,
     ...(registrationCorrections.length ? { registrationCorrections } : {}),
     ...(purpose === "EMPLOYEES" && selection.sourceCompanyCode ? { sourceCompanyCode: selection.sourceCompanyCode } : {}),
+    ...(purpose === "EMPLOYEES" && selection.employeeDetails?.length ? { employeeDetails: selection.employeeDetails } : {}),
     ...(preview.requiresRemovalConfirmation && selection.confirmRemovals ? { confirmRemovals: true } : {}),
   }));
 }

@@ -2,7 +2,7 @@ import type { EscalaClientAccess } from "./access-view";
 import { canonicalBranchCode } from "./branch-code";
 import type { EscalaOperatorAdminCommand } from "./operator-admin-input";
 import type { EscalaCapability } from "./permissions";
-import type { EscalaInput } from "./types";
+import type { EscalaEmployee, EscalaInput } from "./types";
 
 /** Stable HTTP v1 contract. This module is safe for type-only frontend imports. */
 export type EscalaSessionResponse = {
@@ -38,6 +38,8 @@ export type EscalaApprovePolicyCommand = {
 };
 export type EscalaPolicyCommand = EscalaApprovePolicyCommand | { action: "REVOKE"; id: string };
 type EscalaVersionTarget = { id: string; expectedRevision: number };
+export type EscalaEmployeeEnrollment = { regimeModelId: string; name: string; registration: string } &
+  Partial<Pick<EscalaEmployee, "sex" | "activeFrom">>;
 type EscalaAbsencePeriod = { employeeId: string; startDate: string; endDate: string };
 export type EscalaAbsenceCommand =
   | (EscalaAbsencePeriod & { action: "ADD_ABSENCE" | "REMOVE_ABSENCE" })
@@ -46,7 +48,7 @@ export type EscalaOperationalCommand =
   | { action: "CREATE_APPROVED"; approvedPolicyVersionId: string }
   | { action: "CREATE_MONTH"; branchCode: string; month: string }
   | ({ action: "APPLY_PROPOSAL"; input: EscalaInput; proposalProof: string } & EscalaVersionTarget)
-  | ({ action: "ADD_EMPLOYEE"; regimeModelId: string; name: string; registration: string } & EscalaVersionTarget)
+  | ({ action: "ADD_EMPLOYEE" } & EscalaEmployeeEnrollment & EscalaVersionTarget)
   | ({ action: "REMOVE_EMPLOYEE"; employeeId: string } & EscalaVersionTarget)
   | (EscalaAbsenceCommand & EscalaVersionTarget)
   | ({ action: "ADMIN_REBASE"; approvedPolicyVersionId: string } & EscalaVersionTarget)

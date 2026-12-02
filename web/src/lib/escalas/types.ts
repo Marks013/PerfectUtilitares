@@ -55,6 +55,8 @@ export type EscalaEmployee = {
   manualShiftByDate?: Record<string, string>;
   /** Empty means employment dates are unknown; it never represents a new admission. */
   activeFrom: string;
+  /** Optional for historical records created before the field was introduced. */
+  sex?: "M" | "F";
   activeUntil?: string;
   planningEnabled?: boolean;
   /** DUTY assigns a workday without inventing a clock schedule or credited hours. */

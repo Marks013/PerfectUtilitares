@@ -334,6 +334,22 @@ describe("Sunday-aware estimated staffing budgets", () => {
 
 
 describe("Sunday reference provenance", () => {
+  it("uses preserved 6×1 work to estimate the first Sunday under the new rule", () => {
+    const input = fixture(2);
+    Object.assign(input, { branchCode: "08", startDate: "2026-12-01", endDate: "2026-12-31", visibleMonth: "2026-12",
+      planningWeekStartsOn: "SUNDAY", scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
+    for (const person of input.employees) person.sex = "F";
+    input.assignments = input.employees.map(person => ({
+      employeeId: person.id, date: "2026-12-06", kind: "WORK", shiftId: "day", locked: false,
+    }));
+    const sunday = (value: EscalaInput) => proposeAutomaticCoverage(value).demands.filter(row => row.date === "2026-12-13");
+    const protectedEstimates = sunday(input);
+    expect(protectedEstimates.length).toBeGreaterThan(0);
+    expect(protectedEstimates.every(row => row.minimum === 0)).toBe(true);
+    for (const person of input.employees) person.sex = "M";
+    expect(sunday(input).some(row => row.minimum > 0)).toBe(true);
+  });
+
   it("uses an explicit two-Sunday rotation only where that individual rule was informed", () => {
     const input = fixture(3); input.employees.forEach(person => { person.sundayRestRule = "COMMERCE"; person.maxConsecutiveSundays = 2; });
     const estimated = proposeAutomaticCoverage(input);

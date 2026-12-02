@@ -91,7 +91,7 @@ describe("contextual catalog options with real access and services", () => {
     expect(page.entries.map((entry: { code: number }) => entry.code)).toEqual([1500]);
     expect(page.nextCursor).toBe("1500");
     const second = await (await GET(request("&cursor=1500"))).json();
-    expect(second.entries).toMatchObject([{ code: 1501, unavailableReason: expect.stringContaining("distribuição semanal") }]);
+    expect(second.entries).toMatchObject([{ code: 1501, unavailableReason: "O horário soma 07:20 de trabalho. A duração prevista para esta jornada é 08:00." }]);
     expect(second.nextCursor).toBeNull();
     expect((await (await GET(request("&search=1501"))).json()).entries).toEqual(second.entries);
   });

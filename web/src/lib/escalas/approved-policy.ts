@@ -200,7 +200,7 @@ export function createInputFromEscalaApprovedPolicy(snapshot: unknown, expectedH
 }
 
 const enrollmentSchema = z.strictObject({
-  id, regimeModelId: id, name: employeeFields.name, registration: employeeFields.registration,
+  id, regimeModelId: id, name: employeeFields.name, registration: employeeFields.registration, sex: employeeFields.sex,
   activeFrom: employeeFields.activeFrom, activeUntil: employeeFields.activeUntil,
   preferredOffDays: employeeFields.preferredOffDays,
 });

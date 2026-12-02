@@ -10,6 +10,7 @@ export type AbsenceImportOptions = {
 };
 export type AbsenceImportPreview = {
   replacement?: { unrecognizedRows: number; numericMatches: { line: number; employeeId: string }[] };
+  ignoredAttendanceRows?: number;
   assignments: EscalaAssignment[];
   counts: { totalRows: number; matchedRows: number; unmatchedRows: number; ambiguousRows: number; outsidePeriodRows: number; invalidRows: number; openEndedRows: number; employees: number; days: number };
   issues: { line: number; code: string; message: string }[];
@@ -31,7 +32,7 @@ type Fphi105Record = {
 type Fphi105Report = {
   records: Fphi105Record[]; reportPeriod?: NonNullable<AbsenceImportPreview["reportPeriod"]>;
   issues: AbsenceImportPreview["issues"]; invalidRows: number; unrecognizedRows: number;
-  totalRows: number; hasBranchSections: boolean;
+  totalRows: number; hasBranchSections: boolean; ignoredAttendanceRows: number; companyCodes: ReadonlySet<string>;
 };
 
 export function isAbsenceImportDate(value: string) {
@@ -75,15 +76,16 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
   }
   if (rows.length > 5000) throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "O relatório excede o limite de 5.000 linhas.");
   if (!rows.some(isHeader)) throw new EscalaError(400, "ESCALA_ABSENCE_LAYOUT", "Envie o relatório FPHI105 em CSV, com as colunas de início e término dos afastamentos.");
+  const companyCodes = new Set<string>();
   const result: Fphi105Report = { records: [], issues: [], invalidRows: 0, unrecognizedRows: 0, totalRows: 0,
-    hasBranchSections: rows.some(row => row.length === 1 && branchSection.test(row[0].trim())) };
+    hasBranchSections: rows.some(row => row.length === 1 && branchSection.test(row[0].trim())), ignoredAttendanceRows: 0, companyCodes };
   const issue = (line: number, code: string, message: string) => { result.issues.push({ line, code, message }); };
   const invalidStructure = (line: number, code: string, message: string) => { result.unrecognizedRows++; issue(line, code, message); };
   const hasPages = rows.some(row => pageLabel.test(normalized(row[2])));
   const hasFooters = rows.some(row => row.length === 1 && footerLabel.test(normalized(row[0])));
   const pageNumbers = new Map<string, number>();
   let branchCode: string | undefined, pageCompany: string | undefined, pageLine = 0;
-  let headerSeen = false, pageHasHeader = false, pageClosed = false;
+  let headerSeen = false, pageHasHeader = false, pageClosed = false, openedSectionWithoutRows = false;
   const checkPage = () => {
     if (pageLine && (!pageHasHeader || hasFooters && !pageClosed)) {
       invalidStructure(pageLine, "INVALID_REPORT_PAGE", "Há página incompleta no relatório. Exporte novamente o FPHI105 completo.");
@@ -97,10 +99,15 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
     if (pageLabel.test(normalized(row[2]))) {
       checkPage();
       const company = (row[0] ?? "").trim(), number = (row[3] ?? "").trim();
-      pageLine = line; branchCode = undefined; headerSeen = false; pageHasHeader = false; pageClosed = false;
-      pageCompany = /^\d{1,20}$/.test(company) ? numericRegistration(company) : undefined;
-      const expected = (pageCompany ? pageNumbers.get(pageCompany) ?? 0 : 0) + 1;
-      if (!pageCompany || !/^\d{1,9}$/.test(number) || Number(number) !== expected) {
+      const nextCompany = /^\d{1,20}$/.test(company) ? numericRegistration(company) : undefined;
+      const expected = (nextCompany ? pageNumbers.get(nextCompany) ?? 0 : 0) + 1;
+      const sequential = nextCompany !== undefined && /^\d{1,9}$/.test(number) && Number(number) === expected;
+      // The report can print a new section's header above the footer and its first record on the next page.
+      const continuation: string | undefined = sequential && nextCompany === pageCompany && pageClosed && headerSeen && openedSectionWithoutRows
+        ? branchCode : undefined;
+      pageLine = line; pageCompany = nextCompany; branchCode = continuation; headerSeen = continuation !== undefined;
+      pageHasHeader = false; pageClosed = false; openedSectionWithoutRows = false;
+      if (!sequential) {
         invalidStructure(line, "INVALID_REPORT_PAGE", "Há recorte, lacuna ou repetição de páginas. Exporte novamente o FPHI105 completo.");
       }
       if (pageCompany && /^\d{1,9}$/.test(number)) pageNumbers.set(pageCompany, Number(number));
@@ -126,15 +133,16 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
       continue;
     }
     const section = row.length === 1 ? branchSection.exec(row[0].trim()) : null;
-    if (section) { branchCode = canonicalBranchCode(section[1]); headerSeen = false; continue; }
+    if (section) { branchCode = canonicalBranchCode(section[1]); headerSeen = false; openedSectionWithoutRows = true; continue; }
     if (isHeader(row)) { headerSeen = true; pageHasHeader = true; continue; }
     if (![0, 1, 2].every(column => /^\d+$/.test(row[column]?.trim()))) {
       result.unrecognizedRows++;
       // An unrecognized section cannot give its branch context to the following rows.
-      if (result.hasBranchSections && row.length === 1) { branchCode = undefined; headerSeen = false; }
+      if (result.hasBranchSections && row.length === 1) { branchCode = undefined; headerSeen = false; openedSectionWithoutRows = false; }
       continue;
     }
     result.totalRows++;
+    openedSectionWithoutRows = false;
     if (row.length !== 13) {
       result.invalidRows++;
       issue(line, "INVALID_COLUMNS", "Linha incompleta: exporte novamente o relatório FPHI105 em CSV.");
@@ -145,13 +153,18 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
       invalidStructure(line, "INVALID_REPORT_CONTEXT", "Não foi possível vincular a linha a uma empresa e seção do FPHI105.");
       continue;
     }
+    pageHasHeader = true;
+    companyCodes.add(numericRegistration(companyCode));
     const startDate = reportDate(row[6]), endText = row[11].trim();
     const openEnded = !endText || endText === "00/00/0000", endDate = openEnded ? null : reportDate(endText);
-    if (!startDate || (!openEnded && (!endDate || startDate > endDate)) || !isAbsenceSituation(row[9].trim(), row[10])) {
+    const attendance = numericRegistration(row[9].trim()) === "15" && normalized(row[10]) === "faltas";
+    if (!startDate || (!openEnded && (!endDate || startDate > endDate)) || !attendance && !isAbsenceSituation(row[9].trim(), row[10])) {
       result.invalidRows++;
       issue(line, "INVALID_ABSENCE", "Confira o início, o término e se a situação representa um afastamento. A linha não será aplicada.");
       continue;
     }
+    // Type 15 is a payroll/timekeeping event and the report does not identify part-day hours.
+    if (attendance) { result.ignoredAttendanceRows++; continue; }
     result.records.push({ line, companyCode, employmentType, ...(branchCode ? { branchCode } : {}), registration, startDate, endDate });
   }
   checkPage();
@@ -170,6 +183,7 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
   if (report.hasBranchSections && !branchCode) throw new EscalaError(400, "ESCALA_ABSENCE_OPTIONS", "Selecione a filial do relatório FPHI105.");
   const records = report.records.filter(record => !report.hasBranchSections || record.branchCode === branchCode);
   const result: AbsenceImportPreview = { assignments: [], counts: { totalRows: report.totalRows - report.records.length + records.length, matchedRows: 0, unmatchedRows: 0, ambiguousRows: 0, outsidePeriodRows: 0, invalidRows: report.invalidRows, openEndedRows: 0, employees: 0, days: 0 }, issues: [...report.issues],
+    ...(report.ignoredAttendanceRows ? { ignoredAttendanceRows: report.ignoredAttendanceRows } : {}),
     replacement: { unrecognizedRows: report.unrecognizedRows, numericMatches: [] } };
   const issue = (line: number, code: string, message: string) => { result.issues.push({ line, code, message }); };
   if (report.reportPeriod) {

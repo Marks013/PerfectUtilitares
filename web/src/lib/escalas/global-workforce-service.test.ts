@@ -565,12 +565,34 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 
+  it("confirma os afastamentos do FPHI105 sem projetar faltas da folha ou do ponto", async () => {
+    const attendance = report("").toString()
+      .replace('"09/12/2026"', '"10/12/2026"').replace('"2","Férias"', '"15","Faltas"');
+    await expect(previewEscalaWorkforceFphi105(admin, Buffer.from(attendance))).rejects.toMatchObject({
+      status: 422, code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", message: expect.stringContaining("somente faltas"),
+    });
+    const attendanceRow = attendance.split("\r\n").at(-1);
+    const combined = Buffer.from(`${report().toString()}\r\n${attendanceRow}`);
+    const preview = await previewEscalaWorkforceFphi105(admin, combined);
+    expect(preview).toMatchObject({ rowCount: 1, ignoredAttendanceRows: 1, openRowCount: 0, canApply: true });
+    expect(db.update).not.toHaveBeenCalled();
+    await expect(confirmEscalaWorkforceFphi105(admin, combined, { expectedRevision: 3, impactHash: preview.impactHash }))
+      .resolves.toEqual({ revision: 4, changed: true });
+    expect(changes().snapshot.absences).toEqual([
+      { registration: "0007", startDate, endDate: "2026-12-11", source: "FPHI105" },
+      { registration: "0008", startDate, endDate: null, source: "MANUAL" },
+    ]);
+    await expect(previewEscalaWorkforceFphi105(admin, Buffer.from(`${report().toString()}\r\n${attendance.replaceAll("0001", "0002")}`)))
+      .rejects.toMatchObject({ status: 422, code: "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES" });
+  });
+
   it("fecha pela filial anterior o mesmo afastamento após transferência confirmada e projeta o retorno apenas no destino", async () => {
     const file = transferReport();
-    const preview = await importEscalaWorkforce(admin, { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES" }, file);
+    const employeeDetails = [{ branchCode: "02", registration: "0010", sex: "F", activeFrom: "2026-12-01" }];
+    const preview = await importEscalaWorkforce(admin, { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", employeeDetails }, file);
     if (!("preview" in preview) || !preview.preview) throw new Error("Prévia de transferência ausente");
     await expect(importEscalaWorkforce(admin, { action: "IMPORT_APPLY", purpose: "EMPLOYEES",
-      expectedRevision: 3, impactHash: preview.preview.impactHash, confirmRemovals: true }, file)).resolves.toEqual({ revision: 4, changed: true });
+      expectedRevision: 3, impactHash: preview.preview.impactHash, confirmRemovals: true, employeeDetails }, file)).resolves.toEqual({ revision: 4, changed: true });
     const transferred = changes();
     expect(transferred.snapshot.people.find(person => person.employee.registration === "0007")).toMatchObject({
       branchCode: "03", previousBranchCodes: ["02"], employee: { id: "pessoa-a", activeFrom: "2026-12-01" },

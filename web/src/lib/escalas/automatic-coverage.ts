@@ -1,4 +1,4 @@
-import { addDays, dateRange, dayOfWeek, weekStart } from "./dates";
+import { addDays, dateRange, dayOfWeek, weekStart, workbookHistoryDates } from "./dates";
 import { closedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
 import { effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
@@ -103,20 +103,23 @@ function coverageFingerprint(input: EscalaInput, version: 1 | 2 | 3): string {
     }
     return [person.id, person.sector, person.role, person.weeklyHours, person.weeklyHoursMode ?? "INDIVIDUAL", person.simulationDailyMinutes ?? null,
       person.planningEnabled !== false, person.scheduleMode ?? "TIMED", person.activeFrom, person.activeUntil ?? "", person.offMode,
-      [...person.fixedOffDays].sort(), person.offPattern, effectiveSundayLimit(person), [...person.preferredOffDays].sort(),
+      [...person.fixedOffDays].sort(), person.offPattern, effectiveSundayLimit(person, input.startDate), [...person.preferredOffDays].sort(),
+      ...(person.sex && effectiveSundayLimit(person, input.startDate) !== effectiveSundayLimit(person, input.endDate)
+        ? [effectiveSundayLimit(person, input.endDate)] : []),
       sorted([...references.values()]),
       ...(version >= 2 ? [sorted((person.manualShiftOverrides ?? []).map(choice => [choice.effectiveFrom, choice.effectiveUntil,
         choice.markings, clock(shifts.get(choice.shiftId))]))] : []),
       context(person.history), context(person.planningHistory ?? []), context(person.planningFuture ?? [])];
   });
   const policy = input.policy;
+  const workbookHistory = workbookHistoryDates(input);
   const data = [input.startDate, input.endDate, ...(input.planningWeekStartsOn ? [input.planningWeekStartsOn] : []), input.defaultWeeklyHours, input.timeZone, storeClosingMinutes(input), [...(input.mixed42Sectors ?? [])].sort(),
     [policy.weeklyLimit, policy.dailyLimitMinutes, policy.minInterShiftMinutes, policy.minWeeklyRestMinutes, policy.minMealMinutes,
       policy.maxConsecutiveWorkDays, policy.allowShortMealSimulation === true, policy.limitContinuousWorkBlocks === true,
       [...policy.closedDates].sort(), [...policy.holidayDates].sort(), [...policy.authorizedHolidayDates].sort(), policy.holidayRestAllowed,
       ...(version >= 2 ? [[...(policy.paidHolidayDates ?? [])].sort()] : []),
       policy.normativeProfile ?? "CUSTOM"], sorted(people),
-    sorted(input.assignments.filter(record => record.kind === "ABSENCE" || version >= 2 && record.kind === "HOLIDAY" || record.locked).map(record => [record.employeeId, record.date, record.kind,
+    sorted(input.assignments.filter(record => record.kind === "ABSENCE" || version >= 2 && record.kind === "HOLIDAY" || record.locked || workbookHistory.has(record.date)).map(record => [record.employeeId, record.date, record.kind,
       record.kind === "WORK" ? clock(shifts.get(record.shiftId ?? "")) : null])),
     sorted(input.demands.filter(demand => demand.estimated !== true).map(demand => [demand.date, demand.sector, demand.role ?? "", demand.start, demand.end, demand.minimum]))];
   let first = 2166136261, second = 2246822519;
@@ -178,13 +181,14 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput): EscalaInput {
   const explicit = input.demands.filter((demand) => demand.estimated !== true).map((demand) => ({ ...demand }));
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const assignments = new Map<string, EscalaAssignment>();
-  const lockedByEmployee = new Map<string, EscalaAssignment[]>();
+  const protectedByEmployee = new Map<string, EscalaAssignment[]>();
+  const workbookHistory = workbookHistoryDates(input);
   for (const item of input.assignments) {
     assignments.set(JSON.stringify([item.employeeId, item.date]), item);
-    if (item.locked) {
-      const locked = lockedByEmployee.get(item.employeeId);
+    if (item.locked || workbookHistory.has(item.date)) {
+      const locked = protectedByEmployee.get(item.employeeId);
       if (locked) locked.push(item);
-      else lockedByEmployee.set(item.employeeId, [item]);
+      else protectedByEmployee.set(item.employeeId, [item]);
     }
   }
   const historyByEmployee = new Map<string, Map<string, EscalaAssignment>>();
@@ -244,12 +248,16 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput): EscalaInput {
       let history = historyByEmployee.get(person.id);
       if (!history) {
         history = new Map([...(person.planningHistory ?? []), ...person.history,
-          ...(lockedByEmployee.get(person.id) ?? []), ...(person.planningFuture ?? [])].map(day => [day.date, day]));
+          ...(protectedByEmployee.get(person.id) ?? []), ...(person.planningFuture ?? [])].map(day => [day.date, day]));
         historyByEmployee.set(person.id, history);
       }
-      const limit = effectiveSundayLimit(person);
+      const limit = effectiveSundayLimit(person, sunday ?? input.startDate);
       const worked = (date: string) => ["WORK", "DUTY"].includes(history?.get(date)?.kind ?? "");
-      const unavailableSunday = sunday && [1, -1].some(direction => Array.from({ length: limit }, (_, index) => addDays(sunday, direction * 7 * (index + 1))).every(worked));
+      const unavailableSunday = sunday && [0, 1, 2].some(offset => {
+        const end = addDays(sunday, offset * 7), cap = effectiveSundayLimit(person, end);
+        return offset <= cap && Array.from({ length: cap + 1 }, (_, index) => addDays(end, -index * 7))
+          .every(day => day === sunday || worked(day));
+      });
       // A 5/7 reference ignores alternating Sunday rest. Keep the weekly budget,
       // but reserve at most the explicit Sunday rotation's share for a free Sunday.
       const sundayWeight = sunday && !unavailableSunday ? Math.min(remaining, limit / (limit + 1)) : 0;

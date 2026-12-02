@@ -90,6 +90,53 @@ export const escalaWorkforceSnapshotSchema = z.strictObject({
 
 export type EscalaWorkforceSnapshot = z.output<typeof escalaWorkforceSnapshotSchema>;
 
+/** FPRE129 confirms identity data without enrolling anyone or changing existing Sunday choices. */
+export function applyEscalaWorkforceFpre129(snapshot: EscalaWorkforceSnapshot, records: readonly {
+  branchCode: string;
+  registration: string;
+  sex: "M" | "F";
+}[]) {
+  const key = (branchCode: string, registration: string) => JSON.stringify([
+    canonicalBranchCode(branchCode), registration.replace(/^0+(?=\d)/, ""),
+  ]);
+  const peopleByKey = new Map<string, EscalaWorkforceSnapshot["people"][number] | null>();
+  for (const person of snapshot.people) {
+    const { registration } = person.employee;
+    if (!/^\d{1,60}$/.test(registration)) continue;
+    const identity = key(person.branchCode, registration);
+    peopleByKey.set(identity, peopleByKey.has(identity) ? null : person);
+  }
+  const confirmed = new Map<string, "M" | "F">();
+  for (const record of records) {
+    const identity = key(record.branchCode, record.registration);
+    const previous = confirmed.get(identity);
+    if (!/^\d{1,60}$/.test(record.registration) || previous !== undefined && previous !== record.sex ||
+        peopleByKey.get(identity) === null) {
+      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION",
+        "Há matrículas ambíguas ou dados de sexo divergentes para a mesma filial. Confira o FPRE129 antes de importar.");
+    }
+    confirmed.set(identity, record.sex);
+  }
+  const matches = new Map<EscalaWorkforceSnapshot["people"][number], "M" | "F">();
+  for (const [identity, sex] of confirmed) {
+    const person = peopleByKey.get(identity);
+    if (person) matches.set(person, sex);
+  }
+  let updatedCount = 0;
+  const people = snapshot.people.map(person => {
+    const sex = matches.get(person);
+    if (sex === undefined || person.employee.sex === sex) return person;
+    updatedCount++;
+    return { ...person, employee: { ...person.employee, sex } };
+  });
+  return {
+    next: updatedCount ? { ...snapshot, people } : snapshot,
+    matchedCount: matches.size,
+    unmatchedCount: confirmed.size - matches.size,
+    updatedCount,
+  };
+}
+
 /** The file's Término is inclusive. An open reimport cannot erase a known return. */
 export function applyEscalaWorkforceFphi105(
   snapshot: EscalaWorkforceSnapshot,

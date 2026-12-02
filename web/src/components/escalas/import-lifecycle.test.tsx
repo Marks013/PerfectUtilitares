@@ -82,7 +82,7 @@ function text(node: ReactNode): string {
 function button(prefix: string) {
   return nodes(tree).find(node => node.type === "button" && text(node).startsWith(prefix))?.props;
 }
-const checkPreview = () => button("Conferir substituição");
+const checkPreview = () => button("Conferir substituição") ?? button("Conferir dados preenchidos");
 const apply = () => button("Confirmar e salvar substituição");
 
 function unmountChild() {
@@ -334,6 +334,44 @@ describe("replacement request feedback", () => {
     expect(replace.mock.calls[3][1]).toMatchObject({ action: "APPLY_REPLACE", expectedImpactHash: "8".repeat(64), registrationCorrections: [{ line: 3, registration: "0008" }] });
   });
 
+  it("asks for the missing sex and admission, then requires a fresh preview after any edit", async () => {
+    const pending = { registration: "0002", name: "Pessoa nova", needsSex: true, needsAdmission: true };
+    const replace = replaceWith(async (_file, command) => {
+      const saved = command.employeeDetails?.find(row => row.registration === pending.registration);
+      const result = preview(props.workspace, command);
+      result.canApply = Boolean(saved?.sex && saved.activeFrom);
+      result.expectedImpactHash = (saved?.sex === "F" ? "f" : "a").repeat(64);
+      if (!result.canApply) result.missingEmployeeDetails = [pending];
+      return command.action === "PREVIEW_REPLACE" ? { preview: result } : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
+    });
+    await select();
+    await click(checkPreview());
+    expect(renderToStaticMarkup(tree)).toContain("Pessoa nova · Matrícula 0002");
+    expect(renderToStaticMarkup(tree)).toContain("Data de admissão");
+    expect(apply()?.disabled).toBe(true);
+    const setSex = (sex: string) => nodes(tree).find(node => node.type === "select")?.props.onChange?.({ target: { value: sex } });
+    setSex("M");
+    await settle();
+    control("date")({ target: { value: "2026-12-05" } });
+    await settle();
+    await click(checkPreview());
+    expect(replace.mock.calls[1][1]).toMatchObject({ action: "PREVIEW_REPLACE", employeeDetails: [{ registration: "0002", sex: "M", activeFrom: "2026-12-05" }] });
+    control("checkbox", 1)({ target: { checked: true } });
+    await settle();
+    expect(apply()?.disabled).toBe(false);
+
+    setSex("F");
+    await settle();
+    expect(apply()).toBeUndefined();
+    await click(checkPreview());
+    expect(apply()?.disabled).toBe(true);
+    control("checkbox", 1)({ target: { checked: true } });
+    await settle();
+    await click(apply());
+    expect(replace.mock.calls[3][1]).toMatchObject({ action: "APPLY_REPLACE", expectedImpactHash: "f".repeat(64),
+      employeeDetails: [{ registration: "0002", sex: "F", activeFrom: "2026-12-05" }] });
+  });
+
   it("does not carry a registration correction across a file or saved revision change", async () => {
     const replace = replaceWith(async (_file, command) => {
       const result = preview(props.workspace, command, [{ code: "SOURCE_IDENTITY", line: 3, message: "Informe a matrícula." }]);
@@ -407,6 +445,21 @@ describe("replacement request feedback", () => {
     expect(html).toContain("Linha 17");
     expect(html).toContain("2 ocorrências");
     expect(apply()?.disabled).toBe(true);
+  });
+
+  it("shows excluded attendance markings as an informational warning without blocking eligible absences", async () => {
+    component = AbsenceImport;
+    replaceWith(async (_file, command) => {
+      const result = preview(props.workspace, command);
+      result.warnings.push({ code: "SOURCE_WARNING", message: "2 apontamentos de falta ficaram fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações." });
+      return { preview: result };
+    });
+    await select();
+    await click(checkPreview());
+    expect(renderToStaticMarkup(tree)).toContain("2 apontamentos de falta ficaram fora da importação.");
+    control("checkbox", 1)({ target: { checked: true } });
+    await settle();
+    expect(apply()?.disabled).toBe(false);
   });
 
   it("shows FPRE136 departures openly and applies them only after explicit confirmation", async () => {

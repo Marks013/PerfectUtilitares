@@ -85,6 +85,67 @@ describe("multipart SCHEDULE_XLSX", () => {
       expect.objectContaining({ assignments }), false, expect.any(Object));
   });
 
+  it.each([false, true])("checks only the imported weekly distribution and retains the actual weekly ceiling (exceeds=%s)", async exceeds => {
+    const current = scheduleFixture(), shiftId = current.input.shifts[0].id;
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: "2026-12-13", activeUntil: "2026-12-19", scheduleMode: "TIMED" }];
+    const date = (day: number) => `2026-12-${day}`;
+    const work = (day: number) => ({ employeeId: "p1", date: date(day), kind: "WORK" as const, shiftId, locked: false });
+    const off = (day: number) => ({ employeeId: "p1", date: date(day), kind: "OFF" as const, locked: false });
+    const history = exceeds ? [work(13), off(14), work(15)] : [off(13), work(14), off(15)];
+    current.input.assignments = [...history, work(16), work(17), work(18), exceeds ? off(19) : work(19)];
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = [16, 17, 18, 19].map(date);
+    source.input.assignments = [work(16), work(17), exceeds ? work(18) : off(18), work(19)];
+    mocks.workspace.mockResolvedValue(current);
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+    const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    const response = await POST(scheduleUpload(file, command));
+    const body = await response.json();
+    if (exceeds) {
+      expect(response.status).toBe(422);
+      const { issues } = scheduleWorkbookDiagnosticsSchema.parse(body.error.details);
+      expect(issues).toMatchObject([{ line: 5, checks: expect.arrayContaining([expect.objectContaining({
+        title: "Carga semanal acima do limite", message: expect.stringMatching(/50:24.+42:00.+16:48 já registradas fora da planilha/),
+      })]) }]);
+      expect(mocks.save).not.toHaveBeenCalled();
+      return;
+    }
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.preview).toMatchObject({ restChanges: 1, dateRanges: [{ from: date(16), to: date(19) }] });
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: body.preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.input.assignments).toEqual([...history, ...source.input.assignments]);
+  });
+
+  it("reports a real short interval from saved history into the imported dates without applying it", async () => {
+    const current = scheduleFixture();
+    const normal = current.input.shifts[0];
+    const late = { ...normal, id: "late", segments: normal.segments.map(segment => ({
+      ...segment, start: segment.start + 360, end: segment.end + 360,
+    })) };
+    current.input.shifts.push(late);
+    current.input.employees = [{ ...newEmployee(42, normal.id), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: "2026-12-12", activeUntil: "2026-12-13", scheduleMode: "TIMED",
+      shiftIds: [late.id, normal.id] }];
+    current.input.assignments = [{ employeeId: "p1", date: "2026-12-12", kind: "WORK", shiftId: late.id, locked: true }];
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = ["2026-12-13"];
+    source.input.assignments = [{ employeeId: "p1", date: "2026-12-13", kind: "WORK", shiftId: normal.id, locked: false }];
+    mocks.workspace.mockResolvedValue(current);
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "both")), command));
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(422);
+    const { error } = await response.json();
+    const { issues } = scheduleWorkbookDiagnosticsSchema.parse(error.details);
+    expect(issues).toMatchObject([{ line: 5, checks: [{
+      source: "HISTORY", title: "Descanso entre jornadas", message: expect.stringMatching(/12\/12\/2026 e 13\/12\/2026.+08:36.+11:00/),
+    }] }]);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it("rejects an XLSX for another branch without writing a revision", async () => {
     mocks.workspace.mockResolvedValue(scheduleFixture());
     const file = Uint8Array.from(exportEscalaXlsx(scheduleFixture("08"), "rest"));

@@ -8,10 +8,12 @@ import { isDate } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import { parseFphi105Report } from "./fphi105";
+import { parseFpre129Report } from "./fpre129";
 import { discoverFpre136Branches } from "./fpre136";
 import { effectiveScheduleMode, fpre136WeekdayMinutes } from "./fpre136-schedule";
 import {
   applyEscalaWorkforceFphi105,
+  applyEscalaWorkforceFpre129,
   dismissEscalaWorkforcePerson,
   type EscalaWorkforceSnapshot,
   escalaWorkforceSnapshotSchema,
@@ -30,6 +32,7 @@ import type { EscalaShift } from "./types";
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
 const date = z.string().refine(isDate);
+const sex = z.enum(["M", "F"]);
 const clock = z.string().length(5).refine(value => clockMinutes(value) !== null);
 const maxRevision = 2_147_483_647;
 const expectedRevision = z.number().int().positive().max(maxRevision);
@@ -42,7 +45,7 @@ const fields = {
 };
 const commandSchema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("CREATE_PERSON"), ...fields, registration: z.string().trim().regex(/^\d{1,60}$/),
-    name: z.string().trim().min(1).max(160), sector: z.string().trim().max(160), role: z.string().trim().max(160), activeFrom: date }),
+    name: z.string().trim().min(1).max(160), sector: z.string().trim().max(160), role: z.string().trim().max(160), activeFrom: date, sex }),
   z.strictObject({
     action: z.literal("UPDATE_PERSON"),
     ...fields,
@@ -50,6 +53,7 @@ const commandSchema = z.discriminatedUnion("action", [
     sector: z.string().trim().max(160).optional(),
     role: z.string().trim().max(160).optional(),
     activeFrom: date.optional(),
+    sex: sex.optional(),
   }),
   z.strictObject({
     action: z.literal("SET_ABSENCE"),
@@ -299,11 +303,11 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
   command: Exclude<ManualCommand, { action: "CREATE_PERSON" | "ADD_BRANCH_SHIFT" | "CREATE_BRANCH_SHIFT" | "SET_PERSON_SHIFT" }>): EscalaWorkforceSnapshot {
   switch (command.action) {
     case "UPDATE_PERSON": {
-      const { name, sector, role, activeFrom } = command;
+      const { name, sector, role, activeFrom, sex } = command;
       const employee = { ...person.employee, name: name ?? person.employee.name, sector: sector ?? person.employee.sector,
-        role: role ?? person.employee.role, activeFrom: activeFrom ?? person.employee.activeFrom };
+        role: role ?? person.employee.role, activeFrom: activeFrom ?? person.employee.activeFrom, sex: sex ?? person.employee.sex };
       if (employee.name === person.employee.name && employee.sector === person.employee.sector &&
-          employee.role === person.employee.role && employee.activeFrom === person.employee.activeFrom) return snapshot;
+          employee.role === person.employee.role && employee.activeFrom === person.employee.activeFrom && employee.sex === person.employee.sex) return snapshot;
       return { ...snapshot, people: snapshot.people.map((item) => item === person ? { ...item, employee } : item) };
     }
     case "SET_ABSENCE":
@@ -320,7 +324,7 @@ function applyManualChange(snapshot: EscalaWorkforceSnapshot, person: WorkforceP
 }
 
 function addWorkforcePerson(snapshot: EscalaWorkforceSnapshot, command: Extract<ManualCommand, { action: "CREATE_PERSON" }>): EscalaWorkforceSnapshot {
-  const { branchCode, registration, name, sector, role, activeFrom } = command;
+  const { branchCode, registration, name, sector, role, activeFrom, sex } = command;
   const identity = (value: string) => value.replace(/^0+(?=\d)/, "");
   if (snapshot.people.some(person => identity(person.employee.registration) === identity(registration))) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_DUPLICATE_REGISTRATION", "A matrícula informada já consta na base global.");
@@ -329,7 +333,7 @@ function addWorkforcePerson(snapshot: EscalaWorkforceSnapshot, command: Extract<
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_BRANCH", "A filial não está cadastrada na base global.");
   }
   return { ...snapshot, people: [...snapshot.people, { branchCode, dismissedFrom: null, employee: {
-    id: `global-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`, registration, name, sector, role, activeFrom,
+    id: `global-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`, registration, name, sector, role, activeFrom, sex,
     weeklyHours: 42, weeklyHoursMode: "BRANCH", shiftIds: [], scheduleMode: "MISSING", offMode: "VARIABLE", fixedOffDays: [],
     offPattern: "ANY", maxConsecutiveSundays: 1, preferredOffDays: [], sundayRestRule: "PROTECTIVE", historyKnown: false, history: [],
   } }] };
@@ -373,6 +377,10 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
     const person = current.snapshot.people.find((item) =>
       item.branchCode === command.branchCode && item.employee.registration === command.registration);
     if (!person) throw new EscalaError(404, "ESCALA_WORKFORCE_PERSON_NOT_FOUND", "Não foi encontrada uma matrícula correspondente nesta filial.");
+    if (command.action === "UPDATE_PERSON" && command.sex !== undefined && command.sex !== person.employee.sex) {
+      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem alterar o sexo cadastral.");
+      await requireEscalaCapability(actor, "settings.manage", undefined, tx);
+    }
     const next = command.action === "SET_PERSON_SHIFT"
       ? await resolvePersonClock(tx, actor, current.snapshot, person, command)
       : applyManualChange(current.snapshot, person, command);
@@ -409,11 +417,13 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const { sourceCompanyCode } = current.snapshot;
   if (sourceCompanyCode === undefined) throw companyRequired();
   const report = parseFphi105Report(file);
-  const companies = new Set(report.records.map(record => normalizeCompanyCode(record.companyCode)));
+  const companies = report.companyCodes;
   if (!report.records.length || report.issues.length || report.invalidRows || report.unrecognizedRows) {
     const first = report.issues[0];
     throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", first
       ? `Linha ${first.line} do FPHI105. ${first.message}`
+      : report.ignoredAttendanceRows && !report.invalidRows && !report.unrecognizedRows
+        ? "O FPHI105 contém somente faltas da folha ou do ponto. Importe afastamentos efetivos; o relatório de faltas não comprova ausência de dia inteiro."
       : "O arquivo está incompleto ou contém linhas que não pertencem ao FPHI105. Exporte o CSV completo da empresa vinculada, com todas as filiais desejadas.");
   }
   if (companies.size > 1) {
@@ -467,6 +477,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
       revision: current.revision,
       impactHash,
       rowCount: records.length,
+      ...(report.ignoredAttendanceRows ? { ignoredAttendanceRows: report.ignoredAttendanceRows } : {}),
       openRowCount: records.filter((record) => record.endDate === null).length,
       recordsByBranch: [...recordsByBranch.values()].sort((a, b) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })),
       changed: next !== current.snapshot,
@@ -480,16 +491,72 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
 const correctionsSchema = z.array(z.strictObject({ line: z.number().int().min(2).max(512 * 1024 + 1),
   registration: z.string().trim().regex(/^\d{1,60}$/), })).max(250)
   .refine(rows => new Set(rows.map(row => row.line)).size === rows.length);
+const employeeKey = (branchCode: string, registration: string) => JSON.stringify([branchCode, registration]);
+const employeeDetail = z.strictObject({
+  branchCode: branch,
+  registration: z.string().trim().regex(/^\d{1,60}$/),
+  sex: sex.optional(),
+  activeFrom: date.optional(),
+}).refine(value => value.sex !== undefined || value.activeFrom !== undefined);
+const employeeDetailsSchema = z.array(employeeDetail).max(10_000)
+  .refine(rows => new Set(rows.map(row => employeeKey(row.branchCode, row.registration))).size === rows.length);
 const importRevision = z.number().int().min(0).max(maxRevision);
-const importFields = { purpose: z.enum(["EMPLOYEES", "ABSENCES"]), registrationCorrections: correctionsSchema.optional(),
+const importFields = { purpose: z.enum(["EMPLOYEES", "ABSENCES", "DEMOGRAPHICS"]), registrationCorrections: correctionsSchema.optional(),
+  employeeDetails: employeeDetailsSchema.optional(),
   sourceCompanyCode: z.string().trim().regex(/^\d{1,60}$/).transform(normalizeCompanyCode).optional() };
 const workforceImportCommandSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...importFields, action: z.literal("IMPORT_PREVIEW"), expectedRevision: importRevision.optional() }),
   z.strictObject({ ...importFields, action: z.literal("IMPORT_APPLY"), expectedRevision: importRevision, impactHash: z.hash("sha256"),
     confirmRemovals: z.boolean().optional() }),
 ]).refine(command => command.purpose === "EMPLOYEES" || command.registrationCorrections === undefined &&
-  command.sourceCompanyCode === undefined && (command.action !== "IMPORT_APPLY" || command.confirmRemovals === undefined));
+  command.employeeDetails === undefined && command.sourceCompanyCode === undefined &&
+  (command.action !== "IMPORT_APPLY" || command.confirmRemovals === undefined));
 type ImportCommand = z.output<typeof workforceImportCommandSchema>;
+
+function completeImportedEmployees(previews: Awaited<ReturnType<typeof previewEscalaImport>>[],
+  snapshot: EscalaWorkforceSnapshot, details: NonNullable<ImportCommand["employeeDetails"]>) {
+  const existing = new Set(snapshot.people.map(person => person.employee.registration));
+  const supplied = new Map(details.map(value => [employeeKey(value.branchCode, value.registration), value]));
+  const missing: { branchCode: string; registration: string; name: string; needsSex: boolean; needsAdmission: boolean }[] = [];
+  const corrected = previews.map(preview => {
+    const branchCode = canonicalBranchCode(preview.report?.branchCode ?? "");
+    return { ...preview, employees: preview.employees.map(person => {
+      if (existing.has(person.registration)) return person;
+      const identity = employeeKey(branchCode, person.registration);
+      const detail = supplied.get(identity);
+      supplied.delete(identity);
+      if (detail && (detail.sex !== undefined && person.sex !== undefined || detail.activeFrom !== undefined && person.activeFrom)) {
+        throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Preencha somente os campos que faltam no relatório.");
+      }
+      const sex = person.sex ?? detail?.sex;
+      const activeFrom = person.activeFrom || detail?.activeFrom || "";
+      if (!sex || !activeFrom) missing.push({
+        branchCode, registration: person.registration, name: person.name, needsSex: !sex, needsAdmission: !activeFrom,
+      });
+      return { ...person, sex, activeFrom };
+    }) };
+  });
+  if (supplied.size) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND",
+    "Preencha os dados pendentes apenas para os novos colaboradores dessa planilha.");
+  return { previews: corrected, missing };
+}
+
+function prepareFpre129(tenantId: string, current: Awaited<ReturnType<typeof loadSnapshot>>, file: Buffer) {
+  const { sourceCompanyCode } = current.snapshot;
+  if (sourceCompanyCode === undefined) throw companyRequired();
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(file); }
+  catch { text = new TextDecoder("windows-1252").decode(file); }
+  const report = parseFpre129Report(text);
+  if (normalizeCompanyCode(report.companyCode) !== sourceCompanyCode) throw companyMismatch();
+  const { next, matchedCount, unmatchedCount, updatedCount } = applyEscalaWorkforceFpre129(current.snapshot, report.records);
+  const fileHash = createHash("sha256").update(file).digest("hex");
+  const impactHash = createHash("sha256").update(JSON.stringify([tenantId, current.revision, "DEMOGRAPHICS", fileHash, next])).digest("hex");
+  return { next, summary: {
+    revision: current.revision, impactHash, matchedCount, unmatchedCount, updatedCount, rowCount: report.records.length,
+    canApply: matchedCount > 0, changed: next !== current.snapshot, impactByBranch: [], requiresRemovalConfirmation: false,
+  } };
+}
 
 async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<typeof loadSnapshot>>, file: Buffer,
   command: ImportCommand,
@@ -514,13 +581,15 @@ async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<type
   if (corrections?.some(item => !missingRegistrations.some(missing => missing.line === item.line && missing.resolved))) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Corrija somente as linhas sem matrícula indicadas pela prévia.");
   }
-  const canApply = missingRegistrations.every(item => item.resolved);
+  const completed = completeImportedEmployees(previews, current.snapshot, command.employeeDetails ?? []);
+  const missingEmployeeDetails = completed.missing;
+  const canApply = missingRegistrations.every(item => item.resolved) && !missingEmployeeDetails.length;
   const rowCount = previews[0].report?.sourceEmployees ?? 0;
   if (current.revision === 0 && !rowCount) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INCOMPLETE_TEAM", "A primeira importação precisa conter pelo menos uma pessoa.");
   }
   const linked = boundCompany === undefined ? { ...current.snapshot, sourceCompanyCode: expectedCompany } : current.snapshot;
-  const next = canApply ? applyEscalaWorkforceFpre136(linked, previews, branchCodes) : current.snapshot;
+  const next = canApply ? applyEscalaWorkforceFpre136(linked, completed.previews, branchCodes) : current.snapshot;
   const impact = impactCounter();
   const before = new Map(current.snapshot.people.map(person => [person.employee.registration, person]));
   for (const person of next.people) {
@@ -534,8 +603,11 @@ async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<type
   const impactByBranch = impact.result();
   const requiresRemovalConfirmation = impactByBranch.some(branch => branch.removed > 0 || branch.transferredOut > 0);
   const fileHash = createHash("sha256").update(file).digest("hex");
-  const impactHash = createHash("sha256").update(JSON.stringify([tenantId, current.revision, expectedCompany, fileHash, canApply, impactByBranch, next])).digest("hex");
+  const impactHash = createHash("sha256").update(JSON.stringify([
+    tenantId, current.revision, expectedCompany, fileHash, canApply, impactByBranch, next,
+  ])).digest("hex");
   return { next, summary: { revision: current.revision, impactHash, branchCodes, missingRegistrations,
+    ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}),
     canApply, rowCount, changed: next !== current.snapshot, impactByBranch, requiresRemovalConfirmation } };
 }
 
@@ -546,17 +618,20 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
   const bytes = Buffer.from(file);
   return prisma.$transaction(async tx => {
     await requireWorkforceImporter(tx, actor);
-    const current = await loadSnapshot(tx, actor.tenantId, command.purpose === "ABSENCES");
+    const current = await loadSnapshot(tx, actor.tenantId, command.purpose !== "EMPLOYEES");
     if (command.expectedRevision !== undefined && current.revision !== command.expectedRevision) throw stale();
     const { next, summary } = command.purpose === "EMPLOYEES"
       ? await prepareFpre136(actor.tenantId, current, bytes, command)
-      : prepareFphi105(actor.tenantId, current, bytes);
+      : command.purpose === "DEMOGRAPHICS" ? prepareFpre129(actor.tenantId, current, bytes) : prepareFphi105(actor.tenantId, current, bytes);
     if (command.action === "IMPORT_PREVIEW") return { preview: summary };
-    if (!summary.canApply) throw new EscalaError(422, "ESCALA_WORKFORCE_INCOMPLETE_TEAM", "Preencha as matrículas pendentes antes de confirmar a importação.");
+    if (!summary.canApply) throw new EscalaError(422, "ESCALA_WORKFORCE_INCOMPLETE_TEAM", command.purpose === "DEMOGRAPHICS"
+      ? "Nenhuma matrícula do FPRE129 corresponde à filial cadastrada na base."
+      : "Preencha as matrículas, o sexo e as admissões pendentes antes de confirmar a importação.");
     if (summary.impactHash !== command.impactHash) throw new EscalaError(409, "ESCALA_WORKFORCE_PREVIEW_CHANGED", "O arquivo ou o impacto mudou. Confira uma nova prévia.");
     if (summary.requiresRemovalConfirmation && command.confirmRemovals !== true) {
       throw new EscalaError(409, "ESCALA_WORKFORCE_REMOVALS_CONFIRMATION_REQUIRED", "Confira e confirme separadamente as retiradas e transferências de equipe.");
     }
-    return persistChange(tx, actor, current, next, command.purpose === "EMPLOYEES" ? "IMPORT_FPRE136" : "IMPORT_FPHI105", { rowCount: summary.rowCount });
+    const actions = { EMPLOYEES: "IMPORT_FPRE136", ABSENCES: "IMPORT_FPHI105", DEMOGRAPHICS: "IMPORT_FPRE129" } as const;
+    return persistChange(tx, actor, current, next, actions[command.purpose], { rowCount: summary.rowCount });
   });
 }

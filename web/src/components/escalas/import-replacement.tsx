@@ -16,12 +16,15 @@ const layouts = { ESCALA_TEMPLATE: "Modelo de equipe", FPRE136: "Relatório de e
 const dateLabel = (value: string) => value.split("-").reverse().join("/");
 const quantity = (value: number, singular: string, plural: string) => `${value} ${value === 1 ? singular : plural}`;
 const kindLabels = { WORK: "Trabalho", DUTY: "Presença", OFF: "Folga", ABSENCE: "Afastamento", HOLIDAY: "Feriado" };
-const fieldLabels: Record<string, string> = { name: "nome", sector: "setor", role: "cargo", registration: "matrícula", shiftIds: "referências de horário", activeFrom: "início do vínculo", activeUntil: "fim do vínculo", weeklyHours: "carga semanal", maxConsecutiveSundays: "regra de domingos", sourceSchedule: "horário informado no relatório", scheduleMode: "tipo de horário", weeklyHoursMode: "origem da carga semanal" };
+const fieldLabels: Record<string, string> = { name: "nome", sector: "setor", role: "cargo", registration: "matrícula", shiftIds: "referências de horário", activeFrom: "data de admissão", sex: "sexo cadastral", activeUntil: "fim do vínculo", weeklyHours: "carga semanal", maxConsecutiveSundays: "regra de domingos", sourceSchedule: "horário informado no relatório", scheduleMode: "tipo de horário", weeklyHoursMode: "origem da carga semanal" };
 
 type Diagnostic = ImportSyncPreview["blockers"][number] | ImportSyncPreview["warnings"][number];
 type DiagnosticLocation = { employeeId?: string; line?: number; dates: Set<string> };
 type RegistrationRows = NonNullable<ImportSyncPreview["missingRegistrations"]>;
 type RegistrationCorrections = NonNullable<ImportSyncCommand["registrationCorrections"]>;
+type EmployeeDetailRows = NonNullable<ImportSyncPreview["missingEmployeeDetails"]>;
+type EmployeeDetails = NonNullable<ImportSyncCommand["employeeDetails"]>;
+type DetailFields = Omit<EmployeeDetails[number], "registration">;
 
 function diagnosticGroups(diagnostics: Diagnostic[]) {
   const groups = new Map<string, { message: string; locations: Map<string, DiagnosticLocation> }>();
@@ -109,17 +112,22 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
   const [dateErrors, setDateErrors] = useState<{ start?: string; end?: string }>({});
   const [registrationRows, setRegistrationRows] = useState<RegistrationRows>([]);
   const [registrations, setRegistrations] = useState<Record<number, string>>({});
+  const [detailRows, setDetailRows] = useState<EmployeeDetailRows>([]);
+  const [details, setDetails] = useState<Map<string, DetailFields>>(() => new Map());
   const [numericRegistration, setNumericRegistration] = useState(false);
   const checkedCorrections = useRef<RegistrationCorrections>([]);
+  const checkedDetails = useRef<EmployeeDetails>([]);
   const registrationRef = useRef<HTMLElement>(null);
+  const detailsRef = useRef<HTMLElement>(null);
   const errorRef = useRef<HTMLDivElement>(null), startRef = useRef<HTMLInputElement>(null), endRef = useRef<HTMLInputElement>(null), fileRef = useRef<HTMLInputElement>(null), previewRef = useRef<HTMLElement>(null);
   const active = useRef<AbortController | null>(null), alive = useRef(true);
   const previewFocus = useRef<{ context: string; signal: AbortSignal } | null>(null);
   const context = JSON.stringify([workspace.id, workspace.revision, workspace.status, workspace.input.branchCode, workspace.input.startDate, workspace.input.endDate, workspace.input.visibleMonth, permanentlyDisabled, pendingSave]);
   const latestContext = useRef(context); latestContext.current = context;
   const uncertain = "A gravação pode ter sido concluída. Recarregue o planejamento e confira a revisão antes de repetir. Cancelar a espera não desfaz uma gravação.";
-  const invalidate = useCallback(() => { active.current?.abort(); active.current = null; previewFocus.current = null; checkedCorrections.current = []; setPreview(null); setConfirmed(false); setBusy(""); setError(""); setDateErrors({}); setNotice(""); }, []);
-  const resetRegistrations = useCallback(() => { setRegistrationRows([]); setRegistrations({}); setNumericRegistration(false); }, []);
+  const invalidate = useCallback(() => { active.current?.abort(); active.current = null; previewFocus.current = null; checkedCorrections.current = []; checkedDetails.current = []; setPreview(null); setConfirmed(false); setBusy(""); setError(""); setDateErrors({}); setNotice(""); }, []);
+  const resetDetails = useCallback(() => { setDetailRows([]); setDetails(new Map()); }, []);
+  const resetRegistrations = useCallback(() => { setRegistrationRows([]); setRegistrations({}); setNumericRegistration(false); resetDetails(); }, [resetDetails]);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; active.current?.abort(); }; }, []);
   useEffect(() => { void context; invalidate(); resetRegistrations(); }, [context, invalidate, resetRegistrations]);
   useEffect(() => { setStart(workspace.input.startDate); setEnd(workspace.input.endDate); setCoverage(false); }, [workspace.input.startDate, workspace.input.endDate]);
@@ -132,11 +140,17 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
     if (focus.context !== context || focus.signal.aborted || active.current) return;
     const field = preview.missingRegistrations?.some(row => !row.resolved)
       ? registrationRef.current?.querySelector<HTMLInputElement>("input[aria-invalid='true']")
-      : undefined;
+      : preview.missingEmployeeDetails?.length
+        ? detailsRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")
+        : undefined;
     const target = field ?? previewRef.current;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "center" });
   }, [preview, busy, context]);
+  function updateDetails(registration: string, update: DetailFields) {
+    invalidate();
+    setDetails(previous => new Map(previous).set(registration, { ...previous.get(registration), ...update }));
+  }
   function datesValid() {
     const errors = replacementDateErrors(start, end, workspace.input);
     setDateErrors(errors);
@@ -150,21 +164,24 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
     if (!file) { fileRef.current?.focus(); return; }
     if (!isImportSyncFileSizeAllowed(file.size)) { setError(importReplacementFileSizeMessage); return; }
     if (!datesValid()) return;
-    if (apply && (!preview?.canApply || preview.effect.noChanges || preview.blockers.length || preview.missingRegistrations?.some(row => !row.resolved) || !confirmed || !coverage)) return;
+    if (apply && (!preview?.canApply || preview.effect.noChanges || preview.blockers.length || preview.missingEmployeeDetails?.length
+      || preview.missingRegistrations?.some(row => !row.resolved) || !confirmed || !coverage)) return;
     const corrections = apply ? checkedCorrections.current : registrationRows.flatMap(({ line }) => {
       const registration = registrations[line]?.trim();
       return registration ? [{ line, registration }] : [];
     });
+    const employeeDetails = apply ? checkedDetails.current : Array.from(details, ([registration, fields]) => ({ registration, ...fields }))
+      .filter(detail => detail.sex || detail.activeFrom);
     if (numericRegistration && corrections.some(({ registration }) => !/^\d+$/.test(registration))) {
       setError("Informe somente números na matrícula do relatório FPRE136 e confira novamente.");
       return;
     }
     const current = new AbortController(), snapshot = context, checked = preview;
     active.current = current; setBusy(apply ? "Salvando substituição…" : "Conferindo arquivo e consequências…"); setError(""); setNotice("");
-    if (!apply) { checkedCorrections.current = []; setPreview(null); setConfirmed(false); }
+    if (!apply) { checkedCorrections.current = []; checkedDetails.current = []; setPreview(null); setConfirmed(false); }
     try {
       const base = { purpose, workspaceId: workspace.id, expectedRevision: workspace.revision, startDate: start, endDate: end, completeScopeConfirmed: coverage,
-        ...(corrections.length ? { registrationCorrections: corrections } : {}) };
+        ...(corrections.length ? { registrationCorrections: corrections } : {}), ...(employeeDetails.length ? { employeeDetails } : {}) };
       const command = apply && checked ? { ...base, action: "APPLY_REPLACE" as const, completeScopeConfirmed: true as const, confirm: true as const, expectedImpactHash: checked.expectedImpactHash } : { ...base, action: "PREVIEW_REPLACE" as const };
       const result = await replaceImport(file, command, current.signal);
       if (!alive.current || current.signal.aborted || active.current !== current || latestContext.current !== snapshot) return;
@@ -172,11 +189,14 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       if ("preview" in result) {
         previewFocus.current = { context: snapshot, signal: current.signal };
         checkedCorrections.current = corrections;
+        checkedDetails.current = employeeDetails;
         setRegistrationRows(result.preview.missingRegistrations ?? []);
+        const missing = result.preview.missingEmployeeDetails ?? [];
+        setDetailRows(previous => [...previous, ...missing.filter(row => !previous.some(value => value.registration === row.registration))]);
         setNumericRegistration(result.preview.layout === "FPRE136");
         setPreview(result.preview);
       }
-      else { checkedCorrections.current = []; resetRegistrations(); setPreview(null); setConfirmed(false); setNotice(`Substituição salva na revisão ${result.workspace.revision}. Confira a escala antes de gerar ou publicar.`); }
+      else { checkedCorrections.current = []; checkedDetails.current = []; resetRegistrations(); setPreview(null); setConfirmed(false); setNotice(`Substituição salva na revisão ${result.workspace.revision}. Confira a escala antes de gerar ou publicar.`); }
     } catch (cause) {
       if (alive.current && !current.signal.aborted && active.current === current && latestContext.current === snapshot) {
         setPreview(null); setConfirmed(false); setError(`${cause instanceof Error ? cause.message : "Não foi possível confirmar a operação."}${apply ? ` ${uncertain}` : " Nenhuma substituição foi solicitada."}`);
@@ -187,6 +207,8 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
   const labelPerson = (id: string, registration: string) => `${registration || "Sem matrícula"} · ${people.get(id) ?? "Pessoa incluída pelo arquivo"}`;
   const { startDate, endDate, visibleMonth } = workspace.input;
   const hasMonthEdges = visibleMonth && (!startDate.startsWith(visibleMonth) || !endDate.startsWith(visibleMonth));
+  const canConfirm = Boolean(coverage && preview?.canApply && !preview.blockers.length
+    && !preview.missingEmployeeDetails?.length && !preview.missingRegistrations?.some(row => !row.resolved));
   const reviewPeople = new Map([
     ...workspace.input.employees.map(p => [p.id, labelPerson(p.id, p.registration)] as const),
     ...(preview ? Object.values(preview.impact.people).flat().map(p => [p.id, `${p.registration} · ${p.name}`] as const) : []),
@@ -217,11 +239,34 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
         return <Field key={row.line} label={`Matrícula — ${row.name} (linha ${row.line})`} hint={[row.sector, row.role].filter(Boolean).join(" · ") || undefined} error={fieldError}>
           {(id, accessibility) => <input {...accessibility} id={id} className={controlClass} type="text" inputMode={numericRegistration ? "numeric" : "text"} maxLength={60}
             autoComplete="off" spellCheck={false} value={value} disabled={disabled || pendingSave || Boolean(busy)}
-            onChange={event => { const registration = event.target.value; invalidate(); setRegistrations(previous => ({ ...previous, [row.line]: registration })); }} />}
+            onChange={event => { const registration = event.target.value; invalidate(); resetDetails(); setRegistrations(previous => ({ ...previous, [row.line]: registration })); }} />}
         </Field>;
       })}</div>
     </section>}
-    <button type="button" className={buttonClass} disabled={disabled || pendingSave || Boolean(busy) || !file} onClick={() => void execute(false)}>Conferir substituição de {title}</button>
+    {employees && detailRows.length > 0 && <section ref={detailsRef} aria-label="Dados cadastrais pendentes" className={local.registrations}>
+      <h3>{canConfirm ? "Dados cadastrais conferidos" : "Dados cadastrais pendentes"}</h3>
+      <p>Preencha só os campos solicitados para os novos colaboradores. Depois confira novamente antes de confirmar.</p>
+      {detailRows.map(row => {
+        const values = details.get(row.registration);
+        const fieldDisabled = disabled || pendingSave || Boolean(busy);
+        return <fieldset key={row.registration} className={local.registrationFields} disabled={fieldDisabled}>
+          <legend>{row.name} · Matrícula {row.registration}</legend>
+          {row.needsSex && <Field label="Sexo cadastral" error={preview && !values?.sex ? "Informe o sexo registrado no RH." : undefined}>
+            {(id, a11y) => <select {...a11y} id={id} className={controlClass} value={values?.sex ?? ""} required onChange={event => {
+              const sex = event.target.value;
+              updateDetails(row.registration, { sex: sex === "M" || sex === "F" ? sex : undefined });
+            }}><option value="">Selecione</option><option value="F">Feminino</option><option value="M">Masculino</option></select>}
+          </Field>}
+          {row.needsAdmission && <Field label="Data de admissão" error={preview && !values?.activeFrom ? "Informe a data de admissão." : undefined}>
+            {(id, a11y) => <input {...a11y} id={id} className={controlClass} type="date" min="1900-01-01" max="2099-12-31"
+              value={values?.activeFrom ?? ""} required onChange={event => updateDetails(row.registration, { activeFrom: event.target.value || undefined })} />}
+          </Field>}
+        </fieldset>;
+      })}
+    </section>}
+    <button type="button" className={buttonClass} disabled={disabled || pendingSave || Boolean(busy) || !file} onClick={() => void execute(false)}>
+      {detailRows.length ? "Conferir dados preenchidos" : `Conferir substituição de ${title}`}
+    </button>
     {busy && <p role="status">{busy} <button type="button" className={buttonClass} onClick={() => { const applying = busy.startsWith("Salvando"); invalidate(); setError(applying ? uncertain : "Espera cancelada. Confira novamente quando desejar continuar."); }}>Cancelar espera da importação</button></p>}
     {error && <div ref={errorRef} tabIndex={-1} role="alert" className={styles.feedbackFocus}><p>{error}</p></div>}
     {notice && <p role="status">{notice}</p>}
@@ -240,9 +285,9 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       <details><summary className={styles.disclosureTrigger}>Atribuições e referências alteradas ({preview.impact.assignments.length + preview.impact.references.length})</summary><ul>{preview.impact.assignments.map(d => <li key={`${d.employeeId}:${d.date}`}>{labelPerson(d.employeeId,d.registration)} · {dateLabel(d.date)} · {d.previousKind ? kindLabels[d.previousKind] : "Sem atribuição"} → {d.nextKind ? kindLabels[d.nextKind] : "Sem atribuição"}</li>)}{preview.impact.references.map(r => <li key={JSON.stringify(r)}>{labelPerson(r.employeeId,r.registration)} · {r.before} → {r.after}</li>)}</ul></details>
       <Diagnostics diagnostics={preview.warnings} personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
       {preview.effect.noChanges ? <p role="status">Nenhuma alteração na equipe. O planejamento e a revisão atual foram mantidos.</p> : <>
-        {preview.canApply && <p>Será salva uma nova revisão de rascunho. {preview.context.status === "PUBLISHED" ? "A publicação anterior permanece no histórico. " : ""}{preview.effect.approvalInvalidated ? "A aprovação incompatível será desvinculada; será necessário conferir a configuração administrativa. " : ""}{preview.effect.needsRegeneration ? "A escala precisará ser gerada novamente após a conferência. " : ""}Nada será publicado ou gerado automaticamente.</p>}
-        <label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={confirmed} disabled={disabled || Boolean(busy) || !preview.canApply || Boolean(preview.blockers.length) || !coverage} onChange={event => setConfirmed(event.target.checked)} />Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)}, incluindo as remoções listadas, em uma nova revisão de rascunho.</label>
-        <button type="button" className={primaryClass} disabled={disabled || pendingSave || Boolean(busy) || !preview.canApply || Boolean(preview.blockers.length) || !coverage || !confirmed} onClick={() => void execute(true)}>Confirmar e salvar substituição de {title}</button>
+        {canConfirm && <p>Será salva uma nova revisão de rascunho. {preview.context.status === "PUBLISHED" ? "A publicação anterior permanece no histórico. " : ""}{preview.effect.approvalInvalidated ? "A aprovação incompatível será desvinculada; será necessário conferir a configuração administrativa. " : ""}{preview.effect.needsRegeneration ? "A escala precisará ser gerada novamente após a conferência. " : ""}Nada será publicado ou gerado automaticamente.</p>}
+        <label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={confirmed} disabled={disabled || Boolean(busy) || !canConfirm} onChange={event => setConfirmed(event.target.checked)} />Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)}, incluindo as remoções listadas, em uma nova revisão de rascunho.</label>
+        <button type="button" className={primaryClass} disabled={disabled || pendingSave || Boolean(busy) || !canConfirm || !confirmed} onClick={() => void execute(true)}>Confirmar e salvar substituição de {title}</button>
       </>}
     </section>}
   </details>;

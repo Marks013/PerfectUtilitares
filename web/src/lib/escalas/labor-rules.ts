@@ -84,7 +84,14 @@ export function transitionWeeks(input: Pick<EscalaInput, "startDate" | "endDate"
     .map(day => weekStart(day, input));
 }
 
-export function effectiveSundayLimit(person: EscalaEmployee): 1 | 2 {
+export const SUNDAY_RULE_START = "2026-12-13";
+export const isLegacyWorkbookDate = (date: string) => date >= "2026-12-01" && date < SUNDAY_RULE_START;
+
+export function effectiveSundayLimit(person: EscalaEmployee, date = SUNDAY_RULE_START): 1 | 2 {
+  if (date >= SUNDAY_RULE_START) {
+    if (person.sex === "M") return 2;
+    if (person.sex === "F") return 1;
+  }
   return Math.min(person.maxConsecutiveSundays, person.sundayRestRule === "COMMERCE" ? 2 : 1) as 1 | 2;
 }
 

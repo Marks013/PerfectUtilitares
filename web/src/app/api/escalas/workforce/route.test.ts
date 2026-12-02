@@ -27,6 +27,10 @@ const fpre = (secondRegistration = "0008") => [
   '"03.01 , FILIAL, SETOR"', '"Horário:","0027","-","Diurno"',
   `"${secondRegistration}","-","Pessoa B","Operador","00:00","-","00:00","00:00","-","00:00"`, '"Sábado:","00:00","-","00:00","00:00","-","00:00"',
 ].join("\r\n");
+const employeeDetails = [
+  { branchCode: "02", registration: "0007", sex: "F", activeFrom: "2026-12-01" },
+  { branchCode: "03", registration: "0008", sex: "M", activeFrom: "2026-12-01" },
+];
 
 function upload(command: object, file = fpre()) {
   const body = new FormData();
@@ -61,7 +65,7 @@ beforeEach(() => {
 
 describe("base global de Escalas por HTTP", () => {
   it("não permite cadastro de horário pelo operador e registra novo código permanente pelo administrador", async () => {
-    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(importCommand))).json();
     expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
@@ -88,7 +92,7 @@ describe("base global de Escalas por HTTP", () => {
   });
 
   it("habilita horário existente na filial via POST admin, sem atribuir; operador não habilita", async () => {
-    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(importCommand))).json();
     expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
     const configUrl = `${url}?branchCode=02`;
@@ -111,7 +115,7 @@ describe("base global de Escalas por HTTP", () => {
   });
 
   it("aplica o horário padrão da filial pelo operador com as duas capacidades e não altera a referência FPRE136", async () => {
-    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(importCommand))).json();
     expect((await POST(upload({ ...importCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
@@ -152,23 +156,38 @@ describe("base global de Escalas por HTTP", () => {
     expect(calls.create).not.toHaveBeenCalled();
   });
 
-  it("confirms administrator preview at revision zero, preserves unknown admission and no-ops on reimport", async () => {
+  it("requires only missing admission and sex before creating the team and does not ask again on reimport", async () => {
     const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
     expect((await POST(upload({ action: command.action, purpose: command.purpose }))).status).toBe(409);
     expect((await POST(upload({ ...command, sourceCompanyCode: "0002" }))).status).toBe(422);
-    const previewResponse = await POST(upload(command));
+    const pending = await POST(upload(command));
+    expect(pending.status).toBe(200);
+    const { preview: incomplete } = await pending.json();
+    expect(incomplete).toMatchObject({ canApply: false, missingEmployeeDetails: [
+      { branchCode: "02", registration: "0007", needsSex: true, needsAdmission: true },
+      { branchCode: "03", registration: "0008", needsSex: true, needsAdmission: true },
+    ] });
+    expect((await POST(upload({ ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: incomplete.impactHash }))).status).toBe(422);
+    const { sex, ...withoutSex } = employeeDetails[1];
+    const partial = await POST(upload({ ...command, employeeDetails: [employeeDetails[0], withoutSex] }));
+    expect((await partial.json()).preview).toMatchObject({
+      canApply: false, missingEmployeeDetails: [{ registration: "0008", needsSex: true, needsAdmission: false }],
+    });
+    const previewResponse = await POST(upload({ ...command, employeeDetails }));
     expect(previewResponse.status).toBe(200);
     const { preview } = await previewResponse.json();
     expect(preview).toMatchObject({ revision: 0, branchCodes: ["02", "03"], rowCount: 2, canApply: true, changed: true });
     expect(calls.create).not.toHaveBeenCalled();
     const apply = { ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash };
-    expect((await POST(upload(apply, fpre("0009")))).status).toBe(409);
-    const applied = await POST(upload(apply));
+    expect((await POST(upload({ ...apply, employeeDetails }, fpre().replace("Pessoa A", "Pessoa alterada")))).status).toBe(409);
+    expect((await POST(upload({ ...apply, employeeDetails: [employeeDetails[0], { ...employeeDetails[1], sex: sex === "M" ? "F" : "M" }] }))).status).toBe(409);
+    expect((await POST(upload({ ...apply, employeeDetails: [employeeDetails[0], { ...employeeDetails[1], branchCode: "02" }] }))).status).toBe(422);
+    const applied = await POST(upload({ ...apply, employeeDetails }));
     expect(applied.status).toBe(200);
     expect(await applied.json()).toEqual({ revision: 1, changed: true });
     expect(calls.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({ tenantId: "t1", revision: 1,
       snapshot: expect.objectContaining({ sourceCompanyCode: "1", people: expect.arrayContaining([expect.objectContaining({ branchCode: "03",
-        employee: expect.objectContaining({ activeFrom: "", registration: "0008", shiftIds: [], scheduleMode: "UNTIMED" }) })]) }) }) });
+         employee: expect.objectContaining({ activeFrom: "2026-12-01", sex: "M", registration: "0008", shiftIds: [], scheduleMode: "UNTIMED" }) })]) }) }) });
     expect(await (await GET(new Request(`${url}?branchCode=02`))).json()).toMatchObject({ sourceCompanyCode: "1" });
     expect((await POST(upload({ ...command, sourceCompanyCode: "0002" }, fpre().replace('"0001","-"', '"0002","-"')))).status).toBe(422);
     expect((await POST(upload(command, fpre().replace('"0001","-"', '"0002","-"')))).status).toBe(422);
@@ -184,8 +203,9 @@ describe("base global de Escalas por HTTP", () => {
     const lines = fpre().split("\r\n");
     const extra = lines[5].replace('"0007"', '"0009"');
     const full = [...lines.slice(0, 7), extra, lines[6], ...lines.slice(7)].join("\r\n");
-    const { preview: initial } = await (await POST(upload(command, full))).json();
-    expect((await POST(upload({ ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: initial.impactHash }, full))).status).toBe(200);
+    const initialCommand = { ...command, employeeDetails: [...employeeDetails, { ...employeeDetails[0], registration: "0009" }] };
+    const { preview: initial } = await (await POST(upload(initialCommand, full))).json();
+    expect((await POST(upload({ ...initialCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: initial.impactHash }, full))).status).toBe(200);
     const { preview } = await (await POST(upload(command))).json();
     expect(preview).toMatchObject({ requiresRemovalConfirmation: true, impactByBranch: [{ branchCode: "02", removed: 1 }] });
     const apply = { ...command, action: "IMPORT_APPLY", expectedRevision: 1, impactHash: preview.impactHash };
@@ -202,8 +222,9 @@ describe("base global de Escalas por HTTP", () => {
 
   it("recognizes a verified empty origin for transfer but does not infer one from omission or a bare heading", async () => {
     const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "1" };
-    const { preview: initial } = await (await POST(upload(command))).json();
-    expect((await POST(upload({ ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: initial.impactHash }))).status).toBe(200);
+    const initialCommand = { ...command, employeeDetails };
+    const { preview: initial } = await (await POST(upload(initialCommand))).json();
+    expect((await POST(upload({ ...initialCommand, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: initial.impactHash }))).status).toBe(200);
     const lines = fpre().split("\r\n");
     const destination = [...lines.slice(7), lines[5], lines[6]];
     const fileFor = (section: string[]) => [...lines.slice(0, 3), ...section, ...destination].join("\r\n");
@@ -230,7 +251,7 @@ describe("base global de Escalas por HTTP", () => {
     const apply = { ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash };
     expect((await POST(upload(apply, fpre("")))).status).toBe(422);
     expect(calls.create).not.toHaveBeenCalled();
-    const corrected = { ...command, registrationCorrections: [{ line: 10, registration: "0008" }] };
+    const corrected = { ...command, employeeDetails, registrationCorrections: [{ line: 10, registration: "0008" }] };
     const { preview: fixed } = await (await POST(upload(corrected, fpre("")))).json();
     expect(fixed).toMatchObject({ canApply: true, missingRegistrations: [{ line: 10, branchCode: "03", resolved: true }] });
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
@@ -239,19 +260,58 @@ describe("base global de Escalas por HTTP", () => {
   });
 
   it("allows manual registration only inside the assigned branch and does not create a second identity", async () => {
-    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(command))).json();
     expect((await POST(upload({ ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const person = { action: "CREATE_PERSON", expectedRevision: 1, registration: "0010", name: "Pessoa C", sector: "Caixa",
-      role: "Operador", activeFrom: "2026-12-01", branchCode: "02" };
+      role: "Operador", activeFrom: "2026-12-01", sex: "M", branchCode: "02" };
+    expect((await POST(manual({ ...person, sex: undefined }))).status).toBe(422);
     expect((await POST(manual({ ...person, branchCode: "03" }))).status).toBe(403);
     expect((await POST(manual({ ...person, registration: "7" }))).status).toBe(409);
     const created = await POST(manual(person));
     expect(created.status).toBe(200);
     expect(await created.json()).toEqual({ revision: 2, changed: true });
     expect((await POST(manual({ ...person, action: "UPDATE_PERSON", newRegistration: "0011" }))).status).toBe(422);
-    expect(calls.update).toHaveBeenCalledTimes(1);
+    const correction = { action: "UPDATE_PERSON", expectedRevision: 2, registration: person.registration, branchCode: "02", sex: "F" };
+    expect((await POST(manual(correction))).status).toBe(403);
+    calls.guard.mockResolvedValue({ ok: true, actor: admin });
+    expect((await POST(manual(correction))).status).toBe(200);
+    const current = await (await GET(new Request(`${url}?branchCode=02`))).json();
+    expect(current.people).toContainEqual(expect.objectContaining({ employee: expect.objectContaining({ registration: "0010", sex: "F", activeFrom: "2026-12-01" }) }));
+  });
+
+  it("updates only confirmed matching people from FPRE129 after an administrator previews the file", async () => {
+    const team = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "1", employeeDetails };
+    const { preview: initial } = await (await POST(upload(team))).json();
+    expect((await POST(upload({ ...team, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: initial.impactHash }))).status).toBe(200);
+    const demographics = [
+      "001,Empresa sintética,02/12/2026,Pág.,1", "Relação de Empregados", "",
+      "Cad.,Nome,Admissão,D.Nascim.,Idade,Menor",
+      ...[["02", "F", "7"], ["03", "F", "8"], ["04", "M", "9"]].flatMap(([branch, sex, registration]) => [
+        `Filial:,${branch},-,Unidade sintética`, `Sexo:,${sex},-,Descrição`,
+        `${registration},Pessoa sintética,01/01/2020,01/01/1990,36,`,
+        "Total de Maiores do Sexo:,1", "Total de Menores do Sexo:,0", "Total da Filial:,1",
+      ]),
+      "Total Geral:,3", "FPRE129.COL",
+    ].join("\r\n");
+    const action = { action: "IMPORT_PREVIEW", purpose: "DEMOGRAPHICS" };
+    calls.guard.mockResolvedValueOnce({ ok: true, actor: operator });
+    expect((await POST(upload(action, demographics))).status).toBe(403);
+    expect((await POST(upload(action, demographics.replace(/^001/, "002")))).status).toBe(422);
+    const response = await POST(upload(action, demographics));
+    expect(response.status).toBe(200);
+    const { preview } = await response.json();
+    expect(preview).toMatchObject({ canApply: true, rowCount: 3, matchedCount: 2, unmatchedCount: 1, updatedCount: 1 });
+    expect(calls.update).not.toHaveBeenCalled();
+    const apply = { ...action, action: "IMPORT_APPLY", expectedRevision: 1, impactHash: preview.impactHash };
+    expect((await POST(upload(apply, demographics.replace("02/12/2026", "03/12/2026")))).status).toBe(409);
+    expect((await POST(upload(apply, demographics))).status).toBe(200);
+    const { people } = await (await GET(new Request(`${url}?branchCode=03`))).json();
+    expect(people).toEqual([expect.objectContaining({ employee: expect.objectContaining({
+      registration: "0008", sex: "F", activeFrom: "2026-12-01", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE",
+    }) })]);
+    expect(calls.audit).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "IMPORT_FPRE129" }) });
   });
 
   it("imports an open FPHI105 event only after team confirmation and permits a branch operator to record the return", async () => {
@@ -261,7 +321,7 @@ describe("base global de Escalas por HTTP", () => {
     const absence = { action: "IMPORT_PREVIEW", purpose: "ABSENCES" };
     expect((await POST(upload(absence, absenceCsv))).status).toBe(409);
     expect(calls.create).not.toHaveBeenCalled();
-    const team = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const team = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(team))).json();
     expect((await POST(upload({ ...team, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
     const reportPreview = await POST(upload(absence, absenceCsv));

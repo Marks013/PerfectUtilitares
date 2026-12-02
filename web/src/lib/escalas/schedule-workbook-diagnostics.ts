@@ -18,6 +18,9 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   MEAL_INTERVAL_EXCESSIVE: { source: "RULE", title: "Intervalo acima do permitido", action: "Ajuste a duração da pausa na coluna “Horário proposto” ou confira o acordo cadastrado com o administrador." },
   INTER_SHIFT_REST: { source: "RULE", title: "Descanso entre jornadas", action: "Confira a saída do primeiro dia e a entrada do próximo dia trabalhado. Ajuste um horário editável para garantir o descanso indicado." },
   WEEKLY_REST: { source: "RULE", title: "Descanso semanal insuficiente", action: "Confira o horário de saída antes da folga e o horário de retorno. Ajuste uma jornada editável para garantir o repouso indicado." },
+  OFF_OCCUPIED: { source: "RULE", title: "Jornada sobre o dia de folga", action: "Ajuste o horário para que a jornada termine antes do início da folga." },
+  ABSENCE_OCCUPIED: { source: "RULE", title: "Jornada sobre o afastamento", action: "Ajuste o horário para preservar o afastamento." },
+  HOLIDAY_OCCUPIED: { source: "RULE", title: "Jornada sobre feriado fechado", action: "Ajuste o horário para encerrar antes do feriado fechado." },
   FIXED_OFF: { source: "DRAFT", title: "Trabalho em folga fixa", action: "Marque F na data indicada ou confira a folga fixa cadastrada antes de importar." },
   HOLIDAY_REST: { source: "RULE", title: "Folga em feriado de loja aberta", action: "Confira o calendário configurado e use outro dia para a folga semanal, conforme a regra da filial." },
   HOLIDAY_CLOSURE: { source: "RULE", title: "Feriado de loja fechada", action: "Mantenha FE no feriado. Use F apenas para a folga semanal." },
@@ -73,7 +76,7 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
   for (const issue of compactConflicts(issues)) {
     const line = issue.employeeId ? lines.get(issue.employeeId) : undefined;
     const remedy = remedies[issue.code] ?? { title: "Conflito com o planejamento", source: "DRAFT" as const };
-    const startsInHistory = Boolean(issue.periodStart && !scope.has(issue.periodStart));
+    const historyDate = issue.periodStart && [issue.periodStart, issue.date].find(date => date && !scope.has(date));
     const dates = issue.date && !issue.periodEnd && !issue.periodStart ? [issue.date] : undefined;
     let message = issue.message;
     if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES"].includes(issue.code)) {
@@ -82,10 +85,10 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
     if (issue.periodStart && issue.date && ["INTER_SHIFT_REST", "WEEKLY_REST"].includes(issue.code)) {
       message = `Entre ${dateLabel(issue.periodStart)} e ${dateLabel(issue.date)}. ${message}`;
     }
-    if (startsInHistory && issue.periodStart) message += ` A conferência usa a marcação de ${dateLabel(issue.periodStart)} que já está salva, fora das datas importadas.`;
+    if (historyDate) message += ` A conferência usa a marcação de ${dateLabel(historyDate)} que já está salva, fora das datas importadas.`;
     const check: ScheduleWorkbookConflict = {
       ...remedy, message,
-      ...(startsInHistory ? { source: "HISTORY", action: "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
+      ...(historyDate ? { source: "HISTORY", action: "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
       ...(dates ? { dates } : {}),
     };
     const group = byLine.get(line) ?? new Map<string, ScheduleWorkbookConflict>();

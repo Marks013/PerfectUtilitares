@@ -1,10 +1,10 @@
-import type { EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { operationalCommand } from "./operational-client";
 
 type Revision = Pick<EscalaWorkspace, "id" | "revision">;
 type TeamCommand =
-  | Pick<Extract<EscalaOperationalCommand, { action: "ADD_EMPLOYEE" }>, "action" | "regimeModelId" | "name" | "registration">
+  | ({ action: "ADD_EMPLOYEE" } & Required<EscalaEmployeeEnrollment>)
   | Pick<Extract<EscalaOperationalCommand, { action: "REMOVE_EMPLOYEE" }>, "action" | "employeeId">;
 export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbsenceCommand;
 
@@ -80,7 +80,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     createApproved,
     createMonth,
     changeAbsence,
-    addEmployee: (regimeModelId: string, name: string, registration: string) => changeTeam({ action: "ADD_EMPLOYEE", regimeModelId, name, registration }),
+    addEmployee: (enrollment: Required<EscalaEmployeeEnrollment>) => changeTeam({ action: "ADD_EMPLOYEE", ...enrollment }),
     removeEmployee: (employeeId: string) => changeTeam({ action: "REMOVE_EMPLOYEE", employeeId }),
   };
 }

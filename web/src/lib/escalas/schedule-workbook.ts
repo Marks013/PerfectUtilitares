@@ -8,7 +8,7 @@ import { EscalaError } from "./errors";
 import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis } from "./hours-reference";
-import { usesMixed42Week } from "./labor-rules";
+import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { hiddenScheduleColumns } from "./schedule-workbook-columns";
 import type { ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
@@ -370,7 +370,9 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     { issues: [...excessiveBlocks.values()].flatMap(issues => [...issues.values()]) });
   }
   const importedDates = rows[0]?.dates;
-  const next = materializeManualShiftOverrides({ ...input, scheduleWorkbookDates: importedDates && importedDates.length < dates.length ? [...importedDates] : undefined,
+  const includesLegacyDecember = importedDates?.some(isLegacyWorkbookDate);
+  const next = materializeManualShiftOverrides({ ...input,
+    scheduleWorkbookDates: importedDates && (includesLegacyDecember || importedDates.length < dates.length) ? [...importedDates] : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
   return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()] };

@@ -55,6 +55,7 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
     role: source.role,
     activeFrom: source.activeFrom || old.activeFrom,
     activeUntil,
+    sex: source.sex ?? old.sex,
     leadership: old.leadership?.source === "MANUAL" ? old.leadership : source.leadership,
   };
   for (const entry of [...old.history, ...(old.planningHistory ?? []), ...(old.planningFuture ?? [])]) {

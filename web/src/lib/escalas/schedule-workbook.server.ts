@@ -17,8 +17,9 @@ function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<R
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
   // Compare both grids over the same dates, keeping the earlier records for continuity.
   const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates };
-  const baseline = new Set(validateEscala(scopedBefore).issues.filter(issue => issue.severity === "ERROR").map(key));
-  const errors = new Map([...newWorkbookManualShiftIssues(before, after), ...validateEscala(after).issues]
+  const validationOptions = { workbookReview: true };
+  const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
+  const errors = new Map([...newWorkbookManualShiftIssues(before, after), ...validateEscala(after, validationOptions).issues]
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;

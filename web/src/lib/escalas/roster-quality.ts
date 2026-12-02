@@ -11,7 +11,7 @@ import { storeClosingMinutes } from "./store-hours";
 import type { EscalaInput, EscalaValidation } from "./types";
 import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "./validation";
 import { weekendBalance } from "./weekend-balance";
-import { effectiveWeeklyMinutes, effectiveWorkDayLimit } from "./labor-rules";
+import { effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit } from "./labor-rules";
 import { isDecember2026Cutover, planningWeekStartsOn } from "./planning-calendar";
 
 function missing(gap: SectorCoverageGap): number {
@@ -108,6 +108,7 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
     const clock = (day: EscalaInput["assignments"][number]) => [day.date, day.kind, day.locked ?? false, shifts.get(day.shiftId ?? "") ?? null];
     const people = input.employees.filter(person => person.planningEnabled !== false).map(person => [
       person.id, person.offMode, [...person.fixedOffDays].sort(), person.offPattern, person.maxConsecutiveSundays, person.sundayRestRule ?? null,
+      effectiveSundayLimit(person, input.startDate), effectiveSundayLimit(person, input.endDate),
       [...person.preferredOffDays].sort(), person.historyKnown,
       person.sourceSchedule?.weekday ?? null, person.sourceSchedule?.saturday ?? null,
       sorted((person.manualShiftOverrides ?? []).map(choice => [choice.effectiveFrom, choice.effectiveUntil, choice.markings])),

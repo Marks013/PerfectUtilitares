@@ -8,6 +8,7 @@ import { escalaFailure, escalaJson } from "../http";
 
 export const runtime = "nodejs";
 const maxUploadBytes = 1024 * 1024;
+const maxImportCommandLength = 480 * 1024;
 const csvMime = new Set(["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream", ""]);
 
 export async function GET(request: Request) {
@@ -25,7 +26,7 @@ async function readImport(request: Request) {
   const fields = [...body.data.keys()];
   const command = body.data.get("command"), file = body.data.get("file");
   if (fields.length !== 2 || !fields.includes("command") || !fields.includes("file") ||
-    typeof command !== "string" || command.length > 48 * 1024) {
+    typeof command !== "string" || command.length > maxImportCommandLength) {
     return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_OPTIONS", "Envie somente um comando válido e um arquivo.") };
   }
   if (!(file instanceof File) || !isImportSyncFileSizeAllowed(file.size)) {

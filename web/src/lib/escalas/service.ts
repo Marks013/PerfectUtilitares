@@ -32,11 +32,12 @@ import { addEmployeeFromEscalaApprovedModel, createInputFromEscalaApprovedPolicy
 import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaGenerationSettingsChanged, stableEscalaJson } from "./operational-input-policy";
 import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./permissions";
 import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof";
-import type { EscalaAbsenceCommand, EscalaWorkspaceAccessMetadata } from "./access-contracts";
+import type { EscalaAbsenceCommand, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
 import { assertNoPublishedAbsenceChanges, assignmentKey, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
 import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, type AdminImportSaveIntent } from "./draft-save-policy";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
+import { isLegacyWorkbookDate } from "./labor-rules";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyCatalogClocks } from "./monthly-creation.server";
 import { carryMonthlyConfiguration } from "./monthly-creation";
@@ -291,21 +292,21 @@ export async function recheckEscalaGeneration(actor: EscalaActor, id: string, ex
 }
 
 export async function addEscalaEmployee(actor: EscalaActor, id: string, expectedRevision: number,
-  enrollment: { regimeModelId: string; name: string; registration: string }) {
+  enrollment: EscalaEmployeeEnrollment) {
   const current = await getEscala(actor, id);
   assertRevision(current, expectedRevision);
   await requireEscalaCapability(actor, "employee.manage", current.input.branchCode);
   if (!current.approvedPolicyVersionId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Selecione uma aprovação administrativa.");
   const approved = await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
   const registration = enrollment.registration.trim();
-  // This enrollment has no binding dates, so it overlaps every valid interval for the same registration.
+  // A registration remains unique in the roster, even when its admission date is known.
   if (current.input.employees.some(person => person.registration === registration)) {
     throw new EscalaError(422, "ESCALA_DUPLICATE_REGISTRATION", "Esta matrícula já está cadastrada na equipe desta escala.");
   }
   const personId = randomUUID();
   const enrollmentResult = addEmployeeFromEscalaApprovedModel(approved.row.snapshot, approved.row.snapshotHash, {
     id: personId, regimeModelId: enrollment.regimeModelId, name: enrollment.name, registration,
-    activeFrom: "", preferredOffDays: [],
+    activeFrom: enrollment.activeFrom ?? "", sex: enrollment.sex, preferredOffDays: [],
   }, current.input);
   if (!enrollmentResult.ok) throw new EscalaError(422, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Modelo ou matrícula não permitido nesta aprovação.");
   return saveEscala(actor, id, expectedRevision, applyFixedWeekendProfile(enrollmentResult.value), false, { serverEnrollment: { employeeId: personId, regimeModelId: enrollment.regimeModelId } });
@@ -335,6 +336,7 @@ export async function rebaseEscalaApproval(actor: EscalaActor, id: string, expec
     const copy = structuredClone(person) as Partial<typeof person>;
     delete copy.name; delete copy.preferredOffDays; delete copy.planningHistory; delete copy.planningFuture;
     delete copy.offMode; delete copy.fixedOffDays; delete copy.fixedRestSlots;
+    if (current.workforce?.needsSync === false) delete copy.sex;
     return copy;
   });
   if (stableEscalaJson(protectedPeople(current.input.employees)) !== stableEscalaJson(protectedPeople(approved.snapshot.seed.employees))) {
@@ -516,6 +518,14 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     throw new EscalaError(409, "ESCALA_IDENTITY_CHANGED", "Filial e período identificam esta escala. Crie outra proposta para alterar esses campos.");
   }
   if (!options.proposalProof) assertNoNewManualHolidayRest(current.input, input);
+  if (!workbook && !options.proposalProof && input.scheduleWorkbookDates?.some(isLegacyWorkbookDate)) {
+    const legacyIssues = (value: EscalaInput) => validateEscala(value).issues.filter(issue =>
+      issue.code === "SUNDAY_ROTATION" && issue.date && isLegacyWorkbookDate(issue.date));
+    const identity = (issue: ReturnType<typeof legacyIssues>[number]) => JSON.stringify([issue.employeeId, issue.date, issue.periodStart]);
+    const known = new Set(legacyIssues(current.input).map(identity));
+    const introduced = legacyIssues(input).find(issue => !known.has(identity(issue)));
+    if (introduced) throw new EscalaError(422, "ESCALA_LEGACY_SUNDAY_EDIT", introduced.message);
+  }
   const restConflict = fixedWeekendEditIssue(current.input, input);
   if (restConflict) throw new EscalaError(422, "ESCALA_FIXED_WEEKEND", `A filial tem folgas fixas no sábado e no domingo. Confira a marcação de ${restConflict.date.split("-").reverse().join("/")}.`);
   if (absence && !absence.changedDates.size) return current;

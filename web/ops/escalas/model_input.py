@@ -289,6 +289,8 @@ def validate_model_input(data):
         _require(person.get("offMode") in ("FIXED", "MIXED", "VARIABLE"), prefix + ".offMode")
         _require(person.get("offPattern") in ("ANY", "CONSECUTIVE", "PREFER_CONSECUTIVE"), prefix + ".offPattern")
         _integer(person.get("maxConsecutiveSundays"), prefix + ".maxConsecutiveSundays", 1, 2)
+        if "sex" in person:
+            _require(person["sex"] in ("M", "F"), prefix + ".sex")
         _date(person.get("activeFrom"), prefix + ".activeFrom", allow_empty=True)
         if "activeUntil" in person:
             _date(person["activeUntil"], prefix + ".activeUntil")

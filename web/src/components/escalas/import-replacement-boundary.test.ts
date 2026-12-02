@@ -16,9 +16,9 @@ vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 const actor: EscalaActor = { tenantId: "tenant", userId: "admin", admin: true, accountSecurityVersion: 0 };
-const header = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos";
-const employeeRow = (registration: string, name = "Pessoa", hours = "") => `${registration};${name};Loja;Operador;${hours};08:00-12:00 / 13:00-17:24;2020-01-01;`;
-const file = (text = [header, employeeRow("0002"), employeeRow("0003")].join("\n")) => ({ buffer: Buffer.from(text), extension: "csv" as const });
+const header = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo";
+const employeeRow = (registration: string, sex = "") => `${registration};Pessoa;Loja;Operador;;08:00-12:00 / 13:00-17:24;2020-01-01;;${sex}`;
+const file = (text = [header, employeeRow("0002"), employeeRow("0003", "M")].join("\n")) => ({ buffer: Buffer.from(text), extension: "csv" as const });
 const command = (purpose: "EMPLOYEES" | "ABSENCES" = "EMPLOYEES"): ImportSyncPreviewCommand => ({ action: "PREVIEW_REPLACE", purpose, workspaceId: "w1", expectedRevision: 1, startDate: purpose === "EMPLOYEES" ? "2026-11-30" : "2026-12-01", endDate: purpose === "EMPLOYEES" ? "2027-01-03" : "2026-12-31", completeScopeConfirmed: true });
 const absenceFile = (registration = "0002", start = "03/12/2026", end = "03/12/2026", extra = "") => file([
   "Período,01/12/2026,a,31/12/2026", "Empresa,Tipo,Cadastro,Nome,Função,Admissão,Afastamento,CID,Situação,Término,Dias",
@@ -81,15 +81,23 @@ beforeEach(() => {
 const upload = (source: ReturnType<typeof file>) => new File([new Uint8Array(source.buffer)], "source.csv", { type: "text/csv" });
 const signal = () => new AbortController().signal;
 describe("real import client to real route/service boundary", () => {
-  it("accepts a complete contiguous FPRE136 report through PREVIEW and APPLY", async () => {
+  it("requires the missing fields of new people in a contiguous FPRE136 and accepts the reviewed result", async () => {
     const source = upload(fpreFile([...fpreSection("1", 1, "0002"), ...fpreSection("1", 2, "0003")])), workspace = await getEscala(actor, "w1"), settings = command();
-    const result = await requestImportReplacement(source, settings, workspace, signal());
+    const pending = await requestImportReplacement(source, settings, workspace, signal());
+    if (!("preview" in pending)) throw Error("Missing real preview");
+    expect(pending.preview.canApply).toBe(false);
+    expect(pending.preview.missingEmployeeDetails).toEqual([{ registration: "0003", name: "Pessoa", needsSex: true, needsAdmission: true }]);
+    expect(revisions).toHaveLength(0);
+
+    const completed: ImportSyncPreviewCommand = { ...settings, employeeDetails: [{ registration: "0003", sex: "F", activeFrom: "2026-11-25" }] };
+    const result = await requestImportReplacement(source, completed, workspace, signal());
     if (!("preview" in result)) throw Error("Missing real preview");
     expect(result.preview.layout).toBe("FPRE136"); expect(result.preview.canApply).toBe(true);
-    const saved = await requestImportReplacement(source, { ...settings, action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: result.preview.expectedImpactHash }, workspace, signal());
+    const saved = await requestImportReplacement(source, { ...completed, action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: result.preview.expectedImpactHash }, workspace, signal());
     if (!("workspace" in saved)) throw Error("Missing saved workspace");
     expect(saved.workspace.input).toEqual(value); expect(saved.workspace.revision).toBe(2);
-    expect(calls.map(call => call.status)).toEqual([200,200]); expect(revisions).toHaveLength(1); expect(audits).toHaveLength(1);
+    expect(saved.workspace.input.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "F", activeFrom: "2026-11-25" });
+    expect(calls.map(call => call.status)).toEqual([200, 200, 200]); expect(revisions).toHaveLength(1); expect(audits).toHaveLength(1);
   });
   it("accepts complete EMPLOYEES PREVIEW/APPLY, digest, counts and the canonical saved workspace", async () => {
     const workspace = await getEscala(actor, "w1"), source = upload(file());
@@ -103,6 +111,7 @@ describe("real import client to real route/service boundary", () => {
     expect(error).toBeUndefined(); expect(preview?.counts).toMatchObject({ addedPeople: 1, removedPeople: 1 });
     expect(saved && "workspace" in saved ? saved.workspace.revision : null).toBe(2);
     expect(saved && "workspace" in saved ? saved.workspace.input : null).toEqual(value);
+    expect(value.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "M", activeFrom: "2020-01-01" });
     expect(saved && "summary" in saved ? saved.summary.expectedImpactHash : null).toBe(preview?.expectedImpactHash);
     expect(calls).toHaveLength(2); expect(calls.every(call => call.status === 200 && call.keys.sort().join() === "command,file")).toBe(true);
     expect(revisions).toHaveLength(1); expect(audits).toHaveLength(1);
@@ -152,7 +161,8 @@ describe("real import client to real route/service boundary", () => {
   });
   it("accepts a real narrow ABSENCES response when no unchanged absence lies outside the scope", async () => {
     value.assignments = [{ employeeId: "e2", date: "2026-12-02", kind: "ABSENCE", locked: true }, { employeeId: "e2", date: "2026-12-03", kind: "ABSENCE", locked: true }];
-    const workspace = await getEscala(actor, "w1"), source = upload(absenceFile("0002", "03/12/2026", "04/12/2026")), settings = command("ABSENCES");
+    const attendance = "1,1,0002,Pessoa sintética,Operador,01/01/2020,05/12/2026,,,15,Faltas,05/12/2026,1";
+    const workspace = await getEscala(actor, "w1"), source = upload(absenceFile("0002", "03/12/2026", "04/12/2026", attendance)), settings = command("ABSENCES");
     let error: unknown, preview: ImportSyncPreview | undefined, saved: ImportReplacementResult | undefined;
     try {
       const result = await requestImportReplacement(source, settings, workspace, signal());
@@ -163,6 +173,8 @@ describe("real import client to real route/service boundary", () => {
     expect(error).toBeUndefined(); expect(saved && "workspace" in saved ? saved.workspace.revision : null).toBe(2);
     expect(saved && "workspace" in saved ? saved.workspace.input : null).toEqual(value);
     expect(preview?.counts).toMatchObject({ addedAbsenceDays: 1, removedAbsenceDays: 1, unchangedAbsenceDays: 1 });
+    expect(preview?.warnings).toContainEqual({ code: "SOURCE_WARNING", message: expect.stringContaining("1 apontamento de falta ficou fora da importação") });
+    expect(value.assignments.map(day => day.date)).toEqual(["2026-12-03", "2026-12-04"]);
   });
   it("refuses any external fetch in the bridge", async () => {
     await expect(fetch("https://synthetic.invalid", { method: "POST", body: new FormData() })).rejects.toThrow("BOUNDARY_UNEXPECTED_FETCH");

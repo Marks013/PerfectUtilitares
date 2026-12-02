@@ -65,7 +65,7 @@ def _weekend_group_key(person, dates, clock_profiles, *, week_ends=None):
     """Compare the same function and admissible clocks, not sector substitutes."""
     untimed = has_no_clock(person)
     week_ends = dates[6::7] if week_ends is None else week_ends
-    return (untimed, person['sector'], person['role'], sunday_limit(person),
+    return (untimed, person['sector'], person['role'], sunday_limit(person, dates[-1]),
             () if untimed else tuple(effective_weekly_hours(person, day) for day in week_ends),
             () if untimed else clock_profiles.get(person['id'], ()))
 
@@ -275,7 +275,12 @@ def effective_weekly_minutes(person, week_end, simulation=False):
     return target
 
 
-def sunday_limit(person):
+def sunday_limit(person, day="2026-12-13"):
+    if day >= "2026-12-13":
+        if person.get("sex") == "M":
+            return 2
+        if person.get("sex") == "F":
+            return 1
     protected = 2 if person.get("sundayRestRule") == "COMMERCE" else 1
     return min(person["maxConsecutiveSundays"], protected)
 
@@ -1497,8 +1502,10 @@ def _streaks(model, person, dates, work, off, prior, active, policy, baseline=No
         terms = [work.get((pid, d), int(prior.get(d, {}).get("kind") in ("WORK", "DUTY"))) for d in window]
         model.add(sum(terms) <= maximum)
     sundays = [d for d in timeline if date.fromisoformat(d).weekday() == 6]
-    maximum = sunday_limit(person)
-    for end in range(maximum, len(sundays)):
+    for end, day in enumerate(sundays):
+        maximum = sunday_limit(person, day)
+        if end < maximum:
+            continue
         window = sundays[end - maximum:end + 1]
         if not mutable_dates.isdisjoint(window):
             model.add(sum(work.get((pid, d), int(prior.get(d, {}).get("kind") in ("WORK", "DUTY")))
@@ -1659,6 +1666,7 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
                 workbook_history=frozenset()):
     pid = person["id"]
     current_dates = set(dates) - workbook_history
+    affected_civil_dates = set(current_dates)
     weekend_terms = {}
     untimed = has_no_clock(person)
     for day in active_days:
@@ -1667,6 +1675,8 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
         for sid, variable in choices[pid, day].items():
             for occupied in shift_calendar(sid, day)[0]:
                 crosses_scope = day in current_dates or occupied in current_dates
+                if day in current_dates:
+                    affected_civil_dates.add(occupied)
                 if occupied != day and crosses_scope and (pid, occupied) in off:
                     model.add(variable + off[pid, occupied] <= 1)
                 if occupied != day and crosses_scope and prior.get(occupied, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
@@ -1683,7 +1693,7 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
             if date.fromisoformat(occupied).weekday() in (5, 6):
                 weekend_terms.setdefault(occupied, []).append(1)
     first = (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
-    timeline = days_between(first, max([dates[-1], *prior]))
+    timeline = days_between(first, max([dates[-1], *prior, *affected_civil_dates]))
     sundays = [d for d in timeline if date.fromisoformat(d).weekday() == 6]
     occupied_weekends = {}
     for day in timeline:
@@ -1696,10 +1706,12 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
         else:
             model.add(present == 0)
         occupied_weekends[day] = present
-    cap = sunday_limit(person)
-    for end in range(cap, len(sundays)):
+    for end, day in enumerate(sundays):
+        cap = sunday_limit(person, day)
+        if end < cap:
+            continue
         group = sundays[end - cap:end + 1]
-        if not current_dates.isdisjoint(group):
+        if not affected_civil_dates.isdisjoint(group):
             model.add(sum(occupied_weekends[d] for d in group) <= cap)
     return occupied_weekends
 

@@ -2152,6 +2152,24 @@ describe("manual employee removal", () => {
 });
 
 describe("canonical comparison composed with current operational authority", () => {
+  it("preserves imported 6×1 records but does not let a manual edit use the historical Sunday allowance", async () => {
+    const draft = period("2026-11-30", 3);
+    draft.branchCode = "08";
+    draft.scheduleWorkbookDates = dateRange(draft.startDate, draft.endDate);
+    draft.employees[0].sex = "F";
+    draft.employees[0].history = [{ employeeId: "e1", date: "2026-11-29", kind: "WORK", shiftId: "day" }];
+    const candidate = { ...draft, assignments: draft.assignments.map(day => day.date === "2026-12-06"
+      ? { ...day, kind: "WORK" as const, shiftId: "day" } : day) };
+    useCurrent(draft);
+    await expect(saveEscala(actor, "w1", 1, candidate)).rejects.toMatchObject({ status: 422, code: "ESCALA_LEGACY_SUNDAY_EDIT" });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+
+    useCurrent(candidate);
+    const saved = await saveEscala(actor, "w1", 1, candidate);
+    expect(saved.input.assignments).toEqual(candidate.assignments);
+    expect(saved.validation.issues.some(issue => issue.code === "SUNDAY_ROTATION")).toBe(false);
+  });
+
   it("keeps implicitly locked Saturdays through preview, comparison, saving and reloading for a branch operator", async () => {
     const draft = period("2026-11-02", 2);
     draft.restRulesVersion = 3;

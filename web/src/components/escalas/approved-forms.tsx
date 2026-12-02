@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { EscalaApprovedPolicyView, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
+import type { EscalaApprovedPolicyView, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
+import { isDate } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { approvedPoliciesFor } from "./operational-client";
@@ -60,7 +61,10 @@ export function CreateApprovedPlan({ disabled, create, createMonth }: { disabled
   </details>;
 }
 
-export function ApprovedEmployeeForm({ workspace, disabled, add }: { workspace: EscalaWorkspace; disabled: boolean; add: (modelId: string, name: string, registration: string) => Promise<boolean> }) {
+export function ApprovedEmployeeForm({ workspace, disabled, add }: {
+  workspace: EscalaWorkspace; disabled: boolean;
+  add: (enrollment: Required<EscalaEmployeeEnrollment>) => Promise<boolean>;
+}) {
   const approvalId = (workspace as EscalaWorkspace & Partial<EscalaWorkspaceAccessMetadata>).approvedPolicyVersionId;
   const input = workspace.input;
   const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, Boolean(approvalId), workspace.revision);
@@ -68,19 +72,25 @@ export function ApprovedEmployeeForm({ workspace, disabled, add }: { workspace: 
   const [modelId, setModelId] = useState("");
   const [name, setName] = useState("");
   const [registration, setRegistration] = useState("");
+  const [sex, setSex] = useState<Required<EscalaEmployeeEnrollment>["sex"] | "">("");
+  const [activeFrom, setActiveFrom] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const submittingRef = useRef(false);
   const model = approval?.regimeModels.find(item => item.id === modelId);
   const duplicate = Boolean(registration.trim() && input.employees.some(person => person.registration === registration.trim()));
+  const ready = Boolean(model && name.trim() && registration.trim() && sex && isDate(activeFrom) && !duplicate);
+  const reset = () => {
+    setName(""); setRegistration(""); setSex(""); setActiveFrom(""); setModelId(""); setSubmitError("");
+  };
   return <details className={styles.disclosure}>
     <summary className={styles.disclosureTrigger}>Adicionar colaborador por modelo aprovado</summary>
     <form className={styles.stackSmall} onSubmit={async event => {
       event.preventDefault();
-      if (disabled || submittingRef.current || !model || !name.trim() || !registration.trim() || duplicate) return;
+      if (disabled || submittingRef.current || !model || !sex || !ready) return;
       submittingRef.current = true; setSubmitting(true); setSubmitError("");
       try {
-        if (await add(model.id, name.trim(), registration.trim())) { setName(""); setRegistration(""); setModelId(""); }
+        if (await add({ regimeModelId: model.id, name: name.trim(), registration: registration.trim(), sex, activeFrom })) reset();
         else setSubmitError("O cadastro não foi confirmado. O preenchimento foi mantido; confira a orientação do planejamento antes de repetir.");
       } catch { setSubmitError("Não foi possível confirmar o cadastro. O preenchimento foi mantido; confira a conexão e tente novamente."); }
       finally { submittingRef.current = false; setSubmitting(false); }
@@ -89,6 +99,11 @@ export function ApprovedEmployeeForm({ workspace, disabled, add }: { workspace: 
       <fieldset disabled={disabled || submitting || policies.loading || !approval} className={styles.formGrid}>
         <Field label="Nome completo">{id => <input id={id} className={controlClass} value={name} required maxLength={160} onChange={event => setName(event.target.value)} />}</Field>
         <Field label="Matrícula" hint="Mantenha os zeros do cadastro original." error={duplicate ? "Esta matrícula já está cadastrada na filial. Confira o cadastro existente." : undefined}>{id => <input id={id} className={controlClass} value={registration} required maxLength={50} onChange={event => setRegistration(event.target.value)} />}</Field>
+        <Field label="Sexo cadastral">{id => <select id={id} className={controlClass} value={sex} required onChange={event => {
+          const value = event.target.value;
+          setSex(value === "M" || value === "F" ? value : "");
+        }}><option value="">Selecione</option><option value="F">Feminino</option><option value="M">Masculino</option></select>}</Field>
+        <Field label="Data real de admissão">{id => <input id={id} type="date" min="1900-01-01" max="2099-12-31" className={controlClass} value={activeFrom} required onChange={event => setActiveFrom(event.target.value)} />}</Field>
         <Field label="Modelo de jornada aprovado">{id => <select id={id} required className={controlClass} value={model?.id ?? ""} onChange={event => setModelId(event.target.value)}><option value="">Escolha o modelo</option>{approval?.regimeModels.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>}</Field>
       </fieldset>
       {policies.loading && <p role="status">Consultando modelos aprovados…</p>}
@@ -96,7 +111,7 @@ export function ApprovedEmployeeForm({ workspace, disabled, add }: { workspace: 
       {!policies.loading && !policies.error && !approval && <p className={styles.muted}>Este planejamento precisa estar vinculado a uma configuração aprovada e vigente. Peça ao administrador para conferir a liberação.</p>}
       {approval && !approval.regimeModels.length && <p className={styles.muted}>O administrador ainda não liberou modelos de cadastro nesta versão.</p>}
       {submitError && <p role="alert" className={styles.errorText}>{submitError}</p>}
-      <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled || submitting || !model || !name.trim() || !registration.trim() || duplicate}>{submitting ? "Confirmando cadastro…" : "Cadastrar e salvar colaborador"}</button><button type="button" className={buttonClass} disabled={disabled || submitting || policies.loading || !approvalId} onClick={policies.refresh}>Consultar modelos novamente</button>{Boolean(name || registration || modelId) && <button type="button" className={buttonClass} disabled={disabled || submitting} onClick={() => { setName(""); setRegistration(""); setModelId(""); setSubmitError(""); }}>Descartar preenchimento do novo cadastro</button>}</div>
+      <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled || submitting || !ready}>{submitting ? "Confirmando cadastro…" : "Cadastrar e salvar colaborador"}</button><button type="button" className={buttonClass} disabled={disabled || submitting || policies.loading || !approvalId} onClick={policies.refresh}>Consultar modelos novamente</button>{Boolean(name || registration || sex || activeFrom || modelId) && <button type="button" className={buttonClass} disabled={disabled || submitting} onClick={reset}>Descartar preenchimento do novo cadastro</button>}</div>
     </form>
   </details>;
 }

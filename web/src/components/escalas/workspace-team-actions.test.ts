@@ -9,19 +9,31 @@ const target = { id: "plan", revision: 4 };
 const result = { ...target, revision: 5 } as EscalaWorkspace;
 const range = { employeeId: "person", startDate: "2026-12-01", endDate: "2026-12-03" };
 
-function setup() {
+function setup(canChangeTeam = false) {
   const signal = new AbortController().signal;
   let current: typeof target | null = target;
   const flushDraft = vi.fn();
   const acceptWorkspace = vi.fn();
   const setNotice = vi.fn();
   const actions = workspaceTeamActions({
-    workspaceId: target.id, canCreate: false, canChangeTeam: false,
+    workspaceId: target.id, canCreate: false, canChangeTeam,
     absenceTarget: () => current, flushDraft, acceptWorkspace, setNotice,
     run: async (_label, operation) => { await operation(signal, () => true); },
   });
   return { ...actions, signal, flushDraft, acceptWorkspace, setNotice, setCurrent: (value: typeof target | null) => { current = value; } };
 }
+
+it("posts registered sex and admission with the current saved revision when enrolling", async () => {
+  const state = setup(true);
+  const enrollment = { regimeModelId: "model", name: "Pessoa sintética", registration: "0012", sex: "M" as const, activeFrom: "2026-11-02" };
+  state.flushDraft.mockResolvedValueOnce(target);
+  vi.mocked(operationalCommand).mockResolvedValueOnce(result);
+  expect(await state.addEmployee(enrollment)).toBe(true);
+  expect(operationalCommand).toHaveBeenLastCalledWith({
+    action: "ADD_EMPLOYEE", ...enrollment, id: target.id, expectedRevision: target.revision,
+  }, state.signal);
+  expect(state.acceptWorkspace).toHaveBeenCalledWith(result);
+});
 
 describe("revisioned manual absence actions", () => {
   it("uses the saved revision, never autosaves edits and accepts a confirmed response", async () => {

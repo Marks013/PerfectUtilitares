@@ -5,7 +5,7 @@ from unittest.mock import patch
 from datetime import date, timedelta
 from ortools.sat.python import cp_model
 
-from solver import _feasibility_hints, admissible, certificate_authorizes, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
+from solver import _civil_rest, _feasibility_hints, admissible, certificate_authorizes, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
 from weekend_balance import weekend_objectives
 
 
@@ -615,6 +615,35 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(sunday_limit(person), 2)
         person["maxConsecutiveSundays"] = 1
         self.assertEqual(sunday_limit(person), 1)
+
+    def test_registered_sunday_rule_starts_on_december_thirteenth(self):
+        data = fixture(40, start_date="2026-12-07")
+        person = data["employees"][0]
+        person.update(sex="M", sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1)
+        self.assertEqual(sunday_limit(person, "2026-12-06"), 1)
+        self.assertEqual(sunday_limit(person, "2026-12-13"), 2)
+        person["history"][-1].update(kind="WORK", shiftId="day")
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-13", "kind": "WORK", "shiftId": "day", "locked": True}]
+        self.assert_feasible(solve(data))
+        person["sex"] = "F"
+        self.assertEqual(sunday_limit(person, "2026-12-13"), 1)
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
+    def test_overnight_saturday_counts_against_the_saved_sunday_boundary(self):
+        saturday, sunday = "2026-12-19", "2026-12-20"
+        for sex in ("F", "M"):
+            with self.subTest(sex=sex):
+                model = cp_model.CpModel()
+                person = fixture()["employees"][0]
+                person.update(sex=sex, sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1)
+                night = model.new_bool_var("overnight")
+                model.add(night == 1)
+                _civil_rest(model, person, [saturday, sunday], [saturday],
+                            {("p0", saturday): {"night": night}}, {}, {},
+                            {"2026-12-13": {"kind": "DUTY"}}, {},
+                            lambda _shift, _day: ({saturday, sunday},), {sunday})
+                result = cp_model.CpSolver().solve(model)
+                self.assertEqual(result, cp_model.INFEASIBLE if sex == "F" else cp_model.OPTIMAL)
 
     def test_cct_requires_certificate_for_sunday_and_holiday_work_is_informative_only(self):
         data = fixture(40)

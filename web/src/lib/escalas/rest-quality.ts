@@ -65,7 +65,7 @@ function groups(input: EscalaInput, summary: RestPairSummary) {
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person)) continue;
     const noClock = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
-    const key = JSON.stringify([noClock, person.sector, effectiveSundayLimit(person),
+    const key = JSON.stringify([noClock, person.sector, effectiveSundayLimit(person, input.endDate),
       noClock ? [] : weeks.map(week => effectiveWeeklyHours(person, week[0], input))]);
     result.set(key, (result.get(key) ?? 0) + (byPerson.get(person.id)?.adjustablePairs ?? 0));
   }

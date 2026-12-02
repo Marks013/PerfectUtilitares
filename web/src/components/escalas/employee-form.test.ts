@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee } from "./workspace-model";
 import { validateEmployeeForm } from "./employee-form";
-const person = () => ({ ...newEmployee(42, "day"), id: "person", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Função", activeFrom: "2020-01-01" });
+const person = () => ({ ...newEmployee(42, "day"), id: "person", registration: "001", name: "Pessoa sintética", sector: "Loja", role: "Função", activeFrom: "2020-01-01", sex: "F" as const });
 
 describe("employee form uses the canonical schema before applying", () => {
-  it("normalizes editable labels without inventing an admission date, dropping disabled rests or changing textual registration", () => {
-    const draft = { ...person(), name: "  Pessoa sintética  ", activeFrom: "", fixedRestSlots: [{ enabled: false, weekday: 1 }, { enabled: false, weekday: 6 }] as [{ enabled: boolean; weekday: number }, { enabled: boolean; weekday: number }] };
+  it("preserves missing admission and sex in an existing record while normalizing editable labels", () => {
+    const draft = { ...person(), name: "  Pessoa sintética  ", sex: undefined, activeFrom: "", fixedRestSlots: [{ enabled: false, weekday: 1 }, { enabled: false, weekday: 6 }] as [{ enabled: boolean; weekday: number }, { enabled: boolean; weekday: number }] };
     const original = structuredClone(draft), result = validateEmployeeForm(draft, [draft]);
     expect(result.errors).toEqual({});
     expect(result.employee).toMatchObject({ registration: "001", name: "Pessoa sintética", activeFrom: "", fixedRestSlots: draft.fixedRestSlots });
+    expect(result.employee?.sex).toBeUndefined();
     expect(draft).toEqual(original);
+  });
+  it("requires the registered sex and actual admission date for a new employee", () => {
+    const draft = { ...person(), sex: undefined, activeFrom: "" };
+    expect(validateEmployeeForm(draft, [])).toMatchObject({
+      employee: null, errors: { activeFrom: "Informe a data real de admissão.", sex: "Informe o sexo cadastral." },
+    });
+    expect(validateEmployeeForm(person(), []).employee).toMatchObject({ sex: "F", activeFrom: "2020-01-01" });
   });
   it.each(["1899-12-31", "2100-01-01", "2026-02-30", "not-a-date"])("keeps invalid admission %s in the form", activeFrom => {
     const result = validateEmployeeForm({ ...person(), activeFrom }, []);

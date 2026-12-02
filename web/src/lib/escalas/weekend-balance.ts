@@ -31,7 +31,7 @@ export function weekendBalance(input: EscalaInput, weekday: 5 | 6, assignments =
   for (const person of input.employees) {
     if (person.planningEnabled === false) continue;
     const noClock = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
-    const group = JSON.stringify([noClock, person.sector, effectiveSundayLimit(person),
+    const group = JSON.stringify([noClock, person.sector, effectiveSundayLimit(person, input.endDate),
       noClock ? [] : weeks.map(week => effectiveWeeklyHours(person, week[0], input))]);
     const rates = groups.get(group) ?? []; groups.set(group, rates);
     const available = days.filter(day => dayOfWeek(day) === weekday && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))

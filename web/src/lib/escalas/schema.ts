@@ -69,6 +69,7 @@ const manualShiftOverride = z.strictObject({
 
 export const escalaEmployeeSchema = z.strictObject({
   id: identifier, registration: label, name: label,
+  sex: z.enum(["M", "F"]).optional(),
   sector: z.string().trim().max(160), role: z.string().trim().max(160), weeklyHours,
   leadership: z.strictObject({ role: z.enum(["SECTOR", "BRANCH", "NONE"]), source: z.enum(["INFERRED", "MANUAL"]),
     sectors: z.array(label).max(250).refine(values => new Set(values).size === values.length, "Setores de responsabilidade duplicados"),

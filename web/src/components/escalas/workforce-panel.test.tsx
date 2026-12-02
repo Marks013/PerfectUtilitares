@@ -34,15 +34,16 @@ describe("workforce panel", () => {
     expect(html).toContain("todas as filiais");
     expect(html).toContain("com uma ou várias filiais");
     expect(html).toContain("independentemente da filial aberta");
+    expect(html).toContain("Sexo cadastral da equipe");
     expect(html).not.toContain("Base de pessoal · filial");
     expect(html).not.toContain("Confirmar importação");
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it("preserva na prévia de afastamentos os registros contabilizados por filial", async () => {
+  it("preserva na prévia os afastamentos por filial e a contagem separada das faltas ignoradas", async () => {
     const recordsByBranch = [{ branchCode: "02", rowCount: 1, openRowCount: 1 }, { branchCode: "03", rowCount: 1, openRowCount: 0 }];
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, recordsByBranch } })));
-    await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ recordsByBranch });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, recordsByBranch, ignoredAttendanceRows: 3 } })));
+    await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ rowCount: 2, recordsByBranch, ignoredAttendanceRows: 3 });
   });
 
   it("reads only the selected branch without copying reports or reasons to fields used by the UI", async () => {
@@ -50,6 +51,21 @@ describe("workforce panel", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(readWorkforce("2", signal)).resolves.toEqual(snapshot);
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/escalas/workforce?branchCode=02", { signal, cache: "no-store" });
+  });
+
+  it("reads the sex and admission date for manual editing and sends those fields when creating or updating a person", async () => {
+    const professional = { ...employee, sex: "F" as const };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...snapshot, people: [{ ...person, employee: professional }] }))
+      .mockImplementation(async () => Response.json({ revision: 4, changed: true }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(readWorkforce("02", signal)).resolves.toMatchObject({ people: [{ employee: professional }] });
+    await changeWorkforce("02", 3, { action: "CREATE_PERSON", ...professional }, signal);
+    await changeWorkforce("02", 4, { action: "UPDATE_PERSON", registration: employee.registration, sex: "M", activeFrom: "2026-12-02" }, signal);
+    const payloads = fetch.mock.calls.slice(1).map(([, request]) => JSON.parse(request.body));
+    expect(payloads).toEqual([
+      { action: "CREATE_PERSON", branchCode: "02", expectedRevision: 3, ...professional },
+      { action: "UPDATE_PERSON", branchCode: "02", expectedRevision: 4, registration: employee.registration, sex: "M", activeFrom: "2026-12-02" },
+    ]);
   });
 
   it.each([
@@ -101,11 +117,47 @@ describe("workforce panel", () => {
     { ...preview, canApply: false },
     { ...preview, changed: false },
     { ...preview, missingRegistrations: [{ line: 10, resolved: false }] },
+    { ...preview, missingEmployeeDetails: [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }] },
   ])("does not send a blocked, unchanged or incomplete import", blocked => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     expect(() => applyWorkforceImport(file, "EMPLOYEES", [], blocked, signal)).toThrow("Confira o arquivo");
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("requires a fresh preview of the filled employee details and binds them to the import confirmation", async () => {
+    const missingEmployeeDetails = [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }];
+    const initial = { ...preview, canApply: false, missingEmployeeDetails };
+    const checked = { ...preview, impactHash: "d".repeat(64), missingEmployeeDetails: [] };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: initial }))
+      .mockResolvedValueOnce(Response.json({ preview: checked }))
+      .mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
+    vi.stubGlobal("fetch", fetch);
+    const pending = await previewWorkforceImport(file, "EMPLOYEES", [], signal);
+    expect(pending.missingEmployeeDetails).toEqual(missingEmployeeDetails);
+    const employeeDetails = [{ branchCode: "02", registration: "0007", sex: "F" as const, activeFrom: "2026-12-01" }];
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], pending, signal, { employeeDetails })).toThrow("dados pendentes");
+    const ready = await previewWorkforceImport(file, "EMPLOYEES", [], signal, { employeeDetails });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await applyWorkforceImport(file, "EMPLOYEES", [], ready, signal, { employeeDetails });
+    const commands = fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command"))));
+    expect(commands).toEqual([
+      { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES" },
+      { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", employeeDetails },
+      { action: "IMPORT_APPLY", purpose: "EMPLOYEES", employeeDetails, expectedRevision: 3, impactHash: checked.impactHash },
+    ]);
+  });
+
+  it("preserves aggregate FPRE129 preview counters through explicit confirmation", async () => {
+    const result = { ...preview, matchedCount: 3, unmatchedCount: 1, updatedCount: 2 };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: result })).mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
+    vi.stubGlobal("fetch", fetch);
+    const checked = await previewWorkforceImport(file, "DEMOGRAPHICS", [], signal);
+    expect(checked).toEqual(result);
+    await applyWorkforceImport(file, "DEMOGRAPHICS", [], checked, signal);
+    expect(JSON.parse(String((fetch.mock.calls[1][1].body as FormData).get("command")))).toEqual({
+      action: "IMPORT_APPLY", purpose: "DEMOGRAPHICS", expectedRevision: 3, impactHash: checked.impactHash,
+    });
   });
 
   it("keeps a revision conflict visible to the user instead of retrying the write", async () => {
@@ -121,7 +173,7 @@ describe("workforce panel", () => {
     ] };
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: impact })).mockResolvedValueOnce(Response.json({ revision: 4, changed: true }));
     vi.stubGlobal("fetch", fetch);
-    const approved = await previewWorkforceImport(file, "EMPLOYEES", [], signal, "0007");
+    const approved = await previewWorkforceImport(file, "EMPLOYEES", [], signal, { sourceCompanyCode: "0007" });
     expect(approved.impactByBranch).toEqual(impact.impactByBranch);
     expect(() => applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, { sourceCompanyCode: "0007" })).toThrow("confirme separadamente");
     expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...approved, impactByBranch: [] }, signal, { confirmRemovals: true })).toThrow("confirme separadamente");

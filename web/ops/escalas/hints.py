@@ -562,6 +562,8 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
         return False
     known = {**prior, **proposed}
     first, last = min(proposed), max(proposed)
+    editable = set(proposed) - set(policy.get("_workbookHistoryDates", ()))
+    affected_civil_dates = set(editable)
     lower = (date.fromisoformat(first) - timedelta(days=21)).isoformat()
     upper = max([last, *(day for day in prior if day > last)])
     timeline = [(date.fromisoformat(lower) + timedelta(days=offset)).isoformat() for offset in range((date.fromisoformat(upper) - date.fromisoformat(lower)).days + 1)]
@@ -577,7 +579,7 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             window = timeline[index - 2:index + 1]
             if not all(known.get(day, {}).get('kind') == 'OFF' for day in window):
                 continue
-            mutable = any(day in proposed and day not in policy['closedDates']
+            mutable = any(day in editable and day not in policy['closedDates']
                           and day not in closed_holidays
                           and baseline.get((person['id'], day), {}).get('kind') not in ('ABSENCE', 'HOLIDAY')
                           and not baseline.get((person['id'], day), {}).get('locked')
@@ -586,9 +588,9 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             if mutable:
                 return False
     streak = 0
-    for day in timeline:
+    for index, day in enumerate(timeline):
         streak = streak + 1 if working(day) else 0
-        if streak > maximum:
+        if streak > maximum and any(value in editable for value in timeline[index - maximum:index + 1]):
             return False
     timed = []
     occupied = set()
@@ -606,29 +608,33 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             # A continuous paid span is conservative for overnight civil rest hints.
             for offset in range(start // 1440, (end - 1) // 1440 + 1):
                 civil = (date.fromisoformat(day) + timedelta(days=offset)).isoformat()
-                if civil != day and known.get(civil, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
+                if civil != day and (day in editable or civil in editable) and known.get(civil, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
                     return False
                 occupied.add(civil)
-        if day in proposed and entry["kind"] in ("WORK", "DUTY"):
+                if day in editable:
+                    affected_civil_dates.add(civil)
+        if day in editable and entry["kind"] in ("WORK", "DUTY"):
             if day in policy["closedDates"] or day in policy["holidayDates"] and day not in policy["authorizedHolidayDates"] and not policy["_simulation"]:
                 return False
-        if day in proposed and entry["kind"] == "OFF" and holiday_rest_forbidden(policy, day):
+        if day in editable and entry["kind"] == "OFF" and holiday_rest_forbidden(policy, day):
             return False
-        if (day in proposed and entry['kind'] == 'OFF'
+        if (day in editable and entry['kind'] == 'OFF'
                 and (saturday_rest_forbidden(policy, day, person, (baseline or {}).get((person['id'], day)))
                      or december_holiday_rest_forbidden(policy, person, day, (baseline or {}).get((person['id'], day))))):
             return False
-        if not fixed_weekend_profile(policy) and day in proposed and regular_rest(day) and person["offPattern"] == "CONSECUTIVE":
+        if not fixed_weekend_profile(policy) and day in editable and regular_rest(day) and person["offPattern"] == "CONSECUTIVE":
             adjacent = [(date.fromisoformat(day) + timedelta(days=delta)).isoformat() for delta in (-1, 1)]
             if not any(regular_rest(other) for other in adjacent):
                 # The last day's possible pair is checked once the next week is selected.
                 if day != last or final:
                     return False
-    sundays = [day for day in timeline if date.fromisoformat(day).weekday() == 6]
-    cap = sunday_limit(person)
-    for index in range(cap, len(sundays)):
+    sundays = sorted(day for day in set(timeline) | affected_civil_dates if date.fromisoformat(day).weekday() == 6)
+    for index, day in enumerate(sundays):
+        cap = sunday_limit(person, day)
+        if index < cap:
+            continue
         group = sundays[index - cap:index + 1]
-        if any(day in proposed for day in group) and sum(day in occupied for day in group) > cap:
+        if not affected_civil_dates.isdisjoint(group) and sum(day in occupied for day in group) > cap:
             return False
     timed.sort()
     for index, (day, start, end) in enumerate(timed):
@@ -636,7 +642,7 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             delta = (date.fromisoformat(next_day) - date.fromisoformat(day)).days
             if delta > 5:
                 break
-            if delta == 0 or not (day in proposed or next_day in proposed):
+            if delta == 0 or not (day in editable or next_day in editable):
                 continue
             gap = instant(next_day, next_start) - instant(day, end)
             if gap < policy["minInterShiftMinutes"]:

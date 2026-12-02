@@ -41,6 +41,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
   const block = (code: ImportSyncProblem["code"], message: string, extra: Partial<ImportSyncProblem> = {}) => blockers.push({ code, message, ...extra });
   const impact: ImportSyncPreview["impact"] = { people: { added: [], updated: [], removed: [], unchanged: [] }, absences: { added: [], removed: [], unchanged: [] }, assignments: [], references: [] };
   const corrections = new Map((command.registrationCorrections ?? []).map(row => [row.line, row.registration]));
+  const submittedDetails = new Map((command.employeeDetails ?? []).map(row => [row.registration, row]));
+  const missingEmployeeDetails: NonNullable<ImportSyncPreview["missingEmployeeDetails"]> = [];
   let missingRegistrations: ImportSyncPreview["missingRegistrations"];
   let layout: ImportSyncPreview["layout"] = "UNRECOGNIZED", sourcePeriod: ImportSyncPreview["coverage"]["sourcePeriod"] = null;
   if (!command.completeScopeConfirmed) block("COVERAGE_UNCONFIRMED", "Confirme que o arquivo cobre integralmente a filial e o intervalo informado.");
@@ -57,7 +59,9 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
   }
   if (command.purpose === "EMPLOYEES") {
     try {
-      const source = await previewEscalaImport(file.buffer, file.extension, { branchCode: input.branchCode, startDate: input.startDate, defaultWeeklyHours: input.defaultWeeklyHours, registrationCorrections: corrections, onLayoutRecognized: recognized => { layout = recognized; } });
+      const source = await previewEscalaImport(file.buffer, file.extension, { branchCode: input.branchCode, startDate: input.startDate,
+        defaultWeeklyHours: input.defaultWeeklyHours, registrationCorrections: corrections, allowMissingEmployeeDetails: true,
+        onLayoutRecognized: recognized => { layout = recognized; } });
       layout = source.report ? "FPRE136" : "ESCALA_TEMPLATE";
       missingRegistrations = source.replacement?.missingRegistrations;
       const correctedLines = new Map<string, number>();
@@ -90,6 +94,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       const outside = input.employees.filter(person => !eligible(person, command.startDate, command.endDate));
       const replacements: EscalaEmployee[] = [];
       const registrations = new Set([...input.employees, ...source.employees].map(person => person.registration));
+      const usedDetails = new Set<string>();
       let unknownAdmissions = 0;
       for (const row of source.employees) {
         const correctedLine = correctedLines.get(row.registration);
@@ -127,6 +132,23 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           block("SOURCE_IDENTITY", "A matrícula informada já pertence a um cadastro com outro nome. Confira a identificação no arquivo oficial.", { line: correctedLine });
           continue;
         }
+        const supplied = submittedDetails.get(row.registration);
+        if (supplied && !old) {
+          usedDetails.add(row.registration);
+          if (supplied.sex && row.sex || supplied.activeFrom && row.activeFrom) {
+            block("EMPLOYEE_DETAILS", "Preencha apenas os dados faltantes. A informação presente no arquivo deve ser corrigida no próprio arquivo.");
+            continue;
+          }
+          if (supplied.sex) row.sex = supplied.sex;
+          if (supplied.activeFrom) row.activeFrom = supplied.activeFrom;
+          if (!eligible(row, command.startDate, command.endDate)) {
+            block("OUTSIDE_BINDING", "A admissão informada está fora do período deste rascunho.");
+            continue;
+          }
+        }
+        if (!old && (!row.sex || !row.activeFrom)) {
+          missingEmployeeDetails.push({ registration: row.registration, name: row.name, needsSex: !row.sex, needsAdmission: !row.activeFrom });
+        }
         const next: EscalaEmployee = old ? structuredClone(old) : { ...row, id: `imp-sync-${hash(`${actor.tenantId}\0${current.id}\0${row.registration}\0${row.activeFrom}`).slice(0, 24)}` };
         if (!old && input.employees.some(person => person.id === next.id)) { block("ID_CONFLICT", "A identificação do novo vínculo colide com um registro atual."); continue; }
         const fields = source.replacement?.fieldsById[row.id] ?? [];
@@ -161,6 +183,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         if (!next.activeFrom) unknownAdmissions++;
         replacements.push(next);
       }
+      if (missingEmployeeDetails.length) block("EMPLOYEE_DETAILS", "Preencha o sexo cadastral e a data de admissão que faltam nos novos cadastros e confira o arquivo novamente.");
+      if (usedDetails.size !== submittedDetails.size) block("EMPLOYEE_DETAILS", "Os dados complementares devem corresponder a novos colaboradores deste arquivo.");
       if (unknownAdmissions) warnings.push({ code: "UNKNOWN_BINDING", message: `O FPRE136 não informa admissão. Vínculos sem data no cadastro: ${unknownAdmissions}. As admissões já cadastradas são preservadas.` });
       if (!replacements.length && !unresolvedIdentity) block("EMPTY_SOURCE", "Não há vínculos aplicáveis; nenhuma remoção será confirmada.");
       const removed = unresolvedIdentity ? [] : input.employees.filter(person => eligible(person, command.startDate, command.endDate) && !matched.has(person.id));
@@ -190,6 +214,10 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       if (!sourcePeriod || sourcePeriod.startDate > command.startDate || sourcePeriod.endDate < command.endDate || source.issues.some(issue => issue.code === "REPORT_PERIOD_CONFLICT")) block("SOURCE_PERIOD", "O período do relatório não comprova a cobertura solicitada.");
       if (!source.replacement || source.replacement.unrecognizedRows) block("SOURCE_PARTIAL", "Há linhas não reconhecidas. Exporte novamente o FPHI105 completo.");
       for (const match of source.replacement?.numericMatches ?? []) warnings.push({ code: "NUMERIC_REGISTRATION_MATCH", message: "Correspondência numérica de legado: confira a matrícula preservada.", ...match });
+      if (source.ignoredAttendanceRows) warnings.push({
+        code: "SOURCE_WARNING",
+        message: `${source.ignoredAttendanceRows} ${source.ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações.`,
+      });
       for (const issue of source.issues) {
         if (issue.code === "INVALID_COLUMNS" || issue.code === "INVALID_ABSENCE" || issue.code === "UNMATCHED_REGISTRATION" || issue.code === "AMBIGUOUS_REGISTRATION")
           block("SOURCE_PARTIAL", issue.message, { line: issue.line });
@@ -289,11 +317,13 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
     scope: { startDate: command.startDate, endDate: command.endDate },
     coverage: { completeScopeConfirmed: command.completeScopeConfirmed, sourcePeriod, basis: command.purpose === "ABSENCES" ? "REPORT_PERIOD_AND_ADMIN_DECLARATION" : "ADMIN_DECLARATION" },
     fileHash: hash(file.buffer), expectedImpactHash: "", canApply: blockers.length === 0 && !noChanges,
-    ...(missingRegistrations?.length ? { missingRegistrations } : {}), impact, blockers, warnings,
+    ...(missingRegistrations?.length ? { missingRegistrations } : {}),
+    ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}), impact, blockers, warnings,
     counts: { addedPeople: impact.people.added.length, updatedPeople: impact.people.updated.length, removedPeople: impact.people.removed.length, unchangedPeople: impact.people.unchanged.length, addedAbsenceDays: impact.absences.added.length, removedAbsenceDays: impact.absences.removed.length, unchangedAbsenceDays: impact.absences.unchanged.length, assignmentChanges: impact.assignments.length, blockers: blockers.length },
     effect: { nextStatus: "DRAFT", needsRegeneration: Boolean(noChanges ? input.needsRegeneration : parsed.needsRegeneration), approvalInvalidated: !noChanges && invalidatesApproval,
       ...(noChanges ? { noChanges: true } : {}), approvedPolicyVersionIdBefore: current.approvedPolicyVersionId, approvedPolicyVersionIdAfter: !noChanges && invalidatesApproval ? null : current.approvedPolicyVersionId } };
   preview.expectedImpactHash = hash(stableEscalaJson({ preview, candidate: parsed, authority, approvalState, extension: file.extension,
+    ...(submittedDetails.size ? { employeeDetails: [...submittedDetails.values()].sort((a, b) => a.registration.localeCompare(b.registration)) } : {}),
     ...(corrections.size ? { registrationCorrections: [...corrections].sort(([a], [b]) => a - b) } : {}) }));
   return { preview, candidate: parsed };
 }

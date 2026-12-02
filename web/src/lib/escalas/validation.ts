@@ -41,6 +41,7 @@ function addEmployeeEntry<T>(index: Map<string, T[]>, employeeId: string, value:
 export function validateEscala(rawInput: EscalaInput, options: {
   publishedSnapshot?: boolean;
   solverProposal?: boolean;
+  workbookReview?: boolean;
   restProtection?: RestProtection;
 } = {}): EscalaValidation {
   const parsed = escalaInputSchema.safeParse(rawInput);
@@ -132,6 +133,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
     days, visible, weekByDate,
     enforceRestSpacing: !options.publishedSnapshot,
     enforceSaturdayRest: options.solverProposal === true,
+    acceptLegacyWorkbookSundays: !options.solverProposal && options.workbookReview === true,
     restProtection,
   }));
   issues.push(...results.flatMap((result) => result.issues));
@@ -159,5 +161,5 @@ export function validateEscalaProposal(input: EscalaInput, restProtection?: Rest
 
 /** Reading or publishing a saved draft evaluates the same legacy rests for every role. */
 export function validateSavedEscala(input: EscalaInput, publishedSnapshot = false): EscalaValidation {
-  return validateEscala(input, { publishedSnapshot, restProtection: protectedRestFrom(input, "SAVED_REST") });
+  return validateEscala(input, { publishedSnapshot, workbookReview: Boolean(input.scheduleWorkbookDates), restProtection: protectedRestFrom(input, "SAVED_REST") });
 }

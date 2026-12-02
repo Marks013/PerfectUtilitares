@@ -21,6 +21,9 @@ const previewSchema = z.object({
   blockers: z.array(z.object({ code: z.enum(IMPORT_SYNC_BLOCKER_CODES), message: text, line: count.optional(), employeeId: text.optional(), date: date.optional() })),
   warnings: z.array(z.object({ code: z.enum(["SOURCE_WARNING", "NUMERIC_REGISTRATION_MATCH", "UNKNOWN_BINDING", "OUTSIDE_SCOPE"]), message: text, line: count.optional(), employeeId: text.optional() })),
   missingRegistrations: z.array(z.object({ line: count.positive(), name: text.min(1).max(160), sector: text.max(120), role: text.max(120), resolved: z.boolean() })).max(250).optional(),
+  missingEmployeeDetails: z.array(z.object({
+    registration: text.min(1).max(60), name: text.min(1).max(160), needsSex: z.boolean(), needsAdmission: z.boolean(),
+  }).refine(row => row.needsSex || row.needsAdmission)).max(250).optional(),
   counts: z.object({ addedPeople: count, updatedPeople: count, removedPeople: count, unchangedPeople: count, addedAbsenceDays: count, removedAbsenceDays: count, unchangedAbsenceDays: count, assignmentChanges: count, blockers: count }),
   effect: z.object({ nextStatus: z.literal("DRAFT"), needsRegeneration: z.boolean(), approvalInvalidated: z.boolean(), approvedPolicyVersionIdBefore: text.nullable(), approvedPolicyVersionIdAfter: text.nullable(), noChanges: z.literal(true).optional() }),
 });
@@ -41,6 +44,7 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
   const i = p.impact, n = p.counts;
   const corrections = new Set(command.registrationCorrections?.map(({ line }) => line));
   const missing = p.missingRegistrations ?? [];
+  const missingDetails = p.missingEmployeeDetails ?? [];
   const unresolved = missing.some(row => !row.resolved);
   const people = new Map((workspace.input.employees ?? []).map(person => [person.id, person.registration]));
   const preservedAbsences = new Set((workspace.input.assignments ?? []).filter(day => day.kind === "ABSENCE").map(day => JSON.stringify([day.employeeId, day.date])));
@@ -50,6 +54,8 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
     || command.purpose === "EMPLOYEES" && (command.startDate !== workspace.input.startDate || command.endDate !== workspace.input.endDate)
     || command.purpose === "ABSENCES" && (i.people.added.length + i.people.updated.length + i.people.removed.length > 0 || i.references.length > 0)
     || missing.length > 0 && (p.purpose !== "EMPLOYEES" || !["FPRE136", "ESCALA_TEMPLATE"].includes(p.layout))
+    || missingDetails.length > 0 && (p.purpose !== "EMPLOYEES" || !["FPRE136", "ESCALA_TEMPLATE"].includes(p.layout)
+      || p.canApply || p.effect.noChanges || new Set(missingDetails.map(row => row.registration)).size !== missingDetails.length)
     || new Set(missing.map(({ line }) => line)).size !== missing.length
     || missing.some(row => row.resolved && !corrections.has(row.line))
     || unresolved && n.removedPeople > 0
