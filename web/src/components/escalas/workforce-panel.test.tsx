@@ -31,6 +31,8 @@ describe("workforce panel", () => {
     expect(renderToStaticMarkup(<EscalaAccessProvider value={operator}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>)).toBe("");
     const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>);
     expect(html).toContain("Importações da empresa");
+    expect(html).toContain("todas as filiais");
+    expect(html).toContain("com uma ou várias filiais");
     expect(html).toContain("independentemente da filial aberta");
     expect(html).not.toContain("Base de pessoal · filial");
     expect(html).not.toContain("Confirmar importação");

@@ -115,7 +115,7 @@ class ModelRuleTests(unittest.TestCase):
         self.assertEqual(missing["status"], "INFEASIBLE")
         self.assertEqual(missing["assignments"], [])
 
-    def test_partial_workbook_does_not_reject_a_locked_historical_saturday_rest(self):
+    def test_partial_workbook_preserves_historical_and_locked_current_saturday_rests(self):
         data = fixture(start_date="2026-12-01")
         data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
                     restRulesVersion=3, generationMode="REST_ONLY")
@@ -153,11 +153,14 @@ class ModelRuleTests(unittest.TestCase):
         self.assertEqual(recalculated["assignments"][:12], original["assignments"])
         self.assertTrue(reused and reused[0], "A valid saved roster should be reused as the initial seed")
 
-        data["assignments"].append(dict(employeeId="p0", date="2026-12-19", kind="OFF", locked=True))
-        conflict = solve(data)
-        self.assertEqual(conflict["status"], "INFEASIBLE")
-        self.assertEqual(conflict["rejectionStage"], "INPUT_CHECK")
-        self.assertEqual(conflict["assignments"], [])
+        locked = dict(employeeId="p0", date="2026-12-19", kind="OFF", locked=True)
+        unlocked = dict(employeeId="p0", date="2026-12-26", kind="OFF")
+        data["assignments"].extend((locked, unlocked))
+        adapted = solve(data)
+        self.assertIn(adapted["status"], ("OPTIMAL", "FEASIBLE"), adapted)
+        self.assertEqual(adapted["assignments"][:12], original["assignments"])
+        self.assertIn(locked, adapted["assignments"])
+        self.assertIn({**unlocked, "kind": "WORK", "shiftId": "day"}, adapted["assignments"])
 
     def test_partial_workbook_ignores_old_violations_but_enforces_crossing_work_streak(self):
         data = fixture(weeks=2)

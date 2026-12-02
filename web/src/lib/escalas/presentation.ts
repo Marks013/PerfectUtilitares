@@ -1,4 +1,4 @@
-import { operationalDates } from "./dates";
+import { escalaDuration, operationalDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees } from "./order";
@@ -48,9 +48,7 @@ export function assignmentPresentation(employee: EscalaEmployee, date: string, a
   return code ? { code, description: `Turno planejado ${code}` } : { code: "NP", description: "Horário não processado: turno não encontrado; selecione um turno válido" };
 }
 
-export function escalaDuration(minutes: number): string {
-  return `${Math.floor(minutes / 60).toString().padStart(2, "0")}:${(minutes % 60).toString().padStart(2, "0")}`;
-}
+export { escalaDuration } from "./dates";
 
 function scheduleText(shift: EscalaShift, breaks: boolean) {
   return shift.segments.filter((segment) => breaks ? segment.kind !== "WORK" : segment.kind === "WORK")

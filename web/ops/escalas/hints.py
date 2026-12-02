@@ -63,10 +63,15 @@ def december_holiday_rest_forbidden(policy, person, day, old=None):
     return not (old and old['kind'] == 'OFF' and (old.get('locked') or policy.get('_generationMode') == 'HOURS_ONLY'))
 
 
-def saturday_rest_forbidden(policy, day, old=None):
-    """Apply v2 across the generated horizon; an old draft never waives it."""
-    return (not fixed_weekend_profile(policy) and policy.get('_restRulesVersion', 1) >= 2
-            and date.fromisoformat(day).weekday() == 5)
+def saturday_rest_forbidden(policy, day, person=None, old=None):
+    """Forbid newly chosen Saturday rests, not a person's imposed rest."""
+    if (fixed_weekend_profile(policy) or policy.get('_restRulesVersion', 1) < 2
+            or date.fromisoformat(day).weekday() != 5):
+        return False
+    if person is not None and 5 in person['fixedOffDays']:
+        return False
+    return not (old and old['kind'] == 'OFF'
+                and (old.get('locked') is True or policy.get('_generationMode') == 'HOURS_ONLY'))
 
 
 def _mixed_week_variants(entries, choices, metrics, baseline, pid, require_two=True):
@@ -150,7 +155,7 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         or baseline.get((pid, day), {}).get('locked') and baseline[pid, day]['kind'] in ('WORK', 'DUTY')
         or holiday_rest_forbidden(policy, day)
         or december_holiday_rest_forbidden(policy, person, day, baseline.get((pid, day)))
-        or saturday_rest_forbidden(policy, day, baseline.get((pid, day)))}
+        or saturday_rest_forbidden(policy, day, person, baseline.get((pid, day)))}
     if preserve_rest_pattern:
         saved_rests = {day for day in group if baseline.get((pid, day), {}).get('kind') == 'OFF'}
         forced.update(saved_rests)
@@ -610,7 +615,7 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
         if day in proposed and entry["kind"] == "OFF" and holiday_rest_forbidden(policy, day):
             return False
         if (day in proposed and entry['kind'] == 'OFF'
-                and (saturday_rest_forbidden(policy, day, (baseline or {}).get((person['id'], day)))
+                and (saturday_rest_forbidden(policy, day, person, (baseline or {}).get((person['id'], day)))
                      or december_holiday_rest_forbidden(policy, person, day, (baseline or {}).get((person['id'], day))))):
             return False
         if not fixed_weekend_profile(policy) and day in proposed and regular_rest(day) and person["offPattern"] == "CONSECUTIVE":

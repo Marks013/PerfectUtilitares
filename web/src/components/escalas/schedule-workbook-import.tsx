@@ -2,7 +2,7 @@
 
 import { ChevronDown, FileSpreadsheet } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand, type ScheduleWorkbookPreview } from "@/lib/escalas/schedule-workbook-contracts";
+import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand, type ScheduleWorkbookConflict, type ScheduleWorkbookDiagnostics, type ScheduleWorkbookPreview } from "@/lib/escalas/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, primaryClass } from "./controls";
@@ -15,7 +15,14 @@ type Props = {
   onApplied: () => void;
 };
 
-type WorkbookIssues = ReturnType<typeof scheduleWorkbookDiagnosticsSchema.parse>["issues"];
+type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
+type ImportError = { message: string; diagnostics?: ScheduleWorkbookDiagnostics };
+const sourceLabel = {
+  FILE: "Planilha",
+  RULE: "Regra da escala",
+  HISTORY: "Histórico do rascunho",
+  DRAFT: "Rascunho",
+};
 const periodLabel = {
   BEFORE: "Antes do intervalo",
   AFTER: "Depois do intervalo",
@@ -26,28 +33,55 @@ function markingLabel([firstIn, firstOut, secondIn, secondOut]: TurnoClockMarks)
   return secondOut === "00:00" ? `${firstIn}–${firstOut}` : `${firstIn}–${firstOut} / ${secondIn}–${secondOut}`;
 }
 
-function WorkbookError({ message, issues }: { message: string; issues: WorkbookIssues }) {
+function WorkbookChecks({ checks }: { checks: ScheduleWorkbookConflict[] }) {
+  return <ul className={styles.workbookChecks} aria-label="Motivos e orientações">
+    {checks.map(check => <li key={JSON.stringify(check)}>
+      <strong>{check.title}</strong>
+      <p className={styles.muted}>{sourceLabel[check.source]}{check.dates?.length
+        ? ` · ${check.dates.map(date => date.split("-").reverse().join("/")).join(", ")}` : ""}</p>
+      <p>{check.message}</p>
+      {check.action && <p><strong>Como corrigir.</strong> {check.action}</p>}
+    </li>)}
+  </ul>;
+}
+
+function WorkbookIssueDetails({ issue }: { issue: WorkbookIssue }) {
+  if (issue.checks?.length) return <WorkbookChecks checks={issue.checks} />;
+  return <div className={styles.workbookIssueDetails}>
+    <p className={styles.muted}>{sourceLabel[issue.source ?? "FILE"]}</p>
+    {issue.clock && <p>
+      Horário informado <strong>{markingLabel(issue.clock)}</strong>
+      {issue.workMinutes !== undefined && <> · Total de trabalho <strong>{clock(issue.workMinutes)}</strong></>}
+    </p>}
+    <p>{issue.message}</p>
+    {issue.periods?.length ? <ul className={styles.workbookList}>
+      {issue.periods.map(period => <li key={period.period}>
+        <strong>{periodLabel[period.period]}</strong> ({period.start}–{period.end}).
+        {" "}Duração <strong>{clock(period.minutes)}</strong>, com limite de <strong>{clock(period.maxMinutes)}</strong>.
+        {" "}Mantendo o início, o trecho deve terminar até <strong>{clock(parseClock(period.start) + period.maxMinutes)}</strong>.
+      </li>)}
+    </ul> : null}
+  </div>;
+}
+
+export function WorkbookError({ message, diagnostics }: ImportError) {
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { alert.current?.focus(); }, []);
+  const issuesByLine = new Map<number, WorkbookIssue[]>();
+  for (const issue of diagnostics?.issues ?? []) {
+    const lineIssues = issuesByLine.get(issue.line) ?? [];
+    lineIssues.push(issue);
+    issuesByLine.set(issue.line, lineIssues);
+  }
   return <div className={`${styles.feedback} ${styles.feedbackError}`}>
-    <p role="alert">{issues.length ? "A planilha precisa de ajustes antes de ser aplicada." : message}</p>
-    {issues.length > 0 && <>
-      <ul className={styles.workbookIssues} aria-label="Linhas a corrigir">
-        {issues.map(issue => <li key={`${issue.line}:${issue.clock?.join("|")}:${issue.message}`}>
-          <strong>Linha {issue.line}</strong>
-          {issue.clock && <p>
-            Horário informado <strong>{markingLabel(issue.clock)}</strong>
-            {issue.workMinutes !== undefined && <> · Total de trabalho <strong>{clock(issue.workMinutes)}</strong></>}
-          </p>}
-          {issue.periods?.length ? <ul className={styles.workbookList}>
-            {issue.periods.map(period => <li key={period.period}>
-              <strong>{periodLabel[period.period]}</strong> ({period.start}–{period.end}).
-              {" "}Duração <strong>{clock(period.minutes)}</strong>, com limite de <strong>{clock(period.maxMinutes)}</strong>.
-              {" "}Mantendo o início, o trecho deve terminar até <strong>{clock(parseClock(period.start) + period.maxMinutes)}</strong>.
-            </li>)}
-          </ul> : <p>{issue.message}</p>}
-        </li>)}
-      </ul>
-      <p className={styles.muted}>Revise as marcações e os horários indicados. Depois, confira a planilha novamente.</p>
-    </>}
+    <p ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
+    {diagnostics?.general?.length ? <WorkbookChecks checks={diagnostics.general} /> : null}
+    {issuesByLine.size > 0 && <ul className={styles.workbookIssues} aria-label="Linhas para conferir">
+      {[...issuesByLine].map(([line, issues]) => <li key={line}>
+        <strong>Linha {line}</strong>
+        {issues.map(issue => <WorkbookIssueDetails key={JSON.stringify(issue)} issue={issue} />)}
+      </li>)}
+    </ul>}
   </div>;
 }
 
@@ -58,8 +92,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
-  const [error, setError] = useState("");
-  const [issues, setIssues] = useState<WorkbookIssues>([]);
+  const [error, setError] = useState<ImportError>();
   const [completed, setCompleted] = useState(false);
   const busy = pending !== undefined;
   const helpId = `${id}-help`;
@@ -75,7 +108,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       : { ...target, action: "PREVIEW" };
     const controller = new AbortController();
     request.current = controller;
-    setError(""); setIssues([]); setPending(action);
+    setError(undefined); setPending(action);
     if (action === "PREVIEW") { setPreview(undefined); setConfirmed(false); }
     try {
       const data = new FormData();
@@ -90,8 +123,11 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       if (!response.ok) {
         if (response.status === 409) { setPreview(undefined); setConfirmed(false); }
         const diagnostics = scheduleWorkbookDiagnosticsSchema.safeParse(result?.error?.details);
-        if (diagnostics.success) setIssues(diagnostics.data.issues);
-        throw new Error(typeof result?.error?.message === "string" ? result.error.message : "Não foi possível ler a planilha. Confira o arquivo e tente novamente.");
+        setError({
+          message: typeof result?.error?.message === "string" ? result.error.message : "Não foi possível ler a planilha. Confira o arquivo e tente novamente.",
+          diagnostics: diagnostics.success ? diagnostics.data : undefined,
+        });
+        return;
       }
       if (action === "PREVIEW") {
         if (!result?.preview?.previewId || !Array.isArray(result.preview.newShifts) || !Array.isArray(result.preview.fixed)
@@ -101,7 +137,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         setCompleted(true); setPreview(undefined); onApplied();
       } else throw new Error("Não foi possível confirmar o resultado. Reabra a escala antes de tentar outra vez.");
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "A importação não foi concluída.");
+      if (!controller.signal.aborted) setError({ message: failure instanceof Error ? failure.message : "A importação não foi concluída." });
     } finally {
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setPending(undefined);
@@ -123,11 +159,11 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-describedby={helpId} disabled={disabled || busy} onChange={event => {
               const next = event.target.files?.[0];
-              setPreview(undefined); setConfirmed(false); setCompleted(false); setIssues([]);
+              setPreview(undefined); setConfirmed(false); setCompleted(false);
               if (next && (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 512 * 1024)) {
                 event.currentTarget.value = "";
-                setFile(undefined); setError("Escolha um arquivo XLSX de até 512 KB.");
-              } else { setFile(next); setError(""); }
+                setFile(undefined); setError({ message: "Escolha um arquivo XLSX de até 512 KB." });
+              } else { setFile(next); setError(undefined); }
             }} />
         </div>
         <button type="button" className={buttonClass} disabled={disabled || busy || !file || completed} onClick={() => void run("PREVIEW")}>
@@ -136,7 +172,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       </div>
       {disabled && <p className={styles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
       {pending && <p className={styles.feedbackText} role="status">{pending === "APPLY" ? "Aplicando ao rascunho…" : "Conferindo a planilha…"}</p>}
-      {error && <WorkbookError message={error} issues={issues} />}
+      {error && <WorkbookError {...error} />}
       {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>

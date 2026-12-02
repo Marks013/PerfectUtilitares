@@ -360,7 +360,7 @@ describe("independent Escalas validation", () => {
     input.assignments[4].shiftId = "late"; // Friday ends 23h.
     input.assignments[6] = { employeeId: "person-1", date: addDays(input.startDate, 6), kind: "WORK", shiftId: "day" }; // Sunday starts 08h.
     expect(codes(input)).toContain("WEEKLY_REST");
-    expect(validateEscala(input).issues.find((issue) => issue.code === "WEEKLY_REST")?.message).toContain("1980");
+    expect(validateEscala(input).issues.find((issue) => issue.code === "WEEKLY_REST")?.message).toContain("33:00");
   });
 
   it("does not use horizon midnight as a fictitious next return", () => {

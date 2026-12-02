@@ -1,9 +1,11 @@
 import { addDays, dayOfWeek } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
+import { assignmentKey } from "./manual-absence";
 
 /** Operational planning quality, not an assertion about legal rest entitlements. */
 export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
-  current: readonly EscalaAssignment[] = input.assignments.filter(record => record.employeeId === person.id)) {
+  current: readonly EscalaAssignment[] = input.assignments.filter(record => record.employeeId === person.id),
+  protectedDays?: ReadonlySet<string>) {
   if (person.planningEnabled === false || person.offMode !== "VARIABLE") return { adjacentPairs: 0, longWindows: [] as string[] };
   const records = new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])]
     .map(record => [record.date, record]));
@@ -11,7 +13,7 @@ export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
   const mutable = (day: string) => {
     const record = records.get(day);
     return Boolean(record && day >= input.startDate && day <= input.endDate && day >= person.activeFrom
-      && (!person.activeUntil || day <= person.activeUntil) && !record.locked
+      && (!person.activeUntil || day <= person.activeUntil) && !(protectedDays?.has(assignmentKey(record)) ?? record.locked)
       && record.kind !== "ABSENCE" && record.kind !== "HOLIDAY" && !closed.has(day)
       && !person.fixedOffDays.includes(dayOfWeek(day)));
   };

@@ -71,7 +71,6 @@ export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee
   const weekday = dayOfWeek(date);
   const slots = fixedRestSlots(person);
   if (slots.some(slot => slot.enabled && slot.weekday === weekday)) return { message: "Este dia da semana já é uma folga fixa." };
-  if (weekday === 5 && (input.restRulesVersion ?? 0) >= 2) return { message: "A regra da escala não permite fixar a folga no sábado." };
   const index = slots.findIndex(slot => !slot.enabled && slot.weekday === weekday);
   const empty = index === -1 ? slots.findIndex(slot => !slot.enabled && slot.weekday === null) : index;
   const available = empty === -1 ? slots.findIndex(slot => !slot.enabled) : empty;

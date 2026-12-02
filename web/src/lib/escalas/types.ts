@@ -179,8 +179,12 @@ export type EscalaIssue = {
   severity: "ERROR" | "PENDING" | "WARNING";
   employeeId?: string;
   date?: string;
+  /** Start of the sequence when date identifies the point where the rule was exceeded. */
+  periodStart?: string;
   /** End of a concrete affected interval, not the first day of a repeated warning. */
   periodEnd?: string;
+  /** Configured duration or limit used to distinguish overlapping duration checks. */
+  referenceMinutes?: number;
 };
 export type EscalaEmployeeSummary = {
   employeeId: string;

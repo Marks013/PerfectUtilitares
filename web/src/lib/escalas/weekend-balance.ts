@@ -1,9 +1,11 @@
 import { addDays, dateRange, dayOfWeek, planningWeekDates } from "./dates";
 import { effectiveSundayLimit, effectiveWeeklyHours } from "./labor-rules";
 import type { EscalaAssignment, EscalaInput } from "./types";
+import type { RestProtection } from "./validation";
 
 /** Comparable civil-weekend rates, including the processor's 21 known prior days. */
-export function weekendBalance(input: EscalaInput, weekday: 5 | 6, assignments = input.assignments): Map<string, number> {
+export function weekendBalance(input: EscalaInput, weekday: 5 | 6, assignments = input.assignments,
+  restProtection?: RestProtection): Map<string, number> {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const days = dateRange(input.startDate, input.endDate);
   const weeks = planningWeekDates(input);
@@ -34,10 +36,13 @@ export function weekendBalance(input: EscalaInput, weekday: 5 | 6, assignments =
     const rates = groups.get(group) ?? []; groups.set(group, rates);
     const available = days.filter(day => dayOfWeek(day) === weekday && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))
       .filter(day => {
-        const old = original.get(`${person.id}\0${day}`);
+        const key = `${person.id}\0${day}`;
+        const old = original.get(key);
+        const protectedRest = (restProtection?.lockedDays.has(key) ?? old?.locked)
+          || weekday === 5 && (input.restRulesVersion ?? 1) >= 2 && restProtection?.saturdayRests.has(key);
         return !input.policy.closedDates.includes(day) && !person.fixedOffDays.includes(weekday)
           && !(input.policy.holidayDates.includes(day) && !input.policy.authorizedHolidayDates.includes(day) && !input.simulation)
-          && old?.kind !== "ABSENCE" && !(old?.locked && old.kind === "OFF");
+          && old?.kind !== "ABSENCE" && !(old?.kind === "OFF" && protectedRest);
       });
     if (!available.length) continue;
     const prior = [...new Map([...(person.planningHistory ?? []), ...person.history].map(record => [record.date, record])).values()];

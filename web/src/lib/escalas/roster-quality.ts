@@ -9,7 +9,7 @@ import { preservesRestDistribution } from "./rest-quality";
 import { regularRestQuality } from "./rest-spacing";
 import { storeClosingMinutes } from "./store-hours";
 import type { EscalaInput, EscalaValidation } from "./types";
-import { validateEscalaProposal } from "./validation";
+import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "./validation";
 import { weekendBalance } from "./weekend-balance";
 import { effectiveWeeklyMinutes, effectiveWorkDayLimit } from "./labor-rules";
 import { isDecember2026Cutover, planningWeekStartsOn } from "./planning-calendar";
@@ -448,8 +448,8 @@ export function preservesAdmittedDecemberCoverage(merit: ReturnType<typeof compa
 export function isOperationallyReusable(validation: EscalaValidation): boolean {
   return validation.valid && !validation.issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "MEAL_INTERVAL_EXCESSIVE");
 }
-export function isReusableRoster(input: EscalaInput): boolean {
-  return operationalEscalaInput(input).assignments.length > 0 && isOperationallyReusable(validateEscalaProposal(input));
+export function isReusableRoster(input: EscalaInput, restProtection?: RestProtection): boolean {
+  return operationalEscalaInput(input).assignments.length > 0 && isOperationallyReusable(validateEscalaProposal(input, restProtection));
 }
 
 /** Reject an inferior complete candidate; never assemble unverified sector fragments. */
@@ -458,15 +458,15 @@ export type RosterSelectionReason = "REFERENCE_NOT_COMPARABLE" | "ROLE_TIME_COVE
   | "OPERATIONAL_IMPROVEMENT" | "REST_DISTRIBUTION" | "REST_WINDOW" | "SATURDAY_BALANCE" | "SUNDAY_BALANCE" | "ACCEPTED";
 export function selectVerifiedRoster(rawReference: EscalaInput, rawProposal: EscalaInput,
   onDecision?: (reason: RosterSelectionReason, regression?: RosterCoverageRegression) => void, coverageReference = rawReference, mode?: RosterCoverageMode,
-  presenceRepair = false): { input: EscalaInput; retainedReference: boolean } {
+  presenceRepair = false, restProtection = protectedRestFrom(rawReference)): { input: EscalaInput; retainedReference: boolean } {
   const decision = (retainedReference: boolean, reason: RosterSelectionReason, regression?: RosterCoverageRegression) => {
     onDecision?.(reason, regression);
     return { input: retainedReference ? rawReference : rawProposal, retainedReference };
   };
   const reference = operationalEscalaInput(rawReference), proposal = operationalEscalaInput(rawProposal);
   // First-time generation or an invalid old draft has no verified comparison incumbent.
-  if (!isReusableRoster(reference)) return decision(false, "REFERENCE_UNVERIFIED");
-  if (!isReusableRoster(proposal)) return decision(true, "PROPOSAL_INVALID");
+  if (!isReusableRoster(reference, restProtection)) return decision(false, "REFERENCE_UNVERIFIED");
+  if (!isReusableRoster(proposal, restProtection)) return decision(true, "PROPOSAL_INVALID");
   const assignments = new Map(rawProposal.assignments.map(record => [`${record.employeeId}\0${record.date}`, record]));
   const administrativeIds = new Set(rawReference.employees.filter(person => isAdministrativeEscalaSector(person.sector)).map(person => person.id));
   for (const old of rawReference.assignments) {
@@ -485,8 +485,8 @@ export function selectVerifiedRoster(rawReference: EscalaInput, rawProposal: Esc
   const afterLeaders = leaders(proposal);
   if ([...leaders(reference)].some(key => !afterLeaders.has(key))) return decision(true, "PRIORITY_LEADERSHIP");
   // Long regular-rest windows remain protected even during coverage recovery.
-  const beforePeople = new Map(reference.employees.map(person => [person.id, regularRestQuality(reference, person)]));
-  if (proposal.employees.some(person => regularRestQuality(proposal, person).longWindows.length > (beforePeople.get(person.id)?.longWindows.length ?? 0))) return decision(true, "REST_WINDOW");
+  const beforePeople = new Map(reference.employees.map(person => [person.id, regularRestQuality(reference, person, undefined, restProtection.lockedDays)]));
+  if (proposal.employees.some(person => regularRestQuality(proposal, person, undefined, restProtection.lockedDays).longWindows.length > (beforePeople.get(person.id)?.longWindows.length ?? 0))) return decision(true, "REST_WINDOW");
   // Mandatory rules (including manual minima, rest, hours and Saturday v2)
   // were independently validated above. Preserve actual daily service and
   // declared peak leadership, but do not turn an estimated zero-gap date or
@@ -494,9 +494,10 @@ export function selectVerifiedRoster(rawReference: EscalaInput, rawProposal: Esc
   if (comparison.improved) return decision(false, historicalComparison.comparable ? "OPERATIONAL_IMPROVEMENT" : "REFERENCE_NOT_COMPARABLE");
   // When operational coverage ties, retain the established quality policy.
   if (!(presenceRepair && mode === "DECEMBER_PRESENCE_PRIORITY" && isDecember2026Cutover(reference) && isDecember2026Cutover(proposal))
-    && !preservesRestDistribution(reference, proposal)) return decision(true, "REST_DISTRIBUTION");
+    && !preservesRestDistribution(reference, proposal, false, restProtection.lockedDays)) return decision(true, "REST_DISTRIBUTION");
   for (const weekday of [5, 6] as const) {
-    if (!noIncrease(weekendBalance(reference, weekday), weekendBalance(reference, weekday, proposal.assignments)))
+    if (!noIncrease(weekendBalance(reference, weekday, reference.assignments, restProtection),
+      weekendBalance(reference, weekday, proposal.assignments, restProtection)))
       return decision(true, weekday === 5 ? "SATURDAY_BALANCE" : "SUNDAY_BALANCE");
   }
   if (proposal.generationMode !== "HOURS_ONLY" && isDecember2026Cutover(proposal)) {

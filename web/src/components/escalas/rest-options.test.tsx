@@ -97,7 +97,8 @@ describe("independent explicit fixed rests", () => {
     input.restRulesVersion = 3;
     const employee = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 2 }, { enabled: true, weekday: 5 }]);
     const html = renderToStaticMarkup(<FixedRestFields input={input} employee={employee} onChange={vi.fn()} />);
-    expect(html).toContain("não permite folga comum no sábado"); expect(html).toContain("somam três descansos");
+    expect(html).toContain("A proposta automática mantém a folga fixa no sábado");
+    expect(html).toContain("somam três descansos");
     expect(employee.fixedOffDays).toEqual([2, 5]);
 
     const duplicate = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 2 }, { enabled: false, weekday: 2 }]);
@@ -106,18 +107,18 @@ describe("independent explicit fixed rests", () => {
     expect(duplicateHtml).toMatch(/<option(?=[^>]*value="2")(?=[^>]*disabled="")[^>]*>/);
     expect(duplicate.fixedOffDays).toEqual([2]);
   });
-  it("blocks new incompatible selections while retaining an existing Saturday only in its own slot", () => {
+  it("permite escolher sábado, impede duplicidade e respeita o fechamento de domingo", () => {
     const input = newInput("11", "Teste", "2026-12", 42);
-    const employee = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 5 }, { enabled: false, weekday: null }]);
-    const markup = () => renderToStaticMarkup(<FixedRestFields input={input} employee={employee} onChange={vi.fn()} />);
+    const employee = newEmployee(42);
+    const edited = withFixedRestSlots(employee, [{ enabled: true, weekday: 5 }, { enabled: false, weekday: null }]);
+    const markup = (employee: typeof edited) => renderToStaticMarkup(<FixedRestFields input={input} employee={employee} onChange={vi.fn()} />);
     const saturday = (html: string) => [...html.matchAll(/<option[^>]*value="5"[^>]*>/g)].map(([tag]) => tag);
-    const legacy = saturday(markup());
-    expect(legacy[0]).toContain('selected=""');
     input.restRulesVersion = 3;
-    const current = saturday(markup());
+    expect(saturday(markup(employee))).toEqual(['<option value="5">', '<option value="5">']);
+    const current = saturday(markup(edited));
     expect(current[0]).toContain('selected=""');
     expect(current[1]).toContain('disabled=""');
-    expect(employee.fixedOffDays).toEqual([5]);
+    expect(edited.fixedOffDays).toEqual([5]);
 
     input.branchCode = "02";
     const weekday = withFixedRestSlots(newEmployee(42), [{ enabled: true, weekday: 2 }, { enabled: false, weekday: null }]);

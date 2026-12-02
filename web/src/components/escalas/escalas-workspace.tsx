@@ -46,7 +46,7 @@ import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/
 import { ApprovedEmployeeForm, CreateApprovedPlan } from "./approved-forms";
 import { ApprovalAdministration } from "./approval-administration";
 import { OperatorAdministration } from "./operator-administration";
-import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
+import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 
 type Area = "team" | "generate" | "roster" | "coverage" | "review" | "adjustments";
 const AREAS: { id: Area; label: string }[] = [
@@ -409,7 +409,16 @@ export function EscalasWorkspace() {
             details.querySelector("summary")?.focus();
           }}>Abrir cadastros e afastamentos</button>
         </div>}
-        {importTeam && !globalTeam && workspace.status === "DRAFT" && <details className={styles.disclosure} open={!included || undefined}><summary className={styles.disclosureTrigger}>Importar ou atualizar arquivos da equipe</summary><div className={styles.stackSmall}>
+        {unrestricted && importTeam && <div className={styles.nextStep}>
+          <p className={styles.muted}>Um FPHI105 pode atualizar os afastamentos de várias filiais da empresa vinculada. Abra a importação e selecione Afastamentos.</p>
+          <button type="button" className={buttonClass} onClick={() => {
+            const imports = document.getElementById(COMPANY_IMPORTS_ID);
+            if (!(imports instanceof HTMLDetailsElement)) return;
+            imports.open = true;
+            imports.querySelector("select")?.focus();
+          }}>Abrir importação de todas as filiais</button>
+        </div>}
+        {importTeam && !globalTeam && workspace.status === "DRAFT" && <details className={styles.disclosure} open={!included || undefined}><summary className={styles.disclosureTrigger}>Substituir arquivos deste rascunho</summary><div className={styles.stackSmall}>
           <ImportEmployees workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
           <AbsenceImport workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
         </div></details>}

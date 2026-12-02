@@ -83,13 +83,24 @@ describe("monthly roster presentation order", () => {
       <CellEditor input={input} employee={employee} date={date} canSetFixedRest canUnlock={false}
         assignment={input.assignments.find(day => day.employeeId === employee.id && day.date === date)} onApply={vi.fn()} onCancel={vi.fn()} />
     </EscalaAccessProvider>);
+    const saturday = "2026-12-19";
+    input.restRulesVersion = 3;
+    input.scheduleWorkbookDates = ["2026-12-01", saturday];
     input.assignments = input.assignments.map(day => day.employeeId === employee.id && day.date === "2026-12-01"
       ? { ...day, locked: false } : day);
+    input.assignments.push({ employeeId: employee.id, date: saturday, kind: "WORK", shiftId: employee.shiftIds[0], locked: false });
     expect(editor(operator)).toContain("Marcar folga fixa às terças-feiras");
     expect(editor(admin)).toContain("Marcar folga fixa às terças-feiras");
     expect(editor({ ...operator, branches: [{ ...branch, capabilities: ["workspace.save", "schedule.apply"] }] })).not.toContain("Marcar folga fixa");
     expect(editor({ ...operator, branches: [{ ...branch, code: "07" }] })).not.toContain("Marcar folga fixa");
     expect(editor(admin, "2026-12-25")).not.toContain("Marcar folga fixa");
+    for (const access of [operator, admin]) {
+      const html = editor(access, saturday);
+      expect(html).toContain(">Marcar folga</button>");
+      expect(html).toContain("Marcar folga fixa aos sábados");
+      expect(html).toContain("A proposta automática mantém as folgas de sábado já fixas ou bloqueadas");
+    }
+    expect(editor({ ...operator, branches: [{ ...branch, code: "07" }] }, saturday)).not.toContain("Marcar folga");
   });
 
   it("não esconde a folga fixa no dia de trabalho quando duas folgas já estão marcadas", () => {

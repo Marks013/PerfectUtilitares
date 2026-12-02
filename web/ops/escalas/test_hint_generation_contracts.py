@@ -29,12 +29,16 @@ def context(data):
 
 
 class HintGenerationContractsTests(unittest.TestCase):
-    def test_v2_saved_saturday_off_is_not_fixed_as_comparable_seed(self):
+    def test_v2_seed_cannot_authorize_an_unlocked_saturday_off(self):
         data = fixture(40, weeks=6, start_date='2026-10-26')
         complete_baseline(data)
         data.update(restRulesVersion=2, visibleMonth='2026-11')
+        initial = copy.deepcopy(data['assignments'])
+        for entry in initial:
+            if date.fromisoformat(entry['date']).weekday() == 5:
+                entry['locked'] = True
         args = context(data)
-        self.assertFalse(_feasibility_hints(*args))
+        self.assertFalse(_feasibility_hints(*args, initial_assignments=initial))
         model, _, _, off, work, choices, *_ = args
         self.assertEqual(_seed_hint_state(model, off, work, choices), 'COMPLETE')
         values = dict(zip(model.proto.solution_hint.vars, model.proto.solution_hint.values))
@@ -55,10 +59,25 @@ class HintGenerationContractsTests(unittest.TestCase):
                 self.assertEqual(result['p0']['2026-11-07']['kind'], kind)
                 self.assertEqual(data, before)
 
+    def test_v2_balanced_seed_preserves_fixed_or_locked_saturday(self):
+        for fixed in (False, True):
+            with self.subTest(fixed=fixed):
+                data = fixture(40)
+                data['restRulesVersion'] = 2
+                day = '2026-11-07'
+                if fixed:
+                    data['employees'][0].update(offMode='MIXED', fixedOffDays=[5])
+                else:
+                    data['assignments'] = [{'employeeId': 'p0', 'date': day, 'kind': 'OFF', 'locked': True}]
+                _, people, dates, _, _, choices, active, baseline, metrics, policy = context(data)
+                result = balanced_rest_hints(people, dates, active, baseline, choices, metrics, policy, instant, sunday_limit)
+                self.assertEqual(result['p0'][day]['kind'], 'OFF')
+                self.assertEqual(sum(entry['kind'] == 'OFF' for entry in result['p0'].values()), 2)
+
     def test_hours_only_ignores_day_changing_initial_and_balanced_seeds(self):
         data = fixture(40)
         complete_baseline(data)
-        data['generationMode'] = 'HOURS_ONLY'
+        data.update(generationMode='HOURS_ONLY', restRulesVersion=2)
         initial = copy.deepcopy(data['assignments'])
         initial[3] = {'employeeId': 'p0', 'date': '2026-11-05', 'kind': 'OFF'}
         initial[5] = {'employeeId': 'p0', 'date': '2026-11-07', 'kind': 'WORK', 'shiftId': 'day'}
@@ -90,8 +109,9 @@ class HintGenerationContractsTests(unittest.TestCase):
     def test_v2_padding_hints_are_restricted_and_v1_saved_hints_unchanged(self):
         policy = {'_restRulesVersion': 2, '_visibleMonth': '2026-11'}
         for day in ('2026-10-31', '2026-12-05'):
-            for old in (None, {'kind': 'WORK'}, {'kind': 'OFF'}, {'kind': 'OFF', 'locked': True}):
-                self.assertTrue(saturday_rest_forbidden(policy, day, old))
+            for old in (None, {'kind': 'WORK', 'locked': True}, {'kind': 'OFF'}):
+                self.assertTrue(saturday_rest_forbidden(policy, day, old=old))
+            self.assertFalse(saturday_rest_forbidden(policy, day, old={'kind': 'OFF', 'locked': True}))
         data = fixture(40)
         complete_baseline(data)
         before = copy.deepcopy(data)

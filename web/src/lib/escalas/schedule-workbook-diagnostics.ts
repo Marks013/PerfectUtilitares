@@ -1,0 +1,103 @@
+import { dateRange, operationalDates } from "./dates";
+import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
+import type { EscalaInput, EscalaIssue } from "./types";
+
+const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates">> = {
+  FIVE_BY_TWO: { source: "FILE", title: "Distribuição da semana 5×2", action: "Confira as marcações de trabalho e as folgas dessa semana na aba Escala. Mantenha o feriado fechado como FE." },
+  WORK_STREAK: { source: "FILE", title: "Dias de trabalho seguidos", action: "Coloque uma folga antes de atingir o limite e confira o total de trabalho e folgas da semana." },
+  CONSECUTIVE_REST_LIMIT: { source: "FILE", title: "Folgas comuns seguidas", action: "Redistribua uma das folgas comuns para outro dia da semana. Preserve feriados, afastamentos e dias bloqueados." },
+  CONSECUTIVE_OFF: { source: "RULE", title: "Folgas precisam ficar juntas", action: "Coloque as folgas lado a lado se essa regra foi configurada para a pessoa." },
+  SUNDAY_ROTATION: { source: "RULE", title: "Domingos trabalhados seguidos", action: "Confira os domingos indicados e coloque uma folga em um dos domingos editáveis, conforme o cadastro." },
+  STORE_CLOSING_EXCEEDED: { source: "RULE", title: "Saída depois do fechamento", action: "Ajuste a coluna “Horário proposto” para encerrar até o fechamento, mantendo a carga de trabalho e o intervalo exigidos." },
+  DAILY_LIMIT: { source: "RULE", title: "Duração diária acima do limite", action: "Ajuste as marcações na coluna “Horário proposto”. A pausa não entra no total trabalhado." },
+  DISTRIBUTION_DAILY_LIMIT: { source: "RULE", title: "Duração diária acima do limite", action: "Ajuste as marcações na coluna “Horário proposto”. A pausa não entra no total trabalhado." },
+  MANUAL_SHIFT_WEEKLY_HOURS: { source: "RULE", title: "Horário diferente da jornada cadastrada", action: "Confira a carga desta pessoa e escolha, na coluna “Horário proposto”, um horário com a duração indicada." },
+  WEEKLY_LIMIT: { source: "RULE", title: "Carga semanal acima do limite", action: "Ajuste os dias trabalhados ou os horários dessa semana. Se o cadastro da jornada estiver errado, solicite a conferência da configuração aprovada." },
+  WEEKLY_MINUTES: { source: "RULE", title: "Carga semanal diferente do cadastro", action: "Confira a quantidade de dias trabalhados e a duração dos horários dessa semana." },
+  MEAL_INTERVAL: { source: "RULE", title: "Intervalo menor que o mínimo", action: "Ajuste a saída para a pausa e o retorno na coluna “Horário proposto”." },
+  MEAL_INTERVAL_EXCESSIVE: { source: "RULE", title: "Intervalo acima do permitido", action: "Ajuste a duração da pausa na coluna “Horário proposto” ou confira o acordo cadastrado com o administrador." },
+  INTER_SHIFT_REST: { source: "RULE", title: "Descanso entre jornadas", action: "Confira a saída do primeiro dia e a entrada do próximo dia trabalhado. Ajuste um horário editável para garantir o descanso indicado." },
+  WEEKLY_REST: { source: "RULE", title: "Descanso semanal insuficiente", action: "Confira o horário de saída antes da folga e o horário de retorno. Ajuste uma jornada editável para garantir o repouso indicado." },
+  FIXED_OFF: { source: "DRAFT", title: "Trabalho em folga fixa", action: "Marque F na data indicada ou confira a folga fixa cadastrada antes de importar." },
+  HOLIDAY_REST: { source: "RULE", title: "Folga em feriado de loja aberta", action: "Confira o calendário configurado e use outro dia para a folga semanal, conforme a regra da filial." },
+  HOLIDAY_CLOSURE: { source: "RULE", title: "Feriado de loja fechada", action: "Mantenha FE no feriado. Use F apenas para a folga semanal." },
+  CLOSED_DATE: { source: "RULE", title: "Trabalho em dia de fechamento", action: "Retire o trabalho da data fechada ou confira o calendário aprovado da filial." },
+  COVERAGE_DEFICIT: { source: "RULE", title: "Cobertura mínima da filial", action: "Confira a equipe e os horários previstos na faixa indicada. O mínimo foi cadastrado na filial." },
+  VARIABLE_REST_PATTERN_FIXED: { source: "DRAFT", title: "Folgas repetidas no cadastro variável", action: "Se os dias forem fixos, confira o cadastro. Se forem variáveis, redistribua as folgas nessas semanas." },
+};
+
+const dateLabel = (date: string) => date.split("-").reverse().join("/");
+
+function compactConflicts(issues: EscalaIssue[]): EscalaIssue[] {
+  const key = (issue: EscalaIssue, code = issue.code) => JSON.stringify([issue.employeeId, issue.date, code]);
+  const seen = new Map(issues.map(issue => [key(issue), issue]));
+  const compact: EscalaIssue[] = [];
+  const sequences = new Map<string, EscalaIssue>();
+  const lastRestWindow = new Map<string, number>();
+  for (const issue of [...issues].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""))) {
+    const daily = seen.get(key(issue, "DAILY_LIMIT"));
+    const distribution = seen.get(key(issue, "DISTRIBUTION_DAILY_LIMIT"));
+    const required = seen.get(key(issue, "MANUAL_SHIFT_WEEKLY_HOURS"))?.referenceMinutes;
+    const dailyLimit = daily?.referenceMinutes ?? Infinity;
+    const distributionLimit = distribution?.referenceMinutes ?? Infinity;
+    const limit = Math.min(dailyLimit, distributionLimit);
+    if (issue.code === "WEEKLY_MINUTES" && seen.has(key(issue, "WEEKLY_LIMIT"))) continue;
+    if ((issue.code === "DAILY_LIMIT" || issue.code === "DISTRIBUTION_DAILY_LIMIT") && required !== undefined && required <= limit) continue;
+    if (daily && distribution) {
+      if (issue.code === (dailyLimit <= distributionLimit ? "DISTRIBUTION_DAILY_LIMIT" : "DAILY_LIMIT")) continue;
+    }
+    if (issue.periodStart && ["WORK_STREAK", "SUNDAY_ROTATION"].includes(issue.code)) {
+      const id = JSON.stringify([issue.employeeId, issue.code, issue.periodStart]);
+      if ((sequences.get(id)?.date ?? "") < (issue.date ?? "")) sequences.set(id, issue);
+      continue;
+    }
+    if (issue.code === "CONSECUTIVE_REST_LIMIT" && issue.employeeId && issue.date && issue.periodEnd) {
+      const index = lastRestWindow.get(issue.employeeId);
+      const previous = index === undefined ? undefined : compact[index];
+      if (previous?.date && previous.periodEnd && issue.date <= previous.periodEnd && index !== undefined) {
+        const end = previous.periodEnd > issue.periodEnd ? previous.periodEnd : issue.periodEnd;
+        const count = dateRange(previous.date, end).length;
+        compact[index] = { ...previous, periodEnd: end, message: `Há ${count} folgas comuns seguidas, de ${dateLabel(previous.date)} a ${dateLabel(end)}. O limite da distribuição é de duas seguidas.` };
+        continue;
+      }
+      lastRestWindow.set(issue.employeeId, compact.length);
+    }
+    compact.push(issue);
+  }
+  return [...compact, ...sequences.values()].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+}
+
+export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: EscalaIssue[], lines: ReadonlyMap<string, number>): ScheduleWorkbookDiagnostics {
+  const scope = new Set(operationalDates(input));
+  const byLine = new Map<number | undefined, Map<string, ScheduleWorkbookConflict>>();
+  for (const issue of compactConflicts(issues)) {
+    const line = issue.employeeId ? lines.get(issue.employeeId) : undefined;
+    const remedy = remedies[issue.code] ?? { title: "Conflito com o planejamento", source: "DRAFT" as const };
+    const startsInHistory = Boolean(issue.periodStart && !scope.has(issue.periodStart));
+    const dates = issue.date && !issue.periodEnd && !issue.periodStart ? [issue.date] : undefined;
+    let message = issue.message;
+    if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES"].includes(issue.code)) {
+      message = `De ${dateLabel(issue.date)} a ${dateLabel(issue.periodEnd)}. ${message}`;
+    }
+    if (issue.periodStart && issue.date && ["INTER_SHIFT_REST", "WEEKLY_REST"].includes(issue.code)) {
+      message = `Entre ${dateLabel(issue.periodStart)} e ${dateLabel(issue.date)}. ${message}`;
+    }
+    if (startsInHistory && issue.periodStart) message += ` A conferência usa a marcação de ${dateLabel(issue.periodStart)} que já está salva, fora das datas importadas.`;
+    const check: ScheduleWorkbookConflict = {
+      ...remedy, message,
+      ...(startsInHistory ? { source: "HISTORY", action: "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
+      ...(dates ? { dates } : {}),
+    };
+    const group = byLine.get(line) ?? new Map<string, ScheduleWorkbookConflict>();
+    const key = JSON.stringify([check.source, check.title, check.message, check.action]);
+    const previous = group.get(key);
+    if (previous && dates) previous.dates = [...new Set([...(previous.dates ?? []), ...dates])].sort();
+    else if (!previous) group.set(key, check);
+    byLine.set(line, group);
+  }
+  const rows = [...byLine].flatMap(([line, checks]) => line === undefined ? [] : [{
+    line, message: "Confira os conflitos indicados para esta linha.", checks: [...checks.values()],
+  }]).sort((a, b) => a.line - b.line);
+  const general = byLine.get(undefined);
+  return { issues: rows, ...(general ? { general: [...general.values()] } : {}) };
+}

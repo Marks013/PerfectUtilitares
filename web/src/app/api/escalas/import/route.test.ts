@@ -196,9 +196,11 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(response.status).toBe(422);
     const { error } = await response.json();
     expect(error.code).toBe("ESCALA_WORKBOOK_CONFLICT");
-    expect(scheduleWorkbookDiagnosticsSchema.parse(error.details).issues).toEqual([
-      { line: 5, message: expect.stringMatching(/19\/12\/2026.+6 dias de trabalho.+13\/12\/2026/) },
-    ]);
+    const { issues } = scheduleWorkbookDiagnosticsSchema.parse(error.details);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ line: 5, checks: expect.arrayContaining([
+      expect.objectContaining({ source: "FILE", title: "Distribuição da semana 5×2", message: expect.stringMatching(/13\/12\/2026 a 19\/12\/2026.+6 dias de trabalho.+5 dias de trabalho/) }),
+    ]) });
     expect(JSON.stringify(error)).not.toMatch(/7618|Pessoa confidencial/);
     expect(mocks.save).not.toHaveBeenCalled();
   });

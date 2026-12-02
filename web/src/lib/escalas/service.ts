@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
 import { allowedBranches, branchPermission, EscalaError, requireEscalaPermission, type EscalaActor, type EscalaPermission } from "./access";
 import { escalaInputSchema } from "./schema";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
 import { compareBranches } from "./order";
@@ -71,7 +71,8 @@ function view(row: WorkspaceRow, input: EscalaInput, permission: EscalaPermissio
   if (row.status !== "PUBLISHED" && !input.needsRegeneration && workAfterStoreClosing(input).length)
     input = { ...input, needsRegeneration: true };
   return { id: row.id, revision: row.revision, status: row.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT", input,
-    validation: validateEscala(input, { publishedSnapshot: row.status === "PUBLISHED" }), ...permission, updatedAt: row.updatedAt.toISOString() };
+    validation: validateSavedEscala(input, row.status === "PUBLISHED"),
+    ...permission, updatedAt: row.updatedAt.toISOString() };
 }
 
 export async function listEscalas(actor: EscalaActor) {
@@ -356,7 +357,7 @@ export async function validateEscalaOperational(actor: EscalaActor, id: string, 
     if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
     assertEscalaOperationalInput(current.input, input, ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission(context, capability).allowed));
   }
-  return validateEscala(materializeManualShiftOverrides(input));
+  return validateSavedEscala(materializeManualShiftOverrides(input));
 }
 
 type PublishedDay = { date: string; signature: string; scheduled: boolean };
@@ -554,7 +555,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     if (!unchangedLateWork) throw new EscalaError(422, "ESCALA_CLOSING_EXCEEDED", `Há trabalho após o fechamento da loja (${storeClosingLabel(input)}). Ajuste a saída ou gere uma nova proposta antes de salvar. Os registros não foram alterados.`);
     input = { ...input, needsRegeneration: true };
   }
-  let validation = validateEscala(input);
+  let validation = validateSavedEscala(input);
   const status = publish ? "PUBLISHED" : "DRAFT";
   const alreadyPublished = publish && current.status === "PUBLISHED";
   const revision = expectedRevision + 1;
@@ -578,7 +579,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     if (workbook) {
       for (const capability of workbookCapabilities) await requireEscalaCapability(actor, capability, input.branchCode, tx);
       input = await workbook.bind(tx, input);
-      validation = validateEscala(input);
+      validation = validateSavedEscala(input);
     }
     await assertManualCatalogSelections(actor, input, current.input, tx, Boolean(workbook));
     if (absence) {
@@ -610,7 +611,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     if (publish) {
       input = await preservePublishedContinuity(tx, actor, id, input);
       if (workforce) await assertTransferredWorkDoesNotOverlap(tx, actor.tenantId, input, workforce.snapshot);
-      validation = validateEscala(input);
+      validation = validateSavedEscala(input);
       if (!validation.readyToPublish) throw new EscalaError(422, "ESCALA_NOT_READY", "A escala possui impedimentos ou pendências. Resolva a conferência antes de publicar.");
       if (workforce) restHiddenEmployeeIds = openEndedAbsenceEmployeeIds(input, workforce.snapshot);
     }

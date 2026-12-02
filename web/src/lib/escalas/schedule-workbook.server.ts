@@ -8,6 +8,7 @@ import { markingKey } from "./shift-catalog/domain";
 import { newWorkbookManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys } from "./schedule-workbook";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
+import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala } from "./validation";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
@@ -21,27 +22,17 @@ function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<R
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;
-  const people = new Map(after.employees.map(person => [person.id, person.registration]));
-  const lines = new Map(rows.map(row => [row.registration, row.line]));
-  const byLine = new Map<number, string[]>();
-  const general: string[] = [];
-  for (const issue of errors.values()) {
-    const registration = issue.employeeId && people.get(issue.employeeId);
-    const line = registration ? lines.get(registration) : undefined;
-    const date = issue.date ? issue.date.split("-").reverse().join("/") + ": " : "";
-    const message = date + issue.message;
-    if (line === undefined) general.push(message);
-    else byLine.set(line, [...(byLine.get(line) ?? []), message]);
-  }
-  const summary = byLine.size === 1 ? "Uma linha da planilha tem marcações incompatíveis com o rascunho."
-    : `${byLine.size} linhas da planilha têm marcações incompatíveis com o rascunho.`;
-  const message = [byLine.size ? summary : "", general[0]].filter(Boolean).join(" ");
-  if (!byLine.size) throw new EscalaError(422, "ESCALA_WORKBOOK_CONFLICT", message);
-  throw new ScheduleWorkbookContentError(message, {
-    issues: [...byLine].sort(([left], [right]) => left - right).map(([line, conflicts]) => ({ line,
-      message: conflicts.slice(0, 4).join(" ") + (conflicts.length > 4 ? ` Há mais ${conflicts.length - 4} marcações a conferir nesta linha.` : ""),
-    })),
-  }, "ESCALA_WORKBOOK_CONFLICT");
+  const registrations = new Map(rows.map(row => [row.registration, row.line]));
+  const lines = new Map(after.employees.flatMap(person => {
+    const line = registrations.get(person.registration);
+    return line === undefined ? [] : [[person.id, line] as const];
+  }));
+  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines);
+  const count = details.issues.length;
+  const message = count === 0 ? "A importação encontrou conflitos com o planejamento."
+    : count === 1 ? "A importação encontrou conflitos em uma linha."
+    : `A importação encontrou conflitos em ${count} linhas.`;
+  throw new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
 }
 
 export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {

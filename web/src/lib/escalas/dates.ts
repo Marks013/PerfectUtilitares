@@ -64,6 +64,10 @@ export function monthBounds(month: string): { startDate: string; endDate: string
 
 type PresentationPeriod = { startDate: string; endDate: string; visibleMonth?: string } & PlanningCalendar;
 
+export function escalaDuration(minutes: number): string {
+  return `${Math.floor(minutes / 60).toString().padStart(2, "0")}:${(minutes % 60).toString().padStart(2, "0")}`;
+}
+
 export function visibleDates(input: PresentationPeriod): string[] {
   if (input.visibleMonth) {
     const month = monthBounds(input.visibleMonth);

@@ -2152,6 +2152,34 @@ describe("manual employee removal", () => {
 });
 
 describe("canonical comparison composed with current operational authority", () => {
+  it("keeps implicitly locked Saturdays through preview, comparison, saving and reloading for a branch operator", async () => {
+    const draft = period("2026-11-02", 2);
+    draft.restRulesVersion = 3;
+    draft.policy.calendarMode = "MANUAL";
+    const { scoped, baseline } = scopedSavedFixture(true, draft);
+    const saturdays = baseline.assignments.filter(day => dayOfWeek(day.date) === 5);
+    for (const day of saturdays) delete day.locked;
+    mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: baseline.assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
+
+    const first = await generateEscala(scoped, "w1", 1);
+    expect(first.validation.valid).toBe(true);
+    expect(first.candidateReceipt).toBeDefined();
+    const repeated = await generateEscala(scoped, "w1", 1, {
+      comparisonReference: { input: first.proposalInput, receipt: first.candidateReceipt },
+    });
+    expect(repeated.comparison).toMatchObject({ admission: "ADMITTED" });
+    expect(repeated.proposalProof).toBeTypeOf("string");
+    const saved = await saveEscala(scoped, "w1", 1, repeated.proposalInput, false, { proposalProof: repeated.proposalProof });
+    expect(saved).toMatchObject({ revision: 2, validation: { valid: true } });
+    expect(saved.input.assignments.filter(day => dayOfWeek(day.date) === 5)).toEqual(saturdays);
+
+    mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2, startDate: draft.startDate, endDate: draft.endDate }));
+    mocks.revision.findUnique.mockResolvedValue({ ...version(saved.input, 2), approvedPolicyVersionId: "approval" });
+    const [operatorView, adminView] = await Promise.all([getEscala(scoped, "w1"), getEscala(actor, "w1")]);
+    expect(operatorView).toMatchObject({ revision: 2, validation: { valid: true } });
+    expect(adminView.validation).toEqual(operatorView.validation);
+  });
+
   it("rejects generation, a previously signed proposal and publication after the workforce base changes", async () => {
     const { scoped } = scopedComparisonFixture();
     const current = await mocks.workspace.findFirst();

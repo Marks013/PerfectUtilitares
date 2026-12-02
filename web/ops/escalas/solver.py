@@ -381,11 +381,6 @@ def retained_disabled_records(data):
             and (preserve_all or a.get('locked') or a['kind'] in ('ABSENCE', 'HOLIDAY'))]
 
 
-def _saturday_off_forbidden(data, day, old=None):
-    return saturday_rest_forbidden({'_restRulesVersion': data.get('restRulesVersion', 1),
-                                    'planningProfile': data['policy'].get('planningProfile')}, day, old)
-
-
 def _contract_conflict(started, message):
     response = _response('INFEASIBLE', [], started)
     response['rejectionStage'] = 'INPUT_CHECK'
@@ -426,11 +421,6 @@ def solve(data, control=None):
                     and not protected_kind and day not in holidays
                     and (old['kind'] == 'OFF') != (day in closed or date.fromisoformat(day).weekday() >= 5)):
                 return _contract_conflict(started, 'Há um dia protegido incompatível com as folgas fixas de sábado e domingo. A grade foi preservada.')
-            if (day not in workbook_history and _saturday_off_forbidden(data, day, old) and not protected_kind
-                    and day not in holidays
-                    and (5 in person['fixedOffDays']
-                         or old and old['kind'] == 'OFF' and (hours_only or old.get('locked')))):
-                return _contract_conflict(started, 'A regra de sábado sem folga conflita com uma folga fixa, bloqueada ou preservada pela opção Apenas horários. Revise a configuração ou escolha uma geração de folgas; nenhum dia foi desbloqueado.')
     response = _solve(data, control, started)
     # Only the authenticated elective presence pass may retry without the saved
     # reference. Mandatory demand rows and explicit coverage floors stay intact.
@@ -598,7 +588,7 @@ def _solve(data, control=None, started=None):
                 conflicts.track(model.add(work[key] == sum(current.values())), "AVAILABILITY")
             conflicts.track(model.add(work[key] + off[key] == (0 if absent or holiday else 1)), "AVAILABILITY")
             weekday = date.fromisoformat(day).weekday()
-            if not historical and _saturday_off_forbidden(data, day, old):
+            if not historical and saturday_rest_forbidden(policy, day, person, old):
                 conflicts.track(model.add(off[key] == 0), 'BLOCKS')
             if data.get('generationMode') == 'HOURS_ONLY':
                 conflicts.track(model.add(off[key] == int(old['kind'] == 'OFF')), 'BLOCKS')
@@ -735,6 +725,9 @@ def _solve(data, control=None, started=None):
                     preference_terms.append(-pair)
         for weekday in (5, 6):
             weekends = [d for d in active[pid] if date.fromisoformat(d).weekday() == weekday]
+            if (weekday == 5 and policy['_restRulesVersion'] >= 2
+                    and policy['_generationMode'] == 'HOURS_ONLY'):
+                weekends = [d for d in weekends if baseline[pid, d]['kind'] != 'OFF']
             historical, known = _historical_weekdays(prior, shifts, dates[0], weekday)
             available = available_weekends(person, weekends, baseline, policy)
             # Explicit unavailable dates are not opportunities or a rotation debt.
@@ -1405,7 +1398,7 @@ def _feasibility_hints(model, employees, dates, off, work, choices, active, base
                 return False
             if kind == 'OFF' and (holiday_rest_forbidden(policy, day)
                     or december_holiday_rest_forbidden(policy, person, day, prior)
-                    or saturday_rest_forbidden(policy, day, prior)):
+                     or saturday_rest_forbidden(policy, day, person, prior)):
                 return False
         return (kind in ('OFF', 'ABSENCE', 'HOLIDAY')
                 or kind == 'DUTY' and has_no_clock(person)

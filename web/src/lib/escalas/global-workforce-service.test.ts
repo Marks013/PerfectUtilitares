@@ -501,16 +501,25 @@ describe("serviço interno da base global de Escalas", () => {
     } });
   });
 
-  it("mostra as filiais de todos os registros FPHI105, inclusive afastamentos ainda não cadastrados", async () => {
+  it("confere e aplica um único FPHI105 de várias filiais da empresa vinculada", async () => {
     const secondRow = report("", "03").toString().split("\r\n").slice(2).join("\r\n")
       .replace('"0007"', '"0008"').replace('"09/12/2026"', '"21/12/2026"');
-    const summary = await previewEscalaWorkforceFphi105(admin, Buffer.from(`${report().toString()}\r\n${secondRow}`));
+    const file = Buffer.from(`${report().toString()}\r\n${secondRow}`);
+    const summary = await previewEscalaWorkforceFphi105(admin, file);
     expect(summary).toMatchObject({ rowCount: 2, openRowCount: 1, recordsByBranch: [
       { branchCode: "02", rowCount: 1, openRowCount: 0 },
       { branchCode: "03", rowCount: 1, openRowCount: 1 },
     ] });
     expect(summary.impactByBranch.map(branch => branch.branchCode)).toEqual(["02"]);
     expect(db.update).not.toHaveBeenCalled();
+    await expect(confirmEscalaWorkforceFphi105(admin, file, { expectedRevision: summary.revision, impactHash: summary.impactHash }))
+      .resolves.toEqual({ revision: 4, changed: true });
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(changes().snapshot.absences).toEqual(expect.arrayContaining([
+      { registration: "0007", startDate, endDate: "2026-12-11", source: "FPHI105" },
+      fixture().absences[1],
+      { registration: "0008", startDate: "2026-12-21", endDate: null, source: "FPHI105" },
+    ]));
   });
 
   it("recusa a confirmação com outro arquivo ou revisão e não grava", async () => {
@@ -542,6 +551,16 @@ describe("serviço interno da base global de Escalas", () => {
     db.find.mockResolvedValue({ revision: 3, snapshot: unbound });
     await expect(previewEscalaWorkforceFphi105(admin, report())).rejects.toMatchObject({
       code: "ESCALA_WORKFORCE_SOURCE_COMPANY_REQUIRED", status: 409,
+    });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("orienta quando o FPHI105 reúne empresas distintas, mesmo com a mesma matrícula", async () => {
+    const otherCompany = report("11/12/2026", "03").toString().replaceAll("0001", "0002");
+    const file = Buffer.from(`${report().toString()}\r\n${otherCompany}`);
+    await expect(previewEscalaWorkforceFphi105(admin, file)).rejects.toMatchObject({
+      code: "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES", status: 422,
+      message: expect.stringContaining("todas as filiais dessa empresa"),
     });
     expect(db.update).not.toHaveBeenCalled();
   });

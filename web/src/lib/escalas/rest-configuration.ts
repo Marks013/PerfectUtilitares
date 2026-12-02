@@ -69,7 +69,7 @@ export function applyBranchRestCalendar(input: EscalaInput): EscalaInput {
 }
 
 export function variableRestGroups(input: EscalaInput, person: EscalaEmployee,
-  baseline: readonly EscalaAssignment[] = input.assignments): string[][][] {
+  baseline: readonly EscalaAssignment[] = input.assignments, protectedDays?: ReadonlySet<string>): string[][][] {
   if (input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" || (input.restRulesVersion ?? 1) < 3 || input.generationMode === "HOURS_ONLY"
     || person.planningEnabled === false || person.offMode === "FIXED" || person.offPattern === "CONSECUTIVE") return [];
   const records = new Map(baseline.filter(item => item.employeeId === person.id).map(item => [item.date, item]));
@@ -86,7 +86,7 @@ export function variableRestGroups(input: EscalaInput, person: EscalaEmployee,
   for (const days of weeks.values()) {
     // Padding dates retain weekly rules but cannot disguise a fixed visible month.
     if (days.length !== 7 || days.some(day => !visible.has(day))) continue;
-    if (days.some(day => holidays.has(day) || records.get(day)?.locked
+    if (days.some(day => holidays.has(day) || (protectedDays?.has(`${person.id}\0${day}`) ?? records.get(day)?.locked)
       || records.get(day)?.kind === "ABSENCE" || records.get(day)?.kind === "HOLIDAY")) continue;
     const imposed = [...new Set([...person.fixedOffDays, ...days.filter(day => closed.has(day)).map(dayOfWeek)])].sort();
     if (imposed.length >= 2) continue;
@@ -97,7 +97,7 @@ export function variableRestGroups(input: EscalaInput, person: EscalaEmployee,
 }
 
 /** Independent check: repeated two-day patterns are not silently promoted to fixed arrangements. */
-export function variableRestIssues(input: EscalaInput): EscalaIssue[] {
+export function variableRestIssues(input: EscalaInput, protectedDays?: ReadonlySet<string>): EscalaIssue[] {
   const byPerson = new Map<string, Map<string, EscalaAssignment>>();
   for (const record of input.assignments) {
     const records = byPerson.get(record.employeeId) ?? new Map<string, EscalaAssignment>();
@@ -107,7 +107,7 @@ export function variableRestIssues(input: EscalaInput): EscalaIssue[] {
   for (const person of input.employees) {
     const records = byPerson.get(person.id);
     if (!records) continue;
-    for (const weeks of variableRestGroups(input, person)) {
+    for (const weeks of variableRestGroups(input, person, input.assignments, protectedDays)) {
       if (weeks.some(days => days.some(day => !records.has(day)))) continue;
       const shared = [0, 1, 2, 3, 4, 5, 6].filter(weekday => weeks.every(days =>
         days.some(day => dayOfWeek(day) === weekday && records.get(day)?.kind === "OFF")));

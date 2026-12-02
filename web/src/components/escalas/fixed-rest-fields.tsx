@@ -29,14 +29,12 @@ export function FixedRestFields({ employee, input, onChange }: {
     })}</ul>
   </div>;
   const sundayClosed = branchClosesOnSunday(input);
-  const noSaturdayRest = (input.restRulesVersion ?? 0) >= 2;
   return <fieldset className="space-y-3 sm:col-span-2 lg:col-span-3" aria-describedby={`${id}-help`}>
     <legend className="text-sm font-semibold">Folgas semanais deste colaborador</legend>
     <p id={`${id}-help`} className="text-sm text-[color:var(--app-muted)]">
-      Escolha um dia fixo ou deixe a folga no rodízio. A escolha vale para a próxima geração da escala.
+      Escolha um dia fixo ou deixe a folga no rodízio.
     </p>
     {sundayClosed && <p className="text-sm">A filial 02 fecha aos domingos. O domingo já conta como uma das duas folgas da semana.</p>}
-    {noSaturdayRest && <p className={styles.muted}>A regra atual não permite escolher o sábado como uma nova folga fixa.</p>}
     <div className="grid gap-4 sm:grid-cols-2">
       {SLOTS.map(({ label, index }) => {
         const slot = slots[index];
@@ -45,7 +43,6 @@ export function FixedRestFields({ employee, input, onChange }: {
         const choice = slot.enabled ? String(slot.weekday) : slot.weekday === null ? "" : "variable";
         function blocksChoice(weekday: number) {
           if (slot.enabled && slot.weekday === weekday) return false;
-          if (noSaturdayRest && weekday === 5) return true;
           if (!other.enabled) return false;
           return other.weekday === weekday || sundayClosed && weekday !== 6 && other.weekday !== 6;
         }
@@ -72,8 +69,8 @@ export function FixedRestFields({ employee, input, onChange }: {
         </Field>;
       })}
     </div>
-    {noSaturdayRest && slots.some(slot => slot.enabled && slot.weekday === 5) && <p role="status" className="text-sm">
-      A regra atual não permite folga comum no sábado. Esta escolha conflita com a geração; nenhum bloqueio será removido automaticamente.
+    {slots.some(slot => slot.enabled && slot.weekday === 5) && <p role="status" className="text-sm">
+      A proposta automática mantém a folga fixa no sábado e distribui as novas folgas pelos outros dias da semana.
     </p>}
     {sundayClosed && new Set([6, ...employee.fixedOffDays]).size > 2 && <p role="status" className="text-sm">
       Domingo fechado e os dois dias habilitados somam três descansos. Desabilite um dia ou inclua domingo entre as duas folgas fixas.

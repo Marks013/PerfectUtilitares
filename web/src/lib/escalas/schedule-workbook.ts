@@ -31,8 +31,8 @@ export class ScheduleWorkbookContentError extends EscalaError {
   }
 }
 
-function rowError(line: number, message: string, marks?: TurnoClockMarks) {
-  const issue: WorkbookIssue = { line, message };
+function rowError(line: number, message: string, marks?: TurnoClockMarks, source?: WorkbookIssue["source"]) {
+  const issue: WorkbookIssue = { line, message, ...(source ? { source } : {}) };
   if (marks) {
     const [before, after] = turnoClockWorkMinutes(marks);
     issue.clock = [...marks];
@@ -99,7 +99,7 @@ async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: 
   catch { return byPerson; }
   const application = hours[3]?.findIndex(cell => normalize(cell) === "aplicacao nas semanas");
   if (application === undefined || application < 0) return byPerson;
-  for (const row of hours.slice(4)) {
+  for (const [index, row] of hours.slice(4).entries()) {
     const registration = text(row[1]), marks = parseMarks(text(row[5]));
     if (!registration || !marks) continue;
     const clockMap = byPerson.get(registration) ?? new Map<string, TurnoClockMarks>();
@@ -109,7 +109,7 @@ async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: 
       const days = parsed[2].split(/,\s*/).map(part => /\s(\d{2})$/.exec(part)?.[1]);
       for (const date of dates.filter(date => weekLabel(weekStart(date, input)) === parsed[1] && days.includes(date.slice(8)))) {
         const old = clockMap.get(date);
-        if (old && markingKey(old) !== markingKey(marks)) throw workbookError(`Matrícula ${registration}: a aba Horarios informa dois horários para ${label(date)}.`);
+        if (old && markingKey(old) !== markingKey(marks)) throw workbookError(`A aba Horarios informa dois horários para ${label(date)}. Confira a linha ${index + 5} e as outras linhas da mesma pessoa.`);
         clockMap.set(date, marks);
       }
     }
@@ -223,7 +223,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const stats: ScheduleWorkbookStats = { people: 0, fixed: [], restChanges: 0, clockChanges: 0, preserved: 0 };
   for (const row of rows) {
     const original = employees.get(row.registration);
-    if (!original || !isEscalaPlanningParticipant(original)) throw rowError(row.line, "A matrícula desta linha não está na equipe ativa do rascunho.");
+    if (!original || !isEscalaPlanningParticipant(original)) throw rowError(row.line, "A matrícula desta linha não está na equipe ativa do rascunho. Confira a equipe da filial e o vínculo antes de importar.", undefined, "DRAFT");
     const partial = row.dates.length < dates.length;
     const rosterDay = (date: string) => saved.get(assignmentKey({ employeeId: original.id, date }));
     const protectedAssignment = (old: EscalaAssignment | undefined) => old && (old.locked || preserveImplicitLocks && old.locked !== false);
@@ -275,7 +275,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const key = markingKey(marks), real = catalog.get(key);
       if (real?.archived) {
         const label = real.code === null ? "O horário informado" : `O turno de código ${real.code}`;
-        throw rowError(row.line, `${label} foi retirado. Restaure-o no catálogo ou escolha outro horário.`, marks);
+        throw rowError(row.line, `${label} foi retirado. Restaure-o no catálogo ou escolha outro horário.`, marks, "DRAFT");
       }
       if (schedules.has(key) || excessiveBlocks.get(row.line)?.has(key)) continue;
       const aliases = local.get(key) ?? [];
@@ -343,8 +343,8 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const kind = off ? "OFF" : duty ? "DUTY" : "WORK";
       const shiftId = kind === "WORK" ? schedule?.shiftId ?? old?.shiftId : undefined;
       if (old?.kind === kind && old.shiftId === shiftId) continue;
-      if (protectedAssignment(old)) throw rowError(row.line, `${label(date)} está bloqueado. Mantenha a marcação do rascunho para esse dia.`);
-      if (off && holidays.has(date)) throw rowError(row.line, `${label(date)} é feriado. Mantenha a marcação do rascunho para esse dia.`);
+      if (protectedAssignment(old)) throw rowError(row.line, `${label(date)} está bloqueado. Mantenha a marcação do rascunho para esse dia.`, undefined, "DRAFT");
+      if (off && holidays.has(date)) throw rowError(row.line, `${label(date)} está cadastrado como feriado. Mantenha a marcação do rascunho para esse dia.`, undefined, "RULE");
       if (!off && kind === "WORK" && !shiftId) throw rowError(row.line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`);
       if (off !== (old?.kind === "OFF")) stats.restChanges++;
       if (kind === "WORK" && shiftId !== old?.shiftId) stats.clockChanges++;

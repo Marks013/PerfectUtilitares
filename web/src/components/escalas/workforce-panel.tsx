@@ -277,6 +277,8 @@ export function EscalaCompanyImports({ onChanged }: { onChanged: () => void | Pr
   return isEscalaAdministrator(access) && canDisplayEscalaAction(access, "import.manage") ? <CompanyImportForm onChanged={onChanged} /> : null;
 }
 
+export const COMPANY_IMPORTS_ID = "escala-importacoes-empresa";
+
 function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void> }) {
   const [file, setFile] = useState<File>();
   const [purpose, setPurpose] = useState<WorkforceImportPurpose>("EMPLOYEES");
@@ -352,10 +354,10 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     catch { setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho."); }
   }
 
-  return <details className={panelClass} aria-busy={disabled}>
-    <summary className={styles.disclosureTrigger}>Importações da empresa</summary>
+  return <details id={COMPANY_IMPORTS_ID} className={panelClass} aria-busy={disabled}>
+    <summary className={styles.disclosureTrigger}>Importações da empresa · todas as filiais</summary>
     <div className={styles.stackSmall}>
-    <p className={styles.muted}>Atualize equipes ou afastamentos na base da empresa, independentemente da filial aberta. Confira as filiais do arquivo antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
+    <p className={styles.muted}>Envie um relatório da empresa vinculada, com uma ou várias filiais, independentemente da filial aberta. Confira as filiais na prévia antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
     {busy && <p role="status">{busy}</p>}
     {error && <p ref={errorRef} tabIndex={-1} role="alert" className={styles.errorText}>{error}</p>}
     {notice && <p role="status" className={styles.muted}>{notice}</p>}
@@ -367,7 +369,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         }}>
           <option value="EMPLOYEES">Equipe</option><option value="ABSENCES">Afastamentos</option>
         </select>}</Field>
-        <Field label="Arquivo da base de pessoal" hint={purpose === "ABSENCES" ? "Relatório FPHI105 em CSV, até 512 KB." : "Relatório FPRE136 em CSV, até 512 KB."}>{id => <input key={`${fileId}:${purpose}`} id={id} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
+        <Field label="Arquivo da base de pessoal" hint={purpose === "ABSENCES" ? "FPHI105 em CSV, até 512 KB. Inclua as filiais no mesmo arquivo, mantendo o código oficial da empresa vinculada." : "Relatório FPRE136 em CSV, até 512 KB."}>{id => <input key={`${fileId}:${purpose}`} id={id} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
           setFile(event.target.files?.[0]); reset();
         }} />}</Field>
         {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>

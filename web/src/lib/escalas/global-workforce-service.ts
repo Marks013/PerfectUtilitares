@@ -410,9 +410,14 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   if (sourceCompanyCode === undefined) throw companyRequired();
   const report = parseFphi105Report(file);
   const companies = new Set(report.records.map(record => normalizeCompanyCode(record.companyCode)));
-  if (!report.records.length || report.issues.length || report.invalidRows || report.unrecognizedRows ||
-      companies.size !== 1) {
-    throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", "O relatório precisa estar íntegro e identificar uma única empresa.");
+  if (!report.records.length || report.issues.length || report.invalidRows || report.unrecognizedRows) {
+    const first = report.issues[0];
+    throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", first
+      ? `Linha ${first.line} do FPHI105. ${first.message}`
+      : "O arquivo está incompleto ou contém linhas que não pertencem ao FPHI105. Exporte o CSV completo da empresa vinculada, com todas as filiais desejadas.");
+  }
+  if (companies.size > 1) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES", "O arquivo reúne códigos oficiais de empresas diferentes. Envie um FPHI105 da empresa vinculada a esta base. O mesmo arquivo pode incluir todas as filiais dessa empresa.");
   }
   if (!companies.has(sourceCompanyCode)) throw companyMismatch();
   const people = new Map(current.snapshot.people.map((person) => [person.employee.registration, person]));
@@ -421,10 +426,10 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const existing = new Map(current.snapshot.absences.map(event => [eventKey(event.registration, event.startDate), event]));
   const reportBranches = new Map<string, string>();
   const recordsByBranch = new Map<string, { branchCode: string; rowCount: number; openRowCount: number }>();
-  const records = report.records.map(({ registration, startDate, endDate, branchCode, employmentType }) => {
+  const records = report.records.map(({ line, registration, startDate, endDate, branchCode, employmentType }) => {
     const person = people.get(registration);
     if (!person) {
-      throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION", "O relatório contém matrícula que não pertence à base global.");
+      throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION", `Linha ${line} do FPHI105. A matrícula não foi encontrada na base da empresa. Confira a matrícula e o cadastro da pessoa antes de tentar novamente.`);
     }
     const previousType = employmentTypes.get(registration);
     const sourceBranch = branchCode ? canonicalBranchCode(branchCode) : undefined;
@@ -437,7 +442,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
     if ((sourceBranch !== undefined && sourceBranch !== person.branchCode && !historicalReturn) ||
         (sourceBranch !== undefined && previousBranch !== undefined && previousBranch !== sourceBranch) ||
         (previousType !== undefined && previousType !== employmentType)) {
-      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION", "O relatório contém vínculos ou filiais ambíguos.");
+      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION", `Linha ${line} do FPHI105. A filial ou o vínculo da matrícula não coincide com a base ou com outra linha do arquivo. Confira o cadastro e a seção da filial no relatório.`);
     }
     if (sourceBranch !== undefined) reportBranches.set(key, sourceBranch);
     employmentTypes.set(registration, employmentType);

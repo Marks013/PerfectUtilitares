@@ -35,11 +35,10 @@ describe("monthly roster editing and operational feedback", () => {
     expect(input.assignments[0].kind).toBe("WORK");
   });
 
-  it("impede manter uma terceira folga, fixar sábado restrito e editar fora do recorte", () => {
+  it("preserva o fechamento de domingo, o limite de folgas e o recorte", () => {
     const input = sample();
     const person = { ...input.employees[0], offMode: "MIXED" as const, fixedOffDays: [1] };
     expect(rosterFixedRestOption({ ...input, branchCode: "02" }, person, "2026-11-04")?.message).toContain("domingo fechado");
-    expect(rosterFixedRestOption({ ...input, restRulesVersion: 3 }, person, "2026-11-07")?.message).toContain("sábado");
     expect(rosterFixedRestOption({ ...input, generationMode: "HOURS_ONLY" }, person, "2026-11-04")).toBeNull();
     expect(rosterFixedRestOption({ ...input, scheduleWorkbookDates: ["2026-11-13"] }, person, "2026-11-04")).toBeNull();
     input.assignments.push(
@@ -51,6 +50,19 @@ describe("monthly roster editing and operational feedback", () => {
     expect(rosterFixedRestOption(input, variable, "2026-11-04")?.employee?.fixedOffDays).toEqual([2]);
     input.assignments.push({ employeeId: person.id, date: "2026-11-06", kind: "OFF", locked: false });
     expect(rosterFixedRestOption(input, variable, "2026-11-03")?.message).toContain("mais de duas folgas");
+  });
+
+  it.each([false, true])("registra sábado fixo e preserva as outras marcações (edição pela filial: %s)", branchScoped => {
+    const input = sample(), person = input.employees[0];
+    const date = "2026-11-07";
+    input.restRulesVersion = 3;
+    input.scheduleWorkbookDates = ["2026-11-03", date];
+    input.assignments.push({ employeeId: person.id, date, kind: "WORK", shiftId: person.shiftIds[0], locked: false });
+    const edited = applyRosterFixedRest(input, person.id, date, undefined, branchScoped);
+    expect(edited.employees[0].fixedOffDays).toEqual([5]);
+    expect(edited.assignments.filter(day => day.date !== date)).toEqual(input.assignments.filter(day => day.date !== date));
+    expect(edited.assignments.find(day => day.date === date)).toMatchObject({ kind: "OFF", locked: false });
+    expect(input.assignments.find(day => day.date === date)?.kind).toBe("WORK");
   });
 
   it.each(["WORK", "EMPTY"] as const)("fixa uma nova folga em %s apenas com substituição explícita no mesmo bloco", original => {

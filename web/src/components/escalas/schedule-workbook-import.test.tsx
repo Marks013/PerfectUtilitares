@@ -1,0 +1,54 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
+import { WorkbookError } from "./schedule-workbook-import";
+
+describe("diagnósticos da importação de escala", () => {
+  it("conserva o alerta do servidor e mostra todos os motivos junto à linha com origem, datas e ação", () => {
+    const message = "Confira uma linha e a cobertura da filial.";
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      general: [{ source: "RULE", title: "Cobertura", message: "Falta um caixa na abertura.", action: "Confira a equipe da manhã." }],
+      issues: [
+        { line: 26, message: "Distribuição de folgas", checks: [
+          { source: "FILE", title: "Folgas na semana", message: "Foram marcadas três folgas." },
+          { source: "HISTORY", title: "Domingos seguidos", message: "O domingo anterior já estava trabalhado.", dates: ["2026-12-06", "2026-12-13"] },
+          { source: "DRAFT", title: "Dia protegido", message: "O rascunho já tem um afastamento." },
+          { source: "RULE", title: "Carga semanal", message: "A semana ficou com 33h36.", action: "Confira as folgas da semana." },
+          { source: "RULE", title: "Fechamento", message: "O turno termina às 20:30." },
+        ] },
+        { line: 26, message: "Confira o intervalo desta jornada." },
+      ],
+    });
+    const html = renderToStaticMarkup(<WorkbookError message={message} diagnostics={diagnostics} />);
+
+    expect(html).toMatch(/role="alert" tabindex="-1">Confira uma linha e a cobertura da filial/);
+    expect(html.match(/Linha 26/g)).toHaveLength(1);
+    expect(html).toContain("Histórico do rascunho · 06/12/2026, 13/12/2026");
+    expect(html).toContain("Regra da escala");
+    expect(html).toContain("Planilha");
+    expect(html).toContain("Rascunho");
+    expect(html).toContain("Confira as folgas da semana.");
+    expect(html).toContain("Confira a equipe da manhã.");
+    expect(html).toContain("O turno termina às 20:30.");
+    expect(html).toContain("Confira o intervalo desta jornada.");
+  });
+
+  it("exibe alertas gerais sem linha e mantém os detalhes do limite por período dos erros legados", () => {
+    const general = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: [],
+      general: [{ source: "DRAFT", title: "Afastamento existente", message: "Confira os registros do rascunho." }],
+    });
+    const html = renderToStaticMarkup(<WorkbookError message="Confira o rascunho." diagnostics={general} />);
+    expect(html).toContain("Confira os registros do rascunho.");
+    expect(html).not.toContain("Linhas para conferir");
+
+    const legacy = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: [{ line: 18, message: "Corrija o Horário proposto.", clock: ["08:00", "13:15", "14:15", "17:00"], workMinutes: 480,
+        periods: [{ period: "BEFORE", start: "08:00", end: "13:15", minutes: 315, maxMinutes: 300 }] }],
+    });
+    const legacyHtml = renderToStaticMarkup(<WorkbookError message="Há um trecho acima do limite." diagnostics={legacy} />);
+    for (const value of ["Linha 18", "Antes do intervalo", "08:00–13:15", "05:15", "05:00", "terminar até <strong>13:00</strong>"]) {
+      expect(legacyHtml).toContain(value);
+    }
+  });
+});

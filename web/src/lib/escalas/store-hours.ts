@@ -1,6 +1,6 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { canonicalBranchCode } from "./branch-code";
-import { workbookHistoryDates } from "./dates";
+import { escalaDuration, workbookHistoryDates } from "./dates";
 import type { EscalaInput, EscalaShift } from "./types";
 
 /** Operational closing, independent of labor authorizations and imported clock references. */
@@ -15,6 +15,14 @@ export function storeClosingLabel(input: Pick<EscalaInput, "branchCode" | "store
 
 export function fitsStoreClosing(shift: EscalaShift, closing: number): boolean {
   return shift.segments.every(segment => segment.start >= 0 && segment.end <= closing);
+}
+
+export function storeClosingIssueMessage(input: Pick<EscalaInput, "branchCode" | "storeClosingMinutes">, shift?: EscalaShift): string {
+  const finish = shift && Math.max(...shift.segments.map(segment => segment.end));
+  const ending = finish !== undefined && Number.isFinite(finish)
+    ? `O horário termina às ${escalaDuration(finish % 1440)}${finish >= 1440 ? " do dia seguinte" : ""}.`
+    : "O horário termina após o fechamento.";
+  return `${ending} O fechamento configurado é às ${storeClosingLabel(input)}.`;
 }
 
 /** Check actual included workdays only; imported references and attendance history remain unchanged. */

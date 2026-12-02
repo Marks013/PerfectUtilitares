@@ -4,7 +4,7 @@ import { EscalaError } from "./errors";
 import { escalaInputSchema } from "./schema";
 import { candidateReferenceSignature } from "./solver-transport";
 import { compareRosterCoverage, isOperationallyReusable, selectVerifiedRoster, type RosterCoverageMode } from "./roster-quality";
-import { validateEscalaProposal } from "./validation";
+import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "./validation";
 import { applyBranchRestCalendar, branchClosesOnSunday } from "./rest-configuration";
 import { matchesRestOnlyReferences } from "./generation";
 import { preservesWorkbookHistory } from "./generation-references";
@@ -14,7 +14,7 @@ import type { EscalaCandidateComparison, EscalaCandidateReceipt } from "./candid
 import type { EscalaInput } from "./types";
 
 type Scope = { tenantId: string; owner: string; workspaceId: string; revision: number };
-type Admission = { input?: EscalaInput; comparison: EscalaCandidateComparison };
+type Admission = { input?: EscalaInput; comparison: EscalaCandidateComparison; restProtection?: RestProtection };
 const TTL = 15 * 60_000;
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const receiptSchema = z.object({ version: z.literal(1), workspaceId: z.string().min(1).max(100), revision: z.number().int().min(1),
@@ -45,7 +45,8 @@ export function issueCandidateReceipt(scope: Scope, base: EscalaInput, context: 
   return { ...receipt, signature: signature(scope, receipt) };
 }
 
-export function admitCandidateReference(value: unknown, scope: Scope, base: EscalaInput, context: EscalaInput, now = Date.now()): Admission {
+export function admitCandidateReference(value: unknown, scope: Scope, base: EscalaInput, context: EscalaInput,
+  now = Date.now(), restProtection?: RestProtection): Admission {
   if (value === undefined) return unused("NOT_PROVIDED");
   const parsed = referenceSchema.safeParse(value);
   if (!parsed.success) throw invalid();
@@ -69,9 +70,10 @@ export function admitCandidateReference(value: unknown, scope: Scope, base: Esca
     const next = days.get(JSON.stringify([old.employeeId, old.date]));
     return next?.kind !== old.kind || next.locked !== old.locked || next.shiftId !== old.shiftId || next.absenceSource !== old.absenceSource;
   })) return unused("INCOMPATIBLE", "PROTECTED_ASSIGNMENT_CHANGED");
-  if (!isOperationallyReusable(validateEscalaProposal(input)) || !matchesRestOnlyReferences(context, input.assignments)
+  const protection = restProtection ?? protectedRestFrom(context);
+  if (!isOperationallyReusable(validateEscalaProposal(input, protection)) || !matchesRestOnlyReferences(context, input.assignments)
     || !matchesHoursOnlyAssignments(context, input) || manualAssignmentIssues(input, context.assignments).length) return unused("INCOMPATIBLE", "REFERENCE_NOT_REUSABLE");
-  return { input, comparison: { admission: "ADMITTED", selection: "NOT_USED" } };
+  return { input, comparison: { admission: "ADMITTED", selection: "NOT_USED" }, restProtection: protection };
 }
 
 export function selectCandidateReference(admitted: Admission, candidate: EscalaInput, ruler: EscalaInput, mode?: RosterCoverageMode,
@@ -88,7 +90,8 @@ export function selectCandidateReference(admitted: Admission, candidate: EscalaI
   let reason = "ACCEPTED";
   const preferPreviousPresence = presenceOrder === "PREVIOUS";
   const selected = selectVerifiedRoster(preferPreviousPresence ? candidate : admitted.input,
-    preferPreviousPresence ? admitted.input : candidate, value => { reason = value; }, effectiveRuler, mode, presenceOrder !== undefined);
+    preferPreviousPresence ? admitted.input : candidate, value => { reason = value; }, effectiveRuler, mode, presenceOrder !== undefined,
+    admitted.restProtection);
   const retainedPrevious = preferPreviousPresence ? !selected.retainedReference : selected.retainedReference;
   return { input: selected.input, comparison: { admission: "ADMITTED", selection: retainedPrevious ? "REFERENCE_RETAINED" : "CANDIDATE_SELECTED", reason } };
 }

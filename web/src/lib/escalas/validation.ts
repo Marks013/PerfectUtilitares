@@ -1,7 +1,7 @@
 import type { EscalaInput, EscalaIssue, EscalaValidation } from "./types";
 import { applyBranchRestCalendar, variableRestIssues } from "./rest-configuration";
 import { isHoursReferenceOnly, validateHoursReferences } from "./hours-reference";
-import { absoluteMinute, dateRange, operationalDates, weekStart } from "./dates";
+import { absoluteMinute, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
 import { escalaInputSchema } from "./schema";
 import { sortEmployees } from "./order";
 import { operationalEscalaInput } from "./eligibility";
@@ -9,8 +9,27 @@ import { fixedBoundaryReservations } from "./boundary";
 import { validateEmployee } from "./validation-employee";
 import { validateCoverage, validateJourney, validateUntimedDuty, workJourney, type WorkJourney } from "./validation-time";
 import { CCT_FROM, CCT_UNTIL, SUPERMARKET_CCT, transitionWeeks, usesMixed42, usesMixed42Week } from "./labor-rules";
-import { storeClosingLabel, workAfterStoreClosing } from "./store-hours";
+import { storeClosingIssueMessage, workAfterStoreClosing } from "./store-hours";
 import { referenceExpiryNotice, referenceNotices } from "./reference-notices";
+import { assignmentKey } from "./manual-absence";
+import { inheritedOpenHolidayRestKeys, usesSoftMonthlyCarry } from "./monthly-carry-guard";
+
+export type RestProtection = { lockedDays: ReadonlySet<string>; saturdayRests: ReadonlySet<string> };
+
+/** Use the trusted source for rest checks while retaining the saved lock flags. */
+export function protectedRestFrom(source: EscalaInput, implicitLocks: "NONE" | "OPERATOR" | "SAVED_REST" = "NONE"): RestProtection {
+  const lockedDays = new Set<string>(), saturdayRests = new Set<string>();
+  const history = workbookHistoryDates(source), inherited = inheritedOpenHolidayRestKeys(source);
+  const hardCarry = !usesSoftMonthlyCarry(source), hoursOnly = source.generationMode === "HOURS_ONLY";
+  for (const day of source.assignments) {
+    const key = assignmentKey(day);
+    const legacy = day.locked === undefined && (implicitLocks === "OPERATOR" || implicitLocks === "SAVED_REST" && day.kind === "OFF");
+    const pinned = day.locked === true || history.has(day.date) || inherited.has(key) || hardCarry && day.monthlyCarry || legacy;
+    if (pinned) lockedDays.add(key);
+    if ((pinned || hoursOnly) && day.kind === "OFF" && dayOfWeek(day.date) === 5) saturdayRests.add(key);
+  }
+  return { lockedDays, saturdayRests };
+}
 
 function addEmployeeEntry<T>(index: Map<string, T[]>, employeeId: string, value: T) {
   const entries = index.get(employeeId);
@@ -19,7 +38,11 @@ function addEmployeeEntry<T>(index: Map<string, T[]>, employeeId: string, value:
 }
 
 /** Recalculates from assignments, without trusting optimizer totals or feasibility. */
-export function validateEscala(rawInput: EscalaInput, options: { publishedSnapshot?: boolean; solverProposal?: boolean } = {}): EscalaValidation {
+export function validateEscala(rawInput: EscalaInput, options: {
+  publishedSnapshot?: boolean;
+  solverProposal?: boolean;
+  restProtection?: RestProtection;
+} = {}): EscalaValidation {
   const parsed = escalaInputSchema.safeParse(rawInput);
   if (!parsed.success) return {
     valid: false, readyToPublish: false, summaries: [], minimumCoverageMargin: null,
@@ -30,10 +53,12 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
   if (isHoursReferenceOnly(input)) return validateHoursReferences(input);
   const visible = new Set(operationalDates(input));
   const excludedByWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
-  const issues: EscalaIssue[] = options.publishedSnapshot ? [] : variableRestIssues(input);
+  const restProtection = options.restProtection ?? (options.solverProposal ? protectedRestFrom(input) : undefined);
+  const issues: EscalaIssue[] = options.publishedSnapshot ? [] : variableRestIssues(input, restProtection?.lockedDays);
+  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   if (!options.publishedSnapshot) for (const day of workAfterStoreClosing(input)) issues.push({
     code: "STORE_CLOSING_EXCEEDED", severity: "ERROR", employeeId: day.employeeId, date: day.date,
-    message: `Este dia termina após o fechamento da loja (${storeClosingLabel(input)}). Ajuste a saída ou gere uma nova proposta; se o dia estiver bloqueado, desbloqueie-o antes. O horário importado foi preservado.`,
+    message: storeClosingIssueMessage(input, shifts.get(day.shiftId ?? "")),
   });
   const mixedPeople = new Map(input.employees.filter(person => usesMixed42(input, person)).map(person => [person.id, person]));
   if (input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length) issues.push({
@@ -56,7 +81,6 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
     if (input.startDate < CCT_FROM || input.endDate > CCT_UNTIL) issues.push({ code: "CCT_VALIDITY", severity: "PENDING", message: "A CCT PR003084/2026 vale de 01/06/2026 a 31/05/2027. Cadastre o instrumento sucessor antes de publicar fora dessa vigência." });
     if (input.policy.holidayRestAllowed) issues.push({ code: "CCT_HOLIDAY_REST", severity: "ERROR", message: "A cláusula 29 da CCT de supermercados veda compensar o DSR em feriado." });
   }
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   // Employees sharing a shift on the same date use the same timezone conversions.
   const civilMinutes = new Map<string, number>();
   const toAbsoluteMinute: typeof absoluteMinute = (date, minute) => {
@@ -108,6 +132,7 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
     days, visible, weekByDate,
     enforceRestSpacing: !options.publishedSnapshot,
     enforceSaturdayRest: options.solverProposal === true,
+    restProtection,
   }));
   issues.push(...results.flatMap((result) => result.issues));
   if (input.simulation) {
@@ -128,6 +153,11 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
   };
 }
 
-export function validateEscalaProposal(input: EscalaInput): EscalaValidation {
-  return validateEscala(input, { solverProposal: true });
+export function validateEscalaProposal(input: EscalaInput, restProtection?: RestProtection): EscalaValidation {
+  return validateEscala(input, { solverProposal: true, restProtection });
+}
+
+/** Reading or publishing a saved draft evaluates the same legacy rests for every role. */
+export function validateSavedEscala(input: EscalaInput, publishedSnapshot = false): EscalaValidation {
+  return validateEscala(input, { publishedSnapshot, restProtection: protectedRestFrom(input, "SAVED_REST") });
 }

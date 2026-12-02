@@ -114,6 +114,7 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
   const [error, setError] = useState("");
   const wasLocked = assignment?.locked === true;
   const fixedWeekend = usesFixedWeekendProfile(input);
+  const saturday = dayOfWeek(date) === 5;
   const holiday = holidayRestDates(input).has(date);
   const branchLocked = !administrative && assignment !== undefined && !canEditBranchRosterDay(assignment);
   const canChange = !readOnly && canApply && !(dedicatedAbsences && assignment?.kind === "ABSENCE") && canChangeRosterDay(assignment, administrative, canUnlock, managedTeam)
@@ -181,7 +182,11 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
         <button type="button" className={`${buttonClass} ${styles.areaTab}`} aria-pressed={kind === workKind} onClick={() => { setChooseReplacement(false); setError(""); setKind(workKind); }}>{untimed ? "Marcar presença" : canChooseDailyShift ? "Trabalho · 8h ou 9h" : "Marcar trabalho"}</button>
         {canEditSchedule && !untimed && <button type="button" className={buttonClass} disabled={editScheduleDisabled} onClick={onEditSchedule}>Alterar horário a partir deste dia</button>}
       </div>}
-      {fixedRest && <p className={styles.muted}>{fixedRest.message ?? "Marcar folga ajusta só este dia. A folga fixa também orienta a próxima geração da escala."}</p>}
+      {fixedRest?.message && <p className={styles.muted}>{fixedRest.message}</p>}
+      {fixedRest?.employee && !saturday && <p className={styles.muted}>Marcar folga ajusta só este dia. A folga fixa também orienta a próxima geração da escala.</p>}
+      {saturday && !fixedWeekend && !holiday && !protectedDay && <p className={styles.muted}>
+        Você pode registrar folga no sábado. A proposta automática mantém as folgas de sábado já fixas ou bloqueadas e distribui as novas folgas pelos outros dias da semana.
+      </p>}
       {replacingRest && <div id="escala-fixed-rest-replacement" className={styles.stackSmall}>
         <p className={styles.muted}>Esta semana já tem duas folgas. Escolha qual folga móvel volta a ser dia de trabalho. Os dois ajustes serão confirmados juntos.</p>
         <Field label="Folga móvel que será substituída">{id => <select ref={replacementField} id={id} className={controlClass}

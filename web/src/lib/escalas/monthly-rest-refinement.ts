@@ -3,7 +3,7 @@ import { isEscalaPlanningParticipant } from "./eligibility";
 import { currentLeadership } from "./leadership";
 import { manualShiftAt } from "./shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "./types";
-import { validateEscalaProposal } from "./validation";
+import { type RestProtection, validateEscalaProposal } from "./validation";
 
 function sundaySpread({ summaries }: EscalaValidation): number {
   return summaries.length === 2 ? Math.abs(summaries[0].sundaysWorked - summaries[1].sundaysWorked) : Infinity;
@@ -11,7 +11,7 @@ function sundaySpread({ summaries }: EscalaValidation): number {
 
 /** Apply soft preferences only through equivalent daily staffing and clock coverage. */
 export function refineInheritedMonthlyRest(input: EscalaInput, preferences: ReadonlyMap<string, readonly number[]>,
-  pinned: (day: EscalaAssignment) => boolean): EscalaInput {
+  pinned: (day: EscalaAssignment) => boolean, restProtection?: RestProtection): EscalaInput {
   if (!preferences.size || input.generationMode === "HOURS_ONLY") return input;
   const deadline = performance.now() + 150;
   const holidays = new Set([...input.policy.closedDates, ...input.policy.authorizedHolidayDates, ...input.policy.holidayDates,
@@ -98,12 +98,12 @@ export function refineInheritedMonthlyRest(input: EscalaInput, preferences: Read
         const scope = { ...current, employees: [person, peer], demands: [] };
         validations++;
         // Same-day coverage is identical by construction. The caller checks the complete roster once.
-        const proposed = validateEscalaProposal({ ...scope, assignments: pair.map(index => replacements.get(index) ?? current.assignments[index]) });
+        const proposed = validateEscalaProposal({ ...scope, assignments: pair.map(index => replacements.get(index) ?? current.assignments[index]) }, restProtection);
         if (!proposed.valid) continue;
         if (first.weekday === 6 || second.weekday === 6) {
           if (validations >= 4 || performance.now() >= deadline) return current;
           validations++;
-          const previous = validateEscalaProposal({ ...scope, assignments: pair.map(index => current.assignments[index]) });
+          const previous = validateEscalaProposal({ ...scope, assignments: pair.map(index => current.assignments[index]) }, restProtection);
           // Preserve balance using the same civil-day counting as validation, including any overnight work.
           const previousSpread = sundaySpread(previous);
           if (!previous.valid || !Number.isFinite(previousSpread) || sundaySpread(proposed) > previousSpread) continue;

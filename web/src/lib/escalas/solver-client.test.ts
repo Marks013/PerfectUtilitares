@@ -66,6 +66,45 @@ function expectViableWorkerResult(input: EscalaInput) {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
+it.each(["FIXED", "LOCKED", "LEGACY_OPERATOR", "HOURS_ONLY", "UNLOCKED", "NEW"] as const)(
+  "uses the saved source to decide which Saturday rest a solver proposal can keep (%s)", async mode => {
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const input: EscalaInput = { ...fixture(), branchCode: "08", branchName: "Filial de teste", restRulesVersion: 2 };
+    const saturday = "2026-11-07";
+    const saturdayRest = { employeeId: "p1", date: saturday, kind: "OFF" as const };
+    const days = completeAssignments().map(day => day.date === "2026-11-02" ? { ...day, kind: "WORK" as const, shiftId: "day" }
+      : day.date === saturday ? saturdayRest : day);
+    if (mode === "FIXED") input.employees[0] = { ...input.employees[0], offMode: "MIXED", fixedOffDays: [5] };
+    if (mode === "LOCKED") input.assignments = [{ ...saturdayRest, locked: true }];
+    if (mode === "LEGACY_OPERATOR") input.assignments = [saturdayRest];
+    if (mode === "UNLOCKED") input.assignments = [{ ...saturdayRest, locked: false }];
+    if (mode === "HOURS_ONLY") {
+      input.generationMode = "HOURS_ONLY";
+      input.assignments = days;
+    }
+    const fetch = vi.fn(async (_url: URL, request: RequestInit) => {
+      const sent = JSON.parse(String(request.body)).input as EscalaInput;
+      const locked = mode === "LOCKED" || mode === "LEGACY_OPERATOR";
+      if (locked) expect(sent.assignments).toEqual([{ ...saturdayRest, locked: true }]);
+      const assignments = days.map(day => day.date === saturday && locked ? { ...day, locked: true } : day);
+      return Response.json({ status: "FEASIBLE", assignments, wallTimeSeconds: 1, message: "Candidata de teste" });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const result = solveEscala(input, { preserveImplicitLocks: mode === "LEGACY_OPERATOR" || mode === "UNLOCKED" });
+    if (mode === "NEW" || mode === "UNLOCKED") {
+      await expect(result).rejects.toMatchObject({ code: "SOLVER_RULES_INVALID" });
+    } else {
+      const accepted = await result;
+      expect(accepted.status).toBe("FEASIBLE");
+      expect(accepted.assignments.find(day => day.date === saturday)).toMatchObject(saturdayRest);
+      expect(accepted.assignments.find(day => day.date === saturday)?.locked).toBe(
+        mode === "LOCKED" ? true : mode === "FIXED" ? false : undefined,
+      );
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+  },
+);
+
 it.each([false, true])("protects inherited holiday provenance and rejects moving it (changed=%s)", async changed => {
   vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
   const input: EscalaInput = { ...fixture(), startDate: "2026-11-01", endDate: "2026-11-30" };
@@ -607,6 +646,28 @@ describe("isolated schedule processor client", () => {
     await expect(solveEscala(input)).resolves.toMatchObject({ status: "UNKNOWN", assignments: [],
       outcome: { kind: "SEARCH_UNFINISHED", reason: "LOCAL_REPAIR_EXHAUSTED" }, message: expect.stringContaining("A busca global não foi executada") });
     expect(fetch).not.toHaveBeenCalled(); expect(input).toEqual(before);
+  });
+  it("runs the solver when local repair cannot separate a movable rest from a locked Saturday", async () => {
+    const input: EscalaInput = { ...fixture(), branchCode: "08", branchName: "Filial de teste", restRulesVersion: 2, endDate: "2026-11-15" };
+    const saturday = "2026-11-07";
+    input.assignments = dateRange(input.startDate, input.endDate).map((date, index) => ({
+      employeeId: "p1", date, ...(index < 5 || (index >= 8 && index <= 12) ? { kind: "WORK" as const, shiftId: "day" } : { kind: "OFF" as const }),
+      locked: date === saturday,
+    }));
+    const candidate = input.assignments.map(day => day.date === "2026-11-09" ? { ...day, kind: "WORK", shiftId: "day" }
+      : day.date === "2026-11-12" ? { ...day, kind: "OFF", shiftId: undefined } : day);
+    expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "CONSECUTIVE_REST_LIMIT", date: saturday }));
+    const local = vi.spyOn(rosterRefinement, "refineRoster").mockImplementation(value => value);
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const worker = vi.fn(async () => Response.json({ status: "FEASIBLE", assignments: candidate, message: "Redistribuição de teste", wallTimeSeconds: 1 }));
+    vi.stubGlobal("fetch", worker);
+    try {
+      const result = await solveEscala(input);
+      expect(result.status).toBe("FEASIBLE");
+      expect(result.assignments.find(day => day.date === saturday)).toMatchObject({ kind: "OFF", locked: true });
+      expect(result.assignments.find(day => day.date === "2026-11-09")).toMatchObject({ kind: "WORK" });
+      expect(worker).toHaveBeenCalledOnce();
+    } finally { local.mockRestore(); }
   });
   it("sends scoped history without repeating IDs and preserves every scheduling field", async () => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");

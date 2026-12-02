@@ -1,9 +1,9 @@
-import { addDays, dateRange, isDate, weekStart, workbookHistoryDates } from "../dates";
+import { addDays, dateRange, escalaDuration, isDate, weekStart, workbookHistoryDates } from "../dates";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
 import { effectiveWeeklyHours, usesMixed42Week } from "../labor-rules";
 import { referenceNotices } from "../reference-notices";
-import { fitsStoreClosing, storeClosingMinutes } from "../store-hours";
+import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
 import { validateJourney, workJourney } from "../validation-time";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { clockMinutes } from "./domain";
@@ -125,7 +125,8 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
     if (!isEscalaPlanningParticipant(person)) continue;
     const hours = person.weeklyHoursMode === "BRANCH" ? input.defaultWeeklyHours : person.weeklyHours;
     for (const choice of person.manualShiftOverrides ?? []) {
-      const issue = (code: string, message: string, date?: string) => issues.push({ code, message, severity: "ERROR", employeeId: person.id, ...(date ? { date } : {}) });
+      const issue = (code: string, message: string, date?: string, referenceMinutes?: number) =>
+        issues.push({ code, message, severity: "ERROR", employeeId: person.id, ...(date ? { date } : {}), ...(referenceMinutes === undefined ? {} : { referenceMinutes }) });
       if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") {
         issue("MANUAL_SHIFT_SCHEDULE_MODE", "A seleção manual exige uma referência de horário controlado; não foi criado horário para ENC ou cadastro sem horário."); continue;
       }
@@ -152,11 +153,13 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
         // This clock is conditional WORK, never attendance. Non-work records stay intact.
         if (old && ["ABSENCE", "HOLIDAY", "OFF"].includes(old.kind)) continue;
         if (input.generationMode !== "HOURS_ONLY" && (!old || flexibleDays && !old.locked)) continue;
-        if (!fitsStoreClosing(shift, closing)) issue("STORE_CLOSING_EXCEEDED", "O turno manual termina após o fechamento configurado.", date);
+        if (!fitsStoreClosing(shift, closing)) issue("STORE_CLOSING_EXCEEDED", storeClosingIssueMessage(input, shift), date);
         const expected = effectiveWeeklyHours({ weeklyHours: hours }, addDays(weekStart(date, input), 6), input) * 12;
         const mixedWeek = usesMixed42Week(input, person, date);
-        if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== Math.min(expected, person.simulationDailyMinutes ?? Infinity)) {
-          issue("MANUAL_SHIFT_WEEKLY_HOURS", "O turno escolhido não corresponde à distribuição semanal vigente. Escolha um código compatível; a referência não será ajustada automaticamente.", date);
+        const required = Math.min(expected, person.simulationDailyMinutes ?? Infinity);
+        if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== required) {
+          const duration = mixedWeek ? "08:00 ou 09:00 na jornada mista" : escalaDuration(required);
+          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek ? undefined : required);
         }
         try {
           const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, mixedWeek);

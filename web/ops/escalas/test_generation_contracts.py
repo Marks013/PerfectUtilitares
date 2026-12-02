@@ -5,7 +5,8 @@ from datetime import date
 from unittest.mock import patch
 
 from model_input import ModelInputError, validate_model_input
-from solver import _saturday_off_forbidden, days_between, retained_disabled_records, solve
+from hints import saturday_rest_forbidden
+from solver import days_between, retained_disabled_records, solve
 from test_solver import fixture, make_untimed
 
 
@@ -50,32 +51,49 @@ class GenerationContractsTests(unittest.TestCase):
                 self.assertEqual(item['kind'], kind)
                 self.assertTrue(item['locked'])
 
-    def test_fixed_and_locked_saturday_conflict_before_cp(self):
+    def test_v3_preserves_fixed_or_locked_saturday_and_fills_the_remaining_week(self):
         for fixed, day in ((True, '2026-11-07'), (False, '2026-11-07'),
                            (False, '2026-10-31'), (False, '2026-12-05')):
-            data = fixture(40, weeks=6, start_date='2026-10-26')
-            data.update(restRulesVersion=3, visibleMonth='2026-11')
-            if fixed:
-                data['employees'][0]['fixedOffDays'] = [5]
-            else:
-                # Published overlapping days arrive as locked assignments too.
-                data['assignments'] = [{'employeeId': 'p0', 'date': day, 'kind': 'OFF', 'locked': True}]
-            before = copy.deepcopy(data)
-            with patch('solver._solve', side_effect=AssertionError('must reject before CP')):
+            with self.subTest(fixed=fixed, day=day):
+                data = fixture(40, weeks=6, start_date='2026-10-26')
+                data.update(restRulesVersion=3, visibleMonth='2026-11')
+                if fixed:
+                    data['employees'][0].update(offMode='MIXED', fixedOffDays=[5])
+                else:
+                    # Published overlapping days arrive as locked assignments too.
+                    data['assignments'] = [{'employeeId': 'p0', 'date': day, 'kind': 'OFF', 'locked': True}]
+                before = copy.deepcopy(data)
                 result = solve(data)
-            self.assertEqual(result['status'], 'INFEASIBLE')
-            self.assertEqual(result['assignments'], [])
-            self.assertIn('sábado', result['solverDiagnostics'][0]['message'])
-            self.assertEqual(data, before)
+                self.assert_feasible(result)
+                entries = result['assignments']
+                expected = {a['date'] for a in entries if date.fromisoformat(a['date']).weekday() == 5} if fixed else {day}
+                actual = {a['date'] for a in entries if a['kind'] == 'OFF' and date.fromisoformat(a['date']).weekday() == 5}
+                self.assertEqual(actual, expected)
+                if not fixed:
+                    self.assertIn(before['assignments'][0], entries)
+                for week in range(0, len(entries), 7):
+                    self.assertEqual(sum(a['kind'] == 'WORK' for a in entries[week:week + 7]), 5)
+                    self.assertEqual(sum(a['kind'] == 'OFF' for a in entries[week:week + 7]), 2)
+                self.assertEqual(data, before)
 
     def test_v2_padding_drafts_never_waive_the_rule_while_v1_is_unchanged(self):
-        data = fixture(40)
-        data['visibleMonth'] = '2026-11'
         for version in (1, 2):
-            data['restRulesVersion'] = version
             for day in ('2026-10-31', '2026-11-07', '2026-12-05'):
-                for old in (None, {'kind': 'WORK'}, {'kind': 'OFF'}, {'kind': 'OFF', 'locked': True}):
-                    self.assertEqual(_saturday_off_forbidden(data, day, old), version >= 2)
+                for old in (None, {'kind': 'WORK', 'locked': True}, {'kind': 'OFF'}, {'kind': 'OFF', 'locked': False}):
+                    self.assertEqual(saturday_rest_forbidden({'_restRulesVersion': version}, day, old=old), version >= 2)
+
+    def test_locked_saturday_rest_preserves_coverage_using_another_person(self):
+        data = fixture(40, people=2)
+        data.update(generationMode='REST_ONLY', restRulesVersion=2)
+        day = '2026-11-07'
+        protected = {'employeeId': 'p0', 'date': day, 'kind': 'OFF', 'locked': True}
+        data['assignments'] = [protected, {'employeeId': 'p1', 'date': day, 'kind': 'OFF'}]
+        data['demands'] = [{'date': day, 'sector': 'Reposição', 'start': 480, 'end': 540, 'minimum': 1}]
+        result = solve(data)
+        self.assert_feasible(result)
+        self.assertIn(protected, result['assignments'])
+        self.assertIn({'employeeId': 'p1', 'date': day, 'kind': 'WORK', 'shiftId': 'day'},
+                      result['assignments'])
 
     def test_hours_only_missing_or_duplicate_baseline_rejected_before_cp(self):
         for variant in ('empty', 'missing', 'duplicate'):
@@ -175,14 +193,15 @@ class GenerationContractsTests(unittest.TestCase):
         self.assertEqual([(a['date'], a['kind']) for a in result['assignments']],
                          [(a['date'], a['kind']) for a in data['assignments']])
 
-    def test_hours_only_v2_saturday_off_conflicts_without_changing_baseline(self):
+    def test_hours_only_v2_keeps_saturday_off_without_changing_baseline(self):
         data = fixture(40)
         data.update(generationMode='HOURS_ONLY', restRulesVersion=2)
         complete_baseline(data)
         before = copy.deepcopy(data)
-        with patch('solver._solve', side_effect=AssertionError('must reject before CP')):
-            result = solve(data)
-        self.assertEqual(result['status'], 'INFEASIBLE')
+        result = solve(data)
+        self.assert_feasible(result)
+        self.assertEqual([(a['date'], a['kind']) for a in result['assignments']],
+                         [(a['date'], a['kind']) for a in before['assignments']])
         self.assertEqual(data, before)
 
     def test_invalid_rest_version_is_rejected_at_service_boundary(self):

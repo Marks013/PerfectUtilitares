@@ -1,4 +1,4 @@
-import { addDays, dateRange, dayOfWeek, planningWeekDates } from "./dates";
+import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "./dates";
 import { regularRestQuality } from "./rest-spacing";
 import { closedHolidayDates } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
@@ -7,6 +7,8 @@ import { effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, is
 import { isCivilMonthPeriod, isDecember2026Cutover, isIcaraimaDecemberClosingRest, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
+import { assignmentKey } from "./manual-absence";
+import type { RestProtection } from "./validation";
 function isActive(person: EscalaEmployee, day: string): boolean {
   return day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil);
 }
@@ -20,11 +22,14 @@ type EmployeeValidationContext = {
   weekByDate: ReadonlyMap<string, string>;
   enforceRestSpacing?: boolean;
   enforceSaturdayRest?: boolean;
+  restProtection?: RestProtection;
 };
 
-export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
+export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true, restProtection }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
   const issues: EscalaIssue[] = [];
-  const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR") => issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}) });
+  const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
+  const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR", period?: Pick<EscalaIssue, "periodStart" | "periodEnd">) =>
+    issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...period });
   const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
@@ -64,13 +69,15 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   }
   issues.push(...manualAssignmentIssues({ ...input, employees: [person], assignments: [...current] }));
   if (!person.sector || !person.role) issue("ORGANIZATION_PENDING", "Informe setor e cargo antes da publicação.", undefined, "PENDING");
-  if (!fixedWeekend && enforceSaturdayRest && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
-    if (record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
-      issue("SATURDAY_REST_FORBIDDEN", "A sugestão automática não pode colocar folga comum no sábado. Se houver uma folga bloqueada nesse dia, confira o bloqueio antes de gerar.", record.date);
+  if (!fixedWeekend && !person.fixedOffDays.includes(5) && enforceSaturdayRest && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
+    const preserved = restProtection?.saturdayRests.has(assignmentKey(record)) ?? record.locked === true;
+    if (!preserved && record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
+      issue("SATURDAY_REST_FORBIDDEN", "A sugestão automática não pode criar uma folga comum de sábado. As folgas fixas ou bloqueadas já definidas são preservadas.", record.date);
   }
-  if (!fixedWeekend && enforceRestSpacing) for (const date of regularRestQuality(input, person, current).longWindows.filter(date => !outsideWorkbook(date))) {
+  if (!fixedWeekend && enforceRestSpacing) for (const date of regularRestQuality(input, person, current, restProtection?.lockedDays).longWindows.filter(date => !outsideWorkbook(date))) {
     // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.
-    issue("CONSECUTIVE_REST_LIMIT", "Há três folgas comuns seguidas. Gere uma nova proposta para distribuí-las; bloqueios e afastamentos serão preservados.", date, (input.restRulesVersion ?? 0) >= 1 ? "ERROR" : "WARNING");
+    const end = addDays(date, 2);
+    issue("CONSECUTIVE_REST_LIMIT", `Há três folgas comuns seguidas, de ${formatDate(date)} a ${formatDate(end)}. O limite da distribuição é de duas seguidas.`, date, (input.restRulesVersion ?? 0) >= 1 ? "ERROR" : "WARNING", { periodEnd: end });
   }
   if (!untimed && !person.shiftIds.length) issue("EMPLOYEE_SHIFT_PENDING", "Nenhum horário de planejamento definido. Use a configuração em lote da filial ou mantenha este registro fora da geração.", undefined, "PENDING");
   if (person.scheduleMode === "MISSING") issue("MISSING_SCHEDULE", "Horário não informado: presença e folgas podem ser simuladas, mas horas, intervalos e cobertura horária não foram verificados. Informe um horário ou confirme explicitamente o modo sem controle de horário antes da publicação.", undefined, "PENDING");
@@ -124,7 +131,10 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     streak = assignment.kind === "WORK" || assignment.kind === "DUTY" ? streak + 1 : 0;
     if (assignment.date >= input.startDate) {
       if (visible.has(assignment.date)) summary.maxStreak = Math.max(summary.maxStreak, streak);
-      if (streak > maximumWorkDays && addDays(assignment.date, -maximumWorkDays) <= input.endDate && !outsideWorkbook(assignment.date)) issue("WORK_STREAK", `Sequência de ${streak} dias de trabalho: este modelo 5×2 permite no máximo ${maximumWorkDays} consecutivos. Revise uma folga antes de continuar a sequência.`, assignment.date);
+      if (streak > maximumWorkDays && addDays(assignment.date, -maximumWorkDays) <= input.endDate && !outsideWorkbook(assignment.date)) {
+        const start = addDays(assignment.date, 1 - streak);
+        issue("WORK_STREAK", `Há ${streak} dias de trabalho seguidos, de ${formatDate(start)} a ${formatDate(assignment.date)}. O limite é de ${maximumWorkDays} consecutivos.`, assignment.date, "ERROR", { periodStart: start });
+      }
     }
     previousDate = assignment.date;
   }
@@ -134,8 +144,12 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (next.assignment.date < input.startDate || previous.assignment.date > input.endDate) continue;
     if (outsideWorkbook(previous.assignment.date) && outsideWorkbook(next.assignment.date)) continue;
     const rest = next.start - previous.end;
-    if (rest < input.policy.minInterShiftMinutes) issue("INTER_SHIFT_REST", `Descanso de ${rest} minutos entre jornadas; mínimo de ${input.policy.minInterShiftMinutes}.`, next.assignment.date);
-    if (interveningOffs(previous, next, byDate) && rest < input.policy.minWeeklyRestMinutes) issue("WEEKLY_REST", `Repouso com folga de ${rest} minutos; mínimo de ${input.policy.minWeeklyRestMinutes}.`, next.assignment.date);
+    const period = { periodStart: previous.assignment.date };
+    if (rest < input.policy.minInterShiftMinutes) {
+      const gap = rest < 0 ? `Há uma sobreposição de ${escalaDuration(-rest)} entre jornadas.` : `O descanso entre jornadas foi de ${escalaDuration(rest)}.`;
+      issue("INTER_SHIFT_REST", `${gap} O descanso mínimo é ${escalaDuration(input.policy.minInterShiftMinutes)}.`, next.assignment.date, "ERROR", period);
+    }
+    if (interveningOffs(previous, next, byDate) && rest < input.policy.minWeeklyRestMinutes) issue("WEEKLY_REST", `O descanso com folga foi de ${escalaDuration(Math.max(0, rest))}. O mínimo configurado é ${escalaDuration(input.policy.minWeeklyRestMinutes)}.`, next.assignment.date, "ERROR", period);
   }
   const occupied = new Set([...allWork.flatMap((journey) => journey.occupiedDates), ...all.filter((assignment) => assignment.kind === "DUTY").map((assignment) => assignment.date)]);
   let sundayStreak = 0;
@@ -148,11 +162,14 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     else sundayStreak = 0; // Unknown history is separately blocking; do not claim it was rest.
     if (day >= input.startDate && occupied.has(day)) {
       if (visible.has(day)) summary.sundaysWorked++;
-      if (sundayStreak > sundayLimit && addDays(day, -7 * sundayLimit) <= input.endDate && !outsideWorkbook(day)) issue("SUNDAY_ROTATION", `Mais de ${sundayLimit} domingo(s) consecutivo(s) trabalhado(s); confira o enquadramento e o histórico.`, day);
+      if (sundayStreak > sundayLimit && addDays(day, -7 * sundayLimit) <= input.endDate && !outsideWorkbook(day)) {
+        const start = addDays(day, -7 * (sundayStreak - 1));
+        const limit = sundayLimit === 1 ? "um domingo seguido" : `${sundayLimit} domingos seguidos`;
+        issue("SUNDAY_ROTATION", `Há trabalho em ${sundayStreak} domingos seguidos, de ${formatDate(start)} a ${formatDate(day)}. O cadastro permite ${limit}.`, day, "ERROR", { periodStart: start });
+      }
     }
   }
   // Explain real availability once per interval. Month clipping is not partial employment.
-  const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
   const absences = current.filter((entry) => entry.kind === "ABSENCE" && isActive(person, entry.date) && !outsideWorkbook(entry.date)).map((entry) => entry.date).sort();
   for (let index = 0; index < absences.length;) {
     const first = absences[index];
@@ -192,7 +209,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       .reduce((total, journey) => total + journey.minutes, 0) : 0;
     const weeklyBudget = Math.max(0, Math.min(target, input.policy.weeklyLimit) * 60 - boundaryMinutes);
     if (!untimed && target > input.policy.weeklyLimit) issue("CONTRACT_LIMIT", "Carga contratual efetiva superior ao limite normativo cadastrado.", start);
-    if (!untimed && minutes > weeklyBudget) issue("WEEKLY_LIMIT", `Semana com ${minutes} minutos excede a carga efetiva ou normativa; alvo de ${target * 60} minutos.`, start);
+    const weekPeriod = { periodEnd: week.at(-1) ?? start };
+    if (!untimed && minutes > weeklyBudget) issue("WEEKLY_LIMIT", `A semana soma ${escalaDuration(minutes)} de trabalho. O máximo disponível neste período é ${escalaDuration(weeklyBudget)}.`, start, "ERROR", weekPeriod);
     if (entries.some((entry) => !entry)) continue;
     const work = entries.filter((entry) => entry?.kind === "WORK" || entry?.kind === "DUTY").length;
     const offs = entries.filter((entry) => entry?.kind === "OFF").map((entry) => entry?.date ?? "");
@@ -213,11 +231,18 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       const long = longByWeek.get(start) ?? 0;
       if (long > 2 || (!limitedAvailability && !closedWeekdays && long !== 2)) issue("MIXED_42_WEEK", "Na jornada mista, a semana completa deve ter dois dias de 9h e três de 8h; em semanas com afastamento ou feriado fechado, não ultrapasse dois dias de 9h.", start);
     }
-    if (work > Math.max(0, 5 - boundaryWork.length) || !fixedWeekend && enforceRestCount && (work !== expectedWork || offs.length !== expectedOff)) issue("FIVE_BY_TWO", `Semana 5×2: esperados ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares, além dos feriados fechados. Encontrados ${work} dia(s) de trabalho e ${offs.length} folga(s), de ${formatDate(start)} a ${formatDate(week.at(-1) ?? start)}.`, start);
+    const maxWork = Math.max(0, 5 - boundaryWork.length);
+    const wrongDistribution = !fixedWeekend && enforceRestCount && (work !== expectedWork || offs.length !== expectedOff);
+    if (work > maxWork || wrongDistribution) {
+      const actual = `A semana tem ${work} ${work === 1 ? "dia" : "dias"} de trabalho e ${offs.length} ${offs.length === 1 ? "folga" : "folgas"}.`;
+      const expected = wrongDistribution ? `Nesta semana 5×2, são previstos ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares.${closedWeekdays || closedSundays ? " O feriado fechado é contado à parte." : ""}`
+        : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
+      issue("FIVE_BY_TWO", `${actual} ${expected}`, start, "ERROR", weekPeriod);
+    }
     const fullWorkWeek = fixedWeekend
       ? active.length === 7 && !active.some(day => dayOfWeek(day) < 5 && byDate.get(day)?.kind === "ABSENCE")
       : !limitedAvailability;
-    if (fullWorkWeek && !closedWeekdays && !untimed && minutes !== target * 60) issue("WEEKLY_MINUTES", `Carga semanal de ${minutes} minutos difere dos ${target * 60} minutos vigentes nesta semana.`, start);
+    if (fullWorkWeek && !closedWeekdays && !untimed && minutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(minutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
     if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta, folga semanal nem horas a repor; a ferramenta não calcula folha de pagamento.", start, "WARNING");
     const regularRests = [...offs, ...entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) === 6).map(entry => entry?.date ?? "")];
     if (!fixedWeekend && person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
