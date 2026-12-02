@@ -1,6 +1,7 @@
 import { expect, test } from "./fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { applyReplacement, downloadBytes, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
+import { applyReplacement, downloadBytes, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
+import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
@@ -35,9 +36,9 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     await expect(page.getByRole("heading", { name: `Filial ${branch} · Filial sintética E2E`, exact: true })).toBeVisible();
 
     const csv = [
-      "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos",
-      "0001;Ana Sintética;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;",
-      "0002;Bruno Sintético;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;",
+      "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo",
+      "0001;Ana Sintética;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;;F",
+      "0002;Bruno Sintético;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;;M",
     ].join("\r\n");
     const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "equipe-sintetica.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
     expect(reviewed.preview.canApply).toBe(true); expect(reviewed.preview.blockers).toEqual([]);
@@ -192,8 +193,30 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await page.locator('button[aria-controls="escala-area-team"]').click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136-sintetico.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-  expect(reviewed.preview.layout).toBe("FPRE136"); expect(reviewed.preview.canApply).toBe(true); expect(reviewed.preview.blockers).toEqual([]); expect(reviewed.preview.counts.addedPeople).toBe(5);
-  await applyReplacement(page, reviewed.panel, "EMPLOYEES");
+  expect(reviewed.preview.layout).toBe("FPRE136");
+  expect(reviewed.preview.canApply).toBe(false);
+  expect(reviewed.preview.blockers.map(problem => problem.code)).toEqual(["EMPLOYEE_DETAILS"]);
+  const registrations = ["001", "002", "003", "004", "005"];
+  expect(reviewed.preview.missingEmployeeDetails).toEqual(registrations.map(registration =>
+    expect.objectContaining({ registration, needsSex: true, needsAdmission: true })));
+  await expect(reviewed.panel.getByRole("checkbox", { name: /^Confirmo substituir/ })).toBeDisabled();
+  const details = reviewed.panel.getByRole("region", { name: "Dados cadastrais pendentes", exact: true });
+  for (const registration of registrations) {
+    const person = details.getByRole("group", { name: new RegExp(`Matrícula ${registration}$`) });
+    // Keep the original simulation's one-consecutive-Sunday limit for the synthetic team.
+    await person.getByLabel("Sexo cadastral", { exact: true }).selectOption("F");
+    await person.getByLabel("Data de admissão", { exact: true }).fill("2020-01-01");
+  }
+  const [reviewResponse] = await Promise.all([
+    page.waitForResponse(response => isImportResponse(response, "PREVIEW_REPLACE")),
+    reviewed.panel.getByRole("button", { name: "Conferir dados preenchidos", exact: true }).click(),
+  ]);
+  expect(reviewResponse.status()).toBe(200);
+  const { preview } = await reviewResponse.json() as ImportSyncPreviewResult;
+  expect(preview.layout).toBe("FPRE136"); expect(preview.canApply).toBe(true); expect(preview.blockers).toEqual([]); expect(preview.counts.addedPeople).toBe(5);
+  const imported = (await applyReplacement(page, reviewed.panel, "EMPLOYEES")).workspace;
+  expect(imported.input.employees).toEqual(expect.arrayContaining(registrations.map(registration =>
+    expect.objectContaining({ registration, sex: "F", activeFrom: "2020-01-01" }))));
   await openEscalasArea(page, "generate");
   await journey.selectOption("42");
   await expect(page.getByText("08:24", { exact: true })).toBeVisible();

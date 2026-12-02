@@ -286,8 +286,8 @@ export async function downloadBytes(download: Download) {
 }
 
 export function employeeCsv(registrations: string[]) {
-  return Buffer.from(["Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos",
-    ...registrations.map(registration => `${registration};Pessoa ${registration};Loja;Operador;40;08:00-12:00 / 13:00-17:00;2020-01-01;`)].join("\r\n"));
+  return Buffer.from(["Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo",
+    ...registrations.map(registration => `${registration};Pessoa ${registration};Loja;Operador;40;08:00-12:00 / 13:00-17:00;2020-01-01;;F`)].join("\r\n"));
 }
 
 export function absenceCsv(rows: { registration: string; start: string; end: string }[], period = { start: "01/12/2026", end: "31/12/2026" }) {

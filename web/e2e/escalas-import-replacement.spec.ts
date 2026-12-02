@@ -39,6 +39,7 @@ async function createAB(page: Page, period?: Pick<EscalaInput, "startDate" | "en
   }
   input.shifts = [{ id: "day", name: "Diurno", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] }];
   input.employees = ["0001", "0002"].map((registration, index) => ({ ...newEmployee(40, "day"), id: index ? "B" : "A", registration, name: `Pessoa ${registration}`, sector: "Loja", role: "Operador", activeFrom: "2020-01-01", scheduleMode: "TIMED", weeklyHoursMode: "INDIVIDUAL" }));
+  input.employees[1].sex = "F";
   input.employees[1].historyKnown = true;
   input.employees[1].history = [{ employeeId: "B", date: addDays(input.startDate, -1), kind: "OFF" }];
   const created = await createdWorkspace(await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } }));
