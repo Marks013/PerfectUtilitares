@@ -1,5 +1,5 @@
 /** Civil planning weeks. Weekday identifiers remain Monday=0 ... Sunday=6. */
-import { canonicalBranchCode } from "./branch-code";
+import { canonicalBranchCode } from "./branch-code.ts";
 
 export type PlanningWeekStartsOn = "MONDAY" | "SUNDAY";
 export type PlanningCalendar = { planningWeekStartsOn?: PlanningWeekStartsOn };

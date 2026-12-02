@@ -97,6 +97,11 @@ class ProtectedCalendarPortfolioTests(unittest.TestCase):
     def test_signature_lock_choice_and_boundaries_refuse_without_relabelling(self):
         people, dates, active, baseline, choices, metrics, policy = context()
         donor, recipient = people[0], people[1]
+        # Leave exactly two working days after Christmas before the future boundary.
+        for person in (donor, recipient):
+            for day in dates[-2:]:
+                baseline[person['id'], day] = dict(employeeId=person['id'], date=day,
+                    kind='WORK', shiftId=person['shiftIds'][0], locked=True)
         generated = hints.balanced_rest_hints([donor], dates, active, baseline, choices,
             metrics, policy, instant, sunday_limit, deadline=time.monotonic() + 5)
         entries = generated[donor['id']]
@@ -145,11 +150,14 @@ class ProtectedCalendarPortfolioTests(unittest.TestCase):
             p['history'] = [dict(employeeId=p['id'], date=(start-timedelta(days=i)).isoformat(),
                 kind='WORK', shiftId=p['shiftIds'][0]) for i in range(1, 6)]
             self.assertIsNone(materialize(p=p))
-            self.assertEqual(entries[dates[-1]]['kind'], 'WORK')
+            self.assertEqual([entries[day]['kind'] for day in dates[-3:]], ['HOLIDAY', 'WORK', 'WORK'])
             p = copy.deepcopy(recipient)
             end = date.fromisoformat(dates[-1])
-            p['planningFuture'] = [dict(employeeId=p['id'], date=(end+timedelta(days=i)).isoformat(),
-                kind='WORK', shiftId=p['shiftIds'][0]) for i in range(1, 6)]
+            future_work = [dict(employeeId=p['id'], date=(end+timedelta(days=i)).isoformat(),
+                kind='WORK', shiftId=p['shiftIds'][0]) for i in range(1, 5)]
+            p['planningFuture'] = future_work[:-1]
+            self.assertIsNotNone(materialize(p=p))
+            p['planningFuture'] = future_work
             self.assertIsNone(materialize(p=p))
         print('PURE_PROTECTED_FIDELITY', dict(recipientClockPreserved=True,
             missingDifferentSignatureRejected=True, noImplicitProtectedWork=True, cpCalls=0))

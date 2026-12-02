@@ -4,6 +4,7 @@ USER root
 RUN set -eu; \
     apk -U upgrade --no-cache; \
     apk add --no-cache 'libreoffice-26.8=26.8.3.1-r0' 'nodejs-24=24.22.3-r2' \
+      'openssl-4.0-libcrypto>=4.0.4-r0' 'openssl-4.0-libssl>=4.0.4-r0' \
       'font-liberation=2.1.5-r7' 'ttf-dejavu=2.37-r10'; \
     addgroup -g 1001 pdf-office; \
     adduser -D -H -u 1001 -G pdf-office -h /tmp -s /sbin/nologin pdf-office; \
