@@ -191,3 +191,10 @@ export function manualAssignmentIssues(input: EscalaInput, previous: readonly Es
   }
   return issues;
 }
+
+export function newWorkbookManualShiftIssues(before: EscalaInput, after: EscalaInput): EscalaIssue[] {
+  const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
+  const issues = (input: EscalaInput) => [...manualShiftIssues(input), ...manualAssignmentIssues(input, before.assignments)];
+  const baseline = new Set(issues({ ...before, scheduleWorkbookDates: after.scheduleWorkbookDates }).map(key));
+  return issues(after).filter(issue => !baseline.has(key(issue)));
+}

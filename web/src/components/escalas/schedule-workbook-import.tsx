@@ -46,7 +46,7 @@ function WorkbookError({ message, issues }: { message: string; issues: WorkbookI
           </ul> : <p>{issue.message}</p>}
         </li>)}
       </ul>
-      <p className={styles.muted}>Corrija o “Horário proposto” conforme a jornada do rascunho e confira a planilha novamente.</p>
+      <p className={styles.muted}>Revise as marcações e os horários indicados. Depois, confira a planilha novamente.</p>
     </>}
   </div>;
 }
@@ -115,7 +115,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       <ChevronDown size={18} aria-hidden="true" className={styles.workbookChevron} />
     </summary>
     <div className={styles.workbookBody}>
-      <p className={styles.muted} id={helpId}>Use o XLSX de folgas baixado em Escalas. A importação lê os dias visíveis e usa os horários da coluna “Horário proposto”.</p>
+      <p className={styles.muted} id={helpId}>Use o XLSX de folgas baixado em Escalas e preencha a coluna “Horário proposto”. Confira na prévia as datas que serão importadas.</p>
       <div className={styles.workbookFileRow}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={fileId}>Planilha de folgas (.xlsx)</label>

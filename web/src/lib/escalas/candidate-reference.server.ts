@@ -4,7 +4,7 @@ import { EscalaError } from "./errors";
 import { escalaInputSchema } from "./schema";
 import { candidateReferenceSignature } from "./solver-transport";
 import { compareRosterCoverage, isOperationallyReusable, selectVerifiedRoster, type RosterCoverageMode } from "./roster-quality";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { applyBranchRestCalendar, branchClosesOnSunday } from "./rest-configuration";
 import { matchesRestOnlyReferences } from "./generation";
 import { preservesWorkbookHistory } from "./generation-references";
@@ -69,7 +69,7 @@ export function admitCandidateReference(value: unknown, scope: Scope, base: Esca
     const next = days.get(JSON.stringify([old.employeeId, old.date]));
     return next?.kind !== old.kind || next.locked !== old.locked || next.shiftId !== old.shiftId || next.absenceSource !== old.absenceSource;
   })) return unused("INCOMPATIBLE", "PROTECTED_ASSIGNMENT_CHANGED");
-  if (!isOperationallyReusable(validateEscala(input)) || !matchesRestOnlyReferences(context, input.assignments)
+  if (!isOperationallyReusable(validateEscalaProposal(input)) || !matchesRestOnlyReferences(context, input.assignments)
     || !matchesHoursOnlyAssignments(context, input) || manualAssignmentIssues(input, context.assignments).length) return unused("INCOMPATIBLE", "REFERENCE_NOT_REUSABLE");
   return { input, comparison: { admission: "ADMITTED", selection: "NOT_USED" } };
 }

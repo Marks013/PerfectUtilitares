@@ -101,15 +101,13 @@ describe("lean operational files", () => {
     } finally { await task.destroy(); }
   });
 
-  it("keeps Excel filtering over records only without frozen panes or repeated print titles", () => {
+  it("keeps Excel filtering over records only and preserves print settings", () => {
     const archive = unzipSync(exportEscalaXlsx(scenario()));
     expect(strFromU8(archive["xl/workbook.xml"])).not.toContain("_xlnm.Print_Titles");
     for (const [path, data] of Object.entries(archive)) if (/worksheets\/sheet\d+\.xml$/.test(path)) {
       const xml = strFromU8(data);
       expect(xml).not.toContain("Setor:");
       expect([...xml.matchAll(/<mergeCell ref="[^"]+"/g)]).toHaveLength(3);
-      expect(xml).not.toMatch(/<pane\b|state="frozen"|xSplit=|ySplit=|selection pane=/);
-      expect(xml).toContain('<selection activeCell="A1" sqref="A1"/>');
       const last = xml.match(/<dimension ref="A1:([A-Z]+\d+)"\/>/)?.[1];
       expect(last).toBeTruthy();
       expect(xml).toContain('<autoFilter ref="A4:' + last + '"/>');

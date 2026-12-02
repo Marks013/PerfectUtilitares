@@ -192,8 +192,8 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(rows[3][5]).toBe("01\nDom");
     expect(rows[3].at(-1)).toBe("30\nSeg");
     expect(main).toContain('<autoFilter ref="A4:AI6"/>');
-    expect(main).not.toMatch(/<pane\b|state="frozen"|xSplit=|ySplit=|selection pane=/);
-    expect(main).toContain('<selection activeCell="A1" sqref="A1"/>');
+    expect(main).toContain('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>');
+    expect(main).toContain('<selection pane="bottomLeft" activeCell="A5" sqref="A5"/>');
   });
   it("does not describe an ENC duty day as nobody scheduled in PDF or XLSX", async () => {
     const workspace = fixture();
@@ -258,14 +258,21 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(workspace).toEqual(before);
   }, 20000);
 
-  it.each(["rest", "hours", "both"] as const)("keeps ordinary headers and print areas without frozen panes or repeated print titles in %s", mode => {
+  it.each(["rest", "hours", "both"] as const)("freezes only the Escala header and keeps existing print areas in %s", mode => {
     const archive = unzipSync(exportEscalaXlsx(fixture(), mode));
     const workbook = strFromU8(archive["xl/workbook.xml"]);
     const sheets = new Map([...workbook.matchAll(/<sheet name="([^"]+)" sheetId="(\d+)"/g)].map(match => [match[1], match[2]]));
     expect(sheets.size).toBeGreaterThan(0);
-    for (const id of sheets.values()) {
+    for (const [name, id] of sheets) {
       const sheet = strFromU8(archive[`xl/worksheets/sheet${id}.xml`]);
-      expect(sheet).not.toMatch(/<pane\b|state="frozen"|xSplit=|ySplit=|selection pane=/);
+      if (name === "Escala") {
+        expect(workbook).toContain("<bookViews><workbookView/></bookViews>");
+        expect(sheet).toContain('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>');
+        expect(sheet).not.toContain("xSplit=");
+      } else {
+        expect(sheet).not.toMatch(/<pane\b|state="frozen"|xSplit=|ySplit=|selection pane=/);
+        expect(sheet).toContain('<selection activeCell="A1" sqref="A1"/>');
+      }
       expect(sheet).toContain('<row r="4"');
       const headerHeight = Number(sheet.match(/<row r="4" ht="([\d.]+)"/)?.[1]);
       expect(headerHeight).toBeGreaterThanOrEqual(42);
@@ -291,7 +298,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     const excluded = await readSheet(Buffer.from(bytes), "Excluidos");
     expect(excluded.find(row => row[0] === "X")).toContain("=1+1 Nome integral preservado");
     expect(excluded[4][1]).toBe("Reposição");
-    expect(main).not.toContain('<pane');
+    expect(main).toContain('<pane ySplit="4" topLeftCell="A5"');
     expect(main).toContain('zoomScale="85"');
     const widths = [...main.matchAll(/<col\b[^>]*\bwidth="([\d.]+)"/g)].map(match => Number(match[1]));
     expect(widths[2]).toBeGreaterThanOrEqual(28);

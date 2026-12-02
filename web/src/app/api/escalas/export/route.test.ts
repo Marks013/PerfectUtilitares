@@ -167,7 +167,8 @@ describe("/api/escalas/export", () => {
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     expect(workbook).not.toContain("_xlnm.Print_Titles");
     expect(workbook).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">\'Escala\'!$A$1:$L$6</definedName>');
-    expect(content).not.toMatch(/<pane\b|state="frozen"|xSplit=|ySplit=|selection pane=/);
+    expect(content).toContain('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>');
+    expect(strFromU8(zip["xl/worksheets/sheet2.xml"])).not.toContain("<pane");
   });
   it("exports a readable compact draft PDF without the removed load summary", async () => {
     const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=pdf&mode=rest&separateSectors=false"));

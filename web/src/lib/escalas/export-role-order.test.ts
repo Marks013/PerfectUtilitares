@@ -51,9 +51,6 @@ describe("role order in real operational exports", () => {
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]))
       .toEqual(mode === "rest" ? ["Escala"] : mode === "hours" ? ["Horarios"] : ["Escala", "Horarios"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques|Print_Titles/);
-    for (const [path, data] of Object.entries(archive)) if (/worksheets\/sheet\d+\.xml$/.test(path)) {
-      expect(strFromU8(data)).not.toMatch(/<pane\b|state="frozen"|[xy]Split=/);
-    }
     if (mode !== "hours") {
       const rows = (await readSheet(bytes, "Escala")).slice(4);
       expect(rows.map(row => row[1])).toEqual(restOrder);

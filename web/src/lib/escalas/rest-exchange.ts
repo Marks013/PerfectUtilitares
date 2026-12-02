@@ -4,7 +4,7 @@ import { keepsSaturdayBalance } from "./saturday-balance";
 import { buildCoveragePresence, sectorCoverageGaps } from "./coverage-presence";
 import { regularRestQuality } from "./rest-spacing";
 import { preservesRestDistribution, restPairSummary } from "./rest-quality";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { validateEmployee } from "./validation-employee";
 import { workJourney } from "./validation-time";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation } from "./types";
@@ -176,7 +176,7 @@ export function exchangeRestImprovement(input: EscalaInput, validation: EscalaVa
             const current = dailyDeficits(proposal, person.sector, dates);
             if ([...dates].some(day => (current.get(day) ?? 0) > (previous.get(day) ?? 0))) continue;
           }
-          if (performance.now() >= deadline || !validateEscala(proposal).valid || performance.now() >= deadline) continue;
+          if (performance.now() >= deadline || !validateEscalaProposal(proposal).valid || performance.now() >= deadline) continue;
           return proposal;
         }
       }

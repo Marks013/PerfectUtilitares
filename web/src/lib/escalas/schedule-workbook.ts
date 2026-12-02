@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readSheet } from "read-excel-file/node";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { canonicalBranchCode } from "./branch-code";
 import { addDays, dayOfWeek, visibleDates, weekStart } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -8,7 +9,7 @@ import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis } from "./hours-reference";
 import { usesMixed42Week } from "./labor-rules";
-import { planningWeeks } from "./planning-calendar";
+import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { hiddenScheduleColumns } from "./schedule-workbook-columns";
 import type { ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
@@ -142,9 +143,13 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
     throw workbookError("O cabeçalho ou os dias da aba Escala foram alterados. Baixe uma nova planilha de folgas para preencher.");
   }
   const hidden = hiddenScheduleColumns(bytes);
-  const sourceDays = columns.filter(({ index }) => !hidden.some(range => index + 1 >= range.from && index + 1 <= range.to));
+  // The proposed clocks belong to the new 5×2 period, even in a full-month export.
+  const transition = canonicalBranchCode(input.branchCode) === "06" && isDecember2026Cutover(input);
+  const sourceDays = columns.filter(({ date, index }) => (!transition || date >= "2026-12-13")
+    && !hidden.some(range => index + 1 >= range.from && index + 1 <= range.to));
   const importDates = sourceDays.map(day => day.date), inScope = new Set(importDates);
-  if (!importDates.length) throw workbookError("Não há nenhum dia visível na aba Escala. Mostre os dias que deseja importar.");
+  if (!importDates.length) throw workbookError(transition ? "Mostre na aba Escala os dias de 13 a 31/12/2026 que deseja importar. Os dias 01 a 12 pertencem à escala 6×1."
+    : "Não há nenhum dia visível na aba Escala. Mostre os dias que deseja importar.");
   const matchesPeriod = (range: string[]) => range.length && metadata.includes(`${label(range[0])} a ${label(range[range.length - 1])}`);
   if (!matchesPeriod(dates) && !matchesPeriod(columns.map(day => day.date))) throw workbookError("O período da planilha não é o deste rascunho.");
   const found = new Set<string>();
@@ -157,16 +162,22 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
     if (!registration || registration.length > 60) throw rowError(line, "Informe a matrícula como no cadastro.");
     if (found.has(registration)) throw rowError(line, "A matrícula desta linha aparece mais de uma vez. Mantenha somente uma linha por pessoa.");
     found.add(registration);
+    const reference = text(row[4]);
+    const untimedReference = /^ENC(?:\s|$)/i.test(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>();
     for (const { index, date } of sourceDays) {
       const value = normalize(row[index]).toUpperCase();
       if (["F", "F*", "FOLGA"].includes(value)) rests.add(date);
       else if (value === "ENC") duties.add(date);
-      else if (!value || ["NP", "FE", "FE*", "AF", "FV"].includes(value)) held.add(date);
-      else if (/^T\d+$/.test(value)) works.add(date);
+      else if (!value || ["NP", "FE", "FE*", "AF", "FV", "X"].includes(value)) held.add(date);
+      else if (/^T\d+$/.test(value)) {
+        works.add(date);
+        if (untimedReference) duties.add(date);
+      }
       // T sozinho não confirma troca de folga fixa. O relógio vem do Horário proposto.
+      else if (value !== "T") throw rowError(line, `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.`);
     }
-    const clocks = clockValues(text(row[4]), dates, line, weekly.get(registration));
+    const clocks = clockValues(reference, dates, line, weekly.get(registration));
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
       rests, duties, works, held });
   }

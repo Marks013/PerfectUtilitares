@@ -19,7 +19,7 @@ function addEmployeeEntry<T>(index: Map<string, T[]>, employeeId: string, value:
 }
 
 /** Recalculates from assignments, without trusting optimizer totals or feasibility. */
-export function validateEscala(rawInput: EscalaInput, options: { publishedSnapshot?: boolean } = {}): EscalaValidation {
+export function validateEscala(rawInput: EscalaInput, options: { publishedSnapshot?: boolean; solverProposal?: boolean } = {}): EscalaValidation {
   const parsed = escalaInputSchema.safeParse(rawInput);
   if (!parsed.success) return {
     valid: false, readyToPublish: false, summaries: [], minimumCoverageMargin: null,
@@ -107,6 +107,7 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
     reservations: reservationsByEmployee.get(person.id) ?? [],
     days, visible, weekByDate,
     enforceRestSpacing: !options.publishedSnapshot,
+    enforceSaturdayRest: options.solverProposal === true,
   }));
   issues.push(...results.flatMap((result) => result.issues));
   if (input.simulation) {
@@ -125,4 +126,8 @@ export function validateEscala(rawInput: EscalaInput, options: { publishedSnapsh
     valid: !reviewedIssues.some((issue) => issue.severity === "ERROR"), readyToPublish: !reviewedIssues.some((issue) => issue.severity !== "WARNING"),
     issues: reviewedIssues, summaries: results.map((result) => result.summary), minimumCoverageMargin: coverage.minimumCoverageMargin, boundaryReservations,
   };
+}
+
+export function validateEscalaProposal(input: EscalaInput): EscalaValidation {
+  return validateEscala(input, { solverProposal: true });
 }

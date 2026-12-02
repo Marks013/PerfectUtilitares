@@ -19,9 +19,10 @@ type EmployeeValidationContext = {
   visible: ReadonlySet<string>;
   weekByDate: ReadonlyMap<string, string>;
   enforceRestSpacing?: boolean;
+  enforceSaturdayRest?: boolean;
 };
 
-export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
+export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
   const issues: EscalaIssue[] = [];
   const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR") => issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}) });
   const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
@@ -63,9 +64,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   }
   issues.push(...manualAssignmentIssues({ ...input, employees: [person], assignments: [...current] }));
   if (!person.sector || !person.role) issue("ORGANIZATION_PENDING", "Informe setor e cargo antes da publicação.", undefined, "PENDING");
-  if (!fixedWeekend && enforceRestSpacing && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
+  if (!fixedWeekend && enforceSaturdayRest && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
     if (record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
-      issue("SATURDAY_REST_FORBIDDEN", "Sábado não permite folga comum neste planejamento. Gere novamente; afastamentos e feriados de fechamento serão preservados. Se o dia estiver bloqueado, confira o bloqueio antes de gerar.", record.date);
+      issue("SATURDAY_REST_FORBIDDEN", "A sugestão automática não pode colocar folga comum no sábado. Se houver uma folga bloqueada nesse dia, confira o bloqueio antes de gerar.", record.date);
   }
   if (!fixedWeekend && enforceRestSpacing) for (const date of regularRestQuality(input, person, current).longWindows.filter(date => !outsideWorkbook(date))) {
     // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.

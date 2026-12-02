@@ -3,7 +3,7 @@ import { closedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
 import { effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { storeClosingMinutes } from "./store-hours";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { isDecember2026Cutover } from "./planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 import { manualShiftAt } from "./shift-catalog/manual-override";
@@ -161,7 +161,7 @@ export function retainCoverageReference(previous: EscalaInput, prepared: EscalaI
     : coverageFingerprint(before, 1) !== basis) return undefined;
   // Repairing rest placement, including the v2 Saturday upgrade, must not move the coverage ruler.
   // These scheduling conflicts remain errors in the independent result validator.
-  const validation = validateEscala(previous);
+  const validation = validateEscalaProposal(previous);
   if (validation.issues.some(issue => issue.severity === "ERROR"
     && issue.code !== "CONSECUTIVE_REST_LIMIT" && issue.code !== "SATURDAY_REST_FORBIDDEN")) return undefined;
   return { ...prepared, demands: before.demands, coverageBasis: basis,

@@ -3,7 +3,7 @@ import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { proposeAutomaticCoverage } from "./automatic-coverage";
 import { prepareGeneration } from "./generation";
 import { escalaInputSchema } from "./schema";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import type { EscalaInput } from "./types";
 
 function fixture(): EscalaInput {
@@ -31,8 +31,10 @@ describe("persisted staffing comparison basis", () => {
     expect(first.coverageBasis).toMatch(/^coverage-v1:[a-f0-9]{16}$/);
     const second = prepareGeneration(first).input;
     expect(second.demands).toBe(first.demands); expect(second.coverageBasis).toBe(first.coverageBasis);
-    expect(validateEscala(second).issues).toContainEqual(expect.objectContaining({ code: "SATURDAY_REST_FORBIDDEN", severity: "ERROR" }));
-    expect(validateEscala(second).valid).toBe(false); // Retaining a target never approves an incompatible Saturday roster.
+    expect(validateEscala(second).valid).toBe(true);
+    const proposalValidation = validateEscalaProposal(second);
+    expect(proposalValidation.issues).toContainEqual(expect.objectContaining({ code: "SATURDAY_REST_FORBIDDEN", severity: "ERROR" }));
+    expect(proposalValidation.valid).toBe(false); // Retaining a target never approves an incompatible Saturday roster.
     expect(escalaInputSchema.safeParse(second).success).toBe(true);
     expect(input).toEqual(before);
   });

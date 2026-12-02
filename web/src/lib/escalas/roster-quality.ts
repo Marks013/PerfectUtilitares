@@ -9,7 +9,7 @@ import { preservesRestDistribution } from "./rest-quality";
 import { regularRestQuality } from "./rest-spacing";
 import { storeClosingMinutes } from "./store-hours";
 import type { EscalaInput, EscalaValidation } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { weekendBalance } from "./weekend-balance";
 import { effectiveWeeklyMinutes, effectiveWorkDayLimit } from "./labor-rules";
 import { isDecember2026Cutover, planningWeekStartsOn } from "./planning-calendar";
@@ -449,7 +449,7 @@ export function isOperationallyReusable(validation: EscalaValidation): boolean {
   return validation.valid && !validation.issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "MEAL_INTERVAL_EXCESSIVE");
 }
 export function isReusableRoster(input: EscalaInput): boolean {
-  return operationalEscalaInput(input).assignments.length > 0 && isOperationallyReusable(validateEscala(input));
+  return operationalEscalaInput(input).assignments.length > 0 && isOperationallyReusable(validateEscalaProposal(input));
 }
 
 /** Reject an inferior complete candidate; never assemble unverified sector fragments. */

@@ -10,7 +10,7 @@ import { refineRoster } from "./roster-refinement";
 import { inheritedOpenHolidayRestKeys, preservesInheritedOpenHolidayRests, retainMonthlyCarry, usesSoftMonthlyCarry } from "./monthly-carry-guard";
 import { restPairSummary } from "./rest-quality";
 import { alignPersistedCoverageTarget, compareRosterCoverage, completeRoster, frozenCoverageComparison, isOperationallyReusable, isReusableRoster, preservesAdmittedDecemberCoverage, sameCoverageScenario, selectVerifiedRoster } from "./roster-quality";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { decemberHolidayRestConflict, decemberHolidayRestConflictMessage, hasBlockingDecemberHolidayRest } from "./holiday-rest";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
 import { matchesRestOnlyReferences } from "./generation";
@@ -271,10 +271,10 @@ export async function solveEscala(
   }
   // Never discard an established roster merely because a new rest criterion needs local repair.
   // An unrestricted fallback from an invalid old seed can lose its protected staffing quality.
-  const initialValidation = validateEscala(parsed);
+  const initialValidation = validateEscalaProposal(parsed);
   if (!holidayRepairRequired && initialValidation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")
     && !initialValidation.issues.some(issue => issue.severity === "ERROR" && issue.code !== "CONSECUTIVE_REST_LIMIT")
-    && !validateEscala(refined).valid) {
+    && !validateEscalaProposal(refined).valid) {
     if (options?.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
     return { status: "UNKNOWN", assignments: [], outcome: { kind: "SEARCH_UNFINISHED", reason: "LOCAL_REPAIR_EXHAUSTED" },
       message: "O ajuste local não encontrou uma redistribuição segura das folgas. A busca global não foi executada e a grade salva foi mantida.",
@@ -466,7 +466,7 @@ export async function solveEscala(
       // A historical preference must not perturb the coverage search. Try a bounded, coverage-neutral
       // exchange only after selecting the provisional roster; an inadmissible exchange is discarded.
       const restPreferences = monthlyHints?.restDays;
-      let monthlyValidation: ReturnType<typeof validateEscala> | undefined;
+      let monthlyValidation: ReturnType<typeof validateEscalaProposal> | undefined;
       if (restPreferences?.size && !protectCoverage && !selected.retainedReference && !options?.signal?.aborted) {
         const before = selected.input;
         const trial = refineInheritedMonthlyRest(before, restPreferences, day => implicit.has(assignmentKey(day)) || preserveExcluded(day));
@@ -474,7 +474,7 @@ export async function solveEscala(
           && !manualAssignmentIssues(trial, parsed.assignments).length
           && preservesCompetingRestCoverage(competingRestCoverageZeros(before), competingRestCoverageZeros(trial))
           && preservesAdmittedDecemberCoverage(compareRosterCoverage(before, trial, before))) {
-          const validation = validateEscala(trial);
+          const validation = validateEscalaProposal(trial);
           if (isOperationallyReusable(validation)) {
             selected = { input: trial, retainedReference: false };
             monthlyValidation = validation;
@@ -506,7 +506,7 @@ export async function solveEscala(
           || preserveExcluded(day) && (next?.kind !== day.kind || next.shiftId !== day.shiftId || next.locked !== day.locked)
           || (day.locked || implicit.has(assignmentKey(day))) && stableEscalaJson(day) !== stableEscalaJson(next);
       })) throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
-      const finalValidation = monthlyValidation ?? validateEscala(finalInput);
+      const finalValidation = monthlyValidation ?? validateEscalaProposal(finalInput);
       const operationallyReusable = isOperationallyReusable(finalValidation);
       const hoursOnlyMatches = matchesHoursOnlyAssignments(parsed, finalInput);
       const fixedReferencesMatch = matchesRestOnlyReferences(parsed, finalInput.assignments);

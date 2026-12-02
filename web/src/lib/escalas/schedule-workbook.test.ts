@@ -9,8 +9,8 @@ import { escalaInputSchema } from "./schema";
 import { validateEscala } from "./validation";
 import type { EscalaAssignment, EscalaWorkspace } from "./types";
 
-function fixture(): EscalaWorkspace {
-  const input = newInput("06", "Loja sintética", "2026-12", 42), shiftId = input.shifts[0].id;
+function fixture(branchCode = "07"): EscalaWorkspace {
+  const input = newInput(branchCode, "Loja sintética", "2026-12", 42), shiftId = input.shifts[0].id;
   input.employees = [{ ...newEmployee(42, shiftId), id: "person-1", registration: "0001", name: "Pessoa sintética",
     sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED" }];
   input.policy.closedDates = ["2026-12-25"];
@@ -313,6 +313,29 @@ describe("round trip do XLSX de planejamento", () => {
       ["2026-12-18", ["08:00", "12:00", "13:00", "17:24"]],
     ]);
     expect([...row.rests]).toEqual(["2026-12-14"]);
+  });
+
+  it("usa Txx com referência ENC somente para presença de quem já é cadastrado sem horário", async () => {
+    const target = fixture("06"), date = "2026-12-19";
+    const person = target.input.employees[0];
+    target.input.employees = [{ ...person, shiftIds: [], scheduleMode: "UNTIMED" }];
+    target.input.assignments = [];
+    const exported = exportEscalaXlsx({ ...target, input: { ...target.input,
+      assignments: [{ employeeId: person.id, date, kind: "DUTY", locked: false }] } }, "rest");
+    const files = unzipSync(exported), path = "xl/worksheets/sheet1.xml";
+    const xml = strFromU8(files[path]);
+    const line = /<c r="B(\d+)"[^>]*><is><t[^>]*>0001<\/t>/.exec(xml)?.[1];
+    const clock = new RegExp(`(<c r="E${line}"[^>]*><is><t[^>]*>)[^<]*(</t>)`);
+    expect(xml).toMatch(clock);
+    files[path] = strToU8(xml.replace(clock, "$1ENC$2"));
+    const bytes = changeCell(zipSync(files), 19, /ENC/, "T12");
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    expect(rows[0].clocks.size).toBe(0);
+    expect(planScheduleWorkbook(target.input, rows, new Map()).input.assignments).toEqual([
+      { employeeId: person.id, date, kind: "DUTY", locked: false },
+    ]);
+    target.input.employees = [person];
+    expect(planScheduleWorkbook(target.input, rows, new Map()).input.assignments).toEqual([]);
   });
 
   it("usa o trabalho histórico preservado para conferir o descanso na entrada do período", () => {

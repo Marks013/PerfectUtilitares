@@ -24,7 +24,7 @@ import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workfo
 import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "./employee-removal";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "./types";
 import { storeClosingLabel, storeClosingMinutes, workAfterStoreClosing } from "./store-hours";
-import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
+import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, newWorkbookManualShiftIssues } from "./shift-catalog/manual-override";
 import { lockEscalaAccess, requireEscalaCapability } from "./access";
 import { loadEscalaApproval, inputFromEscalaApproval, hasCarriedApproval } from "./approved-policy-service";
 import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
@@ -523,10 +523,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     const { assertLocalShiftCatalogIntegrity } = await import("./shift-catalog/local-integrity");
     assertLocalShiftCatalogIntegrity(current.input, input);
   }
-  const manualReferenceIssue = manualShiftIssues(input)[0];
-  if (manualReferenceIssue) throw new EscalaError(422, manualReferenceIssue.code, manualReferenceIssue.message);
-  const manualAssignmentIssue = manualAssignmentIssues(input)[0];
-  if (manualAssignmentIssue) throw new EscalaError(422, manualAssignmentIssue.code, manualAssignmentIssue.message);
+  const manualIssue = workbook ? newWorkbookManualShiftIssues(current.input, input)[0]
+    : manualShiftIssues(input)[0] ?? manualAssignmentIssues(input)[0];
+  if (manualIssue) throw new EscalaError(422, manualIssue.code, manualIssue.message);
   preserveLockedAssignments(excludeConfirmedImportAbsences(current.input, input, options.adminImport), input, canUnlock);
   const scenarioChanged = generationScenarioBasis(current.input) !== generationScenarioBasis(input);
   const preparedProposal = !input.needsRegeneration && matchesGenerationScenarioBasis(input);

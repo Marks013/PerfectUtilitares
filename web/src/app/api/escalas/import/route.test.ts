@@ -53,8 +53,9 @@ function scheduleFixture(branchCode = "06"): EscalaWorkspace {
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
-  it("previews a real Escalas workbook and applies the imported folga only after confirmation", async () => {
-    const current = scheduleFixture(), day = { employeeId: "p1", date: "2026-12-20", locked: false };
+  it.each([false, true])("imports a Saturday after the transition while preserving the 6×1 history with hidden columns=%s", async (hideHistory) => {
+    const current = scheduleFixture(), day = { employeeId: "p1", date: "2026-12-19", locked: false };
+    current.input.restRulesVersion = 3;
     const hiddenDay = { ...day, date: "2026-12-08", kind: "DUTY" as const };
     current.input.employees = [{ id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Administrativo", role: "Gestor",
       activeFrom: "2026-12-01", weeklyHours: 42, shiftIds: [], scheduleMode: "UNTIMED", planningEnabled: true,
@@ -62,7 +63,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     current.input.assignments = [hiddenDay, { ...day, kind: "DUTY" }];
     const source: EscalaWorkspace = { ...current, input: { ...current.input, assignments: [{ ...hiddenDay, kind: "OFF" }, { ...day, kind: "OFF" }] } };
     const parts = unzipSync(exportEscalaXlsx(source, "rest")), part = "xl/worksheets/sheet1.xml";
-    parts[part] = strToU8(strFromU8(parts[part]).replace(/<col min="(\d+)"[^>]*\/>/g, (tag, value) => {
+    if (hideHistory) parts[part] = strToU8(strFromU8(parts[part]).replace(/<col min="(\d+)"[^>]*\/>/g, (tag, value) => {
       const column = Number(value);
       return column >= 6 && column <= 17 ? tag.replace("/>", ' hidden="1"/>') : tag;
     }));
@@ -137,7 +138,7 @@ describe("multipart SCHEDULE_XLSX", () => {
 
   it("detalha horários de cada linha inválida e permite conferir novamente após a correção", async () => {
     const current = scheduleFixture();
-    const date = "2026-12-02";
+    const date = "2026-12-15";
     const original = current.input.shifts[0];
     original.segments = [
       { kind: "WORK", start: 480, end: 750 },

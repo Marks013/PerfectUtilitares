@@ -10,7 +10,7 @@ import { repairUntimedRests } from "./untimed-rest-repair";
 import { buildCoveragePresence } from "./coverage-presence";
 import { variableRestIssues } from "./rest-configuration";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { validateEmployee } from "./validation-employee";
 import { workJourney } from "./validation-time";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation } from "./types";
@@ -48,7 +48,7 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
   const state = { checked: 0 };
   let proposal = input;
   let best = input;
-  let validation = validateEscala(input);
+  let validation = validateEscalaProposal(input);
   const repairing = validation.issues.some(issue => repairableRestIssue(issue.code));
   // A successful pass can open a new safe exchange. Keep one shared deadline
   // and preserve service minute-for-minute, while leaving time for normal repair.
@@ -58,7 +58,7 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
     if (spaced === proposal || introducesDecemberHolidayRest(proposal, spaced)) break;
     proposal = spaced;
     best = spaced;
-    validation = validateEscala(spaced);
+    validation = validateEscalaProposal(spaced);
   }
   for (let pass = 0; pass < 32 && state.checked < 32 && performance.now() < deadline - 160; pass++) {
     // Offer a safe joint exchange before independent improvements consume every check.
@@ -68,7 +68,7 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
     if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = repairUntimedRests(proposal, validation, deadline - 120);
     if (next === proposal || introducesDecemberHolidayRest(proposal, next)) break;
     proposal = next;
-    validation = validateEscala(proposal);
+    validation = validateEscalaProposal(proposal);
     if (validation.valid) {
       best = proposal;
       if (repairing) {
@@ -76,7 +76,7 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
         if (state.checked < 32 && performance.now() < deadline - 160) {
           const sunday = refinePass(proposal, deadline - 120, state, validation, true);
           if (sunday !== proposal && !introducesDecemberHolidayRest(proposal, sunday)
-            && validateEscala(sunday).valid && performance.now() < deadline) best = sunday;
+            && validateEscalaProposal(sunday).valid && performance.now() < deadline) best = sunday;
         }
         break;
       }

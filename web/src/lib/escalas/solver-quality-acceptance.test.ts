@@ -4,7 +4,7 @@ import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { solveEscala } from "./solver-client";
 import { requestSolver } from "./solver-transport";
 import * as refinement from "./roster-refinement";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import { compareRosterCoverage, isReusableRoster } from "./roster-quality";
 import { matchesRestOnlyReferences } from "./generation";
 import { restPairSummary } from "./rest-quality";
@@ -79,7 +79,8 @@ describe("verified processor quality delivery", () => {
   });
   it("rejects an invalid v2 result when the old Saturday roster is also invalid", async () => {
     const input = fixture(); input.restRulesVersion = 2;
-    expect(validateEscala(input).valid).toBe(false);
+    expect(validateEscala(input).valid).toBe(true);
+    expect(validateEscalaProposal(input).valid).toBe(false);
     vi.spyOn(refinement, "refineRoster").mockImplementation(value => value);
     vi.mocked(requestSolver).mockResolvedValue({ status: "OPTIMAL", message: "Rejected claim", assignments: input.assignments, wallTimeSeconds: 1 });
     await expect(solveEscala(input)).rejects.toMatchObject({ code: "SOLVER_RULES_INVALID" });

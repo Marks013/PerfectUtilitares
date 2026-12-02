@@ -5,7 +5,7 @@ import { EscalaError } from "./errors";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
-import { manualAssignmentIssues, manualShiftIssues } from "./shift-catalog/manual-override";
+import { newWorkbookManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys } from "./schedule-workbook";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import type { EscalaInput, EscalaIssue } from "./types";
@@ -14,9 +14,11 @@ import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-con
 
 function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
-  const baseline = new Set(validateEscala(before).issues.filter(issue => issue.severity === "ERROR").map(key));
-  const errors = new Map([...manualShiftIssues(after), ...manualAssignmentIssues(after, before.assignments), ...validateEscala(after).issues]
-    .filter(issue => issue.severity === "ERROR" && issue.code !== "SCENARIO_OUTDATED" && !baseline.has(key(issue)))
+  // Compare both grids over the same dates, keeping the earlier records for continuity.
+  const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates };
+  const baseline = new Set(validateEscala(scopedBefore).issues.filter(issue => issue.severity === "ERROR").map(key));
+  const errors = new Map([...newWorkbookManualShiftIssues(before, after), ...validateEscala(after).issues]
+    .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;
   const people = new Map(after.employees.map(person => [person.id, person.registration]));
@@ -70,7 +72,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
   const plan = planScheduleWorkbook(configured, rows, catalog, !actor.admin);
   const next = parseEscalaInput(plan.input);
-  checkNewIssues(current.input, next, rows);
+  checkNewIssues(configured, next, rows);
   const previewId = createHash("sha256").update(bytes)
     .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates, [...catalog]])).digest("hex");
   const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges };

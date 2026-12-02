@@ -2,7 +2,7 @@ import { isEscalaPlanningParticipant } from "./eligibility";
 import { prisma } from "@/lib/prisma";
 import { EscalaError, type EscalaActor } from "./access";
 import { EscalaSolverError, solveEscala } from "./solver-client";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
 import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./generation-conflicts";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments } from "./hours-reference";
@@ -84,7 +84,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
     catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
     if (!matchesHoursOnlyAssignments(current.input, proposalInput)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
-    const validation = validateEscala(proposalInput);
+    const validation = validateEscalaProposal(proposalInput);
     if (!validation.valid) { logSolverRejection("service-validation", "RULES_INVALID", { issues: validation.issues }); throw new EscalaError(422, "ESCALA_HOURS_REFERENCE_INVALID", "Alguns horários não atendem às regras do cenário. Confira entrada, intervalo, saída e fechamento; nenhum dia de trabalho ou folga foi criado."); }
     const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
     const admission = admitCandidateReference(comparisonReference, scope, qualityReference, prepared.input);
@@ -149,7 +149,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
   catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
   if (!matchesHoursOnlyAssignments(current.input, proposalInput)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
-  let validation = validateEscala(proposalInput);
+  let validation = result.status === "FEASIBLE" || result.status === "OPTIMAL" ? validateEscalaProposal(proposalInput) : validateEscala(proposalInput);
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
     const incomplete = validation.issues.some(issue => issue.code === "DAY_PENDING");
     const referencesChanged = !matchesRestOnlyReferences(contextual, result.assignments);
@@ -168,7 +168,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
       preserveManualAbsences(current.input, proposalInput);
       // Admission authenticates comparison; it does not replace operational protection.
       if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true);
-      validation = validateEscala(proposalInput);
+      validation = validateEscalaProposal(proposalInput);
       if (!isOperationallyReusable(validation) || !matchesHoursOnlyAssignments(current.input, proposalInput)
         || !matchesRestOnlyReferences(contextual, proposalInput.assignments)
         || manualAssignmentIssues(proposalInput, contextual.assignments).length) throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
