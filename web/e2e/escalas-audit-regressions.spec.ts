@@ -18,7 +18,7 @@ function draft(branch: string): EscalaInput {
     shifts: [{ id: "day", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }] }],
     assignments: [...Array.from({ length: 7 }, (_, index) => ({ employeeId: employee.id, date: `2026-11-0${index+2}`, kind: index < 5 ? "WORK" as const : "OFF" as const, ...(index < 5 ? { shiftId: "day" } : {}) })),
       ...Array.from({ length: 7 }, (_, index) => ({ employeeId: support.id, date: `2026-11-0${index+2}`, kind: index >= 1 && index <= 5 ? "WORK" as const : "OFF" as const, ...(index >= 1 && index <= 5 ? { shiftId: "day" } : {}) })), { employeeId: "audit-disabled", date: "2026-11-03", kind: "ABSENCE" }],
-    demands: Array.from({ length: 7 }, (_, index) => ({ id: `audit-demand-${index}`, date: `2026-11-0${index + 2}`, sector: "Setor de teste", start: 480, end: 720, minimum: index < 5 ? 1 : 0 })),
+    demands: Array.from({ length: 6 }, (_, index) => ({ id: `audit-demand-${index}`, date: `2026-11-0${index + 2}`, sector: "Setor de teste", start: 480, end: 720, minimum: index < 5 ? 1 : 0 })),
   };
 }
 
@@ -39,6 +39,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     console.log("ESCALA_TECHNICAL_DRAFT", workspace.id, branch);
     expect(workspace.input.branchCode).toBe(branch);
     expect(workspace.validation.valid, JSON.stringify(workspace.validation.issues.map(issue => issue.code))).toBe(true);
+    expect(workspace.validation.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING", date: "2026-11-08" }));
     expect(workspace.validation.readyToPublish, JSON.stringify(workspace.validation.issues.map(issue => issue.code))).toBe(true);
 
     const duplicate = await command({ action: "CREATE", input: { ...draft(branch), branchCode: "00" + branch } });
