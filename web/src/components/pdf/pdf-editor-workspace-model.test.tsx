@@ -3,15 +3,23 @@ import { Children, isValidElement, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { EditorCanvas } from "./pdf-editor-workspace-model";
 
+const state = vi.hoisted(() => ({ preview: "ready" }));
+
 vi.mock("react", async (original) => ({
   ...await original<typeof import("react")>(),
   useRef: (current: unknown) => ({ current }),
-  useState: (value: unknown) => [value, vi.fn()],
+  useState: (value: unknown) => [value === "loading" ? state.preview : value, vi.fn()],
   useEffect: vi.fn(),
 }));
 
 describe("editor canvas interaction lock", () => {
-  it.each([true, false])("honors locked=%s on direct text placement", (locked) => {
+  it.each([
+    { locked: true, preview: "ready", allowed: false },
+    { locked: false, preview: "ready", allowed: true },
+    { locked: false, preview: "loading", allowed: false },
+    { locked: false, preview: "failed", allowed: false },
+  ])("allows text only on an editable preview ($locked, $preview)", ({ locked, preview, allowed }) => {
+    state.preview = preview;
     const onAdd = vi.fn();
     const tree = EditorCanvas({
       annotations: [], color: "#000000", document: {} as PDFDocumentProxy,
@@ -26,7 +34,7 @@ describe("editor canvas interaction lock", () => {
       clientX: 25, clientY: 50,
       currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 200 }) },
     });
-    expect(onAdd).toHaveBeenCalledTimes(locked ? 0 : 1);
-    if (!locked) expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ x: 0.25, y: 0.25, text: "Anotação" }));
+    expect(onAdd).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    if (allowed) expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ x: 0.25, y: 0.25, text: "Anotação" }));
   });
 });

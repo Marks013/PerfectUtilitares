@@ -1,11 +1,13 @@
 "use client";
 
+import { useMemo } from "react";
 import type { usePdfEditorWorkspaceController } from "./pdf-editor-workspace";
 
 type Model = ReturnType<typeof usePdfEditorWorkspaceController>;
 
 export function PdfEditorWorkspaceView({ model }: { model: Model }) {
   const { ArrowLeft, Check, Download, EditorCanvas, Eraser, Link, Loader2, PdfPageThumbnail, Redo2, Save, TOOL_OPTIONS, Trash2, Undo2, Upload, annotations, color, commitAnnotations, document, error, fileName, finish, fontSize, future, getInputProps, getRootProps, historyVersion, isDragActive, jobId, lineWidth, locked, opacity, operation, pageAnnotations, pages, past, processing, recovering, redo, saveState, selectedPage, setColor, setFontSize, setLineWidth, setOpacity, setSelectedPageId, setText, setTool, text, tool, triggerDownload, undo, uploadProgress } = model;
+  const annotatedPageIds = useMemo(() => new Set(annotations.map((annotation) => annotation.pageId)), [annotations]);
   return (
 <div className="pdf-workspace pdf-editor-workspace">
       <header className="pdf-workspace__header">
@@ -109,9 +111,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
                     rotation={page.rotation}
                   />
                   <span>Página {index + 1}</span>
-                  {annotations.some(
-                    (annotation) => annotation.pageId === page.id,
-                  ) ? (
+                  {annotatedPageIds.has(page.id) ? (
                     <Check className="size-3.5" aria-label="Página alterada" />
                   ) : null}
                 </button>
@@ -140,6 +140,7 @@ export function PdfEditorWorkspaceView({ model }: { model: Model }) {
             </div>
             <div className="pdf-editor-stage__scroll">
               <EditorCanvas
+                key={selectedPage.id}
                 locked={locked}
                 annotations={pageAnnotations}
                 color={color}

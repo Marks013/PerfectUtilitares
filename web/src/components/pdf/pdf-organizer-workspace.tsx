@@ -54,6 +54,7 @@ import {
   combinePageRotation,
   sourceMarginsToDisplay,
 } from "@/lib/pdf/geometry";
+import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import {
   type WorkspacePage,
   type UploadState,
@@ -68,7 +69,6 @@ import {
   triggerDownload,
   createOrganizerJob,
   uploadPdf,
-  loadPdfDocument,
   nextRotation,
   SortablePage
 } from "./pdf-organizer-workspace-model";
@@ -135,7 +135,7 @@ export function usePdfOrganizerWorkspaceController({
     return () => {
       lifetime.current.abort();
       processingAbort.current?.abort();
-      for (const document of documents.current.values()) void document.loadingTask.destroy();
+      for (const document of documents.current.values()) disposePdfPreviewDocument(document);
       documents.current.clear();
     };
   }, []);
@@ -195,8 +195,9 @@ export function usePdfOrganizerWorkspaceController({
               })
             : {};
         const savedPages = options.manifest?.pages ?? [];
+        const artifactIds = new Set(savedPages.map((page) => page.artifactId));
         const inputs = body.job.artifacts.filter(
-          (artifact) => artifact.kind === "INPUT",
+          (artifact) => artifact.kind === "INPUT" && artifactIds.has(artifact.id),
         );
         if (!savedPages.length || !inputs.length) {
           throw new Error("Rascunho não possui páginas salvas.");
@@ -210,9 +211,12 @@ export function usePdfOrganizerWorkspaceController({
             fileName: input.originalName,
             progress: Math.round((index / inputs.length) * 100),
           });
-          const document = await loadPdfDocument(body.job.id, input.id, signal);
+          const document = await loadPdfPreviewDocument(
+            `/api/pdf/jobs/${body.job.id}/inputs/${input.id}`,
+            signal,
+          );
           if (signal.aborted) {
-            void document.loadingTask.destroy();
+            disposePdfPreviewDocument(document);
             return;
           }
           documents.current.set(input.id, document);
@@ -221,7 +225,7 @@ export function usePdfOrganizerWorkspaceController({
         const recoveredPages = await Promise.all(
           savedPages.map(async (page) => {
             const document = documents.current.get(page.artifactId);
-            const sourcePage = document
+            const sourcePage = page.crop && document
               ? await document.getPage(page.sourcePage)
               : null;
             let cropMargins: WorkspacePage["cropMargins"];
@@ -297,9 +301,9 @@ export function usePdfOrganizerWorkspaceController({
           const artifactId = await uploadPdf(currentJobId, file, (progress) =>
             setUpload({ fileName: file.name, progress }), signal);
           if (signal.aborted) return;
-          const document = await loadPdfDocument(currentJobId, artifactId, signal);
+          const document = await loadPdfPreviewDocument(file, signal);
           if (signal.aborted) {
-            void document.loadingTask.destroy();
+            disposePdfPreviewDocument(document);
             return;
           }
           documents.current.set(artifactId, document);

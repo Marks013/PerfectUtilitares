@@ -16,10 +16,6 @@ import {
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
-import {
-  configurePdfJsClient,
-  pdfJsClientUrlOptions,
-} from "@/lib/pdf/pdfjs-client";
 export type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -260,27 +256,6 @@ export function uploadPdf(
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);
   });
-}
-
-export async function loadPdfDocument(jobId: string, artifactId: string, signal?: AbortSignal) {
-  const pdfjs = await import("pdfjs-dist");
-  signal?.throwIfAborted();
-  configurePdfJsClient(pdfjs);
-  const task = pdfjs.getDocument(
-    pdfJsClientUrlOptions(`/api/pdf/jobs/${jobId}/inputs/${artifactId}`),
-  );
-  const abort = () => { void task.destroy(); };
-  signal?.addEventListener("abort", abort, { once: true });
-  try {
-    const document = await task.promise;
-    if (signal?.aborted) {
-      await document.loadingTask.destroy();
-      signal.throwIfAborted();
-    }
-    return document;
-  } finally {
-    signal?.removeEventListener("abort", abort);
-  }
 }
 
 export function nextRotation(rotation: PageRotation): PageRotation {

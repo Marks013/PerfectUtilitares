@@ -24,6 +24,7 @@ import {
 import { useDropzone } from "react-dropzone";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
 import { isAbortError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
+import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import {
   type EditorOperation,
@@ -38,7 +39,6 @@ import {
   triggerDownload,
   createJob,
   uploadPdf,
-  loadPdfDocument,
   EditorCanvas
 } from "./pdf-editor-workspace-model";
 export * from "./pdf-editor-workspace-model";
@@ -112,7 +112,7 @@ export function usePdfEditorWorkspaceController({
     return () => {
       lifetimeAbort.current?.abort();
       processingAbort.current?.abort();
-      void documentRef.current?.loadingTask.destroy();
+      disposePdfPreviewDocument(documentRef.current);
       documentRef.current = null;
       recoveryStarted.current = false;
     };
@@ -170,8 +170,11 @@ export function usePdfEditorWorkspaceController({
             "O PDF original não está mais disponível. Adicione o arquivo novamente.",
           );
 
-        const loadedDocument = await loadPdfDocument(body.job.id, input.id, signal);
-        if (signal?.aborted) { void loadedDocument.loadingTask.destroy(); return; }
+        const loadedDocument = await loadPdfPreviewDocument(
+          `/api/pdf/jobs/${body.job.id}/inputs/${input.id}`,
+          signal,
+        );
+        if (signal?.aborted) { disposePdfPreviewDocument(loadedDocument); return; }
         documentRef.current = loadedDocument;
         const savedOptions =
           body.job.options && typeof body.job.options === "object"
@@ -236,9 +239,9 @@ export function usePdfEditorWorkspaceController({
           setUploadProgress,
           signal,
         );
-        const loadedDocument = await loadPdfDocument(currentJobId, artifactId, signal);
-        if (signal?.aborted) { void loadedDocument.loadingTask.destroy(); return; }
-        void documentRef.current?.loadingTask.destroy();
+        const loadedDocument = await loadPdfPreviewDocument(file, signal);
+        if (signal?.aborted) { disposePdfPreviewDocument(loadedDocument); return; }
+        disposePdfPreviewDocument(documentRef.current);
         documentRef.current = loadedDocument;
         const importedPages = Array.from(
           { length: loadedDocument.numPages },

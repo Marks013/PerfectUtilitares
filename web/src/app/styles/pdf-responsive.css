@@ -194,6 +194,10 @@
   overflow: hidden;
 }
 
+.pdf-page-thumbnail:not([data-preview="ready"]) .pdf-page-thumbnail__page {
+  visibility: hidden;
+}
+
 .pdf-page-thumbnail canvas {
   display: block;
   max-width: 100%;
