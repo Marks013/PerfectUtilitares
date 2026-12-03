@@ -3,7 +3,9 @@ import { readSheet } from "read-excel-file/node";
 import { strFromU8, unzipSync } from "fflate";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
+import { dateRange } from "./dates";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
+import { planScheduleWorkbook, readScheduleWorkbook } from "./schedule-workbook";
 import type { EscalaWorkspace } from "./types";
 
 function fixture(): EscalaWorkspace {
@@ -95,8 +97,9 @@ describe("role order in real operational exports", () => {
         expect(identities).toEqual(expected);
         expect(text).not.toMatch(/(?:Cargo|Função):/);
         expect(text).toContain("ENC — Sem horário fixo");
+        expect(text).not.toMatch(/Aplicado:|\(escolha manual\)/);
         if (mode !== "rest") {
-          expect(text).toContain("06:00-10:00 / 11:00-15:00 — Aplicado: 02/11/2026 a 03/11/2026 (escolha manual)");
+          expect(text).toContain("06:00-10:00 / 11:00-15:00");
           expect(text).not.toContain("Referência manual");
           expect(text).toContain("Nominal semanal:"); expect(text).toContain("Desfalques de cobertura");
           expect(text).toContain("10:00-14:00 / 15:00-19:00");
@@ -104,6 +107,49 @@ describe("role order in real operational exports", () => {
         expect(workspace).toEqual(before);
       } finally { await task.destroy(); }
     }, 20000);
+
+  it("prints one clock without repeating each run of work days after importing a December workbook", async () => {
+    const input = newInput("08", "Loja sintética", "2026-12", 42);
+    const shiftId = input.shifts[0].id;
+    input.policy.closedDates = ["2026-12-25"];
+    input.policy.holidayDates = ["2026-12-25"];
+    input.employees = [{ ...newEmployee(42, shiftId), id: "p", registration: "0001", name: "Pessoa Sintética",
+      sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED" }];
+    input.assignments = [{ employeeId: "p", date: "2026-12-25", kind: "HOLIDAY", locked: true }];
+    const target: EscalaWorkspace = { ...fixture(), id: "december-clock-import", input };
+    const source = structuredClone(target);
+    source.input.scheduleWorkbookDates = dateRange("2026-12-15", "2026-12-26");
+    source.input.shifts[0].segments = [
+      { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" },
+      { start: 840, end: 1104, kind: "WORK" },
+    ];
+    source.input.assignments = source.input.scheduleWorkbookDates.map(date => {
+      const day = { employeeId: "p", date };
+      if (date === "2026-12-25") return { ...day, kind: "HOLIDAY" };
+      if (["2026-12-20", "2026-12-21", "2026-12-26"].includes(date)) return { ...day, kind: "OFF" };
+      return { ...day, kind: "WORK", shiftId };
+    });
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "rest")), target.input);
+    const plan = planScheduleWorkbook(target.input, rows, new Map());
+    const imported = { ...target, input: plan.input };
+    expect(imported.input.employees[0].manualShiftOverrides).toHaveLength(2);
+    expect(imported.input.assignments.map(({ date, kind }) => [date, kind]).sort())
+      .toEqual(source.input.assignments.map(({ date, kind }) => [date, kind]).sort());
+
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument(pdfJsServerDocumentOptions(await exportEscalaPdf(imported, "both", { separateSectors: false })));
+    try {
+      const document = await task.promise;
+      const pages: string[] = [];
+      for (let index = 1; index <= document.numPages; index++) {
+        const page = await document.getPage(index), content = await page.getTextContent();
+        pages.push(content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " "));
+      }
+      expect(pages[0]).toContain("Horário: 08:00-12:00 / 14:00-18:24");
+      expect(pages.slice(1).join(" ")).toContain("08:00-12:00 / 14:00-18:24");
+      expect(pages.join(" ")).not.toMatch(/Aplicado:|\(escolha manual\)|Aplicação nas semanas/);
+    } finally { await task.destroy(); }
+  }, 20000);
 
   it("keeps an unapplied manual reference distinct from applied attendance in XLSX and PDF", async () => {
     const workspace = fixture();

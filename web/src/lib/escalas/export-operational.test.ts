@@ -73,7 +73,7 @@ describe("lean operational files", () => {
       expect(pages[1]).not.toContain("Açougue");
       for (const page of pages) {
         expect(page.includes("Desfalques de cobertura")).toBe(mode !== "rest");
-        if (mode !== "rest") expect(page).toContain("Horários propostos por colaborador.");
+        if (mode !== "rest") expect(page).toContain("Horários por colaborador.");
         if (mode !== "hours") expect(page).toContain("Matrícula / colaborador");
       }
     } finally { await task.destroy(); }
@@ -187,7 +187,7 @@ describe("lean operational files", () => {
     const text = await pdfText(await exportEscalaPdf(scenario(), "hours", { separateSectors: false }));
     expect(text).toContain("08:00-12:00 / 13:00-17:24");
     expect(text).toContain("09:00-13:00 / 14:00-18:24");
-    const schedule = text.split("Horários propostos por colaborador.")[1].split("Desfalques de cobertura")[0];
+    const schedule = text.split("Horários por colaborador.")[1].split("Desfalques de cobertura")[0];
     expect(schedule).not.toMatch(/02\/11|03\/11|Dia\(s\)|Folga/);
     expect(text).not.toMatch(/Conferência da proposta|Informação administrativa|certifica conformidade|Histórico anterior/);
   }, 20000);

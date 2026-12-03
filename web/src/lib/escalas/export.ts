@@ -119,14 +119,16 @@ function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = 
     model.excluded.length ? "X = Não incluído" : "", ROSTER_COLOR_LEGEND].filter(Boolean).join(". ");
 }
 
-/** Keep distinct schedules; mixed journeys also retain their actual weekly application. */
-function proposedRows(person: ReportPerson) {
+/** PDF cells already show the days of each applied shift. XLSX labels also support reimport. */
+function proposedRows(person: ReportPerson, format: "pdf" | "xlsx") {
+  const appliedClocks = format === "pdf" ? new Map(person.cells.map(cell => [cell.shiftId, cell.schedule])) : undefined;
   const variants = new Map<string, { code: string; schedule: string; interval: string; daily: string; entry: number; dates: string[]; shiftId?: string }>();
   for (const variant of person.proposedVariants) {
-    const key = JSON.stringify([variant.schedule, variant.interval, variant.daily]);
+    const schedule = appliedClocks?.get(variant.shiftId) ?? variant.schedule;
+    const key = JSON.stringify([schedule, variant.interval, variant.daily]);
     const existing = variants.get(key);
     if (existing) { existing.code += " / " + variant.code; existing.dates.push(...variant.dates); }
-    else variants.set(key, { ...variant, dates: [...variant.dates], entry: Number(variant.schedule.slice(0, 2)) * 60 + Number(variant.schedule.slice(3, 5)) });
+    else variants.set(key, { ...variant, schedule, dates: [...variant.dates], entry: Number(schedule.slice(0, 2)) * 60 + Number(schedule.slice(3, 5)) });
   }
   if (variants.size) return [...variants.values()].sort((a, b) => a.entry - b.entry || a.schedule.localeCompare(b.schedule));
   const code = !person.cells.length ? effectiveScheduleMode(person.employee) === "UNTIMED" ? "ENC" : "NP"
@@ -136,9 +138,9 @@ function proposedRows(person: ReportPerson) {
 }
 
 /** Flatten before ordering: a person's later variant must not precede someone else's earlier shift. */
-function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput) {
+function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput, format: "pdf" | "xlsx") {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
-  return sortScheduleEntries(model.hoursPeople.flatMap(person => proposedRows(person).map(row => {
+  return sortScheduleEntries(model.hoursPeople.flatMap(person => proposedRows(person, format).map(row => {
     const application = isHoursReferenceOnly(input) ? "" : mixedWeeklyApplication(input, person.employee, row.dates);
     const meal = shifts.get(row.shiftId ?? "")?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0) ?? 0;
     return { employee: person.employee, ...row, application,
@@ -165,7 +167,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
   const model = buildEscalaPresentation(workspace);
-  const hourly = hourEntries(model, workspace.input);
+  const hourly = hourEntries(model, workspace.input, "xlsx");
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
     ? " | Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h" : "";
@@ -326,7 +328,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
   model: ReturnType<typeof buildEscalaPresentation>, coverage: CoverageReportRow[], analysis: CoverageAnalysis | null, sectionSector?: string) {
   const grouped = sectionSector !== undefined;
   const referencesOnly = isHoursReferenceOnly(workspace.input);
-  const hourly = hourEntries(model, workspace.input);
+  const hourly = hourEntries(model, workspace.input, "pdf");
   const weekly = hourly.some(row => row.application);
   const capacities = new Map((analysis?.sectors ?? []).map(row => [row.sector, row]));
   const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
@@ -426,10 +428,15 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     }
   };
   let sector = "";
-  for (const { employee, cells, proposedSchedule, proposedVariants } of mode === "hours" ? [] : restEntries(model)) {
+  for (const person of mode === "hours" ? [] : restEntries(model)) {
+    const { employee, cells } = person;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(employee.role, labelWidth - 12, font, 7.5);
-    const proposed = wrapText(proposedVariants.length > 1 ? "Horário variável: " + proposedVariants.map((entry) => entry.code).join(", ") + " (ver horários)" : "Horário proposto: " + proposedSchedule, labelWidth - 12, font, 7);
+    const schedules = proposedRows(person, "pdf");
+    const first = schedules[0];
+    const scheduleLabel = schedules.length > 1 ? "Turnos: " + schedules.map(entry => entry.code).join(", ")
+      : (first.dates.length ? "Horário: " : "") + first.schedule;
+    const proposed = wrapText(scheduleLabel, labelWidth - 12, font, 7);
     const rowHeight = Math.max(30, names.length * 12 + roles.length * 10 + proposed.length * 9 + 4);
     const sectorLines = wrapText(employee.sector || "Setor não informado", width - 2 * margin - 8, bold, 9);
     const sectorHeight = sectorLines.length * 12 + 8;
@@ -458,11 +465,11 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
   if (mode !== "rest" && (!grouped || hourly.length)) {
     reportTitle = referencesOnly ? "Referências de horários" : "Escala de horários";
     if (mode === "both" && !grouped) newPage(false);
-    const description = referencesOnly ? "Horários de referência por colaborador." : "Horários propostos por colaborador.";
+    const description = referencesOnly ? "Horários de referência por colaborador." : "Horários por colaborador.";
     let hoursSector: string | undefined;
     const capacityShown = new Set<string>();
     const widths = (weekly ? [0.20, 0.10, 0.05, 0.23, 0.13, 0.08, 0.21] : [0.27, 0.18, 0.05, 0.27, 0.15, 0.08]).map(ratio => ratio * (width - 2 * margin));
-    const headings = ["Matrícula / colaborador", "Cargo", "Turno", "Horário proposto", "Intervalo", "Jornada", ...(weekly ? ["Aplicação nas semanas"] : [])];
+    const headings = ["Matrícula / colaborador", "Cargo", "Turno", referencesOnly ? "Horário de referência" : "Horário", "Intervalo", "Jornada", ...(weekly ? ["Aplicação nas semanas"] : [])];
     const headerHeight = cellHeight(headerLines(headings, widths));
     const hoursHeader = () => tableHeadings(headings, widths);
     const rows = hourly.map(row => {
