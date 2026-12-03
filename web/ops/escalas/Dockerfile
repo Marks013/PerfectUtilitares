@@ -3,7 +3,8 @@
 FROM cgr.dev/chainguard/wolfi-base@sha256:771146c2dfc880902a185f060c3db5571473c46b267edd98c3119c83068dfb61 AS python-base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 RUN apk upgrade --no-cache \
-    && apk add --no-cache python-3.13=3.13.18_git20261030-r0 ca-certificates-bundle
+    && apk add --no-cache python-3.13=3.13.18_git20261030-r0 ca-certificates-bundle \
+      'openssl-4.0-libcrypto>=4.0.4-r0' 'openssl-4.0-libssl>=4.0.4-r0'
 
 FROM python-base AS dependencies
 RUN apk add --no-cache py3.13-pip \
