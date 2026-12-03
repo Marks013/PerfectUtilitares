@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
@@ -396,17 +397,20 @@ describe("multipart SCHEDULE_XLSX", () => {
     source.input.assignments.forEach((assignment, index) => { assignment.shiftId = source.input.shifts[index].id; });
     mocks.workspace.mockResolvedValue(current);
 
-    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "both")), command));
+    const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    const rows = await readSheet(Buffer.from(file), "Escala");
+    expect(rows.slice(4, 6).map(row => row[1])).toEqual(["0017", "0061"]);
+    const response = await POST(scheduleUpload(file, command));
     expect(response.status).toBe(422);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const { error } = await response.json();
     expect(error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("2 linhas") });
     const { issues } = scheduleWorkbookDiagnosticsSchema.parse(error.details);
     expect(issues.map(({ line, clock, periods, workMinutes }) => ({ line, clock, periods, workMinutes }))).toEqual([
-      { line: 5, clock: ["08:00", "11:15", "12:15", "17:24"], workMinutes: 504,
-        periods: [{ period: "AFTER", start: "12:15", end: "17:24", minutes: 309, maxMinutes: 300 }] },
-      { line: 6, clock: ["08:00", "13:01", "14:01", "17:24"], workMinutes: 504,
+      { line: 5, clock: ["08:00", "13:01", "14:01", "17:24"], workMinutes: 504,
         periods: [{ period: "BEFORE", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 }] },
+      { line: 6, clock: ["08:00", "11:15", "12:15", "17:24"], workMinutes: 504,
+        periods: [{ period: "AFTER", start: "12:15", end: "17:24", minutes: 309, maxMinutes: 300 }] },
     ]);
     expect(JSON.stringify(error)).not.toMatch(/0017|0061|Pessoa sintética/);
     expect(mocks.save).not.toHaveBeenCalled();

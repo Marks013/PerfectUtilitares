@@ -376,7 +376,7 @@ describe("Escalas practical accessibility and publication states", () => {
       />,
     );
     expect(html).toContain("Reposição");
-    expect(html).toContain("Setores de A–Z");
+    expect(html).toContain("Folgas em ordem de setor, cargo e nome.");
     expect(html).not.toContain("Reposição / Repositor");
     expect((html.match(/scope="col"/g) ?? [])).toHaveLength(36);
     expect(html.indexOf('scope="row"') + html.slice(html.indexOf('scope="row"')).indexOf("Ana")).toBeLessThan(

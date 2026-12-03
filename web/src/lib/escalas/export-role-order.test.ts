@@ -43,11 +43,11 @@ function fixture(): EscalaWorkspace {
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
-const restOrder = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
+const restOrder = ["01", "02", "09", "05", "08", "06", "07", "04", "03", "10"];
 const hoursOrder = ["01", "02", "03", "04", "05", "06", "07", "08", "07", "09", "10"];
 
 describe("role order in real operational exports", () => {
-  it.each(["rest", "hours", "both"] as const)("orders the %s XLSX by sector, role, complete clock and name", async mode => {
+  it.each(["rest", "hours", "both"] as const)("preserves alphabetical rest rows and chronological hours rows by sector and role in the %s XLSX", async mode => {
     const workspace = fixture(), before = structuredClone(workspace), bytes = Buffer.from(exportEscalaXlsx(workspace, mode));
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]))
