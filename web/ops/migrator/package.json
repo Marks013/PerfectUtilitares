@@ -6,7 +6,7 @@
   "packageManager": "npm@11.19.0",
   "scripts": {
     "prisma:seed": "tsx prisma/seed.ts",
-    "db:deploy": "prisma migrate deploy && npm run prisma:seed"
+    "db:deploy": "prisma migrate deploy"
   },
   "engines": {
     "node": ">=24.19.0 <25",

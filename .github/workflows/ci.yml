@@ -71,8 +71,8 @@ jobs:
           npm --prefix ops/pdf-worker audit --audit-level=moderate
           npm --prefix ops/migrator audit --audit-level=moderate
           npm run security:python
-      - name: Deploy database migrations
-        run: npm run prisma:generate && npm run db:deploy
+      - name: Migrate and seed the disposable database
+        run: npm run prisma:generate && npm run db:deploy && npm run prisma:seed
       - name: Verify synthetic Escalas upgrade and recovery
         timeout-minutes: 6
         env:

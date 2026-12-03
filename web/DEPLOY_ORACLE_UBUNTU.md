@@ -28,9 +28,15 @@ Antes de substituir o app ou o worker, aguarde a conclusão dos PDFs ativos.
 Atualize os dois juntos na mesma revisão. Preserve imagens anteriores para
 rollback e valide as migrações aplicáveis antes de recriar serviços.
 
-O serviço `migrate` executa as migrações e o seed inicial. O seed não redefine
-administradores existentes. Para rotacionar senha, use a operação explícita
-`npm run admin:rotate-password`. O contêiner do app apenas inicia o servidor web.
+O serviço `migrate` aplica as migrações. Em uma primeira instalação com banco
+novo, execute a carga inicial explicitamente depois de aplicar o esquema:
+
+```bash
+docker compose run --rm --no-deps migrate node --import tsx prisma/seed.ts
+```
+
+Reserve esse comando para bancos novos: a carga inicial escreve valores padrão
+em cadastros e regras. Para rotacionar senha, use `npm run admin:rotate-password`.
 
 Quando a composição de produção fixa o PostgreSQL pelo ID local da imagem,
 mantenha o override do banco. O release verifica o mesmo contêiner saudável antes

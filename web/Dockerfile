@@ -103,7 +103,7 @@ LABEL org.opencontainers.image.title="PerfectUtilitares Migrator" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 USER 1000:1000
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && node --import tsx prisma/seed.ts"]
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 FROM prisma-generated AS pdf-worker-builder
 COPY prisma.config.ts tsconfig.json ./

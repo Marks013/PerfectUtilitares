@@ -28,6 +28,9 @@ O recibo local da qualidade vale 24 horas. Ele vincula conteúdo, runtime e o ID
 
 Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema antes de alterações de banco.
 
+O migrador da publicação aplica o esquema. Execute a carga inicial somente na
+[primeira instalação com banco novo](../../web/DEPLOY_ORACLE_UBUNTU.md#publicar).
+
 ### Implantação emergencial sem migração
 
 Use apenas para incidente urgente com autorização explícita do responsável para dispensar a suíte e o recibo. Registre o incidente, o motivo sem dados sensíveis, o SHA integral a implantar e os IDs do App, worker PDF, Solver e sandbox Office. Confirme a distribuição do ambiente e os mounts de produção sem imprimir segredos. Execute o comando abaixo no checkout autorizado e limpo, com a composição de produção carregada, sob o lock exclusivo `/run/lock/server-operations.lock`. O exemplo deve receber o SHA aprovado, não um SHA descoberto implicitamente durante a execução.

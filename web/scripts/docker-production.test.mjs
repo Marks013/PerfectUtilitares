@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { assertRunningRevision, productionServices, releaseEmergency, releaseProduction } from "./docker-production.mjs";
 
@@ -17,6 +18,20 @@ const imageIds = Object.fromEntries(Object.keys(imageVariables).map((service, in
   [service, "sha256:" + String(index + 1).repeat(64)]));
 const commitDate = "2026-12-02T12:34:56-03:00";
 const env = { SOURCE_REVISION: revision };
+
+test("the release migrator defaults to schema migrations and leaves seed opt-in", () => {
+  const dockerfile = readFileSync(new URL("../Dockerfile", import.meta.url), "utf8");
+  const stage = dockerfile.split(/^FROM .+ AS migrator\r?$/m)[1]?.split(/^FROM /m)[0];
+  const command = stage?.match(/^CMD (.+)$/m)?.[1];
+  assert.ok(command, "The migrator stage must define a default command.");
+  assert.deepEqual(JSON.parse(command), ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]);
+  for (const filename of ["../package.json", "../ops/migrator/package.json"]) {
+    const { scripts } = JSON.parse(readFileSync(new URL(filename, import.meta.url), "utf8"));
+    assert.equal(scripts["db:deploy"], "prisma migrate deploy");
+    assert.equal(scripts["prisma:seed"], "tsx prisma/seed.ts");
+  }
+});
+
 function resolvedCompose(environment) {
   const socket = { type: "volume", target: "/run/pdf-office", source: "pdf-office-socket", volume: { nocopy: true } };
   return {
