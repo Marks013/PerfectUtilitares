@@ -281,11 +281,12 @@ describe("/api/escalas", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
-  it("saves a regular December rest but rejects moving it to New Year's Eve without appending a revision", async () => {
+  it.each(["2026-12-24", "2026-12-26", "2026-12-31"])("moves a manual December rest to %s and appends a revision", async date => {
     const { saveEscala } = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
     const value = newInput("02", "Filial sintética", "2026-12", 42);
     value.employees = [{ ...newEmployee(42), id: "employee", registration: "001", name: "Pessoa sintética",
       role: "Caixa", sector: "Frente de Caixa", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" }];
+    value.assignments = [{ employeeId: "employee", date: "2026-12-23", kind: "OFF", locked: false }];
     const current = { id: "w1", tenantId: "t1", branchCode: "02", branchName: value.branchName, startDate: value.startDate,
       endDate: value.endDate, revision: 1, status: "DRAFT", updatedAt: new Date("2026-12-01") };
     candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
@@ -296,16 +297,13 @@ describe("/api/escalas", () => {
     candidateDb.peers.mockResolvedValue([]);
     mocks.save.mockImplementation(saveEscala);
 
-    const save = (date: string) => POST(command({ action: "SAVE", id: "w1", expectedRevision: 1,
-      input: { ...value, assignments: [{ employeeId: "employee", date, kind: "OFF" }] } }));
-    const blocked = await save("2026-12-31");
-    expect(blocked.status).toBe(422);
-    expect(await blocked.json()).toMatchObject({ error: { code: "ESCALA_DECEMBER_HOLIDAY_REST" } });
-    expect(candidateDb.appendRevision).not.toHaveBeenCalled();
-    const saved = await save("2026-12-30");
-    expect(saved.status).toBe(200);
-    expect(await saved.json()).toMatchObject({ revision: 2, input: { assignments: [{ date: "2026-12-30", kind: "OFF" }] } });
-    expect(candidateDb.appendRevision).toHaveBeenCalledOnce();
+    const assignments = [{ ...value.assignments[0], date }];
+    const saved = await POST(command({ action: "SAVE", id: "w1", expectedRevision: 1, input: { ...value, assignments } }));
+    expect(saved.status, JSON.stringify(await saved.clone().json())).toBe(200);
+    expect(await saved.json()).toMatchObject({ revision: 2, input: { assignments } });
+    expect(candidateDb.appendRevision).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      revision: 2, input: expect.objectContaining({ assignments }),
+    }) });
   });
 
   it("returns a saved REST_ONLY scenario and generates that persisted mode without hiding it in exports", async () => {

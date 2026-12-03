@@ -12,12 +12,12 @@ describe("manual holiday rest", () => {
     expect([...decemberHolidayRestDates(scopedMonthDraft("02", "2027-01"))]).toEqual([]);
   });
 
-  it("rejects a new December bridge rest without modifying a saved draft", () => {
+  it.each(["2026-12-24", "2026-12-26", "2026-12-31"])("allows a manual December bridge rest on %s while detecting it in a solver proposal", date => {
     const input = scopedMonthDraft("02", "2026-12");
-    const added = { ...input, assignments: [{ employeeId: "person", date: "2026-12-31", kind: "OFF" as const }] };
+    const added = { ...input, assignments: [{ employeeId: "person", date, kind: "OFF" as const }] };
     expect(introducesDecemberHolidayRest(input, added)).toBe(true);
-    expect(() => assertNoNewManualHolidayRest(input, added)).toThrow("véspera");
-    expect(() => assertNoNewManualHolidayRest(added, added)).not.toThrow();
+    expect(hasBlockingDecemberHolidayRest(input, added)).toBe(true);
+    expect(() => assertNoNewManualHolidayRest(input, added)).not.toThrow();
   });
 
   it("does not turn an official holiday into a new manual rest", () => {

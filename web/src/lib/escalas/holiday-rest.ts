@@ -80,7 +80,4 @@ export function assertNoNewManualHolidayRest(previous: EscalaInput | undefined, 
     && !(next.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" && dayOfWeek(day.date) >= 5 && !paid.has(day.date))
     && !existing.has(JSON.stringify([day.employeeId, day.date])));
   if (added) throw new EscalaError(422, "ESCALA_MANUAL_HOLIDAY_REST", manualHolidayRestMessage);
-  if (introducesDecemberHolidayRest(previous, next)) {
-    throw new EscalaError(422, "ESCALA_DECEMBER_HOLIDAY_REST", "Em dezembro, não é possível criar ou mover uma folga variável para a véspera ou o dia seguinte de um feriado.");
-  }
 }

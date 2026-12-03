@@ -263,10 +263,11 @@ describe("Escalas shared monthly presentation and real exports", () => {
     const workbook = strFromU8(archive["xl/workbook.xml"]);
     const sheets = new Map([...workbook.matchAll(/<sheet name="([^"]+)" sheetId="(\d+)"/g)].map(match => [match[1], match[2]]));
     expect(sheets.size).toBeGreaterThan(0);
+    expect(workbook).toContain("<bookViews><workbookView/></bookViews>");
     for (const [name, id] of sheets) {
       const sheet = strFromU8(archive[`xl/worksheets/sheet${id}.xml`]);
+      expect(sheet).toContain('<sheetView workbookViewId="0"');
       if (name === "Escala") {
-        expect(workbook).toContain("<bookViews><workbookView/></bookViews>");
         expect(sheet).toContain('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>');
         expect(sheet).not.toContain("xSplit=");
       } else {

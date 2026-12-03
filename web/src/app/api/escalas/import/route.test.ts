@@ -10,12 +10,23 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { DELETE, GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn() }));
+const workbookDb = vi.hoisted(() => ({
+  escalaWorkspace: { findFirst: vi.fn(), updateMany: vi.fn() },
+  escalaRevision: { findUnique: vi.fn(), create: vi.fn() },
+  escalaWorkforce: { findUnique: vi.fn() },
+  auditLog: { create: vi.fn() },
+  $executeRaw: vi.fn(),
+}));
 vi.mock("@/lib/escalas/module-session", () => ({ getEscalaModuleSession: vi.fn(async () => null) }));
 vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
 vi.mock("@/lib/escalas/access", async original => {
   const actual = await original<typeof import("@/lib/escalas/access")>();
   return { ...actual, requireEscalaCapability: vi.fn(async (actor: { admin: boolean }, capability: string, branch?: string) => {
-    if (actor.admin || branch === "06" && ["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"].includes(capability)) return;
+    if (actor.admin || branch === "06" && ["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage", "employee.manage"].includes(capability)) {
+      return { tenantId: "t1", branchCode: branch, mode: "SCOPED", principal: {
+        kind: "account", id: "u1", tenantId: "t1", status: "ACTIVE", role: actor.admin ? "ADMIN" : "OPERATOR", branchGrants: [],
+      } };
+    }
     throw new actual.EscalaError(403, "ESCALA_BRANCH_FORBIDDEN", "Importação restrita ao administrador.");
   }), branchPermission: vi.fn(async () => ({ canEdit: true, canPublish: true })) };
 });
@@ -25,7 +36,10 @@ vi.mock("next/headers", async (original) => ({
   headers: async () => new Headers(),
 }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findUnique: mocks.grant }, globalShiftCatalogEntry: { findUnique: mocks.catalog } } }));
+vi.mock("@/lib/prisma", () => {
+  const db = { ...workbookDb, escalaBranchAccess: { findUnique: mocks.grant }, globalShiftCatalogEntry: { findUnique: mocks.catalog } };
+  return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
+});
 vi.mock("@/lib/escalas/service", async original => ({
   ...await original<typeof import("@/lib/escalas/service")>(), getEscala: mocks.workspace, saveEscala: mocks.save,
 }));
@@ -53,6 +67,52 @@ function scheduleFixture(branchCode = "06"): EscalaWorkspace {
 
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it.each(["2026-12-24", "2026-12-25", "2026-12-26"])("respects the holiday itself when importing a variable rest on %s", async date => {
+    const current = scheduleFixture(), holiday = "2026-12-25";
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.policy.holidayDates = [holiday];
+    current.input.employees = [{ ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Loja", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED", offMode: "VARIABLE", fixedOffDays: [] }];
+    const rest = { employeeId: "p1", date, kind: "OFF" as const, locked: false };
+    current.input.assignments = [{ ...rest, kind: "DUTY" }];
+    const source = { ...current, input: { ...current.input, assignments: [rest], scheduleWorkbookDates: [date] } };
+    const createdAt = new Date(current.updatedAt);
+    workbookDb.escalaWorkspace.findFirst.mockResolvedValue({
+      id: current.id, tenantId: "t1", branchCode: current.input.branchCode, branchName: current.input.branchName,
+      startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status, updatedAt: createdAt,
+    });
+    workbookDb.escalaWorkspace.updateMany.mockResolvedValue({ count: 1 });
+    workbookDb.escalaRevision.findUnique.mockResolvedValue({
+      input: current.input, revision: current.revision, status: current.status, createdAt, approvedPolicyVersionId: null,
+    });
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue(null);
+    mocks.workspace.mockResolvedValue(current);
+    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+    mocks.save.mockImplementation(real.saveEscala);
+
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    const preview = await POST(scheduleUpload(file, command));
+    const body = await preview.json();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    if (date === holiday) {
+      expect(preview.status).toBe(422);
+      expect(body.error.message).toContain("cadastrado como feriado");
+      return;
+    }
+
+    expect(preview.status, JSON.stringify(body)).toBe(200);
+    expect(body.preview).toMatchObject({ restChanges: 1, newShifts: [] });
+    const applied = await POST(scheduleUpload(file, {
+      ...command, action: "APPLY", previewId: body.preview.previewId, confirmNewShifts: false,
+    }));
+    const result = await applied.json();
+    expect(applied.status, JSON.stringify(result)).toBe(200);
+    expect(result.workspace).toMatchObject({ revision: 5, input: { assignments: [rest] } });
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      revision: 5, input: expect.objectContaining({ assignments: [rest] }),
+    }) });
+  });
 
   it.each([false, true])("imports a Saturday after the transition while preserving the 6×1 history with hidden columns=%s", async (hideHistory) => {
     const current = scheduleFixture(), day = { employeeId: "p1", date: "2026-12-19", locked: false };
