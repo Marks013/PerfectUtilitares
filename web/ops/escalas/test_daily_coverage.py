@@ -6,11 +6,21 @@ from unittest.mock import patch
 
 from ortools.sat.python import cp_model
 from optimization import ImprovementContext, Snapshot, improve, _movable_people
-from solver import _coverage, _coverage_reference_slices, solve
+from solver import MAX_SECONDS, _coverage, _coverage_reference_slices, solve
 from test_solver import fixture
 
 
 class DailyCoverageTests(unittest.TestCase):
+    def test_informational_targets_defer_when_the_refinement_budget_has_run_out(self):
+        data = fixture()
+        data["demands"] = [self.reference()]
+        expired = time.monotonic() - MAX_SECONDS
+        model = cp_model.CpModel()
+        self.assertIs(_coverage(model, data, [], {}, {}, expired, "ESTIMATED"), False)
+        self.assertEqual(_coverage(model, data, [], {}, {}, expired, "HARD"), [])
+        data["demands"][0]["estimated"] = False
+        self.assertIsInstance(_coverage(model, data, [], {}, {}, time.monotonic(), "HARD"), str)
+
     def reference(self, minimum=1, start=480, end=540, role=None, estimated=True):
         return {'date': '2026-11-02', 'sector': 'Caixa', 'start': start,
                 'end': end, 'minimum': minimum, 'estimated': estimated,

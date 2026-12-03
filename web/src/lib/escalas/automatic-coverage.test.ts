@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
-import { coverageBasis, matchesCoverageBasis, proposeAutomaticCoverage, retainCoverageReference } from "./automatic-coverage";
+import { coverageBasis, matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, retainCoverageReference } from "./automatic-coverage";
 import { dateRange } from "./dates";
 import { validateEscala } from "./validation";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
@@ -175,6 +175,45 @@ describe("versioned calendar and effective manual coverage references", () => {
 });
 
 describe("automatic provisional coverage", () => {
+  it("refreshes estimates only in the imported date range and preserves the roster and confirmed minima", () => {
+    const input = fixture(8);
+    Object.assign(input, { startDate: "2026-12-01", endDate: "2026-12-31", visibleMonth: "2026-12",
+      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
+    input.policy.closedDates = ["2026-12-25"];
+    input.policy.coverageReview = "CONFIRMED";
+    input.assignments = [{ employeeId: "e0", date: "2026-12-14", kind: "WORK", shiftId: "day" }];
+    const minimum = { id: "confirmed", date: "2026-12-14", sector: "Loja", start: 480, end: 540, minimum: 2 };
+    const administrative = { ...minimum, id: "auto-2026-12-14-0-480", sector: "Afastados" };
+    input.demands = [minimum, administrative];
+
+    const result = refreshInformationalCoverage(input);
+    const estimates = result.demands.filter(demand => demand.estimated === true);
+    expect(estimates.length).toBeGreaterThan(0);
+    expect(estimates.every(demand => input.scheduleWorkbookDates?.includes(demand.date) && demand.date !== "2026-12-25")).toBe(true);
+    expect(result.demands.filter(demand => demand.estimated !== true)).toEqual([minimum, administrative]);
+    expect(new Set(result.demands.map(demand => demand.id)).size).toBe(result.demands.length);
+    expect(result.assignments).toBe(input.assignments);
+    expect(result.policy).toBe(input.policy);
+    expect(refreshInformationalCoverage(result)).toBe(result);
+
+    const edited = { ...result, assignments: [...result.assignments, { employeeId: "e1", date: "2026-12-14", kind: "ABSENCE" as const }] };
+    const refreshed = refreshInformationalCoverage(edited);
+    expect(refreshed.coverageBasis).not.toBe(result.coverageBasis);
+    expect(refreshed.assignments).toBe(edited.assignments);
+    expect(refreshed.demands.filter(demand => demand.estimated !== true)).toEqual([minimum, administrative]);
+  });
+
+  it("allows the saved roster to keep only its confirmed minima when estimates exceed capacity", () => {
+    const input = fixture();
+    delete input.visibleMonth;
+    input.assignments = [{ employeeId: "e0", date: input.startDate, kind: "WORK", shiftId: "day" }];
+    input.demands = Array.from({ length: 12_000 }, (_, index) => ({
+      id: `d${index}`, date: input.startDate, sector: "Outro setor", start: 480, end: 600, minimum: 1,
+    }));
+    expect(refreshInformationalCoverage(input)).toBe(input);
+    expect(proposeAutomaticCoverage(input).demands).toEqual(input.demands);
+  });
+
   it("keeps rounding dates stable when only the sector or role label changes", () => {
     const input = fixture(2); input.endDate = "2026-11-29";
     const baseline = proposeAutomaticCoverage(input).demands.map(({ sector: _sector, role: _role, ...demand }) => demand);

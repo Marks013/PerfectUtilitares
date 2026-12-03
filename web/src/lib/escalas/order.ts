@@ -15,7 +15,8 @@ export function compareBranches(
 
 /** Shared sector order for grids, shortage lists and filters; never an allocation priority. */
 export function compareSectors(left: string, right: string): number {
-  return portuguese.compare(left, right) || exact.compare(left, right);
+  // A collation tie such as "Setor 02" and "Setor 2" still denotes two separate groups.
+  return portuguese.compare(left, right) || exact.compare(left, right) || (left === right ? 0 : left < right ? -1 : 1);
 }
 
 type DisplayEmployee = Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">;
@@ -39,8 +40,7 @@ export function compareProposedSchedules(left: string, right: string): number {
 
 /** Presentation only: sector, role, complete clock sequence, then name and stable identity ties. */
 export function sortScheduleEntries<T extends { employee: DisplayEmployee; schedule: string }>(entries: readonly T[]): T[] {
-  return [...entries].sort((left, right) => portuguese.compare(left.employee.sector, right.employee.sector)
-    || exact.compare(left.employee.sector, right.employee.sector)
+  return [...entries].sort((left, right) => compareSectors(left.employee.sector, right.employee.sector)
     || portuguese.compare(left.employee.role, right.employee.role)
     || exact.compare(left.employee.role, right.employee.role)
     || compareProposedSchedules(left.schedule, right.schedule)
@@ -68,7 +68,6 @@ export function sortHoursEmployees(input: EscalaInput): EscalaEmployee[] {
 
 /** Canonical presentation order only; never use names as an allocation priority. */
 export function sortEmployees<T extends Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">>(employees: readonly T[]): T[] {
-  return [...employees].sort((left, right) => portuguese.compare(left.sector, right.sector)
-    || exact.compare(left.sector, right.sector)
+  return [...employees].sort((left, right) => compareSectors(left.sector, right.sector)
     || compareEmployeeIdentity(left, right));
 }

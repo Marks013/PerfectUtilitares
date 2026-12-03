@@ -17,6 +17,7 @@ type Props = {
 
 type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
 type ImportError = { message: string; diagnostics?: ScheduleWorkbookDiagnostics };
+const optionalDiagnostics = scheduleWorkbookDiagnosticsSchema.optional();
 const sourceLabel = {
   FILE: "Planilha",
   RULE: "Regra da escala",
@@ -33,20 +34,20 @@ function markingLabel([firstIn, firstOut, secondIn, secondOut]: TurnoClockMarks)
   return secondOut === "00:00" ? `${firstIn}–${firstOut}` : `${firstIn}–${firstOut} / ${secondIn}–${secondOut}`;
 }
 
-function WorkbookChecks({ checks }: { checks: ScheduleWorkbookConflict[] }) {
+function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: ScheduleWorkbookConflict[]; actionLabel?: string }) {
   return <ul className={styles.workbookChecks} aria-label="Motivos e orientações">
     {checks.map(check => <li key={JSON.stringify(check)}>
       <strong>{check.title}</strong>
       <p className={styles.muted}>{sourceLabel[check.source]}{check.dates?.length
         ? ` · ${check.dates.map(date => date.split("-").reverse().join("/")).join(", ")}` : ""}</p>
       <p>{check.message}</p>
-      {check.action && <p><strong>Como corrigir.</strong> {check.action}</p>}
+      {check.action && <p><strong>{actionLabel}</strong> {check.action}</p>}
     </li>)}
   </ul>;
 }
 
-function WorkbookIssueDetails({ issue }: { issue: WorkbookIssue }) {
-  if (issue.checks?.length) return <WorkbookChecks checks={issue.checks} />;
+function WorkbookIssueDetails({ issue, actionLabel }: { issue: WorkbookIssue; actionLabel?: string }) {
+  if (issue.checks?.length) return <WorkbookChecks checks={issue.checks} actionLabel={actionLabel} />;
   return <div className={styles.workbookIssueDetails}>
     <p className={styles.muted}>{sourceLabel[issue.source ?? "FILE"]}</p>
     {issue.clock && <p>
@@ -64,7 +65,7 @@ function WorkbookIssueDetails({ issue }: { issue: WorkbookIssue }) {
   </div>;
 }
 
-function WorkbookDiagnosticsDetails({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
+function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics: ScheduleWorkbookDiagnostics; actionLabel?: string }) {
   const issuesByLine = new Map<number, WorkbookIssue[]>();
   for (const issue of diagnostics.issues) {
     const lineIssues = issuesByLine.get(issue.line) ?? [];
@@ -72,11 +73,11 @@ function WorkbookDiagnosticsDetails({ diagnostics }: { diagnostics: ScheduleWork
     issuesByLine.set(issue.line, lineIssues);
   }
   return <>
-    {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} /> : null}
+    {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} actionLabel={actionLabel} /> : null}
     {issuesByLine.size > 0 && <ul className={styles.workbookIssues} aria-label="Linhas para conferir">
       {[...issuesByLine].map(([line, issues]) => <li key={line}>
         <strong>Linha {line}</strong>
-        {issues.map(issue => <WorkbookIssueDetails key={JSON.stringify(issue)} issue={issue} />)}
+        {issues.map(issue => <WorkbookIssueDetails key={JSON.stringify(issue)} issue={issue} actionLabel={actionLabel} />)}
       </li>)}
     </ul>}
   </>;
@@ -98,6 +99,18 @@ export function WorkbookPublicationNotice({ diagnostics }: { diagnostics: Schedu
     <details className={styles.disclosure}>
       <summary className={styles.disclosureTrigger}>Ver dias, setores e ajustes pendentes</summary>
       <WorkbookDiagnosticsDetails diagnostics={diagnostics} />
+    </details>
+  </div>;
+}
+
+export function WorkbookCoverageNotice({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
+  return <div className={styles.stackSmall}>
+    <p role="status"><strong>Cobertura para conferência.</strong>{" "}
+      Você pode aplicar a planilha. A presença prevista vem da grade. As estimativas são calculadas automaticamente quando há dados suficientes.
+      A aprovação interna segue disponível quando as regras da escala e os mínimos confirmados estiverem atendidos.</p>
+    <details className={styles.disclosure}>
+      <summary className={styles.disclosureTrigger}>Ver avisos de cobertura</summary>
+      <WorkbookDiagnosticsDetails diagnostics={diagnostics} actionLabel="Como conferir." />
     </details>
   </div>;
 }
@@ -149,10 +162,10 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       if (action === "PREVIEW") {
         if (!result?.preview?.previewId || !Array.isArray(result.preview.newShifts) || !Array.isArray(result.preview.fixed)
           || !Array.isArray(result.preview.dateRanges) || !result.preview.dateRanges.length) throw new Error("Não foi possível conferir as mudanças.");
-        const issues = result.preview.publicationIssues === undefined ? undefined
-          : scheduleWorkbookDiagnosticsSchema.safeParse(result.preview.publicationIssues);
-        if (issues && !issues.success) throw new Error("Não foi possível conferir as pendências desta importação.");
-        setPreview({ ...result.preview, publicationIssues: issues?.data });
+        const issues = optionalDiagnostics.safeParse(result.preview.publicationIssues);
+        const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
+        if (!issues.success) throw new Error("Não foi possível conferir os avisos desta importação.");
+        setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.success ? coverage.data : undefined });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); onApplied();
       } else throw new Error("Não foi possível confirmar o resultado. Reabra a escala antes de tentar outra vez.");
@@ -219,6 +232,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
               checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />}
         </div>}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
+        {preview.coverageWarnings && <WorkbookCoverageNotice diagnostics={preview.coverageWarnings} />}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
           <button type="button" className={primaryClass} disabled={disabled || busy || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>

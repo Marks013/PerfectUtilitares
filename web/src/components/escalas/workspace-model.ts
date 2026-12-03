@@ -198,13 +198,27 @@ function absenceDays(input: EscalaInput): string {
   return JSON.stringify(input.assignments.filter((item) => item.kind === "ABSENCE").map((item) => JSON.stringify([item.employeeId, item.date])).sort());
 }
 
+function coverageBandsChanged(previous: EscalaInput["demands"], next: EscalaInput["demands"]) {
+  return previous.length !== next.length || previous.some((before, index) => {
+    const after = next[index];
+    return before.id !== after.id || before.date !== after.date || before.sector !== after.sector
+      || before.role !== after.role || before.start !== after.start || before.end !== after.end || before.minimum !== after.minimum;
+  });
+}
+
+function confirmedCoverageChanged(previous: EscalaInput, next: EscalaInput) {
+  return previous.demands !== next.demands
+    && coverageBandsChanged(previous.demands.filter(demand => demand.estimated !== true), next.demands.filter(demand => demand.estimated !== true));
+}
+
 export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInput): boolean {
   if (planningWeekStartsOn(previous) !== planningWeekStartsOn(next)) return true;
   if (mixed42Key(previous) !== mixed42Key(next) || absenceDays(previous) !== absenceDays(next)) return true;
   if (storeClosingMinutes(previous) !== storeClosingMinutes(next)) return true;
   if (previous.defaultWeeklyHours !== next.defaultWeeklyHours || previous.startDate !== next.startDate || previous.endDate !== next.endDate) return true;
   if ((previous.generationMode ?? "DAYS_AND_HOURS") !== (next.generationMode ?? "DAYS_AND_HOURS")) return true;
-  return (['employees', 'shifts', 'demands', 'policy', 'movementPriorities'] as const).some((key) => previous[key] !== next[key] && JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
+  return confirmedCoverageChanged(previous, next)
+    || (["employees", "shifts", "policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
 }
 
 export function hasOutdatedResults(input: EscalaInput, validation: EscalaValidation | null): boolean {
@@ -230,13 +244,11 @@ export function coverageDefinitionChanged(previous: EscalaInput, next: EscalaInp
   if ((previous.generationMode ?? "DAYS_AND_HOURS") !== (next.generationMode ?? "DAYS_AND_HOURS")) return true;
   if (previous.defaultWeeklyHours !== next.defaultWeeklyHours || previous.startDate !== next.startDate || previous.endDate !== next.endDate) return true;
   if (previous.employees !== next.employees || previous.shifts !== next.shifts) return true;
-  if (previous.demands === next.demands) return false;
-  return previous.demands.length !== next.demands.length || previous.demands.some((before, index) => {
-    const after = next.demands[index];
-    return before.id !== after.id || before.date !== after.date || before.sector !== after.sector
-      || before.role !== after.role || before.start !== after.start || before.end !== after.end
-      || before.minimum !== after.minimum;
-  });
+  // An explicit confirmation of unchanged bands must not clear the newly selected review.
+  if (previous.policy.coverageReview !== "CONFIRMED" && next.policy.coverageReview === "CONFIRMED"
+    && !coverageBandsChanged(previous.demands, next.demands)
+    && previous.demands.every((demand, index) => demand.estimated === true || next.demands[index].estimated !== true)) return false;
+  return confirmedCoverageChanged(previous, next);
 }
 
 export function selectNormativeProfile(

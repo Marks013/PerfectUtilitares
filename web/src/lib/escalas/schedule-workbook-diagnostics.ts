@@ -26,7 +26,7 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   HOLIDAY_CLOSURE: { source: "RULE", title: "Feriado de loja fechada", action: "Mantenha FE no feriado. Use F apenas para a folga semanal." },
   CLOSED_DATE: { source: "RULE", title: "Trabalho em dia de fechamento", action: "Retire o trabalho da data fechada ou confira o calendário aprovado da filial." },
   DAY_PENDING: { source: "DRAFT", title: "Dia sem marcação", action: "Defina trabalho, folga ou afastamento para esta data na grade." },
-  COVERAGE_PENDING: { source: "DRAFT", title: "Falta referência de cobertura", action: "Confira as faixas de cobertura com o responsável pela configuração da filial." },
+  COVERAGE_PENDING: { source: "DRAFT", title: "Faixas sem estimativa de cobertura", action: "Se precisar, consulte a presença prevista por setor e horário na grade." },
   COVERAGE_DEFICIT: { source: "RULE", title: "Cobertura mínima da filial", action: "Confira a equipe e os horários previstos na faixa indicada. O mínimo foi cadastrado na filial." },
   VARIABLE_REST_PATTERN_FIXED: { source: "DRAFT", title: "Folgas repetidas no cadastro variável", action: "Se os dias forem fixos, confira o cadastro. Se forem variáveis, redistribua as folgas nessas semanas." },
 };

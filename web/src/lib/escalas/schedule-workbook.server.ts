@@ -12,6 +12,7 @@ import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
+import { refreshInformationalCoverage } from "./automatic-coverage";
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const registrations = new Map(rows.map(row => [row.registration, row.line]));
@@ -40,15 +41,20 @@ function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<R
   throw new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
 }
 
-function workbookPublicationIssues(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
+function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const lines = workbookEmployeeLines(input, rows);
   const people = new Map(input.employees.map(person => [person.id, person]));
-  const issues = validateSavedEscala(input).issues.filter(issue => issue.severity !== "WARNING").map(issue => {
+  const assessment = validateSavedEscala(input).issues;
+  const coverage = assessment.filter(issue => issue.code === "COVERAGE_PENDING");
+  const issues = assessment.filter(issue => issue.severity !== "WARNING").map(issue => {
     if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
     const person = people.get(issue.employeeId);
     return person ? { ...issue, message: `${person.name} (matrícula ${person.registration}). ${issue.message}` } : issue;
   });
-  return issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined;
+  return {
+    publicationIssues: issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined,
+    coverageWarnings: coverage.length ? scheduleWorkbookConflictDetails(input, coverage, lines) : undefined,
+  };
 }
 
 export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
@@ -86,7 +92,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = proof.digest("hex");
   if (command.action === "PREVIEW") {
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
-      publicationIssues: workbookPublicationIssues(next, rows),
+      ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
     return { preview };

@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
-import type { EscalaInput } from "@/lib/escalas/types";
+import { exportEscalaPdf } from "@/lib/escalas/export";
+import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { EscalaAccessProvider } from "./access-context";
 
 // Exercise the existing filter/page render states without adding a browser or DOM runtime.
@@ -227,6 +229,35 @@ describe("monthly roster presentation order", () => {
     expect(html).toContain("Setores de A–Z. Nas folgas e nos horários: cargo, horário completo crescente e nome.");
     expect(html.match(/Colaboradores por setor, cargo, horário completo crescente e nome\./g)).toHaveLength(2);
     expect(input).toEqual(before);
+  });
+
+  it("keeps separate groups in the rest grid and grouped PDF when sector labels sort equivalently", async () => {
+    const input = fixture();
+    input.employees = [
+      { ...newEmployee(42, "late"), id: "c", registration: "9103", name: "Pessoa Final", role: "Operador", sector: "Setor 02" },
+      { ...newEmployee(42, "later-break"), id: "b", registration: "9102", name: "Pessoa Central", role: "Operador", sector: "Setor 2" },
+      { ...newEmployee(42, "early"), id: "a", registration: "9101", name: "Pessoa Inicial", role: "Operador", sector: "Setor 02" },
+    ];
+    input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-12-01", kind: "WORK", shiftId: person.shiftIds[0] }));
+    const workspace: EscalaWorkspace = { id: "rest-sector-order", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: false,
+      updatedAt: "2026-12-01", validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+    const { names } = render(input);
+
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument(pdfJsServerDocumentOptions(await exportEscalaPdf(workspace, "rest", { separateSectors: true })));
+    try {
+      const document = await task.promise;
+      const pdfNames: string[] = [];
+      for (let page = 1; page <= document.numPages; page++) {
+        const content = await (await document.getPage(page)).getTextContent();
+        const text = content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
+        pdfNames.push(...[...text.matchAll(/\b910[1-3] - (Pessoa (?:Inicial|Central|Final))\b/g)].map(match => match[1]));
+      }
+      expect(pdfNames).toHaveLength(3);
+      expect(names).toEqual(pdfNames);
+      const firstSector = names.indexOf("Pessoa Inicial");
+      expect(names[firstSector + 1]).toBe("Pessoa Final");
+    } finally { await task.destroy(); }
   });
 
   it("marks the inherited rest on a closed holiday without making the day editable", () => {

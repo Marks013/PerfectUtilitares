@@ -102,6 +102,10 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
   const before = operationalEscalaInput(persisted), after = operationalEscalaInput(prepared);
   if (persisted.needsRegeneration || prepared.needsRegeneration || !before.demands.some(demand => demand.estimated)
     || !before.assignments.length || !sameCoverageScenario(before, after) || !completeRoster(before)) return prepared;
+  if (prepared.scheduleWorkbookDates) {
+    const dates = new Set(prepared.scheduleWorkbookDates);
+    if (before.demands.some(demand => demand.estimated === true && !dates.has(demand.date))) return prepared;
+  }
   const sorted = (values: unknown[]) => values.map(value => JSON.stringify(value)).sort();
   const required = (input: EscalaInput) => sorted(input.demands.filter(demand => !demand.estimated)
     .map(demand => [demand.id, demand.date, demand.sector, demand.role ?? null, demand.start, demand.end, demand.minimum]));

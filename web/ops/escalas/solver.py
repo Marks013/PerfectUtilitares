@@ -1802,6 +1802,8 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
                   if scope == "ESTIMATED" and "_coverageComparison" in data and "_restPairTarget" not in data else None)
     advisory_dates = coverage_advisory_estimate_dates(data) if advisory or comparison is not None else frozenset()
     bounded_coverage = protected or advisory or comparison is not None
+    # Regular estimates also need a deadline, without changing how their intervals are counted.
+    check_budget = bounded_coverage or scope == "ESTIMATED"
 
     def expired():
         if control is not None:
@@ -1819,6 +1821,8 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
         and not (advisory and d['date'] not in advisory_dates)]
     if not relevant:
         return []
+    if check_budget and expired():
+        return False
     if comparison is not None:
         sector_terms = {} if sector_terms is None else sector_terms
         sunday_terms = {} if sunday_terms is None else sunday_terms
@@ -1879,11 +1883,10 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
             index.setdefault(sector_day, []).append((start, end, variable, person["role"]))
 
     for position, ((pid, day), options) in enumerate(choices.items()):
-        if bounded_coverage:
-            if position % 64 == 0 and expired():
-                return False
-            if (by_id[pid]["sector"], day) not in source_days:
-                continue
+        if check_budget and position % 64 == 0 and expired():
+            return False
+        if bounded_coverage and (by_id[pid]["sector"], day) not in source_days:
+            continue
         for sid, variable in options.items():
             register(pid, day, sid, variable)
     previous_day = (date.fromisoformat(data["startDate"]) - timedelta(days=1)).isoformat()
@@ -1930,7 +1933,7 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
         # Missing movement data is neutral, not an inferred weekend peak.
         movement_weight = (priority if priority is not None else PRIORITY['NORMAL']) if movement_enabled else 0
         for interval_index, (left, right) in enumerate(zip(ordered, ordered[1:])):
-            if bounded_coverage and interval_index % 16 == 0 and expired():
+            if check_budget and interval_index % 16 == 0 and expired():
                 return False
             role_available = {role: [] for role in demand['roles']}
             available = []

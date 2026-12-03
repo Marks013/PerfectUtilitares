@@ -14,8 +14,11 @@ function ordered(value: unknown): unknown {
   return value;
 }
 
+const confirmedDemands = (input: EscalaInput) => input.demands.filter(demand => demand.estimated !== true);
+const sameValues = (first: unknown, second: unknown) => first === second || JSON.stringify(ordered(first)) === JSON.stringify(ordered(second));
+
 /** Compare persisted meaning, not object key order or server-derived adjacent context. */
-export function sameDraft(a: EscalaInput, b: EscalaInput) {
+export function sameDraft(a: EscalaInput, b: EscalaInput, { ignoreDerivedCoverage = false } = {}) {
   const clean = (input: EscalaInput) => {
     const parsed = escalaInputSchema.safeParse(input);
     if (!parsed.success) return null;
@@ -23,10 +26,22 @@ export function sameDraft(a: EscalaInput, b: EscalaInput) {
     const referenced = new Set([...value.assignments, ...value.employees.flatMap(person => person.history)].flatMap(day => day.shiftId ? [day.shiftId] : []));
     value.employees.forEach(person => { person.shiftIds.forEach(id => { referenced.add(id); }); });
     return ordered({ ...value, shifts: value.shifts.filter(shift => !shift.id.startsWith("plan-") || referenced.has(shift.id)),
-      employees: value.employees.map(person => { const { planningHistory: _history, planningFuture: _future, ...rest } = person; return rest; }) });
+      employees: value.employees.map(person => { const { planningHistory: _history, planningFuture: _future, ...rest } = person; return rest; }),
+      ...(ignoreDerivedCoverage ? { demands: confirmedDemands(value), coverageBasis: undefined } : {}) });
   };
   const first = clean(a), second = clean(b);
   return first !== null && second !== null && JSON.stringify(first) === JSON.stringify(second);
+}
+
+function sameCoverage(first: EscalaInput, second: EscalaInput): boolean {
+  return first.coverageBasis === second.coverageBasis && sameValues(first.demands, second.demands);
+}
+
+/** Rebase only an unedited coverage snapshot before sending the next revision. */
+function rebaseCoverage(draft: EscalaInput, submitted: EscalaInput, saved: EscalaInput): EscalaInput {
+  if (!sameCoverage(draft, submitted) || sameCoverage(draft, saved)
+    || !sameValues(confirmedDemands(submitted), confirmedDemands(saved))) return draft;
+  return { ...draft, demands: saved.demands, coverageBasis: saved.coverageBasis };
 }
 
 export function parseSavedWorkspace(value: unknown): EscalaWorkspace {
@@ -82,6 +97,7 @@ export class DraftSaveQueue {
     this.uncertain = null;
     this.dirty = this.version !== attempt.version;
     if (!this.dirty) this.input = saved.input;
+    else if (this.input) this.input = rebaseCoverage(this.input, attempt.input, saved.input);
     this.failure = null;
     if (this.input) this.deps.onSaved(saved, this.input, this.dirty);
     this.deps.onState(this.dirty ? "pending" : "saved");
@@ -92,8 +108,8 @@ export class DraftSaveQueue {
     try { saved = parseSavedWorkspace(await this.deps.load(attempt.base.id)); }
     catch { throw new EscalaRequestError("ESCALA_SAVE_UNCERTAIN", 0, "Não foi possível confirmar a gravação. O rascunho foi preservado; reconecte para conferir antes de tentar novamente."); }
     if (saved.id !== attempt.base.id) throw new EscalaRequestError("INVALID_RESPONSE", 0, "A consulta não corresponde ao planejamento solicitado.");
-    if (saved.revision > attempt.base.revision && sameDraft(saved.input, attempt.input)) return saved;
-    if (saved.revision === attempt.base.revision && sameDraft(saved.input, attempt.base.input)) return null;
+    if (saved.revision > attempt.base.revision && sameDraft(saved.input, attempt.input, { ignoreDerivedCoverage: true })) return saved;
+    if (saved.revision === attempt.base.revision && sameDraft(saved.input, attempt.base.input, { ignoreDerivedCoverage: true })) return null;
     throw new EscalaRequestError("ESCALA_STALE_REVISION", 409, "Outra revisão foi salva. Seu rascunho foi preservado e não sobrescreverá essa revisão.");
   }
 

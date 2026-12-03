@@ -402,7 +402,8 @@ describe("42h mixed distribution for selected sectors", () => {
       : { employeeId: "p1", date, kind: "WORK", shiftId: index === 0 || index === 1 ? long.id : short.id });
     const result = validateEscala(prepared);
     expect(result.valid).toBe(true);
-    expect(result.readyToPublish).toBe(false);
+    expect(result.readyToPublish).toBe(true);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING" }));
     expect(result.summaries[0].workedMinutes).toBe(2520);
     expect(result.issues.filter(issue => issue.code === "MIXED_42_SIMULATION")).toHaveLength(1);
     expect(validateEscala({ ...prepared, simulation: false }).issues.some(issue => issue.code === "DISTRIBUTION_DAILY_LIMIT")).toBe(false);

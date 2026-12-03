@@ -7,7 +7,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
 import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { holidayLabel } from "@/lib/escalas/calendar";
-import { sortHoursEmployees, sortScheduleEntries } from "@/lib/escalas/order";
+import { compareSectors, sortHoursEmployees } from "@/lib/escalas/order";
 import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
@@ -95,8 +95,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const searchIndex = useMemo(() => indexEmployees(input.employees), [input.employees]);
   const searchMatches = useMemo(() => new Set(searchEmployees(searchIndex, filter.replace(/\s+/g, " ")).map(person => person.id)), [searchIndex, filter]);
   const matches = (person: EscalaInput["employees"][number]) => (!sector || person.sector === sector) && searchMatches.has(person.id);
-  const restEmployees = sortScheduleEntries(presentation.restPeople.map(person => ({ employee: person.employee, schedule: person.proposedSchedule })))
-    .map(person => person.employee).filter(matches);
+  const restEmployees = presentation.restPeople.map(person => person.employee).filter(matches);
   const hoursEmployees = sortHoursEmployees(input).filter(person => person.planningEnabled !== false && scheduleByEmployee.has(person.id)).filter(matches);
   const employees = view === "hours" ? hoursEmployees : restEmployees;
   const matchedCount = view === "both" ? new Set([...restEmployees, ...hoursEmployees].map(person => person.id)).size : employees.length;
@@ -208,7 +207,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       </select>}</Field>
       <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setSector(event.target.value); setPage(0); setSelected(null); }}>
         <option value="">Todos os setores</option>
-        {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
+        {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort(compareSectors).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
       </select>}</Field>
       <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
     </div>

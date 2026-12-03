@@ -140,7 +140,7 @@ describe("publication accessibility guidance", () => {
     expect(approval(render({ workspace: published }))).toContain("Esta revisão publicada permanece congelada.");
   });
 
-  it("identifies the unmarked employee and missing sector references beside the disabled confirmation", () => {
+  it("identifies the unmarked employee and confirmed minimum deficits beside the disabled confirmation", () => {
     const workspace = fixture();
     const validation = workspace.validation;
     if (!validation) throw new Error("Expected synthetic validation");
@@ -148,28 +148,38 @@ describe("publication accessibility guidance", () => {
     workspace.validation = { ...validation, readyToPublish: false, issues: [
       { code: "DAY_PENDING", severity: "PENDING", message: "Dia sem definição.", employeeId: "p", date: "2026-11-28" },
       ...["Caixa", "Padaria", "Reposição", "Açougue"].map(sector => ({
-        code: "COVERAGE_PENDING", severity: "PENDING" as const, message: `Setor ${sector}: sem cobertura.`,
+        code: "COVERAGE_DEFICIT", severity: "ERROR" as const, message: `Setor ${sector}: presença 1, mínimo 2.`, date: "2026-11-28",
       })),
+      { code: "COVERAGE_PENDING", severity: "WARNING", message: "Setor Deli: sem estimativa." },
       { code: "POLICY_PENDING", severity: "WARNING", message: "Referência documental." },
     ] };
     const area = approval(render({ workspace }));
     expect(area).toContain("28/11/2026 · Pessoa sintética");
     expect(area).toContain("Confira a planilha e ajuste somente os dias indicados na grade");
-    expect(area).toContain("Setores sem referência de cobertura (4)");
-    expect(area).toContain("Setor Caixa: sem cobertura.");
+    expect(area).toContain("Mínimos confirmados não atendidos (4)");
+    expect(area).toContain("28/11/2026 · Setor Caixa: presença 1, mínimo 2.");
     expect(area).toContain("Veja os demais em Conferir avisos e orientações (1).");
     expect(area).not.toContain("Referência documental.");
-    expect(area).toContain("Abra Cobertura para revisar as estimativas");
+    expect(area).not.toContain("Setor Deli: sem estimativa.");
+    expect(area).toContain("Confira a equipe e os horários das faixas indicadas.");
     expect(area).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
     expect(area).toMatch(/<button[^>]*aria-describedby="escala-publication-guidance escala-publication-blockers"[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
 
+    expect(approval(render({ workspace, dirty: true }))).not.toContain("Mínimos confirmados não atendidos");
+  });
+
+  it("lets an authorized operator confirm a saved revision with only missing estimates", () => {
+    const workspace = fixture();
+    if (!workspace.validation) throw new Error("Expected synthetic validation");
+    workspace.validation.issues = [{ code: "COVERAGE_PENDING", severity: "WARNING", message: "Setor Caixa: sem estimativa." }];
     const operator = approval(render({ workspace, access: {
       channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
       branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.publish"] }],
     } }));
-    expect(operator).toContain("Peça ao administrador para conferir a cobertura");
-    expect(operator).not.toContain("Abra Cobertura para revisar as estimativas");
-    expect(approval(render({ workspace, dirty: true }))).not.toContain("Setores sem referência");
+    expect(operator).toContain("Confira a revisão salva e marque a confirmação antes de publicar.");
+    expect(operator).toMatch(/<input(?:(?!disabled)[^>])*type="checkbox"(?:(?!disabled)[^>])*\/>/);
+    expect(operator).not.toContain("escala-publication-blockers");
+    expect(operator).not.toContain("Peça ao administrador");
   });
 
   it("does not present an empty roster or reference-only scenario as publishable", () => {

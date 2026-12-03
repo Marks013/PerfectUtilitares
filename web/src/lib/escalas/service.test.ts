@@ -9,6 +9,7 @@ import { preserveLockedAssignments } from "./draft-save-policy";
 import { removeEscalaEmployee } from "./service";
 import { reopenEscalaPublication } from "./reopen-publication";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
+import { refreshInformationalCoverage } from "./automatic-coverage";
 import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 import { allowedBranches, branchPermission, escalaActor, requireEscalaPermission, requireEscalaCapability } from "./access";
 import { addDays, dateRange, dayOfWeek } from "./dates";
@@ -1113,6 +1114,21 @@ describe("Escalas revision service", () => {
     await expect(saveEscala(actor, "w1", 1, invalid, true)).rejects.toMatchObject({ status: 422 });
     mocks.revision.findUnique.mockResolvedValue(version(input(), 1, "PUBLISHED"));
     expect((await saveEscala(actor, "w1", 1, input(), true)).revision).toBe(1);
+  });
+
+  it("saves automatic estimates and allows internal publication without any coverage reference", async () => {
+    const value = { ...input(), demands: [] };
+    useCurrent(value);
+    const saved = await saveEscala(actor, "w1", 1, value);
+    expect(saved.input.demands.some(demand => demand.estimated === true)).toBe(true);
+    expect(saved.input.coverageBasis).toBeDefined();
+    expect(saved.input.assignments).toEqual(value.assignments);
+    expect(saved.input.policy).toEqual(value.policy);
+    expect(saved.input.needsRegeneration).not.toBe(true);
+
+    const published = await saveEscala(actor, "w1", 1, value, true);
+    expect(published).toMatchObject({ status: "PUBLISHED", validation: { readyToPublish: true } });
+    expect(published.validation.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING" }));
   });
   it("preserves locked cells and shift definitions; only approvers can explicitly unlock unchanged assignments", () => {
     const previous = input(); previous.assignments[0].locked = true;
@@ -2558,6 +2574,32 @@ describe("approved operational write boundary", () => {
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
     await expect(getEscala(scoped, "w1")).resolves.toMatchObject({ approvedPolicyVersionId: null, canEdit: true });
   });
+  it("recalculates submitted admin estimates from the roster and preserves the approved link", async () => {
+    const { baseline } = scopedSavedFixture(true);
+    const estimated = refreshInformationalCoverage(baseline);
+    expect(estimated.coverageBasis).toBeDefined();
+    expect(estimated.demands.some(demand => demand.estimated)).toBe(true);
+    const submitted = { ...estimated, demands: estimated.demands.map(demand =>
+      demand.estimated ? { ...demand, minimum: demand.minimum + 1 } : demand) };
+
+    const saved = await saveEscala(actor, "w1", 1, submitted);
+
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval",
+      input: { assignments: baseline.assignments, demands: estimated.demands, coverageBasis: estimated.coverageBasis } });
+    expect(saved.input.needsRegeneration).not.toBe(true);
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: "approval" }) });
+  });
+  it("invalidates the approved link when an administrator changes a confirmed minimum", async () => {
+    const { baseline } = scopedSavedFixture(true);
+    const changed = { ...baseline, demands: baseline.demands.map((demand, i) =>
+      i === 0 ? { ...demand, minimum: demand.minimum + 1 } : demand) };
+
+    const saved = await saveEscala(actor, "w1", 1, changed);
+
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: null,
+      input: { demands: expect.arrayContaining([changed.demands[0]]) } });
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: null }) });
+  });
   it("rejects overlapping registrations in the current roster, including enrollments after approval", async () => {
     const { scoped } = scopedSavedFixture();
     const enrollment = { regimeModelId: "model", name: "Nova pessoa", registration: "0002" };
@@ -2626,6 +2668,18 @@ describe("approved operational write boundary", () => {
     changed.assignments.splice(0, 1);
     await expect(saveEscala(scoped, "w1", 1, changed)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_PERIOD" });
     expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+  it("refreshes the operator's coverage on save while still guarding manually added minimums", async () => {
+    const { scoped, baseline } = scopedSavedFixture();
+    const manual = { id: "manual", date: baseline.assignments[0].date, sector: baseline.employees[0].sector,
+      role: baseline.employees[0].role, start: 480, end: 540, minimum: 1 };
+    await expect(saveEscala(scoped, "w1", 1, { ...baseline, demands: [manual] }))
+      .rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
+
+    const saved = await saveEscala(scoped, "w1", 1, baseline);
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval", input: { assignments: baseline.assignments } });
+    expect(saved.input.demands.length).toBeGreaterThan(0);
+    expect(saved.input.demands.every(demand => demand.estimated === true)).toBe(true);
   });
   it("publishes a checked revision as a nominal operator without granting re-opening or unlock", async () => {
     const { scoped, baseline } = scopedSavedFixture(true);

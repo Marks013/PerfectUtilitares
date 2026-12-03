@@ -17,13 +17,13 @@ type Format = "pdf" | "xlsx";
 type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode };
 const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários" };
 
-function ApprovalBlockers({ issues, workspace, canManageCoverage }: {
-  issues: EscalaIssue[]; workspace: EscalaWorkspace; canManageCoverage: boolean;
+function ApprovalBlockers({ issues, workspace }: {
+  issues: EscalaIssue[]; workspace: EscalaWorkspace;
 }) {
   const people = new Map(workspace.input.employees.map(person => [person.id, person.name ? `${person.name} (matrícula ${person.registration})` : person.registration]));
   const missingDays = issues.filter(issue => issue.code === "DAY_PENDING");
-  const missingCoverage = issues.filter(issue => issue.code === "COVERAGE_PENDING");
-  const otherIssues = issues.filter(issue => issue.code !== "DAY_PENDING" && issue.code !== "COVERAGE_PENDING");
+  const confirmedDeficits = issues.filter(issue => issue.code === "COVERAGE_DEFICIT");
+  const otherIssues = issues.filter(issue => issue.code !== "DAY_PENDING" && issue.code !== "COVERAGE_DEFICIT");
   const examples = (items: EscalaIssue[], label: (issue: EscalaIssue) => string) => {
     const unique = [...new Map(items.map(issue => [JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]), issue]))];
     return <ul className="list-disc pl-5">
@@ -42,12 +42,10 @@ function ApprovalBlockers({ issues, workspace, canManageCoverage }: {
         return [issue.date ? displayDate(issue.date) : undefined, person].filter(Boolean).join(" · ") || issue.message;
       })}
     </div>}
-    {missingCoverage.length > 0 && <div>
-      <p><strong>Setores sem referência de cobertura ({missingCoverage.length})</strong></p>
-      <p>{canManageCoverage
-        ? "Abra Cobertura para revisar as estimativas ou informar os mínimos operacionais conhecidos."
-        : "Peça ao administrador para conferir a cobertura dos setores abaixo."}</p>
-      {examples(missingCoverage, issue => issue.date ? issue.message.replaceAll(issue.date, displayDate(issue.date)) : issue.message)}
+    {confirmedDeficits.length > 0 && <div>
+      <p><strong>Mínimos confirmados não atendidos ({confirmedDeficits.length})</strong></p>
+      <p>Confira a equipe e os horários das faixas indicadas.</p>
+      {examples(confirmedDeficits, issue => issue.date ? `${displayDate(issue.date)} · ${issue.message}` : issue.message)}
     </div>}
     {otherIssues.length > 0 && <div>
       <p><strong>Outros ajustes antes de publicar ({otherIssues.length})</strong></p>
@@ -187,8 +185,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       <summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
-      {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace}
-        canManageCoverage={workspace.canEdit && canDisplayEscalaAction(access, "settings.manage", branchCode)} />}
+      {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
       {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>

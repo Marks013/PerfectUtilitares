@@ -148,11 +148,6 @@ function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: E
   })));
 }
 
-/** One row per person, with the same sector/clock/name ordering as the hourly report. */
-function restEntries(model: ReturnType<typeof buildEscalaPresentation>) {
-  return sortScheduleEntries(model.restPeople.map(person => ({ ...person, schedule: person.proposedSchedule })));
-}
-
 function mixed42ExportNotice(input: EscalaInput): string {
   if (input.defaultWeeklyHours !== 42 || !input.mixed42Sectors?.length) {
     return "";
@@ -182,7 +177,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const hours = [...metadata(referencesOnly ? "Referências de horários" : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Turno", "Horário proposto", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
   let sector: string | undefined;
-  for (const person of restEntries(model)) {
+  for (const person of model.restPeople) {
     const { employee, cells, workbookProposedSchedule } = person;
     if (sector !== employee.sector) {
       sectors.main.push(main.length); main.push(["Setor: " + (employee.sector || "Não informado")]);
@@ -428,7 +423,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     }
   };
   let sector = "";
-  for (const person of mode === "hours" ? [] : restEntries(model)) {
+  for (const person of mode === "hours" ? [] : model.restPeople) {
     const { employee, cells } = person;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(employee.role, labelWidth - 12, font, 7.5);

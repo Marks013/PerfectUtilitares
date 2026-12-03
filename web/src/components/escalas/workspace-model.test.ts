@@ -116,6 +116,30 @@ describe("Escalas workspace model", () => {
     expect(hasOutdatedResults({ ...previous, defaultWeeklyHours: 44, employees: [{ ...previous.employees[0], weeklyHours: 44 }] }, validation)).toBe(false);
     expect(hasOutdatedResults(input, null)).toBe(false);
   });
+
+  it("keeps the saved roster and coverage review current when only estimates change", () => {
+    const input = newInput("06", "Sintética", "2026-12", 42);
+    const minimum = { id: "minimum", date: "2026-12-15", sector: "Loja", start: 480, end: 600, minimum: 1, estimated: false };
+    const estimate = { ...minimum, id: "estimate", start: 600, end: 720, estimated: true };
+    input.policy.coverageReview = "CONFIRMED";
+    input.demands = [minimum, estimate];
+    input.coverageBasis = "coverage-v2:old";
+    input.assignments = [{ employeeId: "person", date: "2026-12-15", kind: "OFF" }];
+    const refreshed = { ...input, demands: [{ ...estimate, id: "updated", minimum: 2 }, { ...minimum }], coverageBasis: "coverage-v3:new" };
+    for (const next of [refreshed, { ...refreshed, demands: [minimum], coverageBasis: undefined }]) {
+      expect(scenarioDefinitionChanged(input, next)).toBe(false);
+      expect(coverageDefinitionChanged(input, next)).toBe(false);
+      expect(next.policy.coverageReview).toBe("CONFIRMED");
+    }
+
+    for (const demands of [[{ ...minimum, minimum: 2 }, estimate], [estimate],
+      [minimum, { ...estimate, estimated: false }], [{ ...minimum, estimated: true }, estimate]]) {
+      const next = { ...input, demands };
+      expect(scenarioDefinitionChanged(input, next)).toBe(true);
+      expect(coverageDefinitionChanged(input, next)).toBe(true);
+    }
+  });
+
   it.each([
     [40, 480],
     [42, 504],

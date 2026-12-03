@@ -23,9 +23,9 @@ const GUIDANCE: Record<string, Guidance> = {
   POLICY_PENDING: { title: "Referência documental opcional", instruction: "Você pode gerar, exportar e publicar internamente. A ausência de documentos não altera as regras do cenário nem confirma conformidade." },
   POLICY_VALIDITY: { title: "Referência fora da vigência", instruction: "A referência salva não cobre todo o período. Isso não bloqueia o planejamento nem a publicação interna.", target: "rules", action: "Consultar referência" },
   CCT_VALIDITY: { title: "Convenção como referência", instruction: "O período está fora da vigência cadastrada. A escala continua utilizável, sem considerar a convenção vencida uma autorização.", target: "rules", action: "Consultar referência" },
-  COVERAGE_PENDING: { title: "Cobertura dos setores ainda não sugerida", instruction: "A sugestão em massa completa a estimativa de cobertura que estiver faltando. Confira os mínimos da operação antes de publicar.", target: "generate", action: "Sugerir para toda a filial" },
-  COVERAGE_REVIEW_PENDING: { title: "Referência automática de cobertura", instruction: "A distribuição estimada não comprova a necessidade da loja. Confira os horários e informe mínimos somente quando houver uma necessidade operacional conhecida.", target: "coverage", action: "Consultar cobertura por setor" },
-  ESTIMATED_COVERAGE_GAP: { title: "Distribuição abaixo da referência estimada", instruction: "Compare as faixas com a operação real. A diferença em relação à estimativa não prova falta de pessoal; avalie turnos e folgas sem mudar bloqueios individuais.", target: "coverage", action: "Conferir faixas abaixo da estimativa" },
+  COVERAGE_PENDING: { title: "Faixas sem estimativa de cobertura", instruction: "Confira a presença prevista pelos horários da grade. As estimativas são calculadas automaticamente quando há dados suficientes.", target: "coverage", action: "Consultar cobertura por setor" },
+  COVERAGE_REVIEW_PENDING: { title: "Referência automática de cobertura", instruction: "A estimativa ajuda a conferir a distribuição da equipe. Informe mínimos quando houver uma necessidade operacional conhecida.", target: "coverage", action: "Consultar cobertura por setor" },
+  ESTIMATED_COVERAGE_GAP: { title: "Presença prevista abaixo da estimativa", instruction: "Compare as faixas com a operação real e avalie os horários da equipe. Os mínimos confirmados aparecem separadamente.", target: "coverage", action: "Conferir faixas abaixo da estimativa" },
   COVERAGE_DEFICIT: { title: "Cobertura confirmada não atendida", instruction: "A proposta não atende a um mínimo operacional já confirmado. Ajuste os turnos ou a equipe e gere novamente. Esse mínimo continua obrigatório.", target: "coverage", action: "Conferir mínimo confirmado" },
   EMPLOYEES_PENDING: { title: "Importar a equipe", instruction: "Use o FPRE136 da filial. Um único arquivo fornece os colaboradores e seus horários de referência.", target: "team", action: "Ir para importação" },
   ACTIVE_EMPLOYEES_PENDING: { title: "Nenhum colaborador incluído", instruction: "Confira quem está fora da geração e os motivos antes de continuar.", target: "team", action: "Conferir equipe" },
@@ -36,7 +36,7 @@ const GUIDANCE: Record<string, Guidance> = {
 };
 
 
-const INFORMATION_CODES = new Set(["POLICY_PENDING", "POLICY_VALIDITY", "CCT_VALIDITY", "COMPENSATION_REQUIRED", "COLLECTIVE_AGREEMENT_REQUIRED", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE", "SCHEDULE_UNVERIFIED", "SHORT_REFERENCE_PRESERVED", "HISTORY_UNVERIFIED", "HISTORY_UNKNOWN", "NIGHT_REVIEW", "COVERAGE_REVIEW_PENDING"]);
+const INFORMATION_CODES = new Set(["POLICY_PENDING", "POLICY_VALIDITY", "CCT_VALIDITY", "COMPENSATION_REQUIRED", "COLLECTIVE_AGREEMENT_REQUIRED", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE", "SCHEDULE_UNVERIFIED", "SHORT_REFERENCE_PRESERVED", "HISTORY_UNVERIFIED", "HISTORY_UNKNOWN", "NIGHT_REVIEW", "COVERAGE_PENDING", "COVERAGE_REVIEW_PENDING"]);
 
 /** Presentation only: the original validation and publication decision stay unchanged. */
 export function isReviewInformation(code: string, severity: EscalaIssue["severity"]) {
@@ -52,7 +52,8 @@ export function reviewNoticeText(code: string): { title: string; message: string
     HISTORY_UNVERIFIED: { title: "Sem dados do mês anterior", message: "A proposta usa os dias conhecidos. Se precisar conferir a passagem entre meses, acrescente o histórico real." },
     HISTORY_UNKNOWN: { title: "Sem dados do mês anterior", message: "O histórico é opcional para o rascunho. Informe somente os dias que você conhece." },
     NIGHT_REVIEW: { title: "Horário após as 22h", message: "A pessoa continua no rascunho com o horário informado. Confira o cálculo noturno antes do uso definitivo." },
-    COVERAGE_REVIEW_PENDING: { title: "Cobertura sugerida automaticamente", message: "A sugestão ajuda a distribuir a equipe. Confira os setores e horários com menos pessoas; não é uma garantia de atendimento." },
+    COVERAGE_PENDING: { title: "Faixas sem estimativa de cobertura", message: "A presença prevista vem da grade. As estimativas são calculadas automaticamente quando há dados suficientes." },
+    COVERAGE_REVIEW_PENDING: { title: "Cobertura sugerida automaticamente", message: "Use a estimativa para conferir a distribuição da equipe. Os mínimos confirmados aparecem separadamente." },
     COMPENSATION_REQUIRED: { title: "Jornada acima de 8h no rascunho", message: "A proposta usa a jornada escolhida. A autorização necessária deve ser conferida antes do uso definitivo." },
   };
   return text[code];

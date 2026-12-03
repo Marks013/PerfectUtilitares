@@ -1,7 +1,7 @@
 import { escalaDuration, operationalDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
-import { compareProposedSchedules, sortEmployees, sortHoursEmployees } from "./order";
+import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortScheduleEntries } from "./order";
 import { applyRestEligibility, isRestPlanningExcludedRole, isShortFpre136Schedule, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
@@ -119,8 +119,9 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
     return person && (employee.planningEnabled !== false || employeeReferenceShiftChoices(input, employee).length) ? [person] : [];
   });
   const restOmissions = new Set(openEndedAbsenceEmployeeIds);
-  const restPeople = referencesOnly ? [] : people.filter(person => !restOmissions.has(person.employee.id)
-    && !isRestPlanningExcludedRole(person.employee.role));
+  const restPeople = referencesOnly ? [] : sortScheduleEntries(people.filter(person => !restOmissions.has(person.employee.id)
+    && !isRestPlanningExcludedRole(person.employee.role))
+    .map(person => ({ person, employee: person.employee, schedule: person.proposedSchedule }))).map(entry => entry.person);
   const hasCarriedHolidayRest = restPeople.some(person => person.cells.some(cell => cell.code === "FE*" || cell.code === "F*"));
   const legend = referencesOnly ? "Referências de horários, sem grade diária."
     : hasCarriedHolidayRest ? `${ESCALA_LEGEND} | ${CARRIED_HOLIDAY_REST_LEGEND}` : ESCALA_LEGEND;

@@ -89,4 +89,14 @@ describe("persisted staffing comparison basis", () => {
     expect(calculated.coverageBasis).toMatch(/^coverage-v2:[a-f0-9]{16}$/);
     expect(prepareGeneration(calculated).input.demands).toBe(calculated.demands);
   });
+
+  it("replaces out-of-scope legacy estimates when preparing an imported period for the solver", () => {
+    const saved = prepareGeneration(fixture()).input;
+    const dates = ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"];
+    const prepared = prepareGeneration({ ...saved, scheduleWorkbookDates: dates }).input;
+    const estimates = prepared.demands.filter(demand => demand.estimated === true);
+    expect(estimates.length).toBeGreaterThan(0);
+    expect(estimates.every(demand => dates.includes(demand.date))).toBe(true);
+    expect(prepared.demands.some(demand => demand.id === "saved-estimate")).toBe(false);
+  });
 });

@@ -118,7 +118,9 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(checks.filter(check => check.title === blank.title)).toEqual([expect.objectContaining(blank)]);
     if (inWorksheet) expect(issues).toMatchObject([{ line: 5, checks: [blank] }]);
     else expect(general).toContainEqual(expect.objectContaining({ ...blank, message: expect.stringContaining("Pessoa sintética 0 (matrícula 0000)") }));
-    expect(general.filter(check => check.title === "Falta referência de cobertura")).toHaveLength(10);
+    expect(checks.filter(check => check.title === "Faixas sem estimativa de cobertura")).toEqual([]);
+    const coverage = scheduleWorkbookDiagnosticsSchema.parse(body.preview.coverageWarnings).general ?? [];
+    expect(coverage.filter(check => check.title === "Faixas sem estimativa de cobertura")).toHaveLength(10);
     expect(checks.every(check => check.dates?.every(date => dates.includes(date)) ?? true)).toBe(true);
     expect(checks.some(check => check.message.includes("sem presença horária conhecida") || check.message.includes("estimativa 1"))).toBe(false);
     expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
@@ -263,9 +265,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     const source = structuredClone(current);
     source.input.scheduleWorkbookDates = [16, 17, 18, 19].map(date);
     source.input.assignments = [work(16), work(17), exceeds ? work(18) : off(18), work(19)];
-    mocks.workspace.mockResolvedValue(current);
-    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
-    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+    await useRealWorkbookSave(current);
+    const [first, , second] = current.input.shifts[0].segments;
+    mocks.catalog.mockResolvedValue({ code: 1501, firstIn: first.start, firstOut: first.end,
+      secondIn: second.start, secondOut: second.end, archivedAt: null });
     const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
     const response = await POST(scheduleUpload(file, command));
     const body = await response.json();
@@ -284,6 +287,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
     const { workspace } = await applied.json();
     expect(workspace.input.assignments).toEqual([...history, ...source.input.assignments]);
+    const estimates = (workspace.input as EscalaInput).demands.filter(demand => demand.estimated === true);
+    expect(estimates.length).toBeGreaterThan(0);
+    expect(estimates.every(demand => source.input.scheduleWorkbookDates?.includes(demand.date))).toBe(true);
+    expect(workspace.input.needsRegeneration).toBe(false);
   });
 
   it("reports a real short interval from saved history into the imported dates without applying it", async () => {

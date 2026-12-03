@@ -186,7 +186,7 @@ describe("actionable grouped validation", () => {
       { code: "COVERAGE_PENDING", severity: "PENDING", message: "Setor sem demanda" },
       { code: "COVERAGE_REVIEW_PENDING", severity: "PENDING", message: "Estimar demanda" },
     ]);
-    expect(groups.map((group) => group.guidance.target)).toEqual([undefined, "generate", "coverage"]);
+    expect(groups.map((group) => group.guidance.target)).toEqual([undefined, "coverage", "coverage"]);
     expect(groups[0].guidance.instruction).toContain("publicar internamente");
     expect(groups[0].guidance.action).toBeUndefined();
     expect(groups[2].guidance.instruction).toContain("necessidade operacional conhecida");
@@ -197,7 +197,7 @@ describe("actionable grouped validation", () => {
     const issues = [{ code: "ESTIMATED_COVERAGE_GAP", severity: "PENDING" as const, date: input.startDate, message: "Loja: presente 1, estimativa 2, 08:00–12:00." }];
     const groups = groupValidationIssues(issues);
     expect(groups[0].guidance.target).toBe("coverage");
-    expect(groups[0].guidance.instruction).toContain("não prova falta de pessoal");
+    expect(groups[0].guidance.instruction).toContain("Os mínimos confirmados aparecem separadamente.");
   });
 
   it("allows explicit coverage confirmation to freeze estimates without immediately invalidating that confirmation", () => {

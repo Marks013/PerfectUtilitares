@@ -46,6 +46,7 @@ import { retainMonthlyCarry } from "./monthly-carry-guard";
 import { generateEscalaWith } from "./service-generation";
 import { preservesWorkbookHistory } from "./generation-references";
 import { applyFixedWeekendProfile, fixedWeekendEditIssue, withBranchPlanningDefaults } from "./rest-configuration";
+import { refreshInformationalCoverage } from "./automatic-coverage";
 
 type WorkspaceRow = {
   id: string; tenantId: string; branchCode: string; branchName: string;
@@ -439,6 +440,9 @@ function assertPublishedBoundary(input: EscalaInput, baseline: EscalaInput) {
 }
 
 const workbookCapabilities = ["import.schedule.xlsx", "schedule.apply", "shift.manage", "employee.manage"] as const;
+const estimatedDemands = (input: EscalaInput) => input.demands.filter(demand => demand.estimated === true);
+const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBasis: undefined,
+  demands: input.demands.filter(demand => demand.estimated !== true) });
 
 type ScheduleWorkbookSave = {
   bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
@@ -510,7 +514,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     // An administrator may edit rules/data, but an old approval must not certify the new regime.
     const audit = options.adminImport?.audit;
     const approvalInput = audit?.purpose === "ABSENCES" ? importAbsenceApprovalView(current.input, input, audit.startDate, audit.endDate) : input;
-    try { if (!workbook) assertEscalaOperationalInput(current.input, approvalInput, ESCALA_CAPABILITIES, false, Boolean(options.catalogIntent), canUnlock); }
+    try { if (!workbook) assertEscalaOperationalInput(withoutEstimatedCoverage(current.input), withoutEstimatedCoverage(approvalInput),
+      ESCALA_CAPABILITIES, false, Boolean(options.catalogIntent), canUnlock); }
     catch (error) {
       if (!(error instanceof EscalaError) || error.code !== "ESCALA_PROTECTED_INPUT") throw error;
       approvalId = null;
@@ -566,6 +571,12 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     });
     if (!unchangedLateWork) throw new EscalaError(422, "ESCALA_CLOSING_EXCEEDED", `Há trabalho após o fechamento da loja (${storeClosingLabel(input)}). Ajuste a saída ou gere uma nova proposta antes de salvar. Os registros não foram alterados.`);
     input = { ...input, needsRegeneration: true };
+  }
+  if (!publish && !options.proposalProof && !input.needsRegeneration) {
+    // The client fingerprint identifies the scenario, not the submitted estimated values.
+    if (actor.admin && !Object.keys(options).length && (input.coverageBasis !== current.input.coverageBasis
+      || stableEscalaJson(estimatedDemands(input)) !== stableEscalaJson(estimatedDemands(current.input)))) input = withoutEstimatedCoverage(input);
+    input = refreshInformationalCoverage(input, workbook ? undefined : current.input);
   }
   let validation = validateSavedEscala(input);
   const status = publish ? "PUBLISHED" : "DRAFT";

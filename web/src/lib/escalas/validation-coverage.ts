@@ -50,7 +50,10 @@ export function validateCoverage(rawInput: EscalaInput, presence = buildCoverage
     const missing = (scope ?? dateRange(input.startDate, input.endDate)).filter((day) => !input.policy.closedDates.includes(day)
       && members.some((person) => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))
       && !demandedDates.has(`${sector}\0${day}`));
-    if (missing.length) issues.push({ code: "COVERAGE_PENDING", severity: "PENDING", date: missing[0], message: `Setor ${sector}: ${missing.length} data(s) sem referência de cobertura, a partir de ${missing[0]}. A presença pode ser consultada por horário; não é possível concluir se atende à necessidade operacional nessas datas.` });
+    if (missing.length) issues.push({
+      code: "COVERAGE_PENDING", severity: "WARNING", date: missing[0],
+      message: `Setor ${sector}: sem referência de cobertura em ${missing.length} ${missing.length === 1 ? "dia" : "dias"}, a partir de ${missing[0]}. Consulte a presença prevista por horário.`,
+    });
   }
   return { issues, minimumCoverageMargin };
 }

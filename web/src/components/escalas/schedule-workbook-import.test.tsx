@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { WorkbookError, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
+import { WorkbookCoverageNotice, WorkbookError, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
 
 describe("período na prévia da importação de escala", () => {
   const dateRanges = [{ from: "2026-12-13", to: "2026-12-31" }];
@@ -22,12 +22,29 @@ describe("período na prévia da importação de escala", () => {
 });
 
 describe("diagnósticos da importação de escala", () => {
+  it("apresenta falta de estimativa como aviso de cobertura, fora das pendências de aprovação", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: [],
+      general: [{ source: "DRAFT", title: "Falta estimativa de cobertura",
+        message: "Setor Caixa: 1 dia sem estimativa.", dates: ["2026-12-28"], action: "Consulte a presença prevista na grade." }],
+    });
+    const html = renderToStaticMarkup(<WorkbookCoverageNotice diagnostics={diagnostics} />);
+    expect(html).toContain("Cobertura para conferência.");
+    expect(html).toContain("Você pode aplicar a planilha.");
+    expect(html).toContain("As estimativas são calculadas automaticamente");
+    expect(html).toContain("mínimos confirmados");
+    expect(html).toContain("Setor Caixa");
+    expect(html).toContain("Como conferir.");
+    expect(html).not.toContain("Como corrigir.");
+    expect(html).not.toContain("Pendências antes da aprovação");
+  });
+
   it("mostra pendências com data e setor separadas de erros que bloqueiam a importação", () => {
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
       issues: [{ line: 5, message: "Confira a linha.", checks: [{ source: "DRAFT", title: "Dia sem marcação",
         message: "Dia ainda sem trabalho, folga ou afastamento.", dates: ["2026-12-28"] }] }],
-      general: [{ source: "DRAFT", title: "Falta referência de cobertura",
-        message: "Setor Caixa: 1 data sem referência.", dates: ["2026-12-28"] }],
+      general: [{ source: "RULE", title: "Mínimo confirmado não atendido",
+        message: "Setor Caixa: 1 presente, mínimo 2.", dates: ["2026-12-28"] }],
     });
     const html = renderToStaticMarkup(<WorkbookPublicationNotice diagnostics={diagnostics} />);
     expect(html).toContain("Pendências antes da aprovação interna.");

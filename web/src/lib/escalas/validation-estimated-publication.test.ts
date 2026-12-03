@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import type { EscalaAssignment, EscalaInput } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 
-function proposedWeek(): EscalaInput {
-  const startDate = "2026-10-26";
-  const endDate = "2026-11-01";
+function proposedWeek(startDate = "2026-10-26", endDate = addDays(startDate, 6)): EscalaInput {
   const assignment = (date: string): EscalaAssignment => ({ employeeId: "person-1", date,
     kind: dayOfWeek(date) < 5 ? "WORK" : "OFF", ...(dayOfWeek(date) < 5 ? { shiftId: "day" } : {}) });
   return {
@@ -68,16 +66,42 @@ describe("estimated coverage and internal publication", () => {
     expect(result.issues).toContainEqual(expect.objectContaining({ code: "ESTIMATED_COVERAGE_GAP", severity: "WARNING" }));
   });
 
-  it("keeps missing coverage pending rather than treating it as a known zero", () => {
+  it("allows internal publication with missing coverage while keeping its margin unknown", () => {
     const input = proposedWeek();
     input.demands = [];
     const result = validateEscala(input);
     expect(result.minimumCoverageMargin).toBeNull();
-    expect(result.readyToPublish).toBe(false);
-    expect(result.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "PENDING" }));
+    expect(result.valid).toBe(true);
+    expect(result.readyToPublish).toBe(true);
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING" }));
     input.demands = dateRange(input.startDate, input.endDate).map(date => ({ id: date, date, sector: "Reposição", start: 480, end: 720, minimum: 0 }));
     expect(validateEscala(input).minimumCoverageMargin).toBe(0);
     expect(validateEscala(input).readyToPublish).toBe(true);
+  });
+
+  it("keeps missing coverage advisory and missing assignments pending in the December workbook dates", () => {
+    const dates = dateRange("2026-12-13", "2026-12-31");
+    const input: EscalaInput = {
+      ...proposedWeek("2026-12-01", "2026-12-31"),
+      branchCode: "06", visibleMonth: "2026-12",
+      planningWeekStartsOn: "SUNDAY", scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true,
+      demands: [{ id: "old-minimum", date: "2026-12-12", sector: "Reposição", start: 480, end: 720, minimum: 10 }],
+      assignments: dates.map(date => ({ employeeId: "person-1", date,
+        ...(dayOfWeek(date) < 5 ? { kind: "WORK", shiftId: "day" } : { kind: "OFF" }) })),
+    };
+    const result = validateSavedEscala(input);
+    expect(result.issues.filter(issue => issue.severity !== "WARNING")).toEqual([]);
+    expect(result).toMatchObject({ valid: true, readyToPublish: true, minimumCoverageMargin: null });
+    expect(result.issues.filter(issue => issue.code === "COVERAGE_PENDING")).toEqual([
+      expect.objectContaining({ severity: "WARNING", date: "2026-12-13", message: expect.stringContaining("19 dias") }),
+    ]);
+
+    input.assignments = input.assignments.filter(assignment => assignment.date !== "2026-12-28");
+    const partial = validateSavedEscala(input);
+    expect(partial).toMatchObject({ valid: true, readyToPublish: false });
+    expect(partial.issues.filter(issue => issue.severity !== "WARNING")).toEqual([
+      expect.objectContaining({ code: "DAY_PENDING", severity: "PENDING", date: "2026-12-28" }),
+    ]);
   });
 
   it.each([

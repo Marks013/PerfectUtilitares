@@ -1,4 +1,4 @@
-import { addDays, dateRange, dayOfWeek, weekStart, workbookHistoryDates } from "./dates";
+import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
 import { closedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
 import { effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
@@ -11,6 +11,7 @@ import { manualShiftAt } from "./shift-catalog/manual-override";
 type Demand = EscalaInput["demands"][number];
 type Contribution = { date: string; shift: EscalaShift; weight: number };
 type Group = { sector: string; role: string; employeeIds: Set<string>; contributions: Contribution[] };
+const maxCoverageBands = 12_000;
 
 function paidMinutes(shift: EscalaShift) {
   return shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
@@ -154,6 +155,10 @@ export function retainCoverageReference(previous: EscalaInput, prepared: EscalaI
   const before = operationalEscalaInput(previous), after = operationalEscalaInput(prepared);
   if (previous.needsRegeneration || prepared.needsRegeneration || !before.demands.some(demand => demand.estimated === true)
     || !completeRoster(before) || !completeRoster(after)) return undefined;
+  if (prepared.scheduleWorkbookDates) {
+    const dates = new Set(prepared.scheduleWorkbookDates);
+    if (before.demands.some(demand => demand.estimated === true && !dates.has(demand.date))) return undefined;
+  }
   const version = previous.coverageBasis?.startsWith("coverage-v3:") && isDecember2026Cutover(after) ? 3
     : previous.coverageBasis?.startsWith("coverage-v2:") ? 2
     : previous.coverageBasis?.startsWith("coverage-v1:") || allowLegacy ? 1 : undefined;
@@ -173,12 +178,15 @@ export function retainCoverageReference(previous: EscalaInput, prepared: EscalaI
 }
 
 /** Recalculate soft staffing objectives. Explicit operational minima remain unchanged. */
-export function proposeAutomaticCoverage(rawInput: EscalaInput): EscalaInput {
-  const retained = retainCoverageReference(rawInput, rawInput);
+export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDates?: ReadonlySet<string>): EscalaInput {
+  const retained = informationalDates ? undefined : retainCoverageReference(rawInput, rawInput);
   if (retained) return retained;
+  const estimateDates = informationalDates ?? (rawInput.scheduleWorkbookDates ? new Set(operationalDates(rawInput)) : undefined);
+  const { coverageBasis: _previousBasis, ...base } = rawInput;
   const input = operationalEscalaInput(rawInput);
+  const explicit = (informationalDates ? rawInput : input).demands.filter(demand => demand.estimated !== true);
+  if (explicit.length >= maxCoverageBands) return { ...base, demands: explicit };
   const basis = coverageBasis(input);
-  const explicit = input.demands.filter((demand) => demand.estimated !== true).map((demand) => ({ ...demand }));
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const assignments = new Map<string, EscalaAssignment>();
   const protectedByEmployee = new Map<string, EscalaAssignment[]>();
@@ -310,9 +318,12 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput): EscalaInput {
         const targets = roundedTargets(expected, group, days[0], days);
         for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
           const day = days[dayIndex];
-          if (closed.has(day) || manual.some((item) => item.date === day && item.start <= start && item.end >= end)) continue;
+          if (closed.has(day) || estimateDates && !estimateDates.has(day)
+            || manual.some((item) => item.date === day && item.start <= start && item.end >= end)) continue;
           const last = previous.get(day);
           if (last && last.end === start && last.minimum === targets[dayIndex]) { last.end = end; continue; }
+          // When the report cannot fit its estimates, keep any explicit minima.
+          if (explicit.length + estimates.length >= maxCoverageBands) return { ...base, demands: explicit };
           let id = `auto-${day}-${groupIndex}-${start}`;
           let suffix = 0;
           while (identifiers.has(id)) id = `auto-${day}-${groupIndex}-${start}-${++suffix}`;
@@ -325,12 +336,24 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput): EscalaInput {
     }
   }
   const demands = [...explicit, ...estimates];
-  if (demands.length > 12000) throw new Error("A equipe gerou mais de 12.000 faixas de cobertura. Reduza as alternativas de horários para recalcular a proposta.");
-  const { coverageBasis: _previousBasis, ...base } = rawInput;
   return { ...base, demands, ...(estimates.length ? { coverageBasis: basis } : {}),
     ...(input.movementPriorities ? { movementPriorities: input.movementPriorities } : {}),
     ...(input.mixed42Sectors ? { mixed42Sectors: input.mixed42Sectors } : {}),
     policy: { ...input.policy, ...(estimates.length ? { coverageReview: "SUGGESTED" as const } : {}) } };
+}
+
+/** Refresh display estimates on a saved roster without changing its assignments or policy. */
+export function refreshInformationalCoverage(input: EscalaInput, previous?: EscalaInput): EscalaInput {
+  const reportDates = new Set(operationalDates(input));
+  if (!input.assignments.some(day => day.kind === "WORK" && reportDates.has(day.date))) return input;
+  const estimates = input.demands.filter(demand => demand.estimated === true);
+  if (estimates.length && (!input.scheduleWorkbookDates || estimates.every(demand => reportDates.has(demand.date)))
+    && (matchesCoverageBasis(input) || previous && coverageBasis(previous) === coverageBasis(input)
+      || input.coverageBasis?.startsWith("coverage-v1:") && retainCoverageReference(input, input))) return input;
+  const scope = input.scheduleWorkbookDates ? reportDates : new Set(dateRange(input.startDate, input.endDate));
+  const refreshed = proposeAutomaticCoverage(input, scope);
+  if (!estimates.length && !refreshed.coverageBasis) return input;
+  return { ...input, demands: refreshed.demands, coverageBasis: refreshed.coverageBasis };
 }
 
 /** Small view model; it never creates or confirms staffing requirements. */
