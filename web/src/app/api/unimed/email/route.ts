@@ -75,6 +75,16 @@ export async function POST(request: Request) {
       );
     }
     const code = error instanceof Error ? error.message : "";
+    if (code === "UNIMED_EMAIL_DELIVERY_UNCERTAIN") {
+      return jsonError(
+        409,
+        code,
+        "Não foi possível confirmar todos os resultados do envio. Verifique a entrega com os destinatários antes de iniciar um novo envio.",
+      );
+    }
+    if (code === "UNIMED_EMAIL_IDEMPOTENCY_CONFLICT") {
+      return jsonError(409, code, "Esta confirmação pertence a outro envio.");
+    }
     if (code === "UNIMED_EMAIL_DISABLED") {
       return jsonError(
         422,

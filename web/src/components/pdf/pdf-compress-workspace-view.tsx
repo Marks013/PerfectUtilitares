@@ -16,7 +16,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
         ? QUALITY_OPTIONS.find((option) => option.value === settings.preset)?.label
         : settings
           ? "Personalizado"
-          : "Aguardando PDF";
+          : "Análise indisponível";
   const PresetStatusIcon = settings?.preset === null ? SlidersHorizontal : Sparkles;
   return (
 <div className="pdf-workspace">
@@ -33,7 +33,21 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
         </div>
       </header>
 
-      <section className="pdf-compress-settings">
+      <div
+        {...getRootProps({
+          className: "pdf-dropzone pdf-dropzone--large",
+          "data-active": isDragActive,
+        })}
+      >
+        <input {...getInputProps({ "aria-label": "Selecionar arquivos PDF" })} />
+        <Upload className="size-6" aria-hidden="true" />
+        <span>
+          Arraste PDFs ou <strong>selecione arquivos</strong>
+        </span>
+        <small>Até 20 arquivos · 100 MB por arquivo · 500 MB no total</small>
+      </div>
+
+      {files.length > 0 && <section className="pdf-compress-settings">
         <div className="pdf-compress-settings__heading">
           <div>
             <strong>Configuração da compactação</strong>
@@ -42,7 +56,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 ? `Analisando ${analysisProgress.completed} de ${analysisProgress.total}`
                 : analyses.length
                   ? "Ajuste inicial calculado conforme o conteúdo enviado."
-                  : "Envie um PDF para detectar suas características."}
+                  : "Confira o arquivo enviado e tente novamente."}
             </small>
           </div>
           <span className="pdf-compress-settings__status">
@@ -51,7 +65,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
           </span>
         </div>
 
-        {analysisSummary ? (
+        {analysisSummary && !analyzing ? (
           <div className="pdf-compression-detected" aria-live="polite">
             <div className="pdf-compression-detected__heading">
               <FileSearch className="size-5" aria-hidden="true" />
@@ -99,26 +113,25 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             <span>
               <strong>Nenhuma configuração aplicada</strong>
               <small>
-                Os controles serão preenchidos somente após a análise do
-                documento.
+                A análise do documento é necessária para ajustar os controles.
               </small>
             </span>
           </div>
         )}
 
-        <fieldset className="pdf-quality-control">
+        {!analyzing && settings && <fieldset className="pdf-quality-control">
           <legend className="sr-only">Perfil de compactação</legend>
           <label
-            data-active={settings?.preset === "AUTOMATIC"}
-            data-disabled={busy || analyzing || !analyses.length}
+            data-active={settings.preset === "AUTOMATIC"}
+            data-disabled={busy || !analyses.length}
           >
             <input
               className="sr-only"
               type="radio"
               name="compression-preset"
               value="AUTOMATIC"
-              checked={settings?.preset === "AUTOMATIC"}
-              disabled={busy || analyzing || !analyses.length}
+              checked={settings.preset === "AUTOMATIC"}
+              disabled={busy || !analyses.length}
               onChange={() => applyDocumentRecommendation(analyses)}
             />
             <span className="pdf-quality-control__title">
@@ -137,16 +150,16 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             return (
               <label
                 key={option.value}
-                data-active={settings?.preset === option.value}
-                data-disabled={busy || analyzing || !files.length}
+                data-active={settings.preset === option.value}
+                data-disabled={busy}
               >
                 <input
                   className="sr-only"
                   type="radio"
                   name="compression-preset"
                   value={option.value}
-                  checked={settings?.preset === option.value}
-                  disabled={busy || analyzing || !files.length}
+                  checked={settings.preset === option.value}
+                  disabled={busy}
                   onChange={() => applyPreset(option.value)}
                 />
                 <span className="pdf-quality-control__title">
@@ -157,7 +170,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </label>
             );
           })}
-          {settings?.preset === null ? (
+          {settings.preset === null ? (
             <div className="pdf-quality-control__custom" aria-live="polite">
               <span className="pdf-quality-control__title">
                 <SlidersHorizontal className="size-4" aria-hidden="true" />
@@ -166,9 +179,9 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               <small>Alterações manuais aplicadas</small>
             </div>
           ) : null}
-        </fieldset>
+        </fieldset>}
 
-        {settings ? (
+        {!analyzing && settings ? (
           <>
             <details className="pdf-compression-advanced">
               <summary>
@@ -370,21 +383,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             </div>
           </>
         ) : null}
-      </section>
-
-      <div
-        {...getRootProps({
-          className: "pdf-dropzone pdf-dropzone--large",
-          "data-active": isDragActive,
-        })}
-      >
-        <input {...getInputProps({ "aria-label": "Selecionar arquivos PDF" })} />
-        <Upload className="size-6" aria-hidden="true" />
-        <span>
-          Arraste PDFs ou <strong>selecione arquivos</strong>
-        </span>
-        <small>Até 20 arquivos · 100 MB por arquivo · 500 MB no total</small>
-      </div>
+      </section>}
 
       {warning ? (
         <div className="pdf-alert" role="status">

@@ -20,7 +20,8 @@ npm run quality
 ## Publicar
 
 `npm run docker:deploy` valida o checkout, constrói as imagens com o commit
-identificado e aguarda a saúde dos serviços. Não habilite a limpeza de cache
+identificado, escaneia os IDs de imagem e confere os mesmos IDs nos serviços
+após a subida. O timestamp da imagem vem do commit. Não habilite a limpeza de cache
 Docker no deploy rotineiro: o builder pode atender outros projetos.
 
 Antes de substituir o app ou o worker, aguarde a conclusão dos PDFs ativos.
@@ -30,6 +31,11 @@ rollback e valide as migrações aplicáveis antes de recriar serviços.
 O serviço `migrate` executa as migrações e o seed inicial. O seed não redefine
 administradores existentes. Para rotacionar senha, use a operação explícita
 `npm run admin:rotate-password`. O contêiner do app apenas inicia o servidor web.
+
+Quando a composição de produção fixa o PostgreSQL pelo ID local da imagem,
+mantenha o override do banco. O release verifica o mesmo contêiner saudável antes
+e depois da migração e sobe os serviços sem recriar o PostgreSQL. Use o comando
+original do migrador da imagem para aplicar a revisão.
 
 Após a publicação, confira `docker compose ps`, as revisões do app e do worker
 e os fluxos afetados no navegador. No Nginx Proxy Manager, use

@@ -4,7 +4,12 @@ import { compressPdfFile } from "@/lib/pdf/compression";
 import { mapWithConcurrency } from "@/lib/pdf/compression-concurrency";
 import { buildPdfFromImages } from "@/lib/pdf/images-to-pdf";
 import { convertPdfToOffice } from "@/lib/pdf/office-export";
-import { getPdfResultExpiry } from "@/lib/pdf/constants";
+import {
+  getPdfResultExpiry,
+  isPdfOfficeExport,
+  MAX_PDF_OFFICE_EXPORT_FILES,
+  PDF_OFFICE_BATCH_LIMIT_MESSAGE,
+} from "@/lib/pdf/constants";
 import { convertOfficeToPdf } from "@/lib/pdf/office";
 import {
   jpgToPdfOptionsSchema,
@@ -231,6 +236,7 @@ export async function processPdfJob(
     if (job.operation === "JPG_TO_PDF") {
       const options = jpgToPdfOptionsSchema.parse(job.options ?? {});
       const outputBytes = await buildPdfFromImages({
+        imageMode: options.imageMode,
         inputs: inputArtifacts,
         margin: options.margin,
         pageSize: options.pageSize,
@@ -275,12 +281,9 @@ export async function processPdfJob(
       return;
     }
 
-    if (
-      job.operation === "PDF_TO_WORD" ||
-      job.operation === "PDF_TO_EXCEL"
-    ) {
-      if (inputArtifacts.length > 5) {
-        throw new PdfProcessingError("PDF_OFFICE_BATCH_LIMIT", "Converta até 5 PDFs por vez.");
+    if (isPdfOfficeExport(job.operation)) {
+      if (inputArtifacts.length > MAX_PDF_OFFICE_EXPORT_FILES) {
+        throw new PdfProcessingError("PDF_OFFICE_BATCH_LIMIT", PDF_OFFICE_BATCH_LIMIT_MESSAGE);
       }
       const extension = job.operation === "PDF_TO_WORD" ? "docx" : "xlsx";
       const mimeType = extension === "docx"

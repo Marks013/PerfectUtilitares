@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
+import { getPdfInputFileLimit } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
@@ -210,7 +211,7 @@ function PdfOfficeConvertWorkspaceSession({
   useEffect(() => () => processingAbort.current?.abort(), []);
   const converter = CONVERTERS[operation];
   const exportingPdf = converter.inputLabel === "PDF";
-  const maxFiles = exportingPdf ? 5 : 20;
+  const maxFiles = getPdfInputFileLimit(operation);
   const [files, setFiles] = useState<File[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [phase, setPhase] = useState<

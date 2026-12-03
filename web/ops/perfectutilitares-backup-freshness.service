@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the age of the latest PerfectUtilitares backup
+
+[Service]
+Type=oneshot
+Environment=BACKUP_LOCK_WAIT_SECONDS=600
+EnvironmentFile=-/etc/perfectutilitares-backup.conf
+ExecStart=/usr/local/sbin/perfectutilitares-backup-verify --freshness
+User=root
+Group=root
+TimeoutStartSec=11min

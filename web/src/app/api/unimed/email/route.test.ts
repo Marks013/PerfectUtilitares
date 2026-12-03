@@ -64,7 +64,7 @@ beforeEach(() => {
     moduleSessionId: "module-session-12345678",
     operatorName: "Operador Teste",
   });
-  mocks.sendUnimedExclusionEmail.mockResolvedValue({ recipients: 2 });
+  mocks.sendUnimedExclusionEmail.mockResolvedValue({ recipients: 1, rejectedRecipients: 1 });
 });
 
 const validInput = {
@@ -136,7 +136,7 @@ describe("Unimed email API", () => {
     expect(mocks.sendUnimedExclusionEmail).not.toHaveBeenCalled();
   });
 
-  it("sends only within the session tenant and returns a count", async () => {
+  it("attributes a partial delivery to the module session and reports both counts", async () => {
     const response = await POST(
       emailRequest({
         beneficiaryId: " beneficiary-123 ",
@@ -156,7 +156,7 @@ describe("Unimed email API", () => {
       operatorName: "Operador Teste",
     });
     expect(await response.json()).toEqual({
-      sent: { recipients: 2 },
+      sent: { recipients: 1, rejectedRecipients: 1 },
     });
   });
 

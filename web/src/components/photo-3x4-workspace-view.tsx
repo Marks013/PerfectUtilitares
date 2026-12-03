@@ -11,7 +11,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
   const outputBorder = !watchedAddBorder ? 0 : parsedBorder.success ? parsedBorder.data : null;
   const outputSize = outputBorder === null
     ? "Confira a borda"
-    : `${PHOTO_DEFAULTS.width + outputBorder * 2} × ${PHOTO_DEFAULTS.height + outputBorder * 2} px`;
+    : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
   return (
 <div className="photo-studio">
       <section className="photo-workbench">
@@ -20,7 +20,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
             <p className="photo-workbench__kicker">Editor de fotos</p>
             <h1>Fotos 3x4</h1>
             <p className="mt-1 text-sm app-text-muted">
-              Recorte 3x4 para uma foto ou lote, com borda externa opcional.
+              Recorte 3x4 para uma foto ou lote, com borda opcional.
             </p>
           </div>
           <div className="photo-size-pill">
@@ -451,7 +451,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
             <p className="mt-1 text-xs app-text-muted">
               Área da foto: {PHOTO_DEFAULTS.width} × {PHOTO_DEFAULTS.height} px (3x4).
               {outputBorder !== null && outputBorder > 0
-                ? ` A borda externa acrescenta ${outputBorder} px em cada lado.`
+                ? ` A borda ocupa ${outputBorder} px em cada lado da imagem final.`
                 : ""}
             </p>
           </div>

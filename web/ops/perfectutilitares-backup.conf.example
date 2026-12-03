@@ -9,3 +9,6 @@ BACKUP_MAX_AGE_DAYS=30
 # Optional. Configure the rclone remote first; credentials stay outside
 # this file. A remote copy is checked after uploading.
 BACKUP_RCLONE_REMOTE=
+
+# Alerts on stale or missing daily snapshots independently of retention.
+BACKUP_FRESHNESS_HOURS=32

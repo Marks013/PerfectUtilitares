@@ -1,4 +1,4 @@
-import { describe, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   expectMethodNotAllowed,
   expectUnauthenticated,
@@ -6,13 +6,35 @@ import {
 } from "@/test/api-route-contract";
 import { DELETE, GET, PATCH } from "./route";
 
-vi.mock("@/auth", () => ({
-  auth: vi.fn(async () => null),
+const mocks = vi.hoisted(() => ({ auth: vi.fn(async (): Promise<unknown> => null), deleteAccount: vi.fn() }));
+
+vi.mock("@/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/api/rate-limit")>(),
+  checkSharedRateLimit: vi.fn().mockResolvedValue({ limited: false }),
+}));
+vi.mock("@/lib/users/account-mutations", () => ({
+  deleteAccountWithAdminInvariant: mocks.deleteAccount,
 }));
 
 const routePath = "/api/account";
 
 describe("/api/account route", () => {
+  it("confirms self-deletion after deleting the authenticated account", async () => {
+    const user = { id: "self-account", role: "OPERATOR", status: "ACTIVE", tenantId: "tenant-own" };
+    mocks.auth.mockResolvedValueOnce({ user });
+    mocks.deleteAccount.mockResolvedValueOnce({ ok: true, user });
+    const origin = "http://localhost:3000";
+    const response = await DELETE(new Request(origin + routePath, {
+      method: "DELETE", headers: { origin },
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    expect(mocks.deleteAccount).toHaveBeenCalledExactlyOnceWith({
+      targetUserId: user.id, actorUserId: user.id, action: "SELF_DELETE",
+    });
+  });
+
   it.each([
     { method: "PATCH", handler: PATCH },
     { method: "DELETE", handler: DELETE },

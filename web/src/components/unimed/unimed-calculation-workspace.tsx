@@ -340,7 +340,7 @@ export function useUnimedCalculationWorkspaceController({
 
   async function sendEmail(event: ReactMouseEvent<HTMLButtonElement>) {
     event.preventDefault();
-    if (!selectedBeneficiary || !result || isSendingEmail) return;
+    if (!selectedBeneficiary || !result || isSendingEmail || emailConfirmed) return;
 
     setIsSendingEmail(true);
     setEmailError(null);
@@ -373,9 +373,16 @@ export function useUnimedCalculationWorkspaceController({
         );
       }
 
+      const { sent } = (await response.json()) as {
+        sent: { recipients: number; rejectedRecipients: number };
+      };
+      if (sent.rejectedRecipients > 0) {
+        setEmailError(
+          `Envio parcial. O servidor aceitou ${sent.recipients} destinatário(s) e recusou ${sent.rejectedRecipients}. Confira os destinatários antes de iniciar um novo envio.`,
+        );
+      }
       setEmailConfirmed(true);
       setEmailDialogOpen(false);
-      emailRequest.current = null;
     } catch (error) {
       setEmailConfirmed(false);
       setEmailError(

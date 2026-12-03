@@ -326,12 +326,12 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
             </div>
             <button
               type="button"
-              disabled={!result || !selectedBeneficiary || isSendingEmail}
+              disabled={!result || !selectedBeneficiary || isSendingEmail || emailConfirmed}
               onClick={() => setEmailDialogOpen(true)}
               className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-coral)] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {emailConfirmed
-                ? "Enviar e-mail novamente"
+                ? "Envio registrado"
                 : "Confirmar e enviar e-mail"}
               <ArrowRight className="size-4" aria-hidden="true" />
             </button>

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check daily that PerfectUtilitares backup is recent
+
+[Timer]
+OnCalendar=*-*-* 05:30:00
+RandomizedDelaySec=20min
+Persistent=true
+Unit=perfectutilitares-backup-freshness.service
+
+[Install]
+WantedBy=timers.target

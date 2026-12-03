@@ -1,4 +1,5 @@
 import { ForgotPasswordForm } from "@/components/forgot-password-form";
+import { Providers } from "@/app/providers";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export default function EsqueciSenhaPage() {
@@ -7,7 +8,7 @@ export default function EsqueciSenhaPage() {
       <div className="absolute right-4 top-4">
         <ThemeToggle />
       </div>
-      <ForgotPasswordForm />
+      <Providers><ForgotPasswordForm /></Providers>
     </main>
   );
 }

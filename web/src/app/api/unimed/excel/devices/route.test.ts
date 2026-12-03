@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/test/unimed-route-rate-limit.mock";
 
@@ -36,6 +37,7 @@ const device = {
   tokenHash: "hidden",
   tokenPrefix: "pu_unimed_12345678...",
   label: "Planilha DP",
+  snapshotScope: "CALCULATION",
   createdBy: "session-1",
   expiresAt: new Date("2027-01-01T00:00:00.000Z"),
   revokedAt: null,
@@ -99,15 +101,26 @@ describe("Unimed Excel devices API", () => {
 
     expect(response.status).toBe(201);
     expect(body.token).toMatch(/^pu_unimed_[A-Za-z0-9_-]{40,}$/);
+    const legacyHash = createHash("sha256").update(body.token, "utf8").digest("hex");
+    expect(mocks.create.mock.calls[0][0].data.tokenHash).not.toBe(legacyHash);
     expect(mocks.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         tenantId: "tenant-1",
         label: "Planilha DP",
         createdBy: "session-1",
+        snapshotScope: "CALCULATION",
         tokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
       }),
     });
-    expect(mocks.auditCreate).toHaveBeenCalledOnce();
+    expect(mocks.auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: "CREATE",
+        metadata: expect.objectContaining({
+          moduleSessionId: "session-1",
+          snapshotScope: "CALCULATION",
+        }),
+      }),
+    });
   });
 
   it("rejects cross-origin creation before accessing the module", async () => {

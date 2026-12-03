@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { AccountDeletePanel } from "@/components/account-delete-panel";
 import { AccountProfilePanel } from "@/components/account-profile-panel";
@@ -24,12 +25,14 @@ export default async function ContaPage() {
         </p>
       </div>
 
-      <AccountProfilePanel
-        name={session.user.name ?? ""}
-        email={session.user.email ?? ""}
-        role={session.user.role}
-      />
-      <AccountDeletePanel email={session.user.email ?? ""} />
+      <Providers>
+        <AccountProfilePanel
+          name={session.user.name ?? ""}
+          email={session.user.email ?? ""}
+          role={session.user.role}
+        />
+        <AccountDeletePanel email={session.user.email ?? ""} />
+      </Providers>
     </div>
   );
 }

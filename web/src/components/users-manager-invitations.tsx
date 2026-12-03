@@ -121,9 +121,13 @@ export function UserInvitationForm({
               </p>
               {inviteSent.inviteUrl ? (
                 <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                  <code className="min-w-0 select-all truncate app-radius-md border app-border-success app-bg-card px-3 py-2 text-xs app-text app-shadow">
-                    {inviteSent.inviteUrl}
-                  </code>
+                  <input
+                    aria-label="Link do convite"
+                    readOnly
+                    value={inviteSent.inviteUrl}
+                    onFocus={(event) => event.currentTarget.select()}
+                    className="min-w-0 app-radius-md border app-border-success app-bg-card px-3 py-2 text-xs app-text app-shadow"
+                  />
                   <button
                     type="button"
                     onClick={copyInviteLink}
@@ -188,7 +192,7 @@ export function UserInvitationHistory({
                   {formatDate(invitation.createdAt)}
                 </td>
                 <td className="px-3 py-2">
-                  {invitation.acceptedAt ? "Aceito" : "Pendente"}
+                  {invitation.acceptedAt ? "Aceito" : new Date(invitation.expiresAt).getTime() <= Date.now() ? "Vencido" : "Pendente"}
                 </td>
               </tr>
             ))}

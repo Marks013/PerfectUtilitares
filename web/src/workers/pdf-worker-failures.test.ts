@@ -50,7 +50,11 @@ vi.mock("@/lib/pdf/interrupted-jobs", () => ({
 }));
 vi.mock("@/lib/pdf/retention", () => ({
   cleanupCompletedPdfJobInputs: mocks.cleanupInputs,
+  cleanupDeletedPdfFiles: vi.fn(),
   cleanupExpiredPdfJobs: mocks.cleanupExpired,
+}));
+vi.mock("@/lib/auth/invitation-retention", () => ({
+  cleanupExpiredAccountInvitations: vi.fn(),
 }));
 vi.mock("@/lib/presence/delivery", () => ({
   processDuePresenceReminders: mocks.reminders,

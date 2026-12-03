@@ -18,12 +18,14 @@ export const runtime = "nodejs";
 const createDeviceSchema = z.object({
   label: z.string().trim().min(2).max(80),
   expiresInDays: z.coerce.number().int().min(7).max(365).default(180),
+  snapshotScope: z.enum(["CALCULATION", "FULL"]).default("CALCULATION"),
 });
 
 function serializeDevice(device: {
   id: string;
   label: string;
   tokenPrefix: string;
+  snapshotScope: "CALCULATION" | "FULL";
   expiresAt: Date;
   revokedAt: Date | null;
   lastUsedAt: Date | null;
@@ -33,6 +35,7 @@ function serializeDevice(device: {
     id: device.id,
     label: device.label,
     tokenPrefix: device.tokenPrefix,
+    snapshotScope: device.snapshotScope,
     expiresAt: device.expiresAt.toISOString(),
     revokedAt: device.revokedAt?.toISOString() ?? null,
     lastUsedAt: device.lastUsedAt?.toISOString() ?? null,
@@ -49,7 +52,10 @@ export async function GET() {
     orderBy: { createdAt: "desc" },
     take: 50,
   });
-  const response = NextResponse.json({ devices: devices.map(serializeDevice) });
+  const response = NextResponse.json({
+    devices: devices.map(serializeDevice),
+    canIssueFullScope: access.accessLevel === "ADMIN",
+  });
   response.headers.set("Cache-Control", "no-store");
   return response;
 }
@@ -80,7 +86,14 @@ export async function POST(request: Request) {
     return jsonError(
       400,
       "UNIMED_EXCEL_DEVICE_INVALID",
-      "Informe um nome para a planilha e uma validade entre 7 e 365 dias.",
+      "Informe um nome, um escopo e uma validade entre 7 e 365 dias.",
+    );
+  }
+  if (parsed.data.snapshotScope === "FULL" && access.accessLevel !== "ADMIN") {
+    return jsonError(
+      403,
+      "UNIMED_EXCEL_SCOPE_FORBIDDEN",
+      "Somente administradores podem autorizar uma planilha com dados completos.",
     );
   }
 
@@ -100,7 +113,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const generated = createUnimedExcelToken();
+  const generated = createUnimedExcelToken(parsed.data.snapshotScope);
   const expiresAt = new Date(
     now.getTime() + parsed.data.expiresInDays * 24 * 60 * 60_000,
   );
@@ -112,6 +125,7 @@ export async function POST(request: Request) {
         tokenPrefix: generated.tokenPrefix,
         label: parsed.data.label,
         createdBy: access.moduleSessionId,
+        snapshotScope: parsed.data.snapshotScope,
         expiresAt,
       },
     });
@@ -123,6 +137,7 @@ export async function POST(request: Request) {
         metadata: {
           tenantId: access.tenantId,
           moduleSessionId: access.moduleSessionId,
+          snapshotScope: created.snapshotScope,
           label: created.label,
           expiresAt: created.expiresAt.toISOString(),
         },

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
   parseCodigoCsvBuffer,
@@ -17,6 +18,23 @@ describe("normalizarHorarios", () => {
 });
 
 describe("codigo import parser", () => {
+  it("preserves numeric zero masks and reports unsupported formats at the correct worksheet row", async () => {
+    const workbook = await JSZip.loadAsync(readFileSync(resolve("src/lib/codigos/__fixtures__/banco-horario.xlsx")));
+    const sheetPath = "xl/worksheets/sheet1.xml";
+    const sheet = await workbook.file(sheetPath)?.async("string");
+    if (!sheet) throw new Error("A planilha do cenário de teste não foi encontrada.");
+    workbook.file(sheetPath, sheet.replace(/(<c r="A3" s="1"><v>)\d+(<\/v>)/, (_, before, after) => `${before}7${after}`)
+      .replace(/<c r="A4"[^>]*><v>\d+<\/v><\/c>/, '<c r="A4" t="inlineStr"><is><t>0008</t></is></c>')
+      .replace(/<c r="A5"[^>]*><v>\d+<\/v><\/c>/, '<c r="A5"><v>9.25</v></c>'));
+
+    const result = await parseCodigoXlsxBuffer(await workbook.generateAsync({ type: "nodebuffer" }));
+    expect(result.importaveis.slice(0, 2)).toMatchObject([
+      { linha: 3, codigo: "0007" },
+      { linha: 4, codigo: "0008" },
+    ]);
+    expect(result.erros).toEqual([{ linha: 5, mensagem: expect.stringContaining("como texto") }]);
+  });
+
   it("lê o arquivo de exemplo do banco de horários e ignora cabeçalho/linhas vazias", async () => {
     const file = resolve("src/lib/codigos/__fixtures__/banco-horario.xlsx");
     const result = await parseCodigoXlsxBuffer(readFileSync(file));

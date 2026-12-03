@@ -4,19 +4,41 @@ import { assertRunningRevision, productionServices, releaseEmergency, releasePro
 
 const revision = "a".repeat(40);
 const imageId = "sha256:" + "d".repeat(64);
+const databaseImage = "sha256:" + "f".repeat(64);
 const office = "pdf-office-sandbox";
 const coreServices = ["app", "pdf-worker", "escalas-solver"];
+const imageVariables = {
+  migrate: "RELEASE_MIGRATE_IMAGE",
+  app: "RELEASE_APP_IMAGE",
+  "pdf-worker": "RELEASE_PDF_WORKER_IMAGE",
+  "escalas-solver": "RELEASE_SOLVER_IMAGE",
+};
+const imageIds = Object.fromEntries(Object.keys(imageVariables).map((service, index) =>
+  [service, "sha256:" + String(index + 1).repeat(64)]));
+const commitDate = "2026-12-02T12:34:56-03:00";
 const env = { SOURCE_REVISION: revision };
 function resolvedCompose(environment) {
   const socket = { type: "volume", target: "/run/pdf-office", source: "pdf-office-socket", volume: { nocopy: true } };
   return {
     services: {
+      db: { image: "postgres:17@sha256:" + "f".repeat(64) },
+      ...Object.fromEntries(Object.entries(imageVariables).map(([service, variable]) =>
+        [service, { image: environment[variable] || `web-${service}` }])),
       [office]: { image: environment.PDF_OFFICE_RUNTIME_IMAGE, network_mode: "none", read_only: true, pull_policy: "never",
         user: "1001:1001", cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"], volumes: [socket] },
-      "pdf-worker": { volumes: [{ ...socket, read_only: true }], environment: { PDF_OFFICE_SOCKET: "/run/pdf-office/convert.sock" } },
+      "pdf-worker": { image: environment.RELEASE_PDF_WORKER_IMAGE || "web-pdf-worker",
+        volumes: [{ ...socket, read_only: true }], environment: { PDF_OFFICE_SOCKET: "/run/pdf-office/convert.sock" } },
     },
     volumes: { "pdf-office-socket": { driver: "local", driver_opts: { type: "tmpfs", device: "tmpfs" } } },
   };
+}
+
+function imageInspection(reference, format, officeRevision = revision) {
+  const id = reference === imageId || reference.startsWith("web-pdf-office-sandbox:")
+    ? imageId
+    : reference.startsWith("perfectutilitares-release/") ? "sha256:" + reference.split(":")[1]
+      : imageIds[reference.slice("web-".length)];
+  return format === "{{.Id}}" ? id : `${id} ${id === imageId ? officeRevision : revision}`;
 }
 function executor(ids, states, calls = []) {
   return (command, args, options) => {
@@ -58,20 +80,29 @@ test("propagates Docker inspection failure instead of reporting success", () => 
 function releaseFixture() {
   const events = [];
   let dirty = "", current = revision, onDocker = () => {};
-  const state = { health: "healthy", officeImage: imageId, officeRevision: revision, artifactRevision: revision, tuneConfig() {} };
+  const state = { health: "healthy", officeImage: imageId, officeRevision: revision, artifactRevision: revision,
+    scanError: null, runningIds: { ...imageIds }, database: "healthy " + databaseImage + " 2026-12-01T11:00:00.000Z",
+    tuneConfig() {} };
   const execute = (command, args, options) => {
     events.push([command, ...args]);
-    if (command === "git") return args[0] === "status" ? dirty : current;
+    if (command === "git") return args[0] === "show" ? commitDate : args[0] === "status" ? dirty : current;
+    assert.equal(options.env.BUILD_DATE, commitDate);
+    if (command === "node") {
+      if (state.scanError) throw state.scanError;
+      return "";
+    }
     onDocker(args);
     if (args[0] === "compose" && args[1] === "config") {
       const resolved = resolvedCompose(options.env);
       state.tuneConfig(resolved);
       return JSON.stringify(resolved);
     }
-    if (args[0] === "image" && args[1] === "inspect") return `${imageId} ${state.artifactRevision}`;
+    if (args[0] === "image" && args[1] === "inspect") return imageInspection(args[2], args[4], state.artifactRevision);
     if (args[0] === "inspect") {
+      if (args.at(-1) === "db") return state.database;
       if (args.at(-1) === office) return `true ${state.health} ${state.officeRevision} ${state.officeImage}`;
-      return `true ${revision}`;
+      if (args.at(-1) === "migrate") return `exited 0 ${revision} ${state.runningIds.migrate}`;
+      return `true ${revision} ${state.runningIds[args.at(-1)]}`;
     }
     if (args[0] === "compose" && args[1] === "ps" && args.includes("--quiet")) return args.at(-1);
     return "";
@@ -92,14 +123,64 @@ test("absent, failed, partial, stale and changed proof denies before ANY Docker 
 test("one deploy consumes proof before config/build/up and preserves service revision checks", () => {
   const f = releaseFixture(); releaseProduction("deploy", f);
   const operations = f.events.filter(event => event[0] !== "git");
-  assert.deepEqual(operations.slice(0, 8).map(event => event.slice(0, 3)), [
+  assert.deepEqual(operations.slice(0, 5).map(event => event.slice(0, 3)), [
     ["quality-proof"], ["docker", "compose", "config"], ["docker", "image", "inspect"], ["quality-proof"],
-    ["docker", "compose", "build"], ["quality-proof"], ["docker", "image", "tag"], ["docker", "compose", "up"],
+    ["docker", "compose", "build"],
   ]);
+  const scan = operations.findIndex(event => event[0] === "node");
+  assert.deepEqual(operations[scan], ["node", "scripts/audit-container-images.mjs", imageId, ...Object.values(imageIds)]);
+  assert.ok(scan < operations.findIndex(event => event[2] === "up"));
   assert.deepEqual(f.events.filter(event => event[2] === "build"), [["docker", "compose", "build", "migrate", ...coreServices]]);
   assert.deepEqual(f.events.filter(event => event[2] === "up").map(event => event.at(-1)), [office, "escalas-solver"]);
   assert.ok(f.events.some(event => event.at(-1) === "/app/pdf-office-healthcheck.mjs"));
   assert.equal(f.events.some(event => event[0] === "npm"), false);
+});
+
+test("local PostgreSQL release applies the pinned migrator without pulling or recreating the database", () => {
+  const f = releaseFixture();
+  f.state.tuneConfig = config => { config.services.db.image = databaseImage; };
+  releaseProduction("deploy", f);
+  const updates = f.events.filter(event => event[2] === "up");
+  assert.deepEqual(updates.map(event => event.at(-1)), ["migrate", office, "escalas-solver"]);
+  assert.ok(updates.every(event => event.includes("--no-deps")));
+  assert.deepEqual(updates[0].slice(-3), ["--exit-code-from", "migrate", "migrate"]);
+  assert.ok(f.events.filter(event => event[1] === "inspect" && event.at(-1) === "db").length >= 3);
+  assert.ok(f.events.every(event => event[2] !== "pull"));
+});
+
+test("local PostgreSQL release refuses a migration-status override, wrong image or a database restart", () => {
+  const override = releaseFixture();
+  override.state.tuneConfig = config => {
+    config.services.db.image = databaseImage;
+    config.services.migrate.command = ["prisma", "migrate", "status"];
+  };
+  assert.throws(() => releaseProduction("deploy", override), /migrador foi substituído/);
+  const mismatch = releaseFixture();
+  mismatch.state.tuneConfig = config => { config.services.db.image = imageId; };
+  assert.throws(() => releaseProduction("deploy", mismatch), /imagem local saudável/);
+  assert.ok(mismatch.events.every(event => event[2] !== "up"));
+  const restart = releaseFixture();
+  restart.state.tuneConfig = config => { config.services.db.image = databaseImage; };
+  restart.setDocker(args => {
+    if (args[1] === "up" && args.at(-1) === "migrate") {
+      restart.state.database = "healthy " + databaseImage + " 2026-12-02T11:00:00.000Z";
+    }
+  });
+  assert.throws(() => releaseProduction("deploy", restart), /PostgreSQL mudou/);
+  assert.deepEqual(restart.events.filter(event => event[2] === "up").map(event => event.at(-1)), ["migrate"]);
+});
+
+test("a failed scan prevents all promotion and labels alone cannot authorize a running image", () => {
+  const failedScan = releaseFixture();
+  failedScan.state.scanError = new Error("scan failed");
+  assert.throws(() => releaseProduction("deploy", failedScan), /scan failed/);
+  assert.equal(failedScan.events.some(event => event[2] === "up" || event[2] === "tag"), false);
+
+  for (const service of ["app", "migrate"]) {
+    const fixture = releaseFixture();
+    fixture.state.runningIds[service] = "sha256:" + "e".repeat(64);
+    assert.throws(() => releaseProduction("deploy", fixture), /contêiner.*(revisão|imagem)/);
+  }
 });
 
 test("normal deploy refuses unsafe Office topology before doing a build", () => {
@@ -176,18 +257,21 @@ function emergencyFixture() {
       if (command === "git") {
         if (args[0] === "rev-parse") return state.head;
         if (args[0] === "status") return state.dirty;
+         if (args[0] === "show") return commitDate;
         if (args[0] === "diff") return args.includes(":(top)web/ops/pdf-office-sandbox") ? state.officeDiff : state.prismaDiff;
         if (!state.ancestor) throw new Error("incompatible base");
         return "";
       }
       assert.equal(options.env.SOURCE_REVISION, revision);
+       assert.equal(options.env.BUILD_DATE, commitDate);
       state.beforeDocker(args);
       if (args[1] === "config") return JSON.stringify(resolvedCompose(options.env));
+       if (args[0] === "image" && args[1] === "inspect") return imageInspection(args[2], args[4]);
       if (args[0] === "inspect") {
         if (args.includes(state.database)) return state.health;
         if (args.at(-1) === state.officeContainer) return `true ${state.officeHealth} ${"b".repeat(40)} ${imageId}`;
         if (!args[4].startsWith("{{.State.Running}}")) return state.deployed;
-        return args.includes(state.runtimeService) ? state.runtimeState : `true ${revision}`;
+         return args.includes(state.runtimeService) ? state.runtimeState : `true ${revision} ${imageIds[args.at(-1)]}`;
       }
       if (args[1] === "ps" && args.includes("--quiet")) {
         if (args.at(-1) === "db") return state.database;
@@ -206,8 +290,10 @@ test("emergency release deploys only app, PDF and solver, without dependencies o
   releaseEmergency(revision, "Falha de Escalas", f);
   assert.deepEqual(f.calls.filter(call => call[2] === "build"), [["docker", "compose", "build", ...coreServices]]);
   assert.deepEqual(f.calls.filter(call => call[2] === "up"), [[
-    "docker", "compose", "up", "-d", "--no-build", "--no-deps", "--wait", "--wait-timeout", "180", ...coreServices,
+    "docker", "compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...coreServices,
   ]]);
+  assert.deepEqual(f.calls.find(call => call[0] === "node"),
+    ["node", "scripts/audit-container-images.mjs", ...coreServices.map(service => imageIds[service])]);
   assert.equal(f.calls.filter(call => call[1] === "inspect" && call[5].startsWith("{{.State.Running}} {{index")).length, 3);
   assert.equal(f.calls.filter(call => call[1] === "inspect" && call.at(-1) === "db-1").length, 3);
   assert.equal(f.calls.some(call => call[1] === "builder" || call.includes("migrate")), false);

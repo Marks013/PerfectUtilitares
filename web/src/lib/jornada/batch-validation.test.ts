@@ -24,6 +24,36 @@ describe("normalizarHorarioLote", () => {
 });
 
 describe("validarJornadaBatchXlsx", () => {
+  it("reads the first logical sheet with its name, preserving order, duplicates and midnight", async () => {
+    const zip = new JSZip();
+    const ns = "http://schemas.openxmlformats.org";
+    const office = `${ns}/officeDocument/2006/relationships`;
+    zip.file("xl/workbook.xml", `<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${office}"><sheets>
+      <sheet name="Jornada atual" sheetId="2" r:id="actual"/>
+      <sheet name="Histórico" sheetId="1" r:id="old"/>
+    </sheets></workbook>`);
+    zip.file("xl/_rels/workbook.xml.rels", `<Relationships xmlns="${ns}/package/2006/relationships">
+      <Relationship Id="old" Type="${office}/worksheet" Target="worksheets/sheet1.xml"/>
+      <Relationship Id="actual" Type="${office}/worksheet" Target="/xl/worksheets/sheet2.xml"/>
+    </Relationships>`);
+    zip.file("xl/worksheets/sheet1.xml", "<worksheet><sheetData/></worksheet>");
+    const markings = ["13:00 17:00 08:00 12:00", "08:00 12:00 12:00 13:00 17:00", "00:00 04:00"];
+    zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>${markings.map((hours, index) =>
+      `<row r="${index + 3}"><c r="A${index + 3}"><v>${index + 1}</v></c><c r="B${index + 3}" t="inlineStr"><is><t>${hours}</t></is></c></row>`,
+    ).join("")}</sheetData></worksheet>`);
+    const report = await validarJornadaBatchXlsx({
+      buffer: await zip.generateAsync({ type: "nodebuffer" }),
+      fileName: "jornadas.xlsx",
+      config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true },
+      rules: DEFAULT_JORNADA_RULES,
+    });
+
+    expect(report.nomePlanilha).toBe("Jornada atual");
+    expect(report.linhas.map((line) => line.horarios.join(" "))).toEqual(markings);
+    expect(report.linhas.map((line) => line.resultado?.valido)).toEqual([false, false, true]);
+    expect(report.linhas[2]?.resultado).toMatchObject({ duracaoCalculada: "04:00", horasSemanais: 24 });
+  });
+
   it("lê relatório 110 e valida 13:35 sem transformar em 13:34", async () => {
     const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
@@ -194,7 +224,10 @@ describe("validarJornadaBatchXlsx", () => {
     expect(report.linhasComErro).toHaveLength(1);
   });
 
-  it("rejeita sábado de 08:00 quando a jornada principal é 08:00", async () => {
+  it.each([
+    { remainingHours: '<c r="L4" t="inlineStr"><is><t>14:00</t></is></c><c r="N4" t="inlineStr"><is><t>18:00</t></is></c>', accepted: false },
+    { remainingHours: '<c r="L4"><v>0</v></c><c r="N4"><v>0</v></c>', accepted: true },
+  ])("aplica a regra de complemento de sábado quando a jornada principal é 08:00 (válido: $accepted)", async ({ remainingHours, accepted }) => {
     const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
@@ -211,8 +244,7 @@ describe("validarJornadaBatchXlsx", () => {
             <c r="H4" t="inlineStr"><is><t>Sábado:</t></is></c>
             <c r="I4" t="inlineStr"><is><t>08:00</t></is></c>
             <c r="K4" t="inlineStr"><is><t>12:00</t></is></c>
-            <c r="L4" t="inlineStr"><is><t>14:00</t></is></c>
-            <c r="N4" t="inlineStr"><is><t>18:00</t></is></c>
+            ${remainingHours}
           </row>
         </sheetData>
       </worksheet>`);
@@ -225,10 +257,14 @@ describe("validarJornadaBatchXlsx", () => {
     });
 
     expect(report.totalLinhas).toBe(2);
-    expect(report.validos).toBe(1);
-    expect(report.erros).toBe(1);
-    expect(report.linhas[1]?.resultado?.mensagem).toContain(
-      "Sábado deve ter jornada de 04:00",
-    );
+    expect(report.validos).toBe(accepted ? 2 : 1);
+    expect(report.erros).toBe(accepted ? 0 : 1);
+    if (accepted) {
+      expect(report.linhas[1]?.resultado).toMatchObject({
+        tipoDia: "Sábado", duracaoCalculada: "04:00", horasSemanais: 44, horasMensais: 220,
+      });
+    } else {
+      expect(report.linhas[1]?.resultado?.mensagem).toContain("Sábado deve ter jornada de 04:00");
+    }
   });
 });

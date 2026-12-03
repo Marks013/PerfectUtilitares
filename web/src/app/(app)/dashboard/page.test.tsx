@@ -8,7 +8,10 @@ vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.
 
 beforeEach(() => {
   vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", undefined);
-  mocks.auth.mockResolvedValue({ user: { role: "ADMIN", status: "ACTIVE" } });
+  mocks.findFirst.mockReset();
+  mocks.auth.mockResolvedValue({
+    user: { id: "admin-id", tenantId: "tenant-id", role: "ADMIN", status: "ACTIVE" },
+  });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -16,13 +19,33 @@ describe("dashboard module discovery", () => {
   it("hides Reajuste even from administrators by default", async () => {
     const view = renderToStaticMarkup(await DashboardPage());
     expect(view).not.toContain('href="/reajuste-salarial"');
-    for (const route of ["/escala", "/unimed", "/pdf", "/fotos", "/jornada/validar"]) expect(view).toContain(`href="${route}"`);
+    for (const route of ["/escala", "/unimed", "/pdf", "/fotos", "/jornada/validar"]) {
+      expect(view).toContain(`href="${route}"`);
+    }
+    expect(view.indexOf('href="/jornada/validar"')).toBeLessThan(view.indexOf('id="area-operacional"'));
   });
 
-  it("restores the original admin-only discovery when Reajuste is enabled", async () => {
+  it("keeps the prior discovery rules and exposes the Escalas entry to guests", async () => {
     vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true");
     expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/reajuste-salarial"');
     mocks.auth.mockResolvedValue(null);
-    expect(renderToStaticMarkup(await DashboardPage())).not.toContain('href="/reajuste-salarial"');
+    const guest = renderToStaticMarkup(await DashboardPage());
+    for (const route of ["/reajuste-salarial", "/unimed"]) {
+      expect(guest).not.toContain(`href="${route}"`);
+    }
+    for (const route of ["/jornada/validar", "/fotos", "/pdf", "/escala"]) {
+      expect(guest).toContain(`href="${route}"`);
+    }
+  });
+
+  it("shows the Unimed shortcut for an operator with an active grant", async () => {
+    mocks.auth.mockResolvedValue({
+      user: { id: "operator-id", tenantId: "tenant-id", role: "OPERATOR", status: "ACTIVE" },
+    });
+    mocks.findFirst.mockResolvedValueOnce({ id: "grant" });
+    expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/unimed"');
+    expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: "operator-id", tenantId: "tenant-id", active: true },
+    }));
   });
 });

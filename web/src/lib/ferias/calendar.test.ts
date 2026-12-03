@@ -109,16 +109,20 @@ describe("vacationHighlight", () => {
 		expect(() => vacationHighlight(start, end)).toThrow(FeriasCalendarError);
 	});
 
-	it("requires a reviewed calendar before another start year", () => {
-		expect(() => vacationHighlight("2027-01-04", "2027-02-02")).toThrow(
-			/calendário/,
-		);
+	it("uses next year's legal holidays and handles a cross-year period", () => {
+		expect(vacationHighlight("2027-01-04", "2027-02-02")).toEqual({
+			days: 30, highlight: false, nonBusinessStart: false,
+		});
+		expect(vacationHighlight("2026-12-31", "2027-01-29").days).toBe(30);
+		expect(vacationHighlight("2027-03-26", "2027-04-02").nonBusinessStart).toBe(true);
+		expect(vacationHighlight("2027-05-27", "2027-05-30").nonBusinessStart).toBe(true);
+		expect(vacationHighlight("2027-05-28", "2027-05-30").nonBusinessStart).toBe(false);
 		expect(() => vacationHighlight("2025-12-01", "2025-12-30")).toThrow(
 			/calendário/,
 		);
 	});
 
 	it("exposes calendar revision for source consistency", () => {
-		expect(FERIAS_CALENDAR_VERSION).toBe("umuarama-2026-v1");
+		expect(FERIAS_CALENDAR_VERSION).toBe("umuarama-2026-recorrente-v2");
 	});
 });

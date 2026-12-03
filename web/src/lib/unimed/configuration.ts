@@ -474,8 +474,36 @@ export async function getUnimedConfiguration(
   };
 }
 
-export async function getUnimedPriceHistory(tenantId: string) {
-  const periods = await prisma.unimedPlanPriceVersion.findMany({
+export async function getUnimedSnapshotConfiguration(
+  tenantId: string,
+  referenceDate: Date,
+  db: Prisma.TransactionClient,
+) {
+  const activeAt = activeConfigurationAt(referenceDate);
+  const ageBrackets = await db.unimedAgeBracket.findMany({
+    where: { tenantId, active: true },
+    orderBy: { sortOrder: "asc" },
+  });
+  const billing = await db.unimedBillingSetting.findFirst({
+    where: { tenantId, ...activeAt },
+    orderBy: { validFrom: "desc" },
+  });
+  const rules = await db.unimedCalculationRuleVersion.findFirst({
+    where: { tenantId, ...activeAt },
+    orderBy: { validFrom: "desc" },
+  });
+  const reasons = await db.unimedExclusionReason.findMany({
+    where: { tenantId, active: true },
+    orderBy: { code: "asc" },
+  });
+  return { ageBrackets, billing, rules, reasons };
+}
+
+export async function getUnimedPriceHistory(
+  tenantId: string,
+  db: Prisma.TransactionClient = prisma,
+) {
+  const periods = await db.unimedPlanPriceVersion.findMany({
     where: { tenantId },
     select: { validFrom: true },
     distinct: ["validFrom"],
@@ -486,21 +514,19 @@ export async function getUnimedPriceHistory(tenantId: string) {
 
   if (validFromDates.length === 0) return [];
 
-  const [planPrices, addonPrices] = await Promise.all([
-    prisma.unimedPlanPriceVersion.findMany({
-      where: { tenantId, validFrom: { in: validFromDates } },
-      include: { ageBracket: true },
-      orderBy: [
-        { validFrom: "desc" },
-        { planCode: "asc" },
-        { ageBracket: { sortOrder: "asc" } },
-      ],
-    }),
-    prisma.unimedAddonPriceVersion.findMany({
-      where: { tenantId, validFrom: { in: validFromDates } },
-      orderBy: [{ validFrom: "desc" }, { code: "asc" }],
-    }),
-  ]);
+  const planPrices = await db.unimedPlanPriceVersion.findMany({
+    where: { tenantId, validFrom: { in: validFromDates } },
+    include: { ageBracket: true },
+    orderBy: [
+      { validFrom: "desc" },
+      { planCode: "asc" },
+      { ageBracket: { sortOrder: "asc" } },
+    ],
+  });
+  const addonPrices = await db.unimedAddonPriceVersion.findMany({
+    where: { tenantId, validFrom: { in: validFromDates } },
+    orderBy: [{ validFrom: "desc" }, { code: "asc" }],
+  });
 
   return periods.map((period, index) => {
     const periodPlanPrices = planPrices.filter(

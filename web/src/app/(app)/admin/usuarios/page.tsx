@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
+import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { UsersManager } from "@/components/users-manager";
 import { UserUsagePanel } from "@/components/user-usage-panel";
 import { prisma } from "@/lib/prisma";
+import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -39,6 +41,7 @@ export default async function UsuariosPage() {
       take: 200,
     }),
     prisma.userInvitation.findMany({
+      where: invitationHistoryWhere(),
       select: {
         id: true,
         tenantId: true,
@@ -64,27 +67,29 @@ export default async function UsuariosPage() {
         </p>
       </div>
 
-      <UserUsagePanel />
+      <Providers>
+        <UserUsagePanel />
 
-      <UsersManager
-        currentUserId={session.user.id}
-        initialInvitations={invitations.map((invitation) => ({
-          ...invitation,
-          createdAt: invitation.createdAt.toISOString(),
-          expiresAt: invitation.expiresAt.toISOString(),
-          acceptedAt: invitation.acceptedAt?.toISOString() ?? null,
-        }))}
-        initialTenants={tenants.map((tenant) => ({
-          ...tenant,
-          createdAt: tenant.createdAt.toISOString(),
-          updatedAt: tenant.updatedAt.toISOString(),
-        }))}
-        initialUsers={users.map((user) => ({
-          ...user,
-          createdAt: user.createdAt.toISOString(),
-          updatedAt: user.updatedAt.toISOString(),
-        }))}
-      />
+        <UsersManager
+          currentUserId={session.user.id}
+          initialInvitations={invitations.map((invitation) => ({
+            ...invitation,
+            createdAt: invitation.createdAt.toISOString(),
+            expiresAt: invitation.expiresAt.toISOString(),
+            acceptedAt: invitation.acceptedAt?.toISOString() ?? null,
+          }))}
+          initialTenants={tenants.map((tenant) => ({
+            ...tenant,
+            createdAt: tenant.createdAt.toISOString(),
+            updatedAt: tenant.updatedAt.toISOString(),
+          }))}
+          initialUsers={users.map((user) => ({
+            ...user,
+            createdAt: user.createdAt.toISOString(),
+            updatedAt: user.updatedAt.toISOString(),
+          }))}
+        />
+      </Providers>
     </div>
   );
 }

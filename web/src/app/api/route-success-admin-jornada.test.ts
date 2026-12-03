@@ -298,15 +298,19 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/account/route.ts",
     expectedStatus: 200,
-    persistence: "user.update",
-    run: () =>
-      patchAccount(
+    persistence: "user.updateMany",
+    run: async () => {
+      mocks.overrides.set("user.updateMany", { count: 1 });
+      const response = await patchAccount(
         new Request(`${origin}/api/account`, {
           method: "PATCH",
           headers: { "content-type": "application/json", origin },
           body: JSON.stringify({ name: "Nome atualizado" }),
         }),
-      ),
+      );
+      expect(mocks.calls).toContain("auditLog.create");
+      return response;
+    },
   },
   {
     route: "src/app/api/admin/invitations/route.ts",

@@ -278,7 +278,19 @@ describe("photo processor", () => {
 
     const metadata = await sharp(photo.buffer).metadata();
 
-    expect(metadata.width).toBe(364);
-    expect(metadata.height).toBe(482);
+    expect(metadata.width).toBe(354);
+    expect(metadata.height).toBe(472);
+  });
+
+  it("applies five border pixels within the same 3×4 canvas", async () => {
+    const input = { name: "foto.png", type: "image/png", buffer: await makeImageBuffer("png") };
+    for (const addBorder of [false, true]) {
+      const photo = await processPhoto(input, { ...settings, addBorder });
+      const { data, info } = await sharp(photo.buffer).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      expect(info).toMatchObject({ width: 354, height: 472, channels: 3 });
+      const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3)];
+      expect(pixel(20, 4)).toEqual(addBorder ? [0, 0, 0] : [128, 168, 216]);
+      expect(pixel(20, 5)).toEqual([128, 168, 216]);
+    }
   });
 });

@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
   access: vi.fn().mockResolvedValue(undefined),
   captureException: vi.fn(),
   cleanupExpired: vi.fn().mockResolvedValue(undefined),
+  cleanupDeleted: vi.fn().mockResolvedValue(undefined),
+  cleanupInvitations: vi.fn().mockResolvedValue(undefined),
   cleanupInputs: vi.fn().mockResolvedValue(undefined),
   close: vi.fn().mockResolvedValue(undefined),
   disconnect: vi.fn().mockResolvedValue(undefined),
@@ -65,7 +67,12 @@ vi.mock("@/lib/pdf/interrupted-jobs", () => ({
 
 vi.mock("@/lib/pdf/retention", () => ({
   cleanupCompletedPdfJobInputs: mocks.cleanupInputs,
+  cleanupDeletedPdfFiles: mocks.cleanupDeleted,
   cleanupExpiredPdfJobs: mocks.cleanupExpired,
+}));
+
+vi.mock("@/lib/auth/invitation-retention", () => ({
+  cleanupExpiredAccountInvitations: mocks.cleanupInvitations,
 }));
 
 type QueueJob = {
@@ -82,6 +89,7 @@ let handleJobs: (jobs: QueueJob[]) => Promise<void>;
 let handleOfficeJobs: typeof handleJobs;
 let workRegistrations: typeof mocks.work.mock.calls;
 let recoveryReadyBeforeHeartbeat = false;
+let startupCleanup: { files: number; invitations: number };
 
 beforeAll(async () => {
   vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -98,6 +106,11 @@ beforeAll(async () => {
   recoveryReadyBeforeHeartbeat = mocks.registerRecovery.mock.calls.length === 1
     && mocks.registerRecovery.mock.calls[0]?.[0]?.work === mocks.work
     && mocks.registerRecovery.mock.invocationCallOrder[0] < mocks.writeFile.mock.invocationCallOrder[0];
+  await vi.waitFor(() => {
+    expect(mocks.cleanupDeleted).toHaveBeenCalled();
+    expect(mocks.cleanupInvitations).toHaveBeenCalled();
+  });
+  startupCleanup = { files: mocks.cleanupDeleted.mock.calls.length, invitations: mocks.cleanupInvitations.mock.calls.length };
 });
 
 beforeEach(() => {
@@ -115,6 +128,10 @@ const queueJob = (retryCount = 0, recoveryAttempt = 0): QueueJob => ({
 });
 
 describe("PDF worker idempotency", () => {
+  it("runs file deletion and account invitation cleanup at startup", () => {
+    expect(startupCleanup).toEqual({ files: 1, invitations: 1 });
+  });
+
   it("registers recovery on the shared queue before publishing readiness", () => {
     expect(recoveryReadyBeforeHeartbeat).toBe(true);
   });

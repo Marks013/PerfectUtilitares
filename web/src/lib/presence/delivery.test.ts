@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   deliverPresenceInvitations,
   processDuePresenceReminders,
+  retryDuePresenceDeliveries,
   retryPresenceInvitation,
 } from "@/lib/presence/delivery";
 
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => {
       updateMany: vi.fn(),
       findUnique: vi.fn(),
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       update: vi.fn(),
     },
     presenceGuest: { update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
@@ -66,6 +68,10 @@ const delivery = {
     venueName: "Salão",
     timeZone: "America/Sao_Paulo",
   },
+};
+const sendRequest = {
+  eventId: "event-1", tenantId: "tenant-1", actorUserId: "admin-1",
+  guestIds: ["guest-1"], requestId: "request-audit", baseUrl: "https://perfect.example.test",
 };
 
 describe("presence invitation delivery", () => {
@@ -139,6 +145,41 @@ describe("presence invitation delivery", () => {
     expect(result).toMatchObject({ kind: "OK", results: [{ status: "SENT", reason: "ALREADY_SENT" }] });
     expect(mocks.prisma.presenceDelivery.upsert).toHaveBeenCalledTimes(1);
     expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("mantém o envio confirmado quando somente a auditoria falha", async () => {
+    mocks.prisma.presenceActivity.create.mockRejectedValueOnce(new Error("falha de auditoria"));
+    const result = await deliverPresenceInvitations(sendRequest);
+    expect(result).toMatchObject({ kind: "OK", results: [{ status: "SENT" }] });
+    expect(mocks.prisma.presenceDelivery.update.mock.calls.map(([update]) => update.data.status)).toEqual(["SENT"]);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("reconcilia a confirmação pendente com a mesma chave e os mesmos dados", async () => {
+    mocks.prisma.presenceDelivery.update.mockRejectedValueOnce(new Error("banco indisponível após o envio"));
+    mocks.prisma.presenceDelivery.findMany.mockResolvedValue([{ id: "delivery-1" }]);
+    const result = await deliverPresenceInvitations(sendRequest);
+    expect(result).toMatchObject({ kind: "OK", results: [{ status: "SENDING" }] });
+    const now = new Date("2026-12-02T20:00:00Z");
+    expect(await retryDuePresenceDeliveries({ now, baseUrl: sendRequest.baseUrl })).toEqual({ processed: 1, sent: 1, failed: 0 });
+    expect(mocks.prisma.presenceDelivery.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ OR: expect.arrayContaining([
+        { status: "SENDING", createdAt: { gte: new Date("2026-12-01T21:00:00Z") }, lastAttemptAt: { lte: new Date("2026-12-02T19:55:00Z") } },
+      ]) }),
+    }));
+    expect(mocks.send.mock.calls[1]).toEqual(mocks.send.mock.calls[0]);
+    expect(mocks.prisma.presenceDelivery.update.mock.calls.map(([update]) => update.data.status)).toEqual(["SENT", "SENT"]);
+  });
+
+  it("bloqueia o reenvio manual depois que a garantia de idempotência expira", async () => {
+    mocks.prisma.presenceDelivery.findFirst.mockResolvedValue({
+      id: delivery.id, status: "FAILED", createdAt: new Date("2024-01-01T00:00:00Z"),
+    });
+    const { eventId, tenantId, actorUserId, baseUrl } = sendRequest;
+    expect(await retryPresenceInvitation({ eventId, tenantId, actorUserId, baseUrl, deliveryId: delivery.id }))
+      .toEqual({ kind: "DELIVERY_UNCONFIRMED" });
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.prisma.presenceDelivery.updateMany).not.toHaveBeenCalled();
   });
 
   it("records a retryable failure without leaking the provider payload", async () => {

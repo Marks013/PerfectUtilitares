@@ -9,6 +9,7 @@ import { GET, POST } from "./route";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn<() => Promise<unknown>>(async () => null),
   findRules: vi.fn(),
+  findCodes: vi.fn<() => Promise<{ horariosNormalizado: string; codigo: string }[]>>(async () => []),
   findExceptions: vi.fn(),
   saveValidation: vi.fn(async () => ({ id: "validation-1" })),
 }));
@@ -20,7 +21,7 @@ vi.mock("@/auth", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     jornadaRule: { findMany: mocks.findRules },
-    codigoJornada: { findMany: vi.fn(async () => []) },
+    codigoJornada: { findMany: mocks.findCodes },
     jornadaException: { findMany: mocks.findExceptions },
     jornadaValidation: { create: mocks.saveValidation },
     userUsageDaily: { upsert: vi.fn(async () => undefined) },
@@ -30,6 +31,29 @@ vi.mock("@/lib/prisma", () => ({
 const routePath = "/api/jornada/validar";
 
 describe("/api/jornada/validar route", () => {
+  it("returns the exact catalog code using only the normalized input", async () => {
+    mocks.auth.mockResolvedValueOnce({ user: { id: "operator-1", role: "OPERATOR", status: "ACTIVE" } });
+    mocks.findRules.mockResolvedValueOnce([{
+      nome: "4h", duracaoMinutos: 240, horasSemanais: 24, horasMensais: 120,
+      intervaloMin: 0, intervaloMax: 0, limitePeriodoMinutos: 240, diasValidos: ["util"], active: true,
+    }]);
+    mocks.findExceptions.mockResolvedValueOnce([]);
+    mocks.findCodes.mockResolvedValueOnce([{ horariosNormalizado: "00:00 04:00", codigo: "0007" }]);
+    const origin = "https://app.example.test";
+    const response = await POST(new Request(`${origin}${routePath}`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ horarios: "00:00   04:00" }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ valido: true, codigo: "0007" });
+    expect(mocks.findCodes).toHaveBeenLastCalledWith({
+      where: { horariosNormalizado: { in: ["00:00 04:00"] } },
+      select: { horariosNormalizado: true, codigo: true },
+    });
+  });
+
   it.each([
     { body: { tipoDia: "domingo" }, expectedDay: "domingo" },
     { body: {}, expectedDay: "util" },

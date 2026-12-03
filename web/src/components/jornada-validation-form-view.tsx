@@ -5,7 +5,7 @@ import { JornadaHistorySection } from "./jornada-validation-form-jornada-history
 
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
-export function JornadaValidationFormView({ model }: { model: Model }) {
+export function JornadaValidationFormView({ model, onClear }: { model: Model; onClear?: () => void }) {
   const { CheckCircle2, Clock3, Download, FileSpreadsheet, INTERJORNADA_HELP_TEXT, Info, Loader2, ResultCard, RotateCcw, TableProperties, Upload, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, canShowSabado, duracaoPrincipal, duracaoSegundaJornada, form, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, joinCodigos, mutation, sabadoField, segundaJornadaField, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna } = model;
   return (
 <div className="jornada-studio">
@@ -176,18 +176,19 @@ export function JornadaValidationFormView({ model }: { model: Model }) {
             </span>
           </label>
 
-          <button
-            type="submit"
-            disabled={mutation.isPending}
-            className="jornada-primary-button"
-          >
-            {mutation.isPending ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <RotateCcw className="size-4" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="submit" disabled={mutation.isPending} className="jornada-primary-button">
+              {mutation.isPending
+                ? <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                : <CheckCircle2 className="size-4" aria-hidden="true" />}
+              {mutation.isPending ? "Validando..." : "Validar"}
+            </button>
+            {onClear && (
+              <button type="button" className="jornada-secondary-button" onClick={onClear}>
+                <RotateCcw className="size-4" aria-hidden="true" /> Limpar dados
+              </button>
             )}
-            {mutation.isPending ? "Validando..." : "Validar"}
-          </button>
+          </div>
         </form>
 
         <section className="jornada-result-panel">

@@ -573,18 +573,15 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
     return { AlertTriangle, CheckCircle2, Clock3, Download, FileSpreadsheet, History, INTERJORNADA_HELP_TEXT, Info, Link, Loader2, ResultCard, RotateCcw, TableProperties, Trash2, Upload, addPdfPerson, allVisibleSelected, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, bulkSelectionMode, canShowSabado, clearHistoryMutation, createPdfPerson, duracaoPrincipal, duracaoSegundaJornada, exportError, exportSelected, filteredHistorico, form, formatDate, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, getPrimaryMessage, getSecondaryMessages, hasAccount, hideInvalidHistory, historico, historicoQuery, historyPage, historyPageCount, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, isExporting, joinCodigos, mutation, pdfPeopleByKey, removePdfPerson, sabadoField, segundaJornadaField, selectableVisibleHistorico, selectedDeleteMutation, selectedErrorCount, selectedHistoryIds, selectedItemCount, selectedSet, selectedValidCount, selectionMode, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, setHideInvalidHistory, setHistoryPage, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna, toggleAllVisible, toggleOne, totalErrorCount, totalValidCount, updatePdfPerson, visibleHistorico };
 }
 
-function JornadaValidationSession(props: Parameters<typeof useJornadaValidationFormController>[0]) {
-  return <JornadaValidationFormView model={useJornadaValidationFormController(props)} />;
+function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJornadaValidationFormController>[0] & { onClear: () => void }) {
+  return <JornadaValidationFormView model={useJornadaValidationFormController(props)} onClear={onClear} />;
 }
 
 export function JornadaValidationForm(props: Parameters<typeof useJornadaValidationFormController>[0]) {
   const [session, setSession] = useState(0);
-  return <>
-    <div className="flex justify-end px-4 pt-4">
-      <button type="button" className="jornada-secondary-button" onClick={() => setSession((value) => value + 1)}>
-        <RotateCcw className="size-4" aria-hidden="true" /> Limpar dados
-      </button>
-    </div>
-    <JornadaValidationSession key={session} {...props} />
-  </>;
+  return <JornadaValidationSession
+    key={session}
+    {...props}
+    onClear={() => setSession((value) => value + 1)}
+  />;
 }

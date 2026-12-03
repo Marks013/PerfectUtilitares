@@ -31,16 +31,30 @@ def emit(**values):
     print(json.dumps(values), flush=True)
 
 
-def has_scan_background(page):
+def has_scan_background(page, coverage=0.85):
     left, top, right, bottom = page.bbox
     return any(max(0, min(right, image["x1"]) - max(left, image["x0"]))
                * max(0, min(bottom, image["bottom"]) - max(top, image["top"]))
-               >= 0.85 * page.width * page.height for image in page.images)
+               >= coverage * page.width * page.height for image in page.images)
 
 
 def without_diacritics(value):
     return "".join(char for char in unicodedata.normalize("NFD", value)
                    if not unicodedata.combining(char))
+
+
+def text_tokens(page):
+    text = without_diacritics((page.extract_text() or "").casefold())
+    return Counter(re.findall(r"[^\W_]+", text))
+
+
+def has_sparse_text(page, chars):
+    if len(chars) <= 40:
+        return True
+    top, bottom = page.bbox[1], page.bbox[3]
+    inset = page.height * 0.18
+    return len(chars) <= 160 and all(char["bottom"] <= top + inset or
+                                     char["top"] >= bottom - inset for char in chars)
 
 
 def likely_deaccented_portuguese(value):
@@ -81,9 +95,10 @@ def invisible_text_pages(source, candidates):
     return selected
 
 
-def inspect_pdf(source, redo_searchable=False):
+def inspect_pdf(source, redo_searchable=False, detect_mixed=False):
     scans = []
     candidates = {}
+    mixed = {}
     with pdfplumber.open(source) as pdf:
         if not 1 <= len(pdf.pages) <= 100:
             raise ExportError("PDF_OFFICE_PAGE_LIMIT")
@@ -92,16 +107,18 @@ def inspect_pdf(source, redo_searchable=False):
                 raise ExportError("PDF_OFFICE_PAGE_TOO_LARGE")
             if len(page.chars) > 100_000:
                 raise ExportError("PDF_OFFICE_PAGE_TOO_COMPLEX")
-            has_text = any(c.get("text", "").strip() for c in page.chars)
-            if not has_text and page.images:
+            chars = [c for c in page.chars if c.get("text", "").strip()]
+            if not chars and page.images:
                 scans.append(page.page_number)
-            elif (has_text and redo_searchable and len(candidates) < OCR_REDO_PAGE_LIMIT
+            elif chars and detect_mixed and has_sparse_text(page, chars) and has_scan_background(page, 0.50):
+                mixed[page.page_number] = text_tokens(page)
+            elif (chars and redo_searchable and len(candidates) < OCR_REDO_PAGE_LIMIT
                   and has_scan_background(page)):
                 text = page.extract_text() or ""
                 if likely_deaccented_portuguese(text):
                     candidates[page.page_number] = text
             page.close()
-    return scans, invisible_text_pages(source, candidates)
+    return scans, invisible_text_pages(source, candidates), mixed
 
 
 def run_ocr(source, target, pages, *, redo=False, timeout=OCR_BUDGET_SECONDS):
@@ -117,6 +134,23 @@ def run_ocr(source, target, pages, *, redo=False, timeout=OCR_BUDGET_SECONDS):
         raise ExportError("PDF_OFFICE_OCR_FAILED") from None
     if result.returncode or not Path(target).is_file():
         raise ExportError("PDF_OFFICE_OCR_FAILED")
+
+
+def recognize_mixed_pages(source, target, mixed, timeout):
+    if timeout <= 0:
+        raise ExportError("PDF_OFFICE_OCR_FAILED")
+    run_ocr(source, target, mixed, redo=True, timeout=timeout)
+    with pdfplumber.open(target) as pdf:
+        for number, original in mixed.items():
+            if number > len(pdf.pages):
+                raise ExportError("PDF_OFFICE_OCR_PARTIAL")
+            page = pdf.pages[number - 1]
+            if len(page.chars) > 100_000:
+                raise ExportError("PDF_OFFICE_PAGE_TOO_COMPLEX")
+            recognized = text_tokens(page)
+            page.close()
+            if original - recognized or not any(len(word) >= 2 for word in recognized.keys() - original.keys()):
+                raise ExportError("PDF_OFFICE_OCR_PARTIAL")
 
 
 def improves_old_ocr(original, candidate):
@@ -179,7 +213,8 @@ def main():
     if extension not in ("docx", "xlsx"):
         raise ExportError("PDF_OFFICE_FORMAT_INVALID")
     emit(progress=5)
-    scans, legacy = inspect_pdf(source, redo_searchable=extension == "docx")
+    scans, legacy, mixed = inspect_pdf(source, redo_searchable=extension == "docx",
+                                      detect_mixed=extension == "xlsx")
     started_ocr = monotonic()
     if scans:
         target = str(Path(output).parent / "recognized.pdf")
@@ -192,6 +227,10 @@ def main():
                 if not any(c.get("text", "").strip() for c in page.chars):
                     raise ExportError("PDF_OFFICE_OCR_NO_TEXT")
                 page.close()
+    if mixed:
+        target = str(Path(output).parent / "recognized-mixed.pdf")
+        recognize_mixed_pages(source, target, mixed, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
+        source = target
     name = "word" if extension == "docx" else "excel"
     spec = importlib.util.spec_from_file_location("office_export_" + name,
                                                  Path(__file__).with_name("office-export-" + name + ".py"))
@@ -204,7 +243,7 @@ def main():
             pages, refreshed = refresh_word_pages(stack, source, pdf, str(Path(output).parent / "refreshed.pdf"),
                                                   legacy, OCR_BUDGET_SECONDS - (monotonic() - started_ocr))
             pdf = SimpleNamespace(pages=pages)
-        emit(progress=40, ocrPages=len(scans) + refreshed)
+        emit(progress=40, ocrPages=len(scans) + len(mixed) + refreshed)
         result = getattr(module, "export_" + name)(pdf, output)
     if not Path(output).is_file() or Path(output).stat().st_size > 100 * 1024**2:
         raise ExportError("PDF_OFFICE_OUTPUT_TOO_LARGE")

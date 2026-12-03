@@ -199,6 +199,7 @@ model Tenant {
   unimedModuleSessions    UnimedModuleSession[]
   reajusteSessions        ReajusteSalarialSession[]
   unimedExcelDevices      UnimedExcelDevice[]
+  unimedExcelSnapshotRevision UnimedExcelSnapshotRevision?
   unimedCompetencies      UnimedCompetency[]
   unimedImportBatches     UnimedImportBatch[]
   unimedImportSnapshots   UnimedImportSnapshot[]
@@ -450,6 +451,13 @@ model UserInvitation {
   @@index([invitedById])
   @@index([email])
   @@index([expiresAt])
+}
+
+model PdfFileDeletion {
+  jobId       String   @id
+  availableAt DateTime @default(now())
+
+  @@index([availableAt])
 }
 
 model PresenceEvent {
@@ -866,6 +874,7 @@ model UnimedExcelDevice {
   tokenPrefix String
   label       String
   createdBy   String
+  snapshotScope UnimedExcelSnapshotScope @default(FULL)
   expiresAt   DateTime
   revokedAt   DateTime?
   lastUsedAt  DateTime?
@@ -873,6 +882,17 @@ model UnimedExcelDevice {
   updatedAt   DateTime  @updatedAt
 
   @@index([tenantId, revokedAt, expiresAt])
+}
+
+enum UnimedExcelSnapshotScope {
+  FULL
+  CALCULATION
+}
+
+model UnimedExcelSnapshotRevision {
+  tenantId String @id
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  revision BigInt @default(0)
 }
 
 model UnimedCompetency {
@@ -1249,6 +1269,8 @@ model UnimedEmailEvent {
   attempts        Int                  @default(1)
   operatorName    String
   recipientCount  Int?
+  rejectedRecipientCount Int?
+  recipientOutcomes Json?
   subjectSequence Int?
   errorCode       String?
   completedAt     DateTime?

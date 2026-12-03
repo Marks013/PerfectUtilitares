@@ -13,6 +13,11 @@ import {
   reservePdfJobForQueue,
 } from "@/lib/pdf/capacity";
 import { readPdfWorkerCompatibility } from "@/lib/pdf/compression-worker-revision";
+import {
+  isPdfOfficeExport,
+  MAX_PDF_OFFICE_EXPORT_FILES,
+  PDF_OFFICE_BATCH_LIMIT_MESSAGE,
+} from "@/lib/pdf/constants";
 import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import {
   jpgToPdfOptionsSchema,
@@ -111,6 +116,10 @@ export async function POST(request: Request, context: RouteContext) {
       "PDF_INPUT_REQUIRED",
       "Adicione ao menos um arquivo.",
     );
+  }
+
+  if (isPdfOfficeExport(job.operation) && job.artifacts.length > MAX_PDF_OFFICE_EXPORT_FILES) {
+    return jsonError(409, "PDF_OFFICE_BATCH_LIMIT", PDF_OFFICE_BATCH_LIMIT_MESSAGE);
   }
 
   const expectedMimeType =

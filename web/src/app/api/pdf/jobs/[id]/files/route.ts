@@ -13,7 +13,7 @@ import { acquirePdfJobLock } from "@/lib/pdf/capacity";
 import {
   MAX_PDF_FILE_BYTES,
   MAX_PDF_JOB_BYTES,
-  MAX_PDF_JOB_FILES,
+  getPdfInputFileLimit,
 } from "@/lib/pdf/constants";
 import { serializePdfJob } from "@/lib/pdf/serialization";
 import {
@@ -99,11 +99,12 @@ export async function POST(request: Request, context: RouteContext) {
         "Este trabalho não aceita novos arquivos PDF.",
       );
     }
-    if (initialJob._count.artifacts >= MAX_PDF_JOB_FILES) {
+    const initialLimit = getPdfInputFileLimit(initialJob.operation);
+    if (initialJob._count.artifacts >= initialLimit) {
       return jsonError(
         409,
         "PDF_FILE_LIMIT",
-        `Este trabalho aceita até ${MAX_PDF_JOB_FILES} arquivos.`,
+        `Este trabalho aceita até ${initialLimit} arquivos.`,
       );
     }
 
@@ -142,11 +143,12 @@ export async function POST(request: Request, context: RouteContext) {
             "Este trabalho não aceita novos arquivos PDF.",
           );
         }
-        if (job._count.artifacts >= MAX_PDF_JOB_FILES) {
+        const fileLimit = getPdfInputFileLimit(job.operation);
+        if (job._count.artifacts >= fileLimit) {
           return jsonError(
             409,
             "PDF_FILE_LIMIT",
-            `Este trabalho aceita até ${MAX_PDF_JOB_FILES} arquivos.`,
+            `Este trabalho aceita até ${fileLimit} arquivos.`,
           );
         }
 

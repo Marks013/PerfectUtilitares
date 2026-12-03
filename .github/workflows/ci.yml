@@ -275,6 +275,6 @@ jobs:
       - name: Build every runtime image
         working-directory: web
         run: BUILD_DATE="$(git show -s --format=%cI HEAD)" docker compose build app migrate pdf-worker pdf-office-sandbox escalas-solver
-      - name: Audit the Office sandbox image
+      - name: Audit every application runtime image
         working-directory: web
-        run: npm run security:containers -- web-pdf-office-sandbox
+        run: npm run security:containers

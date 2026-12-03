@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from unittest.mock import Mock, patch
 
 import pdfplumber
 from docx import Document
+from openpyxl import load_workbook
 
 
 def load(name, filename):
@@ -42,7 +44,7 @@ def sample(lines, *, visible=False, background=True):
 
 class SelectiveOcrTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("PERFECT_PDF_TEST_TEMP"))
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
 
@@ -54,16 +56,17 @@ class SelectiveOcrTests(unittest.TestCase):
         make_pdf(source, [sample(LEGACY), sample(LEGACY, visible=True), sample(FRESH), mixed,
                           sample(genuine_unicode), sample([], background=True), sample(LEGACY, background=False),
                           sample(["An English heading with only boring words and not any foreign character."] * 4)])
-        scans, legacy = engine.inspect_pdf(source, redo_searchable=True)
+        scans, legacy, mixed = engine.inspect_pdf(source, redo_searchable=True)
         self.assertEqual(scans, [6])
         self.assertEqual(list(legacy), [1])
-        self.assertEqual(engine.inspect_pdf(source), ([6], {}))
+        self.assertEqual(mixed, {})
+        self.assertEqual(engine.inspect_pdf(source), ([6], {}, {}))
 
     def test_promotes_only_pages_where_diacritics_improve_without_changing_content(self):
         source = self.directory / "first.pdf"
         target = self.directory / "redo.pdf"
         make_pdf(source, [sample(LEGACY), sample(LEGACY), sample(LEGACY, visible=True)])
-        _, legacy = engine.inspect_pdf(source, redo_searchable=True)
+        _, legacy, _ = engine.inspect_pdf(source, redo_searchable=True)
 
         def fake_ocr(args, **kwargs):
             self.assertIn("--redo-ocr", args)
@@ -101,7 +104,7 @@ class SelectiveOcrTests(unittest.TestCase):
         target = self.directory / "without-image.pdf"
         make_pdf(source, [{**sample(LEGACY), "image": True}])
         make_pdf(target, [sample(FRESH)])
-        _, legacy = engine.inspect_pdf(source, redo_searchable=True)
+        _, legacy, _ = engine.inspect_pdf(source, redo_searchable=True)
         self.assertTrue(engine.improves_old_ocr("\n".join(LEGACY), "\n".join(FRESH)))
         with ExitStack() as stack, patch.object(engine, "run_ocr"):
             original = stack.enter_context(pdfplumber.open(source))
@@ -113,7 +116,7 @@ class SelectiveOcrTests(unittest.TestCase):
     def test_times_out_without_losing_old_text_and_skips_when_budget_is_spent(self):
         source = self.directory / "first.pdf"
         make_pdf(source, [sample(LEGACY)])
-        _, legacy = engine.inspect_pdf(source, redo_searchable=True)
+        _, legacy, _ = engine.inspect_pdf(source, redo_searchable=True)
         with ExitStack() as stack, patch.object(engine.subprocess, "run", side_effect=subprocess.TimeoutExpired("ocrmypdf", 10)) as command:
             original = stack.enter_context(pdfplumber.open(source))
             target = str(self.directory / "redo.pdf")
@@ -147,6 +150,59 @@ class SelectiveOcrTests(unittest.TestCase):
         self.assertIn("solicitação", body)
         self.assertIn("DIGITAL PAYLOAD 123", body)
         self.assertNotIn("NOT THE ORIGINAL", body)
+
+    def test_exports_scanned_body_with_and_without_visible_footer(self):
+        source, output = self.directory / "scan.pdf", self.directory / "result.xlsx"
+        footer = "BT /F1 10 Tf 0 Tr 50 30 Td (Arquivo interno) Tj ET"
+        pure_scan = sample([])
+        mixed_scan = {**sample([]), "commands": [footer]}
+        recognized_scan = sample(["Inventario por loja"])
+        recognized_mixed = sample(["Balanco consolidado mensal"])
+        recognized_mixed["commands"].append(footer)
+        make_pdf(source, [pure_scan, mixed_scan])
+
+        def fake_ocr(args, **_):
+            pages = args[args.index("--pages") + 1]
+            if "--skip-text" in args:
+                self.assertEqual(pages, "1")
+                make_pdf(Path(args[-1]), [recognized_scan, mixed_scan])
+            else:
+                self.assertIn("--redo-ocr", args)
+                self.assertEqual(pages, "2")
+                make_pdf(Path(args[-1]), [recognized_scan, recognized_mixed])
+            return SimpleNamespace(returncode=0)
+
+        captured = io.StringIO()
+        limit_runtime = SimpleNamespace(setrlimit=lambda *_: None, RLIMIT_AS=0, RLIMIT_CPU=1)
+        with patch.dict(sys.modules, resource=limit_runtime), patch.object(sys, "argv", ["office-export.py", str(source), str(output), "xlsx"]), \
+                patch.object(sys, "stdout", captured), patch.object(engine.logging, "disable"), \
+                patch.object(engine.subprocess, "run", side_effect=fake_ocr) as command:
+            engine.main()
+        self.assertEqual(command.call_count, 2)
+        events = [json.loads(line) for line in captured.getvalue().splitlines()]
+        self.assertIn({"progress": 40, "ocrPages": 2}, events)
+        workbook = load_workbook(output)
+        try:
+            cells = [" ".join(str(value) for row in sheet.values for value in row if value is not None)
+                     for sheet in workbook.worksheets]
+            self.assertIn("Inventario por loja", cells[0])
+            self.assertIn("Balanco consolidado mensal", cells[1])
+            self.assertIn("Arquivo interno", cells[1])
+        finally:
+            workbook.close()
+
+    def test_rejects_footer_only_or_missing_footer_after_ocr(self):
+        source, target = self.directory / "scan.pdf", self.directory / "recognized.pdf"
+        footer = "BT /F1 10 Tf 0 Tr 50 30 Td (Arquivo interno) Tj ET"
+        mixed_scan = {**sample([]), "commands": [footer]}
+        make_pdf(source, [mixed_scan])
+        _, _, mixed = engine.inspect_pdf(source, detect_mixed=True)
+        self.assertEqual(list(mixed), [1])
+        for result in (mixed_scan, sample(["Balanco consolidado mensal"])):
+            with self.subTest(result=result), patch.object(engine, "run_ocr"):
+                make_pdf(target, [result])
+                with self.assertRaisesRegex(engine.ExportError, "PDF_OFFICE_OCR_PARTIAL"):
+                    engine.recognize_mixed_pages(source, target, mixed, 30)
 
 
 if __name__ == "__main__":

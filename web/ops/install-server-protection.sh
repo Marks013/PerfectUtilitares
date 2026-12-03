@@ -10,9 +10,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 if ! command -v node >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1 ||
-  ! command -v curl >/dev/null 2>&1 || ! command -v flock >/dev/null 2>&1; then
+  ! command -v curl >/dev/null 2>&1 || ! command -v flock >/dev/null 2>&1 ||
+  ! command -v python3 >/dev/null 2>&1; then
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nodejs jq curl util-linux
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nodejs jq curl util-linux python3
 fi
 
 if ! swapon --show=NAME --noheadings | grep -Fxq /swapfile; then
@@ -47,11 +48,15 @@ install -m 0644 "$SCRIPT_DIR/perfectutilitares-maintenance.timer" /etc/systemd/s
 install -m 0755 "$SCRIPT_DIR/perfectutilitares-backup" /usr/local/sbin/perfectutilitares-backup
 install -m 0755 "$SCRIPT_DIR/perfectutilitares-backup-verify" /usr/local/sbin/perfectutilitares-backup-verify
 install -m 0755 "$SCRIPT_DIR/perfectutilitares-restore" /usr/local/sbin/perfectutilitares-restore
+install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup-host-files.py" /usr/local/sbin/perfectutilitares-backup-host-files.py
+install -m 0644 "$SCRIPT_DIR/perfectutilitares-restore-runtime-grants.sql" /usr/local/sbin/perfectutilitares-restore-runtime-grants.sql
 install -m 0755 "$SCRIPT_DIR/validate-observability-env.mjs" /usr/local/sbin/validate-perfectutilitares-observability
 install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup.service" /etc/systemd/system/perfectutilitares-backup.service
 install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup.timer" /etc/systemd/system/perfectutilitares-backup.timer
 install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup-verify.service" /etc/systemd/system/perfectutilitares-backup-verify.service
 install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup-verify.timer" /etc/systemd/system/perfectutilitares-backup-verify.timer
+install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup-freshness.service" /etc/systemd/system/perfectutilitares-backup-freshness.service
+install -m 0644 "$SCRIPT_DIR/perfectutilitares-backup-freshness.timer" /etc/systemd/system/perfectutilitares-backup-freshness.timer
 if [ ! -f /etc/perfectutilitares-backup.conf ]; then
   install -m 0600 "$SCRIPT_DIR/perfectutilitares-backup.conf.example" /etc/perfectutilitares-backup.conf
 fi
@@ -65,6 +70,7 @@ systemctl enable --now \
   server-resource-guard.timer \
   perfectutilitares-maintenance.timer \
   perfectutilitares-backup.timer \
+  perfectutilitares-backup-freshness.timer \
   perfectutilitares-backup-verify.timer
 systemctl start server-resource-guard.service
 

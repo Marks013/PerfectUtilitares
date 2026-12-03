@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { firstXlsxWorksheet, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
 import {
   calcularDuracaoMinutos,
   parseHorario,
@@ -14,11 +15,9 @@ type ParsedSheet = {
 };
 
 const TIME_TEXT_PATTERN = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:[.,](\d+))?)?$/;
-const TEXT_HOUR_PATTERN = /\b(\d{1,2}):?(\d{2})\b/g;
-const COMPACT_HOUR_PATTERN = /\b(\d{3,4})\b/g;
+const GROUPED_HOUR_PATTERN = /\b(?:\d{1,2}[:hH]\d{2}(?::\d{2}(?:[.,]\d+)?)?|\d{3,4})\b/g;
 const INDIVIDUAL_HOUR_COLUMNS = [8, 10, 11, 13];
 const XLSX_TIME_ROUNDING_TOLERANCE_SECONDS = 1;
-const MAX_XML_BYTES = 16 * 1024 * 1024;
 const MAX_XLSX_ROW_INDEX = 1_048_576;
 const MAX_XLSX_COLUMN_INDEX = 16_384;
 const MAX_PARSED_ROWS = 25_000;
@@ -47,34 +46,6 @@ function columnIndexFromReference(reference: string) {
     .toUpperCase()
     .split("")
     .reduce((total, char) => total * 26 + char.charCodeAt(0) - 64, 0) - 1;
-}
-
-async function readBoundedXml(entry: JSZip.JSZipObject | null) {
-  if (!entry) return null;
-
-  return new Promise<string>((resolve, reject) => {
-    const stream = entry.nodeStream();
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    let exceeded = false;
-    stream.once("error", reject);
-    stream.once("end", () => {
-      if (!exceeded) resolve(Buffer.concat(chunks, bytes).toString("utf8"));
-    });
-    stream.on("data", (chunk: Buffer) => {
-      bytes += chunk.length;
-      if (bytes > MAX_XML_BYTES) {
-        exceeded = true;
-        stream.pause();
-        chunks.length = 0;
-        reject(
-          new Error("Um XML da planilha excede o limite seguro de 16 MB descompactados."),
-        );
-        return;
-      }
-      chunks.push(chunk);
-    });
-  });
 }
 
 function findZipEntry(zip: JSZip, candidates: string[]) {
@@ -171,33 +142,24 @@ function parseSheetXml(xml: string, sharedStrings: string[]): unknown[][] {
 
 export async function parseJornadaBatchXlsx(buffer: Buffer): Promise<ParsedSheet> {
   const zip = await JSZip.loadAsync(buffer);
-  const sheetEntry = findZipEntry(zip, [
-    "xl/worksheets/sheet1.xml",
-    "xl\\worksheets\\sheet1.xml",
-    "xl/sheet1.xml",
-    "xl\\sheet1.xml",
-  ]);
-
-  if (!sheetEntry) {
-    throw new Error("A primeira planilha não foi encontrada no arquivo .xlsx.");
-  }
+  const { name, entry } = await firstXlsxWorksheet(zip);
 
   const sharedStringsEntry = findZipEntry(zip, [
     "xl/sharedStrings.xml",
     "xl\\sharedStrings.xml",
   ]);
-  const sharedStringsXml = await readBoundedXml(
+  const sharedStringsXml = await readXlsxXml(
     sharedStringsEntry ? zip.file(sharedStringsEntry) : null,
   );
   const sharedStrings = parseSharedStrings(sharedStringsXml);
-  const sheetXml = await readBoundedXml(zip.file(sheetEntry));
+  const sheetXml = await readXlsxXml(entry);
 
   if (!sheetXml) {
     throw new Error("Não foi possível ler a primeira planilha do arquivo .xlsx.");
   }
 
   return {
-    name: "Planilha1",
+    name,
     rows: parseSheetXml(sheetXml, sharedStrings),
   };
 }
@@ -283,45 +245,10 @@ function getCellText(row: unknown[], index: number) {
   return value == null ? "" : String(value).trim();
 }
 
-function cleanHorarioText(value: string) {
-  return value
-    .replaceAll("às", " ")
-    .replaceAll("Às", " ")
-    .replaceAll("as", " ")
-    .replaceAll("e", " ")
-    .replaceAll(",", " ")
-    .replaceAll(";", " ")
-    .replaceAll("-", " ")
-    .replaceAll("h", ":")
-    .replaceAll("H", ":")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function extrairHorariosDoTexto(value: string) {
-  const horarios: string[] = [];
-  const texto = cleanHorarioText(value);
-
-  TEXT_HOUR_PATTERN.lastIndex = 0;
-  for (const match of texto.matchAll(TEXT_HOUR_PATTERN)) {
-    const hours = Number(match[1]);
-    const minutes = Number(match[2]);
-    if (hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59) {
-      horarios.push(`${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`);
-    }
-  }
-
-  COMPACT_HOUR_PATTERN.lastIndex = 0;
-  for (const match of texto.matchAll(COMPACT_HOUR_PATTERN)) {
-    const compact = match[1].padStart(4, "0");
-    const hours = Number(compact.slice(0, 2));
-    const minutes = Number(compact.slice(2));
-    if (hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59) {
-      horarios.push(`${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`);
-    }
-  }
-
-  return [...new Set(horarios)].sort();
+  return Array.from(value.matchAll(GROUPED_HOUR_PATTERN), ([raw]) =>
+    normalizarHorarioLote(raw.replace(/[hH]/, ":")) || raw,
+  );
 }
 
 function isHeaderText(value: string) {
@@ -366,18 +293,20 @@ function isTitleRow(nome: string, cargo: string) {
 }
 
 function readIndividualHours(row: unknown[]) {
-  const horarios = INDIVIDUAL_HOUR_COLUMNS.map((column) =>
-    normalizarHorarioLote(row[column]),
-  );
-
-  if (
-    horarios.length === INDIVIDUAL_HOUR_COLUMNS.length &&
-    horarios.every((horario) => horario === "00:00")
-  ) {
-    return horarios;
+  const horarios = INDIVIDUAL_HOUR_COLUMNS.map((column) => {
+    const raw = row[column];
+    return normalizarHorarioLote(raw) || getCellText(row, column);
+  });
+  const [firstIn, firstOut, secondIn, secondOut] = horarios;
+  // The report can encode an unused period with two zero cells. A single
+  // midnight marking remains part of its period.
+  if (secondIn === "00:00" && secondOut === "00:00" && firstOut && firstOut !== "00:00") {
+    return [firstIn, firstOut].filter(Boolean);
   }
-
-  return horarios.filter((horario) => horario && horario !== "00:00");
+  if (firstIn === "00:00" && firstOut === "00:00" && secondOut && secondOut !== "00:00") {
+    return [secondIn, secondOut].filter(Boolean);
+  }
+  return horarios.filter(Boolean);
 }
 
 function readGroupedHours(row: unknown[], config: JornadaBatchConfig) {
@@ -394,8 +323,7 @@ function isSaturdayRow(row: unknown[]) {
 }
 
 function calculateScheduleDuration(horarios: string[]) {
-  const validHours = horarios.filter((item) => item && item !== "00:00");
-  const parsed = validHours.map(parseHorario);
+  const parsed = horarios.map(parseHorario);
   if (parsed.some((value) => value == null)) return null;
 
   const times = parsed as number[];

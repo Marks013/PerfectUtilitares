@@ -4,6 +4,13 @@ import { assertReleaseQuality } from "./release-quality.mjs";
 
 const officeService = "pdf-office-sandbox";
 const applicationServices = ["app", "pdf-worker", "escalas-solver"];
+const buildServices = ["migrate", ...applicationServices];
+const releaseImageVariables = {
+  app: "RELEASE_APP_IMAGE",
+  "pdf-worker": "RELEASE_PDF_WORKER_IMAGE",
+  "escalas-solver": "RELEASE_SOLVER_IMAGE",
+  migrate: "RELEASE_MIGRATE_IMAGE",
+};
 export const productionServices = [...applicationServices, officeService];
 const revisionPattern = /^[0-9a-f]{40}$/;
 const imageIdPattern = /^sha256:[0-9a-f]{64}$/;
@@ -24,7 +31,7 @@ function run(command, args, options = {}) {
   return options.capture ? result.stdout.trim() : "";
 }
 
-export function assertRunningRevision(service, revision, env, execute = run) {
+export function assertRunningRevision(service, revision, env, execute = run, imageId) {
   const ids = runningContainers(service, env, execute);
   if (!ids.length) {
     throw new Error(`Nenhum contêiner de ${service} está em execução após o deploy.`);
@@ -35,12 +42,14 @@ export function assertRunningRevision(service, revision, env, execute = run) {
     [
       "inspect",
       "--type", "container",
-      "--format", '{{.State.Running}} {{index .Config.Labels "org.opencontainers.image.revision"}}',
+      "--format", '{{.State.Running}} {{index .Config.Labels "org.opencontainers.image.revision"}}' +
+        (imageId ? " {{.Image}}" : ""),
       ...ids,
     ],
     { env, capture: true },
   ).split(/\r?\n/);
-  if (states.length !== ids.length || states.some((state) => state !== `true ${revision}`)) {
+  const expected = `true ${revision}${imageId ? ` ${imageId}` : ""}`;
+  if (states.length !== ids.length || states.some((state) => state !== expected)) {
     throw new Error(
       `Nem todos os contêineres de ${service} estão ativos na revisão ${revision}.`,
     );
@@ -54,21 +63,26 @@ function assertCleanRevision(revision, execute) {
   }
 }
 
-function releaseEnvironment(environment, revision) {
+function releaseEnvironment(environment, revision, execute) {
+  const buildDate = execute("git", ["show", "-s", "--format=%cI", revision], { capture: true });
+  if (!Number.isFinite(Date.parse(buildDate))) throw new Error("Não foi possível determinar a data do commit.");
   return {
     ...environment,
+    ...Object.fromEntries(Object.values(releaseImageVariables).map(variable => [variable, ""])),
     BUILDKIT_PROGRESS: environment.BUILDKIT_PROGRESS ?? "plain",
-    BUILD_DATE: new Date().toISOString(),
+    BUILD_DATE: buildDate,
     SOURCE_REVISION: revision,
   };
 }
 
-function validateOfficeComposition(env, execute) {
+function composeConfiguration(env, execute) {
   const json = execute("docker", ["compose", "config", "--no-env-resolution", "--format", "json"],
     { env, capture: true, redactOutput: true });
-  let config;
-  try { config = JSON.parse(json); }
-  catch { throw new Error("Não foi possível validar a composição do conversor Office."); }
+  try { return JSON.parse(json); }
+  catch { throw new Error("Não foi possível validar a configuração do Docker Compose."); }
+}
+
+function validateOfficeComposition(config, env) {
   const service = config.services?.[officeService];
   const worker = config.services?.["pdf-worker"];
   const socket = service?.volumes?.[0];
@@ -92,6 +106,50 @@ function validateOfficeComposition(env, execute) {
   }
 }
 
+function builtImageIds(services, config, revision, env, execute) {
+  return Object.fromEntries(services.map(service => {
+    const image = config.services?.[service]?.image;
+    if (!image) throw new Error(`A composição não identificou a imagem de ${service}.`);
+    const state = execute("docker", [
+      "image", "inspect", image, "--format", '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}',
+    ], { env, capture: true });
+    const [id, builtRevision] = state.split(" ");
+    if (!imageIdPattern.test(id) || builtRevision !== revision) {
+      throw new Error(`A imagem de ${service} não corresponde à revisão ${revision}.`);
+    }
+    return [service, id];
+  }));
+}
+
+function pinReleaseImages(images, env, execute) {
+  const pinned = { ...env };
+  for (const [service, image] of Object.entries(images)) {
+    const tag = `perfectutilitares-release/${service}:${image.slice("sha256:".length)}`;
+    execute("docker", ["image", "tag", image, tag], { env });
+    pinned[releaseImageVariables[service]] = tag;
+  }
+  const config = composeConfiguration(pinned, execute);
+  for (const [service, image] of Object.entries(images)) {
+    if (config.services?.[service]?.image !== pinned[releaseImageVariables[service]]) {
+      throw new Error(`A composição não preservou a imagem fixada de ${service}.`);
+    }
+    assertImageIdentity(pinned[releaseImageVariables[service]], image, pinned, execute);
+  }
+  return pinned;
+}
+
+function assertMigratorImage(revision, image, env, execute) {
+  const ids = execute("docker", ["compose", "ps", "--all", "--quiet", "migrate"], { env, capture: true })
+    .split(/\r?\n/).filter(Boolean);
+  if (ids.length !== 1) throw new Error("O release precisa de exatamente um contêiner de migração.");
+  const state = execute("docker", ["inspect", "--type", "container", "--format",
+    '{{.State.Status}} {{.State.ExitCode}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.Image}}', ids[0],
+  ], { env, capture: true });
+  if (state !== `exited 0 ${revision} ${image}`) {
+    throw new Error("O contêiner de migração não concluiu com a imagem aprovada.");
+  }
+}
+
 function healthyOffice(env, execute) {
   const ids = runningContainers(officeService, env, execute);
   if (ids.length !== 1) throw new Error("O conversor Office precisa estar ativo; a primeira ativação exige o fluxo normal.");
@@ -106,12 +164,25 @@ function healthyOffice(env, execute) {
   return { id: ids[0], revision, image };
 }
 
-function assertOfficeArtifact(imageId, revision, env, execute) {
+function assertImageIdentity(reference, expected, env, execute) {
   const actual = execute("docker", [
-    "image", "inspect", imageId, "--format",
-    '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}',
+    "image", "inspect", reference, "--format", "{{.Id}}",
   ], { env, capture: true });
-  if (actual !== `${imageId} ${revision}`) throw new Error("A imagem Office aprovada não pertence à revisão do release.");
+  if (actual !== expected) throw new Error("Uma imagem de produção não tem o ID aprovado.");
+}
+
+function verifiedLocalDatabase(image, env, execute) {
+  const ids = runningContainers("db", env, execute);
+  if (ids.length !== 1) {
+    throw new Error("A imagem local do PostgreSQL exige exatamente um banco existente em execução.");
+  }
+  const state = execute("docker", ["inspect", "--type", "container", "--format",
+    '{{.State.Health.Status}} {{.Image}} {{.State.StartedAt}}', ids[0]], { env, capture: true });
+  const [health, runningImage, startedAt] = state.split(" ");
+  if (health !== "healthy" || runningImage !== image || !startedAt || !Number.isFinite(Date.parse(startedAt))) {
+    throw new Error("O PostgreSQL em execução não corresponde à imagem local saudável da composição.");
+  }
+  return ids[0] + " " + startedAt;
 }
 
 export function releaseProduction(mode, { execute = run, environment = process.env, quality = assertReleaseQuality } = {}) {
@@ -124,31 +195,69 @@ export function releaseProduction(mode, { execute = run, environment = process.e
   verifySource(); // No Docker command, including config, before complete quality proof.
   const imageId = environment.E2E_PDF_OFFICE_SANDBOX_IMAGE;
   if (!imageIdPattern.test(imageId)) throw new Error("A imagem Office aprovada deve ser identificada pelo seu ID imutável.");
-  const image = `web-pdf-office-sandbox:${revision}`;
-  const env = { ...releaseEnvironment(environment, revision), PDF_OFFICE_RUNTIME_IMAGE: image };
-  validateOfficeComposition(env, execute);
-  assertOfficeArtifact(imageId, revision, env, execute);
+  const image = `web-pdf-office-sandbox:${imageId.slice("sha256:".length)}`;
+  const env = { ...releaseEnvironment(environment, revision, execute), PDF_OFFICE_RUNTIME_IMAGE: image };
+  const config = composeConfiguration(env, execute);
+  validateOfficeComposition(config, env);
+  const dbImage = config.services?.db?.image ?? "";
+  const localDatabase = imageIdPattern.test(dbImage);
+  let databaseIdentity;
+  if (mode === "deploy") {
+    if (localDatabase) {
+      if (config.services.migrate?.command != null || config.services.migrate?.entrypoint != null) {
+        throw new Error("Use a composição de migração do release. O comando ou entrypoint do migrador foi substituído.");
+      }
+      databaseIdentity = verifiedLocalDatabase(dbImage, env, execute);
+    } else if (!/@sha256:[0-9a-f]{64}$/.test(dbImage)) {
+      throw new Error("A composição exige uma imagem PostgreSQL fixada por digest ou o ID local do banco em execução.");
+    }
+  }
+  const office = execute("docker", ["image", "inspect", imageId, "--format",
+    '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}',
+  ], { env, capture: true });
+  if (office !== `${imageId} ${revision}`) throw new Error("A imagem Office aprovada não pertence à revisão do release.");
   verifySource();
-  // The sandbox was already built, scanned and exercised at this immutable ID.
-  execute("docker", ["compose", "build", "migrate", ...applicationServices], { env });
+  execute("docker", ["compose", "build", ...buildServices], { env });
+  const images = builtImageIds(buildServices, config, revision, env, execute);
+  execute("node", ["scripts/audit-container-images.mjs", ...new Set([imageId, ...Object.values(images)])], { env });
 
   if (mode === "deploy") {
     verifySource();
-    execute("docker", ["image", "tag", imageId, image], { env });
-    execute("docker", ["compose", "up", "-d", "--no-build", "--no-deps", "--wait", "--wait-timeout", "60", officeService], { env });
+    const pinned = pinReleaseImages(images, env, execute);
+    function assertSameDatabase() {
+      if (verifiedLocalDatabase(dbImage, pinned, execute) !== databaseIdentity) {
+        throw new Error("O contêiner PostgreSQL mudou durante a implantação.");
+      }
+    }
+    if (localDatabase) {
+      assertSameDatabase();
+      execute("docker", ["compose", "up", "--no-deps", "--no-build", "--pull", "never",
+        "--force-recreate", "--exit-code-from", "migrate", "migrate"], { env: pinned });
+      assertMigratorImage(revision, images.migrate, pinned, execute);
+      assertSameDatabase();
+      verifySource();
+    } else {
+      execute("docker", ["compose", "pull", "--policy", "missing", "db"], { env: pinned });
+    }
+    execute("docker", ["image", "tag", imageId, image], { env: pinned });
+    assertImageIdentity(image, imageId, pinned, execute);
+    execute("docker", ["compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "60", officeService], { env: pinned });
     const checkOffice = () => {
-      const office = healthyOffice(env, execute);
+      const office = healthyOffice(pinned, execute);
       if (office.revision !== revision || office.image !== imageId) {
         throw new Error("O conversor Office em execução não corresponde à imagem testada e aprovada.");
       }
     };
     checkOffice();
     verifySource();
-    execute("docker", ["compose", "up", "-d", "--no-build", "--wait", "--wait-timeout", "180", ...applicationServices], { env });
-    for (const service of applicationServices) assertRunningRevision(service, revision, env, execute);
+    execute("docker", ["compose", "up", "-d", ...(localDatabase ? ["--no-deps"] : []),
+      "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
+    for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[service]);
+    assertMigratorImage(revision, images.migrate, pinned, execute);
+    if (localDatabase) assertSameDatabase();
     checkOffice();
-    execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env });
-    execute("docker", ["compose", "ps"], { env });
+    execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
+    execute("docker", ["compose", "ps"], { env: pinned });
   }
 
   // O cache do builder pode ser compartilhado por outros projetos do servidor.
@@ -193,8 +302,9 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
     throw new Error("Informe o motivo da emergência em uma linha de até 240 caracteres, sem dados sensíveis.");
   }
   assertCleanRevision(revision, execute);
-  const env = releaseEnvironment(environment, revision);
-  validateOfficeComposition(env, execute);
+  const env = releaseEnvironment(environment, revision, execute);
+  const config = composeConfiguration(env, execute);
+  validateOfficeComposition(config, env);
   const database = healthyDatabase(env, execute);
   const deployed = runningAppRevision(env, execute);
   try {
@@ -226,17 +336,20 @@ export function releaseEmergency(revision, reason, { execute = run, environment 
   assertCleanRevision(revision, execute);
   report(`Implantação emergencial: revisão=${revision}, anterior=${deployed}, motivo=${JSON.stringify(reason.trim())}. Sem suíte nem emissão de comprovante.`);
   execute("docker", ["compose", "build", ...applicationServices], { env });
+  const images = builtImageIds(applicationServices, config, revision, env, execute);
+  execute("node", ["scripts/audit-container-images.mjs", ...new Set(Object.values(images))], { env });
+  const pinned = pinReleaseImages(images, env, execute);
   if (healthyDatabase(env, execute) !== database || runningAppRevision(env, execute) !== deployed) {
     throw new Error("O banco ou a revisão de origem mudou durante o build emergencial.");
   }
   verifyOffice();
   assertCleanRevision(revision, execute);
-  execute("docker", ["compose", "up", "-d", "--no-build", "--no-deps", "--wait", "--wait-timeout", "180", ...applicationServices], { env });
-  for (const service of applicationServices) assertRunningRevision(service, revision, env, execute);
-  if (healthyDatabase(env, execute) !== database) throw new Error("O contêiner do banco mudou durante a implantação emergencial.");
+  execute("docker", ["compose", "up", "-d", "--no-build", "--pull", "never", "--no-deps", "--wait", "--wait-timeout", "180", ...applicationServices], { env: pinned });
+  for (const service of applicationServices) assertRunningRevision(service, revision, pinned, execute, images[service]);
+  if (healthyDatabase(pinned, execute) !== database) throw new Error("O contêiner do banco mudou durante a implantação emergencial.");
   verifyOffice();
-  execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env });
-  execute("docker", ["compose", "ps"], { env });
+  execute("docker", ["compose", "exec", "-T", "pdf-worker", "node", "/app/pdf-office-healthcheck.mjs"], { env: pinned });
+  execute("docker", ["compose", "ps"], { env: pinned });
   report(`Implantação emergencial concluída: revisão=${revision}.`);
 }
 

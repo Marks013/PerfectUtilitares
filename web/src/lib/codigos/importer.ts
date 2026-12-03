@@ -1,7 +1,9 @@
 import { parse as parseCsv } from "csv-parse/sync";
+import JSZip from "jszip";
 import { readSheet } from "read-excel-file/node";
 import { z } from "zod";
 import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
+import { firstXlsxWorksheet, parseXlsxXml, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
 import {
   normalizarHorarios,
   validarHorariosNormalizados,
@@ -122,6 +124,7 @@ function toImportRow(
 function collectRows(
   rows: unknown[][],
   origem: CodigoImportOrigem,
+  invalidCodes: ReadonlySet<number> = new Set(),
 ): CodigoImportParseResult {
   const result: CodigoImportParseResult = {
     totalLido: rows.length,
@@ -132,6 +135,10 @@ function collectRows(
 
   rows.forEach((row, index) => {
     const linha = index + 1;
+    if (invalidCodes.has(linha)) {
+      result.erros.push({ linha, mensagem: "Formate o código como texto e informe o valor exibido no Excel." });
+      return;
+    }
     const parsed = toImportRow(row[0], row[1], origem, linha);
 
     if (parsed.row) {
@@ -150,8 +157,45 @@ export async function parseCodigoXlsxBuffer(
   buffer: Buffer,
 ): Promise<CodigoImportParseResult> {
   validateXlsxArchive(buffer);
-  const rows = await readSheet(buffer);
-  return collectRows(rows as unknown[][], "XLSX");
+  const zip = await JSZip.loadAsync(buffer);
+  const { entry } = await firstXlsxWorksheet(zip);
+  const [sheet, styles, rows] = await Promise.all([
+    readXlsxXml(entry),
+    readXlsxXml(zip.file("xl/styles.xml")),
+    readSheet(buffer),
+  ]);
+  const styleXml = styles && parseXlsxXml(styles);
+  const customFormats = new Map(styleXml ? Array.from(styleXml.getElementsByTagNameNS("*", "numFmt"),
+    (element) => [element.getAttribute("numFmtId"), element.getAttribute("formatCode")] as const,
+  ) : []);
+  const cellStyles = styleXml ? styleXml.getElementsByTagNameNS("*", "cellXfs").item(0)
+    ?.getElementsByTagNameNS("*", "xf") : null;
+
+  const invalidCodes = new Set<number>();
+  for (const cell of Array.from(parseXlsxXml(sheet ?? "").getElementsByTagNameNS("*", "c"))) {
+    const reference = /^A([1-9]\d*)$/.exec(cell.getAttribute("r") ?? "");
+    const type = cell.getAttribute("t");
+    if (!reference || (type && type !== "n")) continue;
+
+    const linha = Number(reference[1]);
+    const row = rows[linha - 1];
+    const raw = cell.getElementsByTagNameNS("*", "v").item(0)?.textContent?.trim();
+    if (!row || !raw) continue;
+
+    const style = cell.getAttribute("s");
+    const formatId = style === null ? "0" : cellStyles?.item(Number(style))?.getAttribute("numFmtId");
+    const format = formatId === "0" ? "General" : formatId === "1" ? "0" : customFormats.get(formatId ?? null);
+    const value = Number(raw);
+    if (!Number.isInteger(value) || Math.abs(value) > 999_999_999_999_999 ||
+        !(format?.toLowerCase() === "general" || /^0{1,60}$/.test(format ?? ""))) {
+      invalidCodes.add(linha);
+      continue;
+    }
+
+    const digits = String(Math.abs(value));
+    row[0] = `${value < 0 ? "-" : ""}${digits.padStart(format?.toLowerCase() === "general" ? 0 : format?.length ?? 0, "0")}`;
+  }
+  return collectRows(rows, "XLSX", invalidCodes);
 }
 
 export function parseCodigoCsvBuffer(buffer: Buffer): CodigoImportParseResult {

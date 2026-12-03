@@ -48,6 +48,7 @@ services:
 
   migrate:
     <<: *runtime-hardening
+    image: ${RELEASE_MIGRATE_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-migrate}
     build:
       context: .
       target: migrator
@@ -78,6 +79,7 @@ services:
 
   app:
     <<: *runtime-hardening
+    image: ${RELEASE_APP_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-app}
     build:
       context: .
       target: runner
@@ -129,8 +131,6 @@ services:
       GOOGLE_SEARCH_CONSOLE_SITE_URL: ${GOOGLE_SEARCH_CONSOLE_SITE_URL:-}
       GOOGLE_SEARCH_CONSOLE_CLIENT_EMAIL: ${GOOGLE_SEARCH_CONSOLE_CLIENT_EMAIL:-}
       GOOGLE_SEARCH_CONSOLE_PRIVATE_KEY: ${GOOGLE_SEARCH_CONSOLE_PRIVATE_KEY:-}
-      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@local.test}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?execute npm run setup:env antes do docker compose}
       DEFAULT_TENANT_NAME: ${DEFAULT_TENANT_NAME:-Principal}
       DEFAULT_TENANT_SLUG: ${DEFAULT_TENANT_SLUG:-principal}
       DATABASE_POOL_MAX: ${APP_DATABASE_POOL_MAX:-10}
@@ -188,6 +188,7 @@ services:
 
   escalas-solver:
     <<: *runtime-hardening
+    image: ${RELEASE_SOLVER_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-escalas-solver}
     build:
       context: ./ops/escalas
       args:
@@ -240,6 +241,7 @@ services:
 
   pdf-worker:
     <<: *runtime-hardening
+    image: ${RELEASE_PDF_WORKER_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-pdf-worker}
     build:
       context: .
       target: pdf-worker

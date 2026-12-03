@@ -49,7 +49,7 @@ type DeletedUser = {
 };
 
 export type DeleteAccountResult =
-  | { ok: true; user: DeletedUser; pdfJobIds: string[] }
+  | { ok: true; user: DeletedUser }
   | { ok: false; reason: "USER_NOT_FOUND" | "LAST_ACTIVE_ADMIN" };
 
 async function lockActiveAdminInvariant(transaction: Prisma.TransactionClient) {
@@ -152,11 +152,6 @@ export async function deleteAccountWithAdminInvariant({
         }
       }
 
-      const pdfJobs = await transaction.pdfJob.findMany({
-        where: { userId: targetUserId },
-        select: { id: true },
-      });
-
       await transaction.auditLog.create({
         data: {
           userId: actorUserId,
@@ -176,7 +171,6 @@ export async function deleteAccountWithAdminInvariant({
       return {
         ok: true,
         user,
-        pdfJobIds: pdfJobs.map((job) => job.id),
       } as const;
     },
     { isolationLevel: "ReadCommitted" },

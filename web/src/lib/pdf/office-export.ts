@@ -13,6 +13,7 @@ const EXPORT_MESSAGES: Record<string, string> = {
   PDF_OFFICE_PAGE_TOO_COMPLEX: "Uma página contém elementos demais. Divida ou simplifique o PDF.",
   PDF_OFFICE_OCR_FAILED: "Não foi possível reconhecer o texto digitalizado. Envie uma digitalização mais nítida ou menos páginas.",
   PDF_OFFICE_OCR_NO_TEXT: "Não foi possível identificar texto em uma página digitalizada. Confira a nitidez do PDF.",
+  PDF_OFFICE_OCR_PARTIAL: "Não foi possível confirmar a leitura do conteúdo rasterizado em uma página. Envie uma digitalização mais nítida.",
   PDF_OFFICE_OUTPUT_TOO_LARGE: "O documento convertido ultrapassou 100 MB. Divida o PDF e tente novamente.",
   PDF_OFFICE_RESOURCE_LIMIT: "O PDF ultrapassou os recursos disponíveis para conversão. Divida o documento e tente novamente.",
   PDF_OFFICE_CONVERSION_FAILED: "Não foi possível reconstruir este PDF. Confira se ele abre normalmente e tente converter menos páginas.",

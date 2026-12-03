@@ -170,6 +170,36 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     expect(mocks.reserve).not.toHaveBeenCalled();
   });
 
+  it.each(["PDF_TO_WORD", "PDF_TO_EXCEL"])(
+    "publishes five PDFs for %s and rejects six before making a reservation",
+    async (operation) => {
+      const draft = {
+        ...draftJob,
+        operation,
+        artifacts: Array.from({ length: 5 }, (_, index) => ({
+          id: `input-${index}`,
+          mimeType: "application/pdf",
+        })),
+      };
+      const oversizedDraft = {
+        ...draft,
+        artifacts: [...draft.artifacts, { id: "input-5", mimeType: "application/pdf" }],
+      };
+      mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(oversizedDraft);
+      mocks.findUniqueOrThrow.mockResolvedValueOnce({ ...draft, status: "QUEUED" });
+
+      const accepted = await POST(request(), context);
+      const rejected = await POST(request(), context);
+
+      expect(accepted.status).toBe(202);
+      expect(await accepted.json()).toMatchObject({ job: { status: "QUEUED", operation } });
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({ error: { code: "PDF_OFFICE_BATCH_LIMIT" } });
+      expect(mocks.reserve).toHaveBeenCalledOnce();
+      expect(mocks.publish).toHaveBeenCalledOnce();
+    },
+  );
+
   it("returns the queued recovery without publishing a second original delivery", async () => {
     const recovering = { ...draftJob, status: "QUEUED", recoveryAttempt: 1 };
     mocks.findFirst.mockResolvedValueOnce(recovering);

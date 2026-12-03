@@ -15,10 +15,14 @@ describe("Jornada navigation access", () => {
   ] as const)("preserves administrative tab visibility for %j", async (session, expectedAdmin) => {
     state.session = session;
     const html = renderToStaticMarkup(await JornadaLayout({ children: <h1>Validar jornada</h1> }));
-    expect(html).toContain('href="/jornada/validar"');
+    expect(html.includes('href="/jornada/validar"')).toBe(expectedAdmin);
     for (const path of ["regras", "codigos", "historico"]) {
       expect(html.includes(`href="/jornada/${path}"`)).toBe(expectedAdmin);
     }
-    expect(html.indexOf("Ferramentas de Jornada")).toBeLessThan(html.indexOf("<h1>"));
+    if (expectedAdmin) {
+      expect(html.indexOf("Ferramentas de Jornada")).toBeLessThan(html.indexOf("<h1>"));
+    } else {
+      expect(html).toBe("<h1>Validar jornada</h1>");
+    }
   });
 });

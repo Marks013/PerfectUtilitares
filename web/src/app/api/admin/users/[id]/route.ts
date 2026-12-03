@@ -10,7 +10,6 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { removePdfJobFiles } from "@/lib/pdf/storage";
 import { prisma } from "@/lib/prisma";
 import {
   adminUserSelect as userSelect,
@@ -231,10 +230,6 @@ export async function DELETE(request: Request, context: RouteContext) {
             "Não é permitido excluir o último administrador ativo do sistema.",
           );
     }
-
-    await Promise.allSettled(
-      result.pdfJobIds.map((jobId) => removePdfJobFiles(jobId)),
-    );
 
     return NextResponse.json({ id });
   } catch (error) {

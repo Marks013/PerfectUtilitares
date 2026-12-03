@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { normalizarHorarios } from "@/lib/codigos/horario-normalizer";
 import {
   enforceSharedRateLimit,
   getOptionalSession,
@@ -82,9 +83,18 @@ export async function POST(request: Request) {
   }
 
   const userId = session?.user.id;
+  const horariosNormalizados = [...new Set([
+    normalizarHorarios(parsed.data.horarios),
+    ...(parsed.data.modo !== "simples" && parsed.data.horarios2
+      ? [normalizarHorarios(parsed.data.horarios2)]
+      : []),
+  ])];
   const [rules, codigos, exceptions] = await Promise.all([
     prisma.jornadaRule.findMany({ where: { active: true } }),
-    prisma.codigoJornada.findMany(),
+    prisma.codigoJornada.findMany({
+      where: { horariosNormalizado: { in: horariosNormalizados } },
+      select: { horariosNormalizado: true, codigo: true },
+    }),
     userId
       ? prisma.jornadaException.findMany({
           where: { userId, active: true },

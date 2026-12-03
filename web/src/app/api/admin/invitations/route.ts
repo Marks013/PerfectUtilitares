@@ -13,6 +13,7 @@ import {
 import { getAppUrl, sendInvitationEmail } from "@/lib/email/resend";
 import { invitationCreateSchema, zodIssueDetails } from "@/lib/users/schema";
 import { prisma } from "@/lib/prisma";
+import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
 
 export const runtime = "nodejs";
 
@@ -40,6 +41,7 @@ export async function GET() {
   }
 
   const invitations = await prisma.userInvitation.findMany({
+    where: invitationHistoryWhere(),
     select: invitationSelect,
     orderBy: { createdAt: "desc" },
     take: 200,

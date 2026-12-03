@@ -91,10 +91,22 @@ describe("workspace accessibility and output information", () => {
     expect(nodes.find(node => node.props.id === "jornada-horarios-hint")).toBeDefined();
   });
 
+  it("places Jornada's clear action after the input and its primary action", () => {
+    const onClear = vi.fn();
+    const nodes = elements(JornadaValidationFormView({ model: jornadaModel({}, "principal"), onClear }));
+    const input = nodes.findIndex(node => node.props.id === "jornada-horarios");
+    const submit = nodes.findIndex(node => node.type === "button" && node.props.type === "submit");
+    const clear = nodes.findIndex(node => node.type === "button" && node.props.onClick === onClear);
+    expect(input).toBeGreaterThanOrEqual(0);
+    expect(submit).toBeGreaterThan(input);
+    expect(clear).toBeGreaterThan(submit);
+    expect(nodes[clear].props.type).toBe("button");
+  });
+
   it.each([
-    [true, 5, "364 × 482 px"],
+    [true, 5, "354 × 472 px"],
     [false, 5, "354 × 472 px"],
-    [true, 80, "514 × 632 px"],
+    [true, 80, "354 × 472 px"],
     [true, 0, "Confira a borda"],
     [true, 2.5, "Confira a borda"],
   ])("reports actual dimensions for border=%s width=%s", (addBorder, borderWidth, expected) => {

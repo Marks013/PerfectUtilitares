@@ -218,7 +218,13 @@ export async function processPhoto(
     pipeline = sharp(input.buffer, PHOTO_INPUT_OPTIONS).autoOrient();
   }
 
-  pipeline = pipeline.resize(settings.width, settings.height, {
+  const borderWidth = settings.addBorder ? settings.borderWidth : 0;
+  const imageWidth = settings.width - borderWidth * 2;
+  const imageHeight = settings.height - borderWidth * 2;
+  if (imageWidth <= 0 || imageHeight <= 0) {
+    throw new PhotoProcessingError("INVALID_BORDER", "A borda é larga demais para o tamanho da foto.");
+  }
+  pipeline = pipeline.resize(imageWidth, imageHeight, {
     fit: "cover",
     position: crop ? "center" : sharp.strategy.attention,
     withoutEnlargement: false,
@@ -231,12 +237,12 @@ export async function processPhoto(
     );
   }
 
-  if (settings.addBorder) {
+  if (borderWidth > 0) {
     pipeline = pipeline.extend({
-      top: settings.borderWidth,
-      bottom: settings.borderWidth,
-      left: settings.borderWidth,
-      right: settings.borderWidth,
+      top: borderWidth,
+      bottom: borderWidth,
+      left: borderWidth,
+      right: borderWidth,
       background: settings.borderColor,
     });
   }
@@ -266,12 +272,8 @@ export async function processPhoto(
     ),
     contentType: PHOTO_CONTENT_TYPES[output.format],
     buffer,
-    width: settings.addBorder
-      ? settings.width + settings.borderWidth * 2
-      : settings.width,
-    height: settings.addBorder
-      ? settings.height + settings.borderWidth * 2
-      : settings.height,
+    width: settings.width,
+    height: settings.height,
   };
 }
 

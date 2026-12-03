@@ -32,6 +32,7 @@ import {
 } from "@/lib/pdf/compression-worker-revision";
 import {
   cleanupCompletedPdfJobInputs,
+  cleanupDeletedPdfFiles,
   cleanupExpiredPdfJobs,
 } from "@/lib/pdf/retention";
 import { isEventsEnabled } from "@/lib/presence/feature";
@@ -284,7 +285,14 @@ function runRetentionCleanup() {
   if (cleanupPromise) return cleanupPromise;
   cleanupPromise = cleanupExpiredPdfJobs()
     .then(async () => {
-      reconciliationCursor = await reconcileInterruptedPdfJobs(boss, reconciliationCursor);
+      const { cleanupExpiredAccountInvitations } = await import("@/lib/auth/invitation-retention");
+      await Promise.all([
+        cleanupDeletedPdfFiles(),
+        cleanupExpiredAccountInvitations(),
+        reconcileInterruptedPdfJobs(boss, reconciliationCursor).then((cursor) => {
+          reconciliationCursor = cursor;
+        }),
+      ]);
     })
     .catch((error) => {
       logPdfWorkerFailure("pdf_worker_retention_failed");

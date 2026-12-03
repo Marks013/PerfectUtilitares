@@ -31,6 +31,7 @@ import {
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
+import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
@@ -161,6 +162,7 @@ function ImagesToPdfWorkspaceSession() {
   const [items, setItems] = useState<ImageItem[]>([]);
   const itemsRef = useRef<ImageItem[]>([]);
   const [pageSize, setPageSize] = useState<"A4" | "IMAGE">("A4");
+  const [imageMode, setImageMode] = useState<JpgToPdfImageMode>("PRESERVE");
   const [margin, setMargin] = useState(24);
   const [jobId, setJobId] = useState<string | null>(null);
   const [output, setOutput] = useState<JobOutput | null>(null);
@@ -274,7 +276,7 @@ function ImagesToPdfWorkspaceSession() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           operation: "JPG_TO_PDF",
-          options: { margin, pageSize },
+          options: { imageMode, margin, pageSize },
         }),
       });
       const createBody = (await createResponse.json()) as
@@ -415,6 +417,22 @@ function ImagesToPdfWorkspaceSession() {
               Ajustar à imagem
             </button>
           </div>
+        </div>
+        <div className="pdf-image-settings__group">
+          <strong>Resolução das imagens</strong>
+          <div className="pdf-segmented-control">
+            <button type="button" data-active={imageMode === "PRESERVE"}
+              aria-pressed={imageMode === "PRESERVE"} disabled={locked}
+              onClick={() => setImageMode("PRESERVE")}>
+              Original
+            </button>
+            <button type="button" data-active={imageMode === "PRINT"}
+              aria-pressed={imageMode === "PRINT"} disabled={locked}
+              onClick={() => setImageMode("PRINT")}>
+              Otimizar para impressão
+            </button>
+          </div>
+          {imageMode === "PRINT" && pageSize === "A4" ? <small>Até {JPG_TO_PDF_PRINT_DPI} DPI em A4</small> : null}
         </div>
         <label>
           <span>

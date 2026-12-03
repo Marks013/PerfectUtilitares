@@ -1,4 +1,5 @@
 import { AcceptInvitationForm } from "@/components/accept-invitation-form";
+import { Providers } from "@/app/providers";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 type ConvitePageProps = {
@@ -13,7 +14,7 @@ export default async function ConvitePage({ params }: ConvitePageProps) {
       <div className="absolute right-4 top-4">
         <ThemeToggle />
       </div>
-      <AcceptInvitationForm token={token} />
+      <Providers><AcceptInvitationForm token={token} /></Providers>
     </main>
   );
 }

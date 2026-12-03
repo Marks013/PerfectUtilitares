@@ -111,6 +111,7 @@ export const pdfToJpgOptionsSchema = z.object({
 });
 
 export const jpgToPdfOptionsSchema = z.object({
+  imageMode: z.enum(["PRESERVE", "PRINT"]).default("PRESERVE"),
   margin: z.number().int().min(0).max(72).default(24),
   pageSize: z.enum(["A4", "IMAGE"]).default("A4"),
 });

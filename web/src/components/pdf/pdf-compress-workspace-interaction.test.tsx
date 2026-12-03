@@ -189,6 +189,31 @@ function makeModel(options?: {
 }
 
 describe("PDF compression workspace interaction regressions", () => {
+  it("puts upload before compression controls and reveals the controls after analysis", () => {
+    const { model } = makeModel({ outputs: [] });
+    const classes = (state: ViewModel) => {
+      const names: string[] = [];
+      visit(PdfCompressWorkspaceView({ model: state }), ({ props }) => {
+        if (typeof props.className === "string") names.push(...props.className.split(" "));
+      });
+      return names;
+    };
+
+    const empty = classes({ ...model, files: [], settings: null });
+    expect(empty).toContain("pdf-dropzone");
+    expect(empty).not.toContain("pdf-compress-settings");
+
+    const analyzing = classes({ ...model, analyzing: true });
+    expect(analyzing).toContain("pdf-compress-settings");
+    expect(analyzing).not.toContain("pdf-quality-control");
+    expect(analyzing).not.toContain("pdf-compression-advanced");
+
+    const ready = classes(model);
+    expect(ready).toContain("pdf-quality-control");
+    expect(ready).toContain("pdf-compression-advanced");
+    expect(ready.indexOf("pdf-dropzone")).toBeLessThan(ready.indexOf("pdf-quality-control"));
+  });
+
   it("does not call an unchanged rejected candidate already optimized", () => {
     const output = makeOutput("UNCHANGED");
     if (!output.metadata?.compression) throw new Error("Missing compression metadata");

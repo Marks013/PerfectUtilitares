@@ -65,7 +65,7 @@ export function buildUnimedEmailHtml(
     <html>
     <body style="font-family: Calibri, Arial, sans-serif; font-size: 12pt;">
       <p>${periodGreeting(now)},</p>
-      <p>Segue em anexo.</p>
+      <p>Solicitamos a planilha de coparticipação do titular identificado abaixo para a rescisão.</p>
       <p>
         <strong>Titular:</strong> ${escapeHtml(name)}<br />
         <strong>CPF:</strong> ${escapeHtml(formatCpf(cpf))}
@@ -232,7 +232,7 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
           status: "PENDING",
           operatorName: input.operatorName,
         },
-        select: { id: true, subjectSequence: true },
+        select: { id: true, subjectSequence: true, attempts: true },
       }),
     };
   } catch (error) {
@@ -255,6 +255,8 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
       id: true,
       beneficiaryId: true,
       recipientCount: true,
+      rejectedRecipientCount: true,
+      attempts: true,
       status: true,
       subjectSequence: true,
       updatedAt: true,
@@ -263,14 +265,22 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
   if (!existing || existing.beneficiaryId !== input.beneficiaryId) {
     throw new Error("UNIMED_EMAIL_IDEMPOTENCY_CONFLICT");
   }
-  if (existing.status === "SENT") {
+  if (existing.status === "SENT" || existing.status === "PARTIAL") {
     return { state: "SENT" as const, event: existing };
+  }
+
+  if (existing.status === "SENDING") {
+    if (Date.now() - existing.updatedAt.getTime() < EMAIL_PENDING_TIMEOUT_MS) {
+      throw new UnimedEmailInProgressError();
+    }
+    throw new Error("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
   }
 
   const staleBefore = new Date(Date.now() - EMAIL_PENDING_TIMEOUT_MS);
   const reclaimed = await prisma.unimedEmailEvent.updateMany({
     where: {
       id: existing.id,
+      attempts: existing.attempts,
       OR: [
         { status: "FAILED" },
         { status: "PENDING", updatedAt: { lt: staleBefore } },
@@ -280,6 +290,9 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
       attempts: { increment: 1 },
       completedAt: null,
       errorCode: null,
+      recipientCount: null,
+      rejectedRecipientCount: null,
+      recipientOutcomes: Prisma.DbNull,
       moduleSessionId: input.moduleSessionId,
       operatorName: input.operatorName,
       status: "PENDING",
@@ -288,22 +301,29 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
   if (reclaimed.count !== 1) throw new UnimedEmailInProgressError();
   return {
     state: "RESERVED" as const,
-    event: { id: existing.id, subjectSequence: existing.subjectSequence },
+    event: {
+      id: existing.id,
+      subjectSequence: existing.subjectSequence,
+      attempts: existing.attempts + 1,
+    },
   };
 }
 
 export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
   const reservation = await reserveEmailEvent(input);
   if (reservation.state === "SENT") {
-    const sequence = reservation.event.subjectSequence ?? 1;
     return {
       idempotent: true,
       recipients: reservation.event.recipientCount ?? 0,
-      subject: buildUnimedEmailSubject(sequence),
+      rejectedRecipients: reservation.event.rejectedRecipientCount ?? 0,
+      subject: buildUnimedEmailSubject(reservation.event.subjectSequence ?? 1),
     };
   }
 
   const { tenantId, beneficiaryId } = input;
+  const { id, attempts, subjectSequence } = reservation.event;
+  let status = "PENDING";
+  let recipientOutcomes: { position: number; status: "ACCEPTED" | "NOT_ACCEPTED" }[] | undefined;
   try {
     const [setting, beneficiary] = await Promise.all([
       prisma.unimedEmailSetting.findUnique({ where: { tenantId } }),
@@ -324,96 +344,139 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
     }
 
     const smtp = smtpConfiguration();
-    const sequence =
-      reservation.event.subjectSequence ?? (await nextDailySequence(tenantId));
-    if (reservation.event.subjectSequence === null) {
-      await prisma.unimedEmailEvent.update({
-        where: { id: reservation.event.id },
-        data: { subjectSequence: sequence },
-      });
-    }
+    const transport = transporterFor(smtp);
+    const sequence = subjectSequence ?? (await nextDailySequence(tenantId));
     const subject = buildUnimedEmailSubject(sequence);
+    const html = buildUnimedEmailHtml(beneficiary.fullName, beneficiary.cpf);
+    const recipients = [...new Set(setting.recipients)];
 
+    // Establish exclusive ownership before SMTP. Never reclaim an ambiguous send.
+    const claimed = await prisma.unimedEmailEvent.updateMany({
+      where: { id, attempts, status: "PENDING" },
+      data: { status: "SENDING", subjectSequence: sequence },
+    });
+    if (claimed.count !== 1) throw new UnimedEmailInProgressError();
+    status = "SENDING";
+
+    let acceptedAddresses: Set<string>;
     try {
-      const info = await transporterFor(smtp).sendMail({
+      const info = await transport.sendMail({
         from: { name: smtp.fromName, address: smtp.fromEmail },
-        to: setting.recipients,
+        to: recipients,
         subject,
-        html: buildUnimedEmailHtml(beneficiary.fullName, beneficiary.cpf),
+        html,
       });
-      if (!info.messageId && (info.accepted?.length ?? 0) === 0) {
-        throw new Error("SMTP_NO_ACCEPTED_RECIPIENT");
-      }
+      acceptedAddresses = new Set((info.accepted ?? []).map(
+        (address: string) => address.trim().toLowerCase(),
+      ));
     } catch (error) {
+      const smtpError = error as SmtpErrorLike;
+      const code = smtpFailureCode(error);
       console.error("UNIMED_EMAIL_SMTP_REJECTED", {
-        code: (error as SmtpErrorLike)?.code ?? null,
-        command: (error as SmtpErrorLike)?.command ?? null,
-        responseCode: (error as SmtpErrorLike)?.responseCode ?? null,
+        code: smtpError?.code ?? null,
+        command: smtpError?.command ?? null,
+        responseCode: smtpError?.responseCode ?? null,
       });
-      throw new Error(smtpFailureCode(error));
+      const command = smtpError?.command ?? "";
+      const responseCode = smtpError?.responseCode ?? 0;
+      const rejected =
+        code === "SMTP_AUTH_ERROR" ||
+        ["CONN", "EHLO", "HELO", "STARTTLS", "MAIL FROM", "RCPT TO"].includes(command) ||
+        (responseCode >= 400 && responseCode < 600);
+      if (!rejected) throw new Error("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+      throw new Error(code);
     }
 
-    await prisma.$transaction([
-      prisma.unimedEmailEvent.update({
-        where: { id: reservation.event.id },
+    recipientOutcomes = recipients.map((address, index) => ({
+      position: index + 1,
+      status: acceptedAddresses.has(address.trim().toLowerCase())
+        ? "ACCEPTED"
+        : "NOT_ACCEPTED",
+    }));
+    const accepted = recipientOutcomes.filter(({ status }) => status === "ACCEPTED").length;
+    if (accepted === 0) throw new Error("SMTP_RECIPIENT_ERROR");
+    const rejectedRecipients = recipientOutcomes.length - accepted;
+    const outcome = rejectedRecipients > 0 ? "PARTIAL" : "SENT";
+    try {
+      await prisma.unimedEmailEvent.update({
+        where: { id },
         data: {
           completedAt: new Date(),
-          errorCode: null,
-          recipientCount: setting.recipients.length,
-          status: "SENT",
+          recipientCount: accepted,
+          rejectedRecipientCount: rejectedRecipients,
+          recipientOutcomes,
+          status: outcome,
+        },
+      });
+    } catch {
+      console.error("UNIMED_EMAIL_OUTCOME_PERSIST_FAILED", { eventId: id });
+      throw new Error("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        action: "SEND",
+        entity: "UnimedEmail",
+        entityId: id,
+        metadata: {
+          tenantId,
+          accessChannel: "UNIMED_MODULE_PASSWORD",
+          accessLevel: input.accessLevel,
+          moduleSessionId: input.moduleSessionId,
+          operatorName: input.operatorName,
+          provider: "SMTP",
+          recipientCount: accepted,
+          rejectedRecipientCount: rejectedRecipients,
+          status: outcome,
           subjectSequence: sequence,
         },
-      }),
-      prisma.auditLog.create({
+      },
+    }).catch(() => {
+      console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
+    });
+
+    return { idempotent: false, recipients: accepted, rejectedRecipients, subject };
+  } catch (error) {
+    if (
+      error instanceof UnimedEmailInProgressError ||
+      (error instanceof Error && error.message === "UNIMED_EMAIL_DELIVERY_UNCERTAIN")
+    ) {
+      throw error;
+    }
+    const errorCode = publicFailureCode(error);
+    const failed = await prisma.unimedEmailEvent.updateMany({
+      where: { id, attempts, status },
+      data: {
+        completedAt: new Date(),
+        errorCode,
+        status: "FAILED",
+        ...(recipientOutcomes ? {
+          recipientCount: 0,
+          rejectedRecipientCount: recipientOutcomes.length,
+          recipientOutcomes,
+        } : {}),
+      },
+    }).catch(() => null);
+    if (failed?.count === 1) {
+      await prisma.auditLog.create({
         data: {
-          action: "SEND",
+          action: "SEND_FAILED",
           entity: "UnimedEmail",
-          entityId: reservation.event.id,
+          entityId: id,
           metadata: {
+            tenantId,
             accessChannel: "UNIMED_MODULE_PASSWORD",
             accessLevel: input.accessLevel,
             moduleSessionId: input.moduleSessionId,
             operatorName: input.operatorName,
             provider: "SMTP",
-            recipientCount: setting.recipients.length,
-            status: "SENT",
-            subjectSequence: sequence,
+            errorCode,
           },
         },
-      }),
-    ]);
-
-    return {
-      idempotent: false,
-      recipients: setting.recipients.length,
-      subject,
-    };
-  } catch (error) {
-    const errorCode = publicFailureCode(error);
-    await prisma
-      .$transaction([
-        prisma.unimedEmailEvent.update({
-          where: { id: reservation.event.id },
-          data: { completedAt: new Date(), errorCode, status: "FAILED" },
-        }),
-        prisma.auditLog.create({
-          data: {
-            action: "SEND_FAILED",
-            entity: "UnimedEmail",
-            entityId: reservation.event.id,
-            metadata: {
-              accessChannel: "UNIMED_MODULE_PASSWORD",
-              accessLevel: input.accessLevel,
-              moduleSessionId: input.moduleSessionId,
-              operatorName: input.operatorName,
-              provider: "SMTP",
-              status: "FAILED",
-              errorCode,
-            },
-          },
-        }),
-      ])
-      .catch(() => undefined);
+      }).catch(() => {
+        console.error("UNIMED_EMAIL_AUDIT_FAILED", { eventId: id });
+      });
+    }
     throw error;
   }
 }

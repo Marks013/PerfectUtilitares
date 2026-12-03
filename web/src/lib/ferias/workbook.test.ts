@@ -71,6 +71,23 @@ const makeResults = async (buffer: Buffer) =>
 	}));
 
 describe("Ferias workbook", () => {
+	it("accepts next year's competency, crosses New Year and rejects mixed start months", async () => {
+		const january = fixture(employee(4, "04/01/2027 a 02/02/2027"));
+		replace(january, "xl/worksheets/sheet1.xml", "AGOSTO / 2026", "JANEIRO / 2027");
+		await expect(parseFeriasWorkbook(pack(january))).resolves.toMatchObject({
+			competency: "2027-01", rows: [{ days: 30, highlight: false }],
+		});
+
+		const december = fixture(employee(4, "31/12/2026 a 29/01/2027"));
+		replace(december, "xl/worksheets/sheet1.xml", "AGOSTO", "DEZEMBRO");
+		await expect(parseFeriasWorkbook(pack(december))).resolves.toMatchObject({
+			competency: "2026-12", rows: [{ days: 30, end: "2027-01-29" }],
+		});
+
+		const mixed = fixture(employee(4, "31/12/2026 a 29/01/2027") + employee(5, "04/01/2027 a 02/02/2027"));
+		await expect(parseFeriasWorkbook(pack(mixed))).rejects.toThrow(/um arquivo para cada mês/);
+	});
+
 	it("parses input without executing formulas or changing dates", async () => {
 		const result = await parseFeriasWorkbook(pack(fixture()));
 		expect(result.competency).toBe("2026-08");

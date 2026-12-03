@@ -1,11 +1,18 @@
 #!/bin/sh
 set -eu
+umask 077
 
 REPOSITORY=${REPOSITORY:-/home/ubuntu/PerfectUtilitares/web}
 BACKUP_ROOT=${BACKUP_ROOT:-/home/ubuntu/perfectutilitares-backups}
 VERIFY_COMMAND=${VERIFY_COMMAND:-/usr/local/sbin/perfectutilitares-backup-verify}
+GUARD_LOCK_FILE=${SERVER_OPERATIONS_LOCK_FILE:-/run/lock/server-operations.lock}
+BACKUP_LOCK_FILE=${BACKUP_LOCK_FILE:-/run/lock/perfectutilitares-backup.lock}
+LOCK_WAIT_SECONDS=${BACKUP_LOCK_WAIT_SECONDS:-1800}
+CONFIG_DIR=${BACKUP_CONFIG_DIR:-/home/ubuntu/perfectutilitares-config}
+HOST_FILES_HELPER=$(realpath -- "$(dirname -- "$0")/perfectutilitares-backup-host-files.py")
 
-if [ "${1:-}" != "--confirm" ] || [ -z "${2:-}" ]; then
+if [ "${1:-}" != "--confirm" ] || [ -z "${2:-}" ] ||
+  [ "$#" -gt 3 ] || { [ "$#" -eq 3 ] && [ "$3" != "--include-host-files" ]; }; then
   echo "Uso: perfectutilitares-restore --confirm DIRETORIO_DO_BACKUP [--include-host-files]" >&2
   exit 2
 fi
@@ -16,30 +23,152 @@ BACKUP_ROOT=$(realpath -m -- "$BACKUP_ROOT")
 include_files=false
 [ "${3:-}" != "--include-host-files" ] || include_files=true
 
-"$VERIFY_COMMAND" "$backup"
+case "$GUARD_LOCK_FILE" in /run/lock/*.lock) ;; *) exit 2 ;; esac
+[ "$(dirname -- "$GUARD_LOCK_FILE")" = /run/lock ] || exit 2
+[ "$(realpath -m -- "$BACKUP_LOCK_FILE")" != "$GUARD_LOCK_FILE" ] || exit 2
+[ ! -L "$GUARD_LOCK_FILE" ] && [ ! -L "$BACKUP_LOCK_FILE" ] || exit 2
+case "$LOCK_WAIT_SECONDS" in ''|*[!0-9]*) exit 2 ;; esac
+[ "$LOCK_WAIT_SECONDS" -le 3600 ] || exit 2
+exec 8>>"$GUARD_LOCK_FILE"
+exec 9>>"$BACKUP_LOCK_FILE"
+flock --wait "$LOCK_WAIT_SECONDS" 8
+flock --wait "$LOCK_WAIT_SECONDS" 9
+
 cd "$REPOSITORY"
-
-docker compose stop app pdf-worker
-if ! docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" dropdb --username "$POSTGRES_USER" --force --if-exists "$POSTGRES_DB" && PGPASSWORD="$POSTGRES_PASSWORD" createdb --username "$POSTGRES_USER" --owner "$POSTGRES_USER" "$POSTGRES_DB"'; then
-  echo "Falha ao recriar banco; app e worker permaneceram parados" >&2
-  exit 1
-fi
-if ! docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_restore --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-owner --no-privileges --exit-on-error' < "$backup/database.dump"; then
-  echo "Falha na restauracao; app e worker permaneceram parados" >&2
-  exit 1
-fi
-
-if [ "$include_files" = true ] && [ -f "$backup/host-files.tar.gz" ]; then
-  tar -C / -xzf "$backup/host-files.tar.gz" --no-overwrite-dir
+if [ "$include_files" = true ]; then
+  [ -f "$backup/host-files.json" ] ||
+    { echo "Restauração de arquivos exige um backup com inventário de host." >&2; exit 2; }
+  COMPOSE_PROJECT_NAME=$(docker compose config --no-env-resolution --format json 2>/dev/null | node -e '
+    try {
+      const project = JSON.parse(require("node:fs").readFileSync(0, "utf8")).name;
+      if (!/^[a-z0-9][a-z0-9_-]*$/.test(project)) process.exit(1);
+      process.stdout.write(project);
+    } catch { process.exit(1); }
+  ')
+  export COMPOSE_PROJECT_NAME
 fi
 
-# This only starts the previously approved container. Never pull or build
-# an unapproved converter when restoring the database.
-if docker compose config --services | grep -qx pdf-office-sandbox; then
-  if ! docker compose start --wait --wait-timeout 60 pdf-office-sandbox; then
-    echo "Conversor Office indisponível; restauração seguirá sem as conversões Word/Excel para PDF." >&2
+pin_running_image() {
+  id=$(docker compose ps --all --quiet "$1")
+  [ -n "$id" ] || return 1
+  image=$(docker inspect --type container --format '{{.Image}}' "$id")
+  printf '%s\n' "$image" | grep -Eq '^sha256:[0-9a-f]{64}$' || return 1
+  tag="perfectutilitares-release/$1:${image#sha256:}"
+  docker image tag "$image" "$tag" || return 1
+  printf '%s\n' "$tag"
+}
+
+if [ "$include_files" = true ]; then
+  RELEASE_APP_IMAGE=$(pin_running_image app)
+  RELEASE_PDF_WORKER_IMAGE=$(pin_running_image pdf-worker)
+  export RELEASE_APP_IMAGE RELEASE_PDF_WORKER_IMAGE
+fi
+
+id=$(date -u +%Y%m%d%H%M%S)_$$
+candidate="perfectutil_restore_$id"
+previous="perfectutil_previous_$id"
+stage=
+stopped=false
+swap_attempted=false
+ready=false
+candidate_exists=false
+
+rename_pair() {
+  docker compose exec -T -e FIRST="$1" -e SECOND="$2" -e REVERT="$3" db sh -c '
+    PGPASSWORD="$POSTGRES_PASSWORD" exec psql --no-psqlrc --username "$POSTGRES_USER" --dbname template1 \
+      --set ON_ERROR_STOP=1 --set "active=$POSTGRES_DB" --set "first=$FIRST" --set "second=$SECOND" \
+      --set "revert=$REVERT" --single-transaction --file -
+  ' <<'SQL'
+\if :revert
+SELECT EXISTS (SELECT FROM pg_database WHERE datname = :'second') AS switched \gset
+\if :switched
+ALTER DATABASE :"active" RENAME TO :"first";
+ALTER DATABASE :"second" RENAME TO :"active";
+\endif
+\else
+ALTER DATABASE :"active" RENAME TO :"second";
+ALTER DATABASE :"first" RENAME TO :"active";
+\endif
+SQL
+}
+
+start_services() {
+  if docker compose config --services | grep -qx pdf-office-sandbox &&
+    ! docker compose start --wait --wait-timeout 60 pdf-office-sandbox; then
+    echo "Conversor Office indisponível. Os demais serviços seguirão a restauração." >&2
   fi
+  if [ "$include_files" = true ]; then
+    docker compose up -d --no-deps --no-build --pull never --wait --wait-timeout 180 app pdf-worker
+  else
+    docker compose start --wait --wait-timeout 180 app pdf-worker
+  fi
+}
+
+check_application_role() {
+  docker compose exec -T app node --input-type=module -e '
+    import pg from "pg";
+    const connectionString = new URL(process.env.DATABASE_URL);
+    connectionString.searchParams.delete("schema");
+    const db = new pg.Client({ connectionString: connectionString.toString(), connectionTimeoutMillis: 5000 });
+    try {
+      await db.connect();
+      await db.query("SELECT 1 FROM public.\"User\" LIMIT 1");
+    } catch { process.exitCode = 1; }
+    finally { await db.end().catch(() => {}); }
+  '
+}
+
+finish() {
+  status=$?
+  trap - EXIT HUP INT TERM
+  if [ "$ready" != true ] && [ "$stopped" = true ]; then
+    rollback_ok=true
+    if [ "$swap_attempted" = true ]; then
+      docker compose stop app pdf-worker && rename_pair "$candidate" "$previous" true ||
+        rollback_ok=false
+    fi
+    if [ -n "$stage" ]; then
+      python3 "$HOST_FILES_HELPER" rollback "$stage" || rollback_ok=false
+    fi
+    if [ "$rollback_ok" = true ]; then
+      start_services || rollback_ok=false
+    fi
+    if [ "$rollback_ok" = false ]; then
+      echo "Falha na reversão automática. Preserve os bancos $previous e $candidate e a área de recuperação: $stage" >&2
+      exit 1
+    fi
+    echo "A restauração falhou; serviços retomados com a base anterior." >&2
+  fi
+  if [ "$ready" != true ] && [ "$candidate_exists" = true ]; then
+    docker compose exec -T -e CANDIDATE="$candidate" db sh -c \
+      'PGPASSWORD="$POSTGRES_PASSWORD" exec dropdb --username "$POSTGRES_USER" --if-exists -- "$CANDIDATE"' ||
+      { echo "Não foi possível remover o banco candidato $candidate." >&2; status=1; }
+  fi
+  exit "$status"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if [ "$include_files" = true ]; then
+  stage=$(mktemp -d -- "$BACKUP_ROOT/.restore-$id.XXXXXXXX")
 fi
-docker compose up -d app pdf-worker
-logger -t perfectutilitares-backup "restauracao concluida: $backup"
-printf 'Restauracao concluida: %s\n' "$backup"
+"$VERIFY_COMMAND" --stage "$candidate" "$backup"
+candidate_exists=true
+stopped=true
+docker compose stop app pdf-worker
+swap_attempted=true
+rename_pair "$candidate" "$previous" false
+if [ "$include_files" = true ]; then
+  python3 "$HOST_FILES_HELPER" apply "$backup" "$stage" "$CONFIG_DIR" "$REPOSITORY/.env"
+fi
+start_services
+check_application_role
+ready=true
+
+logger -t perfectutilitares-backup "restauração concluída: $backup; banco anterior preservado: $previous"
+printf 'Restauração concluída: %s\nBanco anterior preservado: %s\n' "$backup" "$previous"
+if [ -n "$stage" ]; then
+  printf 'Configuração anterior preservada. Inventário de reversão: %s\n' "$stage/host-files-swap.json"
+fi
