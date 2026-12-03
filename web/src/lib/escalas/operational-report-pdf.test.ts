@@ -209,7 +209,7 @@ describe("optional operational PDF", () => {
     expect(sectorPages.every(page => page.text.includes("Faixa mais frágil") && page.text.includes("01/12/2026"))).toBe(true);
   });
 
-  it("keeps calendar membership unchanged when excluded timed references are selected with journeys", async () => {
+  it("orders calendar names alphabetically and keeps membership when included with journeys", async () => {
     const workspace = fixture();
     workspace.input.employees = workspace.input.employees.slice(0, 3);
     workspace.input.employees[0].name = "AlphaIncluded";
@@ -217,11 +217,18 @@ describe("optional operational PDF", () => {
     const excluded = workspace.input.employees[2];
     excluded.name = "ExcludedTimed"; excluded.planningEnabled = false;
     workspace.input.assignments = workspace.input.assignments.filter(row => row.employeeId !== excluded.id && workspace.input.employees.some(person => person.id === row.employeeId));
+    const day = workspace.input.shifts[0], early = { ...day, id: "early", name: "Entrada mais cedo",
+      segments: day.segments.map(segment => ({ ...segment, start: segment.start - 30, end: segment.end - 30 })) };
+    workspace.input.shifts.push(early);
+    const beta = workspace.input.employees[1];
+    beta.shiftIds = [early.id];
+    workspace.input.assignments = workspace.input.assignments.map(row => row.employeeId === beta.id ? { ...row, shiftId: early.id } : row);
     const before = structuredClone(workspace);
     const options = (sections: ("calendar" | "journeys")[]) => operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision, month: "2026-12", sections });
     const calendar = buildOperationalReport(workspace, options(["calendar"]));
     const combined = buildOperationalReport(workspace, options(["calendar", "journeys"]));
     expect(combined.operations).toEqual(calendar.operations);
+    expect(combined.people.filter(person => person.employee.id !== excluded.id).map(person => person.employee.name)).toEqual(["BetaIncluded", "AlphaIncluded"]);
     expect(combined.people.find(person => person.employee.id === excluded.id)?.proposedVariants.length).toBeGreaterThan(0);
     const drawn: { page: PDFPage; text: string }[] = [], original = PDFPage.prototype.drawText;
     const spy = vi.spyOn(PDFPage.prototype, "drawText").mockImplementation(function (this: PDFPage, value, drawOptions) {
@@ -230,7 +237,7 @@ describe("optional operational PDF", () => {
     const calendarNames = () => {
       const pages = new Set(drawn.filter(row => row.text.includes(OPERATIONAL_REPORT_SECTION_LABELS.calendar)).map(row => row.page));
       const text = drawn.filter(row => pages.has(row.page)).map(row => row.text).join(" ");
-      return ["AlphaIncluded", "BetaIncluded", "ExcludedTimed"].filter(name => text.includes(name));
+      return [...new Set(text.match(/\b(?:AlphaIncluded|BetaIncluded|ExcludedTimed)\b/g))];
     };
     try {
       await exportOperationalReportPdf(calendar);

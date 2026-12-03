@@ -21,6 +21,12 @@ export function compareSectors(left: string, right: string): number {
 
 type DisplayEmployee = Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">;
 
+function compareSectorAndRole(left: DisplayEmployee, right: DisplayEmployee): number {
+  return compareSectors(left.sector, right.sector)
+    || portuguese.compare(left.role, right.role)
+    || exact.compare(left.role, right.role);
+}
+
 function compareEmployeeIdentity(left: DisplayEmployee, right: DisplayEmployee): number {
   return portuguese.compare(left.name, right.name)
     || portuguese.compare(left.role, right.role)
@@ -40,10 +46,14 @@ export function compareProposedSchedules(left: string, right: string): number {
 
 /** Presentation only: sector, role, complete clock sequence, then name and stable identity ties. */
 export function sortScheduleEntries<T extends { employee: DisplayEmployee; schedule: string }>(entries: readonly T[]): T[] {
-  return [...entries].sort((left, right) => compareSectors(left.employee.sector, right.employee.sector)
-    || portuguese.compare(left.employee.role, right.employee.role)
-    || exact.compare(left.employee.role, right.employee.role)
+  return [...entries].sort((left, right) => compareSectorAndRole(left.employee, right.employee)
     || compareProposedSchedules(left.schedule, right.schedule)
+    || compareEmployeeIdentity(left.employee, right.employee));
+}
+
+/** Keep monthly rest rows alphabetical within each sector and role. */
+export function sortRestEntries<T extends { employee: DisplayEmployee }>(entries: readonly T[]): T[] {
+  return [...entries].sort((left, right) => compareSectorAndRole(left.employee, right.employee)
     || compareEmployeeIdentity(left.employee, right.employee));
 }
 

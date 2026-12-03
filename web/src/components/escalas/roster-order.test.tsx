@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
-import { exportEscalaPdf } from "@/lib/escalas/export";
+import { exportEscalaPdf, exportEscalaXlsx } from "@/lib/escalas/export";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
@@ -218,30 +219,36 @@ describe("monthly roster presentation order", () => {
     expect(input).toEqual(before);
   });
 
-  it("orders sectors, roles and the full proposed clock before names without changing the monthly population or days", () => {
+  it("orders rest rows by sector, role and name while hours keep their complete clock order", () => {
     const input = fixture(), before = structuredClone(input);
     const { html, monthly, names } = render(input, "both");
-    expect(names).toEqual(["Zoe Auxiliar", "Zoe Encarregada", "Bia Manhã", "Zélia Manhã", "Aline Outro Intervalo", "Ana Tarde", "Aline Outro Setor"]);
+    expect(names).toEqual(["Zoe Auxiliar", "Zoe Encarregada", "Aline Outro Intervalo", "Ana Tarde", "Bia Manhã", "Zélia Manhã", "Aline Outro Setor"]);
     expect(monthly).not.toContain("Aprendiz Excluído");
     expect(monthly).toContain('data-kind="DUTY" data-code="ENC"');
     expect(monthly).toContain('data-kind="OFF" data-code="F" data-locked="true"');
     expect(monthly).toContain('<span aria-hidden="true">FE</span>');
-    expect(html).toContain("Setores de A–Z. Nas folgas e nos horários: cargo, horário completo crescente e nome.");
-    expect(html.match(/Colaboradores por setor, cargo, horário completo crescente e nome\./g)).toHaveLength(2);
+    expect(html).toContain("Folgas em ordem de setor, cargo e nome.");
+    expect(html).toContain("Colaboradores por setor, cargo e nome de A a Z.");
+    expect(render(input, "hours").names).toEqual(["2 · Zoe Auxiliar", "3 · Zoe Encarregada", "4 · Bia Manhã", "5 · Zélia Manhã",
+      "6 · Aline Outro Intervalo", "7 · Ana Tarde", "8 · Aline Outro Setor"]);
     expect(input).toEqual(before);
   });
 
-  it("keeps separate groups in the rest grid and grouped PDF when sector labels sort equivalently", async () => {
+  it("keeps alphabetical rest rows in the screen, PDF and XLSX even when their clocks rank in reverse", async () => {
     const input = fixture();
     input.employees = [
-      { ...newEmployee(42, "late"), id: "c", registration: "9103", name: "Pessoa Final", role: "Operador", sector: "Setor 02" },
+      { ...newEmployee(42, "late"), id: "c", registration: "9103", name: "Pessoa Alfa", role: "Operador", sector: "Setor 02" },
       { ...newEmployee(42, "later-break"), id: "b", registration: "9102", name: "Pessoa Central", role: "Operador", sector: "Setor 2" },
-      { ...newEmployee(42, "early"), id: "a", registration: "9101", name: "Pessoa Inicial", role: "Operador", sector: "Setor 02" },
+      { ...newEmployee(42, "early"), id: "a", registration: "9101", name: "Pessoa Zeta", role: "Operador", sector: "Setor 02" },
     ];
     input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-12-01", kind: "WORK", shiftId: person.shiftIds[0] }));
     const workspace: EscalaWorkspace = { id: "rest-sector-order", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: false,
       updatedAt: "2026-12-01", validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
     const { names } = render(input);
+    const expected = ["Pessoa Alfa", "Pessoa Zeta", "Pessoa Central"];
+    expect(names).toEqual(expected);
+    const sheet = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "rest")), "Escala");
+    expect(sheet.filter(row => typeof row[2] === "string" && row[2].startsWith("Pessoa ")).map(row => row[2])).toEqual(expected);
 
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const task = pdfjs.getDocument(pdfJsServerDocumentOptions(await exportEscalaPdf(workspace, "rest", { separateSectors: true })));
@@ -251,12 +258,9 @@ describe("monthly roster presentation order", () => {
       for (let page = 1; page <= document.numPages; page++) {
         const content = await (await document.getPage(page)).getTextContent();
         const text = content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
-        pdfNames.push(...[...text.matchAll(/\b910[1-3] - (Pessoa (?:Inicial|Central|Final))\b/g)].map(match => match[1]));
+        pdfNames.push(...[...text.matchAll(/\b910[1-3] - (Pessoa (?:Alfa|Central|Zeta))\b/g)].map(match => match[1]));
       }
-      expect(pdfNames).toHaveLength(3);
-      expect(names).toEqual(pdfNames);
-      const firstSector = names.indexOf("Pessoa Inicial");
-      expect(names[firstSector + 1]).toBe("Pessoa Final");
+      expect(pdfNames).toEqual(expected);
     } finally { await task.destroy(); }
   });
 
@@ -275,7 +279,7 @@ describe("monthly roster presentation order", () => {
   it("keeps combined sector and case-insensitive name/role/registration filtering on the same eligible population", () => {
     const input = fixture(), before = structuredClone(input);
     state.sector = "Açougue"; state.filter = "OPERADOR";
-    expect(render(input).names).toEqual(["Bia Manhã", "Zélia Manhã", "Aline Outro Intervalo", "Ana Tarde"]);
+    expect(render(input).names).toEqual(["Aline Outro Intervalo", "Ana Tarde", "Bia Manhã", "Zélia Manhã"]);
     state.filter = "manhã";
     expect(render(input).names).toEqual(["Bia Manhã", "Zélia Manhã"]);
     state.filter = "7";

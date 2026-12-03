@@ -225,7 +225,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         <p className={styles.muted}>{ROSTER_COLOR_LEGEND}</p>
         <p className={styles.muted}>{presentation.calendarLabel}</p>
         {presentation.holidayNotes.length > 0 && <p className={styles.muted}>Feriados: {presentation.holidayNotes.join("; ")}</p>}
-        <p className={styles.muted}>Use a rolagem dentro da tabela para consultar todos os dias. Setores de A–Z. Nas folgas e nos horários: cargo, horário completo crescente e nome.</p>
+        <p className={styles.muted}>Role a tabela para consultar todos os dias. Folgas em ordem de setor, cargo e nome.</p>
       </div>
     </details>
     {analytics && (missingCoverage ? <p className={styles.muted}>Cobertura por horário não verificada: a necessidade deste setor ou período ainda não foi informada. Presença diária não equivale a cobertura horária.</p>
@@ -235,7 +235,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The monthly table must remain keyboard-scrollable in read-only mode.
       tabIndex={0} aria-label="Grade mensal da equipe, com rolagem horizontal e vertical">
       <table className={styles.rosterTable}>
-        <caption className="sr-only">Filial {input.branchCode}. Período exibido. Colaboradores por setor, cargo, horário completo crescente e nome. Legenda e alertas de cobertura ao lado da grade.</caption>
+        <caption className="sr-only">Filial {input.branchCode}. Período exibido. Colaboradores por setor, cargo e nome de A a Z. Legenda e alertas de cobertura ao lado da grade.</caption>
         <thead className={styles.tableHead}>
           <tr className={styles.headerRow}>
             <th scope="col" className={styles.nameHeading}>Colaborador</th>

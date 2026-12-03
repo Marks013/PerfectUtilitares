@@ -6,7 +6,7 @@ import { EscalaError } from "./errors";
 import { dayOfWeek } from "./dates";
 import { rosterPdfColor } from "./roster-colors";
 import { escalaDateLabel, escalaDuration } from "./presentation";
-import { compareProposedSchedules, compareSectors } from "./order";
+import { compareProposedSchedules, compareSectors, sortRestEntries } from "./order";
 import type { OperationalCoverageMap } from "./operational-coverage-map";
 import { coverageObservation, coverageReportRows, type OperationalReportModel, type OperationalPresenceRow } from "./operational-report";
 import { OPERATIONAL_REPORT_SECTION_LABELS } from "./operational-report-contracts";
@@ -334,7 +334,7 @@ export async function exportOperationalReportPdf(model: OperationalReportModel):
         const weeks = model.calendar.weeks;
         const identityWidth = 220, totalsWidth = 102, totalWidth = totalsWidth / 3, cellSize = 7.4;
         const byEmployee = new Map(model.calendar.people.map(row => [row.employeeId, row]));
-        const calendarPeople = people.filter(person => byEmployee.has(person.employee.id));
+        const calendarPeople = sortRestEntries(people.filter(person => byEmployee.has(person.employee.id)));
         const largestCode = Math.max(0, ...model.calendar.people.flatMap(person => person.cells.map(cell => font.widthOfTextAtSize(clean(cell.code), cellSize))));
         const fullMonthFits = largestCode <= (available - identityWidth - totalsWidth) / model.dates.length - 2;
         const blocks = fullMonthFits ? [model.dates] : Array.from({ length: Math.ceil(weeks.length / 3) }, (_, i) =>
