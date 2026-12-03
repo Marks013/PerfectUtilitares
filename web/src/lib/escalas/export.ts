@@ -80,8 +80,10 @@ const XLSX_ROSTER_STYLES = XLSX_TYPED_STYLES.replace('<fills count="7">', '<fill
   .replace('<cellXfs count="20">', '<cellXfs count="27">')
   .replace('</cellXfs>', ROSTER_STATE_COLORS.map((_, index) => `<xf numFmtId="0" fontId="0" fillId="${7 + index}" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
 
+const XLSX_HEADER_ROW = 4;
+
 function sheet(rows: SpreadsheetCell[][], widths: number[], grid = false, identityColumns = grid ? 5 : 0, sectors: number[] = []) {
-  const header = 4, last = `${column(widths.length - 1)}${rows.length}`;
+  const header = XLSX_HEADER_ROW, last = `${column(widths.length - 1)}${rows.length}`;
   const firstDataCell = `A${header + 1}`;
   const view = grid
     ? `<pane ySplit="${header}" topLeftCell="${firstDataCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${firstDataCell}" sqref="${firstDataCell}"/>`
@@ -206,18 +208,20 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     ...(mode !== "rest" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false, sectors: sectors.hours }] : []),
     ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false, sectors: sectors.excluded }] : []),
   ].map(entry => ({ ...entry, rows: entry.rows.filter((_, index) => !entry.sectors.includes(index)), sectors: [] as number[] }));
-  // Excel filters and sorting need contiguous records, not merged sector separator rows.
+  // Spreadsheet filters and sorting need contiguous records.
   // Each record already retains its sector; PDF keeps the visual sector bands.
-  const printDefinitions = sheets.map((entry, index) => {
+  const definedNames = sheets.map((entry, index) => {
     const name = `'${entry.name}'`;
-    const area = `${name}!$A$1:$${column(entry.widths.length - 1)}$${entry.rows.length}`;
-    return '<definedName name="_xlnm.Print_Area" localSheetId="' + index + '">' + area + '</definedName>';
+    const last = `$${column(entry.widths.length - 1)}$${entry.rows.length}`;
+    // Older Calc versions read the filter range from this per-sheet built-in name.
+    return `<definedName name="_xlnm.Print_Area" localSheetId="${index}">${name}!$A$1:${last}</definedName>`
+      + `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">${name}!$A$${XLSX_HEADER_ROW}:${last}</definedName>`;
   }).join("");
   const workbookViews = mode === "hours" ? "" : "<bookViews><workbookView/></bookViews>";
   const files: Record<string, Uint8Array> = {
     "[Content_Types].xml": strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${sheets.map((_, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`),
     "_rels/.rels": strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
-    "xl/workbook.xml": strToU8(`<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${workbookViews}<sheets>${sheets.map((entry, index) => `<sheet name="${entry.name}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("")}</sheets><definedNames>${printDefinitions}</definedNames></workbook>`),
+    "xl/workbook.xml": strToU8(`<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${workbookViews}<sheets>${sheets.map((entry, index) => `<sheet name="${entry.name}" sheetId="${index + 1}" r:id="rId${index + 1}"/>`).join("")}</sheets><definedNames>${definedNames}</definedNames></workbook>`),
     "xl/_rels/workbook.xml.rels": strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
     "xl/styles.xml": strToU8(XLSX_ROSTER_STYLES),
   };

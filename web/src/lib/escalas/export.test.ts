@@ -258,7 +258,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(workspace).toEqual(before);
   }, 20000);
 
-  it.each(["rest", "hours", "both"] as const)("freezes only the Escala header and keeps existing print areas in %s", mode => {
+  it.each(["rest", "hours", "both"] as const)("keeps filters, the Escala header and print areas in %s", mode => {
     const archive = unzipSync(exportEscalaXlsx(fixture(), mode));
     const workbook = strFromU8(archive["xl/workbook.xml"]);
     const sheets = new Map([...workbook.matchAll(/<sheet name="([^"]+)" sheetId="(\d+)"/g)].map(match => [match[1], match[2]]));
@@ -276,10 +276,15 @@ describe("Escalas shared monthly presentation and real exports", () => {
       expect(sheet).toContain('<row r="4"');
       const headerHeight = Number(sheet.match(/<row r="4" ht="([\d.]+)"/)?.[1]);
       expect(headerHeight).toBeGreaterThanOrEqual(42);
-      expect(sheet).toContain('<autoFilter ref="A4:');
+      const filterEnd = sheet.match(/<autoFilter ref="A4:([A-Z]+)(\d+)"\/>/);
+      expect(filterEnd).not.toBeNull();
+      const last = `$${filterEnd?.[1]}$${filterEnd?.[2]}`;
+      const localSheetId = Number(id) - 1;
+      expect(workbook).toContain(`<definedName name="_xlnm._FilterDatabase" localSheetId="${localSheetId}" hidden="1">'${name}'!$A$4:${last}</definedName>`);
       expect(sheet).toContain('orientation="landscape" fitToWidth="1" fitToHeight="0"');
     }
     expect(workbook.match(/name="_xlnm.Print_Area"/g)).toHaveLength(sheets.size);
+    expect(workbook.match(/name="_xlnm._FilterDatabase"/g)).toHaveLength(sheets.size);
     expect(workbook).not.toContain('_xlnm.Print_Titles');
   });
   it("writes an actual monthly XLSX grid with ordinary headers, safe text and secondary details", async () => {
