@@ -240,8 +240,14 @@ test("photo endpoint processes real image bytes and dimensions", async ({ page }
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toBe("image/jpeg");
 
-  const metadata = await sharp(await response.body()).metadata();
-  expect(metadata).toMatchObject({ format: "jpeg", width: 364, height: 482 });
+  const output = await response.body();
+  const metadata = await sharp(output).metadata();
+  expect(metadata).toMatchObject({ format: "jpeg", width: 354, height: 472 });
+  const { data: borderPixel } = await sharp(output)
+    .extract({ left: 20, top: 2, width: 1, height: 1 })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  expect(Math.max(...borderPixel)).toBeLessThan(20);
 
   const reprocessed = await page.request.post("/api/fotos/processar", {
     headers: { origin },
@@ -283,15 +289,14 @@ test("Jornada opens validation directly and preserves administrative tabs", asyn
   await entry.click();
   await expect(page).toHaveURL(/\/jornada\/validar(?:\?|$)/, { timeout: 30_000 });
   const tabs = page.getByRole("navigation", { name: "Ferramentas de Jornada" });
-  await expect(tabs.getByRole("link", { name: "Validar", exact: true })).toHaveAttribute("aria-current", "page");
-  for (const name of ["Regras", "Códigos", "Histórico"]) {
-    await expect(tabs.getByRole("link", { name, exact: true })).toHaveCount(0);
-  }
+  await expect(page.getByRole("heading", { name: "Validar jornadas.", exact: true })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
   await loginAsAdmin(page);
   await page.goto("/jornada/validar");
   for (const name of ["Validar", "Regras", "Códigos", "Histórico"]) {
     await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible();
   }
+  await expect(tabs.getByRole("link", { name: "Validar", exact: true })).toHaveAttribute("aria-current", "page");
   await tabs.getByRole("link", { name: "Regras", exact: true }).click();
   // The isolated development server compiles this route on its first visit.
   await expect(page).toHaveURL(/\/jornada\/regras(?:\?|$)/, { timeout: 30_000 });
