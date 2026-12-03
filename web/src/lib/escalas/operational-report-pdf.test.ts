@@ -138,6 +138,26 @@ describe("optional operational PDF", () => {
     expect(pages[0].text).not.toContain("Pessoa sintética");
   });
 
+  it("draws both work blocks in the original first-block color and keeps the interval distinct", async () => {
+    const workspace = fixture();
+    workspace.input.employees = workspace.input.employees.slice(0, 1);
+    workspace.input.assignments = workspace.input.assignments.slice(0, 1);
+    const options = operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision,
+      month: "2026-12", sections: ["coverage-map", "presence"], date: "2026-12-01" });
+    const drawRectangle = vi.spyOn(PDFPage.prototype, "drawRectangle");
+    try {
+      await exportOperationalReportPdf(buildOperationalReport(workspace, options));
+      const rectangles = drawRectangle.mock.calls.map(([part]) => part);
+      const bars = (height: number, red: number, green: number, blue: number) => rectangles.filter(part =>
+        part?.height === height && part.color?.type === "RGB" && part.color.red === red && part.color.green === green && part.color.blue === blue);
+      for (const height of [13, 10]) {
+        expect(bars(height, 0.05, 0.43, 0.37)).toHaveLength(2);
+        expect(bars(height, 0.64, 0.34, 0.10)).toHaveLength(1);
+        expect(bars(height, 0.34, 0.30, 0.62)).toHaveLength(0);
+      }
+    } finally { drawRectangle.mockRestore(); }
+  });
+
   it("adds a worker timeline after the aggregate map with real markings, without repeating the nominal table", async () => {
     const workspace = fixture();
     workspace.input.employees = workspace.input.employees.slice(0, 3);

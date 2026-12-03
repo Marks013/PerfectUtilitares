@@ -92,7 +92,7 @@ describe("read-only operational report adapter", () => {
     const options = operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision,
       month: "2026-12", sections: ["coverage-map", "presence"], date: "2026-12-02" });
     const result = buildOperationalReport(workspace, options);
-    expect(result.coverageMap?.windows).toMatchObject([
+    expect(result.coverageMaps[0]?.map.windows).toMatchObject([
       { start: 0, end: 30, meal: 1 }, { start: 30, end: 240, first: 0, later: 1 },
     ]);
     expect(result.presence.find(row => row.employeeId === "a")?.segments).toEqual([

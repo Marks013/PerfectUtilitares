@@ -26,7 +26,12 @@ describe("seletor do PDF operacional", () => {
     expect(html).toContain('value="2026-12-31"');
     expect(html).not.toContain('value="2026-12-12"');
     expect(html).toMatch(/<details(?![^>]*\sopen)[^>]*><summary[^>]*>Outros relatórios e seções<\/summary>/);
-    expect(html).toMatch(/<details(?![^>]*\sopen)[^>]*><summary[^>]*>Filtrar setores \(opcional\)<\/summary>/);
+    expect(html).toContain("<legend>Setores do mapa</legend>");
+    expect(html).toContain("Cada setor começa em uma nova página do mesmo PDF.");
+    expect(html).toMatch(/<input[^>]*type="radio"[^>]*checked=""[^>]*\/> Todos os setores<\/label>/);
+    expect(html).toMatch(/<input(?:(?!checked)[^>])*type="radio"(?:(?!checked)[^>])*\/> Escolher setores<\/label>/);
+    expect(html).toContain("Gerar PDF do mapa");
+    expect(html.indexOf("Setores do mapa")).toBeLessThan(html.indexOf("Outros relatórios e seções"));
     expect(html).toContain("Mínimo cadastrado e referência estimada aparecem separados");
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*checked=""[^>]*\/><span>Incluir linha do tempo por colaborador<\/span>/);
     expect(html.indexOf("Incluir linha do tempo por colaborador")).toBeLessThan(html.indexOf("Outros relatórios e seções"));
@@ -50,6 +55,8 @@ describe("seletor do PDF operacional", () => {
     expect(html).not.toContain("Dia do mapa de cobertura");
     expect(html).not.toContain("Mapa de cobertura e turnos");
     expect(html).not.toContain("Incluir linha do tempo por colaborador");
+    expect(html).not.toContain("Setores do mapa");
+    expect(html).toContain("Filtrar setores (opcional)");
   });
 
   it("não oferece download de um rascunho que precisa sincronizar a equipe", () => {

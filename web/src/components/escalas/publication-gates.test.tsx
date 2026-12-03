@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { renderAsAdministrator } from "./access-test-support";
 import { EscalaAccessProvider } from "./access-context";
 import { describe, expect, it, vi } from "vitest";
+import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { Publication } from "./publication";
 import { newEmployee, newInput } from "./workspace-model";
@@ -24,14 +25,14 @@ function fixture(): EscalaWorkspace {
 }
 
 function render(options: { workspace?: EscalaWorkspace; dirty?: boolean; busy?: boolean; outdated?: boolean;
-  candidatePending?: boolean; canUseCandidate?: boolean; anonymous?: boolean } = {}) {
+  candidatePending?: boolean; canUseCandidate?: boolean; anonymous?: boolean; access?: EscalaClientAccess } = {}) {
   const workspace = options.workspace ?? fixture();
   const publication = <Publication workspace={workspace} validation={workspace.validation}
     dirty={options.dirty ?? false} busy={options.busy ?? false} outdated={options.outdated ?? false}
     onPublish={vi.fn()} onReopen={vi.fn()} candidatePending={options.candidatePending}
     canUseCandidate={options.canUseCandidate} onUseCandidate={vi.fn()} />;
-  return options.anonymous
-    ? renderToStaticMarkup(<EscalaAccessProvider value={null}>{publication}</EscalaAccessProvider>)
+  return options.anonymous || options.access
+    ? renderToStaticMarkup(<EscalaAccessProvider value={options.access ?? null}>{publication}</EscalaAccessProvider>)
     : renderAsAdministrator(publication);
 }
 
@@ -137,6 +138,38 @@ describe("publication accessibility guidance", () => {
     const published = fixture();
     published.status = "PUBLISHED";
     expect(approval(render({ workspace: published }))).toContain("Esta revisão publicada permanece congelada.");
+  });
+
+  it("identifies the unmarked employee and missing sector references beside the disabled confirmation", () => {
+    const workspace = fixture();
+    const validation = workspace.validation;
+    if (!validation) throw new Error("Expected synthetic validation");
+    workspace.input.scheduleWorkbookDates = ["2026-11-04", "2026-11-28"];
+    workspace.validation = { ...validation, readyToPublish: false, issues: [
+      { code: "DAY_PENDING", severity: "PENDING", message: "Dia sem definição.", employeeId: "p", date: "2026-11-28" },
+      ...["Caixa", "Padaria", "Reposição", "Açougue"].map(sector => ({
+        code: "COVERAGE_PENDING", severity: "PENDING" as const, message: `Setor ${sector}: sem cobertura.`,
+      })),
+      { code: "POLICY_PENDING", severity: "WARNING", message: "Referência documental." },
+    ] };
+    const area = approval(render({ workspace }));
+    expect(area).toContain("28/11/2026 · Pessoa sintética");
+    expect(area).toContain("Confira a planilha e ajuste somente os dias indicados na grade");
+    expect(area).toContain("Setores sem referência de cobertura (4)");
+    expect(area).toContain("Setor Caixa: sem cobertura.");
+    expect(area).toContain("Veja os demais em Conferir avisos e orientações (1).");
+    expect(area).not.toContain("Referência documental.");
+    expect(area).toContain("Abra Cobertura para revisar as estimativas");
+    expect(area).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
+    expect(area).toMatch(/<button[^>]*aria-describedby="escala-publication-guidance escala-publication-blockers"[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
+
+    const operator = approval(render({ workspace, access: {
+      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.publish"] }],
+    } }));
+    expect(operator).toContain("Peça ao administrador para conferir a cobertura");
+    expect(operator).not.toContain("Abra Cobertura para revisar as estimativas");
+    expect(approval(render({ workspace, dirty: true }))).not.toContain("Setores sem referência");
   });
 
   it("does not present an empty roster or reference-only scenario as publishable", () => {

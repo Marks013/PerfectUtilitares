@@ -10,8 +10,16 @@ import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, Schedu
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
 import type { EscalaInput, EscalaIssue } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
+
+function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
+  const registrations = new Map(rows.map(row => [row.registration, row.line]));
+  return new Map(input.employees.flatMap(person => {
+    const line = registrations.get(person.registration);
+    return line === undefined ? [] : [[person.id, line] as const];
+  }));
+}
 
 function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
@@ -24,17 +32,23 @@ function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<R
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;
-  const registrations = new Map(rows.map(row => [row.registration, row.line]));
-  const lines = new Map(after.employees.flatMap(person => {
-    const line = registrations.get(person.registration);
-    return line === undefined ? [] : [[person.id, line] as const];
-  }));
-  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines);
+  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], workbookEmployeeLines(after, rows));
   const count = details.issues.length;
   const message = count === 0 ? "A importação encontrou conflitos com o planejamento."
     : count === 1 ? "A importação encontrou conflitos em uma linha."
     : `A importação encontrou conflitos em ${count} linhas.`;
   throw new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
+}
+
+function workbookPublicationIssues(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
+  const lines = workbookEmployeeLines(input, rows);
+  const people = new Map(input.employees.map(person => [person.id, person]));
+  const issues = validateSavedEscala(input).issues.filter(issue => issue.severity !== "WARNING").map(issue => {
+    if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
+    const person = people.get(issue.employeeId);
+    return person ? { ...issue, message: `${person.name} (matrícula ${person.registration}). ${issue.message}` } : issue;
+  });
+  return issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined;
 }
 
 export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
@@ -70,8 +84,10 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates, [...catalog]]));
   if (plan.stats.legacyPrefix) proof.update(JSON.stringify(plan.stats.legacyPrefix));
   const previewId = proof.digest("hex");
-  const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges };
   if (command.action === "PREVIEW") {
+    const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
+      publicationIssues: workbookPublicationIssues(next, rows),
+    };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
     return { preview };
   }

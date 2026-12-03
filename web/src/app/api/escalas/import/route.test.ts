@@ -65,8 +65,75 @@ function scheduleFixture(branchCode = "06"): EscalaWorkspace {
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
+async function useRealWorkbookSave(current: EscalaWorkspace) {
+  const createdAt = new Date(current.updatedAt);
+  workbookDb.escalaWorkspace.findFirst.mockResolvedValue({
+    id: current.id, tenantId: "t1", branchCode: current.input.branchCode, branchName: current.input.branchName,
+    startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status, updatedAt: createdAt,
+  });
+  workbookDb.escalaWorkspace.updateMany.mockResolvedValue({ count: 1 });
+  workbookDb.escalaRevision.findUnique.mockResolvedValue({
+    input: current.input, revision: current.revision, status: current.status, createdAt, approvedPolicyVersionId: null,
+  });
+  workbookDb.escalaWorkforce.findUnique.mockResolvedValue(null);
+  mocks.workspace.mockResolvedValue(current);
+  const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
+  mocks.save.mockImplementation(real.saveEscala);
+}
+
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it.each([true, false])("previews only publication blockers in the imported December range, with the employee in the XLSX=%s", async inWorksheet => {
+    const current = scheduleFixture(), dates = dateRange("2026-12-13", "2026-12-31"), missing = "2026-12-28";
+    const shiftId = current.input.shifts[0].id;
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = Array.from({ length: 10 }, (_, index) => ({
+      ...newEmployee(42, shiftId), id: `p${index}`, registration: `000${index}`, name: `Pessoa sintética ${index}`,
+      role: "Operador", sector: `Setor sintético ${index}`, activeFrom: "2026-12-01", scheduleMode: "TIMED",
+    }));
+    current.input.assignments = current.input.employees.flatMap(({ id }) => dates
+      .filter(date => id !== "p0" || date !== missing)
+      .map(date => ({ employeeId: id, date, kind: "ABSENCE" as const, locked: false })));
+    const editable: EscalaAssignment = { employeeId: "p1", date: "2026-12-14", kind: "OFF", locked: false };
+    current.input.assignments = current.input.assignments.filter(day => day.employeeId !== editable.employeeId || day.date !== editable.date);
+    current.input.demands = [{ id: "estimated", date: missing, sector: current.input.employees[0].sector, start: 480, end: 600, minimum: 1, estimated: true }];
+    const source = structuredClone(current);
+    if (!inWorksheet) source.input.employees = source.input.employees.slice(1);
+    source.input.assignments.push(editable);
+    source.input.scheduleWorkbookDates = dates;
+    await useRealWorkbookSave(current);
+    const [first, , second] = current.input.shifts[0].segments;
+    mocks.catalog.mockResolvedValue({ code: 1501, firstIn: first.start, firstOut: first.end,
+      secondIn: second.start, secondOut: second.end, archivedAt: null });
+
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    const response = await POST(scheduleUpload(file, command));
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(body.preview.dateRanges).toEqual([{ from: dates[0], to: dates.at(-1) }]);
+    const { issues, general = [] } = scheduleWorkbookDiagnosticsSchema.parse(body.preview.publicationIssues);
+    const checks = [...issues.flatMap(issue => issue.checks ?? []), ...general];
+    const blank = { title: "Dia sem marcação", dates: [missing] };
+    expect(checks.filter(check => check.title === blank.title)).toEqual([expect.objectContaining(blank)]);
+    if (inWorksheet) expect(issues).toMatchObject([{ line: 5, checks: [blank] }]);
+    else expect(general).toContainEqual(expect.objectContaining({ ...blank, message: expect.stringContaining("Pessoa sintética 0 (matrícula 0000)") }));
+    expect(general.filter(check => check.title === "Falta referência de cobertura")).toHaveLength(10);
+    expect(checks.every(check => check.dates?.every(date => dates.includes(date)) ?? true)).toBe(true);
+    expect(checks.some(check => check.message.includes("sem presença horária conhecida") || check.message.includes("estimativa 1"))).toBe(false);
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+    const applied = await POST(scheduleUpload(file, {
+      ...command, action: "APPLY", previewId: body.preview.previewId, confirmNewShifts: false,
+    }));
+    expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace).toMatchObject({ revision: 5, status: "DRAFT", input: { scheduleWorkbookDates: dates,
+      assignments: expect.arrayContaining([editable]) }, validation: { readyToPublish: false } });
+    expect(workspace.validation.issues.filter((issue: { code: string }) => issue.code === "DAY_PENDING"))
+      .toEqual([expect.objectContaining({ date: missing })]);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
 
   it.each(["2026-12-24", "2026-12-25", "2026-12-26"])("respects the holiday itself when importing a variable rest on %s", async date => {
     const current = scheduleFixture(), holiday = "2026-12-25";
@@ -77,19 +144,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     const rest = { employeeId: "p1", date, kind: "OFF" as const, locked: false };
     current.input.assignments = [{ ...rest, kind: "DUTY" }];
     const source = { ...current, input: { ...current.input, assignments: [rest], scheduleWorkbookDates: [date] } };
-    const createdAt = new Date(current.updatedAt);
-    workbookDb.escalaWorkspace.findFirst.mockResolvedValue({
-      id: current.id, tenantId: "t1", branchCode: current.input.branchCode, branchName: current.input.branchName,
-      startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status, updatedAt: createdAt,
-    });
-    workbookDb.escalaWorkspace.updateMany.mockResolvedValue({ count: 1 });
-    workbookDb.escalaRevision.findUnique.mockResolvedValue({
-      input: current.input, revision: current.revision, status: current.status, createdAt, approvedPolicyVersionId: null,
-    });
-    workbookDb.escalaWorkforce.findUnique.mockResolvedValue(null);
-    mocks.workspace.mockResolvedValue(current);
-    const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
-    mocks.save.mockImplementation(real.saveEscala);
+    await useRealWorkbookSave(current);
 
     const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
     const preview = await POST(scheduleUpload(file, command));

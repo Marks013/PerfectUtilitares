@@ -74,8 +74,7 @@ function clockBands(input: EscalaInput, date: string, selected: ReadonlySet<stri
   return bands;
 }
 
-export function operationalCoverageBands(source: EscalaInput, date: string, selected: ReadonlySet<string>) {
-  const bands = clockBands(projectDay(source, date, selected), date, selected);
+function labeledCoverageBands(bands: ReadonlyMap<string, TimingBand[]>) {
   const labeled = new Map<string, OperationalClockBand[]>();
   for (const [id, ranges] of bands) labeled.set(id, ranges.map(({ start, end, category }): OperationalClockBand =>
     category === "first" || category === "later" ? { start, end, kind: "WORK", block: category === "first" ? "FIRST" : "LATER" }
@@ -83,7 +82,7 @@ export function operationalCoverageBands(source: EscalaInput, date: string, sele
   return labeled;
 }
 
-function buildWindows(input: EscalaInput, date: string, selected: ReadonlySet<string>) {
+function buildWindows(input: EscalaInput, date: string, bands: ReadonlyMap<string, TimingBand[]>) {
   const eventKeys = new Map<number, Event[]>();
   const push = (minute: number, event: Event) => {
     const events = eventKeys.get(minute) ?? [];
@@ -91,7 +90,9 @@ function buildWindows(input: EscalaInput, date: string, selected: ReadonlySet<st
   };
   let firstEntry: number | null = null, lastExit: number | null = null;
   const peakBySector = new Map<string, number>();
-  for (const [employeeId, ranges] of clockBands(input, date, selected)) {
+  const employeeSector = new Map(input.employees.map(person => [person.id, person.sector]));
+  for (const [employeeId, ranges] of bands) {
+    if (!employeeSector.has(employeeId)) continue;
     for (const { start, end, category } of ranges) {
       if (category === "first" || category === "later") {
         firstEntry = Math.min(firstEntry ?? start, start);
@@ -109,7 +110,6 @@ function buildWindows(input: EscalaInput, date: string, selected: ReadonlySet<st
   }
   const minutes = [...eventKeys.keys()].sort((a, b) => a - b);
   const active = byCategory(() => new Map<string, number>());
-  const employeeSector = new Map(input.employees.map(person => [person.id, person.sector]));
   const windows: CoverageMapWindow[] = [];
   for (let i = 0; i < minutes.length - 1; i++) {
     const start = minutes[i], end = minutes[i + 1];
@@ -159,11 +159,9 @@ function selectWindow(windows: CoverageMapWindow[], score: (window: CoverageMapW
     || score(window) === score(best) && window.end - window.start > best.end - best.start ? window : best, null);
 }
 
-/** Display-only daily view: schedule volume is never used as a stand-in for needed staffing. */
-export function buildOperationalCoverageMap(source: EscalaInput, date: string, selected: ReadonlySet<string>): OperationalCoverageMap {
+function prepareCoverageDay(source: EscalaInput, date: string, selected: ReadonlySet<string>) {
   const input = projectDay(source, date, selected);
   const closed = input.policy.closedDates.includes(date);
-  const { windows, firstEntry, lastExit, peakBySector } = buildWindows(input, date, selected);
   const hasReference = input.demands.some(demand => demand.minimum > 0);
   // Compare the full saved input against its own basis before selecting sectors; filtering first would invalidate estimates.
   const coverage = !closed && hasReference ? analyzeCoverage(source, source, { dates: [date], details: true, referenceOrigin: "PERSISTED" }) : null;
@@ -171,8 +169,17 @@ export function buildOperationalCoverageMap(source: EscalaInput, date: string, s
   // hours-only roster must remain an empty/partial day, not turn into a reference-only view.
   const daily = analyzeOperational({ ...input, generationMode: "DAYS_AND_HOURS" }, { dates: [date] });
   const scenarios = new Map(coverage?.sectors.map(row => [row.sector, row]));
+  return { input, closed, bands: clockBands(input, date, selected), coverage, daily, scenarios };
+}
+
+function summarizeCoverageDay(day: ReturnType<typeof prepareCoverageDay>, date: string, sector: string): OperationalCoverageMap {
+  const { input, closed, bands, coverage, daily, scenarios } = day;
+  const demands = input.demands.filter(demand => demand.sector === sector);
+  const employees = input.employees.filter(person => person.sector === sector);
+  const { windows, firstEntry, lastExit, peakBySector } = buildWindows({ ...input, employees, demands }, date, bands);
+  const days = daily.days.filter(day => day.sector === sector);
   const demandPeaks: CoverageMapSignal[] = [];
-  const sectors = daily.days.filter(day => selected.has(day.sector)).map(day => {
+  const sectors = days.map(day => {
     const scenario = scenarios.get(day.sector);
     const details = scenario?.details ?? [];
     const demand = strongest(details.flatMap(slice => [signal(day.sector, slice, "CONFIRMED", "demand"), signal(day.sector, slice, "ESTIMATED", "demand")]));
@@ -183,7 +190,7 @@ export function buildOperationalCoverageMap(source: EscalaInput, date: string, s
       incomplete: day.status === "PARTIAL" || (scenario?.unknownPersonDays ?? 0) > 0 || scenario?.confirmed?.peakMissing === null };
   });
   const groupCounts = new Map<string, number>();
-  for (const day of daily.days) for (const group of day.shiftGroups) if (group.knownWorkPersonMinutes > 0) {
+  for (const day of days) for (const group of day.shiftGroups) if (group.knownWorkPersonMinutes > 0) {
     groupCounts.set(group.shiftId, (groupCounts.get(group.shiftId) ?? 0) + group.people);
   }
   const shifts = input.shifts.filter(shift => groupCounts.has(shift.id)).map(shift => ({
@@ -192,10 +199,19 @@ export function buildOperationalCoverageMap(source: EscalaInput, date: string, s
     breaks: shift.segments.filter(part => part.kind !== "WORK").map(({ start, end, kind }) => ({ start, end, paid: kind === "PAID_BREAK" })).sort(compareClock),
   })).sort((a, b) => compareClock(a.periods[0], b.periods[0]) || compareSectors(a.label, b.label));
   return { date, start: windows[0]?.start ?? null, end: windows.at(-1)?.end ?? null, firstEntry, lastExit, closed,
-    incomplete: sectors.some(row => row.incomplete), staleEstimate: Boolean(coverage && input.demands.some(demand => demand.estimated === true && demand.minimum > 0)
+    incomplete: sectors.some(row => row.incomplete), staleEstimate: Boolean(coverage && demands.some(demand => demand.estimated === true && demand.minimum > 0)
       && (coverage.basis.status === "MISSING" || coverage.basis.status === "STALE")),
     windows, peak: selectWindow(windows.filter(window => window.present > 0), window => window.present),
     pausePeak: selectWindow(windows.filter(window => window.meal + window.paidPause > 0), window => window.meal + window.paidPause),
     lowest: selectWindow(windows, window => -window.present), critical: strongest(sectors.map(row => row.critical)),
     margin: strongest(sectors.map(row => row.margin)), demandPeak: strongest(demandPeaks), sectors, shifts };
+}
+
+/** Evaluate clocks and saved coverage once, then keep presentation and totals scoped to each sector. */
+export function buildOperationalCoverageMaps(source: EscalaInput, date: string, sectors: readonly string[]) {
+  const day = prepareCoverageDay(source, date, new Set(sectors));
+  return {
+    maps: sectors.map(sector => ({ sector, map: summarizeCoverageDay(day, date, sector) })),
+    bands: labeledCoverageBands(day.bands),
+  };
 }

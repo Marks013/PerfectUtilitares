@@ -1,7 +1,7 @@
 "use client";
 
 import { operationalDates } from "@/lib/escalas/dates";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type SetStateAction } from "react";
 import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, reportDateRequired, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
 import { operationalReportContext } from "@/lib/escalas/operational-report-context";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -32,6 +32,8 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
   useEffect(() => { void context; setStage("ready"); setMessage(""); return () => { activeRequest.current?.abort(); activeRequest.current = null; inFlight.current = false; }; }, [context]);
   const [sections, setSections] = useState<OperationalReportSection[]>(() => hasRoster ? [...mapWithTimeline] : [...OPERATIONAL_REPORT_PRESETS.references.sections]);
   const [selectedSectors, setSelectedSectors] = useState<string[]>([]);
+  const [mapSectors, setMapSectors] = useState<string[] | null>(null);
+  const mapSectorId = useId();
   const [date, setDate] = useState("");
   const [stage, setStage] = useState<"ready" | "processing" | "done" | "warning" | "error">("ready");
   const [message, setMessage] = useState("");
@@ -39,6 +41,8 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
   const selectedValidSectors = selectedSectors.filter(sector => sectors.includes(sector));
   const usesDate = reportDateRequired(selected);
   const isMap = selected.includes("coverage-map");
+  const selectedMapSectors = mapSectors?.filter(sector => sectors.includes(sector)) ?? [];
+  const mapSectorsMissing = isMap && mapSectors !== null && !selectedMapSectors.length;
   const defaultDate = usesDate ? dates.find(day => !input.policy.closedDates.includes(day)) ?? dates[0] ?? "" : "";
   const selectedDate = dates.includes(date) ? date : defaultDate;
   function preset(key: keyof typeof OPERATIONAL_REPORT_PRESETS) {
@@ -50,9 +54,13 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
     setSections(previous => enabled ? [...new Set([...previous, section])] : previous.filter(value => value !== section));
     setStage("ready"); setMessage("");
   }
+  function chooseMapSectors(next: SetStateAction<string[] | null>) {
+    setMapSectors(next);
+    setStage("ready"); setMessage("");
+  }
   async function download() {
-    if (inFlight.current || disabled || needsSync || !reportContext) return;
-    const parsed = operationalReportOptionsSchema.safeParse({ workspaceId: workspace.id, revision: workspace.revision, month, format: "pdf", sections: selected, sectors: selectedValidSectors,
+    if (inFlight.current || disabled || needsSync || !reportContext || mapSectorsMissing) return;
+    const parsed = operationalReportOptionsSchema.safeParse({ workspaceId: workspace.id, revision: workspace.revision, month, format: "pdf", sections: selected, sectors: isMap ? selectedMapSectors : selectedValidSectors,
       ...(selectedDate && (usesDate || selected.includes("coverage")) ? { date: selectedDate } : {}) });
     if (!parsed.success) { setStage("warning"); setMessage(parsed.error.issues[0]?.message ?? "Confira as opções do relatório."); return; }
     const issues = validateOperationalReportSelection(parsed.data, reportContext);
@@ -103,6 +111,22 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
             {dates.map(day => <option key={day} value={day}>{day.split("-").reverse().join("/")}</option>)}
           </select>}
         </Field>}
+        {isMap && sectors.length > 0 && <fieldset className={styles.stackSmall} aria-describedby={`${mapSectorId}-hint`}>
+          <legend>Setores do mapa</legend>
+          <p id={`${mapSectorId}-hint`} className={styles.muted}>Cada setor começa em uma nova página do mesmo PDF.</p>
+          <div className={styles.actions}>
+            <label className={styles.check}><input className={styles.checkInput} type="radio" name={mapSectorId} checked={mapSectors === null}
+              onChange={() => chooseMapSectors(null)} /> Todos os setores</label>
+            <label className={styles.check}><input className={styles.checkInput} type="radio" name={mapSectorId} checked={mapSectors !== null}
+              onChange={() => chooseMapSectors([])} /> Escolher setores</label>
+          </div>
+          {mapSectors !== null && <>
+            <div className={styles.actions}>{sectors.map(sector => <Check key={sector} label={sector} checked={selectedMapSectors.includes(sector)}
+              onChange={enabled => chooseMapSectors(previous => enabled ? [...(previous ?? []), sector] : (previous ?? []).filter(value => value !== sector))} />)}</div>
+            <p role="status" className={styles.muted}>{!selectedMapSectors.length ? "Marque ao menos um setor." : selectedMapSectors.length === 1
+              ? "1 setor selecionado." : `${selectedMapSectors.length} setores selecionados.`}</p>
+          </>}
+        </fieldset>}
         {isMap && available.includes("presence") && <Check label="Incluir linha do tempo por colaborador"
           checked={selected.includes("presence")} onChange={enabled => toggleSection("presence", enabled)} />}
         <details className={styles.disclosure}>
@@ -118,11 +142,11 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
                 onChange={enabled => toggleSection(section, enabled)} />)}</fieldset>
           </div>
         </details>
-        {sectors.length > 0 && <details className={styles.disclosure}>
+        {!isMap && sectors.length > 0 && <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Filtrar setores{selectedValidSectors.length ? ` (${selectedValidSectors.length} selecionado${selectedValidSectors.length === 1 ? "" : "s"})` : " (opcional)"}</summary>
           <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}><legend className="sr-only">Setores do relatório</legend><p className={styles.muted}>Sem seleção, inclui todos os setores.</p>{sectors.map(sector => <label key={sector} className={styles.check}><input className={styles.checkInput} type="checkbox" checked={selectedValidSectors.includes(sector)} onChange={event => { setSelectedSectors(previous => event.target.checked ? [...previous, sector] : previous.filter(value => value !== sector)); setStage("ready"); setMessage(""); }} /> {sector}</label>)}</fieldset>
         </details>}
-        <div className={styles.actions}><button type="button" className={primaryClass} disabled={!month || !selected.length || (usesDate && !selectedDate)} onClick={download}>Gerar PDF operacional</button></div>
+        <div className={styles.actions}><button type="button" className={primaryClass} disabled={!month || !selected.length || (usesDate && !selectedDate) || mapSectorsMissing} onClick={download}>{isMap ? "Gerar PDF do mapa" : "Gerar PDF operacional"}</button></div>
       </fieldset>
       {needsSync ? <p className={styles.muted}><a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a></p>
         : disabled && <p className={styles.muted}>Aguarde o salvamento e a conclusão da operação atual.</p>}

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { coverageBasis } from "./automatic-coverage";
-import { buildOperationalCoverageMap, operationalCoverageBands } from "./operational-coverage-map";
+import { buildOperationalCoverageMaps } from "./operational-coverage-map";
 import type { EscalaInput } from "./types";
 
-const date = "2026-12-02", previous = "2026-12-01", sectors = new Set(["Caixa"]);
+const date = "2026-12-02", previous = "2026-12-01", sectors = ["Caixa"];
 const make = () => {
   const input = newInput("07", "Filial de teste", "2026-12", 42);
   input.shifts = [{ id: "split", name: "Principal", segments: [
@@ -18,7 +18,7 @@ const make = () => {
   input.assignments = input.employees.map(person => ({ date, employeeId: person.id, kind: "WORK", shiftId: "split" }));
   return input;
 };
-const map = (input: EscalaInput) => buildOperationalCoverageMap(input, date, sectors);
+const map = (input: EscalaInput) => buildOperationalCoverageMaps(input, date, sectors).maps[0].map;
 const reference = { id: "target", sector: "Caixa", date, start: 660, end: 840, minimum: 2, estimated: false };
 
 describe("daily operating coverage map", () => {
@@ -64,7 +64,7 @@ describe("daily operating coverage map", () => {
       { start: 720, end: 780, present: 0, first: 0, later: 0, meal: 3, paidPause: 0 },
       { start: 780, end: 1020, present: 3, first: 0, later: 3, meal: 0, paidPause: 0 },
     ]);
-    expect(operationalCoverageBands(input, date, sectors).get("p0")).toEqual([
+    expect(buildOperationalCoverageMaps(input, date, sectors).bands.get("p0")).toEqual([
       { ...parts[0], block: "FIRST" }, parts[1], { ...parts[2], block: "FIRST" }, parts[3], { ...parts[4], block: "LATER" },
     ]);
     input.shifts[0].segments = parts.slice(0, 3);
@@ -136,7 +136,7 @@ describe("daily operating coverage map", () => {
       { kind: "WORK", start: 1455, end: 1500 }, { kind: "BREAK", start: 1500, end: 1530 },
       { kind: "WORK", start: 1530, end: 1680 },
     ];
-    expect(operationalCoverageBands(input, date, sectors).get("p0")).toEqual([
+    expect(buildOperationalCoverageMaps(input, date, sectors).bands.get("p0")).toEqual([
       { start: 0, end: 15, kind: "PAID_BREAK" }, { start: 15, end: 60, kind: "WORK", block: "FIRST" },
       { start: 60, end: 90, kind: "BREAK" }, { start: 90, end: 240, kind: "WORK", block: "LATER" },
     ]);

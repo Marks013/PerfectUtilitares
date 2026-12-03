@@ -25,6 +25,8 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   HOLIDAY_REST: { source: "RULE", title: "Folga em feriado de loja aberta", action: "Confira o calendário configurado e use outro dia para a folga semanal, conforme a regra da filial." },
   HOLIDAY_CLOSURE: { source: "RULE", title: "Feriado de loja fechada", action: "Mantenha FE no feriado. Use F apenas para a folga semanal." },
   CLOSED_DATE: { source: "RULE", title: "Trabalho em dia de fechamento", action: "Retire o trabalho da data fechada ou confira o calendário aprovado da filial." },
+  DAY_PENDING: { source: "DRAFT", title: "Dia sem marcação", action: "Defina trabalho, folga ou afastamento para esta data na grade." },
+  COVERAGE_PENDING: { source: "DRAFT", title: "Falta referência de cobertura", action: "Confira as faixas de cobertura com o responsável pela configuração da filial." },
   COVERAGE_DEFICIT: { source: "RULE", title: "Cobertura mínima da filial", action: "Confira a equipe e os horários previstos na faixa indicada. O mínimo foi cadastrado na filial." },
   VARIABLE_REST_PATTERN_FIXED: { source: "DRAFT", title: "Folgas repetidas no cadastro variável", action: "Se os dias forem fixos, confira o cadastro. Se forem variáveis, redistribua as folgas nessas semanas." },
 };
@@ -75,7 +77,7 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
   const byLine = new Map<number | undefined, Map<string, ScheduleWorkbookConflict>>();
   for (const issue of compactConflicts(issues)) {
     const line = issue.employeeId ? lines.get(issue.employeeId) : undefined;
-    const remedy = remedies[issue.code] ?? { title: "Conflito com o planejamento", source: "DRAFT" as const };
+    const remedy = remedies[issue.code] ?? { title: issue.severity === "PENDING" ? "Pendência do rascunho" : "Conflito com o planejamento", source: "DRAFT" as const };
     const historyDate = issue.periodStart && [issue.periodStart, issue.date].find(date => date && !scope.has(date));
     const dates = issue.date && !issue.periodEnd && !issue.periodStart ? [issue.date] : undefined;
     let message = issue.message;

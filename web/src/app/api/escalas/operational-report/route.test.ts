@@ -75,6 +75,45 @@ describe("GET daily coverage map", () => {
     expect(current).toEqual(before);
   });
 
+  it("downloads a single daily PDF with a separate map and timeline for each selected sector", async () => {
+    const current = await mocks.get();
+    current.input.employees.push(
+      { ...current.input.employees[0], id: "b", registration: "02", name: "Pessoa do setor B", sector: "Setor B" },
+      { ...current.input.employees[0], id: "c", registration: "03", name: "Pessoa do setor C", sector: "Setor C" },
+    );
+    current.input.assignments.push(
+      { employeeId: "b", date: "2026-12-01", kind: "WORK", shiftId: "day" },
+      { employeeId: "c", date: "2026-12-01", kind: "WORK", shiftId: "day" },
+    );
+    const url = new URL(coverageMapRequest("2026-12-01").url);
+    url.searchParams.append("sector", "Setor B");
+    url.searchParams.append("section", "presence");
+    const response = await GET(new Request(url));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="mapa-cobertura-06-2026-12-01-r19.pdf"');
+
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"), task = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
+    try {
+      const document = await task.promise;
+      const pages = await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
+        const content = await (await document.getPage(index + 1)).getTextContent();
+        return content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
+      }));
+      const maps = pages.filter(page => page.includes("Mapa de cobertura e turnos"));
+      expect(maps.some(page => page.includes("Setor A") && page.includes("01/12/2026"))).toBe(true);
+      expect(maps.some(page => page.includes("Setor B") && page.includes("01/12/2026"))).toBe(true);
+      expect(maps.every(page => !page.includes("Setor A") || !page.includes("Setor B"))).toBe(true);
+      for (const [name, sector, otherSector] of [["Pessoa sintética", "Setor A", "Setor B"], ["Pessoa do setor B", "Setor B", "Setor A"]]) {
+        const timeline = pages.filter(page => page.includes(name));
+        expect(timeline.length).toBeGreaterThan(0);
+        expect(timeline.every(page => page.includes(sector) && !page.includes(otherSector))).toBe(true);
+      }
+      expect(pages.join(" ")).not.toMatch(/Setor C|Pessoa do setor C/);
+    } finally { await task.destroy(); }
+  });
+
   it("includes only timed workers from the requested sector and day, even if an omitted name cannot be rendered", async () => {
     const current = await mocks.get();
     current.input.employees.push({ ...current.input.employees[0], id: "b", name: "Pessoa fora do filtro", sector: "Setor B" },

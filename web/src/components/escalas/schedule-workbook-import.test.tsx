@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { WorkbookError, WorkbookPreviewPeriod } from "./schedule-workbook-import";
+import { WorkbookError, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
 
 describe("período na prévia da importação de escala", () => {
   const dateRanges = [{ from: "2026-12-13", to: "2026-12-31" }];
@@ -22,6 +22,22 @@ describe("período na prévia da importação de escala", () => {
 });
 
 describe("diagnósticos da importação de escala", () => {
+  it("mostra pendências com data e setor separadas de erros que bloqueiam a importação", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: [{ line: 5, message: "Confira a linha.", checks: [{ source: "DRAFT", title: "Dia sem marcação",
+        message: "Dia ainda sem trabalho, folga ou afastamento.", dates: ["2026-12-28"] }] }],
+      general: [{ source: "DRAFT", title: "Falta referência de cobertura",
+        message: "Setor Caixa: 1 data sem referência.", dates: ["2026-12-28"] }],
+    });
+    const html = renderToStaticMarkup(<WorkbookPublicationNotice diagnostics={diagnostics} />);
+    expect(html).toContain("Pendências antes da aprovação interna.");
+    expect(html).toContain("Você pode aplicar a planilha ao rascunho.");
+    expect(html).toContain("Linha 5");
+    expect(html).toContain("28/12/2026");
+    expect(html).toContain("Setor Caixa");
+    expect(html).not.toContain('role="alert"');
+  });
+
   it("conserva o alerta do servidor e mostra todos os motivos junto à linha com origem, datas e ação", () => {
     const message = "Confira uma linha e a cobertura da filial.";
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({

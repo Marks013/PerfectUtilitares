@@ -64,24 +64,41 @@ function WorkbookIssueDetails({ issue }: { issue: WorkbookIssue }) {
   </div>;
 }
 
-export function WorkbookError({ message, diagnostics }: ImportError) {
-  const alert = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { alert.current?.focus(); }, []);
+function WorkbookDiagnosticsDetails({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
   const issuesByLine = new Map<number, WorkbookIssue[]>();
-  for (const issue of diagnostics?.issues ?? []) {
+  for (const issue of diagnostics.issues) {
     const lineIssues = issuesByLine.get(issue.line) ?? [];
     lineIssues.push(issue);
     issuesByLine.set(issue.line, lineIssues);
   }
-  return <div className={`${styles.feedback} ${styles.feedbackError}`}>
-    <p ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
-    {diagnostics?.general?.length ? <WorkbookChecks checks={diagnostics.general} /> : null}
+  return <>
+    {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} /> : null}
     {issuesByLine.size > 0 && <ul className={styles.workbookIssues} aria-label="Linhas para conferir">
       {[...issuesByLine].map(([line, issues]) => <li key={line}>
         <strong>Linha {line}</strong>
         {issues.map(issue => <WorkbookIssueDetails key={JSON.stringify(issue)} issue={issue} />)}
       </li>)}
     </ul>}
+  </>;
+}
+
+export function WorkbookError({ message, diagnostics }: ImportError) {
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { alert.current?.focus(); }, []);
+  return <div className={`${styles.feedback} ${styles.feedbackError}`}>
+    <p ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
+    {diagnostics && <WorkbookDiagnosticsDetails diagnostics={diagnostics} />}
+  </div>;
+}
+
+export function WorkbookPublicationNotice({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
+  return <div className={styles.stackSmall}>
+    <p role="status"><strong>Pendências antes da aprovação interna.</strong>{" "}
+      Você pode aplicar a planilha ao rascunho. Confira os itens abaixo antes de aprovar e publicar a escala.</p>
+    <details className={styles.disclosure}>
+      <summary className={styles.disclosureTrigger}>Ver dias, setores e ajustes pendentes</summary>
+      <WorkbookDiagnosticsDetails diagnostics={diagnostics} />
+    </details>
   </div>;
 }
 
@@ -132,7 +149,10 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       if (action === "PREVIEW") {
         if (!result?.preview?.previewId || !Array.isArray(result.preview.newShifts) || !Array.isArray(result.preview.fixed)
           || !Array.isArray(result.preview.dateRanges) || !result.preview.dateRanges.length) throw new Error("Não foi possível conferir as mudanças.");
-        setPreview(result.preview);
+        const issues = result.preview.publicationIssues === undefined ? undefined
+          : scheduleWorkbookDiagnosticsSchema.safeParse(result.preview.publicationIssues);
+        if (issues && !issues.success) throw new Error("Não foi possível conferir as pendências desta importação.");
+        setPreview({ ...result.preview, publicationIssues: issues?.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); onApplied();
       } else throw new Error("Não foi possível confirmar o resultado. Reabra a escala antes de tentar outra vez.");
@@ -198,6 +218,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
             : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
               checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />}
         </div>}
+        {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
           <button type="button" className={primaryClass} disabled={disabled || busy || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>

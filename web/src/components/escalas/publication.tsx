@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
-import type { EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
-import { responseMessage } from "./workspace-model";
+import { displayDate, responseMessage } from "./workspace-model";
 import { ProcessingBar } from "./workspace-feedback";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { hasHourReferences } from "./generation-mode-option";
@@ -16,6 +16,45 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 type Format = "pdf" | "xlsx";
 type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode };
 const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários" };
+
+function ApprovalBlockers({ issues, workspace, canManageCoverage }: {
+  issues: EscalaIssue[]; workspace: EscalaWorkspace; canManageCoverage: boolean;
+}) {
+  const people = new Map(workspace.input.employees.map(person => [person.id, person.name ? `${person.name} (matrícula ${person.registration})` : person.registration]));
+  const missingDays = issues.filter(issue => issue.code === "DAY_PENDING");
+  const missingCoverage = issues.filter(issue => issue.code === "COVERAGE_PENDING");
+  const otherIssues = issues.filter(issue => issue.code !== "DAY_PENDING" && issue.code !== "COVERAGE_PENDING");
+  const examples = (items: EscalaIssue[], label: (issue: EscalaIssue) => string) => {
+    const unique = [...new Map(items.map(issue => [JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]), issue]))];
+    return <ul className="list-disc pl-5">
+      {unique.slice(0, 3).map(([key, issue]) => <li key={key}>{label(issue)}</li>)}
+      {unique.length > 3 && <li>Veja os demais em Conferir avisos e orientações ({unique.length - 3}).</li>}
+    </ul>;
+  };
+  return <div id="escala-publication-blockers" className={`${styles.stackSmall} text-sm`} aria-live="polite">
+    {missingDays.length > 0 && <div>
+      <p><strong>Dias sem marcação ({missingDays.length})</strong></p>
+      <p>{workspace.input.scheduleWorkbookDates
+        ? "Confira a planilha e ajuste somente os dias indicados na grade, conforme as marcações corretas."
+        : "Confira e preencha os dias indicados na grade."}</p>
+      {examples(missingDays, issue => {
+        const person = issue.employeeId ? people.get(issue.employeeId) : undefined;
+        return [issue.date ? displayDate(issue.date) : undefined, person].filter(Boolean).join(" · ") || issue.message;
+      })}
+    </div>}
+    {missingCoverage.length > 0 && <div>
+      <p><strong>Setores sem referência de cobertura ({missingCoverage.length})</strong></p>
+      <p>{canManageCoverage
+        ? "Abra Cobertura para revisar as estimativas ou informar os mínimos operacionais conhecidos."
+        : "Peça ao administrador para conferir a cobertura dos setores abaixo."}</p>
+      {examples(missingCoverage, issue => issue.date ? issue.message.replaceAll(issue.date, displayDate(issue.date)) : issue.message)}
+    </div>}
+    {otherIssues.length > 0 && <div>
+      <p><strong>Outros ajustes antes de publicar ({otherIssues.length})</strong></p>
+      {examples(otherIssues, issue => issue.date ? `${displayDate(issue.date)} · ${issue.message}` : issue.message)}
+    </div>}
+  </div>;
+}
 
 export function Publication({ workspace, validation, dirty, busy, outdated = false, mode, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate }: {
   workspace: EscalaWorkspace; validation: EscalaValidation | null; dirty: boolean; busy: boolean; outdated?: boolean; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void;
@@ -62,6 +101,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const blocked = busy || outdated || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
   const ready = !referencesOnly && canPublish && !dirty && !blocked && Boolean(validation?.readyToPublish) && !published;
   const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
+  const blockers = !published && !referencesOnly && !dirty && !blocked && validation?.readyToPublish === false
+    ? validation.issues.filter(issue => issue.severity !== "WARNING") : [];
   const confirmRevision = (checked: boolean) => setReviewed(checked ? { workspaceId: workspace.id, revision: workspace.revision, input: workspace.input } : null);
   // Explain existing publication gates without changing eligibility or pretending that estimates are approved.
   const approvalGuidance = published
@@ -146,12 +187,14 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       <summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
+      {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace}
+        canManageCoverage={workspace.canEdit && canDisplayEscalaAction(access, "settings.manage", branchCode)} />}
       {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>
       </> : <>
         <Check label={"Conferi esta revisão da filial " + branchCode} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
-        <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
+        <button type="button" className={buttonClass} aria-describedby={blockers.length > 0 ? "escala-publication-guidance escala-publication-blockers" : "escala-publication-guidance"} disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
       </>}
     </details> : <p className={styles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>}
   </section>;

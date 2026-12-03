@@ -124,7 +124,8 @@ export async function exportOperationalReportPdf(model: OperationalReportModel):
   };
   const duration = (minutes: number | null) => minutes === null ? "Não apurado" : escalaDuration(minutes);
   const timeRange = (range: { start: number; end: number }) => `${escalaDuration(range.start)}–${escalaDuration(range.end)}`;
-  const bars = { present: rgb(0.11, 0.24, 0.37), first: rgb(0.05, 0.43, 0.37), later: rgb(0.34, 0.30, 0.62),
+  const workColor = rgb(0.05, 0.43, 0.37);
+  const bars = { present: rgb(0.11, 0.24, 0.37), first: workColor, later: workColor,
     meal: rgb(0.64, 0.34, 0.10), paidPause: rgb(0.39, 0.41, 0.48) };
   const timeline = (start: number, end: number, left: number, right: number) => {
     const x = (minute: number) => left + (minute - start) / (end - start) * (right - left);
@@ -221,23 +222,23 @@ export async function exportOperationalReportPdf(model: OperationalReportModel):
       if (map.shifts.length > limit) paragraph(`Outros ${map.shifts.length - limit} turnos estão no gráfico; consulte Jornadas e turnos para o detalhamento.`, 8);
     }
   };
-  const workerTimeline = (map: OperationalCoverageMap | null) => {
-    const rows = model.presence.filter(row => row.segments.length > 0);
-    if (!rows.length) { paragraph("Nenhum trabalhador com horário registrado neste dia para os setores selecionados."); return; }
+  const workerTimeline = (map: OperationalCoverageMap, sectorPresence: OperationalPresenceRow[]) => {
+    const rows = sectorPresence.filter(row => row.segments.length > 0);
+    if (!rows.length) { paragraph("Nenhum trabalhador com horário registrado neste setor no dia selecionado."); return; }
     const segments = rows.flatMap(row => row.segments);
     const start = segments.reduce((value, segment) => Math.min(value, segment.start), map?.start ?? 1440);
     const end = segments.reduce((value, segment) => Math.max(value, segment.end), map?.end ?? 0);
     const plotLeft = margin + 206, plotRight = width - margin - 14;
     const { x: plotX, ticks } = timeline(start, end, plotLeft, plotRight);
     const legend = [
-      { key: "first", label: "1º bloco" }, { key: "later", label: "2º bloco e seguintes" },
+      { key: "first", label: "Trabalho (todos os blocos)" },
       { key: "meal", label: "Intervalo" }, { key: "paidPause", label: "Pausa remunerada" },
     ] as const;
     paragraph("Turnos previstos no recorte do dia. Barras na escala de minutos; marcações exatas abaixo de cada linha.", 8);
     const hasCivilFallback = segments.some(segment => segment.kind === "WORK" && !("block" in segment && segment.block));
     if (hasCivilFallback) paragraph("Em registros sem bloco identificado, a ordem dos trechos é a visível no dia civil.", 8);
     if (start === 0 || end === 1440) paragraph("O gráfico mostra só o trecho deste dia civil. Turnos atravessando a meia-noite podem começar no dia anterior ou terminar no próximo.", 8);
-    const omitted = model.presence.length - rows.length;
+    const omitted = sectorPresence.length - rows.length;
     if (omitted > 0) paragraph(`${omitted} ${omitted === 1 ? "pessoa sem marcações ficou" : "pessoas sem marcações ficaram"} fora deste gráfico. Para ver os demais estados, consulte a grade.`, 8);
     const axis = () => {
       let legendX = plotLeft;
@@ -290,13 +291,31 @@ export async function exportOperationalReportPdf(model: OperationalReportModel):
   };
     const people = model.people;
     for (const section of model.options.sections) {
-      title = section === "variants" ? "Horários por setor e cargo" : section === "presence" && mapWithPeople
-        ? "Turnos por trabalhador" : OPERATIONAL_REPORT_SECTION_LABELS[section];
-      if (section === "presence" || section === "coverage-map") title += " | " + civilDate(model.options.date ?? "");
+      if (section === "coverage-map") {
+        const day = civilDate(model.options.date ?? "");
+        if (model.coverageMaps.length === 0) {
+          title = OPERATIONAL_REPORT_SECTION_LABELS[section] + " | " + day;
+          newPage();
+          coverageMap(null);
+        }
+        for (const { sector, map } of model.coverageMaps) {
+          const suffix = ` | ${day} | Setor: ${sector || "Não informado"}`;
+          title = OPERATIONAL_REPORT_SECTION_LABELS[section] + suffix;
+          newPage();
+          coverageMap(map);
+          if (mapWithPeople) {
+            title = "Turnos por trabalhador" + suffix;
+            newPage();
+            workerTimeline(map, model.presence.filter(row => row.sector === sector));
+          }
+        }
+        continue;
+      }
+      if (section === "presence" && mapWithPeople) continue;
+      title = section === "variants" ? "Horários por setor e cargo" : OPERATIONAL_REPORT_SECTION_LABELS[section];
+      if (section === "presence") title += " | " + civilDate(model.options.date ?? "");
       newPage();
       if (model.referencesOnly) paragraph("Referências de horários, sem grade diária.");
-      if (section === "coverage-map") coverageMap(model.coverageMap);
-      if (section === "presence" && mapWithPeople) { workerTimeline(model.coverageMap); continue; }
       if (section === "summary") {
         paragraph("Cada colaborador é contado uma vez por dia, conforme sua situação na escala. Plantões e jornadas sem horário definido não entram no cálculo de presença por horário.");
         const days = model.operations.days;

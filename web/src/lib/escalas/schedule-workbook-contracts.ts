@@ -55,4 +55,5 @@ export type ScheduleWorkbookPreview = {
   preserved: number;
   fixed: { registration: string; days: string[] }[];
   legacyPrefix?: { cleared: number; protected: number };
+  publicationIssues?: ScheduleWorkbookDiagnostics;
 };
