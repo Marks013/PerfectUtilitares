@@ -36,9 +36,12 @@ async function warmDevelopmentRoutes(admin: Page) {
   }
 }
 
-const test = base.extend<{ nominalInfrastructure: NominalInfrastructure }>({
-  nominalInfrastructure: [async ({ browser }, use) => {
+const test = base.extend<{ scenarioScope: OwnedScope; nominalInfrastructure: NominalInfrastructure }>({
+  scenarioScope: async ({}, use) => {
     const scope = nominalScope();
+    await scope.withScenarioAdmin(() => use(scope));
+  },
+  nominalInfrastructure: [async ({ browser, scenarioScope: scope }, use) => {
     let foreign: OwnedScope | undefined;
     let second: BrowserContext | undefined;
     const failures: unknown[] = [];
@@ -149,9 +152,8 @@ async function editName(page: Page, previous: string, next: string) {
   await form.getByRole("button", { name: "Aplicar cadastro à proposta", exact: true }).click();
 }
 
-test("nominal access owns its scope, preserves admin configuration, operates the roster and revokes stale contexts and downloads", async ({ page, nominalInfrastructure }) => {
+test("nominal access owns its scope, preserves admin configuration, operates the roster and revokes stale contexts and downloads", async ({ page, nominalInfrastructure, scenarioScope: scope }) => {
   test.setTimeout(360_000);
-  const scope = nominalScope();
   const { foreign, second, other } = nominalInfrastructure;
   const headers = scope.headers;
   const post = (data: Record<string, unknown>) => page.request.post("/api/escalas", { headers, data });
@@ -464,8 +466,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
   }
 });
 
-test("blocked account cannot borrow a nominal session and site logout permits scoped re-entry", async ({ page }) => {
-  const scope = nominalScope();
+test("blocked account cannot borrow a nominal session and site logout permits scoped re-entry", async ({ page, scenarioScope: scope }) => {
   const headers = scope.headers;
   const input = nominalInput("LOGOUT");
   const foreignInput = nominalInput("LOGOUT-DENIED");
@@ -562,8 +563,7 @@ test("blocked account cannot borrow a nominal session and site logout permits sc
   }
 });
 
-test("nominal operator records and removes only an authorized draft's manual absence", async () => {
-  const scope = nominalScope();
+test("nominal operator records and removes only an authorized draft's manual absence", async ({ scenarioScope: scope }) => {
   const input = nominalInput("ABSENCE");
   const foreignInput = nominalInput("ABSENCE-DENIED");
   const approved = await scope.approve(input);
@@ -650,8 +650,7 @@ test("nominal operator records and removes only an authorized draft's manual abs
   }
 });
 
-test("nominal operator configures branch generation and saves independent fixed and rotating rests", async () => {
-  const scope = nominalScope();
+test("nominal operator configures branch generation and saves independent fixed and rotating rests", async ({ scenarioScope: scope }) => {
   const input = nominalInput("PERSONAL-REST");
   input.policy.coverageReview = "CONFIRMED";
   const approved = await scope.approve(input);
@@ -718,8 +717,7 @@ test("nominal operator configures branch generation and saves independent fixed 
   }
 });
 
-test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async () => {
-  const scope = nominalScope();
+test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async ({ scenarioScope: scope }) => {
   const { admin, headers } = scope;
   const branch = "90", outsideBranch = "91", registration = "900090";
   const workforce = "/api/escalas/workforce";

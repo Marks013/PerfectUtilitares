@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { APIResponse, Browser, Download, Locator, Page, Response, Route } from "@playwright/test";
+import type { APIResponse, Browser, BrowserContextOptions, Download, Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { openEscalasArea, revealEscalasControl } from "./escalas-selection";
@@ -36,14 +36,14 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
   const headers = { origin };
   // Match the existing fixtures.ts isolation for every explicit context, including the second nominal session.
   const host = process.env.E2E_EXTERNAL_URL ? new URL(process.env.E2E_EXTERNAL_URL).hostname : "";
-  const newContext = (rateLimitScope?: string) => {
+  const newContext = (rateLimitScope?: string, storageState?: BrowserContextOptions["storageState"]) => {
     const source = createHash("sha256").update(test.info().testId);
     if (attemptRateLimitScope) source.update("\0" + attemptRateLimitScope);
     if (rateLimitScope) source.update("\0" + rateLimitScope);
     const hash = source.digest();
     const extraHTTPHeaders = { ...test.info().project.use.extraHTTPHeaders,
       ...(["localhost", "127.0.0.1", "[::1]"].includes(host) ? { "x-real-ip": `198.18.${hash[0]}.${hash[1]}` } : {}) };
-    return browser.newContext({ baseURL, extraHTTPHeaders, ignoreHTTPSErrors: test.info().project.use.ignoreHTTPSErrors ?? process.env.E2E_PRODUCTION === "1" });
+    return browser.newContext({ baseURL, extraHTTPHeaders, storageState, ignoreHTTPSErrors: test.info().project.use.ignoreHTTPSErrors ?? process.env.E2E_PRODUCTION === "1" });
   };
   const rootContext = await newContext();
   const contexts: import("@playwright/test").BrowserContext[] = [];
@@ -93,7 +93,19 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
     return { page, context, id: user.id };
   }
   const owner = await createUser("ADMIN").catch(setupFailed);
-  const admin = owner.page;
+  let admin = owner.page;
+  async function withScenarioAdmin(run: () => Promise<void>) {
+    // Keep the same owned tenant and session. Each test gets its own local client
+    // budget, and cleanup uses the original context instead of a test's budget.
+    const context = await newContext("scenario-admin", await owner.context.storageState());
+    try {
+      admin = await context.newPage();
+      await run();
+    } finally {
+      admin = owner.page;
+      await context.close();
+    }
+  }
   async function blockOwnedAccount(id: string) {
     if (id === owner.id || !identities.includes(id)) throw new Error("Only an owned non-owner fixture may be blocked");
     const response = await root.request.patch(`/api/admin/users/${id}`, { headers, data: { status: "BLOCKED" } });
@@ -161,7 +173,7 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
     // Public APIs cannot remove tenants/catalog/audit records. Dispose the owned test database afterwards.
     if (failures.length) throw new AggregateError(failures, `Owned fixture cleanup failed for ${failures.length} resource(s)`);
   }
-  return { admin, origin, headers, tenantId: tenant.id, tenantSlug, newContext, createUser, blockOwnedAccount, post, administration, setMode, createOperator, approve,
+  return { get admin() { return admin; }, origin, headers, tenantId: tenant.id, tenantSlug, newContext, createUser, blockOwnedAccount, post, administration, setMode, createOperator, approve, withScenarioAdmin,
     trackWorkspace: (workspace: EscalaWorkspace) => { workspaces.push(workspace); return workspace; }, cleanup };
 }
 
