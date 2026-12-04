@@ -68,8 +68,8 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
         await grid.getByLabel("Dia para consultar horários", { exact: true }).selectOption("2026-11-02");
         const hours = grid.getByRole("table", { name: /^Horários da escala em 02\/11\/2026\./ });
         await expect(hours).toBeVisible();
-        await expect(hours.getByRole("row").filter({ has: hours.getByRole("rowheader", { name: /^100 - Pessoa 0/ }) }))
-          .toContainText("09:36-14:00 / 16:00-20:00");
+        const collaborator = hours.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /^100 - Pessoa 0/ }) });
+        await expect(collaborator.getByRole("cell", { name: "09:36-14:00 / 16:00-20:00", exact: true })).toBeVisible();
       } else await expect(grade).toBeVisible();
       await expect(grid.getByLabel("Visualização da escala", { exact: true })).toHaveCount(0);
       const order = grid.getByLabel("Ordenar por", { exact: true });
