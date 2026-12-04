@@ -121,13 +121,8 @@ function normalizeSkippedObjectives(optimization: NonNullable<EscalaSolveResult[
 
 /** Pending days are permitted in drafts, never in an incumbent used to replace a calculated roster. */
 function verifiedCompleteRoster(input: EscalaInput, restProtection: RestProtection): boolean {
-  if (!input.assignments.length) return false;
-  const assigned = new Set(input.assignments.map(day => `${day.employeeId}\0${day.date}`));
-  const optionalHistory = workbookOptionalHistoryDates(input);
-  const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));
-  if (!input.employees.every(person => person.planningEnabled === false || dates.every(date =>
-    date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)))) return false;
-  return isReusableRoster(input, restProtection) && matchesRestOnlyReferences(input, input.assignments);
+  return input.assignments.length > 0 && completeRoster(input, false)
+    && isReusableRoster(input, restProtection) && matchesRestOnlyReferences(input, input.assignments);
 }
 
 const retainedSpacingMessage = "A busca não encontrou uma melhoria segura na presença dos setores e cargos. Mantivemos a grade verificada, sem alterar a cobertura, os bloqueios ou os afastamentos.";
