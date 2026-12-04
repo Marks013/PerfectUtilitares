@@ -201,6 +201,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
   const matchesPeriod = (range: string[]) => range.length && metadata.includes(`${label(range[0])} a ${label(range[range.length - 1])}`);
   if (!matchesPeriod(dates) && !matchesPeriod(columns.map(day => day.date))) throw workbookError("O período da planilha não é o deste rascunho.");
   const found = new Set<string>();
+  const untimedPeople = new Set(input.employees.filter(person => effectiveScheduleMode(person) === "UNTIMED").map(person => person.registration));
   const rows: WorkbookRow[] = [];
   let weekly: ReturnType<typeof readWeeklyApplications> | undefined;
   for (const [i, row] of data.entries()) {
@@ -226,7 +227,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
       }
       else if (["T", "T8H", "T9H"].includes(value)) {
         workDates.add(date);
-        if (modern) compactWork.set(date, value);
+        if (value === "T" && untimedPeople.has(registration)) duties.add(date);
+        else if (modern) compactWork.set(date, value);
       }
       else throw rowError(line, `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.`);
     }

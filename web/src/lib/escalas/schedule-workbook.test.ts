@@ -636,6 +636,70 @@ describe("round trip do XLSX de planejamento", () => {
     expect(plan.input.assignments.find(day => day.date === secondDate)?.shiftId).toBe(selected);
   });
 
+  it.each([
+    { modern: false, reference: "ENC" },
+    { modern: false, reference: "" },
+    { modern: true, reference: "ENC" },
+    { modern: true, reference: "" },
+  ])("substitui folgas antigas por T sem horário na Hiper (formato moderno=$modern, referência='$reference')", async ({ modern, reference }) => {
+    const target = fixture("07"), person = target.input.employees[0];
+    target.input.employees = [{ ...person, shiftIds: [], scheduleMode: "UNTIMED" }];
+    const asDuty = (day: EscalaAssignment): EscalaAssignment => ({ employeeId: day.employeeId, date: day.date, kind: "DUTY", locked: false });
+    const previousRests = ["2026-12-15", "2026-12-16"];
+    const protectedDates = ["2026-12-07", "2026-12-20", "2026-12-21", "2026-12-25"];
+    target.input.assignments = target.input.assignments.map((day): EscalaAssignment => {
+      if (previousRests.includes(day.date) || day.date === "2026-12-20") return { ...asDuty(day), kind: "OFF", locked: day.date.endsWith("-20") };
+      if (day.date === "2026-12-21") return { ...asDuty(day), kind: "ABSENCE", absenceSource: "MANUAL", locked: true };
+      return day.date < "2026-12-13" || day.kind === "HOLIDAY" ? day : asDuty(day);
+    });
+    const workbook = structuredClone(target);
+    workbook.input.assignments = workbook.input.assignments.map(day => day.date < "2026-12-13" ? day
+      : ["2026-12-14", "2026-12-17"].includes(day.date) ? { ...asDuty(day), kind: "OFF" } : asDuty(day));
+    const exportBytes = exportEscalaXlsx(workbook, "rest");
+    let bytes = changeGrid(modern ? exportBytes : legacyGrid(exportBytes), xml => {
+      const row = /<c r="B(\d+)"[^>]*><is><t[^>]*>0001<\/t>/.exec(xml)?.[1];
+      const cell = new RegExp(`(<c r="E${row}"[^>]*><is><t[^>]*>)[^<]*(</t>)`);
+      expect(xml).toMatch(cell);
+      return xml.replace(cell, `$1${reference}$2`);
+    });
+    for (const day of [13, 15, 16, 18, 19, 20, 21, 25]) bytes = changeCell(bytes, day, /(?:ENC|FE)/, "T");
+    const rows = await readScheduleWorkbook(hideDates(bytes, 1, 12), target.input);
+    const plan = planScheduleWorkbook(target.input, rows, new Map());
+    expect(plan.input.assignments.filter(day => day.date >= "2026-12-13" && day.date <= "2026-12-19")
+      .map(day => [day.date, day.kind])).toEqual([
+      ["2026-12-13", "DUTY"], ["2026-12-14", "OFF"], ["2026-12-15", "DUTY"], ["2026-12-16", "DUTY"],
+      ["2026-12-17", "OFF"], ["2026-12-18", "DUTY"], ["2026-12-19", "DUTY"],
+    ]);
+    expect(plan.input.assignments.filter(day => protectedDates.includes(day.date)))
+      .toEqual(target.input.assignments.filter(day => protectedDates.includes(day.date)));
+    expect(plan.input.assignments.filter(day => day.date >= "2026-12-13").every(day => !day.shiftId)).toBe(true);
+    expect(plan.input.shifts).toEqual(target.input.shifts);
+    expect([...plan.usedClocks]).toEqual([]);
+    expect(plan.missing).toEqual([]);
+  });
+
+  it.each(["TIMED", "MISSING"] as const)("mantém T sem horário incompatível com o cadastro %s", async scheduleMode => {
+    const target = fixture("07"), date = "2026-12-14";
+    const person = target.input.employees[0];
+    target.input.employees = [{ ...person, scheduleMode, shiftIds: scheduleMode === "TIMED" ? person.shiftIds : [] }];
+    const workbook = structuredClone(target);
+    workbook.input.employees = [{ ...person, shiftIds: [], scheduleMode: "UNTIMED" }];
+    workbook.input.assignments = [{ employeeId: person.id, date, kind: "DUTY", locked: false }];
+    const modern = changeCell(exportEscalaXlsx(workbook, "rest"), 14, /ENC/, "T");
+    await expect(readScheduleWorkbook(modern, target.input)).rejects.toThrow(/Falta um horário/);
+    const rows = await readScheduleWorkbook(legacyGrid(modern), target.input);
+    const { input } = planScheduleWorkbook(target.input, rows, new Map());
+    expect(input.assignments.find(day => day.date === date)).toEqual(target.input.assignments.find(day => day.date === date));
+  });
+
+  it("recusa horário explícito com T para quem não tem controle de horário", async () => {
+    const target = fixture("07"), workbook = structuredClone(target);
+    workbook.input.scheduleWorkbookDates = ["2026-12-15"];
+    target.input.employees[0] = { ...target.input.employees[0], shiftIds: [], scheduleMode: "UNTIMED" };
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(workbook, "rest")), target.input);
+    expect(() => planScheduleWorkbook(target.input, rows, new Map())).toThrow(/não tem controle de horário/);
+  });
+
   it("usa Txx com referência ENC somente para presença de quem já é cadastrado sem horário", async () => {
     const target = fixture("06"), date = "2026-12-19";
     const person = target.input.employees[0];

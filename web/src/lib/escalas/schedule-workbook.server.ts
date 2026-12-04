@@ -89,7 +89,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   checkNewIssues(configured, next, rows);
   const proof = createHash("sha256").update(bytes)
     .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates,
-      [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)])]));
+      [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]), rows.map(row => [...row.duties])]));
   if (plan.stats.legacyPrefix) proof.update(JSON.stringify(plan.stats.legacyPrefix));
   const previewId = proof.digest("hex");
   if (command.action === "PREVIEW") {
