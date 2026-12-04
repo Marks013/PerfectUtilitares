@@ -26,7 +26,7 @@ afterAll(() => rmSync(secretDirectory, { recursive: true }));
 import { solveEscala } from "./solver-client";
 import { dateRange } from "./dates";
 import { validateEscala } from "./validation";
-import { matchesRestOnlyReferences } from "./generation";
+import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import * as rosterRefinement from "./roster-refinement";
 import * as rosterQuality from "./roster-quality";
 import type { EscalaInput } from "./types";
@@ -65,6 +65,70 @@ function expectViableWorkerResult(input: EscalaInput) {
 }
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+it.each([false, true])("locks saved reduced clocks only when the person works that day (substitution=%s)", async substitute => {
+  vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+  const source: EscalaInput = { ...fixture(), branchCode: "08", generationMode: "DAYS_AND_HOURS" };
+  source.employees[0].fixedImportedShiftId = "day";
+  source.shifts[0].segments = [{ start: 480, end: 720, kind: "WORK" }];
+  source.shifts.push({ id: "late", name: "Horário manual salvo", segments: [{ start: 540, end: 780, kind: "WORK" }] });
+  source.employees[0].shiftIds.push("late");
+  source.assignments = [
+    { employeeId: "p1", date: "2026-11-03", kind: "WORK", shiftId: "late", locked: false },
+    { employeeId: "p1", date: "2026-11-04", kind: "WORK", shiftId: "late", locked: false },
+  ];
+  const prepared = prepareGeneration(source).input;
+  const days = completeAssignments().map(day => {
+    if (day.date === "2026-11-02") return { ...day, kind: "WORK" as const, shiftId: "day" };
+    if (day.date === "2026-11-03") return { ...day, kind: "OFF" as const, shiftId: undefined };
+    if (day.date === "2026-11-04") return { ...day, shiftId: substitute ? "day" : "late" };
+    return day;
+  });
+  const transport = vi.fn(async (_url: URL, request: RequestInit) => {
+    const sent = JSON.parse(String(request.body)).input as EscalaInput;
+    expect(sent.employees[0]).toMatchObject({ simulationDailyMinutes: 240, fixedImportedShiftId: "day", shiftIds: ["day", "late"],
+      manualShiftByDate: { "2026-11-03": "late", "2026-11-04": "late" } });
+    expect(sent.assignments.every(day => day.locked === false)).toBe(true);
+    return Response.json({ status: "FEASIBLE", assignments: days, wallTimeSeconds: 1, message: "Fixture" });
+  });
+  vi.stubGlobal("fetch", transport);
+  if (substitute) {
+    await expect(solveEscala(prepared)).rejects.toMatchObject({ code: "SOLVER_PROTECTED_RECORD_CHANGED" });
+  } else {
+    const result = await solveEscala(prepared);
+    expect(result.status).toBe("FEASIBLE");
+    expect(result.assignments.filter(day => day.kind === "OFF")).toHaveLength(2);
+    expect(result.assignments.find(day => day.date === "2026-11-03")?.kind).toBe("OFF");
+    expect(result.assignments.find(day => day.date === "2026-11-04")?.shiftId).toBe("late");
+  }
+  expect(transport).toHaveBeenCalledOnce();
+});
+
+it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("does not invent missing reduced records in %s", async mode => {
+  vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+  const source: EscalaInput = { ...fixture(), branchCode: "08", generationMode: mode };
+  source.employees.push({ ...source.employees[0], id: "reduced", registration: "2", scheduleMode: "TIMED",
+    shiftIds: ["short"], planningEnabled: false,
+    sourceSchedule: { report: "FPRE136", code: "4h", description: "Original", weekday: "08:00-12:00", saturday: "00:00-00:00" },
+    planningExclusionReason: "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados." });
+  source.shifts.push({ id: "short", name: "4h", segments: [{ start: 480, end: 720, kind: "WORK" }] });
+  const full = completeAssignments();
+  const preserved = { employeeId: "reduced", date: "2026-11-02", kind: "ABSENCE" as const, locked: true };
+  source.assignments = [...full, preserved];
+  if (mode === "DAYS_AND_HOURS") source.scheduleWorkbookDates = dateRange("2026-11-04", "2026-11-08");
+  const work = mode === "DAYS_AND_HOURS" ? full.slice(2).map(day => day.kind === "WORK"
+    ? { ...day, employeeId: "reduced", shiftId: "short" } : { ...day, employeeId: "reduced" }) : [];
+  vi.stubGlobal("fetch", vi.fn(async (_url: URL, request: RequestInit) => {
+    const input = JSON.parse(String(request.body)).input as EscalaInput;
+    expect(input.employees[1]).toMatchObject({ planningEnabled: true, simulationDailyMinutes: 240, fixedImportedShiftId: "short" });
+    expect(input.assignments.filter(day => day.employeeId === "reduced")).toEqual([preserved]);
+    return Response.json({ status: "FEASIBLE", assignments: [...input.assignments, ...work], wallTimeSeconds: 1, message: "Fixture" });
+  }));
+  const result = await solveEscala(prepareGeneration(source).input);
+  expect(result.status).toBe("FEASIBLE");
+  expect(result.assignments.filter(day => day.employeeId === "reduced").map(({ date, kind, shiftId }) => ({ date, kind, shiftId })))
+    .toEqual([preserved, ...work].map(day => ({ date: day.date, kind: day.kind, shiftId: "shiftId" in day ? day.shiftId : undefined })));
+});
 
 it.each([false, true])("checks the December transition result with an extra historical day=%s", async reinsertsDay => {
   vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");

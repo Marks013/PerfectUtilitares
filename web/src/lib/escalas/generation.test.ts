@@ -225,7 +225,7 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
     expect(prepared.assignments).toEqual(value.assignments);
   });
 
-  it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("preserves a legacy automatic clock when its six-hour import is excluded in %s", mode => {
+  it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("preserves locked legacy work while keeping the six-hour clock for new work in %s", mode => {
     const value = legacyContinuousReference(42, false);
     value.generationMode = mode; value.policy.minMealMinutes = 90;
     (value.employees[0].sourceSchedule as NonNullable<typeof value.employees[0]['sourceSchedule']>).weekday = "07:00-13:00 / 00:00-00:00";
@@ -235,12 +235,11 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
       { employeeId: "p1", date: addDays(value.startDate, 2), kind: "HOLIDAY", locked: true },
     ];
     const original = structuredClone(value), result = prepareGeneration(value), prepared = result.input;
-    expect(prepared.employees[0]).toMatchObject({ planningEnabled: false, sourceSchedule: original.employees[0].sourceSchedule,
-      shiftIds: original.employees[0].shiftIds, originalShiftIds: original.employees[0].originalShiftIds });
-    expect(prepared.employees[0].planningExclusionReason).toContain("até 6h, inclusive");
-    expect(result.preparation.excludedEmployeeIds).toEqual(["p1"]);
-    expect(result.preparation.includedEmployees).toBe(0);
-    expect(prepared.shifts).toEqual(original.shifts);
+    expect(prepared.employees[0]).toMatchObject({ simulationDailyMinutes: 360, sourceSchedule: original.employees[0].sourceSchedule });
+    expect(prepared.employees[0].planningEnabled).not.toBe(false);
+    expect(result.preparation.excludedEmployeeIds).toEqual([]);
+    expect(result.preparation.includedEmployees).toBe(1);
+    expect(prepared.shifts).toContainEqual(original.shifts[1]);
     expect(prepared.assignments).toEqual(original.assignments);
     expect(value).toEqual(original);
   });
@@ -428,13 +427,14 @@ describe("42h mixed distribution for selected sectors", () => {
     expect(new Set(forty.employees[0].shiftIds.map(id => minutes(forty, id)))).toEqual(new Set([480]));
   });
 
-  it("excludes short imported references instead of extending them to 8h or 9h", () => {
+  it("keeps a reduced clock out of the automatic 8h/9h distribution", () => {
     const raw = input(); raw.mixed42Sectors = ["Setor"];
     const source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência importada ausente.");
     source.weekday = "07:00-12:00";
+    raw.shifts[0].segments = [{ kind: "WORK", start: 420, end: 720 }];
     const { input: prepared } = prepareGeneration(raw);
-    expect(prepared.employees[0].planningEnabled).toBe(false);
+    expect(prepared.employees[0]).toMatchObject({ planningEnabled: true, simulationDailyMinutes: 300 });
     expect(prepared.employees[0].sourceSchedule).toEqual(source);
     expect(prepared.shifts).toEqual(raw.shifts);
   });
@@ -505,7 +505,7 @@ describe("whole-branch generation preparation", () => {
     expect(adapted.input.shifts).toEqual([legacy]);
     expect(adapted.exceptions).toEqual([]);
   });
-  it("excludes a saved short-reference roster while retaining its protected records and original input", () => {
+  it("keeps a saved short-reference roster eligible while retaining its records and original input", () => {
     const value = input();
     value.startDate = "2026-10-26"; value.endDate = "2026-12-06"; value.simulation = true;
     const reference = value.employees[0].sourceSchedule;
@@ -521,9 +521,9 @@ describe("whole-branch generation preparation", () => {
     const original = structuredClone(prepared);
     const result = prepareGeneration(prepared);
     expect(result.preparation.adjustedEmployeeIds).toEqual([]);
-    expect(result.preparation.excludedEmployeeIds).toEqual(["p1"]);
-    expect(result.input.assignments).toEqual(original.assignments.filter(record => record.locked || record.kind === "ABSENCE"));
-    expect(result.input.employees[0].planningEnabled).toBe(false);
+    expect(result.preparation.excludedEmployeeIds).toEqual([]);
+    expect(result.input.assignments).toEqual(original.assignments);
+    expect(result.input.employees[0]).toMatchObject({ simulationDailyMinutes: 350, planningEnabled: true });
     expect(result.input.employees[0].sourceSchedule).toEqual(original.employees[0].sourceSchedule);
     expect(result.input.employees[0].weeklyHours).toBe(42);
     expect(result.input.shifts).toEqual(original.shifts);
@@ -757,15 +757,15 @@ describe("whole-branch generation preparation", () => {
     expect(prepared.input.employees[1].shiftIds).toEqual([]);
   });
 
-  it("lists a short principal imported journey outside generation instead of expanding its hours", () => {
+  it("includes a short principal imported journey without expanding its hours", () => {
     const value = input(); const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     value.employees[0].sourceSchedule = { ...source, weekday: "07:00-11:00" };
     value.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
     const prepared = prepareGeneration(value);
-    expect(prepared.preparation.excludedEmployeeIds).toEqual(["p1"]);
-    expect(prepared.input.employees[0]).toMatchObject({ planningEnabled: false, weeklyHours: 42 });
-    expect(prepared.preparation.includedEmployees).toBe(0);
+    expect(prepared.preparation.excludedEmployeeIds).toEqual([]);
+    expect(prepared.input.employees[0]).toMatchObject({ planningEnabled: true, weeklyHours: 42, simulationDailyMinutes: 240 });
+    expect(prepared.preparation.includedEmployees).toBe(1);
     expect(prepared.input.shifts).toEqual(value.shifts);
     expect(prepared.input.employees).toHaveLength(1);
   });
@@ -783,15 +783,15 @@ describe("whole-branch generation preparation", () => {
     expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
   });
 
-  it.each(["ABSENCE", "OFF"] as const)("excludes a short principal reference but preserves its %s commitment", (kind) => {
+  it.each(["ABSENCE", "OFF"] as const)("keeps a short principal reference and its %s commitment", (kind) => {
     const value = input(); const source = value.employees[0].sourceSchedule;
     if (!source) throw new Error("Referência de teste ausente");
     value.employees[0].sourceSchedule = { ...source, weekday: "07:00-11:00" };
     value.assignments = [{ employeeId: "p1", date: value.startDate, kind, locked: kind === "OFF" }];
     const prepared = prepareGeneration(value);
-    expect(prepared.preparation.excludedEmployeeIds).toEqual(["p1"]);
+    expect(prepared.preparation.excludedEmployeeIds).toEqual([]);
     expect(prepared.input.assignments).toEqual(value.assignments);
-    expect(prepared.input.employees[0].planningEnabled).toBe(false);
+    expect(prepared.input.employees[0].planningEnabled).toBe(true);
     expect(value.employees[0].planningEnabled).toBe(true);
   });
 

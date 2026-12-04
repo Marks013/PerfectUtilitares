@@ -9,6 +9,8 @@ import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift, EscalaValid
 import { validateJourney, workJourney } from "./validation-time";
 
 import { manualShiftAt, manualShiftIssues } from "./shift-catalog/manual-override";
+import { savedReducedClocks } from "./generation-references";
+import { hasPreparedReducedClock } from "./reduced-clock";
 /** Stable calculation inputs only: display labels and trusted published context do not invalidate proposals. */
 function scenarioFingerprint(input: EscalaInput): string {
   const policy = Object.fromEntries(Object.entries(input.policy).filter(([key]) => !["source", "reviewedBy", "reviewed"].includes(key)));
@@ -56,13 +58,18 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
   if (previous.assignments.length !== next.assignments.length) return false;
   const records = new Map(next.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
   const people = new Map(next.employees.map(person => [person.id, person]));
+  const reducedClocks = savedReducedClocks(previous);
   const entryOnly = usesFixedWeekendProfile(previous);
   const beforeShifts = new Map(entryOnly ? previous.shifts.map(shift => [shift.id, shift.segments]) : []);
   const afterShifts = new Map(entryOnly ? next.shifts.map(shift => [shift.id, shift.segments]) : []);
   return previous.assignments.every(day => {
     const proposed = records.get(`${day.employeeId}\0${day.date}`);
     const person = people.get(day.employeeId);
-    const stable = person && (manualShiftAt(person, day.date) ?? (person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined));
+    if (person && hasPreparedReducedClock(person) && day.kind === "WORK") {
+      return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId;
+    }
+    const stable = person && (manualShiftAt(person, day.date) ?? reducedClocks.get(day.employeeId)?.[day.date]
+      ?? (person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined));
     if (entryOnly && day.kind === "WORK" && !day.locked) {
       const before = beforeShifts.get(day.shiftId ?? ""), after = afterShifts.get(proposed?.shiftId ?? "");
       if (!before || !after || before.length !== after.length || before.some((part, index) =>

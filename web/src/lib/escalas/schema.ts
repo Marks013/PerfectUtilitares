@@ -3,6 +3,7 @@ import { fixedRestConfigurationError } from "./fixed-rest";
 import { isPlanningClosedHoliday } from "./calendar";
 import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";
+import { hasLegacyReducedExclusion } from "./eligibility";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 
 import { manualCatalogShift } from "./shift-catalog/manual-override";
@@ -249,7 +250,9 @@ export const escalaInputSchema = z.strictObject({
     });
     if (person.manualShiftByDate) {
       const expected: Record<string, string> = {};
-      if (isDate(value.startDate) && isDate(value.endDate) && person.planningEnabled !== false) for (const day of dateRange(value.startDate, value.endDate)) {
+      // Legacy reduced rows may store an empty map until they receive a new dated selection.
+      const projectsManualChoices = person.planningEnabled !== false || hasLegacyReducedExclusion(person) && Object.keys(person.manualShiftByDate).length > 0;
+      if (projectsManualChoices && isDate(value.startDate) && isDate(value.endDate)) for (const day of dateRange(value.startDate, value.endDate)) {
         // Older revisions may still store a correct, redundant projection for
         // a workbook history date. Such a choice is never applied to that date.
         if (workbookHistory.has(day) && !Object.hasOwn(person.manualShiftByDate, day)) continue;

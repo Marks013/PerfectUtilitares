@@ -39,7 +39,10 @@ function current(sourceSchedule?: unknown, assignments: EscalaAssignment[] = [
       policy: { source: "", reviewed: false, reviewedBy: "", validFrom: "2026-01-01", validUntil: "2027-12-31", weeklyLimit: 44,
         dailyLimitMinutes: 528, compensationAuthorized: false, minInterShiftMinutes: 660, minWeeklyRestMinutes: 2100,
         minMealMinutes: 60, maxConsecutiveWorkDays: 5, closedDates: [], holidayDates: [], authorizedHolidayDates: [], holidayRestAllowed: false, nightWorkReviewed: false },
-      shifts: [{ id: "old", name: "old", segments: [{ start: 480, end: 720, kind: "WORK" }] }],
+      shifts: [{ id: "old", name: "old", segments: [
+        { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
+        { start: 780, end: 1020, kind: "WORK" },
+      ] }],
       assignments, demands: [],
     },
   };
@@ -196,6 +199,46 @@ describe("employee turn swap", () => {
     await applyTurnoSwap(actor, { ...request, previewId: preview.previewId, confirm: true });
     expect(state.save.mock.calls[0][3].employees[0]).toMatchObject({ weeklyHours: 44, weeklyHoursMode: "BRANCH", sourceSchedule: source });
     expect(state.save.mock.calls[0][3].assignments).toEqual([]);
+  });
+  it("lets a reduced weekday worker choose a new clock of the same duration", async () => {
+    const source = { report: "FPRE136", code: "X", description: "Original 5h50", weekday: "07:00-10:00 / 10:15-13:05", saturday: "00:00-00:00" };
+    const value = current(source, []);
+    value.input.shifts[0].segments = [
+      { start: 420, end: 600, kind: "WORK" }, { start: 600, end: 615, kind: "BREAK" }, { start: 615, end: 785, kind: "WORK" },
+    ];
+    state.get.mockResolvedValue(value);
+    state.entry.mockResolvedValue({ code: 1500, markings: ["08:00", "11:00", "11:15", "14:05"], name: "Relógio ajustado" });
+    const preview = await previewTurnoSwap(actor, request);
+    expect(preview.canApply).toBe(true);
+    await applyTurnoSwap(actor, { ...request, previewId: preview.previewId, confirm: true });
+    expect(state.save.mock.calls[0][3].employees[0]).toMatchObject({ sourceSchedule: source,
+      manualShiftOverrides: [expect.objectContaining({ catalogCode: 1500, shiftId: "catalog-1500" })] });
+    expect(state.save.mock.calls[0][3].assignments).toEqual([]);
+  });
+  it("saves a nominal clock change on a previously excluded short import with the real schema", async () => {
+    const source = { report: "FPRE136", code: "X", description: "Original 4h", weekday: "07:00-11:00", saturday: "00:00-00:00" };
+    const date = "2026-12-07";
+    const plan = current(source, [{ employeeId: "e1", date, kind: "WORK", shiftId: "old", locked: false }]);
+    plan.input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
+    const input = escalaInputSchema.parse({ ...plan.input, employees: [{ ...plan.input.employees[0], scheduleMode: "TIMED", planningEnabled: false,
+      planningExclusionReason: "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados." }] });
+    const branchActor = { ...actor, admin: false };
+    state.get.mockResolvedValue({ ...plan, input });
+    state.entry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "00:00", "00:00"], name: "Novo horário de 4h" });
+    state.parse.mockImplementation(value => escalaInputSchema.parse(value));
+    state.save.mockImplementation(async (_actor, _id, _revision, next) => {
+      assertEscalaOperationalInput(input, next, ["workspace.save", "shift.manage"], false, true);
+      return { id: plan.id, revision: 4, input: next };
+    });
+    const selection = { ...request, effectiveFrom: date, effectiveUntil: date };
+    const preview = await previewTurnoSwap(branchActor, selection);
+    expect(preview.canApply).toBe(true);
+    const saved = await applyTurnoSwap(branchActor, { ...selection, previewId: preview.previewId, confirm: true });
+    expect(saved.input.employees[0]).toMatchObject({ planningEnabled: false, manualShiftByDate: { [date]: "catalog-1500" } });
+    expect(saved.input.assignments).toEqual([{ employeeId: "e1", date, kind: "WORK", shiftId: "catalog-1500", locked: false }]);
+    const tampered = structuredClone(saved.input);
+    tampered.employees[0].manualShiftByDate = { ...tampered.employees[0].manualShiftByDate, [date]: "old" };
+    expect(escalaInputSchema.safeParse(tampered).success).toBe(false);
   });
   it("uses the independent real validator to block short inter-shift rest", async () => {
     const actual = await vi.importActual<typeof import("../validation")>("../validation");

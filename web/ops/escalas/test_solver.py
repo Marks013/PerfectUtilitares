@@ -987,6 +987,43 @@ if __name__ == "__main__":
 
 
 class SupportSimulationTests(unittest.TestCase):
+    def test_reduced_worker_can_generate_days_in_selected_part_without_inventing_history(self):
+        data = fixture(hours=42, people=2)
+        data["simulation"] = True
+        days = days_between(data["startDate"], data["endDate"])
+        data["scheduleWorkbookDates"] = days[2:]
+        data["employees"][1].update(simulationDailyMinutes=240, shiftIds=["short"], fixedImportedShiftId="short", history=[])
+        data["shifts"].append({"id": "short", "name": "4h", "segments": [{"start": 480, "end": 720, "kind": "WORK"}]})
+        preserved = {"employeeId": "p1", "date": days[0], "kind": "ABSENCE", "locked": True}
+        data["assignments"] = [preserved, {"employeeId": "p0", "date": days[0], "kind": "WORK", "shiftId": "day"},
+                               {"employeeId": "p0", "date": days[1], "kind": "OFF"}]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        reduced = [day for day in result["assignments"] if day["employeeId"] == "p1"]
+        self.assertIn(preserved, reduced)
+        self.assertEqual({day["date"] for day in reduced}, {days[0], *days[2:]})
+        self.assertTrue(all(day["shiftId"] == "short" for day in reduced if day["kind"] == "WORK"))
+
+    def test_hours_only_keeps_reduced_saved_clock_and_leaves_missing_days_empty(self):
+        data = fixture(hours=42, people=2)
+        data.update(simulation=True, generationMode="HOURS_ONLY")
+        days = days_between(data["startDate"], data["endDate"])
+        data["employees"][1].update(simulationDailyMinutes=360, shiftIds=["short", "saved"], fixedImportedShiftId="short", history=[])
+        data["shifts"] += [
+            {"id": "short", "name": "6h", "segments": [
+                {"start": 480, "end": 660, "kind": "WORK"}, {"start": 660, "end": 675, "kind": "BREAK"},
+                {"start": 675, "end": 855, "kind": "WORK"}]},
+            {"id": "saved", "name": "4h", "segments": [{"start": 540, "end": 780, "kind": "WORK"}]},
+        ]
+        saved = {"employeeId": "p1", "date": days[3], "kind": "WORK", "shiftId": "saved", "locked": False}
+        data["assignments"] = [saved] + [
+            {"employeeId": "p0", "date": day, "kind": "WORK", "shiftId": "day"} if index < 5
+            else {"employeeId": "p0", "date": day, "kind": "OFF"} for index, day in enumerate(days)
+        ]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertEqual([day for day in result["assignments"] if day["employeeId"] == "p1"], [saved])
+
     def test_thousands_of_optional_role_targets_cannot_starve_initial_feasibility(self):
         data = fixture(hours=42, people=150, weeks=6)
         data["simulation"] = True

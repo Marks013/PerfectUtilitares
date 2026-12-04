@@ -7,12 +7,14 @@ const state = vi.hoisted(() => ({
   payload: null as unknown,
   getEscala: vi.fn(),
   catalogFind: vi.fn(),
+  validator: vi.fn(),
   store: vi.fn(),
   read: vi.fn(),
   sealed: vi.fn(), admit: vi.fn(),
   user: vi.fn(), policy: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalogFind },
+  codigoJornada: { findMany: state.validator },
   user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy } } }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: { userId: "u1", tenantId: "t1", admin: true } }) }));
@@ -55,11 +57,33 @@ beforeEach(() => {
   state.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
   state.getEscala.mockImplementation(async (_actor, _id) => workspace());
   state.catalogFind.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 }]);
+  state.validator.mockResolvedValue([]);
   state.store.mockImplementation(async (_actor, payload) => { state.payload = payload; return "manifest-1"; });
   state.read.mockImplementation(async () => state.payload);
 });
 
 describe("turn TXT manifest", () => {
+  it("omits an already registered 05:50 clock from older manifests and invalidates its download if eligibility changes", async () => {
+    const source = workspace();
+    source.input.shifts.push({ id: "s2", name: "05:50", segments: [
+      { start: 420, end: 600, kind: "WORK" }, { start: 600, end: 615, kind: "BREAK" },
+      { start: 615, end: 785, kind: "WORK" },
+    ] });
+    source.input.employees[0].shiftIds = ["s2"];
+    const selected = [{ ...selections[0], employees: [{ ...selections[0].employees[0], localShiftId: "s2" }, selections[0].employees[1]] }];
+    state.getEscala.mockResolvedValue(source);
+    state.catalogFind.mockResolvedValue([
+      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 },
+      { code: 1501, firstIn: 420, firstOut: 600, secondIn: 615, secondOut: 785 },
+    ]);
+    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 10:00 10:15 13:05" }]);
+    const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: selected });
+    expect(manifest).toMatchObject({ rowCount: 1, omissions: [{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }] });
+    const output = await downloadTurnoExport(actor, manifest.manifestId, "TXT2", true);
+    expect(Buffer.from(output.bytes).toString()).toBe("1500,08:00 12:00 14:00 18:24,08:00,12:00,14:00,18:24\r\n");
+    state.validator.mockResolvedValue([]);
+    await expect(downloadTurnoExport(actor, manifest.manifestId, "TXT2", true)).rejects.toMatchObject({ code: "TURNO_MANIFEST_STALE" });
+  });
   it("refuses a download that starts before finalization without rebuilding rows", async () => {
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
     state.getEscala.mockClear();

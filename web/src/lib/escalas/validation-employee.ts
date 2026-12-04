@@ -23,10 +23,11 @@ type EmployeeValidationContext = {
   enforceRestSpacing?: boolean;
   enforceSaturdayRest?: boolean;
   acceptLegacyWorkbookSundays?: boolean;
+  allowMissingDays?: boolean;
   restProtection?: RestProtection;
 };
 
-export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true, acceptLegacyWorkbookSundays = false, restProtection }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
+export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true, acceptLegacyWorkbookSundays = false, allowMissingDays = false, restProtection }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
   const issues: EscalaIssue[] = [];
   const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
   const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR", period?: Pick<EscalaIssue, "periodStart" | "periodEnd">) =>
@@ -122,7 +123,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       continue;
     }
     if (!assignment) {
-      issue("DAY_PENDING", "Dia de vínculo ainda sem trabalho, folga ou ausência definido.", day, "PENDING");
+      if (!allowMissingDays) issue("DAY_PENDING", "Dia de vínculo ainda sem trabalho, folga ou ausência definido.", day, "PENDING");
       continue;
     }
     const lockedClock = assignment.locked === true && (fixedWeekend || Boolean(person.manualShiftOverrides?.length));

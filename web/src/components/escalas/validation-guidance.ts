@@ -48,7 +48,7 @@ export function reviewNoticeText(code: string): { title: string; message: string
     POLICY_PENDING: { title: "Referência documental opcional", message: "Você pode gerar, revisar, exportar e publicar internamente. Isso não certifica conformidade nem altera as regras configuradas." },
     POLICY_VALIDITY: { title: "Referência fora da vigência", message: "A referência salva não cobre todas as datas. Ela permanece informativa, sem bloquear a publicação interna." },
     SCHEDULE_UNVERIFIED: { title: "Folgas planejadas, sem horário fixo", message: "Essas pessoas participam das folgas. Como não têm horário informado, ficam fora da contagem de pessoas por hora." },
-    SHORT_REFERENCE_PRESERVED: { title: "Horário reduzido mantido", message: "O horário mais curto da importação foi mantido. O sistema não aumentou essa jornada sozinho." },
+    SHORT_REFERENCE_PRESERVED: { title: "Horário reduzido mantido", message: "A sugestão ajusta as folgas. Para trocar o horário, use a edição manual ou a importação." },
     HISTORY_UNVERIFIED: { title: "Sem dados do mês anterior", message: "A proposta usa os dias conhecidos. Se precisar conferir a passagem entre meses, acrescente o histórico real." },
     HISTORY_UNKNOWN: { title: "Sem dados do mês anterior", message: "O histórico é opcional para o rascunho. Informe somente os dias que você conhece." },
     NIGHT_REVIEW: { title: "Horário após as 22h", message: "A pessoa continua no rascunho com o horário informado. Confira o cálculo noturno antes do uso definitivo." },

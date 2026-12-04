@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { EscalaEmployee, EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
 import { clockMinutes } from "@/lib/escalas/shift-catalog/domain";
+import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { isDate, operationalDates } from "@/lib/escalas/dates";
@@ -86,7 +87,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const queryKey = JSON.stringify([workspace.id, workspace.revision, employee.id, from, until, search, retry]);
   const entries = page?.key === queryKey ? page.entries : [], cursor = page?.key === queryKey ? page.cursor : null;
   const chosen = entries.find(entry => choiceKey(entry) === selection && !entry.unavailableReason), currentPreview = preview?.key === `${queryKey}:${selection}` ? preview.value : null;
-  const enabled = !disabled && workspace.canEdit && workspace.status === "DRAFT" && employee.planningEnabled !== false && employee.scheduleMode !== "MISSING" && employee.scheduleMode !== "UNTIMED" && Boolean(employee.shiftIds.length && dates.length);
+  const enabled = !disabled && workspace.canEdit && workspace.status === "DRAFT" && canAssignCatalogShift(employee) && dates.length > 0;
   const showReview = enabled && currentPreview !== null;
   useEffect(() => {
     if (!showReview) return;

@@ -58,7 +58,7 @@ type ManifestCommon = { selectionVersion: 2; manifestId: string; expiresAt: stri
   counts: TurnoSelectionCounts; omissions: TurnoSelectionOmission[]; blockers: TurnoSelectionBlocker[] };
 export type TurnoSelectionManifestDto = ManifestCommon & (
   | { mode: "CATALOG"; context: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }>;
-      rows: TurnoCatalogEntryDto[]; formats: typeof TURNO_CATALOG_EXPORT_FORMATS }
+      rows: TurnoCatalogEntryDto[]; omittedCatalogCodes?: number[]; formats: typeof TURNO_CATALOG_EXPORT_FORMATS }
   | { mode: "EMPLOYEES"; context: Extract<TurnoSelectionManifestRequest, { mode: "EMPLOYEES" }>;
       rows: TurnoEmployeeExportLine[]; formats: typeof TURNO_EMPLOYEE_EXPORT_FORMATS }
 );

@@ -4,11 +4,11 @@ import { fixedRestConfigurationError } from "./fixed-rest";
 import { applyLocalHolidayCalendar, assertHolidayLocks } from "./calendar";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { retainCoverageReference } from "./automatic-coverage";
-import { applyRestEligibility, isAdministrativeEscalaSector, isEscalaPlanningParticipant, isRestPlanningExcludedRole, isShortFpre136Schedule, operationalEscalaInput } from "./eligibility";
+import { applyRestEligibility, isAdministrativeEscalaSector, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput } from "./eligibility";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { dateRange, planningWeekDates, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
 import { effectiveWeeklyHours, effectiveWorkDayLimit, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
-import { automaticShiftAlternatives, fixedWeekendClockReference, importedShiftReference, isAutomaticPreparedShift, isGeneratedMixed42Shift, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature, prepareRoster, proposeCoverage, refreshProposedWorkBlocks, stableShiftReferences } from "./preparation";
+import { automaticShiftAlternatives, fixedWeekendClockReference, importedShiftReference, isAutomaticPreparedShift, isGeneratedMixed42Shift, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature, prepareRoster, preserveReducedClock, proposeCoverage, refreshProposedWorkBlocks, stableShiftReferences } from "./preparation";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaEmployee, EscalaGenerationPreparation, EscalaInput, EscalaShift } from "./types";
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
@@ -92,9 +92,18 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
     const configured = workforceClock(original, shifts);
     const person: EscalaEmployee = { ...applyRestEligibility(original), scheduleMode: effectiveScheduleMode(original), fixedImportedShiftId: configured?.id,
       shiftIds: original.manualShiftBaseIds ?? original.shiftIds };
-    if (isRestPlanningExcludedRole(person.role) || isShortFpre136Schedule(person)) excludedEmployeeIds.push(person.id);
+    if (isRestPlanningExcludedRole(person.role)) excludedEmployeeIds.push(person.id);
     if (person.planningEnabled === false || person.activeFrom > input.endDate || (person.activeUntil && person.activeUntil < input.startDate)
       || (person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return person;
+    const savedClocks = savedOrdinaryClocks.get(person.id);
+    const reduced = preserveReducedClock({ ...person, fixedImportedShiftId: original.fixedImportedShiftId },
+      shifts, savedClocks?.size === 1 ? [...savedClocks][0] : undefined);
+    if (reduced) {
+      if (input.generationMode !== "HOURS_ONLY") return reduced;
+      const shiftIds = [...new Set([...reduced.shiftIds, ...person.shiftIds])];
+      if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "A referência reduzida e os horários da grade excedem 12 alternativas.");
+      return { ...reduced, shiftIds, ...(person.manualShiftOverrides?.length ? { manualShiftBaseIds: shiftIds } : {}) };
+    }
     const reference = planningWeeklyHours(person, input.defaultWeeklyHours, input.defaultWeeklyHours);
     const hours = reference.weeklyHours;
     const weekHours = weeks.filter(week => person.activeFrom <= week[week.length - 1] && (!person.activeUntil || person.activeUntil >= week[0]))
@@ -309,7 +318,7 @@ export function prepareGeneration(rawInput: EscalaInput): { input: EscalaInput; 
   // Capacity optimization does not authorize extra arrival, departure or meal variants.
   const alternatives = adjustedEmployees.map(person => {
     const automaticClockMode = input.generationMode === "DAYS_AND_HOURS" || input.generationMode === "HOURS_ONLY" || adaptedOptions.has(person.id);
-    if (!automaticClockMode || input.generationMode === "REST_ONLY" || outsideWorkbookTransition(person) || manualOnlyEmployees.has(person.id) || !isEscalaPlanningParticipant(person) || person.fixedImportedShiftId
+    if (!automaticClockMode || input.generationMode === "REST_ONLY" || outsideWorkbookTransition(person) || manualOnlyEmployees.has(person.id) || !isEscalaPlanningParticipant(person) || person.fixedImportedShiftId || person.simulationDailyMinutes !== undefined
       || person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED" || usesMixed42(input, person)) return person;
     const proposed = new Map(person.shiftIds.map(id => [id, shifts.get(id)]).filter((entry): entry is [string, EscalaShift] => Boolean(entry[1])));
     const durations = new Set<number>();

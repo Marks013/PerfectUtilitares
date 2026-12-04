@@ -4,7 +4,8 @@ import { isHoursReferenceOnly, validateHoursReferences } from "./hours-reference
 import { absoluteMinute, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
 import { escalaInputSchema } from "./schema";
 import { sortEmployees } from "./order";
-import { operationalEscalaInput } from "./eligibility";
+import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
+import { hasPreparedReducedClock, reducedClockMinutes } from "./reduced-clock";
 import { fixedBoundaryReservations } from "./boundary";
 import { validateEmployee } from "./validation-employee";
 import { validateCoverage, validateJourney, validateUntimedDuty, workJourney, type WorkJourney } from "./validation-time";
@@ -49,7 +50,14 @@ export function validateEscala(rawInput: EscalaInput, options: {
     valid: false, readyToPublish: false, summaries: [], minimumCoverageMargin: null,
     issues: parsed.error.issues.slice(0, 50).map((entry) => ({ code: "INPUT_INVALID", severity: "ERROR", message: `${entry.path.join(".")}: ${entry.message}` })),
   };
-  const operational = operationalEscalaInput(parsed.data);
+  const raw = operationalEscalaInput(parsed.data);
+  const shiftsById = new Map(raw.shifts.map(shift => [shift.id, shift]));
+  const operational = options.publishedSnapshot ? raw : { ...raw, employees: raw.employees.map(person => {
+    if (!isEscalaPlanningParticipant(person)) return person;
+    const eligible = person.planningEnabled === false ? applyRestEligibility(person) : person;
+    const minutes = reducedClockMinutes(eligible, shiftsById);
+    return minutes === undefined || minutes === eligible.simulationDailyMinutes ? eligible : { ...eligible, simulationDailyMinutes: minutes };
+  }) };
   const input = options.publishedSnapshot ? operational : applyBranchRestCalendar(operational);
   if (isHoursReferenceOnly(input)) return validateHoursReferences(input);
   const visible = new Set(operationalDates(input));
@@ -133,6 +141,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
     days, visible, weekByDate,
     enforceRestSpacing: !options.publishedSnapshot,
     enforceSaturdayRest: options.solverProposal === true,
+    allowMissingDays: options.solverProposal === true && input.generationMode === "HOURS_ONLY" && hasPreparedReducedClock(person),
     acceptLegacyWorkbookSundays: !options.solverProposal && options.workbookReview === true,
     restProtection,
   }));
@@ -142,8 +151,8 @@ export function validateEscala(rawInput: EscalaInput, options: {
     for (const issue of issues) if (evidencePending.has(issue.code) && issue.severity === "ERROR") issue.severity = "PENDING";
   }
   for (const person of input.employees) if (person.planningEnabled !== false && person.simulationDailyMinutes !== undefined) issues.push({
-    code: "SHORT_REFERENCE_PRESERVED", severity: "PENDING", employeeId: person.id,
-    message: "Referência curta preservada na simulação, sem ampliação automática. A carga contratual individual não consta no arquivo e precisa de conferência antes da aplicação.",
+    code: "SHORT_REFERENCE_PRESERVED", severity: "WARNING", employeeId: person.id,
+    message: "Horário reduzido mantido. A sugestão automática ajusta as folgas. Alterações de horário são feitas manualmente ou por importação.",
   });
   const coverage = validateCoverage(input, undefined, input.scheduleWorkbookDates);
   issues.push(...coverage.issues);

@@ -1,5 +1,6 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
+import { reducedClockMinutes } from "./reduced-clock";
 import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaInput } from "./types";
 
@@ -13,7 +14,7 @@ export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleS
   const exceptions: ScheduleException[] = [];
   const preservedShiftIds = new Set<string>();
   const employees = input.employees.map(person => {
-    if (!isEscalaPlanningParticipant(person)) {
+    if (!isEscalaPlanningParticipant(person) || reducedClockMinutes(person, shifts) !== undefined) {
       const references = [
         ...(person.manualShiftBaseIds ?? []),
         ...Object.values(person.manualShiftByDate ?? {}),

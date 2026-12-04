@@ -108,9 +108,14 @@ export function confirmManifest(manifest: TurnoSelectionManifestDto, request: Tu
     tupleByCode.set(row.code, tuple);
   }
   const codes = new Set(manifest.rows.map(row => row.code));
-  if (manifest.counts.includedCodes !== codes.size || manifest.counts.txt2Lines !== codes.size || manifest.counts.omitted !== manifest.omissions.length || manifest.counts.blockers !== manifest.blockers.length) throw new Error("As quantidades da conferência não foram confirmadas.");
+  const omittedCodes = manifest.mode === "CATALOG" ? manifest.omittedCatalogCodes ?? [] : [];
+  if (!Array.isArray(omittedCodes) || manifest.counts.includedCodes !== codes.size || manifest.counts.txt2Lines !== codes.size
+    || manifest.counts.omitted !== manifest.omissions.length + omittedCodes.length || manifest.counts.blockers !== manifest.blockers.length) throw new Error("As quantidades da conferência não foram confirmadas.");
   if (manifest.mode === "CATALOG") {
-    if (request.mode !== "CATALOG" || manifest.counts.txt1Lines !== 0 || manifest.counts.includedEmployees !== 0 || manifest.rows.length !== request.codes.length || manifest.rows.some(row => !request.codes.includes(row.code)) || codes.size !== manifest.rows.length) throw new Error("As definições da conferência não correspondem à seleção.");
+    const represented = [...codes, ...omittedCodes];
+    if (request.mode !== "CATALOG" || manifest.counts.txt1Lines !== 0 || manifest.counts.includedEmployees !== 0
+      || codes.size !== manifest.rows.length || new Set(represented).size !== represented.length
+      || represented.length !== request.codes.length || represented.some(code => !request.codes.includes(code))) throw new Error("As definições da conferência não correspondem à seleção.");
   } else {
     if (request.mode !== "EMPLOYEES" || manifest.counts.txt1Lines !== manifest.rows.length || manifest.counts.includedEmployees !== manifest.rows.length) throw new Error("As pessoas da conferência não foram confirmadas.");
     const members = new Map(request.members.map(member => [personKey(member), member]));
@@ -129,4 +134,4 @@ export function expectedBytes(manifest: TurnoSelectionManifestDto, format: Turno
   return renderTurnoTxt(format, manifest.mode === "EMPLOYEES" ? manifest.rows : manifest.rows.map(row => ({ ...row, registration: "" })));
 }
 
-export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", CATALOG_REQUIRED: "Turno ainda não cadastrado", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências" };
+export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências" };

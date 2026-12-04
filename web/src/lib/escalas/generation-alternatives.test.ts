@@ -51,7 +51,7 @@ describe("stable automatic clock reference boundaries", () => {
     expect(second.input.assignments).toEqual(saved.assignments);
   });
 
-  it("excludes a legacy short imported roster without expanding its clock, preserving protected records", () => {
+  it("keeps the roster eligible without expanding its short imported clock or dropping existing days", () => {
     const raw = fixture(), source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Fixture reference missing");
     source.weekday = "14:00-17:00 / 17:15-20:05";
@@ -69,12 +69,13 @@ describe("stable automatic clock reference boundaries", () => {
     const first = prepareGeneration(raw), second = prepareGeneration(first.input);
     for (const result of [first, second]) {
       expect(result.preparation.adjustedEmployeeIds).toEqual([]);
-      expect(result.preparation.excludedEmployeeIds).toEqual(["p1"]);
-      expect(result.input.assignments).toEqual(original.assignments.filter(record => record.locked || record.kind === "ABSENCE"));
-      expect(result.input.employees[0].planningEnabled).toBe(false);
+      expect(result.preparation.excludedEmployeeIds).toEqual([]);
+      expect(result.input.assignments).toEqual(original.assignments);
+      expect(result.input.employees[0]).toMatchObject({ simulationDailyMinutes: 350, fixedImportedShiftId: "source" });
+      expect(result.input.employees[0].planningEnabled).not.toBe(false);
       expect(result.input.employees[0].sourceSchedule).toEqual(original.employees[0].sourceSchedule);
       expect(result.input.shifts).toEqual(original.shifts);
-      expect(result.input.demands).toEqual(original.demands);
+      expect(result.input.demands.filter(demand => !demand.estimated)).toEqual(original.demands.filter(demand => !demand.estimated));
     }
     expect(raw).toEqual(original);
   });
@@ -116,7 +117,7 @@ describe("stable automatic clock reference boundaries", () => {
       expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
-  it("excludes short references and keeps every included optional continuous work block within 05:00", () => {
+  it("keeps short references and every optional continuous work block within 05:00", () => {
     const raw = fixture(); raw.policy.limitContinuousWorkBlocks = true;
     const balanced = options(prepareGeneration(raw).input);
     expect(balanced).toHaveLength(1);
@@ -126,7 +127,7 @@ describe("stable automatic clock reference boundaries", () => {
     source.weekday = "07:00-12:00";
     raw.shifts[0].segments = [{ start: 420, end: 720, kind: "WORK" }];
     const short = prepareGeneration(raw).input;
-    expect(short.employees[0].planningEnabled).toBe(false);
+    expect(short.employees[0]).toMatchObject({ simulationDailyMinutes: 300, fixedImportedShiftId: "source" });
     expect(short.shifts).toEqual(raw.shifts);
   });
 

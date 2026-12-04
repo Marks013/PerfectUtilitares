@@ -11,6 +11,8 @@ import { exportEscalaPdf, exportEscalaXlsx } from "@/lib/escalas/export";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import { escalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/export-cache";
 import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
+import { markingKey, markingsFromShift } from "@/lib/escalas/shift-catalog/domain";
+import { registeredReducedClockKeys } from "@/lib/escalas/shift-catalog/validator-registered-clocks";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -51,10 +53,18 @@ export async function GET(request: Request) {
       format: parsed.data.format, projection: parsed.data.projection, separateSectors });
     if (!descriptor) return jsonError(400, "ESCALA_INVALID_EXPORT", "Projeção inválida.");
     const restOmissions = parsed.data.mode === "hours" ? [] : [...(workspace.workforce?.openEndedAbsenceEmployeeIds ?? [])].sort();
-    const key = JSON.stringify([descriptor.cacheKey, owner, restOmissions]);
+    const clocks = parsed.data.mode === "rest" ? [] : workspace.input.shifts.flatMap(shift => {
+      const result = markingsFromShift(shift);
+      return result.ok ? [{ id: shift.id, markings: result.markings }] : [];
+    });
+    const registered = await registeredReducedClockKeys(clocks.map(({ markings }) => markings));
+    const omittedHourShifts = new Set(clocks.filter(({ markings }) => registered.has(markingKey(markings))).map(({ id }) => id).sort());
+    // A change to the Validador can change this projection without a new Escalas revision.
+    const key = JSON.stringify([descriptor.cacheKey, owner, restOmissions, [...omittedHourShifts]]);
     const content = await escalaExportCache.get(key, async () => {
       await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 4 });
-      return pdf ? exportEscalaPdf(workspace, parsed.data.mode, { separateSectors, projection: parsed.data.projection }) : exportEscalaXlsx(workspace, parsed.data.mode);
+      return pdf ? exportEscalaPdf(workspace, parsed.data.mode, { separateSectors, projection: parsed.data.projection, omittedHourShifts })
+        : exportEscalaXlsx(workspace, parsed.data.mode, omittedHourShifts);
     });
     await requireEscalaCapability(guard.actor, `export.schedule.${parsed.data.format}`, workspace.input.branchCode);
     if (parsed.data.projection === "ADMIN_FULL") await requireEscalaCapability(guard.actor, "report.analytics");

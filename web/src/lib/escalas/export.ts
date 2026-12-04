@@ -157,11 +157,22 @@ function mixed42ExportNotice(input: EscalaInput): string {
   return "SIMULAÇÃO / NEGOCIAÇÃO: 3 × 8h + 2 × 9h nos setores selecionados; intervalo de 3h nos dias de 9h. Não é autorização operacional.";
 }
 
-export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both"): Uint8Array {
+function scheduleForExport(workspace: EscalaWorkspace, omittedHourShifts?: ReadonlySet<string>) {
+  const model = buildEscalaPresentation(workspace);
+  if (!omittedHourShifts?.size) return model;
+  const hoursPeople = model.hoursPeople.flatMap(person => {
+    const proposedVariants = person.proposedVariants.filter(variant => !omittedHourShifts.has(variant.shiftId));
+    if (proposedVariants.length === person.proposedVariants.length) return [person];
+    return proposedVariants.length ? [{ ...person, proposedVariants }] : [];
+  });
+  return { ...model, hoursPeople };
+}
+
+export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>): Uint8Array {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
-  const model = buildEscalaPresentation(workspace);
+  const model = scheduleForExport(workspace, omittedHourShifts);
   const hourly = hourEntries(model, workspace.input, "xlsx");
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
@@ -277,19 +288,20 @@ function wrapText(text: string, width: number, font: PDFFont, size: number): str
   return result;
 }
 
-type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL" };
+type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string> };
 
-export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL" }: PdfLayout = {}): Promise<Uint8Array> {
+export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts }: PdfLayout = {}): Promise<Uint8Array> {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica), bold = await document.embedFont(StandardFonts.HelveticaBold);
-  const model = buildEscalaPresentation(workspace);
+  const model = scheduleForExport(workspace, omittedHourShifts);
   const dates = workspace.input.scheduleWorkbookDates;
   const analysis = projection === "BASIC_SCHEDULE" || referencesOnly || mode === "rest" ? null : analyzeCoverage(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", details: true, dates });
   const coverage = coverageReport(analysis ? buildCoverageReport(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", dates, context: { revision: workspace.revision, kind: "SAVED" } }) : null, workspace.input);
-  const sectors = [...new Set([...(mode === "rest" ? model.restPeople : [...model.people, ...model.hoursPeople]).map(({ employee }) => employee.sector),
+  const reportPeople = mode === "rest" ? model.restPeople : mode === "hours" ? model.hoursPeople : [...model.restPeople, ...model.hoursPeople];
+  const sectors = [...new Set([...reportPeople.map(({ employee }) => employee.sector),
     ...model.excluded.map(({ employee }) => employee.sector), ...coverage.map(row => row.sector)])].sort(compareSectors);
   if (separateSectors && sectors.length) {
     for (const sector of sectors) {

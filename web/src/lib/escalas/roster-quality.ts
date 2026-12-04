@@ -1,6 +1,7 @@
 import { buildCoveragePresence, coverageAt, sectorCoverageGaps, type SectorCoverageGap } from "./coverage-presence";
 import { coverageServiceScopes, type CoverageServiceScope } from "./coverage-protection";
-import { dateRange, dayOfWeek, operationalDates, workbookOptionalHistoryDates } from "./dates";
+import { dateRange, dayOfWeek, operationalDates, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
+import { hasPreparedReducedClock } from "./reduced-clock";
 import { preparedShiftSignature } from "./preparation";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { currentLeadership } from "./leadership";
@@ -88,9 +89,11 @@ export function completeRoster(input: EscalaInput, requireKnownClocks = true): b
   const knownShifts = new Set(input.shifts.map(shift => shift.id));
   if (requireKnownClocks && input.assignments.some(day => day.kind === "WORK" && !knownShifts.has(day.shiftId ?? ""))) return false;
   const optionalHistory = workbookOptionalHistoryDates(input);
+  const workbookHistory = workbookHistoryDates(input);
   const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));
   return input.employees.filter(person => person.planningEnabled !== false).every(person => dates.every(date =>
-    date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)));
+    date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)
+    || hasPreparedReducedClock(person) && (input.generationMode === "HOURS_ONLY" || workbookHistory.has(date))));
 }
 
 function comparableRoster(reference: EscalaInput, proposal: EscalaInput, requireKnownClocks = true): boolean {

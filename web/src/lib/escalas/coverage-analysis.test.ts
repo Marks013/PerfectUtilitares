@@ -206,7 +206,7 @@ describe("derived coverage analysis", () => {
     input.employees[1].sourceSchedule = { report: "FPRE136", code: "b", description: "Importado",
       weekday: "06:00-12:00", saturday: "08:00-12:00" };
     const original = structuredClone(input), result = analyzeCoverage(input, input);
-    expect(result.cohort).toMatchObject({ comparablePeople: 2, excludedByReason: { PLANNING_EXCLUDED: 1 } });
+    expect(result.cohort).toMatchObject({ comparablePeople: 2, excludedByReason: { SHORT_REFERENCE: 1 } });
     expect(result.nominal).toMatchObject({ origin: "FPRE136_INFERRED", referenceWeeklyHours: 44,
       referenceCapacityHours: 44, referencePeople: 1, withoutReferencePeople: 1, preparedWeeklyHoursMin: 42 });
     expect(result.nominal.sourceGroups.map(group => [group.weeklyHours, group.people])).toEqual([[44, 1]]);

@@ -14,10 +14,11 @@ import type {
   TurnoExportOmissionDto,
   TurnoExportSelection,
 } from "./contracts";
-import { clockMinutes, markingsFromShift, renderTurnoTxt, type TurnoExportFormat, type TurnoTxtRow } from "./domain";
+import { clockMinutes, markingKey, markingsFromShift, renderTurnoTxt, type TurnoExportFormat, type TurnoTxtRow } from "./domain";
 import type { TurnoUnrepresentableReason } from "./domain";
 import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
+import { registeredReducedClockKeys } from "./validator-registered-clocks";
 
 type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection };
 
@@ -75,6 +76,7 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
 
 async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
   const tuples = new Map<string, { firstIn: number; firstOut: number; secondIn: number; secondOut: number }>();
+  const geometry = [];
   for (const { workspace, selection } of selected) {
     const shifts = new Map(workspace.input.shifts.map(shift => [shift.id, shift]));
     for (const choice of selection.employees) {
@@ -82,6 +84,7 @@ async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
       if (!shift) continue;
       const markings = markingsFromShift(shift);
       if (!markings.ok) continue;
+      geometry.push(markings.markings);
       const tuple = markings.markings.map(value => clockMinutes(value) as number);
       const [firstIn, firstOut, secondIn, secondOut] = tuple;
       tuples.set(tuple.join("|"), { firstIn, firstOut, secondIn, secondOut });
@@ -98,12 +101,12 @@ async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
     });
     for (const row of rows) codes.set([row.firstIn, row.firstOut, row.secondIn, row.secondOut].join("|"), row.code);
   }
-  return codes;
+  return { codes, registered: await registeredReducedClockKeys(geometry) };
 }
 
 async function buildExportRows(actor: EscalaActor, month: number, year: number, selections: readonly TurnoExportSelection[]) {
   const selected = await selectedWorkspaces(actor, month, year, selections);
-  const codes = await catalogCodeMap(selected);
+  const { codes, registered } = await catalogCodeMap(selected);
   const { start, end } = monthRange(year, month);
   const rows: TurnoTxtRow[] = [];
   const omissions: TurnoExportOmissionDto[] = [];
@@ -142,6 +145,10 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
       const markings = markingsFromShift(shift);
       if (!markings.ok) {
         omissions.push(omission(workspace.id, person.id, person.registration, (markings.reason as TurnoUnrepresentableReason)));
+        continue;
+      }
+      if (registered.has(markingKey(markings.markings))) {
+        omissions.push(omission(workspace.id, person.id, person.registration, "ALREADY_IN_JOURNEY_VALIDATOR"));
         continue;
       }
       const tuple = markings.markings.map(value => (clockMinutes(value) as number)).join("|");

@@ -2,7 +2,7 @@ import { coverageBasis, matchesCoverageBasis } from "./automatic-coverage";
 import { canonicalBranchCode } from "./branch-code";
 import { buildCoveragePresence, coverageTimeline, type CoveragePresence } from "./coverage-presence";
 import { dateRange, visibleDates, weekStart } from "./dates";
-import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
+import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput, shortFpre136Minutes } from "./eligibility";
 import { fpre136WeekdayMinutes } from "./fpre136-schedule";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { effectiveWeeklyMinutes } from "./labor-rules";
@@ -272,7 +272,8 @@ function comparableCohort(reference: EscalaInput, candidate: EscalaInput, dates:
       : person.planningEnabled === false || other.planningEnabled === false ? "PLANNING_EXCLUDED"
       : !timed(person) || !timed(other) || !validClock(ref, person) || !validClock(next, other)
         || dates.some(date => refRecords.get(key(date, person.id))?.kind === "DUTY" || nextRecords.get(key(date, person.id))?.kind === "DUTY") ? "UNKNOWN_CLOCK"
-      : person.simulationDailyMinutes !== undefined || other.simulationDailyMinutes !== undefined ? "SHORT_REFERENCE"
+      : person.simulationDailyMinutes !== undefined || other.simulationDailyMinutes !== undefined
+        || shortFpre136Minutes(person) !== undefined || shortFpre136Minutes(other) !== undefined ? "SHORT_REFERENCE"
       : !dates.length || dates.some(date => !active(person, date) || !active(other, date)) ? "PARTIAL_EMPLOYMENT" : null;
     if (reason) { excluded[reason] = (excluded[reason] ?? 0) + 1; continue; }
     if (other) { people.push({ reference: person, candidate: other }); const source = person.weeklyHoursMode ?? "UNSPECIFIED"; sources[source] = (sources[source] ?? 0) + 1; }

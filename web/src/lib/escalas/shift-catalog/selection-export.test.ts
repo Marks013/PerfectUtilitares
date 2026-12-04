@@ -4,9 +4,10 @@ import type { TurnoSelectionManifestRequest } from "./flow-contracts";
 import { createTurnoSelectionManifest, downloadTurnoSelection } from "./selection-export";
 import { POST } from "../../../app/api/escalas/turnos/export/manifest/route";
 import { GET } from "../../../app/api/escalas/turnos/export/route";
+import { confirmManifest } from "../../../components/escalas/shift-catalog/flow-model";
 
 const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; revision: number; tenantId?: string }>(), manifests: new Map<string, unknown>(),
-  actor: { userId: "admin", tenantId: "t", admin: true }, user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
+  actor: { userId: "admin", tenantId: "t", admin: true }, user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), validator: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
   lifecycle: { sealedAt: null as Date | null, firstIssuedAt: null as Date | null },
   workspace: vi.fn(), revision: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
@@ -24,6 +25,7 @@ vi.mock("@/lib/prisma", () => {
   escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: async () => null },
   globalShiftCatalogEntry: { findMany: state.catalog, count: state.count }, turnoExportManifest: { create: state.create, findFirst: state.read },
+  codigoJornada: { findMany: state.validator },
   globalShiftCatalogSequence: { findUnique: async () => ({ ...state.lifecycle }),
     updateMany: async ({ where, data }: { where: Partial<typeof state.lifecycle>; data: Partial<typeof state.lifecycle> }) => {
       if ("sealedAt" in where && where.sealedAt !== state.lifecycle.sealedAt
@@ -90,11 +92,46 @@ beforeEach(() => {
       ? { input: row.input, status: "DRAFT", revision: row.revision, createdAt: new Date("2026-12-01"), approvedPolicyVersionId: null } : null;
   });
   useCatalogRows();
+  state.validator.mockResolvedValue([]);
   state.create.mockImplementation(async ({ data }) => { const id = `manifest-${state.manifests.size + 1}`; state.manifests.set(id, data); return { id }; });
   state.read.mockImplementation(async ({ where }) => { const data = state.manifests.get(where.id) as Record<string, unknown> | undefined;
     return data && Object.entries(where).every(([field, value]) => field === "id" || data[field] === value) ? data : null; });
 });
 describe("exact shift selections and HTTP files", () => {
+  it.each(["07:00 11:00", "07:00 11:00 00:00 00:00"])("omits an employee clock registered as %s and emits the other rows", async horariosNormalizado => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].shiftIds = ["s2"];
+    const command = request();
+    command.members[0].localShiftId = "s2";
+    state.validator.mockResolvedValue([{ horariosNormalizado }]);
+    const response = await POST(http(command));
+    expect(response.status).toBe(201);
+    const manifest = await response.json();
+    expect(state.validator).toHaveBeenCalledWith({
+      where: { horariosNormalizado: { in: ["07:00 11:00 00:00 00:00", "07:00 11:00"] } },
+      select: { horariosNormalizado: true },
+    });
+    expect(confirmManifest(manifest, command).omissions).toMatchObject([{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }]);
+    expect(await (await download(manifest.manifestId, "TXT1", true)).text()).toBe("7,08:00,12:00,13:00,17:00\r\n");
+    state.validator.mockResolvedValue([]);
+    expect((await download(manifest.manifestId, "TXT1", true)).status).toBe(409);
+    const newManifest = await createTurnoSelectionManifest(state.actor, command);
+    expect(newManifest.rows).toMatchObject([{ code: 1501 }, { code: 1500 }]);
+  });
+  it.each(["USED", "ALL"] as const)("omits registered reduced catalog clocks in %s while preserving selected normal clocks", async scope => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].shiftIds = ["s2"];
+    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00" }]);
+    const command: TurnoSelectionManifestRequest = { selectionVersion: 2, mode: "CATALOG", scope, year: 2026, month: 12,
+      sources: scope === "USED" ? [{ workspaceId: "w1", revision: 1 }] : [], filters: filters(), codes: [1500, 1501] };
+    const manifest = await createTurnoSelectionManifest(state.actor, command);
+    expect(confirmManifest(manifest, command)).toMatchObject({
+      rows: [{ code: 1500 }], omittedCatalogCodes: [1501], counts: { selected: 2, omitted: 1, includedCodes: 1 },
+    });
+    expect(await (await download(manifest.manifestId, "CADASTRO")).text()).toBe("1500;08:00 12:00 13:00 17:00;08:00;12:00;13:00;17:00\r\n");
+    state.validator.mockResolvedValue([]);
+    expect((await download(manifest.manifestId, "CADASTRO")).status).toBe(409);
+  });
   it("seals only a checked used selection and emits no full catalog before the first real TXT", async () => {
     state.lifecycle = { sealedAt: null, firstIssuedAt: null };
     const allRequest = { selectionVersion: 2, mode: "CATALOG", scope: "ALL", year: 2026, month: 12, sources: [], filters: filters(), codes: [1500, 1501] };

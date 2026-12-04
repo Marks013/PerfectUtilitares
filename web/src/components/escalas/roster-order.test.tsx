@@ -194,7 +194,7 @@ describe("monthly roster presentation order", () => {
     expect(render(input, "hours").names).toEqual(["6 · Aline Outro Intervalo", "4 · Bia Manhã"]);
   });
 
-  it.each(["rest", "hours", "both"] as const)("keeps enabled original six-hour AM/PM employees out of active %s tables", (mode) => {
+  it.each(["rest", "hours", "both"] as const)("keeps six-hour AM/PM employees visible in active %s tables", (mode) => {
     const input = fixture();
     const reference = input.employees.find(person => person.id === "4");
     const excludedReference = input.employees.find(person => person.id === "1");
@@ -218,15 +218,13 @@ describe("monthly roster presentation order", () => {
     for (const table of activeTables) {
       expect(table).toContain(reference.name);
       expect(table).not.toContain("Aprendiz Excluído");
-      for (const person of short) expect(table).not.toContain(person.name);
+      for (const person of short) expect(table).toContain(person.name);
     }
     const excluded = html.slice(html.indexOf("colaborador(es) não incluído(s) — relação separada"));
     expect(excluded).toContain("colaborador(es) não incluído(s) — relação separada");
     for (const person of short) {
       const row = [...excluded.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].find(match => match[1].includes(person.name))?.[1];
-      expect(row).toBeDefined();
-      expect(row).toContain(`X · ${person.registration} · ${person.name}`);
-      expect(row).toMatch(/Motivo: [^<\s][^<]+/);
+      expect(row).toBeUndefined();
     }
     expect(input).toEqual(before);
   });

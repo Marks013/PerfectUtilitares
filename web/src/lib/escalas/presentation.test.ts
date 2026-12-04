@@ -70,7 +70,7 @@ describe("exact schedule and separate exclusions", () => {
     source.employees[0].scheduleMode = "UNTIMED";
     expect(buildEscalaSchedule(source).people[0].cells.every((cell) => cell.code === "ENC")).toBe(true);
   });
-  it.each(["DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"] as const)("removes an inherited 8h24 proposal for an original 6h journey in %s without changing records", generationMode => {
+  it.each(["DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"] as const)("keeps a manual exclusion of a 6h employee in %s without changing records", generationMode => {
     const source = input(); source.generationMode = generationMode;
     source.employees[0] = { ...source.employees[0], scheduleMode: "TIMED", planningEnabled: false,
       planningExclusionReason: "Jornada principal importada de até 6h, inclusive", sourceSchedule: { report: "FPRE136", code: "six", description: "Original", weekday: "07:00-10:00 / 11:00-14:00", saturday: "08:00-12:00 / 00:00-00:00" },
@@ -81,20 +81,34 @@ describe("exact schedule and separate exclusions", () => {
     const before = structuredClone(source), model = buildEscalaSchedule(source);
     expect(model.people.some(row => row.employee.id === "a")).toBe(false);
     expect(model.restPeople.some(row => row.employee.id === "a")).toBe(false);
-    expect(model.hoursPeople.some(row => row.employee.id === "a")).toBe(false);
     expect(model.excluded.find(row => row.employee.id === "a")).toMatchObject({ code: "X", reason: before.employees[0].planningExclusionReason, employee: before.employees[0] });
     expect(source).toEqual(before);
     expect(model.hoursPeople.some(row => row.employee.id === "excluded")).toBe(true);
   });
-  it("classifies a legacy enabled six-hour import only in the presentation and retains its base reference", () => {
-    const source = input(); source.assignments = [];
+  it("shows a saved six-hour clock and its rest in the schedule and hours views", () => {
+    const source = input();
+    source.shifts.push({ id: "six", name: "6h", segments: [
+      { start: 420, end: 600, kind: "WORK" }, { start: 600, end: 615, kind: "BREAK" }, { start: 615, end: 795, kind: "WORK" },
+    ] });
     source.employees[0] = { ...source.employees[0], scheduleMode: "TIMED", planningEnabled: true,
-      sourceSchedule: { report: "FPRE136", code: "six", description: "Original", weekday: "07:00-13:00 / 00:00-00:00", saturday: "08:00-12:00 / 00:00-00:00" } };
+      shiftIds: ["six"], sourceSchedule: { report: "FPRE136", code: "six", description: "Original", weekday: "07:00-10:00 / 10:15-13:15", saturday: "08:00-12:00 / 00:00-00:00" } };
+    source.assignments = [{ employeeId: "a", date: "2026-11-02", kind: "OFF" }, { employeeId: "a", date: "2026-11-03", kind: "WORK", shiftId: "six" }];
     const before = structuredClone(source), model = buildEscalaSchedule(source);
-    expect(model.people.some(row => row.employee.id === "a")).toBe(false);
-    expect(model.hoursPeople.some(row => row.employee.id === "a")).toBe(false);
-    expect(model.excluded.find(row => row.employee.id === "a")).toMatchObject({ code: "X", reason: expect.stringContaining("até 6h, inclusive"), employee: { sourceSchedule: before.employees[0].sourceSchedule, shiftIds: ["b"] } });
+    expect(model.restPeople.find(row => row.employee.id === "a")?.cells[0].code).toBe("F");
+    expect(model.hoursPeople.find(row => row.employee.id === "a")?.proposedVariants).toEqual([
+      expect.objectContaining({ shiftId: "six", daily: "06:00" }),
+    ]);
+    expect(model.excluded.some(row => row.employee.id === "a")).toBe(false);
     expect(source).toEqual(before);
+  });
+  it("preserves published membership for a previously excluded reduced reference", () => {
+    const source = input();
+    source.employees[0] = { ...source.employees[0], planningEnabled: false,
+      planningExclusionReason: "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados." };
+    expect(buildEscalaSchedule(source).restPeople.some(person => person.employee.id === "a")).toBe(true);
+    const published = buildEscalaSchedule(source, undefined, true);
+    expect(published.restPeople.some(person => person.employee.id === "a")).toBe(false);
+    expect(published.excluded.some(person => person.employee.id === "a")).toBe(true);
   });
   it.each(["07:00-10:00 / 11:00-14:01", "08:00-12:00 / 13:00-17:00"])("preserves active original %s with a four-hour Saturday", weekday => {
     const source = input(); source.employees[0] = { ...source.employees[0], scheduleMode: "TIMED",

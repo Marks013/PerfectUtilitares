@@ -10,6 +10,7 @@ import { stableEscalaJson } from "../operational-input-policy";
 import type { EscalaEmployee, EscalaWorkspace } from "../types";
 import { operationalDates } from "../dates";
 import { employeeReferenceShiftChoices } from "./reference-choices";
+import { registeredReducedClockKeys } from "./validator-registered-clocks";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
 import { isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp } from "./catalog";
@@ -161,8 +162,21 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   const entries = await catalogEntries(people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
   const filtered = people.filter(person => matchesPerson(person, request)
     && (!request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
+  const byKey = new Map(filtered.map(person => [key(person), person]));
+  const selectedMarks = request.mode === "CATALOG"
+    ? request.codes.flatMap(code => {
+      const marks = entries.get(code)?.markings;
+      return marks ? [marks] : [];
+    })
+    : request.members.flatMap(member => {
+      const person = byKey.get(key(member));
+      const marks = person?.references.find(reference => reference.id === member.localShiftId)?.markings;
+      return marks ? [marks] : [];
+    });
+  const registered = await registeredReducedClockKeys(selectedMarks);
   const omissions: TurnoSelectionOmission[] = [], blockers: TurnoSelectionBlocker[] = [];
   const employeeRows: TurnoEmployeeExportLine[] = [], catalogRows: TurnoCatalogEntryDto[] = [];
+  const omittedCatalogCodes: number[] = [];
   let found = 0;
   if (request.mode === "CATALOG") {
     const usedCodes = new Set(filtered.flatMap(person => person.references.filter(reference => !reference.reason && reference.code !== undefined && matchesReference(reference, request)).map(reference => reference.code as number)));
@@ -171,6 +185,10 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       if (!available.has(selected) || (request.filters.catalogCodes.length && !request.filters.catalogCodes.includes(selected))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "Um código não pertence ao recorte conferido.");
       const entry = entries.get(selected);
       if (!entry) return error("TURNO_NOT_FOUND", "O código não existe no catálogo de horários.", 404);
+      if (registered.has(markingKey(entry.markings))) {
+        omittedCatalogCodes.push(entry.code);
+        continue;
+      }
       catalogRows.push(entry);
     }
     if (request.scope === "ALL") found = await prisma.globalShiftCatalogEntry.count({ where: { archivedAt: null,
@@ -178,7 +196,6 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     else found = usedCodes.size;
   } else {
     found = filtered.length;
-    const byKey = new Map(filtered.map(person => [key(person), person]));
     for (const member of request.members) {
       const person = byKey.get(key(member));
       if (!person) return error("TURNO_SELECTION_OUTSIDE_FILTER", "Uma pessoa não pertence às fontes, vínculos ou filtros conferidos.");
@@ -189,6 +206,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       if (member.localShiftId !== null && (!reference || !matchesReference(reference, request))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "A referência escolhida não pertence à pessoa e ao recorte conferido.");
       const reason: TurnoSelectionOmission["reason"] | undefined = !registration ? "REGISTRATION_MISSING"
         : mode === "UNTIMED" ? "UNTIMED" : mode === "MISSING" ? "MISSING"
+        : reference?.markings && registered.has(markingKey(reference.markings)) ? "ALREADY_IN_JOURNEY_VALIDATOR"
         : reference?.reason ?? (!reference ? (person.references.length > 1 ? "AMBIGUOUS_REFERENCE" : "NO_REFERENCE") : undefined);
       if (reason || !reference?.markings || reference.code === undefined) {
         omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, reason: reason ?? "CATALOG_REQUIRED" });
@@ -217,8 +235,9 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   const includedCodes = new Set(rows.map(row => row.code)).size;
   const counts = { found, selected: request.mode === "CATALOG" ? request.codes.length : request.members.length,
     includedEmployees: employeeRows.length, includedCodes, txt1Lines: employeeRows.length, txt2Lines: includedCodes,
-    omitted: omissions.length, blockers: blockers.length };
+    omitted: omissions.length + omittedCatalogCodes.length, blockers: blockers.length };
   const snapshot = { request, rows, omissions, blockers, counts,
+    ...(omittedCatalogCodes.length ? { omittedCatalogCodes } : {}),
     references: people.filter(person => request.mode === "CATALOG" ? request.scope === "USED" && filtered.includes(person) : request.members.some(member => key(member) === key(person)))
       .map(person => ({ workspaceId: person.workspaceId, employeeId: person.employeeId, references: person.references })) };
   // Found is a navigation count, not part of the selected file. An unrelated catalog
@@ -226,7 +245,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   // Existing v2 manifests hash the scope and rows without the display branch.
   const digestRows = rows.map(row => "branchCode" in row ? { ...row, branchCode: undefined } : row);
   const selectionDigest = createHash("sha256").update(stableEscalaJson({ ...snapshot, rows: digestRows, counts: { ...counts, found: undefined } })).digest("hex");
-  return { request, rows, omissions, blockers, counts, selectionDigest };
+  return { request, rows, omissions, omittedCatalogCodes, blockers, counts, selectionDigest };
 }
 
 export async function createTurnoSelectionManifest(actor: EscalaActor, value: TurnoSelectionManifestRequest,
@@ -253,7 +272,8 @@ export async function createTurnoSelectionManifest(actor: EscalaActor, value: Tu
     ...(catalogPreparation ? { catalogPreparation: true as const } : {}),
     counts: snapshot.counts, omissions: snapshot.omissions, blockers: snapshot.blockers };
   return snapshot.request.mode === "CATALOG"
-    ? { ...common, mode: "CATALOG", context: snapshot.request, rows: snapshot.rows as TurnoCatalogEntryDto[], formats: TURNO_CATALOG_EXPORT_FORMATS }
+    ? { ...common, mode: "CATALOG", context: snapshot.request, rows: snapshot.rows as TurnoCatalogEntryDto[],
+      ...(snapshot.omittedCatalogCodes.length ? { omittedCatalogCodes: snapshot.omittedCatalogCodes } : {}), formats: TURNO_CATALOG_EXPORT_FORMATS }
     : { ...common, mode: "EMPLOYEES", context: snapshot.request, rows: snapshot.rows as TurnoEmployeeExportLine[], formats: TURNO_EMPLOYEE_EXPORT_FORMATS };
 }
 

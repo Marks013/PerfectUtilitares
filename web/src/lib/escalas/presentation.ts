@@ -2,7 +2,7 @@ import { escalaDuration, operationalDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortRestEntries } from "./order";
-import { applyRestEligibility, isRestPlanningExcludedRole, isShortFpre136Schedule, operationalEscalaInput } from "./eligibility";
+import { applyRestEligibility, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
@@ -57,7 +57,7 @@ function scheduleText(shift: EscalaShift, breaks: boolean) {
 }
 
 /** Exact schedule interpretation shared by screen, PDF and Excel; no clock rounding or role inference. */
-export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[]) {
+export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[], publishedSnapshot = false) {
   const input = operationalEscalaInput(raw);
   const referencesOnly = isHoursReferenceOnly(input);
   const dates = referencesOnly ? [] : operationalDates(input), codes = escalaShiftCodes(input);
@@ -68,7 +68,8 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
   });
   const assignments = new Map(input.assignments.map((assignment) => [`${assignment.employeeId}\0${assignment.date}`, assignment]));
   const byShift = new Map(input.shifts.map((shift) => [shift.id, shift]));
-  const employees = input.employees.map(employee => isShortFpre136Schedule(employee) ? applyRestEligibility(employee) : employee);
+  const employees = input.employees.map(employee => !publishedSnapshot && employee.planningEnabled === false && isEscalaPlanningParticipant(employee)
+    ? applyRestEligibility(employee) : employee);
   const allPeople = sortEmployees(employees).map((employee) => {
     const cells = dates.map((date) => {
       const assignment = assignments.get(`${employee.id}\0${date}`);
@@ -84,7 +85,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       const entry = variants.get(cell.shiftId) ?? { shiftId: cell.shiftId, code: cell.code, schedule: cell.schedule, interval: cell.interval, daily: cell.daily, dates: [] };
       entry.dates.push(cell.date); variants.set(cell.shiftId, entry);
     }
-    const choices = isShortFpre136Schedule(employee) || effectiveScheduleMode(employee) === "UNTIMED" ? [] : employeeReferenceShiftChoices(input, employee);
+    const choices = effectiveScheduleMode(employee) === "UNTIMED" ? [] : employeeReferenceShiftChoices(input, employee);
     if (!variants.size) {
       for (const choice of choices) {
         const shift = (byShift.get(choice.shiftId) as NonNullable<ReturnType<typeof byShift.get>>);
@@ -119,9 +120,8 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
     .map((employee) => ({ employee, ...exclusionPresentation(employee) }));
   const byEmployee = new Map(allPeople.map(person => [person.employee.id, person]));
   const hoursPeople = sortHoursEmployees(input).flatMap(employee => {
-    if (isShortFpre136Schedule(employee)) return [];
     const person = byEmployee.get(employee.id);
-    return person && (employee.planningEnabled !== false || employeeReferenceShiftChoices(input, employee).length) ? [person] : [];
+    return person && (person.employee.planningEnabled !== false || employeeReferenceShiftChoices(input, employee).length) ? [person] : [];
   });
   const restOmissions = new Set(openEndedAbsenceEmployeeIds);
   const restPeople = referencesOnly ? [] : sortRestEntries(people.filter(person => !restOmissions.has(person.employee.id)
@@ -134,7 +134,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
 
 /** One immutable interpretation for screen cells, PDF and Excel. Technical boundary days remain in input. */
 export function buildEscalaPresentation(workspace: EscalaWorkspace) {
-  const { input } = workspace, base = buildEscalaSchedule(input, workspace.workforce?.openEndedAbsenceEmployeeIds);
+  const { input } = workspace, base = buildEscalaSchedule(input, workspace.workforce?.openEndedAbsenceEmployeeIds, workspace.status === "PUBLISHED");
   const dates = operationalDates(input);
   return { ...base,
     branch: `Filial ${input.branchCode} - ${input.branchName}`, period: `${dates[0] ?? input.startDate} a ${dates.at(-1) ?? input.endDate}`,

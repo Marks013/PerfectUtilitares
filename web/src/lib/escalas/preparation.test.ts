@@ -126,14 +126,17 @@ describe("dated legal limits and one-file planning", () => {
 });
 
 describe("automatic split-shift work-block preference", () => {
-  it("excludes a short principal imported journey without changing its reference or inventing a pause", () => {
+  it("uses the short principal imported marks without inventing a pause", () => {
     const input = fixture(); input.simulation = true;
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "short", description: "Curta", weekday: "07:00-11:40 / 12:40-13:00", saturday: "07:00-11:40" };
     const original = structuredClone(input);
     const result = prepareRoster(input, 42, "EXCLUDE", "PRESERVE_START");
-    expect(result.employees[0].planningEnabled).toBe(false);
+    expect(result.employees[0]).toMatchObject({ simulationDailyMinutes: 300 });
+    expect(result.employees[0].planningEnabled).not.toBe(false);
     expect(result.employees[0].sourceSchedule).toEqual(original.employees[0].sourceSchedule);
-    expect(result.shifts).toEqual(original.shifts);
+    expect(result.shifts.find(shift => shift.id === result.employees[0].fixedImportedShiftId)?.segments).toEqual([
+      { start: 420, end: 700, kind: "WORK" }, { start: 700, end: 760, kind: "BREAK" }, { start: 760, end: 780, kind: "WORK" },
+    ]);
     expect(result.policy.allowShortMealSimulation).toBeUndefined();
     expect(input).toEqual(original);
   });
@@ -217,7 +220,7 @@ describe("branch-wide proposal preparation", () => {
     expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
     expect(input).toEqual(original);
   });
-  it("leaves undefined and short original journeys outside generation until a branch default is explicitly chosen", () => {
+  it("requires an explicit branch default for missing clocks and keeps a known short clock", () => {
     const input = fixture();
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "0011", description: "NÃO SUBORDINADO A HORÁRIO", weekday: "00:00-00:00", saturday: "00:00-00:00" };
     input.employees[0].shiftIds = [];
@@ -230,7 +233,7 @@ describe("branch-wide proposal preparation", () => {
     expect(paid(included, included.employees[0].shiftIds[0])).toBe(504);
     input.employees[0].shiftIds = ["day"];
     input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
-    expect(prepareRoster(input, 42).employees[0].planningEnabled).toBe(false);
+    expect(prepareRoster(input, 42).employees[0]).toMatchObject({ planningEnabled: true, simulationDailyMinutes: 240, shiftIds: ["day"] });
   });
   it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 655]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
     const input = fixture();

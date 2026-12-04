@@ -52,6 +52,21 @@ def _workbook_history_dates(data, dates):
     return {day for day in dates if not visible or day.startswith(visible + "-")} - imported
 
 
+def _has_reduced_clock(person):
+    duration = person.get("simulationDailyMinutes")
+    return (type(duration) is int and 0 < duration <= 360
+            and person.get("scheduleMode") not in ("MISSING", "UNTIMED"))
+
+
+def _optional_person_days(data, person, optional_history, workbook_history, dates):
+    """Reduced clocks can still have unrecorded history and stay outside clock-only edits."""
+    if not _has_reduced_clock(person):
+        return optional_history
+    if data.get("generationMode") == "HOURS_ONLY":
+        return set(dates)
+    return optional_history | workbook_history
+
+
 def _clock_profiles(choices, shifts):
     """Actual admissible WORK intervals, without shift names or invented bands."""
     geometry = {sid: tuple((segment['start'], segment['end']) for segment in shift['segments']
@@ -414,11 +429,12 @@ def solve(data, control=None):
     for person in data['employees']:
         if person.get('planningEnabled') is False:
             continue
+        optional_days = _optional_person_days(data, person, optional_workbook_history, workbook_history, dates)
         for day in dates:
             if day < person['activeFrom'] or person.get('activeUntil') and day > person['activeUntil']:
                 continue
             old = baseline.get((person['id'], day))
-            if day in optional_workbook_history and old is None:
+            if day in optional_days and old is None:
                 continue
             if hours_only and old is None:
                 return _contract_conflict(started, 'Apenas horários exige uma grade completa para todas as datas ativas. Complete ou selecione a grade antes de continuar.')
@@ -522,6 +538,7 @@ def _solve(data, control=None, started=None):
         if time.monotonic() - started > MAX_SECONDS - 1:
             return _response("UNKNOWN", [], started)
         pid = person["id"]
+        fixed_reduced_hours = data.get("generationMode") == "HOURS_ONLY" and _has_reduced_clock(person)
         untimed = has_no_clock(person)
         mixed_days = set()
         if (not untimed and person["sector"] in mixed_sectors and person["weeklyHours"] == 42
@@ -551,9 +568,10 @@ def _solve(data, control=None, started=None):
                 if sid not in beyond_closing and duration not in durations and not exceeds_work_block_limit(shifts[sid]):
                     reference_shifts.append(sid)
                     durations.add(duration)
+        optional_days = _optional_person_days(data, person, optional_workbook_history, workbook_history, dates)
         active[pid] = [d for d in dates if person["activeFrom"] <= d
                        and (not person.get("activeUntil") or d <= person["activeUntil"])
-                       and (d not in optional_workbook_history or (pid, d) in baseline)]
+                       and (d not in optional_days or (pid, d) in baseline)]
         sunday_holidays = set()
         for day in active[pid]:
             if control is not None:
@@ -574,7 +592,7 @@ def _solve(data, control=None, started=None):
             manual = person.get('manualShiftByDate', {}).get(day) if not historical else None
             # Restrict actual model choices before hours, rest, coverage and hints.
             # A dated preference does not force WORK or create a lock.
-            allowed = ([old["shiftId"]] if old["kind"] == "WORK" else []) if historical else (
+            allowed = ([old["shiftId"]] if old["kind"] == "WORK" else []) if historical or fixed_reduced_hours else (
                 [manual] if manual is not None else reference_shifts)
             if (not historical and manual is None and old and old.get("locked") and old["kind"] == "WORK"
                     and old.get("shiftId") in shifts and old["shiftId"] not in allowed):
@@ -685,7 +703,11 @@ def _solve(data, control=None, started=None):
                                     == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
             else:
                 conflicts.track(model.add(sum(work[pid, d] for d in group) <= max(0, 5 - len(boundary_work))), "DAYS_WORKED")
-            if icaraima_rests and tuple(group) == ICARAIMA_DECEMBER_CLOSING_WEEK and not absences:
+            reduced_closing_week = (_has_reduced_clock(person) and tuple(week["dates"]) == ICARAIMA_DECEMBER_CLOSING_WEEK
+                                    and person["activeFrom"] <= week["startDate"]
+                                    and (not person.get("activeUntil") or person["activeUntil"] >= week["endDate"])
+                                    and all(day in group and day in current_dates for day in icaraima_rests))
+            if icaraima_rests and (tuple(group) == ICARAIMA_DECEMBER_CLOSING_WEEK or reduced_closing_week) and not absences:
                 conflicts.track(model.add(sum(off[pid, day] for day in icaraima_rests) == 1), "REST")
             if absences or closed_weekdays or len(week['dates']) < 7:
                 if week['startDate'] in mixed_days:

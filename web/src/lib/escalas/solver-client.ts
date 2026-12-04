@@ -14,7 +14,8 @@ import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "
 import { decemberHolidayRestConflict, decemberHolidayRestConflictMessage, hasBlockingDecemberHolidayRest } from "./holiday-rest";
 import { matchesHoursOnlyAssignments } from "./hours-reference";
 import { matchesRestOnlyReferences } from "./generation";
-import { preservesWorkbookHistory } from "./generation-references";
+import { preservesWorkbookHistory, savedReducedClocks } from "./generation-references";
+import { hasPreparedReducedClock } from "./reduced-clock";
 import { logSolverRejection } from "./solver-diagnostics";
 import { EscalaError } from "./errors";
 import { frozenCoverageService } from "./coverage-protection";
@@ -166,7 +167,7 @@ export async function solveEscala(
   const requiredWorkbookHistory = [...workbookHistory].filter(date => !optionalWorkbookHistory.has(date));
   const historicDays = new Map(parsed.assignments.filter(day => workbookHistory.has(day.date)).map(day => [assignmentKey(day), day]));
   for (const person of parsed.employees) {
-    if (person.planningEnabled === false) continue;
+    if (person.planningEnabled === false || hasPreparedReducedClock(person)) continue;
     if (requiredWorkbookHistory.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)
       && !historicDays.has(assignmentKey({ employeeId: person.id, date })))) {
       throw new EscalaError(422, "ESCALA_WORKBOOK_HISTORY_REQUIRED", "Há dias fora do período da planilha sem registro na grade anterior. Confira o histórico antes de gerar uma proposta para este recorte.");
@@ -202,13 +203,17 @@ export async function solveEscala(
   };
   // Temporary pins constrain the search. Compare and validate the roster with its persisted lock flags.
   const searchInput = implicit.size ? { ...parsed, assignments: pin(parsed.assignments) } : parsed;
+  const reducedClocks = savedReducedClocks(searchInput);
+  const preservesReducedClocks = (assignments: Assignment[]) => !reducedClocks.size
+    || matchesRestOnlyReferences(parsed, assignments);
   const restProtection = protectedRestFrom(searchInput);
   const validateProposal = (proposal: EscalaInput) => validateEscalaProposal(proposal, restProtection);
   const monthlyClocks = inheritedMonthlyClocks(searchInput, rawQualityReference ?? parsed, monthlyHints?.clocks);
   const holidayCompatible = (roster: EscalaInput) => !hasBlockingDecemberHolidayRest(parsed, roster, preserveImplicitLocks);
   const canReuseRoster = (roster: EscalaInput) => preservesWorkbookHistory(parsed, roster.assignments)
     && preservesInheritedOpenHolidayRests(inheritedHolidayRests, roster.assignments)
-    && monthlyClocks.accepts(roster.assignments) && holidayCompatible(roster) && verifiedCompleteRoster(roster, restProtection);
+    && monthlyClocks.accepts(roster.assignments) && preservesReducedClocks(roster.assignments)
+    && holidayCompatible(roster) && verifiedCompleteRoster(roster, restProtection);
   const holidayRepairRequired = !holidayCompatible(parsed);
   const reduceConcentration = isDecember2026Cutover(parsed) && parsed.generationMode !== "HOURS_ONLY";
   const reference = admittedDecemberOrigin ?? rawQualityReference;
@@ -240,7 +245,8 @@ export async function solveEscala(
   const repairSpacing = (base: EscalaInput) => restSpacing ? repairCompetingRestCoverage(base, {
     signal: options?.signal,
     pinned: day => Boolean(day.locked || implicit.has(assignmentKey(day))),
-    accepts: (incumbent, proposal) => monthlyClocks.accepts(proposal.assignments) && !manualAssignmentIssues(proposal, parsed.assignments).length
+    accepts: (incumbent, proposal) => monthlyClocks.accepts(proposal.assignments) && preservesReducedClocks(proposal.assignments)
+      && !manualAssignmentIssues(proposal, parsed.assignments).length
       && !selectVerifiedRoster(incumbent, proposal, undefined, qualityReference, coverageMode, true, restProtection).retainedReference
       && preservesAdmittedDecemberCoverage(assess(proposal)),
   }) : base;
@@ -266,7 +272,7 @@ export async function solveEscala(
     const searched = restSpacing || parsed.generationMode === "HOURS_ONLY" ? searchInput : refineRoster(searchInput);
     const local = searched === searchInput ? parsed
       : implicit.size ? { ...searched, assignments: searched.assignments.map(restore) } : searched;
-    const proposal = monthlyClocks.accepts(local.assignments) ? local : parsed;
+    const proposal = monthlyClocks.accepts(local.assignments) && preservesReducedClocks(local.assignments) ? local : parsed;
     refined = restSpacing || parsed.generationMode === "HOURS_ONLY" || !holidayCompatible(proposal) ? parsed : canReuseRoster(parsed)
       ? selectVerifiedRoster(parsed, proposal, undefined, qualityReference, coverageMode, false, restProtection).input : proposal;
     if (admittedDecemberOrigin && refined !== parsed && !preservesAdmittedDecemberCoverage(assess(refined))) refined = parsed;
@@ -295,8 +301,10 @@ export async function solveEscala(
     assignments: workerAssignments(searchInput.assignments),
     employees: searchInput.employees.map(person => ({
       ...monthlyClocks.forWorker(person), history: workerAssignments(person.history),
-      ...(workbookHistory.size && person.manualShiftByDate ? { manualShiftByDate: Object.fromEntries(
-        Object.entries(person.manualShiftByDate).filter(([date]) => !workbookHistory.has(date))) } : {}),
+      ...(reducedClocks.has(person.id) || person.manualShiftByDate ? { manualShiftByDate: {
+        ...reducedClocks.get(person.id),
+        ...Object.fromEntries(Object.entries(person.manualShiftByDate ?? {}).filter(([date]) => !workbookHistory.has(date))),
+      } } : {}),
       ...(person.planningHistory ? { planningHistory: workerAssignments(person.planningHistory) } : {}),
       ...(person.planningFuture ? { planningFuture: workerAssignments(person.planningFuture) } : {}),
     })),
@@ -363,6 +371,10 @@ export async function solveEscala(
         stage = "preservation"; reason = "LOCK_CHANGED";
         throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
       }
+      if (!preservesReducedClocks(result.assignments)) {
+        stage = "preservation"; reason = "REST_ONLY_CHANGED";
+        throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
+      }
       if (manualAssignmentIssues({ ...parsed, assignments: result.assignments }, parsed.assignments).length) {
         stage = "independent-validation"; reason = "RULES_INVALID";
         throw new EscalaSolverError("SOLVER_RULES_INVALID");
@@ -383,13 +395,16 @@ export async function solveEscala(
       }
       let expected = parsed.assignments.filter(item => retained.has(item.employeeId)
         && (preserveExcluded(item) || item.locked || item.kind === "ABSENCE")).length;
+      const savedDays = new Set(parsed.assignments.map(assignmentKey));
       for (const person of parsed.employees) {
         stage = "completeness"; reason = "MISSING_ACTIVE_DATE";
         details = { actual: result.assignments.length };
         if (person.planningEnabled === false) continue;
         for (const day of dateRange(parsed.startDate, parsed.endDate)) {
           if (day < person.activeFrom || (person.activeUntil && day > person.activeUntil)) continue;
-          if (optionalWorkbookHistory.has(day) && !historicDays.has(assignmentKey({ employeeId: person.id, date: day }))) continue;
+          const optional = optionalWorkbookHistory.has(day) || hasPreparedReducedClock(person)
+            && (workbookHistory.has(day) || parsed.generationMode === "HOURS_ONLY");
+          if (optional && !savedDays.has(assignmentKey({ employeeId: person.id, date: day }))) continue;
           expected++;
           if (!assignments.has(`${person.id}\0${day}`)) throw new Error("Incomplete processor result");
         }

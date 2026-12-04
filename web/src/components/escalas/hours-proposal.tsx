@@ -9,6 +9,7 @@ import { effectiveWeeklyMinutes } from "@/lib/escalas/labor-rules";
 import { planningWeekDates } from "@/lib/escalas/dates";
 import { sortEmployees } from "@/lib/escalas/order";
 import { planningWeeklyHours, requiresWorkBlockBalance } from "@/lib/escalas/preparation";
+import { reducedClockMinutes } from "@/lib/escalas/reduced-clock";
 import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
@@ -42,7 +43,7 @@ export function hoursArePrepared(input: EscalaInput) {
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const weeks = planningWeekDates(input).map(week => week[0]);
   return input.employees.filter((person) => isEscalaPlanningParticipant(person) && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING")
-    .every((person) => weeks.every((start) => {
+    .every((person) => reducedClockMinutes(person, shifts) !== undefined || weeks.every((start) => {
       const reference = planningWeeklyHours(person, input.defaultWeeklyHours, input.defaultWeeklyHours);
       const target = effectiveWeeklyMinutes({ ...person, ...reference }, start, input) / 5;
       return person.shiftIds.some((id) => { const shift = shifts.get(id); return shift && duration(shift) === target; });
@@ -67,7 +68,8 @@ export function hoursProposalGroups(input: EscalaInput, proposed: EscalaInput) {
       const shift = beforeShifts.get(id);
       return shift ? shiftText(shift) : "";
     }).join(" / ") || "Sem horário fixo";
-    const proposal = person.planningEnabled === false ? [person.planningExclusionReason || "Fora da geração"]
+    const proposal = !isEscalaPlanningParticipant(person) ? [person.planningExclusionReason || "Fora da geração"]
+      : reducedClockMinutes(person, afterShifts) !== undefined ? ["Horário reduzido mantido · alteração manual ou por importação"]
       : person.scheduleMode === "MISSING" ? [input.generationMode === "HOURS_ONLY" ? "Sem horário fixo · informe uma referência para propor a jornada" : "Sem horário fixo · folgas planejadas"]
       : person.scheduleMode === "UNTIMED" ? [input.generationMode === "HOURS_ONLY" ? "ENC · sem horário fixo, nenhum horário foi atribuído" : "ENC · folgas planejadas sem horário fixo"]
       : person.shiftIds.flatMap((id) => {
@@ -98,7 +100,9 @@ function ManualHoursProposal({ input, disabled, onChange }: HoursProposalProps) 
   const fixedWeekend = usesFixedWeekendProfile(input);
   const groups = hoursProposalGroups(input, input);
   const mixed = input.defaultWeeklyHours === 42 && Boolean(input.mixed42Sectors?.length);
-  const timed = input.employees.some(person => isEscalaPlanningParticipant(person) && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING");
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const timed = input.employees.some(person => isEscalaPlanningParticipant(person) && person.scheduleMode !== "UNTIMED"
+    && person.scheduleMode !== "MISSING" && reducedClockMinutes(person, shifts) === undefined);
   function apply(strategy: Anchor) {
     if (disabled || fixedWeekend || mixed || !timed) return;
     setError(""); setNotice("");

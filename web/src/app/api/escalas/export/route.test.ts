@@ -15,9 +15,9 @@ import { exportedDurationMinutes } from "@/lib/escalas/export-test-utils";
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, get: vi.fn(), limit: vi.fn(), capacity: vi.fn(),
-  user: vi.fn(), policy: vi.fn(), grants: vi.fn(), cache: null as unknown as ReturnType<typeof createEscalaExportCache> }));
+  user: vi.fn(), policy: vi.fn(), grants: vi.fn(), jornada: vi.fn(), cache: null as unknown as ReturnType<typeof createEscalaExportCache> }));
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
-  escalaBranchAccess: { findMany: mocks.grants } } }));
+  escalaBranchAccess: { findMany: mocks.grants }, codigoJornada: { findMany: mocks.jornada } } }));
 vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => mocks.session) }));
 vi.mock("next/headers", async (original) => ({
@@ -49,6 +49,7 @@ beforeEach(() => {
     return user && where.id === user.id && where.tenantId === user.tenantId ? { ...user, securityVersion: 0 } : null;
   });
   mocks.grants.mockResolvedValue([]);
+  mocks.jornada.mockResolvedValue([]);
 });
 
 describe("/api/escalas/export references without a roster", () => {
@@ -129,6 +130,35 @@ describe("/api/escalas/export references without a roster", () => {
 });
 
 describe("/api/escalas/export", () => {
+  it("filters registered reduced clocks from the XLSX hours tab and refreshes when the Validador registration changes", async () => {
+    const current = workspace();
+    current.input.shifts.push(
+      { id: "registered", name: "Antigo", segments: [{ start: 420, end: 660, kind: "WORK" }] },
+      { id: "new", name: "Novo", segments: [{ start: 540, end: 780, kind: "WORK" }] },
+    );
+    current.input.employees[0].shiftIds = ["registered", "new"];
+    current.input.assignments = [
+      { employeeId: "e1", date: "2026-10-26", kind: "WORK", shiftId: "registered" },
+      { employeeId: "e1", date: "2026-10-27", kind: "WORK", shiftId: "new" },
+      { employeeId: "e1", date: "2026-10-28", kind: "OFF" },
+    ];
+    mocks.get.mockResolvedValue(current);
+    mocks.jornada.mockResolvedValue([{ horariosNormalizado: "07:00 11:00" }]);
+    const request = () => new Request("http://localhost/api/escalas/export?id=w1&format=xlsx&mode=both&revision=3");
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const rest = (await readSheet(bytes, "Escala")).find(row => row[1] === "0001");
+    expect(rest?.slice(5, 8)).toEqual(["T02", "T03", "F"]);
+    const firstHours = (await readSheet(bytes, "Horarios")).filter(row => row[1] === "0001");
+    expect(firstHours.map(row => row[4])).toEqual(["T03"]);
+    mocks.jornada.mockResolvedValue([]);
+    const updated = await GET(request());
+    expect(updated.status).toBe(200);
+    const updatedHours = (await readSheet(Buffer.from(await updated.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
+    expect(updatedHours.map(row => row[4])).toEqual(["T02", "T03"]);
+    expect(mocks.capacity).toHaveBeenCalledTimes(2);
+  });
   it("exports a real XLSX from the authorized exact revision with grouping and literal formula-like names", async () => {
     const current = workspace();
     current.input.demands = [{ id: "confirmed", date: "2026-10-26", sector: "Reposição", start: 480, end: 540, minimum: 3, estimated: false }];

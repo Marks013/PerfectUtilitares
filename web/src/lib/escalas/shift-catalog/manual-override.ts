@@ -3,6 +3,7 @@ import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../el
 import { EscalaError } from "../errors";
 import { effectiveWeeklyHours, usesMixed42Week } from "../labor-rules";
 import { referenceNotices } from "../reference-notices";
+import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
 import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
 import { validateJourney, workJourney } from "../validation-time";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
@@ -99,7 +100,7 @@ export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput
       const shift = manualCatalogShift(choice), existing = shifts.get(shift.id);
       if (existing && signature(existing) !== signature(shift)) throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "O turno manual conflita com uma definição local. Revise a seleção; os dados foram preservados.");
       if (!existing) shifts.set(shift.id, shift);
-      if (person.planningEnabled === false) continue;
+      if (!isEscalaPlanningParticipant(person)) continue;
       const from = choice.effectiveFrom > activeStart ? choice.effectiveFrom : activeStart;
       const until = choice.effectiveUntil < activeEnd ? choice.effectiveUntil : activeEnd;
       for (const day of dateRange(from, until)) {
@@ -123,6 +124,7 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
   let assignments: Map<string, EscalaInput["assignments"][number]> | undefined;
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person)) continue;
+    const reduced = reducedClockMinutes(person, shifts);
     const hours = person.weeklyHoursMode === "BRANCH" ? input.defaultWeeklyHours : person.weeklyHours;
     for (const choice of person.manualShiftOverrides ?? []) {
       const issue = (code: string, message: string, date?: string, referenceMinutes?: number) =>
@@ -135,7 +137,7 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
       }
       const shift = shifts.get(choice.shiftId);
       if (!shift) { issue("MANUAL_SHIFT_MISSING", "O turno manual não foi materializado nesta revisão."); continue; }
-      const paid = shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+      const paid = paidMinutes(shift);
       if (!assignments) {
         assignments = new Map();
         for (const day of input.assignments) {
@@ -155,8 +157,8 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
         if (input.generationMode !== "HOURS_ONLY" && (!old || flexibleDays && !old.locked)) continue;
         if (!fitsStoreClosing(shift, closing)) issue("STORE_CLOSING_EXCEEDED", storeClosingIssueMessage(input, shift), date);
         const expected = effectiveWeeklyHours({ weeklyHours: hours }, addDays(weekStart(date, input), 6), input) * 12;
-        const mixedWeek = usesMixed42Week(input, person, date);
-        const required = Math.min(expected, person.simulationDailyMinutes ?? Infinity);
+        const mixedWeek = reduced === undefined && usesMixed42Week(input, person, date);
+        const required = Math.min(expected, reduced ?? person.simulationDailyMinutes ?? Infinity);
         if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== required) {
           const duration = mixedWeek ? "08:00 ou 09:00 na jornada mista" : escalaDuration(required);
           issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek ? undefined : required);

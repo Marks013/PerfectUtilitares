@@ -10,6 +10,8 @@ import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly
 import { manualCatalogShift, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { exceedsShiftWorkBlock, MAX_TURNO_WORK_BLOCK_MINUTES, turnoMealMinimum } from "./shift-catalog/domain";
 import { workforceClock } from "./workforce-clock";
+import { paidMinutes, reducedClockMinutes } from "./reduced-clock";
+import { EscalaError } from "./errors";
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
 export function planningWeeklyHours(person: EscalaEmployee, savedDefault: WeeklyHours, requested: WeeklyHours): Pick<EscalaEmployee, "weeklyHours" | "weeklyHoursMode"> {
   if (person.weeklyHoursMode === "INDIVIDUAL") return { weeklyHours: person.weeklyHours, weeklyHoursMode: "INDIVIDUAL" };
@@ -20,9 +22,7 @@ export function planningWeeklyHours(person: EscalaEmployee, savedDefault: Weekly
     : { weeklyHours: Math.min(requested, person.weeklyHours) as WeeklyHours, ...(individualMode ? { weeklyHoursMode: individualMode } : {}) };
 }
 
-function minutes(shift: EscalaShift): number {
-  return shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
-}
+const minutes = paidMinutes;
 
 export function preparedShiftSignature(shift: EscalaShift): string {
   // PostgreSQL JSONB may reorder object keys without changing the shift.
@@ -80,6 +80,36 @@ function originalShift(person: EscalaEmployee): EscalaShift | null {
 export function importedShiftReference(person: EscalaEmployee): EscalaShift | null {
   const source = originalShift(person);
   return source ? { ...source, id: shiftId(source), name: "Horário importado" } : null;
+}
+
+/** Preserve marks verbatim. A reduced clock does not opt a person out of rest planning. */
+export function preserveReducedClock(person: EscalaEmployee, shifts: Map<string, EscalaShift>, savedId?: string): EscalaEmployee | undefined {
+  const duration = reducedClockMinutes(person, shifts);
+  if (duration === undefined) return undefined;
+  const base = (person.manualShiftBaseIds ?? person.shiftIds).flatMap(id => {
+    const shift = shifts.get(id);
+    return shift && minutes(shift) === duration ? [shift] : [];
+  });
+  const imported = importedShiftReference(person);
+  const importedClock = imported && minutes(imported) === duration ? imported : undefined;
+  const previous = savedId ? shifts.get(savedId) : undefined;
+  const confirmed = workforceClock(person, shifts);
+  const fixed = (confirmed && minutes(confirmed) === duration ? confirmed : undefined) ?? base.find(shift => shift.id === person.fixedImportedShiftId)
+    ?? (previous && minutes(previous) === duration ? previous : undefined)
+    ?? (importedClock && (base.find(shift => preparedShiftSignature(shift) === preparedShiftSignature(importedClock)) ?? importedClock))
+    ?? base[0];
+  if (fixed) {
+    const existing = shifts.get(fixed.id);
+    if (existing && preparedShiftSignature(existing) !== preparedShiftSignature(fixed)) {
+      throw new EscalaError(422, "ESCALA_SHIFT_CONFLICT", "Dois horários têm o mesmo identificador e períodos diferentes. Confira os horários antes de gerar.");
+    }
+    if (!existing) shifts.set(fixed.id, fixed);
+  }
+  // Keep existing compatible choices editable. The fixed ID restricts new automatic WORK dates.
+  const shiftIds = fixed ? [...new Set([fixed.id, ...base.map(shift => shift.id)])] : [];
+  if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "O horário reduzido e as opções cadastradas excedem 12 alternativas. Confira os turnos permitidos antes de gerar.");
+  return { ...person, simulationDailyMinutes: duration, shiftIds, fixedImportedShiftId: fixed?.id,
+    ...(person.manualShiftOverrides?.length ? { manualShiftBaseIds: shiftIds } : {}) };
 }
 
 /** Only untouched generated clocks may be reconstructed from import provenance. */
@@ -362,6 +392,8 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     if (administrativeIds.has(person.id)) return person;
     const eligible = applyRestEligibility(person);
     if (eligible.planningEnabled === false) return eligible;
+    const reduced = preserveReducedClock(eligible, shifts);
+    if (reduced) return reduced;
     if ((person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return { ...person, planningEnabled: true, planningExclusionReason: undefined, shiftIds: [] };
     const configured = workforceClock(person, shifts);
     const source = configured ?? originalShift(person);
@@ -370,12 +402,9 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     const base = branchClock ? [branchClock] : person.sourceSchedule ? (source ? [source] : []) : (originalShiftIds ?? person.shiftIds)
       .filter(id => !isGeneratedMixed42Shift(id)).map(id => shifts.get(id))
       .filter((shift): shift is EscalaShift => Boolean(shift));
-    // Never silently turn a short/undefined imported contract into a full-time journey.
-    const shortReference = Boolean(input.simulation && person.sourceSchedule?.report === "FPRE136" && base.length && base.every((shift) => minutes(shift) < 360));
-    const simulationDailyMinutes = shortReference ? Math.min(...base.map(minutes)) : undefined;
-    const needsDefault = !base.length || (!input.simulation && person.sourceSchedule?.report === "FPRE136" && base.every((shift) => minutes(shift) < 360));
+    const needsDefault = !base.length;
     if (needsDefault && (entryOnly || missingSchedule === "EXCLUDE")) return { ...person, planningEnabled: false,
-      planningExclusionReason: !base.length ? "Horário não definido no FPRE136" : "Jornada curta: não ampliada automaticamente" };
+      planningExclusionReason: "Horário não definido no FPRE136" };
     const sources = needsDefault ? [defaultShift()] : base;
     const existing = new Map([...(branchClock ? shifts.keys() : []), ...(entryOnly ? person.originalShiftIds ?? [] : []), ...person.shiftIds].flatMap(id => {
       const shift = shifts.get(id);
@@ -384,12 +413,12 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     const reference = planningWeeklyHours(person, input.defaultWeeklyHours, hours);
     const { weeklyHours } = reference;
     const targets = new Set<number>();
-    const mixed = usesMixed42({ ...input, defaultWeeklyHours: hours }, { ...person, ...reference, simulationDailyMinutes });
+    const mixed = usesMixed42({ ...input, defaultWeeklyHours: hours }, { ...person, ...reference, simulationDailyMinutes: undefined });
     let needsLong = false;
     for (let start = input.startDate; start <= input.endDate; start = addDays(start, 7)) {
       const effective = effectiveWeeklyHours({ weeklyHours }, start, input);
       if (mixed && effective === 42) { needsLong = true; targets.add(480); }
-      else targets.add(Math.min(effective * 12, simulationDailyMinutes ?? Infinity));
+      else targets.add(effective * 12);
     }
     // An exact saved manual option needs no reconstruction or new identifier.
     const ordinary = sources.flatMap((source) => [...targets].flatMap((target) => {
@@ -432,7 +461,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     const ordinaryIds = [...new Set(candidates.filter(shift => !isGeneratedMixed42Shift(shift.id)).map(shift => shift.id))];
     // Reserve room for both durations even with many manual references.
     const shiftIds = candidates.length && needsLong ? [...longIds.slice(0, 6), ...ordinaryIds.slice(0, 6)] : ordinaryIds.slice(0, 12);
-    return { ...person, ...reference, simulationDailyMinutes, shiftIds, originalShiftIds: retainedOriginalIds, fixedImportedShiftId: person.sourceSchedule && shiftIds.length === 1 ? shiftIds[0] : undefined,
+    return { ...person, ...reference, simulationDailyMinutes: undefined, shiftIds, originalShiftIds: retainedOriginalIds, fixedImportedShiftId: person.sourceSchedule && shiftIds.length === 1 ? shiftIds[0] : undefined,
       ...(person.manualShiftOverrides?.length ? { manualShiftBaseIds: [...shiftIds] } : {}), planningEnabled: shiftIds.length > 0,
       planningExclusionReason: shiftIds.length ? undefined : entryOnly
         ? "Não é possível atingir a jornada alterando apenas a primeira entrada e preservando intervalo, saída e limites vigentes."
@@ -449,7 +478,9 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     });
   }
   // Reference text remains on each imported employee; only keep referenced shift definitions.
-  const assignments = input.assignments.filter(day => administrativeIds.has(day.employeeId) || day.kind === "OFF" || day.kind === "ABSENCE" || day.kind === "HOLIDAY");
+  const reducedIds = new Set(employees.filter(person => person.planningEnabled !== false && reducedClockMinutes(person, shifts) !== undefined).map(person => person.id));
+  const assignments = input.assignments.filter(day => reducedIds.has(day.employeeId) || administrativeIds.has(day.employeeId)
+    || day.kind === "OFF" || day.kind === "ABSENCE" || day.kind === "HOLIDAY");
   const used = new Set([...employees.flatMap((person) => [...person.shiftIds, ...(person.originalShiftIds ?? [])]),
     ...assignments.flatMap(day => day.shiftId ? [day.shiftId] : []), ...employees.flatMap((person) => [...person.history, ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])].flatMap((item) => item.shiftId ? [item.shiftId] : []))]);
   const retained = [...shifts.values()].filter((shift) => used.has(shift.id));

@@ -18,13 +18,14 @@ function fixture(branch: string, hours: WeeklyHours, mode: EscalaInput["generati
     minMealMinutes: 60, dailyLimitMinutes: 600, limitContinuousWorkBlocks: false,
     calendarMode: "MANUAL", closedDates: [], holidayDates: [], authorizedHolidayDates: [] };
   input.shifts = [
-    { id: "six", name: "Original 6h", segments: [{ start: 480, end: 840, kind: "WORK" }] },
+    { id: "six", name: "Original 6h", segments: [{ start: 480, end: 660, kind: "WORK" },
+      { start: 660, end: 675, kind: "BREAK" }, { start: 675, end: 855, kind: "WORK" }] },
     { id: "eight", name: "Original 8h", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] },
   ];
   input.employees = ["six", "eight"].map(id => ({ ...newEmployee(hours, id), id, name: "Synthetic person", registration: id,
     sector: "Loja", role: "Operador", activeFrom: "2020-01-01", weeklyHoursMode: "BRANCH", scheduleMode: "TIMED",
     sourceSchedule: { report: "FPRE136", code: id, description: "Synthetic imported reference",
-      weekday: id === "six" ? "08:00-14:00 / 00:00-00:00" : "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00 / 00:00-00:00" } }));
+      weekday: id === "six" ? "08:00-11:00 / 11:15-14:15" : "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00 / 00:00-00:00" } }));
   return input;
 }
 describe("synthetic 01/10 preparation contracts", () => {
@@ -34,13 +35,13 @@ describe("synthetic 01/10 preparation contracts", () => {
       const result = prepareGeneration(input), prepared = result.input;
       expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
       expect(prepared.policy.compensationAuthorized).toBe(false);
-      const excluded = prepared.employees.find(person => person.id === "six");
-      expect(excluded).toMatchObject({ planningEnabled: false, sourceSchedule: original.employees[0].sourceSchedule,
+      const reduced = prepared.employees.find(person => person.id === "six");
+      expect(reduced).toMatchObject({ simulationDailyMinutes: 360, fixedImportedShiftId: "six", sourceSchedule: original.employees[0].sourceSchedule,
         shiftIds: original.employees[0].shiftIds });
-      expect(excluded?.planningExclusionReason).toContain("até 6h, inclusive");
+      expect(reduced?.planningEnabled).not.toBe(false);
       expect(prepared.shifts.find(shift => shift.id === "six")).toEqual(original.shifts[0]);
-      expect(result.preparation.excludedEmployeeIds).toEqual(["six"]);
-      expect(result.preparation.includedEmployees).toBe(1);
+      expect(result.preparation.excludedEmployeeIds).toEqual([]);
+      expect(result.preparation.includedEmployees).toBe(2);
       const eligible = prepared.employees.filter(person => person.id === "eight");
       expect(eligible).toHaveLength(1);
       for (const person of eligible) {
@@ -79,7 +80,7 @@ describe("synthetic 01/10 preparation contracts", () => {
       const shift = prepared.shifts.find(candidate => candidate.id === id);
       expect(shift?.segments.some(segment => segment.kind === "BREAK" && segment.end - segment.start === 90)).toBe(true);
     }
-    expect(prepared.employees.find(person => person.id === "six")).toMatchObject({ planningEnabled: false,
+    expect(prepared.employees.find(person => person.id === "six")).toMatchObject({ simulationDailyMinutes: 360,
       sourceSchedule: beforePreparation.employees[0].sourceSchedule, shiftIds: beforePreparation.employees[0].shiftIds });
     expect(prepared.shifts.find(shift => shift.id === "six")).toEqual(beforePreparation.shifts[0]);
     expect(input).toEqual(beforePreparation);
@@ -88,7 +89,7 @@ describe("synthetic 01/10 preparation contracts", () => {
     expect(() => prepareRoster(input, 42)).toThrow(/bloqueados/);
     expect(input).toEqual(original);
   });
-  it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("preserves excluded six-hour locks and absences in %s", mode => {
+  it.each(["DAYS_AND_HOURS", "HOURS_ONLY"] as const)("preserves six-hour locks and absences in %s", mode => {
     const input = fixture("01", 42, mode);
     input.assignments = [
       { employeeId: "six", date: "2026-11-02", kind: "WORK", shiftId: "six", locked: true },
@@ -98,7 +99,7 @@ describe("synthetic 01/10 preparation contracts", () => {
       { employeeId: "six", date: "2026-11-06", kind: "HOLIDAY", locked: true },
     ];
     const original = structuredClone(input), prepared = prepareGeneration(input).input;
-    expect(prepared.employees.find(person => person.id === "six")).toMatchObject({ planningEnabled: false,
+    expect(prepared.employees.find(person => person.id === "six")).toMatchObject({ simulationDailyMinutes: 360,
       sourceSchedule: original.employees[0].sourceSchedule, shiftIds: original.employees[0].shiftIds });
     expect(prepared.shifts.find(shift => shift.id === "six")).toEqual(original.shifts[0]);
     expect(prepared.assignments.filter(day => day.employeeId === "six")).toEqual(original.assignments);

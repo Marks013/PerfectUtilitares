@@ -1,9 +1,12 @@
 import { civilNightWorkMinutes } from "./preparation";
 import { workbookHistoryDates } from "./dates";
+import { isEscalaPlanningParticipant } from "./eligibility";
 import { stableEscalaJson } from "./operational-input-policy";
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
 import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
+import { paidMinutes, reducedClockMinutes } from "./reduced-clock";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "./types";
+export { paidMinutes } from "./reduced-clock";
 
 export function preservesWorkbookHistory(previous: EscalaInput, assignments: EscalaInput["assignments"]): boolean {
   const history = workbookHistoryDates(previous);
@@ -16,11 +19,6 @@ export function preservesWorkbookHistory(previous: EscalaInput, assignments: Esc
     const original = baseline.get(id);
     return Boolean(original && stableEscalaJson(day) === stableEscalaJson(original));
   });
-}
-
-/** Small, pure helpers shared by generation and independent output validation. */
-export function paidMinutes(shift: EscalaShift): number {
-  return shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
 }
 
 export function mealMinutes(shift: EscalaShift): number {
@@ -62,13 +60,36 @@ export function restOnlyReferences(person: EscalaEmployee, shifts: Map<string, E
   return { ...person, shiftIds: [...new Set([...references.values(), ...person.shiftIds])] };
 }
 
+/** Existing reduced WORK clocks are conditional on working that date, never attendance locks. */
+export function savedReducedClocks(input: EscalaInput): Map<string, Record<string, string>> {
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const history = workbookHistoryDates(input);
+  const people = new Map(input.employees.flatMap(person => {
+    const minutes = isEscalaPlanningParticipant(person) ? reducedClockMinutes(person, shifts) : undefined;
+    return minutes === undefined ? [] : [[person.id, { person, minutes }] as const];
+  }));
+  const clocks = new Map<string, Record<string, string>>();
+  for (const day of input.assignments) {
+    const reduced = people.get(day.employeeId);
+    const shift = day.shiftId && shifts.get(day.shiftId);
+    if (!reduced || day.kind !== "WORK" || !shift || !reduced.person.shiftIds.includes(shift.id) || day.locked || history.has(day.date)
+      || day.date < reduced.person.activeFrom || (reduced.person.activeUntil && day.date > reduced.person.activeUntil)
+      || manualShiftAt(reduced.person, day.date) || input.generationMode !== "HOURS_ONLY" && paidMinutes(shift) !== reduced.minutes) continue;
+    const byDate = clocks.get(day.employeeId) ?? {};
+    byDate[day.date] = shift.id;
+    clocks.set(day.employeeId, byDate);
+  }
+  return clocks;
+}
+
 /** Independently reject free-day clock substitutions even if the transport returns a valid-shaped result. */
 export function matchesRestOnlyReferences(input: EscalaInput, assignments: EscalaInput["assignments"]): boolean {
   if (!preservesWorkbookHistory(input, assignments)) return false;
   const history = workbookHistoryDates(input);
   if (manualAssignmentIssues({ ...input, assignments }, input.assignments).length) return false;
   const fixedReference = (person: EscalaEmployee) => person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined;
-  if (input.generationMode !== "REST_ONLY" && !input.employees.some(fixedReference)) return true;
+  const savedClocks = savedReducedClocks(input);
+  if (input.generationMode !== "REST_ONLY" && !savedClocks.size && !input.employees.some(fixedReference)) return true;
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const employees = new Map(input.employees.map(person => [person.id, person]));
   const locked = new Map(input.assignments.filter(day => day.locked && day.kind === "WORK")
@@ -88,6 +109,8 @@ export function matchesRestOnlyReferences(input: EscalaInput, assignments: Escal
     if (person?.planningEnabled === false) return true;
     const selected = person && manualShiftAt(person, day.date);
     if (selected) return day.shiftId === selected;
+    const savedClock = savedClocks.get(day.employeeId)?.[day.date];
+    if (savedClock) return day.shiftId === savedClock;
     if (person && input.generationMode !== "REST_ONLY" && !fixedReference(person)) return true;
     const shift = shifts.get(day.shiftId ?? "");
     return Boolean(shift && (locked.get(JSON.stringify([day.employeeId, day.date])) === day.shiftId
