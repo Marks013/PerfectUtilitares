@@ -5,6 +5,7 @@ import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } 
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
+import filtersStyles from "./planning-controls.module.css";
 import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { holidayLabel } from "@/lib/escalas/calendar";
@@ -213,32 +214,39 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       ? "As novas propostas seguem folgas fixas aos sábados e domingos."
       : canEditRosterDays ? "Selecione um dia para consultar ou ajustar a folga." : "Selecione um dia para consultar sua situação."}
       {onSwap && canAssignShift && " Use Alterar horário para definir a partir de que dia ele vale."}</p>
-    <div className={styles.rosterToolbar}>
-      {(!mode || onModeChange) && <Field label="Visualização da escala">{(id) => <select id={id} className={controlClass} value={view} onChange={(event) => { const next = event.target.value as EscalaExportMode; setLocalMode(next); onModeChange?.(next); }}>
+    {(!mode || onModeChange) && <div className={filtersStyles.displayOptions}>
+      <Field label="Visualização da escala">{(id) => <select id={id} className={controlClass} value={view} onChange={(event) => { const next = event.target.value as EscalaExportMode; setLocalMode(next); onModeChange?.(next); }}>
         {!hoursOnly && <option value="rest">Somente folgas</option>}<option value="hours">Somente horários</option>{!hoursOnly && <option value="both">Folgas e horários</option>}
-      </select>}</Field>}
-      {mode === "hours" && <Field label="Dia dos horários propostos">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => { setHoursDate(event.target.value); setSelected(null); }}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
-      {mode === "rest" && weeks.length > 1 && <Field label="Semana">{(id) => <select id={id} className={controlClass} value={restDates === dates ? "" : week} onChange={event => { setWeek(event.target.value); setSelected(null); }}>
-        <option value="">Período inteiro</option>
-        {weeks.map(group => <option key={group[0]} value={group[0]}>{displayDate(group[0])} a {displayDate(group.at(-1) ?? group[0])}</option>)}
-      </select>}</Field>}
-      <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setSector(event.target.value); setPage(0); setSelected(null); }}>
-        <option value="">Todos os setores</option>
-        {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort(compareSectors).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
       </select>}</Field>
-      <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
-      {order && onOrderChange && <Field label="Ordenar por">{(id) => <select id={id} className={controlClass} value={order} onChange={(event) => {
-        onOrderChange(event.target.value === "name" ? "name" : "schedule");
-        setSelected(null);
-        setPage(0);
-      }}><option value="schedule">Setor, cargo, horário, nome</option><option value="name">Setor, nome</option></select>}</Field>}
-    </div>
-    <div className={styles.actions}>
-      <p role="status" className={styles.muted}>{matchedCount > 0
-        ? `${matchedCount} ${matchedCount === 1 ? "colaborador encontrado" : "colaboradores encontrados"}`
-        : hasFilters ? "Nenhum colaborador corresponde aos filtros." : "Nenhum colaborador nesta visualização."}</p>
-      {hasFilters && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
-    </div>
+    </div>}
+    <fieldset className={filtersStyles.rosterFilters}>
+      <legend className="sr-only">Filtros da grade</legend>
+      <div className={filtersStyles.rosterFields}>
+        <div className={filtersStyles.rosterSearch}>
+          <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
+        </div>
+        <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setSector(event.target.value); setPage(0); setSelected(null); }}>
+          <option value="">Todos os setores</option>
+          {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort(compareSectors).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
+        </select>}</Field>
+        {order && onOrderChange && <Field label="Ordenar por">{(id) => <select id={id} className={controlClass} value={order} onChange={(event) => {
+          onOrderChange(event.target.value === "name" ? "name" : "schedule");
+          setSelected(null);
+          setPage(0);
+        }}><option value="schedule">Setor, cargo, horário, nome</option><option value="name">Setor, nome</option></select>}</Field>}
+        {mode === "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => { setHoursDate(event.target.value); setSelected(null); }}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
+        {mode === "rest" && weeks.length > 1 && <Field label="Semana">{(id) => <select id={id} className={controlClass} value={restDates === dates ? "" : week} onChange={event => { setWeek(event.target.value); setSelected(null); }}>
+          <option value="">Período inteiro</option>
+          {weeks.map(group => <option key={group[0]} value={group[0]}>{displayDate(group[0])} a {displayDate(group.at(-1) ?? group[0])}</option>)}
+        </select>}</Field>}
+      </div>
+      <div className={filtersStyles.rosterResults}>
+        <p role="status" className={styles.muted}>{matchedCount > 0
+          ? `${matchedCount} ${matchedCount === 1 ? "colaborador encontrado" : "colaboradores encontrados"}`
+          : hasFilters ? "Nenhum colaborador corresponde aos filtros." : "Nenhum colaborador nesta visualização."}</p>
+        {hasFilters && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
+      </div>
+    </fieldset>
     {view !== "hours" && !!restOmissions?.length && <p className={styles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>}
     {analytics && (missingCoverage ? <p className={styles.muted}>Cobertura por horário não verificada: a necessidade deste setor ou período ainda não foi informada. Presença diária não equivale a cobertura horária.</p>
       : <p className="text-sm">{coverage.length ? `${coverage.length} faixa(s) de cobertura precisam de conferência. Os dias estão destacados na grade.` : "Nenhuma falta nas faixas de cobertura informadas."} Somente faixas declaradas são verificadas; estimativas não são mínimos confirmados.</p>)}
@@ -280,7 +288,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
               <th scope="row" className={styles.nameCell}>
                 <span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span>
                 <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.role}</span>
-                <details className={styles.rosterFacts}><summary>Consultar horário proposto</summary>
+                <details className={styles.rosterFacts}><summary>Consultar horários na escala</summary>
                 <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : employee.simulationDailyMinutes !== undefined ? clock(employee.simulationDailyMinutes) + " por dia · horário reduzido mantido" : employee.weeklyHours + "h por semana"}</span>
                 <p className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.length && (scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 ? "Varia no mês; consulte os horários" : scheduleByEmployee.get(employee.id)?.proposedSchedule}</p>
                 {(scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 && <details className="font-normal"><summary className="min-h-8 cursor-pointer py-1 text-xs">Ver variação dos horários</summary><ul className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.map((variant) => <li key={variant.shiftId}>{variant.code} · {variant.schedule} · dias {variant.dates.map((date) => date.slice(8)).join(", ")}</li>)}</ul></details>}
@@ -318,12 +326,12 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     {view !== "rest" && <details aria-labelledby="escala-hours-title" className={styles.disclosure} open={view === "hours" || undefined}>
       <summary id="escala-hours-title" className={styles.disclosureTrigger}>Escala de horários</summary>
       <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      {mode !== "hours" && <Field label="Dia dos horários propostos">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => { setHoursDate(event.target.value); setSelected(null); }}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
-      <p className={styles.muted}>Horários exatos da proposta neste dia. Pausas, folgas, afastamentos e pessoas sem horário fixo não entram na contagem por hora.</p>
+      {mode !== "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => { setHoursDate(event.target.value); setSelected(null); }}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
+      <p className={styles.muted}>Horários deste planejamento na data escolhida. Pausas, folgas, afastamentos e pessoas sem horário fixo não entram na contagem por hora.</p>
       {displayedHours.length > 0 && <section className={styles.tableScroll}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the hours table independently.
-        tabIndex={0} aria-label="Horários da equipe, com rolagem horizontal"><table className={styles.hoursTable}><caption className="sr-only">Horários propostos em {displayDate(currentDate)}. Usa os mesmos filtros de busca e setor da escala de folgas.</caption>
-        <thead><tr><th scope="col" className={styles.hoursIdentity} style={{ background: "var(--app-input)", fontWeight: 700, zIndex: 2 }}>Colaborador / função</th><th scope="col" className="p-2">Horário proposto</th><th scope="col" className="p-2">Intervalo</th><th scope="col" className="p-2">Total / situação</th></tr></thead>
+        tabIndex={0} aria-label="Horários da equipe, com rolagem horizontal"><table className={styles.hoursTable}><caption className="sr-only">Horários da escala em {displayDate(currentDate)}. Usa os mesmos filtros de busca e setor da escala de folgas.</caption>
+        <thead><tr><th scope="col" className={styles.hoursIdentity} style={{ background: "var(--app-input)", fontWeight: 700, zIndex: 2 }}>Colaborador / função</th><th scope="col" className="p-2">Horário no dia</th><th scope="col" className="p-2">Intervalo</th><th scope="col" className="p-2">Total / situação</th></tr></thead>
         <tbody>{displayedHours.flatMap((employee) => {
           const heading = employee.sector !== lastHoursSector; lastHoursSector = employee.sector;
           const cell = scheduleByEmployee.get(employee.id)?.cells[dateIndexes.get(currentDate) ?? -1];

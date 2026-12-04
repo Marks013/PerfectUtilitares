@@ -8,7 +8,7 @@ type TeamCommand =
   | Pick<Extract<EscalaOperationalCommand, { action: "REMOVE_EMPLOYEE" }>, "action" | "employeeId">;
 export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbsenceCommand;
 
-export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, run, flushDraft, acceptWorkspace, setNotice }: {
+export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice }: {
   workspaceId?: string;
   canCreate: boolean;
   canChangeTeam: boolean;
@@ -16,6 +16,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
   run: (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>) => Promise<void>;
   flushDraft: () => Promise<Revision | null>;
   acceptWorkspace: (value: EscalaWorkspace) => void;
+  acceptOpenedWorkspace: (value: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) => Promise<void>;
   setNotice: (message: string) => void;
 }) {
   function createApproved(approvedPolicyVersionId: string) {
@@ -35,6 +36,11 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     void run("Abrindo o planejamento da filial…", async (signal, isCurrent) => {
       const saved = await operationalCommand({ action: "CREATE_MONTH", branchCode, month }, signal);
       if (!isCurrent()) return;
+      if ("openedExisting" in saved && saved.openedExisting === true) {
+        await acceptOpenedWorkspace(saved, signal, isCurrent);
+        if (isCurrent()) setNotice("Planejamento existente aberto na última revisão salva.");
+        return;
+      }
       acceptWorkspace(saved);
       setNotice(saved.canEdit
         ? "Planejamento aberto com configuração válida. Confira as folgas e os horários herdados antes de gerar."

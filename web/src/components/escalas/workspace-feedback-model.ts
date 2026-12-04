@@ -1,7 +1,7 @@
 import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 
-export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster";
+export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster" | "select-plan";
 export type EscalaProblem = {
   message: string; explanation: string; tone: "error" | "warning";
   action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
@@ -52,6 +52,8 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
     "Seus dados foram preservados. Peça ao administrador para aprovar a configuração e vincular este planejamento à versão válida. Depois confira o período antes de continuar.");
   if (code === "ESCALA_DUPLICATE_REGISTRATION") return problem("Esta matrícula já está cadastrada.",
     "Confira a matrícula informada ou localize a pessoa na equipe para revisar o cadastro.", "team", "Conferir equipe");
+  if (code === "ESCALA_ALREADY_EXISTS") return problem("Já existe um planejamento para esta filial e período.",
+    "Selecione a filial, o ano e o mês para abrir a revisão salva.", "select-plan", "Selecionar planejamento existente");
   if (code === "ESCALA_EMPLOYEE_REMOVAL_PROTECTED") return problem("A remoção afetaria um dia protegido.",
     "Confira os dias bloqueados, os afastamentos e as escalas publicadas deste colaborador. A equipe foi preservada.", "team", "Conferir equipe");
   if (code === "ESCALA_IMPORTED_TEAM_INVALID" || code === "ESCALA_IMPORTED_TEAM_SEED_CONFLICT") return problem(
@@ -67,6 +69,16 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
     "Confira o colaborador e as datas do afastamento.", "Informe um período válido dentro das datas visíveis do rascunho. Para incluir um afastamento, o colaborador precisa estar ativo nesse período.");
   if (code === "ESCALA_ABSENCE_CONFLICT") return problem("O período inclui dias protegidos.", "Confira os bloqueios, feriados fechados e ajustes manuais da escala. Nenhum dia foi alterado.");
   if (code === "ESCALA_ABSENCE_DRAFT_REQUIRED") return problem("Esta escala já foi publicada.", "Selecione um rascunho para lançar ou excluir afastamentos. A escala publicada foi preservada.");
+  if (code === "ESCALA_REDUCED_CLOCK_REFRESH_REQUIRED") return problem(
+    "O horário reduzido da equipe foi atualizado.",
+    "A grade salva foi preservada. Em “O que gerar?”, escolha a opção que inclui folgas e horários. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
+  if (code === "ESCALA_IMPORTED_CLOCKS_ACTIVE") return problem(
+    "Os horários da Base Global já correspondem à jornada.",
+    "Escolha a geração de folgas para usar os horários da Base Global e os horários padrão definidos na equipe. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
+  if (code === "ESCALA_IMPORTED_CLOCK_CONFLICT") return problem(
+    "O horário da equipe precisa de conferência.",
+    cause instanceof EscalaRequestError && cause.message
+      ? cause.message : "Confira o FPRE136, o horário padrão da equipe e as regras da filial antes de gerar.");
   if (code === "ESCALA_SETUP_REQUIRED" || code === "ESCALA_INVALID_INPUT" || code === "ESCALA_IMPORT_CONTENT" || code === "ESCALA_IMPORT_FILE" || code === "ESCALA_IMPORT_TYPE") return problem("Há dados da equipe que precisam de conferência.", "Confira o arquivo, os colaboradores incluídos e os horários informados. Os registros atuais não foram apagados.", "team", "Conferir equipe");
   if (code === "ESCALA_DAILY_LIMIT" || code === "ESCALA_SHIFT_CONFLICT" || code === "ESCALA_REFERENCE_REVIEW_REQUIRED" || code === "ESCALA_SHIFT_OPTIONS_LIMIT") return problem("Um horário ou bloqueio precisa de conferência.", cause instanceof EscalaRequestError && cause.code === "ESCALA_REFERENCE_REVIEW_REQUIRED" ? cause.message : "Confira os horários e dias bloqueados da equipe. A proposta anterior foi preservada; não é necessário refazer a importação.", "team", "Conferir horários e bloqueios");
   if (code === "ESCALA_MIXED_42_SHIFT_REQUIRED" && cause instanceof EscalaRequestError) return problem("Não foi possível montar o horário de 9h.", cause.message, "team", "Conferir horários");
@@ -91,6 +103,59 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (cause instanceof TypeError) return problem("A conexão com o servidor falhou.", "Confira sua conexão e tente a mesma ação novamente. Mantenha esta página aberta para preservar as alterações locais.");
   if (code === "INVALID_RESPONSE") return problem("O servidor não concluiu a resposta corretamente.", "Tente a mesma ação novamente. Seus dados continuam nesta página; não refaça a importação.");
   return problem("Não foi possível concluir esta ação.", "Sua equipe e suas alterações locais foram preservadas. Tente a mesma ação novamente; se continuar, informe o problema ao suporte.");
+}
+
+export function workforceSyncProblem(cause: unknown): EscalaProblem {
+  const problem = toEscalaProblem(cause, "Atualizar equipe do rascunho");
+  const request = cause instanceof EscalaRequestError ? cause : undefined;
+  if (problem.action === "login") return problem;
+  if (request?.code === "ESCALA_CONFIG_REVOKED" || request?.code === "ESCALA_CONFIG_APPROVAL_REQUIRED"
+    || problem.action === "reload" || request?.status === 403) {
+    return { ...problem, tone: "warning", message: `Planejamento aberto. ${problem.message}` };
+  }
+  if (request?.code === "ESCALA_REOPEN_REQUIRED") {
+    return {
+      ...problem,
+      tone: "warning",
+      message: "Planejamento aberto. A revisão atual está publicada.",
+      explanation: "Confira a revisão atual. Uma pessoa autorizada precisa reabrir a publicação para atualizar a equipe.",
+      action: "reload",
+      actionLabel: "Conferir revisão atual",
+    };
+  }
+  if (request?.code === "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED") {
+    return {
+      ...problem,
+      tone: "warning",
+      message: "Planejamento aberto. O novo horário precisa de aprovação.",
+      explanation: "A revisão salva está disponível. Peça ao administrador para conferir o horário padrão da equipe e a configuração aprovada deste período.",
+    };
+  }
+  if (request?.code === "ESCALA_WORKFORCE_DRAFT_STATE_INVALID") {
+    return {
+      ...problem,
+      tone: "warning",
+      message: "Planejamento aberto. O histórico da equipe precisa de conferência.",
+      explanation: "A revisão salva está disponível. Informe o período ao suporte para que a origem dos afastamentos e vínculos seja conferida antes de atualizar a equipe.",
+    };
+  }
+  if (request?.code === "ESCALA_WORKFORCE_DRAFT_CONFLICT") {
+    return {
+      tone: "warning",
+      message: "Planejamento aberto. A equipe precisa de conferência.",
+      explanation: "A revisão salva está disponível. O cadastro atual tem uma diferença que afeta registros da escala. Confira a equipe com o administrador da filial antes de gerar uma nova proposta.",
+      action: "team",
+      actionLabel: "Conferir equipe da filial",
+      diagnostic: problem.diagnostic,
+    };
+  }
+  const retry = request?.status === 429 ? `${retryAfterInstruction(request.retryAfterSeconds)} ` : "";
+  return {
+    tone: "warning",
+    message: "Planejamento aberto. A equipe ainda precisa ser atualizada.",
+    explanation: `A revisão salva está disponível para consulta. ${retry}Use “Atualizar equipe do rascunho” para tentar de novo. Se o aviso continuar, peça ao administrador para conferir a base da filial.`,
+    diagnostic: problem.diagnostic,
+  };
 }
 
 export function generationSuccessNotice(result: import("./mass-generation").GeneratedProposal, canApply: boolean) {

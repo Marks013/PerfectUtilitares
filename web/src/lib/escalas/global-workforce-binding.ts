@@ -4,7 +4,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
-import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
+import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot, workforcePeopleInDraft } from "./global-workforce-domain";
 import { stableEscalaJson } from "./operational-input-policy";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
@@ -12,6 +12,14 @@ const outdated = () => new EscalaError(409, "ESCALA_WORKFORCE_SYNC_REQUIRED", "A
 
 export function checkWorkforceReady(workspace: Pick<EscalaWorkspace, "workforce">) {
   if (workspace.workforce?.needsSync) throw outdated();
+}
+
+export function confirmedFpre136EmployeeIds(input: EscalaInput, snapshot: EscalaWorkforceSnapshot): string[] {
+  const sources = new Map(workforcePeopleInDraft(snapshot, input.branchCode, input.startDate, input.endDate)
+    .filter(({ employee }) => employee.sourceSchedule?.report === "FPRE136")
+    .map(({ employee }) => [employee.registration, stableEscalaJson(employee.sourceSchedule)]));
+  return input.employees.filter(person => person.sourceSchedule?.report === "FPRE136"
+    && sources.get(person.registration) === stableEscalaJson(person.sourceSchedule)).map(person => person.id);
 }
 
 /** Only local employees with an actual visible absence in the confirmed branch. */
@@ -60,7 +68,8 @@ export async function workforceDraftInfo(tx: Prisma.TransactionClient, tenantId:
   const state = parseWorkforceDraftState(stored);
   if (state?.baseRevision !== base.revision) return { needsSync: true };
   const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
-  return { needsSync: false, legacyAbsenceDays: removableLegacyDays(input, state, base.snapshot),
+  return { needsSync: false, officialFpre136EmployeeIds: confirmedFpre136EmployeeIds(input, base.snapshot),
+    legacyAbsenceDays: removableLegacyDays(input, state, base.snapshot),
     ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };
 }
 

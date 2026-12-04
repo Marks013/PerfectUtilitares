@@ -32,7 +32,7 @@ export async function syncEscalaWorkforceDraft(actor: EscalaActor, id: string, e
     if (!base) return;
     // Read neighbouring publications first so overlapping days enter the projection protected.
     const contextual = await planningContext(actor, id, input, tx);
-    const projected = projectWorkforceForDraft(contextual, row.workforceState, base);
+    const projected = projectWorkforceForDraft(contextual, row.workforceState, base, { preserveSavedWorkClocks: true });
     if (!projected.changed) return;
     const next = parseEscalaInput(await planningContext(actor, id, projected.input, tx));
     if (approval) assertApprovedWorkforceClocks(input, next, approval.snapshot, base.snapshot);

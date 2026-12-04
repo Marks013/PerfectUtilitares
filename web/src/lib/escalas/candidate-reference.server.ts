@@ -46,7 +46,7 @@ export function issueCandidateReceipt(scope: Scope, base: EscalaInput, context: 
 }
 
 export function admitCandidateReference(value: unknown, scope: Scope, base: EscalaInput, context: EscalaInput,
-  now = Date.now(), restProtection?: RestProtection): Admission {
+  now = Date.now(), restProtection?: RestProtection, officialFpre136EmployeeIds?: readonly string[]): Admission {
   if (value === undefined) return unused("NOT_PROVIDED");
   const parsed = referenceSchema.safeParse(value);
   if (!parsed.success) throw invalid();
@@ -71,8 +71,9 @@ export function admitCandidateReference(value: unknown, scope: Scope, base: Esca
     return next?.kind !== old.kind || next.locked !== old.locked || next.shiftId !== old.shiftId || next.absenceSource !== old.absenceSource;
   })) return unused("INCOMPATIBLE", "PROTECTED_ASSIGNMENT_CHANGED");
   const protection = restProtection ?? protectedRestFrom(context);
-  if (!isOperationallyReusable(validateEscalaProposal(input, protection)) || !matchesRestOnlyReferences(context, input.assignments)
-    || !matchesHoursOnlyAssignments(context, input) || manualAssignmentIssues(input, context.assignments).length) return unused("INCOMPATIBLE", "REFERENCE_NOT_REUSABLE");
+  if (!isOperationallyReusable(validateEscalaProposal(input, protection)) || !matchesRestOnlyReferences(context, input.assignments, protection.lockedDays, officialFpre136EmployeeIds)
+    || !matchesHoursOnlyAssignments(context, input, { officialFpre136EmployeeIds, protectedDays: protection.lockedDays })
+    || manualAssignmentIssues(input, context.assignments).length) return unused("INCOMPATIBLE", "REFERENCE_NOT_REUSABLE");
   return { input, comparison: { admission: "ADMITTED", selection: "NOT_USED" }, restProtection: protection };
 }
 

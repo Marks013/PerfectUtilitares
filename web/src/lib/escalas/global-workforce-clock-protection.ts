@@ -1,22 +1,19 @@
 import { approvedShiftIdsForEmployee, type EscalaApprovedPolicySnapshot } from "./approved-policy";
 import { EscalaError } from "./errors";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
-import { branchWorkforceClockId, validateBranchWorkforceShift } from "./global-workforce-shift-rules";
+import { confirmedBranchWorkforceMarkings, validateBranchWorkforceShift } from "./global-workforce-shift-rules";
 import { stableEscalaJson } from "./operational-input-policy";
-import { markingsFromShift } from "./shift-catalog/domain";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 
 const signature = (shift: EscalaShift | undefined) => shift && stableEscalaJson(shift.segments);
 
 function isConfirmedBranchClock(source: EscalaEmployee | undefined, shift: EscalaShift | undefined, chosen: string, input: EscalaInput) {
-  if (!source || !shift || source.scheduleMode !== "TIMED" || source.fixedImportedShiftId !== shift.id || source.shiftIds.length !== 1
-    || source.shiftIds[0] !== shift.id || source.originalShiftIds?.length !== 1 || source.originalShiftIds[0] !== shift.id
-    || signature(shift) !== chosen) return false;
-  const geometry = markingsFromShift(shift);
-  if (!geometry.ok || shift.id !== branchWorkforceClockId(input.branchCode, geometry.markings)) return false;
+  if (!shift || signature(shift) !== chosen) return false;
+  const markings = confirmedBranchWorkforceMarkings(source, shift, input.branchCode);
+  if (!markings) return false;
   try {
-    const exact = manualCatalogShift({ shiftId: shift.id, markings: geometry.markings, catalogCode: null,
+    const exact = manualCatalogShift({ shiftId: shift.id, markings, catalogCode: null,
       effectiveFrom: input.startDate, effectiveUntil: input.endDate });
     if (signature(exact) !== chosen) return false;
     validateBranchWorkforceShift(shift, input.endDate);

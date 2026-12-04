@@ -85,6 +85,131 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
+  it.each([
+    { clock: "Horário antigo inválido", hidden: false },
+    { clock: "Varia no mês: T01 08:00-12:00 | T02 13:00-17:00", hidden: true },
+  ])("avisa sobre linha vazia, preserva suas marcações e aplica as demais com coluna oculta=$hidden", async ({ clock, hidden }) => {
+    const current = scheduleFixture(), date = "2026-12-14", nextDate = "2026-12-15", hiddenDate = "2026-12-16";
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = ["Aline", "Bia", "Clara"].map((name, index) => ({
+      ...newEmployee(42), id: `p${index + 1}`, registration: `000${index + 1}`, name, sector: "Loja", role: "Operador",
+      activeFrom: "2026-12-01", scheduleMode: "UNTIMED", offMode: "VARIABLE", fixedOffDays: [],
+    }));
+    const roster = (employeeId: string, date: string, kind: EscalaAssignment["kind"]): EscalaAssignment =>
+      ({ employeeId, date, kind, locked: false });
+    const visibleRetained = [roster("p1", date, "OFF"), roster("p1", nextDate, "DUTY")];
+    const retained = hidden ? [...visibleRetained, roster("p1", hiddenDate, "DUTY")] : visibleRetained;
+    const absence = roster("p3", date, "ABSENCE");
+    current.input.assignments = [...retained, roster("p2", date, "DUTY"), absence];
+    const plannedRest = roster("p2", date, "OFF");
+    const source: EscalaWorkspace = { ...current, input: { ...current.input, scheduleWorkbookDates: hidden ? [date, nextDate, hiddenDate] : [date, nextDate],
+      assignments: [...visibleRetained, ...(hidden ? [roster("p1", hiddenDate, "OFF")] : []), plannedRest, absence] } };
+    const parts = unzipSync(exportEscalaXlsx(source, "rest")), sheet = "xl/worksheets/sheet1.xml";
+    let xml = strFromU8(parts[sheet]);
+    const blankLine = /<c r="B(\d+)"[^>]*><is><t[^>]*>0001<\/t>/.exec(xml)?.[1];
+    expect(blankLine).toBeDefined();
+    const dayCells = new RegExp(`(<c r="[FG]${blankLine}"[^>]*><is><t[^>]*>)[^<]*(</t>)`, "g");
+    expect([...xml.matchAll(dayCells)]).toHaveLength(2);
+    xml = xml.replace(dayCells, "$1$2");
+    const clockCell = new RegExp(`(<c r="E${blankLine}"[^>]*><is><t[^>]*>)[^<]*(</t>)`);
+    expect(xml).toMatch(clockCell);
+    xml = xml.replace(clockCell, (_, start, end) => start + clock + end);
+    if (hidden) {
+      const column = /<col min="8" max="8"[^>]*\/>/;
+      expect(xml).toMatch(column);
+      expect(xml).toMatch(new RegExp(`<c r="H${blankLine}"[^>]*><is><t[^>]*>F</t>`));
+      xml = xml.replace(column, tag => tag.replace("/>", ' hidden="1"/>'));
+    }
+    parts[sheet] = strToU8(xml);
+    const file = Uint8Array.from(zipSync(parts));
+    await useRealWorkbookSave(current);
+
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { preview } = await response.json();
+    expect(scheduleWorkbookDiagnosticsSchema.parse(preview.markingWarnings)).toEqual({
+      issues: [{ line: Number(blankLine), source: "FILE", message: expect.stringMatching(/Aline \(matrícula 0001\).+rascunho serão mantidas/) }],
+    });
+    expect(preview).toMatchObject({ restChanges: 1, newShifts: [], dateRanges: [{ from: date, to: nextDate }] });
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace).toMatchObject({ revision: 5, input: {
+      assignments: expect.arrayContaining([...retained, plannedRest, absence]),
+    } });
+    expect(workspace.input.assignments).toHaveLength(retained.length + 2);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true])("valida os conflitos de horários semanais apenas da pessoa que usa a aba legada (linha marcada=%s)", async marked => {
+    const current = scheduleFixture(), dates = ["2026-12-14", "2026-12-15"];
+    const first = current.input.shifts[0];
+    first.segments[2].end = 1020;
+    const second = { ...first, id: "alternativo", segments: first.segments.map(segment => ({
+      ...segment, start: segment.start + 60, end: segment.end + 60,
+    })) };
+    current.input.shifts.push(second);
+    current.input.mixed42Sectors = ["Loja"];
+    current.input.scheduleWorkbookDates = dates;
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = ["Aline", "Bia"].map((name, index) => ({
+      ...newEmployee(42, [first.id, second.id]), id: `p${index + 1}`, registration: `000${index + 1}`, name,
+      sector: "Loja", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED",
+    }));
+    current.input.assignments = current.input.employees.flatMap(person => dates.map(date =>
+      ({ employeeId: person.id, date, kind: "WORK", shiftId: first.id, locked: false })));
+    const source: EscalaWorkspace = { ...current, input: { ...current.input, assignments: current.input.assignments.map(day =>
+      ({ ...day, shiftId: day.date === dates[0] ? first.id : second.id })) } };
+    const parts = unzipSync(exportEscalaXlsx(source, "rest")), grid = "xl/worksheets/sheet1.xml";
+    let xml = strFromU8(parts[grid]);
+    expect(xml.match(/ — Aplicado: /g)).toHaveLength(4);
+    xml = xml.replace(/ — Aplicado: [^<|]+(?= \| T\d+\s|<\/t>)/g, "");
+    const blankLine = /<c r="B(\d+)"[^>]*><is><t[^>]*>0002<\/t>/.exec(xml)?.[1];
+    expect(blankLine).toBeDefined();
+    if (!marked) xml = xml.replace(new RegExp(`(<c r="[FG]${blankLine}"[^>]*><is><t[^>]*>)[^<]*(</t>)`, "g"), "$1$2");
+    parts[grid] = strToU8(xml);
+    const hours = unzipSync(exportEscalaXlsx(source, "hours"));
+    const originalHours = strFromU8(hours[grid]);
+    const conflictingRow = /<row r="(\d+)"[^>]*>(?:(?!<\/row>)[\s\S])*?<c r="B\d+"[^>]*><is><t[^>]*>0002<\/t>(?:(?!<\/row>)[\s\S])*?<\/row>/.exec(originalHours)?.[0];
+    expect(conflictingRow).toBeDefined();
+    const row = conflictingRow?.replace(/(?<=\br=")([A-Z]?)\d+"/g, (_, column) => `${column}9"`)
+      .replace("08:00-12:00 / 13:00-17:00", "10:00-14:00 / 15:00-19:00");
+    expect(row).toContain("10:00-14:00");
+    parts["xl/worksheets/sheet2.xml"] = strToU8(originalHours.replace("</sheetData>", `${row}</sheetData>`));
+    parts["xl/workbook.xml"] = strToU8(strFromU8(parts["xl/workbook.xml"]).replace("</sheets>",
+      '<sheet name="Horarios" sheetId="2" r:id="rId2"/></sheets>'));
+    parts["xl/_rels/workbook.xml.rels"] = strToU8(strFromU8(parts["xl/_rels/workbook.xml.rels"])
+      .replace('Id="rId2"', 'Id="rId3"').replace("</Relationships>",
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>'));
+    parts["[Content_Types].xml"] = strToU8(strFromU8(parts["[Content_Types].xml"]).replace("</Types>",
+      '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
+    const file = Uint8Array.from(zipSync(parts));
+    await useRealWorkbookSave(current);
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: null });
+
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, await response.clone().text()).toBe(marked ? 422 : 200);
+    const result = await response.json();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    if (marked) {
+      expect(result.error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("A aba Horarios informa dois horários para") });
+      return;
+    }
+    expect(result.preview.markingWarnings.issues).toEqual([
+      expect.objectContaining({ line: Number(blankLine), message: expect.stringContaining("Bia (matrícula 0002)") }),
+    ]);
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: result.preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.input.assignments.filter((day: EscalaAssignment) => day.employeeId === "p2"))
+      .toEqual(current.input.assignments.filter(day => day.employeeId === "p2"));
+    const changed = workspace.input.assignments.find((day: EscalaAssignment) => day.employeeId === "p1" && day.date === dates[1]);
+    expect(workspace.input.shifts).toContainEqual(expect.objectContaining({ id: changed?.shiftId, segments: second.segments }));
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
   it.each([true, false])("previews only publication blockers in the imported December range, with the employee in the XLSX=%s", async inWorksheet => {
     const current = scheduleFixture(), dates = dateRange("2026-12-13", "2026-12-31"), missing = "2026-12-28";
     const shiftId = current.input.shifts[0].id;

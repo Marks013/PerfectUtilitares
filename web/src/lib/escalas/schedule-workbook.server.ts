@@ -58,6 +58,16 @@ function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType
   };
 }
 
+function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>): ScheduleWorkbookPreview["markingWarnings"] {
+  const unmarked = rows.filter(row => row.unmarkedCalendar);
+  if (!unmarked.length) return;
+  const names = new Map(input.employees.map(person => [person.registration, person.name]));
+  return { issues: unmarked.map(({ line, registration }) => ({
+    line, source: "FILE",
+    message: `${names.get(registration) ?? "Colaborador"} (matrícula ${registration}) está sem marcações nos dias importados. Nesses dias, as marcações já salvas no rascunho serão mantidas.`,
+  })) };
+}
+
 export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
   const current = await getEscala(actor, command.workspaceId);
   const branch = current.input.branchCode;
@@ -94,6 +104,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = proof.digest("hex");
   if (command.action === "PREVIEW") {
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
+      markingWarnings: workbookMarkingWarnings(next, rows),
       ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);

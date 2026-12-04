@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DraftSaveQueue, parseSavedWorkspace, sameDraft, type SaveState } from "./draft-persistence";
-import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
 import { isCurrentRosterChange } from "./roster-model";
 import { clearRecovery, readRecovery, saveRecovery, type RecoverableDraft } from "./draft-recovery";
 import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
-import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, responseMessage, scenarioDefinitionChanged } from "./workspace-model";
+import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
-import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, responseCode, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, solverProblem, toEscalaProblem, workforceSyncProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
-import { pendingNavigation } from "./workspace-navigation";
+import { postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
+import { pendingNavigation, sameWorkspacePeriod, type WorkspacePeriod } from "./workspace-navigation";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import type { ImportSyncCommand } from "@/lib/escalas/import-sync-contracts";
 import { requestImportReplacement, type ImportReplacementResult } from "./import-replacement-client";
@@ -22,24 +22,6 @@ import { workspaceTeamActions } from "./workspace-team-actions";
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
   input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "visibleMonth" | "planningWeekStartsOn">;
 };
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  init?.signal?.throwIfAborted();
-  const response = await fetch(url, { cache: "no-store", ...init });
-  init?.signal?.throwIfAborted();
-  if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    init?.signal?.throwIfAborted();
-    throw new EscalaRequestError("INVALID_RESPONSE", response.status, "O servidor não retornou uma resposta válida.", parseRetryAfterSeconds(response.headers.get("Retry-After")));
-  }
-  init?.signal?.throwIfAborted();
-  if (!response.ok) {
-    throw new EscalaRequestError(responseCode(body), response.status, responseMessage(body), parseRetryAfterSeconds(response.headers.get("Retry-After")));
-  }
-  return body as T;
-}
 
 export function useEscalasWorkspace() {
   const access = useEscalaClientAccess();
@@ -84,8 +66,8 @@ export function useEscalasWorkspace() {
   const saver = useRef<DraftSaveQueue | null>(null);
   const sessionRequests = useRef(new AbortController());
   if (!saver.current) saver.current = new DraftSaveQueue({
-    send: (base, draft) => requestJson<EscalaWorkspace>("/api/escalas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE", id: base.id, expectedRevision: base.revision, input: draft }), signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(30_000)]) }),
-    load: id => requestJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(id), { signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(15_000)]) }),
+    send: (base, draft) => requestWorkspaceJson<EscalaWorkspace>("/api/escalas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE", id: base.id, expectedRevision: base.revision, input: draft }), signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(30_000)]) }),
+    load: id => requestWorkspaceJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(id), { signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(15_000)]) }),
     onState: state => { if (mounted.current) setSaveState(state); },
     onSaved: (saved, draft, pending) => {
       if (!mounted.current) return;
@@ -137,10 +119,11 @@ export function useEscalasWorkspace() {
 
   const refreshIndex = useCallback(async (signal: AbortSignal) => {
     const version = ++indexVersion.current;
-    const result = await requestJson<{ workspaces: WorkspaceSummary[]; canCreate: boolean }>("/api/escalas", { signal });
+    const result = await requestWorkspaceJson<{ workspaces: WorkspaceSummary[]; canCreate: boolean }>("/api/escalas", { signal });
     if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
     setWorkspaces(result.workspaces);
     setCanCreate(result.canCreate);
+    return result.workspaces;
   }, []);
 
   useEffect(() => {
@@ -258,16 +241,26 @@ export function useEscalasWorkspace() {
     setProblem(null);
   }, [access, input, saveQueue]);
 
-  async function openAndSync(id: string, signal: AbortSignal, isCurrent: () => boolean) {
-    const result = await requestJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(id)}`, { signal });
-    if (!isCurrent()) return;
+  async function acceptOpenedWorkspace(result: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) {
     setPendingOpen(null);
     acceptWorkspace(result);
     if (result.workforce?.needsSync && result.status === "DRAFT" && result.canEdit && !unresolvedRecovery.current
       && canDisplayEscalaAction(latestAccess.current, "workspace.save", result.input.branchCode)) {
-      const updated = await post<EscalaWorkspace>({ action: "SYNC_WORKFORCE", id, expectedRevision: result.revision }, signal);
-      if (isCurrent()) acceptWorkspace(updated);
+      try {
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
+        const updated = await post<EscalaWorkspace>({ action: "SYNC_WORKFORCE", id: result.id, expectedRevision: result.revision }, deadline);
+        if (isCurrent()) acceptWorkspace(updated);
+      } catch (cause) {
+        if (isCurrent()) setProblem(workforceSyncProblem(cause));
+      }
     }
+  }
+
+  async function openAndSync(id: string, signal: AbortSignal, isCurrent: () => boolean, expectedPeriod?: WorkspacePeriod) {
+    const result = await requestWorkspaceJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(id)}`, { signal });
+    if (!isCurrent() || (expectedPeriod && (result.id !== id || !sameWorkspacePeriod(result.input, expectedPeriod)))) return false;
+    await acceptOpenedWorkspace(result, signal, isCurrent);
+    return true;
   }
 
   function open(id: string, discard = false) {
@@ -276,14 +269,14 @@ export function useEscalasWorkspace() {
       return;
     }
     setPendingOpen(null);
-    void run("Carregando escala…", (signal, isCurrent) => openAndSync(id, signal, isCurrent));
+    void run("Carregando escala…", async (signal, isCurrent) => { await openAndSync(id, signal, isCurrent); });
   }
 
   function compareLatest() {
     const current = latestWorkspace.current;
     if (!current) return;
     void run("Consultando a revisão atual sem descartar seu rascunho…", async (signal, isCurrent) => {
-      const saved = parseSavedWorkspace(await requestJson<unknown>("/api/escalas?id=" + encodeURIComponent(current.id), { signal }));
+      const saved = parseSavedWorkspace(await requestWorkspaceJson<unknown>("/api/escalas?id=" + encodeURIComponent(current.id), { signal }));
       if (!isCurrent()) return;
       if (latestInput.current && sameDraft(saved.input, latestInput.current)) { clearRecovery(saved.id); acceptWorkspace(saved); setNotice("Seu conteúdo já está confirmado na revisão salva."); }
       else setConflict(saved);
@@ -315,18 +308,7 @@ export function useEscalasWorkspace() {
   }
 
   function post<T>(body: Record<string, unknown>, signal: AbortSignal) {
-    return requestJson<T>("/api/escalas", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      keepalive: body.action === "CANCEL_GENERATION",
-      signal: AbortSignal.any([signal, sessionRequests.current.signal]),
-    }).catch(cause => {
-      if (body.action === "GENERATE" && cause instanceof EscalaRequestError && cause.status === 413) {
-        throw new EscalaRequestError("SOLVER_INPUT_TOO_LARGE", 413, cause.message);
-      }
-      throw cause;
-    });
+    return postWorkspaceCommand<T>(body, signal, sessionRequests.current.signal);
   }
 
   async function replaceImport(file: File, command: ImportSyncCommand, externalSignal: AbortSignal): Promise<ImportReplacementResult | null> {
@@ -361,24 +343,34 @@ export function useEscalasWorkspace() {
   }
 
   function create(next: EscalaInput) {
-    if (dirty) {
+    if (latestDirty.current || generatedReference.current || unresolvedRecovery.current) {
       const next = toEscalaProblem(new EscalaRequestError("ESCALA_UNSAVED_CHANGES", 0, ""));
       setError(next.message);
       setProblem(next);
       return;
     }
     void run("Criando proposta…", async (signal, isCurrent) => {
-      const result = await post<EscalaWorkspace>({ action: "CREATE", input: next }, signal);
-      if (isCurrent()) {
-        acceptWorkspace(result);
-        setNotice("Planejamento pronto. Importe a equipe para começar.");
+      try {
+        const result = await post<EscalaWorkspace>({ action: "CREATE", input: next }, signal);
+        if (isCurrent()) {
+          acceptWorkspace(result);
+          setNotice("Planejamento pronto. Importe a equipe para começar.");
+        }
+      } catch (cause) {
+        if (!(cause instanceof EscalaRequestError) || cause.status !== 409 || cause.code !== "ESCALA_ALREADY_EXISTS") throw cause;
+        if (!isCurrent() || !canDisplayEscalaAction(latestAccess.current, "workspace.read", next.branchCode)) throw cause;
+        const plans = await refreshIndex(signal).catch(() => undefined);
+        if (!isCurrent()) return;
+        const matches = plans?.filter(plan => sameWorkspacePeriod(plan.input, next));
+        if (matches?.length !== 1 || !await openAndSync(matches[0].id, signal, isCurrent, next)) throw cause;
+        if (isCurrent()) setNotice("Planejamento existente aberto na última revisão salva.");
       }
     });
   }
 
   const { createApproved, createMonth, addEmployee, removeEmployee, changeAbsence } = workspaceTeamActions({
     workspaceId: workspace?.id, canCreate: !dirty && !generated && !recovery,
-    canChangeTeam: !generated && !recovery, run, flushDraft, acceptWorkspace, setNotice,
+    canChangeTeam: !generated && !recovery, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice,
     absenceTarget: () => {
       const target = latestWorkspace.current;
       return target?.canEdit && target.status === "DRAFT" && target.id === workspace?.id && target.revision === workspace.revision && !latestDirty.current
@@ -590,7 +582,7 @@ export function useEscalasWorkspace() {
     if (!workspace?.canEdit) return;
     const deleting = workspace;
     void run("Excluindo planejamento…", async (signal, isCurrent) => {
-      const result = await requestJson<{ deletedId: string }>("/api/escalas", {
+      const result = await requestWorkspaceJson<{ deletedId: string }>("/api/escalas", {
         method: "DELETE", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workspaceId: deleting.id, expectedRevision: deleting.revision }), signal,
       });
@@ -607,7 +599,7 @@ export function useEscalasWorkspace() {
   function discard() {
     if (!workspace || saveState === "saving") return;
     void run("Conferindo a última revisão salva…", async (signal, isCurrent) => {
-      const latest = await requestJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(workspace.id), { signal });
+      const latest = await requestWorkspaceJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(workspace.id), { signal });
       if (isCurrent()) { clearRecovery(workspace.id); acceptWorkspace(latest); setNotice("Alterações locais descartadas. Última revisão confirmada no servidor."); }
     });
   }
@@ -657,7 +649,7 @@ export function useEscalasWorkspace() {
       saveQueue.retry();
       if (latestDirty.current) save();
       else if (latestWorkspace.current) open(latestWorkspace.current.id);
-      else void run("Atualizando planejamentos…", signal => refreshIndex(signal));
+      else void run("Atualizando planejamentos…", async signal => { await refreshIndex(signal); });
     };
     window.addEventListener("escalas:unlocked", unlocked);
     window.addEventListener("escalas:unlock-required", locked);

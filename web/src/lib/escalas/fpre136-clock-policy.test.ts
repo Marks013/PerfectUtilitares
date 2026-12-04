@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { fpre136ClockPolicy } from "./fpre136-clock-policy";
+import type { EscalaEmployee, WeeklyHours } from "./types";
+
+const source = {
+  report: "FPRE136",
+  code: "001",
+  description: "Horário oficial",
+  weekday: "08:00-12:00 / 13:00-17:24",
+  saturday: "00:00-00:00 / 00:00-00:00",
+} as const;
+
+function person(id: string, patch: Partial<EscalaEmployee> = {}): EscalaEmployee {
+  return {
+    id, registration: id, name: "Pessoa sintética", sector: "Loja", role: "Operador",
+    weeklyHours: 42, weeklyHoursMode: "BRANCH", shiftIds: ["oficial"],
+    scheduleMode: "TIMED", sourceSchedule: source, activeFrom: "2026-01-01",
+    offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1,
+    preferredOffDays: [], historyKnown: false, history: [], ...patch,
+  };
+}
+
+const policy = (employees: EscalaEmployee[], defaultWeeklyHours: WeeklyHours = 42) =>
+  fpre136ClockPolicy({ employees, defaultWeeklyHours }, employees.map(employee => employee.id));
+
+describe("proteção de horários oficiais do FPRE136", () => {
+  it("exige origem global confirmada, mesmo com os mesmos registros FPRE136", () => {
+    const input = { employees: [person("001")], defaultWeeklyHours: 42 as const };
+    expect(fpre136ClockPolicy(input)).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+    expect(fpre136ClockPolicy(input, [])).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+    expect(fpre136ClockPolicy(input, ["001"])).toEqual({ matchingEmployeeIds: new Set(["001"]), preserveAll: true });
+  });
+
+  it("mantém a sugestão para a referência legada mesmo quando outro colaborador tem fonte oficial", () => {
+    const input = { employees: [person("001"), person("legado")], defaultWeeklyHours: 42 as const };
+    expect(fpre136ClockPolicy(input, ["001"])).toEqual({ matchingEmployeeIds: new Set(["001"]), preserveAll: false });
+  });
+
+  it("preserva carga legada individual e respeita a seleção para modo de filial explícito", () => {
+    expect(policy([
+      person("legado-40", { weeklyHoursMode: undefined, weeklyHours: 40 }),
+      person("legado-42", { weeklyHoursMode: undefined }),
+      person("filial", { weeklyHoursMode: "BRANCH", weeklyHours: 40 }),
+    ])).toEqual({ matchingEmployeeIds: new Set(["legado-42", "filial"]), preserveAll: false });
+  });
+
+  it("confirma 42 horas com sábado explicitamente zerado", () => {
+    expect(policy([person("001")])).toEqual({ matchingEmployeeIds: new Set(["001"]), preserveAll: true });
+    expect(policy([person("001")], 44).preserveAll).toBe(false);
+  });
+
+  it("calcula a carga pelas marcações do relatório, inclusive sábado pago", () => {
+    const timetable = { ...source, weekday: "08:00-12:00 / 13:00-17:00" };
+    const old = person("44", { sourceSchedule: { ...timetable, saturday: "08:00-12:00 / 00:00-00:00" } });
+    const next = person("42", { sourceSchedule: { ...timetable, saturday: "08:00-10:00 / 00:00-00:00" } });
+    expect(policy([old], 42)).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+    expect(policy([old], 44)).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+    expect(policy([next], 42).preserveAll).toBe(true);
+  });
+
+  it.each(["", "08:00-00:00 / 00:00-00:00", "00:00-00:00 / 00:00-00:00 / 00:00-00:00"])(
+    "mantém a sugestão disponível com sábado desconhecido %j",
+    saturday => {
+      const outcome = policy([person("001", { sourceSchedule: { ...source, saturday } })]);
+      expect(outcome).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+    },
+  );
+
+  it("protege somente os horários confirmados quando a equipe tem origens diferentes", () => {
+    const invalid = person("004", { sourceSchedule: { ...source, weekday: "08:00-12:00 / 11:00-16:00" } });
+    expect(policy([
+      person("001"), person("002", { sourceSchedule: undefined }),
+      person("003", { scheduleMode: "MISSING" }), invalid,
+      person("005", { weeklyHoursMode: "INDIVIDUAL", weeklyHours: 44 }),
+      person("006", { weeklyHoursMode: "INDIVIDUAL" }),
+    ])).toEqual({ matchingEmployeeIds: new Set(["001", "006"]), preserveAll: false });
+  });
+
+  it("desconsidera quem já está fora das sugestões de horários", () => {
+    const outside = [
+      person("002", { planningEnabled: false, sourceSchedule: undefined }),
+      person("003", { sector: "Afastados", sourceSchedule: undefined }),
+      person("004", { scheduleMode: "UNTIMED", sourceSchedule: undefined }),
+      person("005", { role: "Jovem aprendiz", sourceSchedule: undefined }),
+      person("006", { sourceSchedule: { ...source, weekday: "08:00-12:00 / 00:00-00:00" } }),
+      person("007", { sourceSchedule: undefined, simulationDailyMinutes: 360 }),
+    ];
+    expect(policy(outside).preserveAll).toBe(false);
+    expect(policy([...outside, person("001")]).preserveAll).toBe(true);
+  });
+
+  it("considera somente vínculos que cruzam o período do rascunho", () => {
+    const employees = [person("001"), person("002", { activeUntil: "2026-01-31", sourceSchedule: undefined }),
+      person("003", { activeFrom: "2026-03-01", sourceSchedule: undefined })];
+    expect(fpre136ClockPolicy({ employees, defaultWeeklyHours: 42, startDate: "2026-02-01", endDate: "2026-02-28" }, ["001"]))
+      .toEqual({ matchingEmployeeIds: new Set(["001"]), preserveAll: true });
+  });
+});

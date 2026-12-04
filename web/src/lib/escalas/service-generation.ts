@@ -31,6 +31,7 @@ import { canUseMonthlySolverHints, monthlySolverHints } from "./monthly-solver-h
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { withBranchPlanningDefaults } from "./rest-configuration";
 import { assertGenerationRosterReady } from "./generation-readiness";
+import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -74,20 +75,23 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   if (current.approvedPolicyVersionId) {
     await loadEscalaApproval(actor, current.approvedPolicyVersionId, prisma, current.input);
   }
-  assertGenerationRosterReady(current.input);
+  const officialFpre136EmployeeIds = current.workforce?.officialFpre136EmployeeIds;
+  assertGenerationRosterReady(current.input, officialFpre136EmployeeIds);
+  const protectionMode = actor.admin ? "NONE" : "OPERATOR";
+  const hoursProtection = { officialFpre136EmployeeIds, protectedDays: protectedRestFrom(current.input, protectionMode).lockedDays };
   const qualityReference = structuredClone(current.input);
   const scope = { tenantId: actor.tenantId, owner: JSON.stringify([actor.userId, actor.moduleSessionId, actor.accountSessionId]), workspaceId: id, revision: expectedRevision };
   const configured = actor.admin ? withBranchPlanningDefaults(current.input) : current.input;
-  const prepared = prepareWithMonthlyCarry(configured, prepareGeneration);
+  const prepared = prepareWithMonthlyCarry(configured, input => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin }));
   if (isHoursReferenceOnly(prepared.input)) {
     const proposalInput = parseEscalaInput({ ...prepared.input, needsRegeneration: false, generationBasis: generationScenarioBasis(prepared.input) });
     try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
     catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
-    if (!matchesHoursOnlyAssignments(current.input, proposalInput)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
+    if (!matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
     const validation = validateEscalaProposal(proposalInput);
     if (!validation.valid) { logSolverRejection("service-validation", "RULES_INVALID", { issues: validation.issues }); throw new EscalaError(422, "ESCALA_HOURS_REFERENCE_INVALID", "Alguns horários não atendem às regras do cenário. Confira entrada, intervalo, saída e fechamento; nenhum dia de trabalho ou folga foi criado."); }
     const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
-    const admission = admitCandidateReference(comparisonReference, scope, qualityReference, prepared.input);
+    const admission = admitCandidateReference(comparisonReference, scope, qualityReference, prepared.input, undefined, protectedRestFrom(prepared.input, protectionMode), officialFpre136EmployeeIds);
     return { result: { status: "FEASIBLE" as const, outcome: { kind: "NEW_PROPOSAL" as const }, assignments: proposalInput.assignments, wallTimeSeconds: 0,
       message: "Referências de horários preparadas. Nenhuma presença diária, folga ou cobertura foi gerada." }, proposalInput, validation, preparation: prepared.preparation,
       comparison: admission.comparison, candidateReceipt: undefined,
@@ -106,8 +110,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   const monthlyHints = prior?.pattern && prior.pattern.policy.planningProfile === context.policy.planningProfile
     ? monthlySolverHints(current.input, prior.pattern) : undefined;
   const inheritedHolidayRests = inheritedOpenHolidayRestKeys(contextual);
-  const restProtection = protectedRestFrom(contextual, actor.admin ? "NONE" : "OPERATOR");
-  const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual, undefined, restProtection);
+  const restProtection = protectedRestFrom(contextual, protectionMode);
+  const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual, undefined, restProtection, officialFpre136EmployeeIds);
   const admitted: ReturnType<typeof admitCandidateReference> = offeredReference.input && (
     hasBlockingDecemberHolidayRest(contextual, offeredReference.input, !actor.admin)
     || !preservesInheritedOpenHolidayRests(inheritedHolidayRests, offeredReference.input.assignments))
@@ -124,7 +128,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
       message: "Há folga fixa em feriado aberto no qual a política veda folga. Confira os conflitos indicados; as regras foram preservadas." },
     retainedReference: false,
   } : await calculateWithDecemberFallback(
-    solveEscala(contextual, { ...solverOptions, qualityReference, admittedDecemberOrigin: origin, preserveImplicitLocks: !actor.admin, monthlyHints,
+    solveEscala(contextual, { ...solverOptions, qualityReference, admittedDecemberOrigin: origin, preserveImplicitLocks: !actor.admin, monthlyHints, officialFpre136EmployeeIds,
       onRestSpacingProtected: () => { protectedRestSpacing = true; } }),
     origin && admission.input,
   );
@@ -135,7 +139,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
       target: diagnostic.family === "COVERAGE" ? "coverage" as const : "team" as const,
     }))],
     message: contextual.generationMode === "REST_ONLY"
-      ? `${calculation.message} Neste modo, os horários de entrada e saída são mantidos. Se puder flexibilizá-los, selecione "Folgas e horários" e gere novamente.` : calculation.message,
+      ? `${calculation.message} Neste modo, os horários de entrada e saída são mantidos.${fpre136ClockPolicy(contextual, officialFpre136EmployeeIds).preserveAll
+        ? "" : ' Se puder flexibilizá-los, selecione "Folgas e horários" e gere novamente.'}` : calculation.message,
   } : calculation;
   let proposalInput = contextual;
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
@@ -149,11 +154,11 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   }
   try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
   catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
-  if (!matchesHoursOnlyAssignments(current.input, proposalInput)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
+  if (!matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
   let validation = result.status === "FEASIBLE" || result.status === "OPTIMAL" ? validateEscalaProposal(proposalInput, restProtection) : validateEscala(proposalInput, { restProtection });
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
     const incomplete = validation.issues.some(issue => issue.code === "DAY_PENDING");
-    const referencesChanged = !matchesRestOnlyReferences(contextual, result.assignments);
+    const referencesChanged = !matchesRestOnlyReferences(contextual, result.assignments, restProtection.lockedDays, officialFpre136EmployeeIds);
     if (referencesChanged || incomplete || !validation.valid) {
       logSolverRejection("service-validation", referencesChanged ? "REST_ONLY_CHANGED" : incomplete ? "MISSING_ACTIVE_DATE" : "RULES_INVALID", { issues: validation.issues });
       throw new EscalaSolverError(referencesChanged ? "SOLVER_PROTECTED_RECORD_CHANGED" : incomplete ? "SOLVER_RESPONSE_INCOMPLETE" : "SOLVER_RULES_INVALID");
@@ -170,8 +175,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
       // Admission authenticates comparison; it does not replace operational protection.
       if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true);
       validation = validateEscalaProposal(proposalInput, restProtection);
-      if (!isOperationallyReusable(validation) || !matchesHoursOnlyAssignments(current.input, proposalInput)
-        || !matchesRestOnlyReferences(contextual, proposalInput.assignments)
+      if (!isOperationallyReusable(validation) || !matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)
+        || !matchesRestOnlyReferences(contextual, proposalInput.assignments, restProtection.lockedDays, officialFpre136EmployeeIds)
         || manualAssignmentIssues(proposalInput, contextual.assignments).length) throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
       result = { status: "FEASIBLE", outcome: { kind: "REFERENCE_RETAINED" }, assignments: proposalInput.assignments, wallTimeSeconds: result.wallTimeSeconds,
         message: "A nova alternativa perderia uma condição protegida. A proposta anterior verificada foi mantida integralmente. Confira a qualidade operacional antes de aplicar." };

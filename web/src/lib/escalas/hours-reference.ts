@@ -1,7 +1,9 @@
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
+import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
+import { assignmentKey } from "./manual-absence";
 import { referenceNotices } from "./reference-notices";
 import { usesFixedWeekendProfile } from "./rest-configuration";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
@@ -9,7 +11,7 @@ import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift, EscalaValid
 import { validateJourney, workJourney } from "./validation-time";
 
 import { manualShiftAt, manualShiftIssues } from "./shift-catalog/manual-override";
-import { savedReducedClocks } from "./generation-references";
+import { matchesImportedClockAlias, savedReducedClocks } from "./generation-references";
 import { hasPreparedReducedClock } from "./reduced-clock";
 /** Stable calculation inputs only: display labels and trusted published context do not invalidate proposals. */
 function scenarioFingerprint(input: EscalaInput): string {
@@ -53,30 +55,40 @@ export function matchesGenerationScenarioBasis(input: EscalaInput): boolean {
 }
 
 /** HOURS_ONLY can change only the clock of an unlocked WORK cell, never its existence or classification. */
-export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaInput): boolean {
+export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaInput,
+  { officialFpre136EmployeeIds, protectedDays }: { officialFpre136EmployeeIds?: readonly string[]; protectedDays?: ReadonlySet<string> } = {}): boolean {
   if (previous.generationMode !== "HOURS_ONLY") return true;
   if (previous.assignments.length !== next.assignments.length) return false;
-  const records = new Map(next.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
+  const records = new Map(next.assignments.map(day => [assignmentKey(day), day]));
   const people = new Map(next.employees.map(person => [person.id, person]));
+  const imported = fpre136ClockPolicy(next, officialFpre136EmployeeIds).matchingEmployeeIds;
   const reducedClocks = savedReducedClocks(previous);
   const entryOnly = usesFixedWeekendProfile(previous);
   const beforeShifts = new Map(entryOnly ? previous.shifts.map(shift => [shift.id, shift.segments]) : []);
-  const afterShifts = new Map(entryOnly ? next.shifts.map(shift => [shift.id, shift.segments]) : []);
+  const afterShifts = new Map(next.shifts.map(shift => [shift.id, shift]));
   return previous.assignments.every(day => {
-    const proposed = records.get(`${day.employeeId}\0${day.date}`);
+    const key = assignmentKey(day);
+    const proposed = records.get(key);
+    if (day.locked || protectedDays?.has(key)) {
+      return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId
+        && proposed.absenceSource === day.absenceSource && proposed.monthlyCarry === day.monthlyCarry
+        && proposed.carriedHolidayRest === day.carriedHolidayRest;
+    }
     const person = people.get(day.employeeId);
     if (person && hasPreparedReducedClock(person) && day.kind === "WORK") {
       return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId;
     }
-    const stable = person && (manualShiftAt(person, day.date) ?? reducedClocks.get(day.employeeId)?.[day.date]
-      ?? (person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined));
-    if (entryOnly && day.kind === "WORK" && !day.locked) {
-      const before = beforeShifts.get(day.shiftId ?? ""), after = afterShifts.get(proposed?.shiftId ?? "");
+    const dated = person && (manualShiftAt(person, day.date) ?? reducedClocks.get(day.employeeId)?.[day.date]);
+    const stable = dated ?? (person?.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined);
+    if (entryOnly && day.kind === "WORK") {
+      const before = beforeShifts.get(day.shiftId ?? ""), after = afterShifts.get(proposed?.shiftId ?? "")?.segments;
       if (!before || !after || before.length !== after.length || before.some((part, index) =>
         part.kind !== after[index].kind || part.end !== after[index].end || (index > 0 && part.start !== after[index].start))) return false;
     }
-    return proposed?.kind === day.kind && proposed.locked === day.locked
-      && (day.kind === "WORK" && !day.locked ? !stable || proposed.shiftId === stable : proposed.shiftId === day.shiftId);
+    if (proposed?.kind !== day.kind || proposed.locked !== day.locked) return false;
+    if (day.kind !== "WORK") return proposed.shiftId === day.shiftId;
+    if (!stable || proposed.shiftId === stable) return true;
+    return Boolean(!dated && person && imported.has(person.id) && matchesImportedClockAlias(person, stable, proposed.shiftId, afterShifts));
   });
 }
 

@@ -195,11 +195,15 @@ export function dismissEscalaWorkforcePerson(
   return { ...snapshot, people: snapshot.people.map(item => item === person ? { ...person, dismissedFrom } : item) };
 }
 
-/**
- * Read model for a draft, never a published snapshot. Membership uses the current branch:
- * a transfer with no recorded effective date does not invent a historical split.
- * The caller maps official registrations to the draft's own IDs and enforces protected cells.
- */
+/** A transfer with no recorded date uses the current branch without inventing a historical split. */
+export function workforcePeopleInDraft(snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string) {
+  const branch = canonicalBranchCode(branchCode);
+  return snapshot.people.filter(person => person.branchCode === branch && person.listed !== false &&
+    person.dismissedFrom !== person.employee.activeFrom &&
+    person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
+}
+
+/** Draft projection. The caller maps official registrations to draft IDs and enforces protected cells. */
 export function projectEscalaWorkforceDraft(
   snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string,
 ) {
@@ -207,9 +211,7 @@ export function projectEscalaWorkforceDraft(
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_PERIOD", "O rascunho deve abranger até 42 dias.");
   }
   const branch = canonicalBranchCode(branchCode);
-  const people = snapshot.people.filter(person => person.branchCode === branch && person.listed !== false &&
-    person.dismissedFrom !== person.employee.activeFrom &&
-    person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
+  const people = workforcePeopleInDraft(snapshot, branch, startDate, endDate);
   const employees = people.map(person => person.dismissedFrom === null
     ? person.employee : { ...person.employee, activeUntil: addDays(person.dismissedFrom, -1) });
   const peopleByRegistration = new Map(employees.map(employee => [employee.registration, employee]));

@@ -6,7 +6,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "./access-context";
 import { EscalasWorkspace } from "./escalas-workspace";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
-import { newEmployee, newInput } from "./workspace-model";
+import { changeBranchWeeklyHours, changeGenerationMode, newEmployee, newInput } from "./workspace-model";
 
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 vi.mock("./shift-catalog/catalog-management", () => ({ CatalogManagement: () => <p>Catálogo da empresa</p> }));
@@ -14,7 +14,8 @@ vi.mock("./shift-catalog/use-catalog-task", async original => ({
   ...await original<typeof import("./shift-catalog/use-catalog-task")>(),
   CatalogScope: ({ allowed, children }: { allowed: boolean; children: ReactNode }) => allowed ? children : null,
 }));
-vi.mock("./workforce-panel", () => ({
+vi.mock("./workforce-panel", async original => ({
+  COMPANY_IMPORTS_ID: (await original<typeof import("./workforce-panel")>()).COMPANY_IMPORTS_ID,
   EscalaCompanyImports: () => null,
   EscalaWorkforcePanel({ onChanged }: { onChanged?: () => void }) {
     ui.workforceChanged = onChanged;
@@ -23,16 +24,22 @@ vi.mock("./workforce-panel", () => ({
 }));
 
 // Capture real screen callbacks and keep only the root screen's hooks between static renders.
-// Effects, DOM focus and browser navigation are deliberately outside this harness.
+// Navigation tests supply the mounted targets and commit the root effects after each render.
 const ui = vi.hoisted(() => {
   type Button = { children?: unknown; "aria-controls"?: string; disabled?: boolean; onClick?: () => void };
   type DisclosureToggle = (event: { currentTarget: { open: boolean } }) => void;
   const buttons = new Map<string, Button>();
   return {
     slots: [] as unknown[], cursor: 0, captureRootHooks: false, buttons,
+    effects: [] as (() => void)[],
+    nodes: new Map<string, unknown>(),
     workforceChanged: undefined as (() => void) | undefined,
     toggleWorkforce: undefined as DisclosureToggle | undefined,
     capture(type: unknown, raw: unknown) {
+      const element = raw as { id?: string; hidden?: boolean; ref?: { current: unknown } } | undefined;
+      if (element?.id && element.ref && typeof element.ref === "object" && this.nodes.has(element.id)) {
+        element.ref.current = element.hidden ? null : this.nodes.get(element.id);
+      }
       if (type === "details" && raw && typeof raw === "object") {
         const details = raw as { children?: unknown[]; onToggle?: DisclosureToggle };
         const summary = Array.isArray(details.children) ? details.children[0] as { props?: { children?: unknown } } : undefined;
@@ -65,7 +72,9 @@ vi.mock("react", async importOriginal => {
       if (!(slot in ui.slots)) ui.slots[slot] = { current: initial };
       return ui.slots[slot];
     },
-    useEffect: () => undefined,
+    useEffect(effect: () => void) {
+      if (ui.captureRootHooks) ui.effects.push(effect);
+    },
   };
 });
 vi.mock("react/jsx-runtime", async importOriginal => {
@@ -121,7 +130,7 @@ function WorkspaceHarness() {
 }
 
 function markup(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaClientAccess = previewAccess) {
-  ui.cursor = 0; ui.buttons.clear();
+  ui.cursor = 0; ui.buttons.clear(); ui.effects = [];
   vi.mocked(useEscalasWorkspace).mockReturnValue(state);
   return renderToStaticMarkup(<EscalaAccessProvider value={access}><WorkspaceHarness /></EscalaAccessProvider>);
 }
@@ -139,7 +148,76 @@ function generationButton(html: string) {
 }
 
 describe("saved-revision preview in the real scheduling screen", () => {
-  beforeEach(() => { vi.clearAllMocks(); ui.slots = []; ui.cursor = 0; ui.buttons.clear(); ui.workforceChanged = undefined; ui.toggleWorkforce = undefined; });
+  beforeEach(() => { vi.clearAllMocks(); ui.slots = []; ui.cursor = 0; ui.buttons.clear(); ui.nodes.clear(); ui.workforceChanged = undefined; ui.toggleWorkforce = undefined; });
+
+  it("keeps the generate action on rest days at the loaded FPRE136 hours", () => {
+    const state = model(), { input, workspace } = state;
+    if (!input || !workspace) throw new Error("Planning fixture missing");
+    const official = { ...input, employees: [{ ...input.employees[0], scheduleMode: "TIMED" as const, weeklyHoursMode: "BRANCH" as const,
+      sourceSchedule: { report: "FPRE136" as const, code: "42", description: "Jornada sintética",
+        weekday: "07:36-11:30 / 13:30-18:00", saturday: "00:00-00:00 / 00:00-00:00" } }] };
+    const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+    const scenario = (value: typeof input, officialFpre136EmployeeIds = ["synthetic-person"]) => markup({
+      ...state, canEdit: true, input: value,
+      workspace: { ...workspace, input: value, workforce: { needsSync: false, officialFpre136EmployeeIds } },
+    }, admin);
+    expect(scenario(official, [])).toContain("Gerar escala e horários");
+    expect(scenario(official, [])).not.toContain("Horários da Base Global em uso");
+    expect(scenario(official)).toContain("Horários da Base Global em uso");
+    expect(scenario(changeGenerationMode(official, "HOURS_ONLY"))).not.toContain("Preparar horários da equipe");
+    click("Selecionar geração de folgas");
+    expect(state.update).toHaveBeenCalledWith(expect.objectContaining({ generationMode: "REST_ONLY" }));
+    expect(state.generate).not.toHaveBeenCalled();
+
+    const generateControl = { disabled: false, focus: vi.fn() };
+    ui.nodes.set("escala-generate-action", generateControl);
+    scenario(changeGenerationMode(official, "REST_ONLY"));
+    ui.effects.forEach(effect => { effect(); });
+    expect(generateControl.focus).toHaveBeenCalledOnce();
+    click("Gerar folgas");
+    expect(state.generate).toHaveBeenCalledOnce();
+    expect(scenario(changeBranchWeeklyHours(official, 40))).toContain("Gerar escala e horários");
+  });
+
+  it("returns the administrator from company administration to the global team without opening a plan", () => {
+    const state = { ...model(), workspaces: [], workspace: null, input: null, validation: null, canGenerate: false };
+    const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+    const summary = { focus: vi.fn() };
+    ui.nodes.set("escala-workforce", { querySelector: vi.fn().mockReturnValue(summary) });
+    expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
+    click("Administração da empresa");
+    markup(state, admin);
+    ui.effects.forEach(effect => { effect(); });
+    expect(markup(state, admin)).toMatch(/<details id="escala-workforce" hidden=""/);
+    click("Voltar para equipe e horários por filial");
+    expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
+    ui.effects.forEach(effect => { effect(); });
+    expect(summary.focus).toHaveBeenCalledOnce();
+    expect(state.open).not.toHaveBeenCalled();
+    expect(markup(state)).not.toContain("Voltar para equipe e horários por filial");
+  });
+
+  it("opens and focuses the company import after mounting on the first click", () => {
+    const state = model();
+    const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+    const select = { focus: vi.fn() };
+    const imports = { open: false, querySelector: vi.fn().mockReturnValue(select) };
+    ui.nodes.set("escala-area-company", { querySelector: vi.fn().mockReturnValue(imports) });
+    expect(markup(state, admin)).not.toContain('id="escala-area-company"');
+    ui.effects.forEach(effect => { effect(); });
+    markup(state, admin);
+    click("Equipe");
+    markup(state, admin);
+    click("Abrir importação de todas as filiais");
+    expect(markup(state, admin)).not.toContain('id="escala-area-company"');
+    ui.effects.forEach(effect => { effect(); });
+    expect(select.focus).not.toHaveBeenCalled();
+    expect(markup(state, admin)).toContain('id="escala-area-company"');
+    ui.effects.forEach(effect => { effect(); });
+    expect(imports.open).toBe(true);
+    expect(select.focus).toHaveBeenCalledOnce();
+    expect(markup(state)).not.toContain("Abrir importação de todas as filiais");
+  });
 
   it.each(["dirty", "switched", "unchanged"] as const)("uses current draft state when a delayed workforce mutation finishes (%s)", async stateWhenFinished => {
     const state = model();
@@ -232,7 +310,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(html).toContain("Alternar dias de 8h e 9h");
     expect(html).toContain("05:00");
     expect(html).toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
-    expect(html).toContain('aria-controls="escala-area-adjustments"');
+    expect(html).toMatch(/<button[^>]*>Configurações da filial<\/button>/);
   });
 
   it("offers confirmed discard in the current plan after SAVE is lost, with only one plan", () => {

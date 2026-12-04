@@ -14,10 +14,11 @@ function setup(canChangeTeam = false) {
   let current: typeof target | null = target;
   const flushDraft = vi.fn();
   const acceptWorkspace = vi.fn();
+  const acceptOpenedWorkspace = vi.fn(async () => {});
   const setNotice = vi.fn();
   const actions = workspaceTeamActions({
     workspaceId: target.id, canCreate: false, canChangeTeam,
-    absenceTarget: () => current, flushDraft, acceptWorkspace, setNotice,
+    absenceTarget: () => current, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice,
     run: async (_label, operation) => { await operation(signal, () => true); },
   });
   return { ...actions, signal, flushDraft, acceptWorkspace, setNotice, setCurrent: (value: typeof target | null) => { current = value; } };

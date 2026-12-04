@@ -9,6 +9,17 @@ function sample() {
   return input;
 }
 describe("explicit compatible schedule adaptation", () => {
+  it("preserva o horário 42h somente com vínculo confirmado à Base Global", () => {
+    const input = sample();
+    input.employees[0].scheduleMode = "TIMED";
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "42", description: "Horário oficial",
+      weekday: "07:00-11:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00" };
+    expect(adaptCompatibleSchedules(input, "PRESERVE_START", ["one"])).toEqual({ input, exceptions: [] });
+    const local = adaptCompatibleSchedules(input, "PRESERVE_START");
+    expect(local.exceptions).toEqual([]);
+    expect(local.input.employees[0].shiftIds).not.toEqual(input.employees[0].shiftIds);
+  });
+
   it("preserves actual entry and meal while adjusting the exact exit to 42h/5", () => {
     const input = sample(), before = structuredClone(input);
     const result = adaptCompatibleSchedules(input, "PRESERVE_START");

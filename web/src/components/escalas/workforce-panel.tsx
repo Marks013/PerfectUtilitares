@@ -47,6 +47,10 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   const reader = useRef<AbortController | null>(null);
   const writer = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const createSection = useRef<HTMLDetailsElement>(null);
+  const personHeading = useRef<HTMLHeadingElement>(null);
+  const focusRegistration = useRef<string | null>(null);
+  const personTitle = useId();
 
   const refresh = useCallback(async () => {
     reader.current?.abort();
@@ -121,6 +125,18 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   const person = people.find(item => item.employee.registration === registration);
   const absences = snapshot?.absences.filter(item => item.registration === registration) ?? [];
   const branchShifts = snapshot?.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? [];
+  useEffect(() => {
+    if (person?.employee.registration !== focusRegistration.current) return;
+    personHeading.current?.focus();
+    focusRegistration.current = null;
+  }, [person]);
+
+  function openCreatedPerson(registration: string) {
+    focusRegistration.current = registration;
+    if (createSection.current) createSection.current.open = false;
+    setRegistration(registration);
+  }
+
   return <details className={panelClass} aria-busy={busy || loading}>
     <summary className={styles.disclosureTrigger}>Base de pessoal · filial {branchCode}</summary>
     <div className={styles.stackSmall}>
@@ -131,34 +147,40 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
       {notice && <p role="status" className={styles.muted}>{notice}</p>}
       <div className={styles.actions}><button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button></div>
       {snapshot && <>
-        {canAddBranchShifts && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
-          && <WorkforceNewBranchShift key={snapshot.revision} disabled={disabled} mutate={mutate} />}
-        {snapshot.catalogs.length ? <details>
-          <summary className={styles.disclosureTrigger}>Cadastrar colaborador</summary>
-          <PersonForm key={snapshot.revision} disabled={disabled} mutate={mutate} />
-        </details> : <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
         <Field label="Colaborador da filial">
           {id => <select id={id} className={controlClass} value={registration} disabled={disabled || !people.length} onChange={event => setRegistration(event.target.value)}>
-            <option value="">{people.length ? "Selecione" : "Nenhum colaborador cadastrado"}</option>
+            <option value="">{people.length ? "Selecione para abrir a ficha" : "Nenhum colaborador cadastrado"}</option>
             {people.map(item => <option key={item.employee.registration} value={item.employee.registration}>
               {item.employee.name} · {item.employee.registration}{item.dismissedFrom ? " · Desligado" : item.listed === false ? " · Fora da lista atual" : ""}
             </option>)}
           </select>}
         </Field>
-        <WorkforceShifts key={`${registration}:${snapshot.revision}`} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts}
-          canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
-        {person && <PersonOperations key={`${registration}:${snapshot.revision}`} person={person} absences={absences}
-          disabled={disabled} canEditSex={canEditSex} mutate={mutate} />}
+        {snapshot.catalogs.length ? <details ref={createSection} className={styles.disclosure}>
+          <summary className={styles.disclosureTrigger}>Novo colaborador</summary>
+          <PersonForm key={snapshot.revision} disabled={disabled} mutate={mutate} onCreated={openCreatedPerson} />
+        </details> : <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
+        {person && <section className={`${styles.stackSmall} ${styles.disclosure}`} aria-labelledby={personTitle}>
+          <h3 id={personTitle} ref={personHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Ficha de {person.employee.name}</h3>
+          <section className={styles.stackSmall} aria-label="Dados do colaborador">
+            <h4 className={styles.fieldLabel}>Dados do colaborador</h4>
+            <PersonForm key={`${registration}:${snapshot.revision}`} person={person} disabled={disabled} canEditSex={canEditSex} mutate={mutate} />
+          </section>
+          <WorkforceShifts key={`${registration}:${snapshot.revision}`} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts}
+            canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
+          <PersonOperations key={`${registration}:${snapshot.revision}`} person={person} absences={absences} disabled={disabled} mutate={mutate} />
+        </section>}
+        {canAddBranchShifts && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
+          && <WorkforceNewBranchShift key={snapshot.revision} disabled={disabled} mutate={mutate} />}
       </>}
     </div>
   </details>;
 }
 
-function PersonForm({ person, disabled, mutate, canEditSex = false }:
-  { person?: WorkforcePerson; disabled: boolean; mutate: Mutate; canEditSex?: boolean }) {
+function PersonForm({ person, disabled, mutate, canEditSex = false, onCreated }:
+  { person?: WorkforcePerson; disabled: boolean; mutate: Mutate; canEditSex?: boolean; onCreated?: (registration: string) => void }) {
   const current = person?.employee;
   const canSetSex = !current || canEditSex;
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
     const data = new FormData(event.currentTarget);
@@ -168,10 +190,12 @@ function PersonForm({ person, disabled, mutate, canEditSex = false }:
     if (!name || !registration) return;
     if (current) void mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
       ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) });
-    else if (activeFrom && sex) void mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex });
+    else if (activeFrom && sex && await mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex })) {
+      onCreated?.(registration);
+    }
   }
   return <form onSubmit={submit} className={styles.stackSmall}>
-    {!current && <p className={styles.muted}>O cadastro manual não atribui jornada automática.</p>}
+    {!current && <p className={styles.muted}>Depois de cadastrar, a ficha abre para você conferir os dados e definir o horário padrão.</p>}
     <div className={styles.formGrid}>
       <Field label="Matrícula" hint={current ? "A matrícula identifica o colaborador e não pode ser alterada." : undefined}>
         {id => <input id={id} name="registration" className={controlClass} required inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} readOnly={Boolean(current)} defaultValue={current?.registration ?? ""} disabled={disabled} />}
@@ -188,22 +212,18 @@ function PersonForm({ person, disabled, mutate, canEditSex = false }:
           required={!current || Boolean(current.activeFrom)} defaultValue={current?.activeFrom ?? ""} disabled={disabled} />}
       </Field>
     </div>
-    <button type="submit" className={primaryClass} disabled={disabled}>{current ? "Salvar cadastro" : "Cadastrar colaborador"}</button>
+    <div className={styles.actions}><button type="submit" className={primaryClass} disabled={disabled}>{current ? "Salvar dados do colaborador" : "Cadastrar colaborador"}</button></div>
   </form>;
 }
 
-function PersonOperations({ person, absences, disabled, canEditSex, mutate }: {
-  person: WorkforcePerson; absences: WorkforceAbsence[]; disabled: boolean; canEditSex: boolean; mutate: Mutate;
+function PersonOperations({ person, absences, disabled, mutate }: {
+  person: WorkforcePerson; absences: WorkforceAbsence[]; disabled: boolean; mutate: Mutate;
 }) {
   const { registration, name } = person.employee;
   const [editing, setEditing] = useState<WorkforceAbsence>();
   const [removal, setRemoval] = useState<WorkforceAbsence>();
   const [dismiss, setDismiss] = useState(false);
   return <div className={styles.stackSmall}>
-    <details>
-      <summary className={styles.disclosureTrigger}>Editar cadastro de {name}</summary>
-      <PersonForm person={person} disabled={disabled} canEditSex={canEditSex} mutate={mutate} />
-    </details>
     <details>
       <summary className={styles.disclosureTrigger}>Afastamentos de {name} ({absences.length})</summary>
       <div className={styles.stackSmall}>

@@ -69,3 +69,13 @@ export function fpre136WeekdayMinutes(weekday: string): number | null {
     }, 0);
   } catch { return null; }
 }
+
+/** Five weekdays plus the Saturday recorded by the report. Blank Saturday is unknown. */
+export function fpre136WeeklyMinutes(source: Pick<NonNullable<EscalaEmployee["sourceSchedule"]>, "weekday" | "saturday">): number | null {
+  const weekday = fpre136WeekdayMinutes(source.weekday);
+  if (weekday === null) return null;
+  const parts = source.saturday.trim().split(/\s*\/\s*/);
+  const zeroSaturday = parts.length <= 2 && parts.every(part => /^00:00\s*-\s*00:00$/.test(part));
+  const saturday = zeroSaturday ? 0 : fpre136WeekdayMinutes(source.saturday);
+  return saturday === null ? null : weekday * 5 + saturday;
+}

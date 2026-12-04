@@ -236,11 +236,21 @@ describe("monthly roster presentation order", () => {
     const input = fixture();
     const { html } = render(input, "both");
     const hours = html.match(/<details(?![^>]*\bopen=)[^>]*aria-labelledby="escala-hours-title"[^>]*><summary[^>]*>Escala de horários<\/summary>([\s\S]*?)<\/details>/);
-    expect(hours?.[1]).toContain("Dia dos horários propostos");
+    expect(hours?.[1]).toContain("Dia para consultar horários");
     expect(hours?.[1]).toContain("Horários da equipe, com rolagem horizontal");
     expect(html.slice(0, hours?.index)).toContain(">Escala de folgas</h3>");
     expect(render(input, "rest").html).not.toContain('id="escala-hours-title"');
   });
+
+  it.each([["rest", "Semana"], ["hours", "Dia para consultar horários"]] as const)(
+    "groups search, sector, sort and active date controls in the %s roster",
+    (mode, dateLabel) => {
+      const { html } = render(fixture(), mode, "schedule");
+      const toolbar = html.match(/<fieldset[^>]*><legend[^>]*>Filtros da grade<\/legend>([\s\S]*?)<p role="status"/)?.[1];
+      expect(toolbar).toMatch(new RegExp(`>Buscar nome, matrícula ou cargo</label>[\\s\\S]*>Filtrar setor</label>[\\s\\S]*>Ordenar por</label>[\\s\\S]*>${dateLabel}</label>`));
+      expect(toolbar).not.toContain(">Visualização da escala</label>");
+    },
+  );
 
   it("ordena os horários pelo período importado, sem usar o turno do histórico oculto", () => {
     const input = fixture(), date = "2026-12-13";

@@ -79,6 +79,7 @@ describe("hierarchical planning selection", () => {
     const onSelect = vi.fn(), html = renderSelector({ plans: plans(), selectedId: "08-nov", disabled: false, onSelect });
     expect(html.match(/<select\b/g)).toHaveLength(3);
     for (const label of ["Filial", "Ano", "Mês"]) expect(html).toMatch(new RegExp(`<label[^>]*for="([^"]+)"[^>]*>${label}</label>`));
+    expect(html).toMatch(/<fieldset[^>]*>[\s\S]*>Filial<\/label>[\s\S]*>Ano<\/label>[\s\S]*>Mês<\/label>[\s\S]*>Abrir planejamento<\/button><\/fieldset>/);
     expect(html).toContain('value="08" selected=""');
     expect(html).toContain('value="2026" selected=""');
     expect(html).toContain('value="11" selected=""');
@@ -119,6 +120,7 @@ describe("hierarchical planning selection", () => {
     expect(html).toContain('value="08-nov-copy"');
     expect(html).toContain("Publicada");
     expect(html).toContain("revisão 3");
+    expect(html).toMatch(/<fieldset[^>]*data-multiple-versions="true"[^>]*>[\s\S]*>Planejamento<\/label>[\s\S]*>Abrir planejamento<\/button><\/fieldset>/);
   });
 
   it("uses the single grant even with a stale selection and lets the operator start by year", () => {

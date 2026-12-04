@@ -4,7 +4,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { isDate } from "./dates";
 import { EscalaError } from "./errors";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
-import { materializeEscalaWorkforceDraft } from "./global-workforce-projection";
+import { materializeEscalaWorkforceDraft, type WorkforceProjectionOptions } from "./global-workforce-projection";
 import { stableEscalaJson } from "./operational-input-policy";
 import type { EscalaInput } from "./types";
 
@@ -47,7 +47,7 @@ export async function readWorkforceForDraft(tx: Prisma.TransactionClient, tenant
 }
 
 /** The caller must pass metadata loaded by the server, never a value supplied with a draft patch. */
-export function projectWorkforceForDraft(input: EscalaInput, currentState: unknown, base: WorkforceBase) {
+export function projectWorkforceForDraft(input: EscalaInput, currentState: unknown, base: WorkforceBase, options?: WorkforceProjectionOptions) {
   const previous = parseWorkforceDraftState(currentState);
   if (!revision.safeParse(base.revision).success || (previous && previous.baseRevision > base.revision)) throw invalidState();
   const peopleIds = new Set(input.employees.map(person => person.id));
@@ -56,7 +56,7 @@ export function projectWorkforceForDraft(input: EscalaInput, currentState: unkno
     throw new EscalaError(409, "ESCALA_WORKFORCE_DRAFT_STATE_INVALID", "A origem dos afastamentos ou vigências não corresponde ao rascunho.");
   }
   const projected = materializeEscalaWorkforceDraft({ status: "DRAFT", input }, base.snapshot,
-    new Set(previous?.managedAbsenceKeys.map(projectorKey)), previous?.managedEmploymentEnds);
+    new Set(previous?.managedAbsenceKeys.map(projectorKey)), previous?.managedEmploymentEnds, options);
   const state: WorkforceDraftState = {
     baseRevision: base.revision,
     managedAbsenceKeys: [...projected.managedAbsenceKeys].sort().map(storedKey),

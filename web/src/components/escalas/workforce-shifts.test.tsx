@@ -81,9 +81,8 @@ describe("horário padrão da base global", () => {
     ], pageSize: 20, nextCursor: null }));
     vi.stubGlobal("fetch", fetcher);
     const html = renderToStaticMarkup(render());
-    expect(html).toContain("nenhum horário definido");
+    expect(html).toContain("Nenhum horário definido");
     expect(html).toContain("Sincronize os rascunhos");
-    expect(html).toContain("planejamentos publicados não mudam");
     nodes(render()).find(item => item.type === "input")?.props.onChange?.({ target: { value: "1510" } });
     nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
     await vi.waitFor(() => expect(nodes(render()).filter(item => item.type === "option")).toHaveLength(2));
@@ -106,6 +105,31 @@ describe("horário padrão da base global", () => {
     expect(nodes(render(true, snapshot.people[2])).filter(item => item.type === "select")).toHaveLength(0);
     expect(nodes(render(false)).filter(item => item.type === "select")).toHaveLength(0);
     expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("reúne os dados e os horários na ficha da pessoa selecionada", () => {
+    state.scope = operator;
+    const selected = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee,
+      scheduleMode: "TIMED" as const, shiftIds: ["interno-horario-123"], fixedImportedShiftId: "interno-horario-123",
+      sourceSchedule: { report: "FPRE136" as const, code: "010", description: "RH",
+        weekday: "07:30-12:00 / 14:00-17:30", saturday: "00:00-00:00 / 00:00-00:00" },
+    } };
+    const renderPanel = (registration: string) => {
+      state.cursor = 0;
+      state.slots = [{ ...snapshot, people: [selected] }, false, false, "", "", registration];
+      return renderToStaticMarkup(<EscalaWorkforcePanel branchCode="07" />);
+    };
+    expect(renderPanel("")).not.toContain("Horários do colaborador");
+    const html = renderPanel(selected.employee.registration);
+    expect(html).toMatch(/Ficha de Pessoa A.*Dados do colaborador.*Salvar dados do colaborador.*Horários do colaborador/);
+    expect(html).toContain("Referência do RH (FPRE136)");
+    expect(html).toContain("07:30-12:00 / 14:00-17:30");
+    expect(html).toContain("Sábado · Sem expediente");
+    expect(html).toContain("Horário padrão do colaborador");
+    expect(html).toContain("08:00–12:00 / 14:00–18:24");
+    expect(html).toContain("Confira a proposta do mês em Montar escala.");
+    expect(html).toContain("Alterar horário padrão");
+    expect(html).not.toContain("Editar cadastro de Pessoa A");
   });
 
   it("confere marcações, mostra o almoço e cadastra só após confirmação", () => {

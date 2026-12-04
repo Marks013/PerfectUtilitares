@@ -57,7 +57,7 @@ export async function startGenerationOperation(actor: EscalaActor, ownerKey: str
   if (workspace.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_REVISION_CONFLICT", "A escala mudou. Atualize a proposta antes de calcular novamente.");
   if (workspace.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de gerar uma proposta.");
   checkWorkforceReady(workspace);
-  assertGenerationRosterReady(workspace.input);
+  assertGenerationRosterReady(workspace.input, workspace.workforce?.officialFpre136EmployeeIds);
   await cleanup(ownerKey, actor.tenantId);
   try {
     const operation = await prisma.$transaction(async tx => {

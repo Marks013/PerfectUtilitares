@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { EscalaRequestError, responseCode, solverProblem, toEscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
+
+it("explains the actionable conflict with a saved imported clock", () => {
+  const detail = "Confira o horário de Pessoa sintética. A saída passa do fechamento de 20:00.";
+  expect(toEscalaProblem(new EscalaRequestError("ESCALA_IMPORTED_CLOCK_CONFLICT", 422, detail)))
+    .toMatchObject({ explanation: detail });
+});
 
 describe("plain language planning recovery", () => {
   it("shows the server's remaining time when generation is rate-limited", () => {
@@ -13,6 +19,16 @@ describe("plain language planning recovery", () => {
     });
     expect(toEscalaProblem(new EscalaRequestError("ESCALA_STALE_REVISION", 409, "raw")).action).toBe("reload");
     expect(toEscalaProblem(new EscalaRequestError("ESCALA_ABSENCE_IMPORT_PROTECTED", 403, "raw")).message).toContain("lançamentos manuais");
+  });
+  it("explains the mode needed after a reduced clock changes in the imported team", () => {
+    const problem = toEscalaProblem(new EscalaRequestError("ESCALA_REDUCED_CLOCK_REFRESH_REQUIRED", 422, "private"));
+    expect(problem).toMatchObject({
+      message: "O horário reduzido da equipe foi atualizado.",
+      explanation: expect.stringContaining("“O que gerar?”, escolha a opção que inclui folgas e horários"),
+      diagnostic: { code: "ESCALA_REDUCED_CLOCK_REFRESH_REQUIRED", status: 422 },
+    });
+    expect(problem.action).toBeUndefined();
+    expect(JSON.stringify(problem)).not.toContain("private");
   });
   it("explains missing and revoked administrative approval without sending the operator to edit protected rules", () => {
     for (const code of ["ESCALA_CONFIG_APPROVAL_REQUIRED", "ESCALA_CONFIG_REVOKED"]) {
@@ -28,6 +44,59 @@ describe("plain language planning recovery", () => {
     const problem = toEscalaProblem(new EscalaRequestError("ESCALA_DUPLICATE_REGISTRATION", 422, "private"));
     expect(problem).toMatchObject({ message: "Esta matrícula já está cadastrada.", action: "team" });
     expect(problem.explanation).not.toContain("aprova");
+  });
+  it("offers the period selector when an existing planning cannot be identified automatically", () => {
+    const problem = toEscalaProblem(new EscalaRequestError("ESCALA_ALREADY_EXISTS", 409, "private"));
+    expect(problem).toMatchObject({ message: "Já existe um planejamento para esta filial e período.", action: "select-plan" });
+    expect(problem.explanation).toContain("ano e o mês");
+  });
+  it("reports team synchronization separately from opening and respects the next attempt time", () => {
+    const problem = workforceSyncProblem(new EscalaRequestError("RATE_LIMITED", 429, "private", 61));
+    expect(problem).toMatchObject({ tone: "warning", message: "Planejamento aberto. A equipe ainda precisa ser atualizada.",
+      diagnostic: { operation: "Atualizar equipe do rascunho", code: "RATE_LIMITED", status: 429 } });
+    expect(problem.explanation).toContain("Tente novamente em 1 minuto e 1 segundo.");
+    expect(JSON.stringify(problem)).not.toContain("private");
+    const conflict = workforceSyncProblem(new EscalaRequestError("ESCALA_WORKFORCE_DRAFT_CONFLICT", 409, "private"));
+    expect(conflict).toMatchObject({ tone: "warning", action: "team",
+      diagnostic: { operation: "Atualizar equipe do rascunho", code: "ESCALA_WORKFORCE_DRAFT_CONFLICT", status: 409 } });
+    expect(conflict.explanation).toContain("A revisão salva está disponível.");
+    expect(JSON.stringify(conflict)).not.toContain("private");
+  });
+  it.each(["ESCALA_CONFIG_REVOKED", "ESCALA_CONFIG_APPROVAL_REQUIRED"])("keeps the approval guidance for %s after opening", (code) => {
+    const problem = workforceSyncProblem(new EscalaRequestError(code, 409, "private"));
+    expect(problem).toMatchObject({
+      tone: "warning", message: expect.stringContaining("Planejamento aberto."),
+      explanation: expect.stringContaining("Peça ao administrador"),
+      diagnostic: { operation: "Atualizar equipe do rascunho", code, status: 409 },
+    });
+    expect(problem.action).toBeUndefined();
+    expect(problem.explanation).not.toContain("tentar de novo");
+    expect(JSON.stringify(problem)).not.toContain("private");
+  });
+  it.each([
+    ["ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED", "O novo horário precisa de aprovação.", "Peça ao administrador"],
+    ["ESCALA_WORKFORCE_DRAFT_STATE_INVALID", "O histórico da equipe precisa de conferência.", "Informe o período ao suporte"],
+  ])("explains the next step for %s without prompting a retry", (code, message, guidance) => {
+    expect(workforceSyncProblem(new EscalaRequestError(code, 409, "private"))).toMatchObject({
+      tone: "warning", message: `Planejamento aberto. ${message}`, explanation: expect.stringContaining(guidance),
+      diagnostic: { operation: "Atualizar equipe do rascunho", code, status: 409 },
+    });
+  });
+  it("points to the current revision when synchronization finds a concurrent change or a publication", () => {
+    for (const code of ["ESCALA_STALE_REVISION", "ESCALA_REOPEN_REQUIRED"]) {
+      const problem = workforceSyncProblem(new EscalaRequestError(code, 409, "private"));
+      expect(problem).toMatchObject({ tone: "warning", action: "reload", actionLabel: "Conferir revisão atual" });
+      expect(problem.message).toContain("Planejamento aberto.");
+      expect(problem.explanation).not.toContain("tentar de novo");
+    }
+  });
+  it("preserves session recovery and explains a denied edit without prompting a retry", () => {
+    expect(workforceSyncProblem(new EscalaRequestError("AUTH_REQUIRED", 401, "private"))).toMatchObject({
+      action: "login", actionLabel: "Liberar acesso novamente",
+    });
+    const forbidden = workforceSyncProblem(new EscalaRequestError(undefined, 403, "private"));
+    expect(forbidden).toMatchObject({ tone: "warning", explanation: expect.stringContaining("peça acesso de edição") });
+    expect(forbidden.explanation).not.toContain("tentar de novo");
   });
   it("does not call a published continuity dependency a concurrent editing conflict", () => {
     const problem = toEscalaProblem(new EscalaRequestError("ESCALA_DELETE_DEPENDENCY", 409, "raw"));

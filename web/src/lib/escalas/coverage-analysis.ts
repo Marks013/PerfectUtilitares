@@ -3,7 +3,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { buildCoveragePresence, coverageTimeline, type CoveragePresence } from "./coverage-presence";
 import { dateRange, visibleDates, weekStart } from "./dates";
 import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput, shortFpre136Minutes } from "./eligibility";
-import { fpre136WeekdayMinutes } from "./fpre136-schedule";
+import { fpre136WeeklyMinutes } from "./fpre136-schedule";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { effectiveWeeklyMinutes } from "./labor-rules";
 import { compareSectors } from "./order";
@@ -291,12 +291,8 @@ function nominalComparison(reference: EscalaInput, candidate: EscalaInput, dates
     }
     const imported = person.reference.sourceSchedule;
     if (imported?.report === "FPRE136") {
-      const weekday = fpre136WeekdayMinutes(imported.weekday), saturday = fpre136WeekdayMinutes(imported.saturday);
-      // An explicitly supplied zero Saturday is known rest. Blank or malformed Saturday is unknown, not zero.
-      const parts = imported.saturday.trim().split(/\s*\/\s*/);
-      const zeroSaturday = parts.length <= 2 && parts.every(part => /^00:00\s*-\s*00:00$/.test(part));
-      const saturdayMinutes = saturday ?? (zeroSaturday ? 0 : null);
-      if (weekday !== null && saturdayMinutes !== null) known.push({ person, hours: (5 * weekday + saturdayMinutes) / 60, origin: "FPRE136_INFERRED" });
+      const minutes = fpre136WeeklyMinutes(imported);
+      if (minutes !== null) known.push({ person, hours: minutes / 60, origin: "FPRE136_INFERRED" });
       continue;
     }
     const configured = planningWeeklyHours(person.reference, reference.defaultWeeklyHours, reference.defaultWeeklyHours);

@@ -1,6 +1,8 @@
-import { civilNightWorkMinutes } from "./preparation";
+import { civilNightWorkMinutes, preparedShiftSignature } from "./preparation";
 import { workbookHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
+import { fpre136ClockPolicy } from "./fpre136-clock-policy";
+import { assignmentKey } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
 import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
@@ -82,8 +84,16 @@ export function savedReducedClocks(input: EscalaInput): Map<string, Record<strin
   return clocks;
 }
 
+export function matchesImportedClockAlias(person: EscalaEmployee, fixedId: string, optionId: string | undefined,
+  shifts: ReadonlyMap<string, EscalaShift>): boolean {
+  if (!optionId || !person.shiftIds.includes(optionId)) return false;
+  const official = shifts.get(fixedId), option = shifts.get(optionId);
+  return Boolean(official && option && preparedShiftSignature(official) === preparedShiftSignature(option));
+}
+
 /** Independently reject free-day clock substitutions even if the transport returns a valid-shaped result. */
-export function matchesRestOnlyReferences(input: EscalaInput, assignments: EscalaInput["assignments"]): boolean {
+export function matchesRestOnlyReferences(input: EscalaInput, assignments: EscalaInput["assignments"],
+  protectedDays?: ReadonlySet<string>, officialFpre136EmployeeIds?: readonly string[]): boolean {
   if (!preservesWorkbookHistory(input, assignments)) return false;
   const history = workbookHistoryDates(input);
   if (manualAssignmentIssues({ ...input, assignments }, input.assignments).length) return false;
@@ -91,8 +101,9 @@ export function matchesRestOnlyReferences(input: EscalaInput, assignments: Escal
   const savedClocks = savedReducedClocks(input);
   if (input.generationMode !== "REST_ONLY" && !savedClocks.size && !input.employees.some(fixedReference)) return true;
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const imported = fpre136ClockPolicy(input, officialFpre136EmployeeIds).matchingEmployeeIds;
   const employees = new Map(input.employees.map(person => [person.id, person]));
-  const locked = new Map(input.assignments.filter(day => day.locked && day.kind === "WORK")
+  const locked = new Map(input.assignments.filter(day => day.kind === "WORK" && (day.locked || protectedDays?.has(assignmentKey(day))))
     .map(day => [JSON.stringify([day.employeeId, day.date]), day.shiftId]));
   const references = new Map(input.employees.map(person => {
     const byDuration = new Map<number, string>();
@@ -113,7 +124,9 @@ export function matchesRestOnlyReferences(input: EscalaInput, assignments: Escal
     if (savedClock) return day.shiftId === savedClock;
     if (person && input.generationMode !== "REST_ONLY" && !fixedReference(person)) return true;
     const shift = shifts.get(day.shiftId ?? "");
+    const official = person && imported.has(person.id) ? fixedReference(person) : undefined;
     return Boolean(shift && (locked.get(JSON.stringify([day.employeeId, day.date])) === day.shiftId
-      || references.get(day.employeeId)?.get(paidMinutes(shift)) === day.shiftId));
+      || references.get(day.employeeId)?.get(paidMinutes(shift)) === day.shiftId
+      || official && person && matchesImportedClockAlias(person, official, day.shiftId, shifts)));
   });
 }

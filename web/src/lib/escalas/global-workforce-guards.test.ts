@@ -30,6 +30,28 @@ function fixture() {
 }
 
 describe("ajustes antigos com base global ativa", () => {
+  it("confirma FPRE136 pela matrícula e referência atuais da filial, preservando fontes legadas locais", async () => {
+    const { tx, input, state, base } = fixture();
+    const sourceSchedule = { report: "FPRE136" as const, code: "42", description: "Jornada sintética",
+      weekday: "07:36-11:30 / 13:30-18:00", saturday: "00:00-00:00 / 00:00-00:00" };
+    const confirmed = { ...person, id: "confirmado-no-rascunho", sourceSchedule: { ...sourceSchedule } };
+    const legacy = { ...person, id: "legado", registration: "0043", sourceSchedule };
+    const different = { ...person, id: "horario-antigo", registration: "0044", sourceSchedule };
+    const official = base.snapshot.people[0].employee;
+    official.sourceSchedule = sourceSchedule;
+    base.snapshot.people.push(
+      { branchCode: "07", employee: { ...official, id: legacy.id, registration: legacy.registration, sourceSchedule: undefined }, dismissedFrom: null },
+      { branchCode: "07", employee: { ...official, id: different.id, registration: different.registration,
+        sourceSchedule: { ...sourceSchedule, weekday: "08:36-12:30 / 14:30-19:00" } }, dismissedFrom: null },
+    );
+    input.employees = [confirmed, legacy, different];
+    const before = structuredClone(input.employees);
+    await expect(workforceDraftInfo(tx, "empresa", input, state)).resolves.toMatchObject({
+      needsSync: false, officialFpre136EmployeeIds: [confirmed.id],
+    });
+    expect(input.employees).toEqual(before);
+  });
+
   it("omite só a apresentação da folga de afastamento aberto na data projetada e atual", async () => {
     const { tx, input, state, base } = fixture();
     base.snapshot.absences[0].endDate = null;
@@ -48,7 +70,7 @@ describe("ajustes antigos com base global ativa", () => {
   it("permite corrigir só o dia manual fora da base após o retorno, sem remover a base ou desbloquear dias", async () => {
     const { tx, input, state, draft, base } = fixture();
     await expect(workforceDraftInfo(tx, "empresa", input, state)).resolves.toEqual({
-      needsSync: false, legacyAbsenceDays: [[person.id, date]],
+      needsSync: false, officialFpre136EmployeeIds: [], legacyAbsenceDays: [[person.id, date]],
     });
     const command = { action: "REMOVE_ABSENCE" as const, employeeId: person.id, startDate: date, endDate: date };
     const next = editDraftAbsences(input, command, false).input;

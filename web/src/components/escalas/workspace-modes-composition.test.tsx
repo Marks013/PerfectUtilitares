@@ -29,8 +29,8 @@ describe("workspace mode composition", () => {
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     expect(html).toMatch(new RegExp(`<input(?=[^>]*value="${mode}")(?=[^>]*checked="")[^>]*>`));
     expect(html).toContain("Alternar dias de 8h e 9h na semana de 42h");
-    if (mode === "REST_ONLY") expect(html).not.toContain("conferir ou ajustar manualmente");
-    else expect(html).toContain("conferir ou ajustar manualmente");
+    if (mode === "REST_ONLY") expect(html).not.toContain('id="escala-adjust-hours-title"');
+    else expect(html).toContain('id="escala-adjust-hours-title"');
     if (mode === "HOURS_ONLY") expect(html).not.toContain('>Pessoas por horário</button>');
     else expect(html).toContain('>Pessoas por horário</button>');
     const files = renderToStaticMarkup(<Publication workspace={workspace} validation={validation} dirty={false} busy={false} onPublish={vi.fn()} />);

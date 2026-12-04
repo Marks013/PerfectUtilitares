@@ -1,15 +1,20 @@
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays } from "./dates";
+import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
 import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
+import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
 import { stableEscalaJson } from "./operational-input-policy";
+import { importedShiftReference } from "./preparation";
 import { escalaInputSchema } from "./schema";
 import { manualShiftAt } from "./shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift, EscalaWorkspace } from "./types";
+import { workforceClock } from "./workforce-clock";
 
 type Draft = Pick<EscalaWorkspace, "status" | "input">;
 type ManagedEmploymentEnd = { employeeId: string; localActiveUntil: string | null; baseActiveUntil: string };
+export type WorkforceProjectionOptions = { preserveSavedWorkClocks?: boolean };
 const keyOf = (entry: Pick<EscalaAssignment, "employeeId" | "date">) => `${entry.employeeId}\0${entry.date}`;
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
 const inEmployment = (person: EscalaEmployee, day: string) =>
@@ -28,7 +33,8 @@ function earlierEnd(local: string | undefined, base: string | undefined) {
 }
 
 function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
-  localShifts: ReadonlyMap<string, EscalaShift>, sourceShifts: ReadonlyMap<string, EscalaShift>): EscalaEmployee {
+  localShifts: ReadonlyMap<string, EscalaShift>, sourceShifts: ReadonlyMap<string, EscalaShift>,
+  chosenDefaultId?: string): EscalaEmployee {
   const preferred = [...new Set([...(old.manualShiftBaseIds ?? old.shiftIds), ...(old.originalShiftIds ?? [])])];
   const localId = (id: string) => {
     const incoming = sourceShifts.get(id);
@@ -37,6 +43,7 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
     if (collision && !same(collision.segments, incoming.segments)) {
       conflict("Um identificador de turno da base já existe no rascunho com outra geometria.");
     }
+    if (id === chosenDefaultId && !old.manualShiftOverrides?.length) return id;
     // Keep the draft identity when only the external ID differs.
     return preferred.find(candidate => same(localShifts.get(candidate)?.segments, incoming.segments)) ?? id;
   };
@@ -47,7 +54,8 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
   };
 }
 
-function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined): EscalaEmployee {
+function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined,
+  preserveSavedWorkClocks: boolean, keepChosenClock: boolean): EscalaEmployee {
   const next = {
     ...old,
     name: source.name,
@@ -64,6 +72,17 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
     }
   }
 
+  // The current import guides new proposals while existing work keeps its saved shift IDs.
+  if (preserveSavedWorkClocks) {
+    const refreshed = !keepChosenClock && (shortFpre136Minutes(old) !== undefined || shortFpre136Minutes(source) !== undefined)
+      ? importedShiftReference(source) : null;
+    const importedChanged = refreshed && !same(importedShiftReference(old)?.segments, refreshed.segments);
+    return {
+      ...next,
+      sourceSchedule: source.sourceSchedule ?? old.sourceSchedule,
+      fixedImportedShiftId: importedChanged ? undefined : old.fixedImportedShiftId,
+    };
+  }
   // A source without an explicit clock reference does not erase a draft's local choice.
   if (!source.sourceSchedule && !source.scheduleMode && !source.shiftIds.length) return next;
   const newIds = source.shiftIds;
@@ -107,6 +126,7 @@ export function materializeEscalaWorkforceDraft(
   snapshot: EscalaWorkforceSnapshot,
   previousManagedAbsenceKeys: ReadonlySet<string> = new Set(),
   previousManagedEmploymentEnds: readonly ManagedEmploymentEnd[] = [],
+  { preserveSavedWorkClocks = false }: WorkforceProjectionOptions = {},
 ) {
   if (workspace.status !== "DRAFT") {
     throw new EscalaError(409, "ESCALA_WORKFORCE_PUBLISHED", "Reabra a publicação como rascunho antes de sincronizar a base.");
@@ -126,6 +146,9 @@ export function materializeEscalaWorkforceDraft(
     oldByRegistration.set(old.registration, old);
   }
   const sourceByRegistration = new Map(sources.map(person => [person.registration, person]));
+  const peopleWithSavedWork = preserveSavedWorkClocks && input.generationMode !== "HOURS_ONLY"
+    ? new Set(input.assignments.filter(entry => entry.kind === "WORK").map(entry => entry.employeeId))
+    : undefined;
   const previousEnds = new Map(previousManagedEmploymentEnds.map(entry => [entry.employeeId, entry]));
   const managedEmploymentEnds: ManagedEmploymentEnd[] = [];
   const employmentEnd = (id: string, local: string | undefined, base: string | undefined) => {
@@ -143,8 +166,18 @@ export function materializeEscalaWorkforceDraft(
     }
     const previous = previousEnds.get(old.id);
     const local = previous && old.activeUntil === previous.baseActiveUntil ? previous.localActiveUntil ?? undefined : old.activeUntil;
-    employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById),
-      employmentEnd(old.id, local, source.activeUntil)));
+    const sourceDefault = sourceShiftById.get(source.fixedImportedShiftId ?? "");
+    const chosenDefault = sourceDefault && hasChosenWorkforceShift(source, sourceDefault.id) ? sourceDefault : undefined;
+    const localDefault = workforceClock(old, localShiftById);
+    const newChosenDefault = chosenDefault
+      && !same(chosenDefault.segments, localDefault?.segments);
+    const preserveClocks = peopleWithSavedWork?.has(old.id) === true && !old.manualShiftOverrides?.length
+      && old.scheduleMode !== "UNTIMED" && old.scheduleMode !== "MISSING" && old.shiftIds.length > 0
+      && source.scheduleMode !== "UNTIMED" && source.scheduleMode !== "MISSING" && source.shiftIds.length > 0
+      && !newChosenDefault;
+    const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
+    employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
+      employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault)));
   }
   for (const source of sources) {
     if (!oldByRegistration.has(source.registration)) {

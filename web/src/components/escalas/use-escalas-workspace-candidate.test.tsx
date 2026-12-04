@@ -80,6 +80,10 @@ let calls: Record<string, unknown>[];
 let generation: (body: Record<string, unknown>, sequence: number) => Promise<Reply>;
 let count: number;
 let pendingSave: Promise<Reply> | null;
+let pendingSync: Promise<Reply> | null;
+let createReply: Reply;
+let indexPlans: EscalaWorkspace[] | null;
+let reads: Array<string | null>;
 let access: EscalaClientAccess | null;
 
 function Harness() {
@@ -113,7 +117,8 @@ beforeEach(async () => {
   vi.stubGlobal("sessionStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() });
   vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() });
   sources = new Map([["plan-08", workspace()], ["plan-07", workspace("plan-07", "07")]]);
-  calls = []; count = 0; pendingSave = null;
+  calls = []; count = 0; pendingSave = null; pendingSync = null; indexPlans = null; reads = [];
+  createReply = { status: 409, body: { error: { code: "ESCALA_ALREADY_EXISTS", message: "Detalhe privado do servidor" } } };
   generation = async (body, sequence) => {
     const source = sources.get(String(body.id));
     if (!source) throw new Error("Unknown synthetic workspace");
@@ -123,11 +128,13 @@ beforeEach(async () => {
     let reply: Reply;
     if (!init?.method) {
       const id = new URL(url, "https://synthetic.invalid").searchParams.get("id");
-      reply = { status: 200, body: url.includes("/export") ? { downloaded: true } : id ? sources.get(id) : { workspaces: [...sources.values()], canCreate: true } };
+      reads.push(id);
+      reply = { status: 200, body: url.includes("/export") ? { downloaded: true } : id ? sources.get(id) : { workspaces: indexPlans ?? [...sources.values()], canCreate: true } };
     } else {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       calls.push(body);
-      if (body.action === "GENERATE" || body.action === "UPGRADE_CALENDAR") reply = await generation(body, ++count);
+      if (body.action === "CREATE" || body.action === "CREATE_MONTH") reply = createReply;
+      else if (body.action === "GENERATE" || body.action === "UPGRADE_CALENDAR") reply = await generation(body, ++count);
       else if (body.action === "SAVE") {
         const previous = sources.get(String(body.id));
         if (!previous) throw new Error("Unknown synthetic workspace");
@@ -139,8 +146,11 @@ beforeEach(async () => {
       } else if (body.action === "SYNC_WORKFORCE") {
         const previous = sources.get(String(body.id));
         if (!previous || previous.revision !== body.expectedRevision) throw new Error("Unexpected workforce sync target");
-        const saved = { ...previous, revision: previous.revision + 1, workforce: { needsSync: false } };
-        sources.set(saved.id, saved); reply = { status: 200, body: saved };
+        if (pendingSync) reply = await pendingSync;
+        else {
+          const saved = { ...previous, revision: previous.revision + 1, workforce: { needsSync: false } };
+          sources.set(saved.id, saved); reply = { status: 200, body: saved };
+        }
       } else if (body.action === "APPLY_PROPOSAL") {
         const previous = sources.get(String(body.id)); if (!previous) throw new Error("Unknown synthetic workspace");
         const saved = { ...previous, revision: previous.revision + 1, input: structuredClone(body.input as EscalaInput) };
@@ -154,6 +164,94 @@ beforeEach(async () => {
 afterEach(() => {
   for (const cleanup of hooks.cleanup) cleanup?.();
   vi.unstubAllGlobals(); vi.useRealTimers();
+});
+
+function januaryBig() {
+  const saved = workspace("january-big", "06");
+  saved.revision = 5;
+  Object.assign(saved.input, { branchName: "BIG", startDate: "2027-01-01", endDate: "2027-01-31", visibleMonth: "2027-01",
+    assignments: [{ employeeId: "person", date: "2027-01-04", kind: "OFF" }] });
+  sources.set(saved.id, saved);
+  return saved;
+}
+
+it("opens the exact saved branch and period after a duplicate create response", async () => {
+  const saved = januaryBig();
+  const near = { ...saved, id: "near", input: { ...saved.input, startDate: "2026-12-27" } };
+  const otherBranch = { ...saved, id: "other", input: { ...saved.input, branchCode: "07" } };
+  indexPlans = [near, otherBranch, saved];
+  reads = [];
+  current.create(newInput("006", "BIG", "2027-01", 40)); await settle();
+  expect(reads).toEqual([null, saved.id]);
+  expect(calls.map(call => call.action)).toEqual(["CREATE"]);
+  expect(current.workspace).toEqual(saved);
+  expect(current.error).toBe("");
+  expect(current.notice).toContain("Planejamento existente aberto");
+});
+
+it("offers the selector instead of guessing if the refreshed list has multiple exact matches", async () => {
+  const saved = januaryBig();
+  indexPlans = [saved, { ...saved, id: "duplicate" }];
+  reads = [];
+  current.create(newInput("06", "BIG", "2027-01", 40)); await settle();
+  expect(reads).toEqual([null]);
+  expect(current.workspace?.id).toBe("plan-08");
+  expect(current.problem).toMatchObject({ action: "select-plan", actionLabel: "Selecionar planejamento existente" });
+});
+
+it("requires the authorized GET to confirm the same period before opening a duplicate", async () => {
+  const saved = januaryBig();
+  indexPlans = [{ ...saved, input: { ...saved.input } }];
+  saved.input.branchCode = "07";
+  reads = [];
+  current.create(newInput("06", "BIG", "2027-01", 40)); await settle();
+  expect(reads).toEqual([null, saved.id]);
+  expect(current.workspace?.id).toBe("plan-08");
+  expect(current.problem?.action).toBe("select-plan");
+});
+
+it("keeps the saved January roster open after a failed team sync and retries from the latest revision", async () => {
+  const saved = januaryBig();
+  saved.workforce = { needsSync: true };
+  const rejected = deferred<Reply>();
+  pendingSync = rejected.promise;
+  await open(saved.id);
+  expect(current.workspace).toEqual(saved);
+  expect(current.busy).not.toBe("");
+
+  rejected.resolve({ status: 409, body: { error: { code: "ESCALA_STALE_REVISION", message: "Detalhe privado do servidor" } } });
+  await settle();
+  expect(current.workspace).toEqual(saved);
+  expect(current.input?.assignments).toEqual(saved.input.assignments);
+  expect(current.busy).toBe("");
+  expect(current.error).toBe("");
+  expect(current.problem).toMatchObject({ tone: "warning", action: "reload", actionLabel: "Conferir revisão atual",
+    diagnostic: { operation: "Atualizar equipe do rascunho", code: "ESCALA_STALE_REVISION" } });
+  expect(current.problem?.message).toContain("Planejamento aberto.");
+  expect(current.canEdit).toBe(false);
+
+  pendingSync = null;
+  sources.set(saved.id, { ...saved, revision: 6 });
+  await open(saved.id);
+  expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
+    ["SYNC_WORKFORCE", saved.id, 5], ["SYNC_WORKFORCE", saved.id, 6],
+  ]);
+  expect(current.workspace).toMatchObject({ id: saved.id, revision: 7, workforce: { needsSync: false } });
+  expect(current.problem).toBeNull();
+});
+
+it("keeps an existing month opened by a scoped operator if updating its team fails", async () => {
+  const saved = januaryBig();
+  saved.workforce = { needsSync: true };
+  access = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Filial BIG",
+    branches: [{ code: "06", label: "BIG", capabilities: ["workspace.read", "workspace.create", "workspace.save"] }] };
+  createReply = { status: 200, body: { ...saved, openedExisting: true } };
+  pendingSync = Promise.resolve({ status: 503, body: { error: { code: "ESCALA_INTERNAL_ERROR", message: "Detalhe privado do servidor" } } });
+  current.createMonth("06", "2027-01"); await settle();
+  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "SYNC_WORKFORCE"]);
+  expect(current.workspace).toMatchObject({ id: saved.id, revision: 5, workforce: { needsSync: true } });
+  expect(current.problem?.tone).toBe("warning");
+  expect(current.error).toBe("");
 });
 
 it("flushes local changes before opening and synchronizing a different draft", async () => {

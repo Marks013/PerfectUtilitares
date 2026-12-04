@@ -1,0 +1,66 @@
+.planSelector {
+  display: grid;
+  gap: .625rem;
+}
+
+.planFields, .rosterFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  min-inline-size: 0;
+  gap: .625rem;
+}
+
+.periodBranch, .planVersion, .planAction, .rosterSearch {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+
+.planAction {
+  justify-self: stretch;
+}
+
+.rosterFilters {
+  display: grid;
+  min-inline-size: 0;
+  gap: .5rem;
+}
+
+.rosterResults {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+}
+
+.displayOptions {
+  max-inline-size: 16rem;
+}
+
+@media (min-width: 48rem) {
+  .planFields {
+    grid-template-columns: minmax(0, 1.7fr) minmax(5.5rem, .65fr) minmax(6.75rem, .85fr) max-content;
+  }
+  .periodBranch, .planAction {
+    grid-column: auto;
+  }
+  .planFields[data-multiple-versions="true"] {
+    grid-template-columns: minmax(0, 1.7fr) minmax(5.5rem, 1fr) minmax(6.75rem, 1fr);
+  }
+  .planVersion {
+    grid-column: 1 / -2;
+  }
+  .planAction {
+    justify-self: end;
+  }
+  .rosterFields {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .rosterFields > * {
+    flex: 1 1 9rem;
+  }
+  .rosterFields > .rosterSearch {
+    flex: 1.5 1 13.5rem;
+  }
+}

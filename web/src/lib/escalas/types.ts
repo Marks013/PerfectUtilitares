@@ -290,6 +290,8 @@ export type EscalaWorkspace = {
   updatedAt: string;
   workforce?: {
     needsSync: boolean;
+    /** Draft IDs whose imported source still matches the confirmed team base. */
+    officialFpre136EmployeeIds?: string[];
     legacyAbsenceDays?: [employeeId: string, date: string][];
     /** Presentation only. Published revisions use the snapshot saved at publication. */
     openEndedAbsenceEmployeeIds?: string[];

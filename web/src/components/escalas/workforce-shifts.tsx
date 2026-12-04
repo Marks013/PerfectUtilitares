@@ -20,6 +20,12 @@ function shiftLabel(shift: WorkforceBranchShift) {
   return `${ranges} · ${clock(minutes)} de trabalho`;
 }
 
+function importedClockLabel(reference: string) {
+  if (!reference.trim()) return "Sem marcações no arquivo";
+  const periods = reference.trim().split(/\s*\/\s*/).filter(period => !/^00:00\s*-\s*00:00$/.test(period));
+  return periods.length ? periods.join(" / ") : "Sem expediente";
+}
+
 function restriction(person: WorkforcePerson, absences: WorkforceAbsence[], today: string) {
   if (person.listed === false || person.dismissedFrom && person.dismissedFrom <= today
     || person.employee.activeFrom && person.employee.activeFrom > today) return "Colaborador fora da equipe ativa.";
@@ -46,7 +52,7 @@ function shiftRestriction(marks: TurnoClockMarks, today: string) {
 
 export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit, disabled, mutate }: {
   branchCode: string;
-  person?: WorkforcePerson;
+  person: WorkforcePerson;
   absences: WorkforceAbsence[];
   shifts: WorkforceBranchShift[];
   canEdit: boolean;
@@ -58,17 +64,17 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit,
   const [code, setCode] = useState("");
   const [review, setReview] = useState(false);
   const task = useCatalogTask();
-  const employee = person?.employee;
+  const { employee } = person;
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-  const unavailable = person ? restriction(person, absences, today) : null;
+  const unavailable = restriction(person, absences, today);
   const byId = new Map(shifts.map(shift => [shift.id, shift]));
   const options = page?.entries.filter(shift => !shift.archived) ?? [];
   const optionRestriction = new Map(options.map(shift => [shift.code, shiftRestriction(shift.markings, today)]));
   const chosen = options.find(shift => String(shift.code) === code && !optionRestriction.get(shift.code));
-  const fixed = employee?.fixedImportedShiftId ? byId.get(employee.fixedImportedShiftId) : undefined;
-  const references = employee && [...new Set([...employee.shiftIds ?? [], ...employee.originalShiftIds ?? []])]
+  const fixed = employee.fixedImportedShiftId ? byId.get(employee.fixedImportedShiftId) : undefined;
+  const references = [...new Set([...employee.shiftIds ?? [], ...employee.originalShiftIds ?? []])]
     .flatMap(id => { const shift = byId.get(id); return shift ? [shiftLabel(shift)] : []; });
-  const mayEdit = Boolean(canEdit && person && !unavailable);
+  const mayEdit = canEdit && !unavailable;
   const busy = disabled || Boolean(task.busy);
   const mayConfirm = Boolean(mayEdit && chosen && !busy);
 
@@ -82,20 +88,31 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit,
   }
 
   async function confirm() {
-    if (!mayConfirm || !review || !employee || !chosen) return;
+    if (!mayConfirm || !review || !chosen) return;
     setReview(false);
     await mutate({ action: "SET_PERSON_SHIFT", registration: employee.registration, catalogCode: chosen.code, expectedMarkings: chosen.markings });
   }
 
-  return <details>
-    <summary className={styles.disclosureTrigger}>Horário padrão</summary>
-    <div className={styles.stackSmall}>
-      <p className={styles.muted}>Escolha um código do catálogo global. O vínculo é salvo nesta filial. Sincronize os rascunhos para usar a nova referência. Os planejamentos publicados não mudam.</p>
-      {!person && <p className={styles.muted}>Selecione um colaborador acima para consultar o horário padrão da pessoa.</p>}
-      {employee && <p role="status">Horário de referência: {untimed(employee) ? "sem controle de horário"
-        : fixed ? shiftLabel(fixed) : references?.length ? [...new Set(references)].join("; ") : "nenhum horário definido"}.</p>}
-      {person && (unavailable || !canEdit) && <p className={styles.muted}>{unavailable ?? "Seu acesso permite consultar, mas não alterar o horário padrão."}</p>}
-      {mayEdit && <div className={styles.stackSmall}>
+  return <section className={`${styles.disclosure} ${styles.stackSmall}`} aria-label="Horários do colaborador">
+    <h4 className={styles.fieldLabel}>Horários do colaborador</h4>
+    <dl className={styles.formGrid}>
+      {employee.sourceSchedule && <div>
+        <dt className={styles.fieldLabel}>Referência do RH (FPRE136)</dt>
+        <dd className={styles.muted}>Dias úteis · {untimed(employee) ? "Sem controle de horário" : importedClockLabel(employee.sourceSchedule.weekday)}</dd>
+        <dd className={styles.muted}>Sábado · {importedClockLabel(employee.sourceSchedule.saturday)}</dd>
+      </div>}
+      <div>
+        <dt className={styles.fieldLabel}>Horário padrão do colaborador</dt>
+        <dd className={styles.muted}>{untimed(employee) ? "Sem controle de horário"
+          : fixed ? shiftLabel(fixed) : references.length ? [...new Set(references)].join("; ") : "Nenhum horário definido"}</dd>
+      </div>
+    </dl>
+    <p className={styles.muted}>Confira a proposta do mês em Montar escala.</p>
+    {(unavailable || !canEdit) && <p className={styles.muted}>{unavailable ?? "Seu acesso permite consultar o horário padrão."}</p>}
+    {mayEdit && <details>
+      <summary className={styles.disclosureTrigger}>{fixed ? "Alterar horário padrão" : "Definir horário padrão"}</summary>
+      <div className={styles.stackSmall}>
+        <p className={styles.muted}>Escolha um horário do catálogo para este colaborador. Sincronize os rascunhos para usar esse horário como padrão na geração de folgas.</p>
         <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); void consult(); }}>
           <Field label="Buscar no catálogo global" hint="Busque pelo código ou pelas marcações. Em branco, lista os turnos ativos.">
             {id => <input id={id} type="search" className={controlClass} value={search} maxLength={48} disabled={busy}
@@ -119,15 +136,15 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit,
         {page?.nextCursor && <button type="button" className={buttonClass} disabled={busy}
           onClick={() => void consult(page.nextCursor ?? undefined)}>Próxima página</button>}
         {review && chosen ? <div className={styles.stackSmall}>
-          <p role="status">Salvar {chosen.code} · {catalogClockLabel(chosen.markings)} como horário padrão de {employee?.name}?</p>
+          <p role="status">Salvar {chosen.code} · {catalogClockLabel(chosen.markings)} como horário padrão de {employee.name}?</p>
           <div className={styles.actions}>
             <button type="button" className={primaryClass} disabled={!mayConfirm} onClick={() => void confirm()}>Confirmar horário padrão</button>
             <button type="button" className={buttonClass} disabled={disabled} onClick={() => setReview(false)}>Cancelar alteração</button>
           </div>
         </div> : chosen && <button type="button" className={buttonClass} disabled={!mayConfirm} onClick={() => setReview(true)}>Conferir horário padrão</button>}
-      </div>}
-    </div>
-  </details>;
+      </div>
+    </details>}
+  </section>;
 }
 
 function catalogClockLabel(marks: TurnoClockMarks) {

@@ -1,10 +1,12 @@
 "use client";
 
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "./workspace-model";
+import { buttonClass } from "./controls";
 import styles from "./escalas.module.css";
 
 export function hasHourReferences(input: EscalaInput) {
@@ -13,12 +15,21 @@ export function hasHourReferences(input: EscalaInput) {
     && person.shiftIds.some(id => shifts.has(id)));
 }
 
-export function GenerationModeOption({ input, disabled, readOnly = false, onChange }: {
-  input: EscalaInput; disabled: boolean; readOnly?: boolean; onChange: (input: EscalaInput) => void;
+export function GenerationModeOption({ input, disabled, readOnly = false, officialFpre136EmployeeIds, onChange, onSelectImportedRest }: {
+  input: EscalaInput; disabled: boolean; readOnly?: boolean; officialFpre136EmployeeIds?: readonly string[];
+  onChange: (input: EscalaInput) => void; onSelectImportedRest?: () => void;
 }) {
   const id = useId();
   const mode = input.generationMode ?? "DAYS_AND_HOURS";
   const fixedWeekend = usesFixedWeekendProfile(input);
+  const { preserveAll, matchingEmployeeIds } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
+  if (preserveAll) return <div className={styles.nextStep}>
+    <p role="status"><strong>Horários da Base Global em uso.</strong> O FPRE136 corresponde às {input.defaultWeeklyHours}h do rascunho. A escala usa os horários da Base Global, incluindo os padrões definidos na ficha da equipe.</p>
+    {mode === "HOURS_ONLY" && (readOnly
+      ? <p className={styles.muted}>Este rascunho está configurado para gerar só horários. Peça à administração para selecionar a geração de folgas.</p>
+      : <button type="button" className={buttonClass} disabled={disabled}
+          onClick={() => { onSelectImportedRest?.(); onChange(changeGenerationMode(input, "REST_ONLY")); }}>Selecionar geração de folgas</button>)}
+  </div>;
   const options = [
     { value: "DAYS_AND_HOURS", label: fixedWeekend ? "Grade e ajuste de entrada" : "Folgas e horários" },
     { value: "REST_ONLY", label: fixedWeekend ? "Grade com folgas fixas" : "Só folgas" },
@@ -29,8 +40,10 @@ export function GenerationModeOption({ input, disabled, readOnly = false, onChan
     REST_ONLY: "Monta a grade com folgas aos sábados e domingos e mantém os horários cadastrados.",
     HOURS_ONLY: "Ajusta só a entrada e mantém a saída, o intervalo e os dias já registrados. Sem grade, prepara referências de horário para conferência.",
   };
+  const matchingNotice = matchingEmployeeIds.size > 0 && <p className={styles.muted}>Para quem já tem a jornada selecionada no FPRE136, a escala segue o horário da Base Global. A sugestão fica disponível para o restante da equipe.</p>;
   if (readOnly) return <section className={styles.muted} aria-label="Modo definido pela administração">
     <strong>Modo definido pela administração:</strong> {options.find(option => option.value === mode)?.label} · {input.defaultWeeklyHours} horas semanais.
+    {matchingNotice}
   </section>;
   return <fieldset disabled={disabled} aria-describedby={id + "-help"} className={styles.stackSmall}>
     <legend className={styles.fieldLabel}>O que gerar?</legend>
@@ -45,5 +58,6 @@ export function GenerationModeOption({ input, disabled, readOnly = false, onChan
       : mode === "REST_ONLY"
       ? "Sugere apenas folgas e mantém os horários configurados, sem otimizar entradas e saídas. Quando a regra de 8h/9h está ativa, distribui os dias de 8h e 9h entre os horários permitidos. Horários bloqueados são preservados."
       : "Distribui folgas e procura os horários permitidos que melhor atendem cada setor. Você confere antes de aplicar."}</p>
+    {matchingNotice}
   </fieldset>;
 }

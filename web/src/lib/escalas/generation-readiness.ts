@@ -1,17 +1,27 @@
 import { dateRange, workbookOptionalHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
+import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { scheduledMonth } from "./monthly-creation";
 import { isCivilMonthPeriod } from "./planning-calendar";
 import type { EscalaInput } from "./types";
 
+export function assertImportedClockSuggestionAllowed(input: EscalaInput, preserveAll: boolean): void {
+  if (input.generationMode === "HOURS_ONLY" && preserveAll) {
+    throw new EscalaError(422, "ESCALA_IMPORTED_CLOCKS_ACTIVE",
+      "A jornada escolhida coincide com a base importada. Use “Só folgas” para gerar a grade com os horários oficiais.");
+  }
+}
+
 /** Reject incompatible input before reserving a calculation, and again before solving. */
-export function assertGenerationRosterReady(input: EscalaInput): void {
+export function assertGenerationRosterReady(input: EscalaInput, officialFpre136EmployeeIds?: readonly string[]): void {
   if (!isCivilMonthPeriod(input) && scheduledMonth(input)) {
     throw new EscalaError(409, "ESCALA_CIVIL_MONTH_REQUIRED", "Este rascunho inclui dias de outro mês. Crie um rascunho só deste mês antes de gerar uma proposta. O original foi preservado.");
   }
-  if (input.generationMode !== "HOURS_ONLY" || isHoursReferenceOnly(input)) return;
+  if (input.generationMode !== "HOURS_ONLY") return;
+  assertImportedClockSuggestionAllowed(input, fpre136ClockPolicy(input, officialFpre136EmployeeIds).preserveAll);
+  if (isHoursReferenceOnly(input)) return;
   const existing = new Set(input.assignments.map(day => `${day.employeeId}\0${day.date}`));
   const optionalHistory = workbookOptionalHistoryDates(input);
   const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));

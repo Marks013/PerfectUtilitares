@@ -17,7 +17,7 @@ import { fixedBoundaryReservations } from "./boundary";
 import { publishedPlanningContext } from "./continuity";
 import { planningContext } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
-import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
+import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, confirmedFpre136EmployeeIds, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
@@ -231,7 +231,8 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     input = applyFixedWeekendProfile(input);
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
-      workforce = { needsSync: false, ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };
+      workforce = { needsSync: false, officialFpre136EmployeeIds: confirmedFpre136EmployeeIds(input, base.snapshot),
+        ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };
     }
     await tx.escalaRevision.create({ data: { tenantId: actor.tenantId, workspaceId: created.id, revision: 1,
       status: "DRAFT", input: snapshotJson(input), createdById: actor.userId, approvedPolicyVersionId: approvedPolicyVersionId ?? null, ...actorProvenance(actor) } });
@@ -584,6 +585,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const revision = expectedRevision + 1;
   const updatedAt = new Date();
   let restHiddenEmployeeIds: string[] = [];
+  let officialFpre136EmployeeIds: string[] | undefined;
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
@@ -604,6 +606,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       input = await workbook.bind(tx, input);
       validation = validateSavedEscala(input);
     }
+    if (!publish && workforce) officialFpre136EmployeeIds = confirmedFpre136EmployeeIds(input, workforce.snapshot);
     await assertManualCatalogSelections(actor, input, current.input, tx, Boolean(workbook));
     if (absence) {
       await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
@@ -668,7 +671,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const { workforce: draftWorkforce, ...metadata } = current;
   const workforce = publish
     ? (restHiddenEmployeeIds.length ? { needsSync: false, openEndedAbsenceEmployeeIds: restHiddenEmployeeIds } : undefined)
-    : draftWorkforce;
+    : draftWorkforce && { ...draftWorkforce, officialFpre136EmployeeIds };
   return { ...metadata, revision, status, input, validation, approvedPolicyVersionId: approvalId,
     updatedAt: updatedAt.toISOString(), ...(workforce ? { workforce } : {}) } as EscalaWorkspace;
 }

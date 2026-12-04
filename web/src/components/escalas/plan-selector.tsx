@@ -8,6 +8,7 @@ import { planningWeekLabel } from "@/lib/escalas/planning-calendar";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import filtersStyles from "./planning-controls.module.css";
 import type { WorkspaceSummary } from "./use-escalas-workspace";
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -89,17 +90,19 @@ export function PlanSelector({ plans, selectedId, disabled, onSelect, showSummar
     {!disabled && access && !unrestricted && <p className={styles.muted}>Se o período já existe, peça ao administrador para conferir a configuração vinculada ao planejamento.</p>}
   </div>;
 
-  return <div className={styles.stackSmall}>
-    <form className={styles.stackSmall} onSubmit={event => {
+  return <div className={filtersStyles.planSelector}>
+    <form onSubmit={event => {
       event.preventDefault();
       if (canOpen && chosen) onSelect(chosen.id);
     }}>
-      <fieldset disabled={disabled} className={`${styles.formGrid} ${styles.formGridWide}`}>
+      <fieldset disabled={disabled} className={filtersStyles.planFields} data-multiple-versions={matching.length > 1}>
         <legend className="sr-only">Selecionar planejamento por filial, ano e mês</legend>
-        {branchIdentity ?? <Field label="Filial">{id => <select id={id} className={controlClass} value={branch ?? ""} onChange={event => changeFilters({ branch: event.target.value, year: "", month: "", planId: "" })}>
-          <option value="" disabled>Selecione a filial</option>
-          {branches.map(option => <option key={option.branchCode} value={option.branchCode}>Filial {option.branchCode} · {option.branchName}</option>)}
-        </select>}</Field>}
+        <div className={filtersStyles.periodBranch}>
+          {branchIdentity ?? <Field label="Filial">{id => <select id={id} className={controlClass} value={branch ?? ""} onChange={event => changeFilters({ branch: event.target.value, year: "", month: "", planId: "" })}>
+            <option value="" disabled>Selecione a filial</option>
+            {branches.map(option => <option key={option.branchCode} value={option.branchCode}>Filial {option.branchCode} · {option.branchName}</option>)}
+          </select>}</Field>}
+        </div>
         <Field label="Ano">{id => <select id={id} className={controlClass} disabled={!years.length} value={year ?? ""} onChange={event => changeFilters({ ...filters, year: event.target.value, month: "", planId: "" })}>
           {!year && <option value="" disabled>{branch ? "Selecione o ano" : "Selecione a filial primeiro"}</option>}
           {years.map(option => <option key={option} value={option}>{option}</option>)}
@@ -108,14 +111,14 @@ export function PlanSelector({ plans, selectedId, disabled, onSelect, showSummar
           {!month && <option value="" disabled>{year ? "Selecione o mês" : branch ? "Selecione o ano primeiro" : "Selecione a filial primeiro"}</option>}
           {months.map(option => <option key={option} value={option}>{MONTHS[Number(option) - 1]}</option>)}
         </select>}</Field>
-        {matching.length > 1 && <Field label="Planejamento" hint="Há mais de uma versão para o mês. Confira o período e a revisão.">{id => <select id={id} className={controlClass} value={chosen?.id ?? ""} onChange={event => changeFilters({ ...filters, planId: event.target.value })}>
-          <option value="" disabled>Selecione a versão</option>
-          {matching.map(plan => <option key={plan.id} value={plan.id}>{displayDate(plan.input.startDate)} a {displayDate(plan.input.endDate)} · {weekLabel(plan)} · {plan.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {plan.revision}</option>)}
-        </select>}</Field>}
+        {matching.length > 1 && <div className={filtersStyles.planVersion}>
+          <Field label="Planejamento">{id => <select id={id} className={controlClass} value={chosen?.id ?? ""} onChange={event => changeFilters({ ...filters, planId: event.target.value })}>
+            <option value="" disabled>Selecione a versão</option>
+            {matching.map(plan => <option key={plan.id} value={plan.id}>{displayDate(plan.input.startDate)} a {displayDate(plan.input.endDate)} · {weekLabel(plan)} · {plan.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {plan.revision}</option>)}
+          </select>}</Field>
+        </div>}
+        <button type="submit" className={`${primaryClass} ${filtersStyles.planAction}`} disabled={!canOpen} data-opened-plan={active?.id}>Abrir planejamento</button>
       </fieldset>
-      <div className={styles.actions}>
-        <button type="submit" className={primaryClass} disabled={!canOpen} data-opened-plan={active?.id}>Abrir planejamento</button>
-      </div>
     </form>
     {showSummary && active && period && <p className={styles.muted}><strong>Planejamento aberto:</strong> Filial {period.branch} · {period.label} · {weekLabel(active)} · {active.status === "PUBLISHED" ? "Publicada" : "Rascunho"}</p>}
   </div>;

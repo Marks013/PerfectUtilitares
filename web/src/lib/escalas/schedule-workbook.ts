@@ -18,7 +18,7 @@ import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, wit
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
-type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>; omitsLegacyPrefix?: true; paidBreak?: true; paidBreakDates?: Set<string> };
+type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>; unmarkedCalendar?: true; omitsLegacyPrefix?: true; paidBreak?: true; paidBreakDates?: Set<string> };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -114,30 +114,38 @@ async function clockValues(value: string, dates: string[], line: number, workDat
 }
 
 async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: string[]) {
-  const byPerson = new Map<string, Map<string, TurnoClockMarks>>();
-  const weekLabel = (date: string) => label(date).slice(0, 5);
   let hours: unknown[][];
   try { hours = await readSheet(bytes, "Horarios"); }
-  catch { return byPerson; }
+  catch { return; }
   const application = hours[3]?.findIndex(cell => normalize(cell) === "aplicacao nas semanas");
-  if (application === undefined || application < 0) return byPerson;
+  if (application === undefined || application < 0) return;
+  const byPerson = new Map<string, { row: unknown[]; line: number }[]>();
   for (const [index, row] of hours.slice(4).entries()) {
-    const registration = text(row[1]), marks = parseMarks(text(row[5]));
-    if (!registration || !marks) continue;
-    const clockMap = byPerson.get(registration) ?? new Map<string, TurnoClockMarks>();
-    for (const entry of text(row[application]).split("\n")) {
-      const parsed = /^(\d{2}\/\d{2})[–-]\d{2}\/\d{2}: \d+ dias? · (.+)$/.exec(entry);
-      if (!parsed) continue;
-      const days = parsed[2].split(/,\s*/).map(part => /\s(\d{2})$/.exec(part)?.[1]);
-      for (const date of dates.filter(date => weekLabel(weekStart(date, input)) === parsed[1] && days.includes(date.slice(8)))) {
-        const old = clockMap.get(date);
-        if (old && markingKey(old) !== markingKey(marks)) throw workbookError(`A aba Horarios informa dois horários para ${label(date)}. Confira a linha ${index + 5} e as outras linhas da mesma pessoa.`);
-        clockMap.set(date, marks);
+    const registration = text(row[1]);
+    if (!registration) continue;
+    const entries = byPerson.get(registration) ?? [];
+    entries.push({ row, line: index + 5 });
+    byPerson.set(registration, entries);
+  }
+  // A planilha legada só complementa as linhas que precisam resolver datas de horários variáveis.
+  return (registration: string) => {
+    const clockMap = new Map<string, TurnoClockMarks>();
+    for (const { row, line } of byPerson.get(registration) ?? []) {
+      const marks = parseMarks(text(row[5]));
+      if (!marks) continue;
+      for (const entry of text(row[application]).split("\n")) {
+        const parsed = /^(\d{2}\/\d{2})[–-]\d{2}\/\d{2}: \d+ dias? · (.+)$/.exec(entry);
+        if (!parsed) continue;
+        const days = parsed[2].split(/,\s*/).map(part => /\s(\d{2})$/.exec(part)?.[1]);
+        for (const date of dates.filter(date => label(weekStart(date, input)).slice(0, 5) === parsed[1] && days.includes(date.slice(8)))) {
+          const old = clockMap.get(date);
+          if (old && markingKey(old) !== markingKey(marks)) throw workbookError(`A aba Horarios informa dois horários para ${label(date)}. Confira a linha ${line} e as outras linhas da mesma pessoa.`);
+          clockMap.set(date, marks);
+        }
       }
     }
-    byPerson.set(registration, clockMap);
-  }
-  return byPerson;
+    return clockMap;
+  };
 }
 
 export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
@@ -232,13 +240,16 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
       }
       else throw rowError(line, `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.`);
     }
-    const { clocks, paidBreakDates } = await clockValues(
-      paidBreak ? reference.slice(0, -WORKBOOK_PAID_BREAK_MARKER.length) : reference, dates, line, workDates,
-      async () => {
-        weekly ??= readWeeklyApplications(bytes, input, importDates);
-        return (await weekly).get(registration);
-      },
-    );
+    const unmarkedCalendar = sourceDays.every(({ index }) => !text(row[index]));
+    const { clocks, paidBreakDates } = unmarkedCalendar
+      ? { clocks: new Map<string, TurnoClockMarks>(), paidBreakDates: new Set<string>() }
+      : await clockValues(
+        paidBreak ? reference.slice(0, -WORKBOOK_PAID_BREAK_MARKER.length) : reference, dates, line, workDates,
+        async () => {
+          weekly ??= readWeeklyApplications(bytes, input, importDates);
+          return (await weekly)?.(registration);
+        },
+      );
     // New exports bind compact marks to the proposed clock on that date.
     // Bare T in a legacy spreadsheet still cannot displace a saved fixed rest.
     for (const [date, value] of compactWork) {
@@ -251,6 +262,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
       works.add(date);
     }
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
+      ...(unmarkedCalendar ? { unmarkedCalendar: true as const } : {}),
       rests, duties, works, held, ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}), ...(paidBreak ? { paidBreak: true as const } : {}),
       ...(paidBreakDates.size ? { paidBreakDates: new Set([...paidBreakDates].filter(date => inScope.has(date) && !held.has(date))) } : {}) });
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
 import { useState } from "react";
 import styles from "./escalas.module.css";
 import { escalaCatalogActions } from "@/lib/escalas/access-contracts";
@@ -50,9 +51,9 @@ export function hoursArePrepared(input: EscalaInput) {
     }));
 }
 
-export function prepareHoursProposal(input: EscalaInput, anchor: Anchor): EscalaInput {
+export function prepareHoursProposal(input: EscalaInput, anchor: Anchor, officialFpre136EmployeeIds?: readonly string[]): EscalaInput {
   const strategy = anchor === "arrival" ? "PRESERVE_START" : anchor === "departure" ? "PRESERVE_END" : "BOTH";
-  return adaptCompatibleSchedules(input, strategy).input;
+  return adaptCompatibleSchedules(input, strategy, officialFpre136EmployeeIds).input;
 }
 
 /** Group equivalent proposals so a branch review does not require editing each person. */
@@ -84,15 +85,16 @@ export function hoursProposalGroups(input: EscalaInput, proposed: EscalaInput) {
   return [...groups].map(([key, group]) => ({ key, ...group }));
 }
 
-type HoursProposalProps = { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void };
+type HoursProposalProps = { input: EscalaInput; disabled: boolean; officialFpre136EmployeeIds?: readonly string[]; onChange: (input: EscalaInput) => void };
 
 export function HoursProposal(props: HoursProposalProps) {
   const access = useEscalaClientAccess();
-  if (!access || !escalaCatalogActions(access, props.input.branchCode).canDefine) return null;
+  if (!access || !escalaCatalogActions(access, props.input.branchCode).canDefine
+    || fpre136ClockPolicy(props.input, props.officialFpre136EmployeeIds).preserveAll) return null;
   return <ManualHoursProposal {...props} />;
 }
 
-function ManualHoursProposal({ input, disabled, onChange }: HoursProposalProps) {
+function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onChange }: HoursProposalProps) {
   const [anchor, setAnchor] = useState<Anchor>("both");
   const [exceptions, setExceptions] = useState<ScheduleException[]>([]);
   const [error, setError] = useState("");
@@ -107,18 +109,18 @@ function ManualHoursProposal({ input, disabled, onChange }: HoursProposalProps) 
     if (disabled || fixedWeekend || mixed || !timed) return;
     setError(""); setNotice("");
     try {
-      const prepared = adaptCompatibleSchedules(input, strategy === "arrival" ? "PRESERVE_START" : strategy === "departure" ? "PRESERVE_END" : "BOTH");
+      const prepared = adaptCompatibleSchedules(input, strategy === "arrival" ? "PRESERVE_START" : strategy === "departure" ? "PRESERVE_END" : "BOTH", officialFpre136EmployeeIds);
       setExceptions(prepared.exceptions); onChange(prepared.input);
       setNotice(prepared.exceptions.length ? "Horários compatíveis ajustados. As exceções abaixo permanecem incluídas, sem alteração de restrições." : "Horários ajustados no rascunho. O salvamento automático confirmará a revisão; gere uma nova proposta para conferir o resultado.");
     } catch (cause) { setError(errorMessage(cause)); }
   }
   return <details className={panelClass} aria-labelledby="escala-adjust-hours-title">
-    <summary id="escala-adjust-hours-title" className={styles.disclosureTrigger}>{fixedWeekend ? "Conferir horários da equipe" : `Horários para ${input.defaultWeeklyHours}h · conferir ou ajustar manualmente`}</summary>
+    <summary id="escala-adjust-hours-title" className={styles.disclosureTrigger}>{fixedWeekend ? "Conferir horários da equipe" : `Ajustes da proposta de ${input.defaultWeeklyHours}h`}</summary>
     {fixedWeekend ? <>
       {hasFixedWeekendBranch(input) && <p className="text-sm font-semibold">Referência da filial de segunda a sexta, {FIXED_WEEKEND_STANDARD_MARKS[0]}–{FIXED_WEEKEND_STANDARD_MARKS[1]} e {FIXED_WEEKEND_STANDARD_MARKS[2]}–{FIXED_WEEKEND_STANDARD_MARKS[3]}.</p>}
       <p className={styles.muted}>Use a geração de propostas para ajustar só a entrada e manter a saída e o intervalo.</p>
     </> : <>
-    <p className={styles.muted}>O padrão compara alternativas de entrada e saída conforme a jornada e a cobertura disponível. Sem grade, prepara referências, sem prometer cobertura. Abra esta área somente para comparar os originais ou fazer um ajuste manual. Intervalos e dias bloqueados são preservados.</p>
+    <p className={styles.muted}>Escolha como ajustar a entrada ou a saída neste planejamento. Para editar o horário padrão de uma pessoa, abra a ficha dela em Equipe. Dias bloqueados são preservados.</p>
     {mixed ? <p className={styles.muted}>Com setores em jornada mista, use {input.generationMode === "HOURS_ONLY" ? "Gerar referências de horários ou Gerar proposta de horários" : "Gerar escala e horários"} para preparar as duas durações. Para voltar ao ajuste uniforme manual, desmarque os setores.</p> : timed ? <fieldset disabled={disabled} className="flex flex-wrap items-end gap-3">
       <Field label="Como ajustar os horários?">{id => <select id={id} className={controlClass} value={anchor} onChange={event => setAnchor(event.target.value as Anchor)}>
         <option value="both">Automático · comparar alternativas conforme cobertura</option><option value="arrival">Manual · Manter entrada e intervalo, ajustar a saída</option><option value="departure">Manual · Manter saída e intervalo, ajustar a entrada</option>

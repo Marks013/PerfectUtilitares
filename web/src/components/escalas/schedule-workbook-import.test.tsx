@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { WorkbookCoverageNotice, WorkbookError, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
+import { WorkbookCoverageNotice, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
 
 describe("período na prévia da importação de escala", () => {
   const dateRanges = [{ from: "2026-12-13", to: "2026-12-31" }];
@@ -22,6 +22,18 @@ describe("período na prévia da importação de escala", () => {
 });
 
 describe("diagnósticos da importação de escala", () => {
+  it("mostra linha sem marcação como aviso de conferência", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [
+      { line: 5, source: "FILE", message: "Aline (matrícula 0001) está sem marcações. As marcações do rascunho serão mantidas." },
+    ] });
+    const html = renderToStaticMarkup(<WorkbookMarkingNotice diagnostics={diagnostics} />);
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Você pode aplicar a planilha ao rascunho.");
+    expect(html).toContain("Linha 5");
+    expect(html).toContain("Aline (matrícula 0001)");
+    expect(html).not.toContain('role="alert"');
+  });
+
   it("apresenta falta de estimativa como aviso de cobertura, fora das pendências de aprovação", () => {
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
       issues: [],

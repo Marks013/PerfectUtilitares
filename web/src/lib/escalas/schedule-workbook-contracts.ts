@@ -62,4 +62,5 @@ export type ScheduleWorkbookPreview = {
   legacyPrefix?: { cleared: number; protected: number };
   publicationIssues?: ScheduleWorkbookDiagnostics;
   coverageWarnings?: ScheduleWorkbookDiagnostics;
+  markingWarnings?: ScheduleWorkbookDiagnostics;
 };

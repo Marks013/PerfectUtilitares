@@ -115,6 +115,13 @@ export function WorkbookCoverageNotice({ diagnostics }: { diagnostics: ScheduleW
   </div>;
 }
 
+export function WorkbookMarkingNotice({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
+  return <div className={styles.stackSmall}>
+    <p role="status"><strong>Linhas sem marcações.</strong>{" "}Você pode aplicar a planilha ao rascunho.</p>
+    <WorkbookDiagnosticsDetails diagnostics={diagnostics} />
+  </div>;
+}
+
 export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props) {
   const id = useId();
   const request = useRef<AbortController | null>(null);
@@ -164,8 +171,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
           || !Array.isArray(result.preview.dateRanges) || !result.preview.dateRanges.length) throw new Error("Não foi possível conferir as mudanças.");
         const issues = optionalDiagnostics.safeParse(result.preview.publicationIssues);
         const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
+        const markings = optionalDiagnostics.safeParse(result.preview.markingWarnings);
         if (!issues.success) throw new Error("Não foi possível conferir os avisos desta importação.");
-        setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.success ? coverage.data : undefined });
+        setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data, markingWarnings: markings.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); onApplied();
       } else throw new Error("Não foi possível confirmar o resultado. Reabra a escala antes de tentar outra vez.");
@@ -231,6 +239,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
             : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
               checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />}
         </div>}
+        {preview.markingWarnings && <WorkbookMarkingNotice diagnostics={preview.markingWarnings} />}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         {preview.coverageWarnings && <WorkbookCoverageNotice diagnostics={preview.coverageWarnings} />}
         <div className={styles.workbookFooter}>

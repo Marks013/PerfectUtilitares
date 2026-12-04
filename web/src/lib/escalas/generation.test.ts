@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { addDays, dateRange, monthBounds } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
+import { assertGenerationRosterReady } from "./generation-readiness";
 import { prepareRoster } from "./preparation";
 import { escalaInputSchema } from "./schema";
 import { isMixed42LongShift } from "./labor-rules";
-import { generationScenarioBasis } from "./hours-reference";
+import { generationScenarioBasis, matchesHoursOnlyAssignments } from "./hours-reference";
+import { manualCatalogShift, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { validateEscala } from "./validation";
 import type { EscalaInput } from "./types";
 import { adaptCompatibleSchedules } from "./schedule-adaptation";
@@ -24,6 +26,181 @@ function input(): EscalaInput {
 }
 
 const minutes = (value: EscalaInput, id: string) => value.shifts.find((shift) => shift.id === id)?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+
+function official42(): EscalaInput {
+  const raw = input(), person = raw.employees[0];
+  raw.policy.compensationAuthorized = true;
+  person.sourceSchedule = { report: "FPRE136", code: "0042", description: "Horário de 42 horas",
+    weekday: "08:00-12:00 / 14:00-18:24", saturday: "00:00-00:00 / 00:00-00:00" };
+  person.weeklyHoursMode = "BRANCH";
+  return raw;
+}
+
+const officialFpre136EmployeeIds = ["p1"] as const;
+const officialWorkforce = { officialFpre136EmployeeIds };
+
+describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
+  it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("mantém geometria, proteção e modo %s", mode => {
+    const raw = official42(), person = raw.employees[0];
+    raw.generationMode = mode;
+    const saved = { employeeId: person.id, date: "2026-10-27", kind: "WORK" as const, shiftId: "source", locked: true };
+    raw.assignments = [saved];
+    const before = structuredClone(raw);
+    const { input: prepared } = prepareGeneration(raw, officialWorkforce);
+    const fixed = prepared.employees[0].fixedImportedShiftId;
+    expect(prepared.generationMode).toBe(mode);
+    expect(prepared.shifts.find(shift => shift.id === fixed)?.segments).toEqual([
+      { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" },
+    ]);
+    expect(prepared.assignments).toEqual([saved]);
+    expect(matchesRestOnlyReferences(prepared, [saved, { ...saved, date: "2026-10-29", locked: false }], undefined, officialFpre136EmployeeIds)).toBe(false);
+    expect(matchesRestOnlyReferences(prepared, [saved, { ...saved, date: "2026-10-29", shiftId: fixed, locked: false }], undefined, officialFpre136EmployeeIds)).toBe(true);
+    expect(raw).toEqual(before);
+  });
+
+  it("usa as marcações oficiais da Matriz sem trocar por um horário padrão", () => {
+    const raw = official42();
+    raw.branchCode = "01";
+    raw.branchName = "Matriz";
+    const prepared = prepareGeneration(raw, officialWorkforce).input;
+    const fixed = prepared.employees[0].fixedImportedShiftId;
+    expect(prepared.shifts.find(shift => shift.id === fixed)?.segments[0].start).toBe(480);
+    expect(prepared.employees[0].fixedOffDays).toEqual([5, 6]);
+  });
+
+  it("bloqueia Só horários na reserva e na preparação quando a base inteira coincide", () => {
+    const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
+    const error = expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCKS_ACTIVE" });
+    expect(() => assertGenerationRosterReady(raw, officialFpre136EmployeeIds)).toThrow(error);
+    expect(() => prepareGeneration(raw, officialWorkforce)).toThrow(error);
+  });
+
+  it("permite Só horários quando a equipe tem cadastro local legado com as mesmas 42 horas", () => {
+    const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
+    raw.employees.push({ ...raw.employees[0], id: "p2", registration: "0002" });
+    expect(() => assertGenerationRosterReady(raw, officialFpre136EmployeeIds)).not.toThrow();
+    expect(() => prepareGeneration(raw, officialWorkforce)).not.toThrow();
+    expect(() => assertGenerationRosterReady(raw, ["p1", "p2"]))
+      .toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCKS_ACTIVE" }));
+  });
+
+  it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("prioriza o horário padrão escolhido na base global em %s", mode => {
+    const raw = official42(), person = raw.employees[0];
+    raw.generationMode = mode;
+    const selected = manualCatalogShift({ shiftId: "global-clock-9h", markings: ["09:00", "13:00", "14:00", "18:24"],
+      catalogCode: 1500, effectiveFrom: raw.startDate, effectiveUntil: raw.endDate });
+    raw.shifts.push(selected);
+    person.shiftIds = person.originalShiftIds = [selected.id];
+    person.fixedImportedShiftId = selected.id;
+    const date = "2026-10-29";
+    const manual = { shiftId: "catalog-1501", markings: ["08:15", "12:15", "14:15", "18:39"] as const,
+      catalogCode: 1501, effectiveFrom: date, effectiveUntil: date };
+    raw.employees[0] = withManualShiftOverride(person, manual);
+    const saved = { employeeId: person.id, date, kind: "WORK" as const, shiftId: manual.shiftId, locked: false };
+    raw.assignments = [saved];
+
+    const prepared = prepareGeneration(raw, officialWorkforce).input;
+    expect(prepared.employees[0]).toMatchObject({ fixedImportedShiftId: selected.id, sourceSchedule: person.sourceSchedule,
+      shiftIds: [selected.id, manual.shiftId], manualShiftByDate: { [date]: manual.shiftId } });
+    expect(prepared.shifts.find(shift => shift.id === selected.id)).toEqual(selected);
+    expect(prepared.assignments).toEqual([saved]);
+  });
+
+  it("respeita a escolha manual só na data definida", () => {
+    const raw = official42(), person = raw.employees[0];
+    const date = "2026-10-29";
+    const choice = { shiftId: "catalog-1501", markings: ["08:15", "12:15", "14:15", "18:39"] as const,
+      catalogCode: 1501, effectiveFrom: date, effectiveUntil: date };
+    raw.employees[0] = withManualShiftOverride(person, choice);
+    raw.shifts.push(manualCatalogShift(choice));
+    const existing = { employeeId: person.id, date, kind: "WORK" as const, shiftId: choice.shiftId, locked: false };
+    raw.assignments = [existing];
+    const prepared = prepareGeneration(raw, officialWorkforce).input;
+    const fixed = prepared.employees[0].fixedImportedShiftId;
+    expect(prepared.assignments).toContainEqual(existing);
+    expect(matchesRestOnlyReferences(prepared, [existing, { ...existing, date: "2026-10-30", shiftId: fixed }], undefined, officialFpre136EmployeeIds)).toBe(true);
+    expect(matchesRestOnlyReferences(prepared, [existing, { ...existing, date: "2026-10-30" }], undefined, officialFpre136EmployeeIds)).toBe(false);
+  });
+
+  it("mantém as marcações oficiais na base mista e adapta só a jornada divergente", () => {
+    const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
+    raw.employees.push({ ...input().employees[0], id: "p2", registration: "0002", weeklyHoursMode: "BRANCH" });
+    expect(() => assertGenerationRosterReady(raw, officialFpre136EmployeeIds)).not.toThrow();
+    const prepared = prepareGeneration(raw, officialWorkforce).input;
+    const [official, other] = prepared.employees;
+    expect(prepared.shifts.find(shift => shift.id === official.fixedImportedShiftId)?.segments.at(-1)?.end).toBe(1104);
+    expect(other.shiftIds.every(id => minutes(prepared, id) === 504)).toBe(true);
+    expect(other.shiftIds).not.toContain(official.fixedImportedShiftId);
+    const bulk = adaptCompatibleSchedules(raw, "PRESERVE_START", officialFpre136EmployeeIds);
+    expect(bulk.input.employees[0]).toBe(raw.employees[0]);
+    expect(bulk.input.employees[1].shiftIds).not.toEqual(raw.employees[1].shiftIds);
+  });
+
+  it("aceita nomes e IDs diferentes para as mesmas marcações na base mista", () => {
+    const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
+    raw.employees.push({ ...input().employees[0], id: "p2", registration: "0002", weeklyHoursMode: "BRANCH" });
+    const clock = manualCatalogShift({ shiftId: "official", markings: ["08:00", "12:00", "14:00", "18:24"], catalogCode: 1500,
+      effectiveFrom: raw.startDate, effectiveUntil: raw.endDate });
+    raw.shifts.push(clock, { ...clock, id: "alias", name: "Código alternativo" });
+    raw.employees[0].shiftIds = ["official", "alias", "source"];
+    raw.assignments = [{ employeeId: "p1", date: "2026-10-29", kind: "WORK", shiftId: "alias", locked: false }];
+    const prepared = prepareGeneration(raw, officialWorkforce).input;
+    expect(prepared.employees[0].fixedImportedShiftId).toBe("official");
+    expect(prepared.assignments).toEqual(raw.assignments);
+    expect(matchesRestOnlyReferences(prepared, prepared.assignments, undefined, officialFpre136EmployeeIds)).toBe(true);
+    expect(matchesHoursOnlyAssignments(raw, prepared, officialWorkforce)).toBe(true);
+    const changed = [{ ...prepared.assignments[0], shiftId: "source" }];
+    expect(matchesRestOnlyReferences(prepared, changed, undefined, officialFpre136EmployeeIds)).toBe(false);
+    expect(matchesHoursOnlyAssignments(raw, { ...prepared, assignments: changed }, officialWorkforce)).toBe(false);
+  });
+
+  it("preserva horário diferente sem flag para operador e identifica o conflito editável para administração", () => {
+    const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
+    raw.employees.push({ ...input().employees[0], id: "p2", registration: "0002", weeklyHoursMode: "BRANCH" });
+    const work = { employeeId: "p1", date: "2026-10-29", kind: "WORK" as const, shiftId: "source" };
+    raw.assignments = [work];
+    const conflict = expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCK_CONFLICT" });
+    const prepared = prepareGeneration(raw, { ...officialWorkforce, preserveImplicitLocks: true }).input;
+    expect(prepared.assignments).toEqual([work]);
+    expect(prepared.employees[0].shiftIds).toContain(work.shiftId);
+    expect(() => prepareGeneration(raw, officialWorkforce)).toThrow(conflict);
+    raw.assignments = [{ ...work, locked: false }];
+    expect(() => prepareGeneration(raw, { ...officialWorkforce, preserveImplicitLocks: true })).toThrow(conflict);
+  });
+
+  it("abre lugar para o horário oficial entre doze opções e preserva os horários usados em dias protegidos", () => {
+    const raw = { ...official42(), generationMode: "DAYS_AND_HOURS" as const }, person = raw.employees[0];
+    const old = raw.shifts[0];
+    const alternatives = Array.from({ length: 12 }, (_, index) => ({ ...old, id: `old-${index}` }));
+    raw.shifts.push(...alternatives);
+    person.shiftIds = alternatives.map(shift => shift.id);
+    person.originalShiftIds = [old.id];
+    person.history = [{ employeeId: person.id, date: "2026-10-24", kind: "WORK", shiftId: old.id }];
+    const protectedDay = { employeeId: person.id, date: "2026-10-29", kind: "WORK" as const, shiftId: "old-11", locked: true };
+    raw.assignments = [protectedDay];
+    const prepared = prepareGeneration(raw, officialWorkforce).input, next = prepared.employees[0];
+    expect(next.fixedImportedShiftId).toBeTruthy();
+    expect(next.shiftIds).toHaveLength(12);
+    expect(next.shiftIds).toContain(next.fixedImportedShiftId);
+    expect(next.shiftIds).toContain(protectedDay.shiftId);
+    expect(next.shiftIds).not.toContain("old-10");
+    expect(next.originalShiftIds).toEqual([old.id]);
+    expect(next.history).toEqual(person.history);
+    expect(prepared.shifts).toContainEqual(old);
+    expect(prepared.assignments).toEqual([protectedDay]);
+  });
+
+  it.each(["sábado pago", "8h e 9h", "fechamento"] as const)("orienta conferência sem adaptar a base no conflito com %s", scenario => {
+    const raw = official42();
+    if (scenario === "sábado pago") raw.employees[0].sourceSchedule = {
+      report: "FPRE136", code: "0042", description: "Horário de 42 horas com sábado",
+      weekday: "07:00-11:00 / 13:00-16:30", saturday: "07:00-11:30 / 00:00-00:00",
+    };
+    if (scenario === "8h e 9h") raw.mixed42Sectors = [raw.employees[0].sector];
+    if (scenario === "fechamento") raw.storeClosingMinutes = 1080;
+    expect(() => prepareGeneration(raw, officialWorkforce)).toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCK_CONFLICT" }));
+  });
+});
 
 function automaticClockId(segments: EscalaInput["shifts"][number]["segments"], prefix = "prep"): string {
   let hash = 2166136261;

@@ -378,6 +378,36 @@ describe("isolated schedule processor client", () => {
     expect(worker).not.toHaveBeenCalled();
   });
 
+  it("preserves an operator's legacy WORK clock when HOURS_ONLY uses a mixed global roster", async () => {
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const input = fixture();
+    input.branchCode = "02";
+    input.generationMode = "HOURS_ONLY";
+    input.shifts.push({ id: "legacy", name: "Relógio legado",
+      segments: input.shifts[0].segments.map(part => ({ ...part, start: part.start + 15, end: part.end + 15 })) });
+    input.employees.push({ ...input.employees[0], id: "p2", registration: "02" });
+    Object.assign(input.employees[0], { fixedImportedShiftId: "day", shiftIds: ["day", "legacy"], scheduleMode: "TIMED",
+      sourceSchedule: { report: "FPRE136", code: "0042", description: "Jornada oficial",
+        weekday: "08:00-12:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00" } });
+    const legacy = { employeeId: "p1", date: "2026-11-03", kind: "WORK" as const, shiftId: "legacy" };
+    input.assignments = [
+      ...completeAssignments().map(day => day.date === legacy.date ? legacy : { ...day, locked: false }),
+      ...completeAssignments().map(day => ({ ...day, employeeId: "p2", locked: false })),
+    ];
+    const worker = vi.fn(async (_url: URL, options: RequestInit) => {
+      const payload = JSON.parse(String(options.body)) as { input: EscalaInput };
+      expect(payload).not.toHaveProperty("officialFpre136EmployeeIds");
+      expect(payload.input).not.toHaveProperty("officialFpre136EmployeeIds");
+      expect(payload.input.assignments).toContainEqual({ ...legacy, locked: true });
+      return Response.json({ status: "FEASIBLE", assignments: payload.input.assignments, message: "Synthetic", wallTimeSeconds: 1 });
+    });
+    vi.stubGlobal("fetch", worker);
+    const result = await solveEscala(input, { preserveImplicitLocks: true, officialFpre136EmployeeIds: ["p1"] });
+    expect(result.status).toBe("FEASIBLE");
+    expect(result.assignments).toEqual(input.assignments);
+    expect(worker).toHaveBeenCalledOnce();
+  });
+
   it("keeps legacy flags in the administrative solver payload", async () => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();
