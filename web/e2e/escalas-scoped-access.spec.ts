@@ -47,7 +47,7 @@ const test = base.extend<{ scenarioScope: OwnedScope; nominalInfrastructure: Nom
     const failures: unknown[] = [];
     try {
       const [external, secondary] = await Promise.allSettled([
-        ownedAccountScope(browser).then(value => { foreign = value; return value; }),
+        ownedAccountScope(browser, undefined, "nominal-foreign-tenant").then(value => { foreign = value; return value; }),
         (async () => {
           second = await scope.newContext();
           return { second, other: await second.newPage() };
@@ -83,7 +83,7 @@ test.beforeAll(async ({ browser }) => {
   if (!usesIsolatedNominalProfile() || !slug || !/^e2e-[a-z0-9]+-[a-f0-9]{16}$/.test(slug) || process.env.DEFAULT_TENANT_SLUG !== slug) {
     throw new Error("Set a fresh E2E_EXCLUSIVE_SCOPED_TENANT_SLUG and the same DEFAULT_TENANT_SLUG before server boot; never reuse principal");
   }
-  ownedNominalScope = await ownedAccountScope(browser, slug);
+  ownedNominalScope = await ownedAccountScope(browser, slug, "nominal-owned-tenant");
   await warmDevelopmentRoutes(ownedNominalScope.admin);
 });
 
