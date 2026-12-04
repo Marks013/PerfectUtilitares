@@ -448,13 +448,23 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_ACCESS_REQUIRED" } });
     await page.unrouteAll({ behavior: "wait" }); expect(downloads).toBe(0);
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
-    // Admission #5 opens B only; A and its recovery must never be silently sent under B's context.
+    // After the grant change, the new session opens B only and cannot reuse A's recovery.
     await nominalEntry(page, operator.username, { reuseOpenForm: true }); await selectEscalasWorkspace(page, adminOnlyWorkspace);
     expect((await page.request.get(`/api/escalas?id=${workspace.id}`)).status()).toBe(403);
     await expect(page.getByRole("alert", { name: "Rascunho recuperável", exact: true })).toHaveCount(0);
     expect((await readWorkspace(scope.admin, workspace.id)).revision).toBe(workspace.revision);
     expect((await page.request.post("/api/escalas/access/session", { headers: { origin: "https://foreign.invalid" }, data: { username: operator.username } })).status()).toBe(403);
-    expect((await page.request.post("/api/escalas/access/session", { headers, data: { username: "unknown-synthetic-person" } })).status()).toBe(429);
+    const rateLimitClient = await scope.newContext("nominal-unlock-rate-limit");
+    try {
+      const attempt = () => rateLimitClient.request.post("/api/escalas/access/session", { headers, data: { username: "unknown-synthetic-person" } });
+      for (let count = 0; count < 5; count++) expect((await attempt()).status()).toBe(401);
+      const limited = await attempt();
+      expect(limited.status()).toBe(429);
+      expect(limited.headers()["retry-after"]).toMatch(/^[1-9]\d*$/);
+      expect(await limited.json()).toMatchObject({ error: { code: "RATE_LIMITED" } });
+    } finally {
+      await rateLimitClient.close();
+    }
     const last = (await scope.administration()).operators.find(item => item.id === operator.id); if (!last) throw new Error("Owned operator missing");
     await scope.administration({ action: "REVOKE_SESSIONS", operatorId: last.id, expectedPermissionVersion: last.permissionVersion });
     expect((await page.request.get("/api/escalas/access/session")).status()).toBe(401);
