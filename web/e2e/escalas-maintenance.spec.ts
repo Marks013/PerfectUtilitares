@@ -2,7 +2,7 @@ import { expect, test } from "./fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { applyReplacement, downloadBytes, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
-import type { EscalaWorkspace } from "../src/lib/escalas/types";
+import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 
@@ -231,7 +231,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   expect(generated.proposalInput.policy.compensationAuthorized).toBe(false);
   expect(generated.proposalInput.policy.reviewed).toBe(false);
   expect(generated.proposalInput.employees).toHaveLength(5);
-  expect(generated.proposalInput.employees.filter((person: { planningEnabled?: boolean }) => person.planningEnabled !== false)).toHaveLength(4);
+  expect(generated.proposalInput.employees.filter((person: { planningEnabled?: boolean }) => person.planningEnabled !== false)).toHaveLength(5);
   const timed = generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "001");
   const shift = generated.proposalInput.shifts.find((item: { id: string }) => item.id === timed.shiftIds[0]);
   expect(timed.weeklyHours).toBe(42);
@@ -239,9 +239,25 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   expect(shift.segments.reduce((sum: number, segment: { kind: string; start: number; end: number }) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)).toBe(504);
   expect(generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "004").scheduleMode).toBe("UNTIMED");
   const shortPerson = generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "005");
-  expect(shortPerson).toMatchObject({ planningEnabled: false, scheduleMode: "TIMED", sourceSchedule: { weekday: "07:00-11:00 / 00:00-00:00" } });
-  expect(shortPerson.planningExclusionReason).toContain("até 6h, inclusive");
-  expect(generated.proposalInput.assignments.filter((item: { employeeId: string }) => item.employeeId === shortPerson.id)).toEqual([]);
+  expect(shortPerson).toMatchObject({
+    planningEnabled: true,
+    scheduleMode: "TIMED",
+    simulationDailyMinutes: 240,
+    sourceSchedule: { weekday: "07:00-11:00 / 00:00-00:00" },
+  });
+  const shortShiftId = shortPerson.fixedImportedShiftId;
+  expect(shortShiftId).toEqual(expect.any(String));
+  expect(generated.proposalInput.shifts.find((item: { id: string }) => item.id === shortShiftId)?.segments).toEqual([
+    { start: 420, end: 660, kind: "WORK" },
+  ]);
+  const expectShortClockAndRest = (assignments: EscalaAssignment[]) => {
+    const shortDays = assignments.filter(day => day.employeeId === shortPerson.id);
+    const workdays = shortDays.filter(day => day.kind === "WORK");
+    expect(workdays.length).toBeGreaterThan(0);
+    expect(shortDays.some(day => day.kind === "OFF")).toBe(true);
+    expect([...new Set(workdays.map(day => day.shiftId))]).toEqual([shortShiftId]);
+  };
+  expectShortClockAndRest(generated.result.assignments);
   await expect(page.getByRole("heading", { name: "Proposta pronta para revisão", exact: true })).toBeVisible();
   const saving = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === created.id);
   await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
@@ -250,6 +266,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const applied = await saving;
   expect(applied.status()).toBe(200);
   const saved: EscalaWorkspace = await applied.json();
+  expectShortClockAndRest(saved.input.assignments);
   await expect(page.getByRole("region", { name: "Grade mensal da filial", exact: true })).toBeVisible();
   for (const format of ["PDF", "XLSX"] as const) {
     const expected = await prepareBasicExport(page, saved, format);
