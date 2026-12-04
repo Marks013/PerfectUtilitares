@@ -1,0 +1,104 @@
+.workspace {
+  display: grid;
+  gap: 1.125rem;
+  max-width: 67rem;
+}
+
+.header {
+  padding-block: 0.25rem 1rem;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.header h1 {
+  font-size: clamp(1.625rem, 4vw, 2.25rem);
+  font-weight: 750;
+  line-height: 1.15;
+}
+
+.header p {
+  margin-block-start: 0.375rem;
+  color: var(--app-muted);
+  font-size: 0.875rem;
+}
+
+.panels {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.375rem);
+  border: 1px solid var(--app-border);
+  border-radius: 0.875rem;
+  background: var(--app-card);
+}
+
+.panelHead { display: flex; align-items: flex-start; gap: 0.75rem; }
+.panelHead > div { min-width: 0; overflow-wrap: anywhere; }
+
+.icon {
+  display: grid;
+  flex: none;
+  width: 2.5rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 0.625rem;
+  background: var(--app-surface-strong);
+  color: var(--app-teal);
+}
+
+.field {
+  display: grid;
+  gap: 0.375rem;
+  margin-block-start: 1rem;
+  color: var(--app-fg);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.field input {
+  min-height: 2.75rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 0.625rem;
+  background: var(--app-input);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.action {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin-block-start: 1rem;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.625rem;
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.action:hover:not(:disabled) { background: var(--app-action-blue-hover); }
+.action:disabled { opacity: 0.65; }
+
+.panel :is(input, button):focus-visible {
+  outline: 2px solid var(--app-teal);
+  outline-offset: 3px;
+}
+
+.danger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.875rem;
+}
+
+@media (min-width: 49rem) {
+  .panels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -156,7 +156,7 @@ export function CellEditor({ employee, date, assignment, input, canUnlock, canSe
     if (replacingRest) { if (replacement) previewDay("OFF", true, replacement.date); }
     else previewDay(kind);
   }}>
-    <h3 id="escala-day-editor-title" className="font-semibold">{employee.name} · {displayDate(date)}</h3>
+    <h3 id="escala-day-editor-title" className="font-semibold">{employee.registration} - {employee.name} · {displayDate(date)}</h3>
     <p className={styles.muted}><strong>Na escala:</strong> {dayLabel(assignment, input.shifts)}. {canEditSchedule && "Para trocar o horário, escolha a data em que ele começa."}</p>
     {fixedWeekend && <p className={styles.muted}>A filial tem folgas fixas aos sábados e domingos. {!managedTeam && !dedicatedAbsences && "Para lançar afastamentos, use o cadastro do colaborador."}</p>}
     {fixedWeekend && canEditSchedule && assignment?.kind === "WORK" && !wasLocked && !untimed

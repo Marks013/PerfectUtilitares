@@ -1,12 +1,31 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { maxPhotoBorderWidth, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
+import { PhotoWorkspaceError } from "./photo-3x4-workspace-model";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 
+function PhotoLotThumbnail({ file }: { file: File }) {
+  const [source, setSource] = useState<string>();
+
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setSource(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  if (!source) return null;
+
+  return (
+    // biome-ignore lint/performance/noImgElement: miniatura de arquivo local selecionado
+    <img className="photo-file-row__thumbnail" src={source} alt="" loading="lazy" decoding="async" />
+  );
+}
+
 export function Photo3x4WorkspaceView({ model }: { model: Model }) {
-  const { Archive, ChevronLeft, ChevronRight, Cropper, Download, ImageIcon, Loader2, PHOTO_ASPECT, PHOTO_DEFAULTS, RotateCcw, ScanFace, Scissors, SlidersHorizontal, Upload, X, clearFiles, cropAreaBorderWidth, cropModeDescription, detectFace, detectFacesInBatch, downloadResult, editorStates, faceStatus, files, form, getEditorState, getFileKey, getPhotoFormErrorMessages, goToPhoto, hasFiles, isBatch, isBusy, isDetectingBatchFaces, isDetectingFace, previewBorderColor, previewBorderWidth, previewFilter, previewUrl, processPhotoFile, processZip, processingFileKey, progressPercent, resetAdjustments, selectedEditor, selectedFile, selectedIndex, selectedKey, setCropGeometry, setSelectedEditorState, setSelectedIndex, singlePhotoMutation, singleResult, updateFiles, watchedAddBorder, watchedBorderColor, watchedQuality, workPreview, workProgress, zipMutation, zipResult } = model;
+  const { Archive, ChevronLeft, ChevronRight, Cropper, Download, ImageIcon, Loader2, PHOTO_ASPECT, PHOTO_DEFAULTS, RotateCcw, ScanFace, Scissors, Upload, X, clearFiles, cropAreaBorderWidth, cropModeDescription, detectFace, detectFacesInBatch, downloadResult, editorStates, faceStatus, files, form, getEditorState, getFileKey, getPhotoFormErrorMessages, goToPhoto, hasFiles, isBatch, isBusy, isDetectingBatchFaces, isDetectingFace, previewBorderColor, previewBorderWidth, previewFilter, previewUrl, processPhotoFile, processZip, processingFileKey, progressPercent, resetAdjustments, selectedEditor, selectedFile, selectedIndex, selectedKey, setCropGeometry, setSelectedEditorState, setSelectedIndex, singlePhotoMutation, singleResult, updateFiles, watchedAddBorder, watchedBorderColor, watchedQuality, workPreview, workProgress, zipMutation, zipResult } = model;
   const parsedBorder = photoSettingsSchema.shape.borderWidth.safeParse(form.watch("borderWidth"));
   const maxBorderWidth = maxPhotoBorderWidth(PHOTO_DEFAULTS.width, PHOTO_DEFAULTS.height);
   const outputBorder = !watchedAddBorder ? 0
@@ -17,42 +36,101 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
   const outputSize = outputBorder === null
     ? "Confira a borda"
     : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
+  const processingError = singlePhotoMutation.error ?? zipMutation.error;
+  const processingErrorMessage = processingError instanceof PhotoWorkspaceError
+    ? processingError.message
+    : "Não foi possível preparar o download. Confira sua conexão e tente novamente.";
   return (
-<div className="photo-studio">
-      <section className="photo-workbench">
-        <div className="photo-workbench__header">
-          <div>
-            <p className="photo-workbench__kicker">Editor de fotos</p>
-            <h1>Fotos 3x4</h1>
-            <p className="mt-1 text-sm app-text-muted">
-              Recorte 3x4 para uma foto ou lote, com borda opcional.
-            </p>
+    <div className="photo-studio">
+      <header className="photo-studio__header">
+        <h1>Fotos 3×4</h1>
+        <label className="photo-primary-button photo-upload-button">
+          <Upload className="size-4" aria-hidden="true" />
+          <span>Selecionar fotos</span>
+          <input
+            type="file"
+            aria-label="Selecionar fotos"
+            multiple
+            disabled={isBusy}
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            onChange={(event) => {
+              updateFiles(Array.from(event.target.files ?? []));
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
+      </header>
+      <div className="photo-studio__body" data-has-files={hasFiles}>
+        {hasFiles ? (
+          <div className="photo-file-list">
+            <div className="photo-file-list__header">
+              <h2>Fotos do lote</h2>
+              <button
+                type="button"
+                onClick={clearFiles}
+                disabled={isBusy}
+                className="photo-mini-button"
+              >
+                <X className="size-3" aria-hidden="true" />
+                Limpar
+              </button>
+            </div>
+            <div className="photo-file-list__items">
+              {files.map((file, index) => {
+                const fileKey = getFileKey(file);
+                const fileState = getEditorState(editorStates, fileKey);
+                const hasFaceCrop =
+                  fileState.cropMode === "manual" && Boolean(fileState.croppedArea);
+                const isProcessingThisFile =
+                  singlePhotoMutation.isPending && processingFileKey === fileKey;
+                return (
+                  <div
+                    key={fileKey}
+                    className={
+                      index === selectedIndex
+                        ? "photo-file-row photo-file-row--active"
+                        : "photo-file-row"
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIndex(index)}
+                      aria-pressed={index === selectedIndex}
+                      title={file.name}
+                      className="photo-file-row__select"
+                    >
+                      <PhotoLotThumbnail file={file} />
+                      <span className="photo-file-row__index" aria-hidden="true">{index + 1}</span>
+                      <span className="photo-file-row__name">{file.name}</span>
+                    </button>
+                    <span className="photo-file-row__meta">
+                      {hasFaceCrop ? <small>Recorte manual</small> : null}
+                      {(file.size / 1024 / 1024).toFixed(2)} MB
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => processPhotoFile(file)}
+                      disabled={isBusy}
+                      className="photo-file-row__download"
+                      title={`Baixar ${file.name}`}
+                      aria-label={`Baixar ${file.name}`}
+                    >
+                      {isProcessingThisFile ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Download className="size-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="photo-size-pill">
-            {outputSize}
-          </div>
-        </div>
+        ) : null}
 
-        <div className="mt-5 space-y-4">
-          <label className="photo-upload-zone">
-            <Upload className="size-4" aria-hidden="true" />
-            <span>
-              {files.length
-                ? `${files.length} foto${files.length > 1 ? "s" : ""} selecionada${files.length > 1 ? "s" : ""}`
-                : "Selecionar fotos"}
-            </span>
-            <input
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
-              className="sr-only"
-              onChange={(event) => {
-                updateFiles(Array.from(event.target.files ?? []));
-                event.currentTarget.value = "";
-              }}
-            />
-          </label>
-
+        <section className="photo-workbench" aria-label="Enquadramento 3:4">
+          <h2>Enquadramento 3:4</h2>
           {hasFiles ? (
             <div className="space-y-4">
               <div className="photo-current-file">
@@ -60,7 +138,7 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                   <p className="text-xs font-semibold uppercase app-text-muted">
                     Editando
                   </p>
-                  <p className="max-w-[320px] truncate text-sm font-semibold app-text">
+                  <p className="truncate text-sm font-semibold app-text" title={selectedFile?.name}>
                     {selectedFile?.name}
                   </p>
                 </div>
@@ -88,62 +166,6 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                   </div>
                 ) : null}
               </div>
-
-              <div className="photo-editor-toolbar">
-                <button
-                  type="button"
-                  onClick={() => setSelectedEditorState({ cropMode: "auto" })}
-                  className={
-                    selectedEditor.cropMode === "auto"
-                      ? "photo-mode-button photo-mode-button--active"
-                      : "photo-mode-button"
-                  }
-                >
-                  Auto-crop
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedEditorState({ cropMode: "manual" })}
-                  className={
-                    selectedEditor.cropMode === "manual"
-                      ? "photo-mode-button photo-mode-button--active"
-                      : "photo-mode-button"
-                  }
-                >
-                  Recorte manual
-                </button>
-                <button
-                  type="button"
-                  onClick={detectFace}
-                  disabled={!previewUrl || isBusy}
-                  className="photo-mode-button"
-                >
-                  {isDetectingFace ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <ScanFace className="size-4" aria-hidden="true" />
-                  )}
-                  {isDetectingFace ? "Detectando..." : "Auto detectar rosto"}
-                </button>
-                {isBatch ? (
-                  <button
-                    type="button"
-                    onClick={detectFacesInBatch}
-                    disabled={!hasFiles || isBusy}
-                    className="photo-mode-button"
-                  >
-                    {isDetectingBatchFaces ? (
-                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ScanFace className="size-4" aria-hidden="true" />
-                    )}
-                    {isDetectingBatchFaces ? "Detectando lote..." : "Auto detectar lote"}
-                  </button>
-                ) : null}
-              </div>
-              <p className="text-xs app-text-muted">
-                {cropModeDescription}
-              </p>
 
               {workProgress ? (
                 <div className="photo-work-progress" aria-live="polite">
@@ -269,8 +291,65 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                 )}
               </div>
 
+              <div className="photo-editor-toolbar">
+                <button
+                  type="button"
+                  aria-pressed={selectedEditor.cropMode === "auto"}
+                  onClick={() => setSelectedEditorState({ cropMode: "auto" })}
+                  className={
+                    selectedEditor.cropMode === "auto"
+                      ? "photo-mode-button photo-mode-button--active"
+                      : "photo-mode-button"
+                  }
+                >
+                  Recorte automático
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={selectedEditor.cropMode === "manual"}
+                  onClick={() => setSelectedEditorState({ cropMode: "manual" })}
+                  className={
+                    selectedEditor.cropMode === "manual"
+                      ? "photo-mode-button photo-mode-button--active"
+                      : "photo-mode-button"
+                  }
+                >
+                  Recorte manual
+                </button>
+                <button
+                  type="button"
+                  onClick={detectFace}
+                  disabled={!previewUrl || isBusy}
+                  className="photo-mode-button"
+                >
+                  {isDetectingFace ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ScanFace className="size-4" aria-hidden="true" />
+                  )}
+                  {isDetectingFace ? "Detectando..." : "Auto detectar rosto"}
+                </button>
+                {isBatch ? (
+                  <button
+                    type="button"
+                    onClick={detectFacesInBatch}
+                    disabled={!hasFiles || isBusy}
+                    className="photo-mode-button"
+                  >
+                    {isDetectingBatchFaces ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ScanFace className="size-4" aria-hidden="true" />
+                    )}
+                    {isDetectingBatchFaces ? "Detectando lote..." : "Auto detectar lote"}
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-xs app-text-muted">
+                {cropModeDescription}
+              </p>
               {selectedEditor.cropMode === "manual" ? (
-                <label className="block text-sm font-medium app-text">
+                <label className="photo-zoom-control">
                   Zoom
                   <input
                     type="range"
@@ -282,302 +361,232 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                       setSelectedEditorState({ zoom: Number(event.target.value) })
                     }
                     disabled={!previewUrl}
-                    className="mt-2 w-full"
+                    className="w-full"
                   />
                 </label>
               ) : null}
-
-              <div className="photo-file-list">
-                <div className="photo-file-list__header">
-                  <span className="text-sm font-semibold app-text">
-                    Arquivos
-                  </span>
-                  <button
-                    type="button"
-                    onClick={clearFiles}
-                    className="photo-mini-button"
-                  >
-                    <X className="size-3" aria-hidden="true" />
-                    Limpar
-                  </button>
-                </div>
-                <div className="max-h-52 overflow-auto">
-                  {files.map((file, index) => {
-                    const fileKey = getFileKey(file);
-                    const fileState = getEditorState(editorStates, fileKey);
-                    const hasFaceCrop =
-                      fileState.cropMode === "manual" && Boolean(fileState.croppedArea);
-                    const isProcessingThisFile =
-                      singlePhotoMutation.isPending && processingFileKey === fileKey;
-                    return (
-                      <div
-                        key={`${file.name}-${file.size}-${file.lastModified}`}
-                        className={
-                          index === selectedIndex
-                            ? "photo-file-row photo-file-row--active"
-                            : "photo-file-row"
-                        }
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedIndex(index)}
-                          className="photo-file-row__select"
-                        >
-                          {file.name}
-                        </button>
-                        <span
-                          className={
-                            index === selectedIndex
-                              ? "photo-file-row__meta text-neutral-200"
-                              : "photo-file-row__meta app-text-muted"
-                          }
-                        >
-                          {hasFaceCrop ? <small>Rosto detectado</small> : null}
-                          {(file.size / 1024 / 1024).toFixed(2)} MB
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => processPhotoFile(file)}
-                          disabled={isBusy}
-                          className="photo-file-row__download"
-                          title={`Baixar ${file.name}`}
-                          aria-label={`Baixar ${file.name}`}
-                        >
-                          {isProcessingThisFile ? (
-                            <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Download className="size-4" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
             </div>
-          ) : null}
-
-          <div className="photo-actions">
-            <button
-              type="button"
-              onClick={() => processPhotoFile(selectedFile)}
-              disabled={!hasFiles || isBusy}
-              className="photo-primary-button"
-            >
-              {singlePhotoMutation.isPending ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Scissors className="size-4" aria-hidden="true" />
-              )}
-              {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
-            </button>
-
-            {isBatch ? (
-              <button
-                type="button"
-                onClick={processZip}
-                disabled={!hasFiles || isBusy}
-                className="photo-secondary-button"
-              >
-                {zipMutation.isPending ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Archive className="size-4" aria-hidden="true" />
-                )}
-                Baixar ZIP
-              </button>
-            ) : null}
-
-            {singleResult ? (
-              <button
-                type="button"
-                onClick={() => downloadResult(singleResult)}
-                className="photo-secondary-button"
-              >
-                <Download className="size-4" aria-hidden="true" />
-                Baixar foto novamente
-              </button>
-            ) : null}
-
-            {zipResult ? (
-              <button
-                type="button"
-                onClick={() => downloadResult(zipResult)}
-                className="photo-secondary-button"
-              >
-                <Download className="size-4" aria-hidden="true" />
-                Baixar ZIP novamente
-              </button>
-            ) : null}
-          </div>
-
+          ) : (
+            <div className="photo-preview-stage photo-preview-stage--empty">
+              <ImageIcon className="size-8" aria-hidden="true" />
+              <p>Selecione fotos JPG, PNG ou WebP para começar.</p>
+            </div>
+          )}
           {faceStatus ? (
-            <p className="app-radius-md border app-border app-bg-surface p-3 text-sm app-text-muted">
+            <p role="status" className="app-radius-md border app-border app-bg-surface p-3 text-sm app-text-muted">
               {faceStatus}
             </p>
           ) : null}
 
-          {singlePhotoMutation.isError ? (
-            <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
-              {singlePhotoMutation.error.message}
-            </p>
-          ) : null}
+        </section>
 
-          {zipMutation.isError ? (
-            <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
-              {zipMutation.error.message}
-            </p>
-          ) : null}
-        </div>
-      </section>
+        <aside className="photo-controls-panel">
+          <h2>Saída</h2>
+          <div className="mt-4 grid gap-4">
+            <label className="block text-sm font-medium app-text">
+              Formato
+              <select
+                {...form.register("format")}
+                aria-label="Formato"
+                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+              >
+                <option value="jpeg">JPG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WEBP</option>
+              </select>
+            </label>
 
-      <aside className="photo-controls-panel">
-        <h2 className="flex items-center gap-2 text-sm font-semibold app-text">
-          <SlidersHorizontal className="size-4" aria-hidden="true" />
-          Saída
-        </h2>
-        <div className="mt-4 grid gap-4">
-          <button
-            type="button"
-            onClick={resetAdjustments}
-            className="inline-flex items-center justify-center gap-2 app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface"
-          >
-            <RotateCcw className="size-4" aria-hidden="true" />
-            {hasFiles ? "Resetar foto atual" : "Resetar ajustes"}
-          </button>
+            <label className="block text-sm font-medium app-text">
+              Brilho
+              <input
+                type="range"
+                min={0.1}
+                max={3}
+                step={0.05}
+                value={selectedEditor.brightness}
+                onChange={(event) =>
+                  setSelectedEditorState({ brightness: Number(event.target.value) })
+                }
+                className="mt-2 w-full"
+              />
+              <span className="mt-1 block text-xs app-text-muted">
+                {Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}
+              </span>
+            </label>
 
-          <div className="app-radius-md border app-border app-bg-surface p-3">
-            <p className="text-xs font-semibold uppercase app-text-muted">
-              Tamanho do arquivo
-            </p>
-            <output className="mt-1 block text-lg font-semibold app-text" aria-live="polite">
-              {outputSize}
-            </output>
-            <p className="mt-1 text-xs app-text-muted">
-              Área da foto: {PHOTO_DEFAULTS.width} × {PHOTO_DEFAULTS.height} px (3x4).
-              {outputBorder !== null && outputBorder > 0
-                ? ` A borda ocupa ${outputBorder} px em cada lado da imagem final.`
-                : ""}
-            </p>
+            <label className="block text-sm font-medium app-text">
+              Contraste
+              <input
+                type="range"
+                min={0.1}
+                max={3}
+                step={0.05}
+                value={selectedEditor.contrast}
+                onChange={(event) =>
+                  setSelectedEditorState({ contrast: Number(event.target.value) })
+                }
+                className="mt-2 w-full"
+              />
+              <span className="mt-1 block text-xs app-text-muted">
+                {Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}
+              </span>
+            </label>
+
+            <label className="photo-border-control">
+              <input
+                type="checkbox"
+                {...form.register("addBorder")}
+              />
+              Adicionar borda
+            </label>
+
+            {watchedAddBorder ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-medium app-text">
+                  Borda
+                  <input
+                    type="number"
+                    min={1}
+                    max={maxBorderWidth}
+                    aria-invalid={Boolean(borderError)}
+                    aria-describedby={borderError ? "photo-border-width-error" : undefined}
+                    {...form.register("borderWidth", { valueAsNumber: true })}
+                    className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+                  />
+                  {borderError ? (
+                    <span id="photo-border-width-error" className="mt-1 block text-xs">
+                      {borderError}
+                    </span>
+                  ) : null}
+                </label>
+                <label className="block text-sm font-medium app-text">
+                  Cor
+                  <select
+                    {...form.register("borderColor")}
+                    className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+                  >
+                    <option value="black">Preta</option>
+                    <option value="white">Branca</option>
+                  </select>
+                </label>
+              </div>
+            ) : null}
+
+            <label className="block text-sm font-medium app-text">
+              Qualidade
+              <input
+                type="range"
+                min={40}
+                max={100}
+                step={1}
+                {...form.register("quality", { valueAsNumber: true })}
+                className="mt-2 w-full"
+              />
+              <span className="mt-1 block text-xs app-text-muted">
+                {Number(watchedQuality || PHOTO_DEFAULTS.quality)}
+              </span>
+            </label>
           </div>
 
-          <label className="block text-sm font-medium app-text">
-            Formato
-            <select
-              {...form.register("format")}
-              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
-            >
-              <option value="jpeg">JPG</option>
-              <option value="png">PNG</option>
-              <option value="webp">WEBP</option>
-            </select>
-          </label>
-
-          <label className="block text-sm font-medium app-text">
-            Contraste
-            <input
-              type="range"
-              min={0.1}
-              max={3}
-              step={0.05}
-              value={selectedEditor.contrast}
-              onChange={(event) =>
-                setSelectedEditorState({ contrast: Number(event.target.value) })
-              }
-              className="mt-2 w-full"
-            />
-            <span className="mt-1 block text-xs app-text-muted">
-              {Number(selectedEditor.contrast || PHOTO_DEFAULTS.contrast).toFixed(2)}
-            </span>
-          </label>
-
-          <label className="block text-sm font-medium app-text">
-            Brilho
-            <input
-              type="range"
-              min={0.1}
-              max={3}
-              step={0.05}
-              value={selectedEditor.brightness}
-              onChange={(event) =>
-                setSelectedEditorState({ brightness: Number(event.target.value) })
-              }
-              className="mt-2 w-full"
-            />
-            <span className="mt-1 block text-xs app-text-muted">
-              {Number(selectedEditor.brightness || PHOTO_DEFAULTS.brightness).toFixed(2)}
-            </span>
-          </label>
-
-          <label className="flex items-center gap-2 text-sm font-medium app-text">
-            <input
-              type="checkbox"
-              {...form.register("addBorder")}
-              className="size-4 rounded app-border"
-            />
-            Adicionar borda
-          </label>
-
-          {watchedAddBorder ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-sm font-medium app-text">
-                Borda
-                <input
-                  type="number"
-                  min={1}
-                  max={maxBorderWidth}
-                  aria-invalid={Boolean(borderError)}
-                  aria-describedby={borderError ? "photo-border-width-error" : undefined}
-                  {...form.register("borderWidth", { valueAsNumber: true })}
-                  className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
-                />
-                {borderError ? (
-                  <span id="photo-border-width-error" className="mt-1 block text-xs">
-                    {borderError}
-                  </span>
-                ) : null}
-              </label>
-              <label className="block text-sm font-medium app-text">
-                Cor
-                <select
-                  {...form.register("borderColor")}
-                  className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
-                >
-                  <option value="black">Preta</option>
-                  <option value="white">Branca</option>
-                </select>
-              </label>
+          {Object.values(form.formState.errors).length ? (
+            <div role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+              <p className="font-medium">Revise as configurações da foto.</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {getPhotoFormErrorMessages(form.formState.errors).map((message) => (
+                  <li key={message}>{message}</li>
+                ))}
+              </ul>
             </div>
           ) : null}
 
-          <label className="block text-sm font-medium app-text">
-            Qualidade
-            <input
-              type="range"
-              min={40}
-              max={100}
-              step={1}
-              {...form.register("quality", { valueAsNumber: true })}
-              className="mt-2 w-full"
-            />
-            <span className="mt-1 block text-xs app-text-muted">
-              {Number(watchedQuality || PHOTO_DEFAULTS.quality)}
-            </span>
-          </label>
-        </div>
+            <div className="photo-actions">
+              <button
+                type="button"
+                onClick={() => processPhotoFile(selectedFile)}
+                disabled={!hasFiles || isBusy}
+                className="photo-primary-button"
+              >
+                {singlePhotoMutation.isPending ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Scissors className="size-4" aria-hidden="true" />
+                )}
+                {singlePhotoMutation.isPending ? "Processando..." : "Baixar foto atual"}
+              </button>
 
-        {Object.values(form.formState.errors).length ? (
-          <div className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
-            <p className="font-medium">Revise as configurações da foto:</p>
-            <ul className="mt-2 list-disc space-y-1 pl-5">
-              {getPhotoFormErrorMessages(form.formState.errors).map((message) => (
-                <li key={message}>{message}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
+              {isBatch ? (
+                <button
+                  type="button"
+                  onClick={processZip}
+                  disabled={!hasFiles || isBusy}
+                  className="photo-secondary-button"
+                >
+                  {zipMutation.isPending ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Archive className="size-4" aria-hidden="true" />
+                  )}
+                  Baixar ZIP
+                </button>
+              ) : null}
 
-      </aside>
+              {singleResult ? (
+                <button
+                  type="button"
+                  onClick={() => downloadResult(singleResult)}
+                  className="photo-secondary-button"
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                  Baixar foto novamente
+                </button>
+              ) : null}
+
+              {zipResult ? (
+                <button
+                  type="button"
+                  onClick={() => downloadResult(zipResult)}
+                  className="photo-secondary-button"
+                >
+                  <Download className="size-4" aria-hidden="true" />
+                  Baixar ZIP novamente
+                </button>
+              ) : null}
+            </div>
+          {singlePhotoMutation.isError || zipMutation.isError ? (
+            <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+              {processingErrorMessage}
+            </p>
+          ) : null}
+          <details className="photo-output-details">
+            <summary>Dimensões e ajustes</summary>
+            <div className="grid gap-3">
+              <button
+                type="button"
+                onClick={resetAdjustments}
+                className="inline-flex items-center justify-center gap-2 app-radius-md border app-border px-4 py-2 text-sm font-medium app-text app-hover-surface"
+              >
+                <RotateCcw className="size-4" aria-hidden="true" />
+                {hasFiles ? "Restaurar ajustes desta foto" : "Restaurar ajustes"}
+              </button>
+
+              <div className="app-radius-md border app-border app-bg-surface p-3">
+                <p className="text-xs font-semibold uppercase app-text-muted">
+                  Dimensões da imagem
+                </p>
+                <output className="mt-1 block text-lg font-semibold app-text" aria-live="polite">
+                  {outputSize}
+                </output>
+                <p className="mt-1 text-xs app-text-muted">
+                  Área da foto: {PHOTO_DEFAULTS.width} × {PHOTO_DEFAULTS.height} px (3x4).
+                  {outputBorder !== null && outputBorder > 0
+                    ? ` A borda ocupa ${outputBorder} px em cada lado da imagem final.`
+                    : ""}
+                </p>
+              </div>
+            </div>
+          </details>
+        </aside>
+      </div>
     </div>
   );
 }

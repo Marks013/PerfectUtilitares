@@ -6,6 +6,7 @@ import { CheckCircle2, Mail } from "lucide-react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import styles from "./portal-auth.module.css";
 
 const schema = z.object({
   email: z
@@ -49,19 +50,19 @@ export function ForgotPasswordForm() {
       onSubmit={form.handleSubmit((values) => {
         if (!mutation.isPending) mutation.mutate(values);
       })}
-      className="auth-card w-full max-w-sm app-radius-lg border app-border app-bg-card p-6 app-shadow"
+      className={styles.card}
     >
-      <div className="flex items-center gap-2">
-        <Mail className="size-5 app-text-muted" aria-hidden="true" />
-        <h1 id="recovery-title" className="text-xl font-semibold app-text">
+      <div className={styles.formHead}>
+        <span className={styles.formIcon}><Mail size={20} aria-hidden="true" /></span>
+        <h1 id="recovery-title">
           Recuperar senha
         </h1>
       </div>
-      <p className="mt-1 text-sm app-text-muted">
+      <p className={styles.description}>
         Solicite instruções para definir uma nova senha.
       </p>
 
-      <label className="mt-5 block text-sm font-medium app-text">
+      <label className={styles.field}>
         E-mail
         <input
           type="email"
@@ -71,7 +72,6 @@ export function ForgotPasswordForm() {
           aria-invalid={Boolean(form.formState.errors.email)}
           aria-describedby={form.formState.errors.email ? "recovery-email-error" : undefined}
           {...form.register("email")}
-          className="mt-1 min-h-11 w-full app-radius-md border app-border px-3 py-2 text-base sm:text-sm outline-none app-focus-border"
           placeholder="nome@empresa.com"
         />
       </label>
@@ -105,13 +105,13 @@ export function ForgotPasswordForm() {
       <button
         type="submit"
         disabled={mutation.isPending}
-        className="mt-5 min-h-11 w-full app-radius-md app-action-fill px-3 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
+        className={styles.action}
       >
         {mutation.isPending ? "Enviando..." : "Enviar link"}
       </button>
       <Link
         href="/login"
-        className="mt-3 inline-flex min-h-11 w-full items-center justify-center app-radius-md border app-border px-3 py-2 text-sm font-medium app-text-muted app-hover-surface"
+        className={styles.link}
       >
         Voltar ao login
       </Link>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
+import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { isInformationalCoverageIssue } from "@/lib/escalas/validation-coverage";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -15,7 +16,7 @@ import styles from "./escalas.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
 type Format = "pdf" | "xlsx";
-type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode };
+type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode; order?: EscalaDisplayOrder };
 const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários" };
 
 function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
@@ -67,8 +68,9 @@ function ApprovalBlockers({ issues, workspace }: {
   </div>;
 }
 
-export function Publication({ workspace, validation, dirty, busy, outdated = false, mode, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate }: {
+export function Publication({ workspace, validation, dirty, busy, outdated = false, mode, order, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate }: {
   workspace: EscalaWorkspace; validation: EscalaValidation | null; dirty: boolean; busy: boolean; outdated?: boolean; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void;
+  order?: EscalaDisplayOrder;
   onPublish: () => void; onReopen?: () => void; onRegenerate?: () => void; onPrepare?: () => Promise<EscalaWorkspace | null>; isCurrent?: (workspace: EscalaWorkspace) => boolean;
   candidatePending?: boolean; canUseCandidate?: boolean; onUseCandidate?: () => void;
 }) {
@@ -102,8 +104,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const urls = useRef(new Set<string>());
   const [error, setError] = useState("");
   const inFlight = useRef(false);
-  const latest = useRef({ workspace, dirty, outdated, needsSync, selectedMode, access });
-  latest.current = { workspace, dirty, outdated, needsSync, selectedMode, access };
+  const latest = useRef({ workspace, dirty, outdated, needsSync, selectedMode, order, access });
+  latest.current = { workspace, dirty, outdated, needsSync, selectedMode, order, access };
   useEffect(() => {
     const owned = urls.current;
     return () => { owned.forEach(url => { URL.revokeObjectURL(url); }); owned.clear(); };
@@ -131,7 +133,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     : "Confira a revisão salva e marque a confirmação antes de publicar.";
 
   const isDownloadCurrent = (file: FileState | undefined, format: Format) => Boolean(canDownload(format) && file
-    && file.workspaceId === workspace.id && file.revision === workspace.revision && file.mode === selectedMode
+    && file.workspaceId === workspace.id && file.revision === workspace.revision && file.mode === selectedMode && file.order === order
     && !dirty && !outdated && !needsSync);
 
   async function prepare(format: Format) {
@@ -144,11 +146,14 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Atualize a equipe do rascunho antes de gerar arquivos.");
       if (snapshot.input.branchCode !== branchCode || !canDisplayEscalaAction(latest.current.access, `export.schedule.${format}`, branchCode)) throw new Error("A filial ou o acesso mudou. Confira a revisão antes de gerar o arquivo.");
       const params = new URLSearchParams({ id: snapshot.id, revision: String(snapshot.revision), format, mode: capturedMode, projection: "BASIC_SCHEDULE" });
+      if (order) params.set("order", order);
       const response = await fetch("/api/escalas/export?" + params.toString(), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
       if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
       if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(response.status === 401 ? "Sua sessão terminou. Entre novamente para gerar o arquivo. O rascunho foi preservado." : responseMessage(body));
+        throw new Error(response.status === 401 ? "Sua sessão terminou. Entre novamente para gerar o arquivo."
+          : response.status >= 500 ? "Não foi possível gerar o arquivo agora. Aguarde um instante e tente novamente."
+            : responseMessage(body));
       }
       const type = response.headers.get("content-type") ?? "";
       if (!(format === "pdf" ? type.includes("application/pdf") : type.includes("spreadsheetml"))) throw new Error("O servidor não retornou o formato solicitado. Tente gerar o arquivo novamente.");
@@ -158,17 +163,24 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       if ((isCurrent ? !isCurrent(snapshot) : current.workspace.id !== snapshot.id || current.workspace.revision !== snapshot.revision || current.dirty)
         || current.workspace.input.branchCode !== branchCode || !canDisplayEscalaAction(current.access, `export.schedule.${format}`, branchCode)
         || current.needsSync || current.outdated
-        || current.selectedMode !== capturedMode) throw new Error("O cenário mudou enquanto o arquivo era gerado. Gere novamente para baixar a revisão atual.");
+        || current.selectedMode !== capturedMode || current.order !== order) throw new Error("O cenário mudou enquanto o arquivo era gerado. Gere novamente para baixar a revisão atual.");
       const url = URL.createObjectURL(blob); urls.current.add(url);
       const old = files[format]; if (old) { URL.revokeObjectURL(old.url); urls.current.delete(old.url); }
       const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + (snapshot.input.visibleMonth ?? snapshot.input.startDate) + "-r" + snapshot.revision + "-" + capturedMode + "." + format;
-      setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode } }));
-    } catch (cause) { setError(cause instanceof Error && cause.name !== "TimeoutError" ? cause.message : "A geração demorou além do esperado. O rascunho foi preservado; tente novamente."); }
+      setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order } }));
+    } catch (cause) {
+      setError(cause instanceof TypeError
+        ? "A conexão caiu durante a geração. Confira a internet e tente novamente."
+        : cause instanceof Error && cause.name !== "TimeoutError" ? cause.message
+          : "A geração demorou mais que o esperado. O rascunho foi preservado. Tente novamente.");
+    }
     finally { inFlight.current = false; setExporting(null); }
   }
 
   return <section className={panelClass} aria-labelledby="escala-publication-title">
-    <div><h2 id="escala-publication-title" className={styles.sectionTitle}>Arquivos do planejamento</h2><p className={styles.subtitle}>Filial {workspace.input.branchCode} · {workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p></div>
+    <div><h2 id="escala-publication-title" className={styles.sectionTitle}>Arquivos do planejamento</h2><p className={styles.subtitle}>Filial {workspace.input.branchCode} · {workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p>
+      {order && <p className={styles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>}
+    </div>
     <p role="status" className={styles.muted}>{needsSync ? <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar arquivos.</a>
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
       : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>

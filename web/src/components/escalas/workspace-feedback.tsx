@@ -10,14 +10,16 @@ export function ProcessingBar({ label }: { label: string }) {
   return <div className={styles.progressTrack} role="progressbar" aria-label={label} aria-busy="true"><span className={styles.progressFill} aria-hidden="true" /></div>;
 }
 
-export function WorkspaceFeedback({ busy, notice, error, problem, onAction }: {
+export function WorkspaceFeedback({ busy, notice, error, problem, onAction, administrator = false, context, noticeTone = "success" }: {
   busy: string; notice: string; error: string; problem?: EscalaProblem | null; onAction?: (action: EscalaRecoveryAction, context?: EscalaRecoveryContext) => void;
+  administrator?: boolean; context?: { branch: string; revision: number }; noticeTone?: "success" | "warning" | "info";
 }) {
   if (busy) return <section className={styles.feedback} aria-busy="true" role="status" aria-live="polite" aria-atomic="true"><p className={styles.feedbackHeader}>{busy}</p><ProcessingBar label={busy} /></section>;
   const message = error || problem?.message || notice;
   if (!message) return null;
   const failed = Boolean(error) || problem?.tone === "error";
-  const tone = failed ? "error" : problem?.tone ?? "success";
+  const tone = failed ? "error" : problem?.tone ?? noticeTone;
+  const diagnostic = administrator ? problem?.diagnostic : undefined;
   return <section className={[styles.feedback, failed ? styles.feedbackError : tone === "success" ? styles.feedbackSuccess : ""].filter(Boolean).join(" ")} data-tone={tone} role={failed ? "alert" : "status"} aria-live={failed ? "assertive" : "polite"} aria-atomic="true">
     <p className={styles.feedbackHeader}>{message}</p>
     {problem?.explanation && <p className={styles.feedbackText}>{problem.explanation}</p>}
@@ -28,5 +30,15 @@ export function WorkspaceFeedback({ busy, notice, error, problem, onAction }: {
     {problem?.action && !problem.conflicts?.length && <div className={styles.feedbackActions}>
       {onAction && <button type="button" className={buttonClass} onClick={() => { if (problem.action) onAction(problem.action); }}>{problem.actionLabel ?? "Conferir dados"}</button>}
     </div>}
+    {diagnostic && <details className={styles.diagnostic}>
+      <summary className={styles.disclosureTrigger}>Detalhes para administração</summary>
+      <dl>
+        <div><dt>Operação</dt><dd>{diagnostic.operation}</dd></div>
+        {context && <div><dt>Planejamento</dt><dd>Filial {context.branch} · revisão {context.revision}</dd></div>}
+        {diagnostic.stage && <div><dt>Etapa</dt><dd>{diagnostic.stage}</dd></div>}
+        {diagnostic.code && <div><dt>Referência do erro</dt><dd><code>{diagnostic.code}</code></dd></div>}
+        {diagnostic.status && <div><dt>Resposta do servidor</dt><dd>HTTP {diagnostic.status}</dd></div>}
+      </dl>
+    </details>}
   </section>;
 }

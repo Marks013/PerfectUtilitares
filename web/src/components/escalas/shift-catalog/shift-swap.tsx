@@ -150,7 +150,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const original = employeeClockGroups(rosterShiftOptions(workspace.input.shifts, employee, from).filter(shift => !originalId || shift.id === originalId));
   const details = chosen ? shiftTimeDetails(chosen.markings) : null;
   return <section className={panelClass} aria-label={`Atribuir turno cadastrado a ${employee.name}`}>
-    <div className={styles.header}><h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Alterar horário · {employee.name}</h3><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => { restoreFocus(); onClose(); }}>Fechar</button></div>
+    <div className={styles.header}><div><h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Alterar horário</h3><p className={styles.muted}>{employee.registration} - {employee.name}</p></div><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => { restoreFocus(); onClose(); }}>Fechar</button></div>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} aria-label="Problemas na atribuição de turno" className={`${styles.errorText} ${styles.feedbackFocus}`}><p><strong>Confira a atribuição de turno</strong></p><p>{task.error}</p></div>}
     <p className={styles.muted}><strong>{originalId ? "Horário atual na data inicial:" : "Horários de referência:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
     <div className={styles.stackSmall} hidden={!enabled || showReview}>

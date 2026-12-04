@@ -4,7 +4,7 @@ import { holidayLabel } from "./calendar";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaWorkspace } from "./types";
-import { compareSectors, sortScheduleEntries } from "./order";
+import { compareSectors, sortHoursEmployees, sortScheduleEntries, type EscalaDisplayOrder } from "./order";
 import { analyzeCoverage, type CoverageAnalysis, type CoverageSectorAnalysis } from "./coverage-analysis";
 import { buildCoverageReport } from "./coverage-report";
 import type { CoverageReport } from "./coverage-report-contracts";
@@ -12,11 +12,12 @@ import { coverageObservation, coverageReportRows } from "./operational-report";
 import { buildEscalaPresentation, CARRIED_HOLIDAY_REST_LEGEND, escalaDateLabel, escalaDuration, type EscalaExportMode } from "./presentation";
 import { mixedWeeklyApplication } from "./mixed-week-report";
 import { storeClosingLabel } from "./store-hours";
-import { operationalDates, weekStart } from "./dates";
+import { addDays, operationalDates, weekStart } from "./dates";
 import { usesMixed42Week } from "./labor-rules";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { ROSTER_COLOR_LEGEND, ROSTER_STATE_COLORS, rosterStateIndex, rosterPdfColor } from "./roster-colors";
 import { planningWeekLabel } from "./planning-calendar";
+import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS } from "./schedule-workbook-contracts";
 
 function reportPeriod(value: string): string {
   return value.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3/$2/$1");
@@ -82,44 +83,56 @@ const XLSX_ROSTER_STYLES = XLSX_TYPED_STYLES.replace('<fills count="7">', '<fill
 
 const XLSX_HEADER_ROW = 4;
 
-function sheet(rows: SpreadsheetCell[][], widths: number[], grid = false, identityColumns = grid ? 5 : 0) {
+type Worksheet = {
+  name: string; rows: SpreadsheetCell[][]; widths: number[]; grid: boolean; identityColumns: number;
+  filterRows?: number;
+};
+
+function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length }: Worksheet) {
   const header = XLSX_HEADER_ROW, last = `${column(widths.length - 1)}${rows.length}`;
+  const lastVisible = column(widths.length - 1);
+  const merges = [1, 2, 3].map(row => `A${row}:${lastVisible}${row}`);
+  if (filterRows < rows.length) merges.push(`A${filterRows + 1}:E${filterRows + 1}`);
   const firstDataCell = `A${header + 1}`;
   const view = grid
     ? `<pane ySplit="${header}" topLeftCell="${firstDataCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${firstDataCell}" sqref="${firstDataCell}"/>`
     : '<selection activeCell="A1" sqref="A1"/>';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${grid ? 85 : 90}" zoomScaleNormal="100">${view}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((row, index) => {
-    const title = index < 3;
-    const available = title ? widths.reduce((sum, width) => sum + width, 0) - 2 : 0;
+    const appendixTitle = index === filterRows;
+    const appendixHeader = filterRows < rows.length && index === filterRows + 1;
+    const gridRow = grid && index < filterRows;
+    const dayCell = (cell: number) => gridRow && cell >= identityColumns;
+    const title = index < 3 || appendixTitle;
+    const titleWidths = appendixTitle ? widths.slice(0, 5) : widths;
+    const available = title ? titleWidths.reduce((sum, width) => sum + width, 0) - 2 : 0;
     const lines = Math.max(1, ...row.map((value, cell) => index === header - 1 && grid && cell >= identityColumns
       ? spreadsheetText(value).split("\n").length : spreadsheetLines(spreadsheetText(value), title ? available : widths[cell])));
     const height = index < 2 ? Math.max(20, lines * 13 + 4) : index === 2 ? Math.max(22, lines * 13 + 4) : index === header - 1 ? Math.max(42, lines * 14 + 10) : Math.min(409, Math.max(22, lines * 13 + 6));
     return `<row r="${index + 1}" ht="${height}" customHeight="1">${row.map((value, cell) => {
       const raw = spreadsheetValue(value);
-      const style = index < 3 ? index === 0 ? 8 : 17 : index === header - 1 ? grid && cell >= identityColumns ? 10 : 1
+      const style = title ? index === 0 || appendixTitle ? 8 : 17 : index === header - 1 || appendixHeader ? dayCell(cell) ? 10 : 1
         : typeof value === "object" ? (value.format === "duration" ? 11 : value.format === "decimal" ? 13 : 18) + (index % 2 ? 0 : 1)
           : typeof raw === "number" ? 15 + (index % 2 ? 0 : 1)
-            : grid && cell >= identityColumns ? 20 + rosterStateIndex(String(value)) : index % 2 ? 2 : 3;
+            : dayCell(cell) ? 20 + rosterStateIndex(String(value)) : index % 2 ? 2 : 3;
       const text = `<t xml:space="preserve">${xml(raw)}</t>`;
       return typeof raw === "number" ? `<c r="${column(cell)}${index + 1}" s="${style}"><v>${raw}</v></c>` : `<c r="${column(cell)}${index + 1}" s="${style}" t="inlineStr"><is>${text}</is></c>`;
     }).join("")}</row>`;
-  }).join("")}</sheetData><autoFilter ref="A${header}:${last}"/><mergeCells count="3">${[1, 2, 3].map(row => `<mergeCell ref="A${row}:${column(widths.length - 1)}${row}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
+  }).join("")}</sheetData><autoFilter ref="A${header}:${column(widths.length - 1)}${filterRows}"/><mergeCells count="${merges.length}">${merges.map(range => `<mergeCell ref="${range}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
 }
 
 type ReportPerson = ReturnType<typeof buildEscalaPresentation>["people"][number];
 
 function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = true): string {
   if (!model.dates.length) return model.legend;
-  const codes = new Set(model.people.flatMap(person => person.cells.map(cell => cell.code)));
+  const codes = new Set((grid ? model.restPeople : model.people).flatMap(person => person.cells.map(cell => grid ? cell.restCode : cell.code)));
   const hasCarriedHolidayRest = grid && model.restPeople.some(person => person.cells.some(cell => cell.code === "FE*" || cell.code === "F*"));
-  const entries = [["F", "Folga"], ["FE", "Feriado, fechado"], ["ENC", "Sem horário fixo"], ["NP", "Não processado"], ["AF", "Afastado"], ["FV", "Fora do vínculo"]];
-  return [codes.size && [...codes].some(code => /^T\d+$/.test(code)) ? "Txx = Turno" : "",
-    ...entries.filter(([code]) => codes.has(code) || (grid && codes.has(`${code}*`))).map(([code, meaning]) => `${code} = ${meaning}`),
+  const entries = [["T", "Trabalho"], ["T8h", "Trabalho de 8h"], ["T9h", "Trabalho de 9h"], ["F", "Folga"], ["FE", "Feriado, fechado"], ["ENC", "Sem horário fixo"], ["NP", "Não processado"], ["AF", "Afastado"], ["FV", "Fora do vínculo"]];
+  return [...entries.filter(([code]) => codes.has(code) || (grid && codes.has(`${code}*`))).map(([code, meaning]) => `${code} = ${meaning}`),
     hasCarriedHolidayRest ? CARRIED_HOLIDAY_REST_LEGEND : "",
     model.excluded.length ? "X = Não incluído" : "", ROSTER_COLOR_LEGEND].filter(Boolean).join(". ");
 }
 
-/** PDF cells already show the days of each applied shift. XLSX labels also support reimport. */
+/** Keep distinct working times, breaks and paid durations even when grid labels are identical. */
 function proposedRows(person: ReportPerson, format: "pdf" | "xlsx") {
   const appliedClocks = format === "pdf" ? new Map(person.cells.map(cell => [cell.shiftId, cell.schedule])) : undefined;
   const variants = new Map<string, { code: string; schedule: string; interval: string; daily: string; entry: number; dates: string[]; shiftId?: string }>();
@@ -137,15 +150,42 @@ function proposedRows(person: ReportPerson, format: "pdf" | "xlsx") {
   return [{ code, schedule: person.proposedSchedule, interval: "Não se aplica", daily: "Não apurada", entry: Infinity, dates: [] as string[], shiftId: undefined }];
 }
 
+function appliedDates(dates: string[]): string {
+  const ranges: { first: string; last: string }[] = [];
+  for (const date of [...new Set(dates)].sort()) {
+    const last = ranges.at(-1);
+    if (last && date === addDays(last.last, 1)) last.last = date;
+    else ranges.push({ first: date, last: date });
+  }
+  return ranges.length ? "Datas: " + ranges.map(({ first, last }) =>
+    reportPeriod(first === last ? first : `${first} a ${last}`)).join("; ") : "";
+}
+
 /** Flatten before ordering: a person's later variant must not precede someone else's earlier shift. */
-function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput, format: "pdf" | "xlsx") {
+function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput, format: "pdf" | "xlsx", rank?: ReadonlyMap<string, number>) {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
-  return sortScheduleEntries(model.hoursPeople.flatMap(person => proposedRows(person, format).map(row => {
-    const application = isHoursReferenceOnly(input) ? "" : mixedWeeklyApplication(input, person.employee, row.dates);
-    const meal = shifts.get(row.shiftId ?? "")?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0) ?? 0;
-    return { employee: person.employee, ...row, application,
-      interval: application && row.daily === "09:00" && meal ? `${row.interval} (${escalaDuration(meal)})` : row.interval };
-  })));
+  const rows = model.hoursPeople.flatMap(person => {
+    const variants = proposedRows(person, format);
+    const hasAppliedVariants = variants.filter(row => row.dates.length).length > 1;
+    return variants.map(row => {
+      const application = isHoursReferenceOnly(input) ? "" : mixedWeeklyApplication(input, person.employee, row.dates);
+      const segments = shifts.get(row.shiftId ?? "")?.segments ?? [];
+      const meal = segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0);
+      return { employee: person.employee, ...row, application, hasUndatedWorkbookVariants: person.hasUndatedWorkbookVariants,
+        dateLabel: hasAppliedVariants && !application ? appliedDates(row.dates) : "",
+        paidBreak: segments.some(segment => segment.kind === "PAID_BREAK"),
+        interval: application && row.daily === "09:00" && meal ? `${row.interval} (${escalaDuration(meal)})` : row.interval };
+    });
+  });
+  return rank ? rows.sort((left, right) => compareDisplayRank(rank, left, right)) : sortScheduleEntries(rows);
+}
+
+function compareDisplayRank(rank: ReadonlyMap<string, number>, left: Pick<ReportPerson, "employee">, right: Pick<ReportPerson, "employee">) {
+  return (rank.get(left.employee.id) ?? rank.size) - (rank.get(right.employee.id) ?? rank.size);
+}
+
+function displayRank(input: EscalaInput, order?: EscalaDisplayOrder) {
+  return order ? new Map(sortHoursEmployees(input, order).map((employee, index) => [employee.id, index])) : undefined;
 }
 
 function mixed42ExportNotice(input: EscalaInput): string {
@@ -168,12 +208,15 @@ function scheduleForExport(workspace: EscalaWorkspace, omittedHourShifts?: Reado
   return { ...model, hoursPeople };
 }
 
-export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>): Uint8Array {
+export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>, order?: EscalaDisplayOrder): Uint8Array {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
   const model = scheduleForExport(workspace, omittedHourShifts);
-  const hourly = hourEntries(model, workspace.input, "xlsx");
+  const rank = displayRank(workspace.input, order);
+  const restIds = new Set(model.restPeople.map(({ employee }) => employee.id));
+  const hourly = mode === "rest" ? [] : hourEntries(model, workspace.input, "xlsx", rank)
+    .filter(row => mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak);
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
     ? " | Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h" : "";
@@ -182,26 +225,34 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const metadata = (title: string, description = ""): SpreadsheetCell[][] => [[model.branch],
     [title + ". " + reportPeriod(model.period) + ". Jornada escolhida: " + workspace.input.defaultWeeklyHours + "h. Revisão " + workspace.revision + ". " + model.state + simulation],
     [[`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel, model.holidayNotes.length ? "* Feriados: " + model.holidayNotes.join("; ") : "", mixedNotice, description].filter(Boolean).join(" | ")]];
-  const main = [...metadata("Escala de folgas", legend),
+  const main = [...metadata("Escala de folgas", `${legend} | ${SCHEDULE_WORKBOOK_FORMAT}`),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário proposto", ...model.dates.map(date => date.slice(8) + (holidayLabel(workspace.input, date) ? "*" : "") + "\n" + escalaDateLabel(date).split(" ")[1])]];
   const hours = [...metadata(referencesOnly ? "Referências de horários" : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
-    ["Setor", "Matrícula", "Colaborador", "Cargo", "Turno", "Horário proposto", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
-  for (const person of model.restPeople) {
+    ["Setor", "Matrícula", "Colaborador", "Cargo", "Código", "Horário", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
+  const restPeople = rank ? [...model.restPeople].sort((left, right) => compareDisplayRank(rank, left, right)) : model.restPeople;
+  for (const person of restPeople) {
     const { employee, cells, workbookProposedSchedule } = person;
-    main.push([employee.sector, employee.registration, employee.name, employee.role, workbookProposedSchedule, ...cells.map(cell => cell.code)]);
+    main.push([employee.sector, employee.registration, employee.name, employee.role, workbookProposedSchedule, ...cells.map(cell => cell.restCode)]);
   }
+  const filterRows = main.length;
+  if (mode === "both" && hourly.length) main.push([SCHEDULE_WORKBOOK_HOURS_APPENDIX], [...SCHEDULE_WORKBOOK_HOURS_HEADERS]);
   for (const row of hourly) {
     const { employee } = row;
-    hours.push([employee.sector, employee.registration, employee.name, employee.role, row.code, row.schedule, row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])]);
+    const identity = [employee.sector, employee.registration, employee.name, employee.role];
+    if (mode === "both") {
+      const prefix = restIds.has(employee.id) && !row.dates.length ? "Referência: " : "";
+      main.push([...identity, [`${prefix}${row.code} · ${row.schedule}`, `Intervalo: ${row.interval}`, `Jornada: ${row.daily}`,
+        row.paidBreak && !row.schedule.includes(" — Aplicado: ") ? row.dateLabel : "", row.application].filter(Boolean).join("\n")]);
+    } else hours.push([...identity, row.code, row.schedule, row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])]);
   }
   const excluded = [...metadata("Colaboradores não incluídos", "Relação separada: não entram na grade nem na cobertura."),
     ["Situação", "Setor", "Matrícula", "Colaborador", "Cargo", "Motivo da não inclusão"]];
   for (const { employee, code, reason } of model.excluded) {
     excluded.push([code, employee.sector, employee.registration, employee.name, employee.role, reason]);
   }
-  const sheets = [
-    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1)], grid: true }] : []),
-    ...(mode !== "rest" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
+  const sheets: Worksheet[] = [
+    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1)], grid: true, filterRows }] : []),
+    ...(mode === "hours" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
     ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
   ];
   // Spreadsheet filters and sorting need contiguous records.
@@ -209,9 +260,10 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const definedNames = sheets.map((entry, index) => {
     const name = `'${entry.name}'`;
     const last = `$${column(entry.widths.length - 1)}$${entry.rows.length}`;
+    const filter = `$${column(entry.widths.length - 1)}$${entry.filterRows ?? entry.rows.length}`;
     // Older Calc versions read the filter range from this per-sheet built-in name.
     return `<definedName name="_xlnm.Print_Area" localSheetId="${index}">${name}!$A$1:${last}</definedName>`
-      + `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">${name}!$A$${XLSX_HEADER_ROW}:${last}</definedName>`;
+      + `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">${name}!$A$${XLSX_HEADER_ROW}:${filter}</definedName>`;
   }).join("");
   const files: Record<string, Uint8Array> = {
     "[Content_Types].xml": strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${sheets.map((_, index) => `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`),
@@ -220,7 +272,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     "xl/_rels/workbook.xml.rels": strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
     "xl/styles.xml": strToU8(XLSX_ROSTER_STYLES),
   };
-  for (const [index, entry] of sheets.entries()) files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheet(entry.rows, entry.widths, entry.grid, entry.identityColumns));
+  for (const [index, entry] of sheets.entries()) files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheet(entry));
   return zipSync(files, { level: 6 });
 }
 
@@ -288,15 +340,17 @@ function wrapText(text: string, width: number, font: PDFFont, size: number): str
   return result;
 }
 
-type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string> };
+type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string>; order?: EscalaDisplayOrder };
 
-export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts }: PdfLayout = {}): Promise<Uint8Array> {
+export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts, order }: PdfLayout = {}): Promise<Uint8Array> {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica), bold = await document.embedFont(StandardFonts.HelveticaBold);
   const model = scheduleForExport(workspace, omittedHourShifts);
+  const rank = displayRank(workspace.input, order);
+  if (rank) model.restPeople = [...model.restPeople].sort((left, right) => compareDisplayRank(rank, left, right));
   const dates = workspace.input.scheduleWorkbookDates;
   const analysis = projection === "BASIC_SCHEDULE" || referencesOnly || mode === "rest" ? null : analyzeCoverage(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", details: true, dates });
   const coverage = coverageReport(analysis ? buildCoverageReport(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", dates, context: { revision: workspace.revision, kind: "SAVED" } }) : null, workspace.input);
@@ -310,9 +364,9 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
         hoursPeople: model.hoursPeople.filter(({ employee }) => employee.sector === sector),
         restPeople: model.restPeople.filter(({ employee }) => employee.sector === sector),
         excluded: model.excluded.filter(({ employee }) => employee.sector === sector),
-      }, coverage.filter(row => row.sector === sector), analysis, sector);
+      }, coverage.filter(row => row.sector === sector), analysis, rank, sector);
     }
-  } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis);
+  } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis, rank);
   const pages = document.getPages();
   pages.forEach((item, index) => { item.drawText(`PerfectUtilitares | Filial ${safePdfText(workspace.input.branchCode, font)} | ${index + 1}/${pages.length}`, { x: 26, y: 16, size: 8, font }); });
   document.setTitle(`${referencesOnly ? "Referências de horários" : "Escala"} - Filial ${workspace.input.branchCode} - ${model.dates[0] ?? workspace.input.startDate}`);
@@ -320,10 +374,11 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
 }
 
 function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, workspace: EscalaWorkspace, mode: EscalaExportMode,
-  model: ReturnType<typeof buildEscalaPresentation>, coverage: CoverageReportRow[], analysis: CoverageAnalysis | null, sectionSector?: string) {
+  model: ReturnType<typeof buildEscalaPresentation>, coverage: CoverageReportRow[], analysis: CoverageAnalysis | null,
+  rank?: ReadonlyMap<string, number>, sectionSector?: string) {
   const grouped = sectionSector !== undefined;
   const referencesOnly = isHoursReferenceOnly(workspace.input);
-  const hourly = hourEntries(model, workspace.input, "pdf");
+  const hourly = hourEntries(model, workspace.input, "pdf", rank);
   const weekly = hourly.some(row => row.application);
   const capacities = new Map((analysis?.sectors ?? []).map(row => [row.sector, row]));
   const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
@@ -429,10 +484,20 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     const roles = wrapText(employee.role, labelWidth - 12, font, 7.5);
     const schedules = proposedRows(person, "pdf");
     const first = schedules[0];
-    const scheduleLabel = schedules.length > 1 ? "Turnos: " + schedules.map(entry => entry.code).join(", ")
+    const restCodeByDate = new Map(cells.map(cell => [cell.date, cell.restCode]));
+    const variantCodes = schedules.map(entry => new Set(entry.dates.map(date => restCodeByDate.get(date))));
+    const scheduleLabel = schedules.length > 1 ? schedules.some(entry => entry.dates.length)
+      ? "Horários: " + schedules.map((entry, index) => {
+        const sharesGridCode = mode === "rest" && [...variantCodes[index]].some(code =>
+          variantCodes.some((other, otherIndex) => index !== otherIndex && other.has(code)));
+        if (!sharesGridCode) return entry.schedule;
+        return [entry.schedule, schedules.some(other => other !== entry && other.schedule === entry.schedule) ? entry.interval : "",
+          appliedDates(entry.dates)].filter(Boolean).join(" · ");
+      }).join(" | ") : "Horários de referência variados"
       : (first.dates.length ? "Horário: " : "") + first.schedule;
-    const proposed = wrapText(scheduleLabel, labelWidth - 12, font, 7);
-    const rowHeight = Math.max(30, names.length * 12 + roles.length * 10 + proposed.length * 9 + 4);
+    let proposed = wrapText(scheduleLabel, labelWidth - 12, font, 7);
+    const identityHeight = names.length * 12 + roles.length * 10 + 4;
+    let rowHeight = Math.max(30, identityHeight + proposed.length * 9);
     const sectorLines = wrapText(employee.sector || "Setor não informado", width - 2 * margin - 8, bold, 9);
     const sectorHeight = sectorLines.length * 12 + 8;
     if (y - rowHeight - (sector !== employee.sector ? sectorHeight : 0) < 45) { newPage(true); sector = ""; }
@@ -440,6 +505,11 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       page.drawRectangle({ x: margin, y: y - sectorHeight + 13, width: width - 2 * margin, height: sectorHeight, color: rgb(0.88, 0.92, 0.97) });
       for (const line of sectorLines) { write(line, margin + 4, y, 9, true); y -= 12; }
       y -= 8; sector = employee.sector;
+    }
+    const continueSchedule = y - rowHeight < 45;
+    if (continueSchedule) {
+      proposed = ["Horários detalhados a seguir."];
+      rowHeight = Math.max(30, identityHeight + 9);
     }
     page.drawRectangle({ x: margin, y: y - rowHeight + 12, width: labelWidth, height: rowHeight, color: rgb(0.97, 0.98, 0.99), borderColor: rgb(0.79, 0.83, 0.88), borderWidth: 0.4 });
     names.forEach((line, index) => { write(line, margin + 3, y - index * 12, 9, true); });
@@ -449,12 +519,25 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       const x = margin + labelWidth + index * cellWidth;
       const fill = rgb(...rosterPdfColor(cell.code));
       page.drawRectangle({ x, y: y - rowHeight + 12, width: cellWidth, height: rowHeight, color: fill, borderColor: rgb(0.79, 0.83, 0.88), borderWidth: 0.4 });
-      const codeSize = cell.code.length > 2 ? 7 : 7.5;
+      const codeSize = cell.restCode.length > 2 ? 7 : 7.5;
       const isRest = cell.code === "F" || cell.code === "F*";
       const codeFont = isRest ? bold : font;
-      write(cell.code, x + Math.max(1, (cellWidth - codeFont.widthOfTextAtSize(cell.code, codeSize)) / 2), y, codeSize, isRest);
+      write(cell.restCode, x + Math.max(1, (cellWidth - codeFont.widthOfTextAtSize(cell.restCode, codeSize)) / 2), y, codeSize, isRest);
     });
     y -= rowHeight;
+    if (continueSchedule) {
+      const heading = `Horários — ${employee.registration} - ${employee.name}`;
+      const headingLines = wrapText(heading, width - 2 * margin - 3, bold, 8.5);
+      const writeHeading = () => {
+        for (const line of headingLines) { write(line, margin, y, 8.5, true); y -= 12; }
+      };
+      if (y - headingLines.length * 12 < 60) { newPage(true); sector = ""; }
+      writeHeading();
+      for (const line of wrapText(scheduleLabel, width - 2 * margin - 3, font, 7)) {
+        if (y < 50) { newPage(true); sector = ""; writeHeading(); }
+        write(line, margin, y, 7); y -= 10;
+      }
+    }
   }
   if (!grouped && !model.people.length && (mode === "rest" || !model.hoursPeople.length)) paragraph("Nenhum colaborador incluído nesta proposta.");
   if (mode !== "rest" && (!grouped || hourly.length)) {
@@ -464,12 +547,14 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     let hoursSector: string | undefined;
     const capacityShown = new Set<string>();
     const widths = (weekly ? [0.20, 0.10, 0.05, 0.23, 0.13, 0.08, 0.21] : [0.27, 0.18, 0.05, 0.27, 0.15, 0.08]).map(ratio => ratio * (width - 2 * margin));
-    const headings = ["Matrícula / colaborador", "Cargo", "Turno", referencesOnly ? "Horário de referência" : "Horário", "Intervalo", "Jornada", ...(weekly ? ["Aplicação nas semanas"] : [])];
+    const headings = ["Matrícula / colaborador", "Cargo", "Código", "Horário", "Intervalo", "Jornada", ...(weekly ? ["Aplicação nas semanas"] : [])];
     const headerHeight = cellHeight(headerLines(headings, widths));
     const hoursHeader = () => tableHeadings(headings, widths);
     const rows = hourly.map(row => {
       const { employee } = row;
-      const cells = [employee.registration + " - " + employee.name, employee.role, row.code, row.schedule, row.interval, row.daily === "Não apurada" ? "—" : row.daily, ...(weekly ? [row.application] : [])];
+      const cells = [employee.registration + " - " + employee.name, employee.role, row.code,
+        [row.schedule, row.dateLabel].filter(Boolean).join("\n"), row.interval, row.daily === "Não apurada" ? "—" : row.daily,
+        ...(weekly ? [row.application] : [])];
       const lines = cells.map((value, index) => value.split("\n").flatMap(part => wrapText(part, widths[index] - 7, index === 0 ? bold : font, 8.5)));
       const capacity = capacities.get(employee.sector);
       return { employee, lines, sectorHeight: sectionHeight(employee.sector || "Setor não informado") + headerHeight + (capacity ? textHeight(nominalReportText(capacity, workspace.input), 8) : 0) };

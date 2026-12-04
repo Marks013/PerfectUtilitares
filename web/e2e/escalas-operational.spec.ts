@@ -34,6 +34,7 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
   let workspace: EscalaWorkspace = await response.json();
   try {
     await openWorkspace(page, workspace);
+    await openEscalasArea(page, "roster");
     const grade = page.locator('[aria-label="Grade mensal da equipe, com rolagem horizontal e vertical"]');
     await expect(grade).toBeVisible();
     await expect(grade).not.toContainText("Pessoa fora da proposta");
@@ -54,40 +55,44 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
       await expect(live).not.toContainText("Horário não informado");
     }
     for(const width of [375,768,1280]) {await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
-    await openEscalasArea(page, "roster");
-    const roster = page.locator("#escala-area-roster");
-    const rosterMode = roster.getByLabel("Visualização da escala", { exact: true });
-    const exportMode = roster.getByLabel("Conteúdo do PDF e XLSX", { exact: true });
-    const hoursSection = roster.getByText("Escala de horários", { exact: true });
-    let previousView: "rest" | "hours" | "both" = "both";
-    await expect(rosterMode).toHaveValue(previousView);
+    await openEscalasArea(page, "files");
+    const files = page.locator("#escala-area-files");
+    const exportMode = files.getByLabel("Conteúdo do PDF e XLSX", { exact: true });
     await expect(exportMode).toHaveValue("both");
-    for (const [mode, view] of [["rest", "hours"], ["hours", "both"], ["both", "rest"]] as const) {
+    for (const [mode, area] of [["rest", "hours"], ["hours", "roster"], ["both", "hours"]] as const) {
       await exportMode.selectOption(mode);
-      await expect(rosterMode).toHaveValue(previousView);
-      await rosterMode.selectOption(view);
-      await expect(rosterMode).toHaveValue(view);
+      await openEscalasArea(page, area);
+      const grid = page.getByRole("region", { name: area === "hours" ? "Tabela de horários da filial" : "Grade mensal da filial", exact: true });
+      await expect(grid).toBeVisible();
+      if (area === "hours") await expect(grid.getByRole("table", { name: /^Horários propostos em/ })).toBeVisible();
+      else await expect(grade).toBeVisible();
+      await expect(grid.getByLabel("Visualização da escala", { exact: true })).toHaveCount(0);
+      const order = grid.getByLabel("Ordenar por", { exact: true });
+      if (mode === "rest") {
+        await expect(order).toHaveValue("schedule");
+        await order.selectOption({ label: "Setor, nome" });
+      }
+      await expect(order).toHaveValue("name");
+      await openEscalasArea(page, "files");
       await expect(exportMode).toHaveValue(mode);
-      if (view === "hours") await expect(grade).toHaveCount(0); else await expect(grade).toBeVisible();
-      if (view === "rest") await expect(hoursSection).toHaveCount(0); else await expect(hoursSection).toBeVisible();
-      previousView = view;
       for(const format of ["pdf","xlsx"]) {
         const exporting = page.waitForResponse(r => {
           const url = new URL(r.url());
           return url.pathname === "/api/escalas/export" && url.searchParams.get("format") === format;
         });
-        await roster.getByRole("button",{name:"Gerar "+format.toUpperCase(),exact:true}).click();
-        const link = roster.getByRole("link", { name: "Baixar " + format.toUpperCase(), exact: true });
+        await files.getByRole("button",{name:"Gerar "+format.toUpperCase(),exact:true}).click();
+        const link = files.getByRole("link", { name: "Baixar " + format.toUpperCase(), exact: true });
         await expect(link).toBeVisible();
         const downloading=page.waitForEvent("download");
         await link.click();
         const exported=await exporting;expect(exported.status()).toBe(200);expect(new URL(exported.url()).searchParams.get("mode")).toBe(mode);
+        expect(new URL(exported.url()).searchParams.get("order")).toBe("name");
         expect(exported.headers()["content-type"]).toBe(format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         const download=await downloading;expect(await download.failure()).toBeNull();
         const stream=await download.createReadStream();if(!stream)throw Error("Missing report stream");
         const chunks:Buffer[]=[];for await(const chunk of stream)chunks.push(Buffer.from(chunk));const bytes=Buffer.concat(chunks);
         expect(bytes.length).toBeGreaterThan(1000);
-        if(format==="xlsx") {const files=unzipSync(bytes),book=strFromU8(files["xl/workbook.xml"]);expect(book.includes('name="Escala"')).toBe(mode!=="hours");expect(book.includes('name="Horarios"')).toBe(mode!=="rest");expect(book).toContain('name="Excluidos"');}
+        if(format==="xlsx") {const archive=unzipSync(bytes),book=strFromU8(archive["xl/workbook.xml"]);expect(book.includes('name="Escala"')).toBe(mode!=="hours");expect(book.includes('name="Horarios"')).toBe(mode==="hours");expect(book).toContain('name="Excluidos"');}
         else expect(bytes.subarray(0,4).toString()).toBe("%PDF");
         await download.delete();
       }

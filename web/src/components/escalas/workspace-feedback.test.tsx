@@ -29,4 +29,19 @@ describe("honest accessible processing feedback", () => {
     expect(html).not.toContain("/login?callbackUrl");
     expect(html).not.toContain('target="_blank"');
   });
+  it("renders only safe troubleshooting context for administrators", () => {
+    const props = {
+      busy: "", notice: "", error: "",
+      problem: { message: "Atualizado em outra aba", explanation: "Confira a última revisão.", tone: "error" as const,
+        diagnostic: { operation: "Salvar rascunho", code: "ESCALA_STALE_REVISION", status: 409 } },
+      context: { branch: "06", revision: 23 },
+    };
+    const publicMarkup = renderToStaticMarkup(<WorkspaceFeedback {...props} />);
+    expect(publicMarkup).toContain("Confira a última revisão.");
+    expect(publicMarkup).not.toMatch(/ESCALA_STALE_REVISION|HTTP 409|Detalhes para administração/);
+    const adminMarkup = renderToStaticMarkup(<WorkspaceFeedback {...props} administrator />);
+    expect(adminMarkup).toContain("Salvar rascunho");
+    expect(adminMarkup).toContain("ESCALA_STALE_REVISION");
+    expect(adminMarkup).toContain("Filial 06 · revisão 23");
+  });
 });

@@ -84,6 +84,8 @@ export function getPhotoSettingsStorageKey(userId: string) {
   return `${PHOTO_SETTINGS_STORAGE_KEY}:${userId}`;
 }
 
+export class PhotoWorkspaceError extends Error {}
+
 export async function getErrorMessage(response: Response) {
   try {
     const data = (await response.json()) as ApiErrorBody;

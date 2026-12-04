@@ -79,6 +79,7 @@ describe("concise holiday identification in real reports", () => {
     day.kind = "WORK"; day.shiftId = "day";
     const model = buildEscalaPresentation(workspace);
     expect(model.people[0].cells.find(entry => entry.date === date)?.code).toBe("T01");
+    expect(model.people[0].cells.find(entry => entry.date === date)?.restCode).toBe("T");
     expect(model.holidayNotes).toContain("15/11 Proclamação da República");
     expect(model.holidayNotes).not.toContain("15/11 Proclamação da República (fechado)");
     expect(model.calendarLabel).toBe("Calendário: Umuarama-PR");
@@ -86,7 +87,7 @@ describe("concise holiday identification in real reports", () => {
     const holiday = rows[3].indexOf("15*\nDom");
     expect(holiday).toBeGreaterThan(4);
     expect(rows[3].filter(value => value === "15*\nDom")).toHaveLength(1);
-    expect(rows[4][holiday]).toBe("T01");
+    expect(rows[4][holiday]).toBe("T");
   });
 
   it("identifies manual dates without claiming an automatic municipal profile", () => {

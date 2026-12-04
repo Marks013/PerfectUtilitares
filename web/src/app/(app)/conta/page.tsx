@@ -3,6 +3,7 @@ import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { AccountDeletePanel } from "@/components/account-delete-panel";
 import { AccountProfilePanel } from "@/components/account-profile-panel";
+import styles from "@/components/account.module.css";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -17,13 +18,11 @@ export default async function ContaPage() {
   }
 
   return (
-    <div className="max-w-4xl space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold app-text">Conta</h1>
-        <p className="mt-1 text-sm app-text-muted">
-          Gerencie seu perfil, senha e acesso à plataforma.
-        </p>
-      </div>
+    <div className={styles.workspace}>
+      <header className={styles.header}>
+        <h1>Conta</h1>
+        <p>Atualize seu nome ou troque sua senha.</p>
+      </header>
 
       <Providers>
         <AccountProfilePanel

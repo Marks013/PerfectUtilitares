@@ -19,6 +19,7 @@ vi.mock("@/lib/unimed/email", async (importOriginal) => ({
 
 import { GET, POST } from "@/app/api/unimed/email/route";
 import { UnimedEmailDeliveryUncertainError } from "@/lib/unimed/email";
+import { readUnimedEmailFailure } from "@/lib/unimed/email-feedback";
 
 let requestSequence = 1;
 
@@ -161,36 +162,49 @@ describe("Unimed email API", () => {
     });
   });
 
-  it("explains when the SMTP environment is not configured", async () => {
-    mocks.sendUnimedExclusionEmail.mockRejectedValue(
-      new Error("SMTP_NOT_CONFIGURED"),
-    );
-    const response = await POST(emailRequest(validInput));
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({
-      error: { code: "SMTP_NOT_CONFIGURED" },
-    });
-  });
+  it.each([
+    ["SMTP_NOT_CONFIGURED", 503, "UNIMED_EMAIL_SETUP_PENDING", "ainda não foi configurado", "Configuração"],
+    ["SMTP_AUTH_ERROR", 503, "UNIMED_EMAIL_ACCESS_REJECTED", "recusou o acesso", "Autenticação"],
+    ["SMTP_CONNECTION_ERROR", 503, "UNIMED_EMAIL_CONNECTION_UNAVAILABLE", "está sem conexão", "Conexão"],
+    ["SMTP_RECIPIENT_ERROR", 502, "UNIMED_EMAIL_DESTINATION_REJECTED", "recusou um destinatário", "Aceitação"],
+  ])("handles %s with public guidance and session-gated diagnostics", async (cause, status, publicCode, messagePart, stagePart) => {
+    mocks.sendUnimedExclusionEmail.mockRejectedValue(new Error(cause));
+    const request = emailRequest(validInput);
+    request.headers.set("x-unimed-role", "ADMIN");
+    const standard = await POST(request);
 
-  it("explains when Gmail rejects the application password", async () => {
-    mocks.sendUnimedExclusionEmail.mockRejectedValue(
-      new Error("SMTP_AUTH_ERROR"),
-    );
-    const response = await POST(emailRequest(validInput));
-    expect(response.status).toBe(503);
-    await expect(response.json()).resolves.toMatchObject({
-      error: { code: "SMTP_AUTH_ERROR" },
+    expect(standard.status).toBe(status);
+    expect(standard.headers.get("cache-control")).toBe("no-store");
+    await expect(standard.clone().json()).resolves.toEqual({
+      error: { code: publicCode, message: expect.stringContaining(messagePart) },
     });
-  });
+    await expect(readUnimedEmailFailure(standard)).resolves.toEqual({
+      message: expect.stringContaining(messagePart),
+    });
 
-  it("explains when the SMTP server rejects a recipient", async () => {
-    mocks.sendUnimedExclusionEmail.mockRejectedValue(
-      new Error("SMTP_RECIPIENT_ERROR"),
-    );
-    const response = await POST(emailRequest(validInput));
-    expect(response.status).toBe(502);
-    await expect(response.json()).resolves.toMatchObject({
-      error: { code: "SMTP_RECIPIENT_ERROR" },
+    mocks.requireUnimedAccess.mockResolvedValue({
+      ok: true,
+      tenantId: "tenant-12345678",
+      accessLevel: "ADMIN",
+      moduleSessionId: "admin-session-12345678",
+      operatorName: "Admin Teste",
+    });
+    const admin = await POST(emailRequest(validInput));
+    expect(admin.status).toBe(status);
+    await expect(admin.clone().json()).resolves.toEqual({
+      error: {
+        code: publicCode,
+        message: expect.stringContaining(messagePart),
+        details: { diagnosticCode: cause },
+      },
+    });
+    await expect(readUnimedEmailFailure(admin)).resolves.toEqual({
+      message: expect.stringContaining(messagePart),
+      diagnostic: {
+        code: cause,
+        stage: expect.stringContaining(stagePart),
+        instruction: expect.any(String),
+      },
     });
   });
 
@@ -202,16 +216,26 @@ describe("Unimed email API", () => {
     const response = await POST(emailRequest(validInput));
     expect(response.status).toBe(409);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.clone().json()).resolves.toEqual({
       error: {
         code: "UNIMED_EMAIL_DELIVERY_UNCERTAIN",
         message: expect.stringContaining("email-attempt-1"),
         details: { eventId: "email-attempt-1" },
       },
     });
+    await expect(readUnimedEmailFailure(response)).resolves.toEqual({
+      message: expect.stringContaining("referência email-attempt-1"),
+    });
   });
 
   it("does not expose recipients, beneficiary data or service errors", async () => {
+    mocks.requireUnimedAccess.mockResolvedValue({
+      ok: true,
+      tenantId: "tenant-12345678",
+      accessLevel: "ADMIN",
+      moduleSessionId: "admin-session-12345678",
+      operatorName: "Admin Teste",
+    });
     mocks.sendUnimedExclusionEmail.mockRejectedValue(
       new Error(
         "CPF 12345678900 recipient private@example.com SMTP_PASSWORD secret",

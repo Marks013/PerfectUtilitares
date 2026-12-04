@@ -12,7 +12,7 @@ import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { hiddenScheduleColumns } from "./schedule-workbook-columns";
-import { WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
+import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
@@ -149,7 +149,9 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
   const metadata = text(source[1]?.[0]);
   if (!text(source[0]?.[0]).startsWith(`Filial ${input.branchCode} - `)) throw workbookError("A planilha é de outra filial. Abra o rascunho da mesma filial.");
   if (!metadata.includes(`Jornada escolhida: ${input.defaultWeeklyHours}h.`)) throw workbookError("As horas da planilha diferem das horas do rascunho. Use a planilha da mesma jornada.");
-  const head = source[3] ?? [], calendar = head.slice(5);
+  const head = source[3] ?? [];
+  const modern = text(source[2]?.[0]).split(" | ").includes(SCHEDULE_WORKBOOK_FORMAT);
+  const calendar = head.slice(5);
   const dayLabel = (value: unknown) => text(value).split(/\s+/)[0]?.replace(/\*$/, "");
   const full = dates.every((date, i) => dayLabel(calendar[i]) === date.slice(8)) && !calendar.slice(dates.length).some(value => text(value));
   const daysByLabel = new Map(dates.map(date => [date.slice(8), date]));
@@ -167,7 +169,20 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
   const hidden = hiddenScheduleColumns(bytes);
   const visibleColumns = columns.filter(({ index }) => !hidden.some(range => index + 1 >= range.from && index + 1 <= range.to));
   const decemberTransition = isDecember2026Cutover(input);
-  const data = source.slice(4);
+  const appendixTitle = (row: unknown[]) => text(row[0]) === SCHEDULE_WORKBOOK_HOURS_APPENDIX && !row.slice(1).some(text);
+  const appendix = modern ? source.findIndex((row, index) => index >= 4 && appendixTitle(row)) : -1;
+  if (appendix >= 0) {
+    const header = source[appendix + 1];
+    const width = SCHEDULE_WORKBOOK_HOURS_HEADERS.length;
+    if (!header || header.slice(width).some(text)
+      || !SCHEDULE_WORKBOOK_HOURS_HEADERS.every((label, index) => text(header[index]) === label)
+      || source.slice(appendix + 2).some(row => row.some(text) && (
+        appendixTitle(row) || row.slice(width).some(text) || !text(row[4]).includes("\nIntervalo: ") || !text(row[4]).includes("\nJornada: ")
+      ))) {
+      throw workbookError("A seção Horários complementares foi alterada ou contém linhas da escala. Baixe outra planilha e mantenha as marcações acima dessa seção.");
+    }
+  }
+  const data = source.slice(4, appendix < 0 ? undefined : appendix);
   const legacyColumns = columns.filter(({ date }) => isLegacyWorkbookDate(date));
   const hasLegacyMarks = decemberTransition && data.some(row => text(row[1]) && legacyColumns.some(({ index }) => {
     const mark = normalize(row[index]);
@@ -198,6 +213,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
     const paidBreak = reference.endsWith(WORKBOOK_PAID_BREAK_MARKER);
     const untimedReference = /^ENC(?:\s|$)/i.test(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>(), workDates = new Set<string>();
+    const compactWork = new Map<string, string>();
     for (const { index, date } of sourceDays) {
       const value = normalize(row[index]).toUpperCase();
       if (["F", "F*", "FOLGA"].includes(value)) rests.add(date);
@@ -208,8 +224,10 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
         workDates.add(date);
         if (untimedReference) duties.add(date);
       }
-      // T sozinho não confirma troca de folga fixa. O relógio vem do Horário proposto.
-      else if (value === "T") workDates.add(date);
+      else if (["T", "T8H", "T9H"].includes(value)) {
+        workDates.add(date);
+        if (modern) compactWork.set(date, value);
+      }
       else throw rowError(line, `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.`);
     }
     const { clocks, paidBreakDates } = await clockValues(
@@ -219,6 +237,17 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
         return (await weekly).get(registration);
       },
     );
+    // New exports bind compact marks to the proposed clock on that date.
+    // Bare T in a legacy spreadsheet still cannot displace a saved fixed rest.
+    for (const [date, value] of compactWork) {
+      if (paidBreak || paidBreakDates.has(date)) continue;
+      const marks = clocks.get(date);
+      if (!marks) throw rowError(line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`);
+      if (value !== "T" && turnoClockWorkMinutes(marks).reduce((sum, minutes) => sum + minutes, 0) !== (value === "T8H" ? 480 : 540)) {
+        throw rowError(line, `A marcação em ${label(date)} não corresponde à duração do “Horário proposto”. Confira o horário ou use T.`, marks);
+      }
+      works.add(date);
+    }
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
       rests, duties, works, held, ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}), ...(paidBreak ? { paidBreak: true as const } : {}),
       ...(paidBreakDates.size ? { paidBreakDates: new Set([...paidBreakDates].filter(date => inScope.has(date) && !held.has(date))) } : {}) });

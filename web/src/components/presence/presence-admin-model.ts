@@ -163,10 +163,12 @@ export async function presenceApi<T>(url: string, init?: RequestInit): Promise<T
     ...init,
     headers: init?.body ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
     cache: "no-store",
+  }).catch(() => {
+    throw new Error("Falha de conexão. Verifique sua internet e tente novamente.");
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { error?: { message?: string } | string } | null;
-    throw new Error(typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? "Não foi possível concluir a operação.");
+    throw new Error(typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? "Não foi possível concluir a operação. Tente novamente.");
   }
   return (await response.json()) as T;
 }

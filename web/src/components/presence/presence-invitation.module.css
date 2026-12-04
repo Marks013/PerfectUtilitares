@@ -30,14 +30,14 @@
 
 .hero {
   position: relative;
-  min-height: min(72dvh, 46rem);
+  min-height: clamp(16rem, 48dvh, 34rem);
   display: flex;
   align-items: flex-end;
   overflow: hidden;
 }
 
 .heroWithoutCover {
-  min-height: min(58dvh, 38rem);
+  min-height: 14rem;
   background: var(--presence-hero-bg);
 }
 
@@ -61,19 +61,20 @@
   position: relative;
   width: min(72rem, calc(100% - 2rem));
   margin: 0 auto;
-  padding: 5rem 0 3.5rem;
+  padding: 4rem 0 2rem;
   color: #fffaf1;
 }
 
 .heroContent h1 {
-  max-width: 15ch;
+  max-width: 24ch;
   margin: 0.25rem 0 0;
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 6rem;
+  font-size: clamp(2rem, 6vw, 4.75rem);
   font-weight: 500;
   line-height: 0.96;
   letter-spacing: 0;
   text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .eyebrow {
@@ -116,7 +117,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem 2rem;
-  padding-block: 2rem;
+  padding-block: 1.5rem;
   border-bottom: 1px solid var(--app-border);
 }
 
@@ -126,6 +127,8 @@
   align-items: flex-start;
   gap: 0.8rem;
 }
+
+.details div > div { min-width: 0; overflow-wrap: anywhere; }
 
 .details svg,
 .sectionHeading > svg {
@@ -144,10 +147,7 @@
   white-space: pre-line;
 }
 
-.rsvp,
-.giftSection {
-  padding-block: 3rem;
-}
+.rsvp, .giftSection { padding-block: clamp(1.75rem, 4vw, 2.75rem); }
 
 .giftSection {
   border-top: 1px solid var(--app-border);
@@ -218,14 +218,14 @@
 
 .stepper {
   display: grid;
-  grid-template-columns: 2.5rem 2.75rem 2.5rem;
+  grid-template-columns: repeat(3, 2.75rem);
   align-items: center;
 }
 
 .stepper button,
 .giftActions a {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.75rem;
+  height: 2.75rem;
   display: inline-grid;
   place-items: center;
   border: 1px solid var(--app-border);
@@ -512,8 +512,17 @@
   background: var(--app-card-raised);
 }
 
-.error { border-color: var(--app-danger); }
-.notice { border-color: var(--presence-accent); }
+.error {
+  border-color: var(--app-danger-border);
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
+}
+
+.notice {
+  border-color: var(--app-success-border);
+  background: var(--app-success-soft);
+  color: var(--app-success-text);
+}
 
 .page > footer {
   padding-top: 2rem;
@@ -535,7 +544,7 @@
   text-align: center;
 }
 
-.centered h1,
+.centered h1 { margin: 0; font-size: 1.625rem; font-weight: 750; }
 .centered p { margin: 0; }
 .centered p { max-width: 34rem; color: var(--app-muted); }
 
@@ -554,11 +563,11 @@
 @keyframes presence-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 700px) {
-  .hero { min-height: 70dvh; }
+  .hero { min-height: clamp(13rem, 42dvh, 20rem); }
+  .heroWithoutCover { min-height: 12.5rem; }
   .hero > img { object-position: 72% center; }
   .heroShade { background: rgb(8 8 8 / 0.54); }
   .heroContent { padding-bottom: 2rem; }
-  .heroContent h1 { font-size: 3rem; }
   .details, .giftGrid { grid-template-columns: 1fr; }
   .giftItem:nth-child(odd) { border-right: 0; }
   .giftItem { align-items: flex-start; flex-direction: column; }
@@ -580,5 +589,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinner { animation-duration: 1.8s; }
+  .spinner { animation: none; }
 }

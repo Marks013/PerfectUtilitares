@@ -23,7 +23,7 @@ import {
 } from "react";
 import { useDropzone } from "react-dropzone";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
-import { isAbortError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
+import { isAbortError, PdfWorkspaceError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
 import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import {
@@ -153,12 +153,12 @@ export function usePdfEditorWorkspaceController({
         const body = (await response.json()) as
           { job: RecoverableJob } | ApiError;
         if (!response.ok || !("job" in body)) {
-          throw new Error(
+          throw new PdfWorkspaceError(
             readApiError(body, "Não foi possível reabrir esta edição."),
           );
         }
         if (body.job.status !== "DRAFT" || body.job.operation !== operation) {
-          throw new Error(
+          throw new PdfWorkspaceError(
             "Esta edição expirou. Abra o PDF novamente para continuar.",
           );
         }
@@ -166,7 +166,7 @@ export function usePdfEditorWorkspaceController({
           (artifact) => artifact.kind === "INPUT",
         );
         if (!input)
-          throw new Error(
+          throw new PdfWorkspaceError(
             "O PDF original não está mais disponível. Adicione o arquivo novamente.",
           );
 
@@ -210,7 +210,7 @@ export function usePdfEditorWorkspaceController({
       } catch (caught) {
         if (signal?.aborted) return;
         setError(
-          caught instanceof Error
+          caught instanceof PdfWorkspaceError
             ? caught.message
             : "Não foi possível reabrir esta edição.",
         );
@@ -265,7 +265,7 @@ export function usePdfEditorWorkspaceController({
       } catch (caught) {
         if (signal?.aborted) return;
         setError(
-          caught instanceof Error
+          caught instanceof PdfWorkspaceError
             ? caught.message
             : "Não foi possível abrir o arquivo selecionado.",
         );
@@ -297,7 +297,7 @@ export function usePdfEditorWorkspaceController({
 
   const persist = useCallback(async () => {
     if (!jobId || !pages.length) {
-      throw new Error("Adicione um PDF antes de salvar.");
+      throw new PdfWorkspaceError("Adicione um PDF antes de salvar.");
     }
     const version = ++saveVersion.current;
     const body = JSON.stringify({
@@ -346,7 +346,7 @@ export function usePdfEditorWorkspaceController({
       const queueBody = (await queueResponse.json()) as
         { job: PdfJobResult } | ApiError;
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(queueBody, "Não foi possível iniciar o processamento."),
         );
       }
@@ -388,7 +388,7 @@ export function usePdfEditorWorkspaceController({
       const firstOutput = outputs[0];
 
       if (!firstOutput) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           "Não conseguimos gerar o arquivo. Confira se o PDF abre normalmente e tente novamente.",
         );
       }
@@ -398,7 +398,7 @@ export function usePdfEditorWorkspaceController({
     } catch (caught) {
       if (isAbortError(caught)) return;
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "Não foi possível concluir o trabalho.",
       );

@@ -66,7 +66,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     expect(preparing.status()).toBe(200);
     await page.reload();
     await selectEscalasWorkspace(page, imported);
-    await page.getByLabel("Visualização da escala", { exact: true }).selectOption("rest");
+    await openEscalasArea(page, "roster");
     const roster = page.getByRole("region", { name: "Grade mensal da filial", exact: true });
     await expect(roster).toBeVisible();
     await expect(roster.getByRole("columnheader")).toHaveCount(31);
@@ -283,8 +283,9 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   }
   await page.locator('button[aria-controls="escala-area-generate"]').click();
   await journey.selectOption("40");
-  await page.locator('button[aria-controls="escala-area-roster"]').click();
+  await openEscalasArea(page, "roster");
   await expect(page.getByText("Cenário alterado.", { exact: true }).first()).toBeVisible();
+  await openEscalasArea(page, "files");
   await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
   await page.locator('button[aria-controls="escala-area-generate"]').click();

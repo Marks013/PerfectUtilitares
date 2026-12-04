@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CellEditor, Roster } from "./roster";
 import { newEmployee, newInput } from "./workspace-model";
 import { exportEscalaPdf, exportEscalaXlsx } from "@/lib/escalas/export";
+import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
@@ -15,7 +16,7 @@ vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return { ...actual, useState: (initial: unknown) => {
     const textIndex = initial === "" ? state.textState++ : -1;
-    const value = textIndex === 1 ? state.filter : textIndex === 2 ? state.sector : initial === 0 ? state.page : initial;
+    const value = textIndex === 2 ? state.filter : textIndex === 3 ? state.sector : initial === 0 ? state.page : initial;
     return actual.useState(value);
   } };
 });
@@ -48,17 +49,56 @@ function fixture() {
   return input;
 }
 
-function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest") {
+function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest", order?: EscalaDisplayOrder) {
   state.textState = 0;
-  const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} mode={mode} />);
+  const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} mode={mode} order={order} onOrderChange={vi.fn()} />);
   const monthly = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
-  const names = [...monthly.matchAll(/<th scope="row"[^>]*><span[^>]*>([^<]+)<\/span>/g)].map(match => match[1]);
+  const names = [...monthly.matchAll(/<th scope="row"[^>]*><span[^>]*>[^<]+? - ([^<]+)<\/span>/g)].map(match => match[1]);
   return { html, monthly, names };
 }
 
 beforeEach(() => { state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0; });
 
 describe("monthly roster presentation order", () => {
+  it.each(["schedule", "name"] as const)("keeps a reconciled reduced-hours day consultable or editable in %s order", (order) => {
+    const input = fixture();
+    const employee = input.employees[0];
+    employee.planningEnabled = false;
+    employee.planningExclusionReason = "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados.";
+    input.assignments = input.assignments.map(day => day.employeeId === employee.id && day.date === "2026-12-01"
+      ? { ...day, locked: false } : day);
+    const before = structuredClone(input);
+    const branch = { code: "06", label: "Filial 06", capabilities: ["workspace.read"] as const };
+    const viewer: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador", branches: [branch] };
+    const editor: EscalaClientAccess = { ...viewer, branches: [{ ...branch, capabilities: ["workspace.read", "workspace.save", "schedule.apply"] }] };
+    const roster = (access: EscalaClientAccess, mode: "rest" | "hours" = "rest", published = false) => {
+      state.textState = 0;
+      const html = renderToStaticMarkup(<EscalaAccessProvider value={access}>
+        <Roster input={input} validation={null} disabled={published} canUnlock={false} onChange={vi.fn()}
+          mode={mode} order={order} published={published} openEndedAbsenceEmployeeIds={["2"]} />
+      </EscalaAccessProvider>);
+      return html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
+    };
+    const consult = roster(viewer);
+    expect(consult).toMatch(/<button[^>]*aria-label="Ana Tarde, 01\/12\/2026: Turno planejado T03\. Consultar dia"/);
+    expect(roster(editor)).toMatch(/<button[^>]*aria-label="Ana Tarde, 01\/12\/2026: Turno planejado T03\. Editar dia"/);
+    expect(consult).not.toMatch(/Aprendiz Excluído|Zoe Auxiliar|Não incluído/);
+    expect(roster(viewer, "rest", true)).not.toContain("Ana Tarde");
+    expect(roster(viewer, "hours", true)).not.toContain("Ana Tarde");
+    expect(input).toEqual(before);
+  });
+
+  it("displays and searches the original registration, preserving leading zeros", () => {
+    const input = fixture();
+    input.employees[0].registration = "0007";
+    for (const mode of ["rest", "hours"] as const) {
+      const { monthly } = render(input, mode);
+      expect(monthly).toContain("0007 - Ana Tarde");
+    }
+    state.filter = "0007";
+    expect(render(input).names).toEqual(["Ana Tarde"]);
+  });
+
   it("shows a saved day in the fixed-weekend profile while keeping manual clock selection accessible", () => {
     const input = { ...fixture(), branchCode: "10", branchName: "Atacado" };
     const employee = input.employees[0];
@@ -143,6 +183,26 @@ describe("monthly roster presentation order", () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
+  it("informa por extenso a duração dos turnos mistos nas células de folgas", () => {
+    const input = fixture();
+    const employee = { ...input.employees[0], shiftIds: ["short", "long"] };
+    input.employees = [employee];
+    input.mixed42Sectors = [employee.sector];
+    input.shifts = [
+      { id: "short", name: "Curto", segments: [{ kind: "WORK", start: 480, end: 720 }, { kind: "BREAK", start: 720, end: 780 }, { kind: "WORK", start: 780, end: 1020 }] },
+      { id: "long", name: "Longo", segments: [{ kind: "WORK", start: 480, end: 750 }, { kind: "BREAK", start: 750, end: 930 }, { kind: "WORK", start: 930, end: 1200 }] },
+    ];
+    input.assignments = [
+      { employeeId: employee.id, date: "2026-12-01", kind: "WORK", shiftId: "short" },
+      { employeeId: employee.id, date: "2026-12-02", kind: "WORK", shiftId: "long", locked: true },
+      { employeeId: employee.id, date: "2026-12-03", kind: "OFF" },
+    ];
+    const { monthly } = render(input);
+    expect(monthly).toMatch(/title="Turno planejado T\d+, 8 horas de trabalho"[^>]*aria-label="Ana Tarde, 01\/12\/2026: Turno planejado T\d+, 8 horas de trabalho\. Consultar dia"><span>T8h<\/span>/);
+    expect(monthly).toMatch(/title="Turno planejado T\d+, 9 horas de trabalho"[^>]*aria-label="Ana Tarde, 02\/12\/2026: Turno planejado T\d+, 9 horas de trabalho, bloqueado\. Consultar dia"><span>T9h<\/span>/);
+    expect(monthly).toContain('aria-label="Ana Tarde, 03/12/2026: Folga. Consultar dia"');
+  });
+
   it("routes managed absences to the branch team without removing legacy admin editing", () => {
     const input = fixture();
     const employee = input.employees[0];
@@ -191,7 +251,7 @@ describe("monthly roster presentation order", () => {
       { employeeId: "4", date, kind: "WORK", shiftId: "late" },
       { employeeId: "6", date, kind: "WORK", shiftId: "later-break" },
     ];
-    expect(render(input, "hours").names).toEqual(["6 · Aline Outro Intervalo", "4 · Bia Manhã"]);
+    expect(render(input, "hours", "schedule").names).toEqual(["Aline Outro Intervalo", "Bia Manhã"]);
   });
 
   it.each(["rest", "hours", "both"] as const)("keeps six-hour AM/PM employees visible in active %s tables", (mode) => {
@@ -229,18 +289,19 @@ describe("monthly roster presentation order", () => {
     expect(input).toEqual(before);
   });
 
-  it("orders rest rows by sector, role and name while hours keep their complete clock order", () => {
+  it("orders both grids by sector, role and complete clock when the workspace uses its default order", () => {
     const input = fixture(), before = structuredClone(input);
-    const { html, monthly, names } = render(input, "both");
-    expect(names).toEqual(["Zoe Auxiliar", "Zoe Encarregada", "Aline Outro Intervalo", "Ana Tarde", "Bia Manhã", "Zélia Manhã", "Aline Outro Setor"]);
+    const { html, monthly, names } = render(input, "rest", "schedule");
+    const expected = ["Zoe Auxiliar", "Zoe Encarregada", "Bia Manhã", "Zélia Manhã",
+      "Aline Outro Intervalo", "Ana Tarde", "Aline Outro Setor"];
+    expect(names).toEqual(expected);
     expect(monthly).not.toContain("Aprendiz Excluído");
     expect(monthly).toContain('data-kind="DUTY" data-code="ENC"');
     expect(monthly).toContain('data-kind="OFF" data-code="F" data-locked="true"');
     expect(monthly).toContain('<span aria-hidden="true">FE</span>');
-    expect(html).toContain("Folgas em ordem de setor, cargo e nome.");
-    expect(html).toContain("Colaboradores por setor, cargo e nome de A a Z.");
-    expect(render(input, "hours").names).toEqual(["2 · Zoe Auxiliar", "3 · Zoe Encarregada", "4 · Bia Manhã", "5 · Zélia Manhã",
-      "6 · Aline Outro Intervalo", "7 · Ana Tarde", "8 · Aline Outro Setor"]);
+    expect(html).toContain('<option value="schedule" selected="">Setor, cargo, horário, nome</option>');
+    expect(html).toContain('<option value="name">Setor, nome</option>');
+    expect(render(input, "hours", "schedule").names).toEqual(expected);
     expect(input).toEqual(before);
   });
 
@@ -254,7 +315,7 @@ describe("monthly roster presentation order", () => {
     input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-12-01", kind: "WORK", shiftId: person.shiftIds[0] }));
     const workspace: EscalaWorkspace = { id: "rest-sector-order", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: false,
       updatedAt: "2026-12-01", validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
-    const { names } = render(input);
+    const { names } = render(input, "rest", "name");
     const expected = ["Pessoa Alfa", "Pessoa Zeta", "Pessoa Central"];
     expect(names).toEqual(expected);
     const sheet = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "rest")), "Escala");

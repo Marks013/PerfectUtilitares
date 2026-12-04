@@ -334,7 +334,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("requer código global no XLSX do operador, sem permitir acesso a outra filial", async () => {
+  it.each(["atual", "legado"])("requer código global no XLSX %s do operador, sem permitir acesso a outra filial", async format => {
     if (mocks.session) mocks.session.user.role = "OPERATOR";
     const current = scheduleFixture(), date = "2026-12-15", shiftId = current.input.shifts[0].id;
     current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
@@ -343,7 +343,18 @@ describe("multipart SCHEDULE_XLSX", () => {
     const source = structuredClone(current);
     source.input.shifts[0].segments = [{ kind: "WORK", start: 540, end: 780 },
       { kind: "BREAK", start: 780, end: 840 }, { kind: "WORK", start: 840, end: 1104 }];
-    const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    let file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    if (format === "legado") {
+      const parts = unzipSync(file), sheet = "xl/worksheets/sheet1.xml";
+      const original = strFromU8(parts[sheet]);
+      const legacy = original.replace(" | Formato Escalas 2", "")
+        .replace(/(<t[^>]*>)T(<\/t>)/, "$1T01$2");
+      parts[sheet] = strToU8(legacy);
+      file = Uint8Array.from(zipSync(parts));
+    }
+    const rows = await readSheet(Buffer.from(file), "Escala");
+    expect(rows[4][1]).toBe("0001");
+    expect(rows[4]).toContain(format === "legado" ? "T01" : "T");
     mocks.workspace.mockResolvedValue({ ...current, input: { ...current.input, branchCode: "08" } });
     const denied = await POST(scheduleUpload(file, command));
     expect(denied.status).toBe(403);
@@ -370,7 +381,9 @@ describe("multipart SCHEDULE_XLSX", () => {
     }));
     const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: registered.previewId, confirmNewShifts: false }));
     expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
-    expect((await response.json()).workspace.input.employees[0].manualShiftOverrides).toEqual([
+    const { workspace } = await response.json();
+    expect(workspace.input.employees[0].registration).toBe("0001");
+    expect(workspace.input.employees[0].manualShiftOverrides).toEqual([
       expect.objectContaining({ catalogCode: 1501, markings: ["09:00", "13:00", "14:00", "18:24"] }),
     ]);
     expect(lock).toHaveBeenCalledOnce();
@@ -417,7 +430,7 @@ describe("multipart SCHEDULE_XLSX", () => {
       { line: 6, clock: ["08:00", "11:15", "12:15", "17:24"], workMinutes: 504,
         periods: [{ period: "AFTER", start: "12:15", end: "17:24", minutes: 309, maxMinutes: 300 }] },
     ]);
-    expect(JSON.stringify(error)).not.toMatch(/0017|0061|Pessoa sintética/);
+    expect(JSON.stringify(error)).not.toMatch(/0017|0061|"(?:17|61)"|(?:matrícula|cadastro)\W*(?:17|61)\b|Pessoa sintética/i);
     expect(mocks.save).not.toHaveBeenCalled();
 
     mocks.catalog.mockResolvedValue({ code: 1510, archivedAt: null });

@@ -48,6 +48,7 @@ function safeExternalUrl(value: string | null) {
 }
 
 async function errorMessage(response: Response, fallback: string) {
+  if (response.status >= 500) return `${fallback} Tente novamente em instantes.`;
   const parsed = presenceErrorContractSchema.safeParse(
     await response.json().catch(() => null),
   );
@@ -89,7 +90,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       );
       if (!parsedState.success) {
         if (!quiet) {
-          throw new Error("O convite recebeu uma resposta inválida. Tente novamente.");
+          throw new Error("Não foi possível abrir este convite. Atualize a página para tentar novamente.");
         }
         return false;
       }
@@ -128,9 +129,11 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       } catch (caught) {
         if (active) {
           setError(
-            caught instanceof Error
-              ? caught.message
-              : "Não foi possível abrir este convite.",
+            caught instanceof TypeError
+              ? "Falha de conexão. Verifique sua internet e tente abrir o convite novamente."
+              : caught instanceof Error && !(caught instanceof SyntaxError)
+                ? caught.message
+                : "Não foi possível abrir este convite. Atualize a página para tentar novamente.",
           );
         }
       } finally {
@@ -220,7 +223,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
           await response.json(),
         );
         if (!parsedResult.success) {
-          setError("A confirmação foi recebida em um formato inválido. Atualize a página.");
+          setError("Não foi possível conferir sua resposta. Atualize a página antes de enviá-la novamente.");
           return;
         }
         const result = parsedResult.data;
@@ -246,8 +249,8 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
         void loadState(true);
         setNotice(
           status === "CONFIRMED"
-            ? "Presença confirmada. Que bom ter você com a gente!"
-            : "Resposta atualizada. Sentiremos sua falta.",
+            ? "Presença confirmada."
+            : "Resposta salva. Você informou que não comparecerá.",
         );
       }
     } catch {
@@ -274,7 +277,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
         etagRef.current = null;
         await loadState();
         setNotice(
-          reservedByMe ? "Presente liberado." : "Presente escolhido para você.",
+          reservedByMe ? "Reserva cancelada. O presente está disponível." : "Presente reservado para você.",
         );
       }
     } catch {
@@ -288,7 +291,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     return (
       <main className={styles.centered} aria-busy="true">
         <LoaderCircle className={styles.spinner} aria-hidden="true" />
-        <p>Abrindo seu convite...</p>
+        <p role="status">Abrindo seu convite...</p>
       </main>
     );
   }
@@ -298,7 +301,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       <main className={styles.centered}>
         <div className={styles.errorMark}><X aria-hidden="true" /></div>
         <h1>Convite indisponível</h1>
-        <p>{error}</p>
+        <p role="alert">{error}</p>
         <button type="button" className={styles.secondaryButton} onClick={() => location.reload()}>
           <RefreshCw aria-hidden="true" /> Tentar novamente
         </button>

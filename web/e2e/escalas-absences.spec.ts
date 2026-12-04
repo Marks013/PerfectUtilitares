@@ -101,6 +101,7 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   const saved: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(response => response.json());
   const persisted = new Set(saved.input.assignments.filter(item => item.kind === "ABSENCE").map(item => item.employeeId + ":" + item.date));
   expect([...expected].every(key => persisted.has(key))).toBe(true);
+  await openEscalasArea(page, "files");
   for (const format of ["PDF", "XLSX"] as const) {
     await page.getByRole("button", { name: "Gerar " + format, exact: true }).click();
     await expect(page.getByRole("link", { name: "Baixar " + format, exact: true })).toBeVisible();
@@ -198,7 +199,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   expect((await page.request.get("/api/escalas/export?id=" + stale.id + "&revision=" + stale.revision + "&format=xlsx")).status()).toBe(409);
   await page.reload();
   await selectEscalasWorkspace(page, created);
-  await page.locator('button[aria-controls="escala-area-roster"]').click();
+  await openEscalasArea(page, "files");
   await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
   await page.locator('button[aria-controls="escala-area-generate"]').click();
   const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
@@ -220,6 +221,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   expect((await saving).status()).toBe(200);
   const saved: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(response => response.json());
   expect(saved.input.assignments).toEqual(proposal.assignments);
+  await openEscalasArea(page, "files");
   await page.getByRole("button", { name: "Gerar XLSX", exact: true }).click();
   await expect(page.getByRole("link", { name: "Baixar XLSX", exact: true })).toBeVisible();
   const downloading = page.waitForEvent("download");

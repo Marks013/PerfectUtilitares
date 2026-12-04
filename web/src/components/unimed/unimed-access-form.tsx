@@ -3,6 +3,7 @@
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import styles from "./unimed.module.css";
 
 type UnimedAccessFormProps = {
   nextPath: string;
@@ -25,6 +26,10 @@ export function UnimedAccessForm({ nextPath }: UnimedAccessFormProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
+      if (response.status >= 500) {
+        setError("O acesso ao Unimed está indisponível. Tente novamente em instantes.");
+        return;
+      }
       const payload = (await response.json()) as {
         error?: { message?: string };
       };
@@ -44,13 +49,13 @@ export function UnimedAccessForm({ nextPath }: UnimedAccessFormProps) {
   }
 
   return (
-    <section className="mx-auto max-w-md rounded-[2rem] border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-6 shadow-[var(--app-card-shadow)] sm:p-8">
+    <section className={styles.accessPanel} aria-labelledby="unimed-access-title">
       <div className="mb-6 flex items-start gap-4">
         <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[color:var(--app-teal-soft)] text-[color:var(--app-teal)]">
           <LockKeyhole className="size-6" aria-hidden="true" />
         </span>
         <div>
-          <h1 className="text-2xl font-black text-[color:var(--app-fg)]">
+          <h1 id="unimed-access-title" className="text-2xl font-black text-[color:var(--app-fg)]">
             Acesso Unimed
           </h1>
           <p className="mt-1 text-sm text-[color:var(--app-muted)]">
@@ -74,12 +79,12 @@ export function UnimedAccessForm({ nextPath }: UnimedAccessFormProps) {
           />
         </label>
         {error ? (
-          <p role="alert" className="text-sm font-semibold text-red-400">
+          <p role="alert" className="rounded-lg border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-3 text-sm text-[color:var(--app-danger-text)]">
             {error}
           </p>
         ) : null}
         <button
-          className="app-primary-button flex w-full items-center justify-center gap-2"
+          className={`${styles.primaryAction} w-full`}
           disabled={submitting}
           type="submit"
         >

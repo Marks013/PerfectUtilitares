@@ -1,9 +1,11 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { readSheet } from "read-excel-file/node";
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { operationalDates, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
+import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX } from "./schedule-workbook-contracts";
 import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { escalaInputSchema } from "./schema";
 import { validateEscala } from "./validation";
@@ -27,13 +29,24 @@ function fixture(branchCode = "07"): EscalaWorkspace {
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
+function changeGrid(bytes: Uint8Array, change: (xml: string) => string) {
+  const files = unzipSync(bytes), path = "xl/worksheets/sheet1.xml";
+  files[path] = strToU8(change(strFromU8(files[path])));
+  return Buffer.from(zipSync(files));
+}
+
+function legacyGrid(bytes: Uint8Array) {
+  return changeGrid(bytes, xml => xml.replace(" | " + SCHEDULE_WORKBOOK_FORMAT, ""));
+}
+
 function changeCell(bytes: Uint8Array, date: number, previous: RegExp, next: string) {
   const files = unzipSync(bytes), path = "xl/worksheets/sheet1.xml";
   const xml = strFromU8(files[path]);
   const row = /<c r="B(\d+)"[^>]*><is><t[^>]*>0001<\/t>/.exec(xml)?.[1];
   if (!row) throw new Error("Fixture: matrícula não encontrada na aba Escala");
   const column = date <= 21 ? String.fromCharCode(69 + date) : `A${String.fromCharCode(64 + date - 21)}`;
-  const cell = new RegExp(`(<c r="${column}${row}"[^>]*><is><t[^>]*>)${previous.source}(</t>)`);
+  const previousMark = previous.source === /T\d+/.source ? /T(?:\d+|[89]h)?/.source : previous.source;
+  const cell = new RegExp(`(<c r="${column}${row}"[^>]*><is><t[^>]*>)${previousMark}(</t>)`);
   expect(xml).toMatch(cell);
   files[path] = strToU8(xml.replace(cell, `$1${next}$2`));
   return Buffer.from(zipSync(files));
@@ -57,6 +70,45 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it.each([false, true])("reimporta horários exatos da primeira aba com jornada mista=%s e códigos novos ou legados", async mixed => {
+    const source = fixture(), { input } = source;
+    const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    input.scheduleWorkbookDates = dates;
+    input.mixed42Sectors = mixed ? ["Caixa"] : ["Outro setor"];
+    const geometries = [[480, 720, 780, 1020], [500, 740, 800, 1040], [480, 750, 930, 1200]];
+    input.shifts = geometries.map(([start, pause, resume, end], index) => ({
+      id: `variant-${index}`, name: `Variação ${index}`,
+      segments: [{ kind: "WORK", start, end: pause }, { kind: "BREAK", start: pause, end: resume }, { kind: "WORK", start: resume, end }],
+    }));
+    input.employees[0].shiftIds = input.shifts.map(shift => shift.id);
+    input.assignments = dates.map((date, index) => ({ employeeId: input.employees[0].id, date, kind: "WORK", shiftId: input.shifts[index].id }));
+    const bytes = exportEscalaXlsx(source, "both");
+    const workbook = strFromU8(unzipSync(bytes)["xl/workbook.xml"]);
+    expect(workbook).toContain('name="Escala"');
+    expect(workbook).not.toContain('name="Horarios"');
+    const grid = strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"]);
+    expect([...grid.matchAll(/<t[^>]*>(T(?:[89]h)?)<\/t>/g)].map(match => match[1])).toEqual(mixed ? ["T8h", "T8h", "T9h"] : ["T", "T", "T"]);
+    const expected = [
+      [dates[0], ["08:00", "12:00", "13:00", "17:00"]],
+      [dates[1], ["08:20", "12:20", "13:20", "17:20"]],
+      [dates[2], ["08:00", "12:30", "15:30", "20:00"]],
+    ];
+    const [parsed] = await readScheduleWorkbook(Buffer.from(bytes), input);
+    expect([...parsed.clocks].sort()).toEqual(expected);
+    expect(parsed.registration).toBe("0001");
+    const replacements = ["T09", "T8", "T08"];
+    const files = unzipSync(bytes);
+    files["xl/worksheets/sheet1.xml"] = strToU8(grid.replace(/(<t[^>]*>)T(?:[89]h)?(<\/t>)/g,
+      (_, before, after) => before + replacements.shift() + after));
+    const [legacy] = await readScheduleWorkbook(legacyGrid(zipSync(files)), input);
+    expect([...legacy.clocks].sort()).toEqual(expected);
+    if (mixed) {
+      const conflict = changeGrid(bytes, xml => xml.replace(/>T9h<\/t>/, ">T8h</t>"));
+      await expect(readScheduleWorkbook(conflict, input)).rejects.toThrow(/não corresponde à duração/);
+    }
+  });
+
+
   it("importa um novo relógio de 4h e conserva a edição ao preparar as folgas", async () => {
     const source = fixture(), date = "2026-12-13";
     source.input.scheduleWorkbookDates = [date];
@@ -74,6 +126,99 @@ describe("round trip do XLSX de planejamento", () => {
     expect(prepared.employees[0]).toMatchObject({ simulationDailyMinutes: 240 });
     expect(manualShiftAt(prepared.employees[0], date)).toBe(importedClock);
   });
+  it("ignora só o apêndice de horários íntegro e recusa marcações deslocadas para lá", async () => {
+    const source = fixture(), person = source.input.employees[0];
+    source.input.employees.push({ ...person, id: "learner", registration: "0002", role: "AUX. DE SERVIÇOS EM SUPER" });
+    source.input.assignments.push({ employeeId: "learner", date: "2026-12-15", kind: "WORK", shiftId: person.shiftIds[0] });
+    const book = exportEscalaXlsx(source, "both");
+    const parsed = await readScheduleWorkbook(Buffer.from(book), source.input);
+    expect(parsed.map(row => row.registration)).toEqual(["0001"]);
+    const altered = changeGrid(book, xml => {
+      expect(xml).toContain(SCHEDULE_WORKBOOK_HOURS_APPENDIX);
+      const gridRow = xml.match(/<row r="5"[\s\S]*?<\/row>/)?.[0];
+      if (!gridRow) throw new Error("Fixture sem registros na grade da Escala");
+      const moved = gridRow.replace(/r="([A-Z]*)5"/g, (_, column) => 'r="' + column + '9"');
+      return xml.replace(gridRow, "").replace("</sheetData>", moved + "</sheetData>");
+    });
+    await expect(readScheduleWorkbook(altered, source.input)).rejects.toThrow(/Horários complementares/);
+  });
+
+  it("inclui referências não aplicadas no XLSX combinado sem criar dias de trabalho na importação", async () => {
+    const source = fixture(), { input } = source;
+    input.scheduleWorkbookDates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"];
+    input.assignments = [];
+    input.shifts = [[480, 720, 780, 1020], [540, 780, 840, 1080]].map(([start, pause, resume, end], index) => ({
+      id: `reference-${index}`, name: `Referência ${index + 1}`,
+      segments: [{ kind: "WORK", start, end: pause }, { kind: "BREAK", start: pause, end: resume }, { kind: "WORK", start: resume, end }],
+    }));
+    input.employees[0].shiftIds = input.shifts.map(shift => shift.id);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "both"));
+    const sheet = await readSheet(bytes, "Escala");
+    const appendix = sheet.findIndex(row => row[0] === SCHEDULE_WORKBOOK_HOURS_APPENDIX);
+    expect(appendix).toBe(5);
+    expect(sheet[4].slice(5)).toEqual(["NP", "NP", "NP", "NP"]);
+    const references = sheet.slice(appendix + 2);
+    expect(references.map(row => row[1])).toEqual(["0001", "0001"]);
+    expect(references.every(row => String(row[4]).startsWith("Referência: "))).toBe(true);
+    expect(references.map(row => row[4])).toEqual([
+      expect.stringContaining("08:00-12:00 / 13:00-17:00"),
+      expect.stringContaining("09:00-13:00 / 14:00-18:00"),
+    ]);
+    expect(strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"])).toContain('autoFilter ref="A4:I5"');
+    const rows = await readScheduleWorkbook(bytes, input);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ registration: "0001", clocks: new Map(), works: new Set() });
+    expect(planScheduleWorkbook(input, rows, new Map()).input.assignments).toEqual([]);
+  });
+
+  it("detalha só a variante com pausa remunerada no apêndice do XLSX combinado", async () => {
+    const source = fixture(), { input } = source;
+    const [rest, paidDay, ordinaryDay] = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    const originalId = input.shifts[0].id;
+    input.scheduleWorkbookDates = [rest, paidDay, ordinaryDay];
+    input.shifts.push({ id: "paid", name: "Com pausa remunerada", segments: [
+      { kind: "WORK", start: 480, end: 720 }, { kind: "PAID_BREAK", start: 720, end: 735 },
+    ] });
+    input.employees[0].shiftIds.push("paid");
+    input.assignments = input.assignments.map(day => day.date === paidDay ? { ...day, shiftId: "paid" } : day);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "both"));
+    const files = unzipSync(bytes);
+    expect(strFromU8(files["xl/workbook.xml"])).not.toContain('name="Horarios"');
+    expect(strFromU8(files["xl/worksheets/sheet1.xml"])).toContain('autoFilter ref="A4:H5"');
+    const sheet = await readSheet(bytes, "Escala");
+    expect(sheet[4].slice(5)).toEqual(["F", "T", "T"]);
+    expect(sheet[5][0]).toBe(SCHEDULE_WORKBOOK_HOURS_APPENDIX);
+    expect(sheet.slice(7)).toEqual([
+      ["Caixa", "0001", "Pessoa sintética", "Operador",
+        expect.stringMatching(/08:00-12:00\nIntervalo: 12:00-12:15 \(pausa remunerada\)\nJornada: 04:15\nDatas: 15\/12\/2026/), null, null, null],
+    ]);
+    const rows = await readScheduleWorkbook(bytes, input);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ rests: new Set([rest]), works: new Set([ordinaryDay]), paidBreakDates: new Set([paidDay]) });
+    expect(rows).toEqual(await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "rest")), input));
+    expect(() => planScheduleWorkbook(input, rows, new Map())).toThrow(/15\/12\/2026, este horário tem pausa remunerada/);
+    expect(input.assignments.find(day => day.date === ordinaryDay)?.shiftId).toBe(originalId);
+    const omitted = await readSheet(Buffer.from(exportEscalaXlsx(source, "both", new Set(["paid"]))), "Escala");
+    expect(omitted).toEqual(sheet.slice(0, 5));
+  });
+
+  it.each([8, 9])("explica o bloqueio de pausa remunerada ao reimportar T%ih", async hours => {
+    const source = fixture(), { input } = source, date = "2026-12-16";
+    input.scheduleWorkbookDates = [date];
+    input.mixed42Sectors = ["Caixa"];
+    input.shifts[0].segments = [
+      { kind: "WORK", start: 480, end: 720 },
+      { kind: "PAID_BREAK", start: 720, end: 780 },
+      { kind: "WORK", start: 780, end: 480 + hours * 60 },
+    ];
+    const original = structuredClone(input);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "both"));
+    expect(strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"])).toContain(`>T${hours}h</t>`);
+    const rows = await readScheduleWorkbook(bytes, input);
+    expect(() => planScheduleWorkbook(input, rows, new Map())).toThrow(/16\/12\/2026, este horário tem pausa remunerada/);
+    expect(input).toEqual(original);
+  });
+
   it.each([false, true])("não converte pausa remunerada em não remunerada (arquivo antigo=%s)", async oldExport => {
     const source = fixture(), date = "2026-12-13";
     const work = source.input.assignments.find(day => day.date === date);
@@ -373,10 +518,12 @@ describe("round trip do XLSX de planejamento", () => {
   });
 
   it.each([
-    { locked: false, bareWorkedMark: false },
-    { locked: true, bareWorkedMark: false },
-    { locked: false, bareWorkedMark: true },
-  ])("trata mudança de folga fixa com bloqueio=$locked e T isolado=$bareWorkedMark", async ({ locked, bareWorkedMark }) => {
+    { locked: false, mode: "modern" },
+    { locked: true, mode: "modern" },
+    { locked: false, mode: "legacy-coded" },
+    { locked: true, mode: "legacy-coded" },
+    { locked: false, mode: "legacy-bare" },
+  ])("trata mudança de folga fixa com bloqueio=$locked em formato $mode", async ({ locked, mode }) => {
     const target = fixture();
     const person = target.input.employees[0];
     person.offMode = "MIXED";
@@ -390,11 +537,12 @@ describe("round trip do XLSX de planejamento", () => {
       ? { employeeId: day.employeeId, date: day.date, kind: "WORK", shiftId, locked: false }
       : tuesdays.includes(day.date) ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
     const exported = exportEscalaXlsx(workbook, "rest");
-    const edited = bareWorkedMark ? [14, 21, 28].reduce((book, day) => changeCell(book, day, /T\d+/, "t"), exported) : exported;
+    const edited = mode === "modern" ? exported : [14, 21, 28].reduce(
+      (book, day) => changeCell(book, day, /T/, mode === "legacy-bare" ? "t" : "T01"), legacyGrid(exported));
     const rows = await readScheduleWorkbook(hideDates(edited, 1, 12), target.input);
     const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
     const result = planScheduleWorkbook(target.input, rows, catalog);
-    const keepsFixedRest = locked || bareWorkedMark;
+    const keepsFixedRest = locked || mode === "legacy-bare";
     expect(result.input.employees[0].fixedOffDays).toEqual(keepsFixedRest ? [0] : [1]);
     expect(result.input.assignments.filter(day => mondays.includes(day.date)).every(day => day.kind === (keepsFixedRest ? "OFF" : "WORK"))).toBe(true);
     expect(result.input.assignments.filter(day => tuesdays.includes(day.date)).every(day => day.kind === "OFF")).toBe(true);
@@ -439,19 +587,26 @@ describe("round trip do XLSX de planejamento", () => {
     target.input.assignments = target.input.assignments.map(day => day.date === reducedDate ? { ...day, shiftId: "reduced" } : day);
     const bytes = Buffer.from(exportEscalaXlsx(target, mode, new Set(["reduced"])));
     if (mode === "both") {
-      const xml = strFromU8(unzipSync(bytes)["xl/worksheets/sheet2.xml"]);
-      expect(xml).toContain("Aplicação nas semanas");
-      expect(xml).not.toContain("07:00-11:00");
-      const legacy = (output: Uint8Array) => {
+      expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
+      const legacy = (output: Uint8Array, omitted?: ReadonlySet<string>) => {
         const files = unzipSync(output), path = "xl/worksheets/sheet1.xml";
         const grid = strFromU8(files[path]);
         expect(grid.match(/ — Aplicado: /g)).toHaveLength(2);
         files[path] = strToU8(grid.replace(/ — Aplicado: [^<|]+(?= \| T\d+\s|<\/t>)/g, ""));
+        const hours = unzipSync(exportEscalaXlsx(target, "hours", omitted));
+        files["xl/worksheets/sheet2.xml"] = hours[path];
+        files["xl/workbook.xml"] = strToU8(strFromU8(files["xl/workbook.xml"]).replace("</sheets>",
+          '<sheet name="Horarios" sheetId="2" r:id="rId2"/></sheets>'));
+        files["xl/_rels/workbook.xml.rels"] = strToU8(strFromU8(files["xl/_rels/workbook.xml.rels"])
+          .replace('Id="rId2"', 'Id="rId3"').replace("</Relationships>",
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>'));
+        files["[Content_Types].xml"] = strToU8(strFromU8(files["[Content_Types].xml"]).replace("</Types>",
+          '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'));
         return Buffer.from(zipSync(files));
       };
       const [complete] = await readScheduleWorkbook(legacy(exportEscalaXlsx(target, "both")), target.input);
       expect(complete.clocks.get(reducedDate)).toEqual(["07:00", "11:00", "00:00", "00:00"]);
-      await expect(readScheduleWorkbook(legacy(bytes), target.input)).rejects.toThrow(/sem indicação clara de datas/);
+      await expect(readScheduleWorkbook(legacy(bytes, new Set(["reduced"])), target.input)).rejects.toThrow(/sem indicação clara de datas/);
     }
     const [row] = await readScheduleWorkbook(bytes, target.input);
     expect(row.clocks.get(regularDate)).toEqual(["08:00", "12:00", "13:00", "17:24"]);

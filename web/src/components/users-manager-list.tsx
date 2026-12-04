@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { userStatusClass, userStatusLabel } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
+import styles from "./portal-admin.module.css";
 
 export function ManagedUsersList({
   model,
@@ -25,7 +26,7 @@ export function ManagedUsersList({
 }) {
   const { users, currentUserId, editUser, deleteMutation } = model;
   return (
-    <section className="overflow-hidden app-radius-lg border app-border app-bg-card app-shadow">
+    <section className={styles.panel}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b app-border px-4 py-3">
         <div>
           <h2 className="text-base font-semibold app-text">Usuários</h2>
@@ -127,7 +128,7 @@ export function ManagedUsersList({
         </table>
       </div>
       {deleteMutation.isError ? (
-        <p className="border-t border-red-100 app-bg-danger-soft px-4 py-3 text-sm app-text-danger">
+        <p role="alert" className="border-t app-border-danger app-bg-danger-soft px-4 py-3 text-sm app-text-danger">
           {deleteMutation.error.message}
         </p>
       ) : null}

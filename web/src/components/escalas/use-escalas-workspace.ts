@@ -109,7 +109,7 @@ export function useEscalasWorkspace() {
     }, 250);
     const timer = setTimeout(() => {
       if (!working.current && !recovery && !sessionLocked && saveState === "pending") void saveQueue.flush().catch(cause => {
-        if (mounted.current) { const next = toEscalaProblem(cause); setProblem(next); setError(next.message); }
+        if (mounted.current) { const next = toEscalaProblem(cause, "Salvar rascunho"); setProblem(next); setError(next.message); }
       });
     }, 850);
     return () => { clearTimeout(timer); clearTimeout(recoveryTimer); };
@@ -150,7 +150,7 @@ export function useEscalasWorkspace() {
     const loadSignal = AbortSignal.any([initial.signal, sessionRequests.current.signal]);
     void refreshIndex(loadSignal)
       .catch((cause) => {
-        if (!loadSignal.aborted) { const next = toEscalaProblem(cause); setProblem(next); setError(next.message); }
+        if (!loadSignal.aborted) { const next = toEscalaProblem(cause, "Listar planejamentos"); setProblem(next); setError(next.message); }
       })
       .finally(() => { if (!loadSignal.aborted && !working.current) setBusy(""); });
     const stopGeneration = () => {
@@ -212,7 +212,7 @@ export function useEscalasWorkspace() {
       } catch (cause) {
         if (isCurrent()) {
           if (invalidatesCandidate(cause)) { generatedReference.current = null; setGenerated(null); }
-          const next = toEscalaProblem(cause); setProblem(next); setError(next.message);
+          const next = toEscalaProblem(cause, label); setProblem(next); setError(next.message);
         }
       } finally {
         if (mounted.current && version === requestVersion.current) {

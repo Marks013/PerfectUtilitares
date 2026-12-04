@@ -100,21 +100,76 @@ export function createDependent(
   };
 }
 
+function messageFromErrorObject(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null || !("message" in value)) return undefined;
+  const { message } = value;
+  return typeof message === "string" && message.trim() ? message : undefined;
+}
+
 export async function readApiError(
   response: Response,
   fallback = "Não foi possível concluir o cálculo. Tente novamente.",
-) {
+): Promise<string> {
+  if (response.status >= 500) return fallback;
   try {
-    const body = (await response.json()) as ApiErrorBody;
-    const detail = body.details?.find((item) => item.message)?.message;
-    if (detail) return detail;
-    if (typeof body.error === "string") return body.error;
-    if (body.error?.message) return body.error.message;
+    const body = (await response.json()) as ApiErrorBody | null;
+    if (Array.isArray(body?.details)) {
+      for (const issue of body.details) {
+        const detail = messageFromErrorObject(issue);
+        if (detail) return detail;
+      }
+    }
+    const error = body?.error;
+    if (typeof error === "string" && error.trim()) return error;
+    return messageFromErrorObject(error) ?? fallback;
   } catch {
     // Resposta sem JSON: usa mensagem segura abaixo.
   }
 
   return fallback;
+}
+
+const documentServerErrorMessages = new Map([
+  [
+    "UNIMED_DOCUMENT_TEMPLATE_NOT_CONFIGURED",
+    "Os modelos de documento ainda não foram configurados. Solicite a configuração à administração.",
+  ],
+  [
+    "UNIMED_DOCUMENT_TEMPLATE_UNAVAILABLE",
+    "O modelo de documento está indisponível. Solicite à administração que verifique sua disponibilidade.",
+  ],
+  [
+    "UNIMED_DOCUMENT_TEMPLATE_UNVERIFIED",
+    "O modelo de documento foi alterado. Solicite à administração que valide o modelo antes de usá-lo.",
+  ],
+  [
+    "UNIMED_DOCUMENT_TEMPLATE_INVALID",
+    "O modelo de documento não possui a estrutura validada. Solicite à administração um modelo válido.",
+  ],
+  [
+    "UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE",
+    "O serviço de conversão para PDF está temporariamente indisponível. Tente novamente em instantes.",
+  ],
+  [
+    "UNIMED_DOCUMENT_PDF_STORAGE_FAILED",
+    "Não foi possível preparar o documento para gerar o PDF. Se o problema persistir, peça ajuda à administração.",
+  ],
+  [
+    "UNIMED_DOCUMENT_PDF_FAILED",
+    "Não foi possível converter o documento para PDF. Tente novamente.",
+  ],
+]);
+
+export async function readDocumentApiError(response: Response, fallback: string) {
+  if (response.status < 500) return readApiError(response, fallback);
+
+  const body = (await response.json().catch(() => null)) as {
+    error?: { code?: unknown };
+  } | null;
+  const code = body?.error?.code;
+  return typeof code === "string"
+    ? (documentServerErrorMessages.get(code) ?? fallback)
+    : fallback;
 }
 
 export function waitForDocumentPoll(milliseconds: number, signal: AbortSignal) {

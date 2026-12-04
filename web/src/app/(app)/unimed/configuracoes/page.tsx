@@ -14,7 +14,7 @@ export default async function UnimedConfigurationPage() {
   const session = await requireUnimedManagerPage("MANAGE_CONFIG");
   return (
     <>
-      <UnimedModuleNav showManagement accessRole={session.role} />
+      <UnimedModuleNav current="configuracoes" showManagement accessRole={session.role} />
       <UnimedConfigurationManager />
       {session.level === "ADMIN" && <UnimedEmailReconciliation />}
     </>

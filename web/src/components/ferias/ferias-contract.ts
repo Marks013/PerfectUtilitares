@@ -73,6 +73,7 @@ export async function readResponseError(response: Response) {
             : response.status === 503
               ? "A conferência está temporariamente indisponível. Aguarde alguns instantes e tente novamente."
               : "Não foi possível concluir. Tente novamente em instantes.";
+  if (response.status >= 500) return fallback;
   const body: unknown = await response.json().catch(() => null);
   const parsed = z.object({ error: z.object({ message: z.string().min(1) }) }).safeParse(body);
   return parsed.success ? parsed.data.error.message : fallback;

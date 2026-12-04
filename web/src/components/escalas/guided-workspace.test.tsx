@@ -102,10 +102,11 @@ describe("guided scheduling workspace", () => {
     vi.mocked(useEscalasWorkspace).mockReturnValue(state(plan()));
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     const navigation = html.slice(html.indexOf('aria-label="Etapas do planejamento"'), html.indexOf("</nav>"));
-    expect((navigation.match(/<button/g) ?? []).length).toBe(3);
-    expect(navigation).toContain("Equipe");
-    expect(navigation).toContain("Montar escala");
-    expect(navigation).toContain("Horários, folgas e arquivos");
+    expect([...navigation.matchAll(/<button[^>]+>([^<]+)<\/button>/g)].map(match => match[1]))
+      .toEqual(["Equipe", "Montar escala", "Folgas", "Horários", "Arquivos"]);
+    const controlledPanels = [...navigation.matchAll(/aria-controls="([^"]+)"/g)].map(match => match[1]);
+    expect(controlledPanels).toEqual(["escala-area-team", "escala-area-generate"]);
+    for (const panel of controlledPanels) expect(html).toContain(`id="${panel}"`);
     expect(navigation).toContain('aria-current="step"');
     expect(html).toMatch(/<section hidden="" inert="" id="escala-area-generate"/);
     expect(html).toContain("Conferir equipe");
@@ -124,9 +125,9 @@ describe("guided scheduling workspace", () => {
     vi.mocked(useEscalasWorkspace).mockReturnValue(model);
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     expect(html).not.toContain("Selecione a filial e o mês para planejar.");
-    expect(html).toContain("1 colaborador incluído");
+    expect(html).toMatch(/1 colaborador(?:es)? incluído(?:s)?/);
     expect(html).toContain("Continuar para montar escala");
-    expect(html).toContain("Confira os colaboradores e os afastamentos registrados");
+    expect(html).toContain("Confira os dados antes de montar a escala.");
     expect(html).toContain("08:24");
     expect(html).toContain("Fechamento da loja");
     expect(html).toMatch(/<input(?=[^>]*type="time")(?=[^>]*value="20:00")[^>]*>/);

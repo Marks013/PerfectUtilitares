@@ -16,7 +16,7 @@ import { registeredReducedClockKeys } from "@/lib/escalas/shift-catalog/validato
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
-const query = z.object({ id: z.string().min(1).max(100), format: z.enum(["pdf", "xlsx"]), mode: z.enum(["rest", "hours", "both"]).default("both"), revision: z.coerce.number().int().min(1).max(2_000_000_000).optional(), separateSectors: z.enum(["true", "false"]).default("true"), projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]).default("BASIC_SCHEDULE") });
+const query = z.object({ id: z.string().min(1).max(100), format: z.enum(["pdf", "xlsx"]), mode: z.enum(["rest", "hours", "both"]).default("both"), order: z.enum(["schedule", "name"]).optional(), revision: z.coerce.number().int().min(1).max(2_000_000_000).optional(), separateSectors: z.enum(["true", "false"]).default("true"), projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]).default("BASIC_SCHEDULE") });
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const parsed = query.safeParse({ id: params.get("id"), format: params.get("format"),
     mode: params.get("mode") ?? undefined, revision: params.get("revision") ?? undefined,
     separateSectors: params.get("format") === "pdf" ? params.get("separateSectors") ?? undefined : undefined,
-    projection: params.get("projection") ?? undefined,
+    projection: params.get("projection") ?? undefined, order: params.get("order") ?? undefined,
   });
   if (!parsed.success) return jsonError(400, "ESCALA_INVALID_EXPORT", "Informe uma escala, versão, visualização e formato válidos.");
   try {
@@ -50,7 +50,7 @@ export async function GET(request: Request) {
     // Authorization and stale-scenario checks deliberately precede all cache access.
     const descriptor = createEscalaExportDescriptor({ contentVersion: ESCALA_EXPORT_CONTENT_VERSION, tenantId: guard.actor.tenantId,
       workspaceId: workspace.id, branchCode: workspace.input.branchCode, revision: workspace.revision, mode: parsed.data.mode,
-      format: parsed.data.format, projection: parsed.data.projection, separateSectors });
+      format: parsed.data.format, projection: parsed.data.projection, separateSectors, order: parsed.data.order });
     if (!descriptor) return jsonError(400, "ESCALA_INVALID_EXPORT", "Projeção inválida.");
     const restOmissions = parsed.data.mode === "hours" ? [] : [...(workspace.workforce?.openEndedAbsenceEmployeeIds ?? [])].sort();
     const clocks = parsed.data.mode === "rest" ? [] : workspace.input.shifts.flatMap(shift => {
@@ -63,8 +63,8 @@ export async function GET(request: Request) {
     const key = JSON.stringify([descriptor.cacheKey, owner, restOmissions, [...omittedHourShifts]]);
     const content = await escalaExportCache.get(key, async () => {
       await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 4 });
-      return pdf ? exportEscalaPdf(workspace, parsed.data.mode, { separateSectors, projection: parsed.data.projection, omittedHourShifts })
-        : exportEscalaXlsx(workspace, parsed.data.mode, omittedHourShifts);
+      return pdf ? exportEscalaPdf(workspace, parsed.data.mode, { separateSectors, projection: parsed.data.projection, omittedHourShifts, order: parsed.data.order })
+        : exportEscalaXlsx(workspace, parsed.data.mode, omittedHourShifts, parsed.data.order);
     });
     await requireEscalaCapability(guard.actor, `export.schedule.${parsed.data.format}`, workspace.input.branchCode);
     if (parsed.data.projection === "ADMIN_FULL") await requireEscalaCapability(guard.actor, "report.analytics");

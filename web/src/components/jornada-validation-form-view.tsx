@@ -6,17 +6,12 @@ import { JornadaHistorySection } from "./jornada-validation-form-jornada-history
 type Model = ReturnType<typeof useJornadaValidationFormController>;
 
 export function JornadaValidationFormView({ model, onClear }: { model: Model; onClear?: () => void }) {
-  const { CheckCircle2, Clock3, Download, FileSpreadsheet, INTERJORNADA_HELP_TEXT, Info, Loader2, ResultCard, RotateCcw, TableProperties, Upload, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, canShowSabado, duracaoPrincipal, duracaoSegundaJornada, form, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, joinCodigos, mutation, sabadoField, segundaJornadaField, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna } = model;
+  const { CheckCircle2, Clock3, Download, FileSpreadsheet, INTERJORNADA_HELP_TEXT, Loader2, ResultCard, RotateCcw, TableProperties, Upload, autoFormatar, autoFormatarField, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, canShowSabado, duracaoPrincipal, duracaoSegundaJornada, form, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, joinCodigos, mutation, sabadoField, segundaJornadaField, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna } = model;
   return (
-<div className="jornada-studio">
-      <section className="jornada-command">
-        <div className="jornada-command__intro">
-          <p className="jornada-command__kicker">Validador de jornada</p>
-          <h1>Validar jornadas.</h1>
-          <p>
-            Digite a escala, confira o diagnóstico e selecione somente jornadas
-            válidas para gerar a alteração.
-          </p>
+    <div className="jornada-studio">
+      <section className="jornada-command" aria-labelledby="jornada-validator-title">
+        <header className="jornada-command__intro">
+          <h1 id="jornada-validator-title">Validar jornada</h1>
           {temJornadaNoturna ? (
             <aside className="rounded-xl border border-amber-300/40 bg-amber-100/10 p-4 text-sm leading-relaxed text-[color:var(--app-muted)]">
             <strong className="block text-[color:var(--app-fg)]">
@@ -32,53 +27,35 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             </span>
             </aside>
           ) : null}
-        </div>
+        </header>
 
         <form
           onSubmit={form.handleSubmit(submitValidation)}
           className="jornada-validator-panel"
         >
-          <div className="jornada-panel-heading">
-            <span className="jornada-panel-heading__icon">
-              <Clock3 className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h2>
-                {interjornadaAtiva
-                  ? "Validar duas jornadas com interjornada"
-                  : "Horários de segunda a sexta"}
-              </h2>
-              <p>
-                {interjornadaAtiva
-                  ? "Informe a primeira e a segunda jornada para conferir o descanso mínimo de 11 horas."
-                  : "Use 2 ou 4 marcações, com ou sem dois-pontos."}
-              </p>
-            </div>
-          </div>
-
-          <label className="jornada-toggle" title={INTERJORNADA_HELP_TEXT}>
-            <input type="checkbox" {...form.register("interjornadaAtiva")} />
-            <span>
-              <strong>
-                Ativar interjornada
-                <span
-                  className="jornada-help-icon"
-                  role="img"
-                  aria-label={INTERJORNADA_HELP_TEXT}
-                  title={INTERJORNADA_HELP_TEXT}
-                >
-                  <Info className="size-full" aria-hidden="true" />
-                </span>
-              </strong>
-              <small>
-                Abre dois campos de jornada e compara o descanso entre a saída
-                final da primeira e a entrada da segunda.
-              </small>
-            </span>
-          </label>
+          <fieldset className="jornada-mode">
+            <legend className="sr-only">Modo de validação</legend>
+            <button
+              type="button"
+              aria-pressed={!interjornadaAtiva}
+              onClick={() => form.setValue("interjornadaAtiva", false)}
+            >
+              Uma jornada
+            </button>
+            <button
+              type="button"
+              aria-pressed={interjornadaAtiva}
+              onClick={() => form.setValue("interjornadaAtiva", true)}
+            >
+              Descanso entre jornadas
+            </button>
+          </fieldset>
+          {interjornadaAtiva ? (
+            <p className="jornada-field-hint">{INTERJORNADA_HELP_TEXT}</p>
+          ) : null}
 
           <label className="jornada-field">
-            <span>{interjornadaAtiva ? "Primeira jornada" : "Jornada principal"}</span>
+            <span>{interjornadaAtiva ? "Primeira jornada" : "Marcações de segunda a sexta"}</span>
             <input
               {...horariosField}
               id="jornada-horarios"
@@ -165,23 +142,22 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             </>
           ) : null}
 
-          <label className="jornada-toggle">
+          <label className="jornada-format-toggle">
             <input
               type="checkbox"
-              {...form.register("autoFormatar")}
+              role="switch"
+              aria-checked={autoFormatar}
+              {...autoFormatarField}
             />
-            <span>
-              <strong>Auto-formatar horários</strong>
-              <small>Exemplo: 0800 vira 08:00 ao sair do campo.</small>
-            </span>
+            <span>Formatar horários automaticamente</span>
           </label>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="jornada-validator-actions">
             <button type="submit" disabled={mutation.isPending} className="jornada-primary-button">
               {mutation.isPending
                 ? <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 : <CheckCircle2 className="size-4" aria-hidden="true" />}
-              {mutation.isPending ? "Validando..." : "Validar"}
+              {mutation.isPending ? "Validando..." : "Validar jornada"}
             </button>
             {onClear && (
               <button type="button" className="jornada-secondary-button" onClick={onClear}>
@@ -191,12 +167,9 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
           </div>
         </form>
 
-        <section className="jornada-result-panel">
+        <section className="jornada-result-panel" aria-labelledby="jornada-diagnostic-title" aria-live="polite" aria-busy={mutation.isPending}>
           <div className="jornada-result-panel__header">
-            <div>
-              <p className="jornada-command__kicker">Resultado</p>
-              <h2>Diagnóstico da validação</h2>
-            </div>
+            <h2 id="jornada-diagnostic-title">Diagnóstico da validação</h2>
             <span
               className={
                 mutation.data
@@ -214,7 +187,7 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             </span>
           </div>
           {mutation.isError ? (
-            <div className="jornada-alert jornada-alert--danger">
+            <div className="jornada-alert jornada-alert--danger" role="alert">
               {mutation.error.message}
             </div>
           ) : null}
@@ -269,9 +242,8 @@ export function JornadaValidationFormView({ model, onClear }: { model: Model; on
             )
           ) : (
             <div className="jornada-result-empty">
-              <CheckCircle2 className="size-8" aria-hidden="true" />
               <div>
-                <strong>Resultado em destaque</strong>
+                <strong>Aguardando validação</strong>
                 <p>
                   Depois de validar, este painel mostra duração, código,
                   intervalo e motivo do erro quando houver.

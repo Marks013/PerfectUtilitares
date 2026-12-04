@@ -3,8 +3,6 @@
 import type { KeyboardEvent } from "react";
 
 import {
-  AlertCircle,
-  Calculator,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -28,6 +26,7 @@ import type { useSalaryRevisionWorkspaceController } from "./salary-revision-wor
 import { SalaryRevisionWorkspaceView } from "./salary-revision-workspace-view";
 import { EventAdjustmentWorkspaceView } from "./event-adjustment-workspace-view";
 import { SalaryPercentageCalculator } from "./salary-percentage-calculator";
+import styles from "./reajuste-salarial.module.css";
 
 type AdvanceModel = ReturnType<typeof useSalaryAdvanceWorkspaceController>;
 type RevisionModel = ReturnType<typeof useSalaryRevisionWorkspaceController>;
@@ -56,43 +55,22 @@ export function ReajusteSalarialWorkspaceView({
     event.currentTarget.querySelector<HTMLButtonElement>(`#salary-tab-${nextMode}`)?.focus();
   }
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-      <header className="overflow-hidden rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] app-shadow">
-        <div className="bg-[color:var(--app-canvas)] px-6 py-7 text-white sm:px-8">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-xs font-black uppercase tracking-[0.22em] text-[color:var(--app-lime)]">
-                Ferramenta administrativa
-              </p>
-              <h1 className="mt-2 text-2xl font-black sm:text-3xl">
-                Antecipação e Reajuste Salarial
-              </h1>
-              <p className="mt-3 max-w-2xl text-sm leading-6 text-white/75">
-                Escolha a operação, valide os arquivos da folha e gere relatórios exatos em PDF.
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <span className="text-xs font-bold text-white/75">
-                Perfil padrão
-              </span>
-              <ReajusteSalarialAccessLogoutButton />
-              <span className="grid size-14 place-items-center rounded-2xl border border-white/15 bg-white/10 text-[color:var(--app-lime)]">
-                <Calculator className="size-7" aria-hidden="true" />
-              </span>
-            </div>
-          </div>
+    <div className={styles.workspace}>
+      <header className={styles.header}>
+        <div>
+          <h1>Antecipação e Reajuste Salarial</h1>
+          <p className={styles.description}>
+            Confira os arquivos da folha e gere os relatórios em PDF.
+          </p>
         </div>
-        <div className="flex gap-3 border-t border-[color:var(--app-border)] bg-[color:var(--app-warning-soft)] px-6 py-4 text-sm text-[color:var(--app-fg)] sm:px-8">
-          <AlertCircle className="mt-0.5 size-5 shrink-0 text-[color:var(--app-amber)]" aria-hidden="true" />
-          <p><strong>PDF estático.</strong> Arquivos e cálculos são processados em memória e precisam ser gerados novamente após qualquer mudança.</p>
-        </div>
+        <ReajusteSalarialAccessLogoutButton />
       </header>
 
-      <div className="mt-5 grid grid-cols-1 gap-2 rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-2 app-shadow sm:grid-cols-2" role="tablist" aria-label="Operação salarial" onKeyDown={handleTabKeyDown}>
-        <button id="salary-tab-advance" type="button" role="tab" aria-controls="salary-panel-advance" tabIndex={mode === "advance" ? 0 : -1} aria-selected={mode === "advance"} onClick={() => onModeChange("advance")} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)] ${mode === "advance" ? "bg-[color:var(--app-canvas)] text-white" : "text-[color:var(--app-muted)] hover:bg-[color:var(--app-surface-strong)]"}`}>
+      <div className={styles.tabs} role="tablist" aria-label="Operação salarial" onKeyDown={handleTabKeyDown}>
+        <button id="salary-tab-advance" type="button" role="tab" aria-controls="salary-panel-advance" tabIndex={mode === "advance" ? 0 : -1} aria-selected={mode === "advance"} onClick={() => onModeChange("advance")} className={styles.tab}>
           <TrendingUp className="size-4" aria-hidden="true" /> Antecipação Salarial
         </button>
-        <button id="salary-tab-revision" type="button" role="tab" aria-controls="salary-panel-revision" tabIndex={mode === "revision" ? 0 : -1} aria-selected={mode === "revision"} onClick={() => onModeChange("revision")} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-black transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--app-teal)] ${mode === "revision" ? "bg-[color:var(--app-canvas)] text-white" : "text-[color:var(--app-muted)] hover:bg-[color:var(--app-surface-strong)]"}`}>
+        <button id="salary-tab-revision" type="button" role="tab" aria-controls="salary-panel-revision" tabIndex={mode === "revision" ? 0 : -1} aria-selected={mode === "revision"} onClick={() => onModeChange("revision")} className={styles.tab}>
           <Percent className="size-4" aria-hidden="true" /> Reajuste Salarial
         </button>
       </div>
@@ -104,8 +82,8 @@ export function ReajusteSalarialWorkspaceView({
         </div>
       ) : (
       // biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA tab panels receive focus after the tab list.
-      <div id="salary-panel-advance" className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.75fr)]" role="tabpanel" aria-labelledby="salary-tab-advance" tabIndex={0}>
-        <section className="rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-5 app-shadow sm:p-7">
+      <div id="salary-panel-advance" className={styles.workflow} role="tabpanel" aria-labelledby="salary-tab-advance" tabIndex={0}>
+        <section className={styles.panel}>
           <div className="flex items-start gap-3">
             <span className="grid size-10 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
               <FileSpreadsheet className="size-5" aria-hidden="true" />
@@ -250,15 +228,15 @@ export function ReajusteSalarialWorkspaceView({
           ) : null}
 
           {model.state.status === "error" ? (
-            <div className="mt-5 rounded-xl border border-[color:var(--app-coral)]/30 bg-[color:var(--app-danger-soft)] p-4 text-sm text-[color:var(--app-fg)]" role="alert">
-              <p className="font-black">Revise os dados:</p>
+            <div className="mt-5 rounded-xl border app-border-danger app-bg-danger-soft p-4 text-sm app-text-danger" role="alert">
+              <p className="font-bold">Confira os dados antes de gerar o PDF</p>
               <ul className="mt-2 list-disc space-y-1 pl-5">{model.state.messages.map((message) => <li key={message}>{message}</li>)}</ul>
             </div>
           ) : null}
           {model.state.status === "success" ? (
-            <div className="mt-5 flex gap-3 rounded-xl border border-[color:var(--app-lime)]/40 bg-[color:var(--app-success-soft)] p-4 text-sm text-[color:var(--app-fg)]" role="status">
-              <Download className="size-5 shrink-0 text-[color:var(--app-lime)]" />
-              <p><strong>PDF gerado.</strong> Download iniciado: {model.state.fileName}</p>
+            <div className="mt-5 flex gap-3 rounded-xl border app-border-success app-bg-success-soft p-4 text-sm app-text-success" role="status">
+              <Download className="size-5 shrink-0" aria-hidden="true" />
+              <p className="min-w-0 [overflow-wrap:anywhere]"><strong>PDF gerado.</strong> Baixando {model.state.fileName}.</p>
             </div>
           ) : null}
 
@@ -277,12 +255,12 @@ export function ReajusteSalarialWorkspaceView({
         </section>
 
         <aside className="space-y-4">
-          <section className="rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-5 app-shadow">
+          <section className={styles.panel}>
             <ShieldCheck className="size-6 text-[color:var(--app-teal)]" aria-hidden="true" />
             <h2 className="mt-3 font-black text-[color:var(--app-fg)]">Processamento protegido</h2>
-            <p className="mt-2 text-sm leading-6 text-[color:var(--app-muted)]">Planilhas e PDF são processados em memória. Nenhum dado salarial fica salvo no sistema.</p>
+            <p className="mt-2 text-sm leading-6 text-[color:var(--app-muted)]">Os dados salariais são processados em memória. Gere um novo PDF se alterar as bases ou o cálculo.</p>
           </section>
-          <section className="rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-5 app-shadow">
+          <section className={styles.panel}>
             <h2 className="font-black text-[color:var(--app-fg)]">Regra da antecipação</h2>
             <p className="mt-2 text-sm leading-6 text-[color:var(--app-muted)]">A base INSS Proc de cada competência usa o percentual geral ou o percentual específico de Embalador a mão, conforme o cargo naquele mês. O resultado é arredondado para centavos antes de somar as competências.</p>
             <p className="mt-3 text-sm leading-6 text-[color:var(--app-muted)]">Lic. s/ Remuneração, Demitido, Aposent. Invalidez e Detenção bloqueiam antecipação, bônus e domingos somente na competência em que essa situação consta na folha.</p>
@@ -294,6 +272,6 @@ export function ReajusteSalarialWorkspaceView({
         </aside>
       </div>
       )}
-    </main>
+    </div>
   );
 }

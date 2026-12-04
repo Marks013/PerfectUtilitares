@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import type { UsersManagerProps } from "./users-manager-model";
 import { useUsersManager } from "./use-users-manager";
 import {
@@ -9,19 +10,27 @@ import {
 import { ManagedUsersList } from "./users-manager-list";
 import { ManagedUserEditForm } from "./users-manager-edit-form";
 import { ManagedTenantsForm } from "./users-manager-tenants";
+import styles from "./portal-admin.module.css";
 
 export function UsersManager(props: UsersManagerProps) {
   const model = useUsersManager(props);
+  const editorTitle = useRef<HTMLHeadingElement>(null);
   return (
-    <div className="space-y-4">
-      <UserInvitationForm model={model} />
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <ManagedUsersList model={model} />
-        <aside className="space-y-4">
-          <ManagedUserEditForm model={model} />
-          <ManagedTenantsForm model={model} />
-        </aside>
+    <div className={styles.workspace}>
+      <div className={styles.managementGrid}>
+        <ManagedUsersList model={{
+          ...model,
+          editUser(user) {
+            model.editUser(user);
+            editorTitle.current?.focus();
+          },
+        }} />
+        <div className={styles.managementAside}>
+          <ManagedUserEditForm model={model} titleRef={editorTitle} />
+          <UserInvitationForm model={model} />
+        </div>
       </div>
+      <ManagedTenantsForm model={model} />
       <UserInvitationHistory model={model} />
     </div>
   );

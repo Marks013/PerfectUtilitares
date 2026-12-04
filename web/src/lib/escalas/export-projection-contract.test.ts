@@ -28,7 +28,8 @@ describe("Escalas candidate export projection and cache contract", () => {
   it.each([
     ["rest", ["rest"]], ["hours", ["hours"]], ["both", ["rest", "hours"]],
   ])("selects only the requested %s schedule sections", (mode, sections) => {
-    for (const format of ["pdf", "xlsx"]) expect(descriptor({ mode, format }).sections).toEqual(sections);
+    expect(descriptor({ mode, format: "pdf" }).sections).toEqual(sections);
+    expect(descriptor({ mode, format: "xlsx" }).sections).toEqual(mode === "both" ? ["rest"] : sections);
   });
 
   it.each(["pdf", "xlsx"])("keeps the basic %s projection free of analytical permissions", format => {
@@ -48,7 +49,7 @@ describe("Escalas candidate export projection and cache contract", () => {
     const changes = [
       { tenantId: "tenant-b" }, { workspaceId: "workspace-2" }, { branchCode: "02" }, { revision: 4 },
       { mode: "hours" }, { mode: "rest" }, { format: "xlsx" }, { projection: "ADMIN_FULL" },
-      { contentVersion: "synthetic-content-v2" },
+      { contentVersion: "synthetic-content-v2" }, { order: "schedule" }, { order: "name" },
     ];
     const keys = [descriptor().cacheKey, ...changes.map(change => descriptor(change).cacheKey)];
     expect(new Set(keys).size).toBe(keys.length);
@@ -72,7 +73,7 @@ describe("Escalas candidate export projection and cache contract", () => {
 
   it("rejects unknown format, mode, projection and options outside the versioned identity", () => {
     for (const value of ["unknown", "", null, true, {}, []]) {
-      for (const field of ["format", "mode", "projection"]) expect(createEscalaExportDescriptor({ ...metadata(), [field]: value })).toBeNull();
+      for (const field of ["format", "mode", "projection", "order"]) expect(createEscalaExportDescriptor({ ...metadata(), [field]: value })).toBeNull();
     }
     for (const field of ["profile", "role", "contractVersion", "includeAnalytics", "employeeIds", "filters"]) {
       expect(createEscalaExportDescriptor({ ...metadata(), [field]: "unclassified-option" })).toBeNull();

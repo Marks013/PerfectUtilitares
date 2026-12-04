@@ -58,7 +58,7 @@ import {
 } from "./pdf-compress-workspace-model";
 export * from "./pdf-compress-workspace-model";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
-import { pollPdfJob } from "./pdf-job-polling";
+import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 
 async function mapClientWithConcurrency<T, R>(
@@ -349,7 +349,7 @@ export function usePdfCompressWorkspaceController() {
         | { job: { id: string } }
         | ApiError;
       if (!createResponse.ok || !("job" in createBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(createBody, "Não foi possível iniciar a compressão."),
         );
       }
@@ -392,7 +392,7 @@ export function usePdfCompressWorkspaceController() {
         | { job: PdfJob }
         | ApiError;
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(queueBody, "Não foi possível iniciar a compressão."),
         );
       }
@@ -460,7 +460,7 @@ export function usePdfCompressWorkspaceController() {
       });
       const firstOutput = nextOutputs[0];
       if (!firstOutput) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           "A compressão terminou sem gerar um arquivo para download.",
         );
       }
@@ -475,7 +475,7 @@ export function usePdfCompressWorkspaceController() {
       if (pollController.signal.aborted) return;
       setWork({ phase: "IDLE", progress: 0, detail: "" });
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "Não foi possível comprimir os PDFs.",
       );

@@ -12,6 +12,7 @@ import {
   parseMoney,
   pricingIssue,
   readApiError,
+  readDocumentApiError,
   validateForm,
   waitForDocumentPoll,
 } from "./unimed-calculation-utils";
@@ -88,6 +89,96 @@ describe("unimed calculation utilities", () => {
     await expect(
       readApiError(new Response("not-json"), "Safe fallback"),
     ).resolves.toBe("Safe fallback");
+  });
+
+  it.each([
+    {
+      label: "object message",
+      body: { error: { message: { detail: "Unexpected structure" } } },
+      expected: "Safe fallback",
+    },
+    {
+      label: "object in validation details",
+      body: { details: [{ message: { detail: "Unexpected structure" } }] },
+      expected: "Safe fallback",
+    },
+    {
+      label: "whitespace message",
+      body: { error: { message: "   " } },
+      expected: "Safe fallback",
+    },
+    {
+      label: "malformed detail list with a valid main message",
+      body: { details: "Unexpected", error: { message: "Confira o beneficiário." } },
+      expected: "Confira o beneficiário.",
+    },
+    {
+      label: "valid detail after malformed entries",
+      body: { details: [null, { message: 123 }, { message: "Confira a data." }] },
+      expected: "Confira a data.",
+    },
+  ])("returns plain text for a 422 with $label", async ({ body, expected }) => {
+    const response = Response.json(body, { status: 422 });
+
+    await expect(readApiError(response, "Safe fallback")).resolves.toBe(expected);
+  });
+
+  it.each([
+    ["UNIMED_DOCUMENT_TEMPLATE_NOT_CONFIGURED", "Solicite a configuração"],
+    ["UNIMED_DOCUMENT_TEMPLATE_UNAVAILABLE", "verifique sua disponibilidade"],
+    ["UNIMED_DOCUMENT_TEMPLATE_UNVERIFIED", "valide o modelo"],
+    ["UNIMED_DOCUMENT_TEMPLATE_INVALID", "um modelo válido"],
+    ["UNIMED_DOCUMENT_PDF_QUEUE_UNAVAILABLE", "conversão para PDF está temporariamente indisponível"],
+    ["UNIMED_DOCUMENT_PDF_STORAGE_FAILED", "preparar o documento para gerar o PDF"],
+    ["UNIMED_DOCUMENT_PDF_FAILED", "converter o documento para PDF"],
+  ])("uses local guidance for the public document error %s", async (code, guidance) => {
+    const response = Response.json(
+      {
+        error: { code, message: "Technical message", details: ["Private path"] },
+        details: [{ message: "Technical detail" }],
+      },
+      { status: 503 },
+    );
+
+    await expect(readApiError(response.clone(), "Safe fallback")).resolves.toBe(
+      "Safe fallback",
+    );
+    const message = await readDocumentApiError(response, "Safe fallback");
+    expect(message).toContain(guidance);
+    expect(message).not.toMatch(/Technical|Private/);
+  });
+
+  it.each(["UNKNOWN", "UNIMED_DOCUMENT_FAILED", "constructor"])(
+    "uses the fallback for a document server error outside the allowlist (%s)",
+    async (code) => {
+      const response = Response.json(
+        { error: { code, message: "Technical message" } },
+        { status: 503 },
+      );
+
+      await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe(
+        "Safe fallback",
+      );
+    },
+  );
+
+  it("uses the fallback for non-JSON document server errors", async () => {
+    const response = new Response("Technical message", { status: 503 });
+
+    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe(
+      "Safe fallback",
+    );
+  });
+
+  it("preserves the document authentication message", async () => {
+    const response = Response.json(
+      { error: { message: "Sessão expirada." } },
+      { status: 401 },
+    );
+
+    await expect(readDocumentApiError(response, "Safe fallback")).resolves.toBe(
+      "Sessão expirada.",
+    );
   });
 
   it("describes every beneficiary pricing failure", () => {

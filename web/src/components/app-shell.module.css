@@ -1,0 +1,35 @@
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  color: var(--app-fg);
+  background: var(--app-bg);
+}
+.header {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 30;
+  border-block-end: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+.bar, .main, .footer { inline-size: min(100%, 92rem); margin-inline: auto; padding-inline: clamp(.8rem, 2.4vw, 2rem); }
+.bar { position: relative; min-block-size: 3.75rem; padding-block: .375rem; }
+.main { min-inline-size: 0; flex: 1; padding-block: clamp(1.25rem, 3vw, 2.5rem); }
+.footer { padding-block-end: 1.5rem; }
+.wordmark { display: flex; align-items: center; gap: .65rem; text-decoration: none; }
+.brandName { display: block; font-weight: 750; }
+.monogram {
+  display: grid;
+  place-items: center;
+  inline-size: 2.125rem;
+  block-size: 2.125rem;
+  flex: none;
+  border-radius: .475rem;
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+  font-weight: 750;
+}
+.skipLink { position: fixed; inset: .5rem auto auto .5rem; z-index: 40; padding: .625rem .875rem; background: var(--app-surface); color: var(--app-fg); }
+.skipLink:not(:focus) { clip-path: inset(50%); }
+.main:focus { outline: none; }
+@media (max-width: 30rem) { .wordmark { gap: .45rem; } .brandName { font-size: .84rem; } }

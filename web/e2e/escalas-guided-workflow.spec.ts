@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "./fixtures";
-import { selectEscalasWorkspace } from "./escalas-selection";
+import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, prepareBasicExport } from "./escalas-access-fixtures";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
@@ -32,10 +32,8 @@ async function fixture(page: Page, suffix: string) {
   expect(response.status()).toBe(201);
   return response.json() as Promise<EscalaWorkspace>;
 }
-async function selectStep(page: Page, step: "generate" | "roster") {
-  await page.getByRole("navigation", { name: "Etapas do planejamento", exact: true })
-    .getByRole("button", { name: step === "generate" ? /^Montar escala/ : /^Horários, folgas e arquivos/ })
-    .click();
+async function selectStep(page: Page, step: "generate" | "files") {
+  await openEscalasArea(page, step);
 }
 async function selectAdjustments(page: Page) {
   const navigation = page.getByRole("navigation", { name: "Áreas do planejamento", exact: true });
@@ -44,7 +42,7 @@ async function selectAdjustments(page: Page) {
   }
   await navigation.getByRole("button", { name: "Configurações da filial", exact: true }).click();
 }
-async function open(page: Page, workspace: EscalaWorkspace, step: "generate" | "roster" = "generate") {
+async function open(page: Page, workspace: EscalaWorkspace, step: "generate" | "files" = "generate") {
   await page.goto("/escala");
   await selectEscalasWorkspace(page, workspace);
   await selectStep(page, step);
@@ -212,7 +210,7 @@ test("the main workspace prepares real files for the exact saved revision and in
   await loginAsAdmin(page);
   const workspace = await fixture(page, "files");
   try {
-    await open(page, workspace, "roster");
+    await open(page, workspace, "files");
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
     for (const format of ["PDF", "XLSX"] as const) {
       const expected = await prepareBasicExport(page, workspace, format);
@@ -223,13 +221,13 @@ test("the main workspace prepares real files for the exact saved revision and in
         const bytes = await downloadBytes(download);
         expect(bytes.equals(expected), "Downloaded " + format + " must match the export response").toBe(true);
         if (format === "PDF") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-        else { const files = unzipSync(bytes), book = strFromU8(files["xl/workbook.xml"]); expect(book).toContain('name="Escala"'); expect(book).toContain('name="Horarios"'); expect(book).not.toMatch(/name="(?:Conferencia|Turnos|Jornadas)"/); }
+        else { const files = unzipSync(bytes), book = strFromU8(files["xl/workbook.xml"]); expect(book).toContain('name="Escala"'); expect(book).not.toMatch(/name="(?:Horarios|Conferencia|Turnos|Jornadas)"/); }
       } finally { await download.delete(); }
     }
     await selectStep(page, "generate");
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
-    await selectStep(page, "roster");
+    await selectStep(page, "files");
     await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
     await selectStep(page, "generate");
     await page.locator("#escala-adjust-hours-title").click();
@@ -245,7 +243,7 @@ test("the main workspace prepares real files for the exact saved revision and in
     expect((await applying).status()).toBe(200);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     const saved = await read(page, workspace.id); expect(saved.input.defaultWeeklyHours).toBe(40); expect(saved.status).toBe("DRAFT");
-    await selectStep(page, "roster");
+    await selectStep(page, "files");
     const expected = await prepareBasicExport(page, saved, "PDF");
     const link = page.getByRole("link", { name: "Baixar PDF", exact: true });
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), link.click()]);

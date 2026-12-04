@@ -77,9 +77,13 @@ export async function revealEscalasControl(control: Locator) {
   }
 }
 
-export async function openEscalasArea(page: Page, area: "team" | "generate" | "roster" | "coverage" | "review" | "adjustments") {
-  const control = page.locator(`button[aria-controls="escala-area-${area}"]`);
+export async function openEscalasArea(page: Page, area: "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments") {
+  const labels = { team: "Equipe", generate: "Montar escala", roster: "Folgas", hours: "Horários", files: "Arquivos",
+    coverage: "Pessoas por horário", review: "Avisos e orientações", adjustments: "Configurações da filial" };
+  const nav = page.getByRole("navigation", { name: ["coverage", "review", "adjustments"].includes(area)
+    ? "Áreas do planejamento" : "Etapas do planejamento", exact: true, includeHidden: true });
+  const control = nav.getByRole("button", { name: labels[area], exact: true, includeHidden: true });
   await revealEscalasControl(control);
   await control.click();
-  await expect(page.locator(`#escala-area-${area}`)).toBeVisible();
+  await expect(page.locator(`#escala-area-${area === "hours" ? "roster" : area}`)).toBeVisible();
 }

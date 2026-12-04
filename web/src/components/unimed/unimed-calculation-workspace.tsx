@@ -29,6 +29,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { DEFAULT_UNIMED_EXCLUSION_REASONS } from "@/lib/unimed/defaults";
+import { readUnimedEmailFailure } from "@/lib/unimed/email-feedback";
 import type {
   UnimedBeneficiary,
   UnimedPricingContext,
@@ -55,6 +56,7 @@ import {
   formatMoneyResult,
   pricingIssue,
   readApiError,
+  readDocumentApiError,
   validateForm,
   waitForDocumentPoll,
 } from "./unimed-calculation-utils";
@@ -276,7 +278,16 @@ export function useUnimedCalculationWorkspaceController({
         signal: abortController.signal,
       });
 
-      if (!response.ok) throw new Error(await readApiError(response));
+      if (!response.ok) {
+        const message = await readApiError(
+          response,
+          response.status === 503
+            ? "Serviço indisponível. Tente calcular novamente."
+            : undefined,
+        );
+        if (calculationRequestSequence.current === requestSequence) setApiError(message);
+        return;
+      }
       const body = (await response.json()) as UnimedCalculationApiResponse;
       const calculation = body.calculation;
       const nextPayrollLoans = body.payrollLoans ?? null;
@@ -286,18 +297,14 @@ export function useUnimedCalculationWorkspaceController({
       );
       setResult(calculation);
       setPayrollLoans(nextPayrollLoans);
-    } catch (error) {
+    } catch {
       if (
         abortController.signal.aborted ||
         calculationRequestSequence.current !== requestSequence
       ) {
         return;
       }
-      setApiError(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível concluir o cálculo.",
-      );
+      setApiError("Não foi possível concluir o cálculo. Tente novamente.");
     } finally {
       if (calculationRequestSequence.current === requestSequence) {
         calculationAbortController.current = null;
@@ -365,31 +372,25 @@ export function useUnimedCalculationWorkspaceController({
       });
 
       if (!response.ok) {
-        throw new Error(
-          await readApiError(
-            response,
-            "Não foi possível enviar o e-mail. Tente novamente.",
-          ),
-        );
+        setEmailError(await readUnimedEmailFailure(response));
+        return;
       }
 
       const { sent } = (await response.json()) as {
         sent: { recipients: number; rejectedRecipients: number };
       };
       if (sent.rejectedRecipients > 0) {
-        setEmailError(
-          `Envio parcial. O servidor aceitou ${sent.recipients} destinatário(s) e recusou ${sent.rejectedRecipients}. Confira os destinatários antes de iniciar um novo envio.`,
-        );
+        setEmailError({
+          message: `Envio parcial. O servidor aceitou ${sent.recipients} destinatário(s) e recusou ${sent.rejectedRecipients}. Confira os destinatários antes de iniciar um novo envio.`,
+        });
       }
       setEmailConfirmed(true);
       setEmailDialogOpen(false);
-    } catch (error) {
+    } catch {
       setEmailConfirmed(false);
-      setEmailError(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível enviar o e-mail.",
-      );
+      setEmailError({
+        message: "Não foi possível receber a confirmação do envio. Confira sua conexão e peça ao administrador para verificar a entrega antes de iniciar outro envio.",
+      });
     } finally {
       setIsSendingEmail(false);
     }
@@ -475,7 +476,7 @@ export function useUnimedCalculationWorkspaceController({
       });
       if (response.status !== 202) {
         throw new Error(
-          await readApiError(
+          await readDocumentApiError(
             response,
             "Não foi possível gerar o documento. Tente novamente.",
           ),
@@ -546,7 +547,7 @@ export function useUnimedCalculationWorkspaceController({
         }
         if (resultResponse.status !== 202) {
           throw new Error(
-            await readApiError(
+            await readDocumentApiError(
               resultResponse,
               "Não foi possível concluir a geração do PDF.",
             ),

@@ -28,24 +28,24 @@ test("presence event customization, private invitation and report work together"
   test.setTimeout(120_000);
   await login(page);
   const origin = new URL(page.url()).origin;
-  const startsAt = new Date(Date.now() + 30 * 86_400_000);
-  const deadline = new Date(Date.now() + 20 * 86_400_000);
   const reminderAt = new Date(Date.now() + 15 * 86_400_000);
   const retentionUntil = new Date(Date.now() + 210 * 86_400_000);
   const slug = `evento-e2e-${Date.now()}`;
 
-  const created = await page.request.post("/api/admin/presencas", {
-    headers: { origin },
-    data: {
-      eventSlug: slug,
-      title: "Celebração E2E",
-      startsAt: startsAt.toISOString(),
-      confirmationDeadline: deadline.toISOString(),
-      status: "DRAFT",
-    },
-  });
+  await page.goto("/admin/presencas");
+  const create = page.getByRole("form", { name: "Novo evento" });
+  await create.getByLabel("Nome", { exact: true }).fill("Celebração E2E");
+  await create.getByLabel("Endereço curto").fill(slug);
+  const creation = page.waitForResponse((response) =>
+    response.url().endsWith("/api/admin/presencas") &&
+    response.request().method() === "POST",
+  );
+  await create.getByRole("button", { name: "Criar evento" }).click();
+  const created = await creation;
   expect(created.status()).toBe(201);
   const event = await created.json();
+  await expect(page.getByRole("button", { name: /Celebração E2E/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("combobox", { name: "Situação do evento" })).toHaveValue("DRAFT");
 
   const guestCreated = await page.request.post(
     `/api/admin/presencas/${event.id}/convidados`,
@@ -289,7 +289,7 @@ test("Jornada opens validation directly and preserves administrative tabs", asyn
   await entry.click();
   await expect(page).toHaveURL(/\/jornada\/validar(?:\?|$)/, { timeout: 30_000 });
   const tabs = page.getByRole("navigation", { name: "Ferramentas de Jornada" });
-  await expect(page.getByRole("heading", { name: "Validar jornadas.", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Validar jornada", exact: true })).toBeVisible();
   await expect(tabs).toHaveCount(0);
   await loginAsAdmin(page);
   await page.goto("/jornada/validar");
@@ -390,7 +390,7 @@ test("salary adjustment uses its own standard lock and keeps dark contrast", asy
       return (lighter + 0.05) / (darker + 0.05);
     }
     const heading = document.querySelector("h1");
-    const hero = heading?.closest("header > div");
+    const hero = heading?.closest("header");
     const headingStyle = heading ? getComputedStyle(heading) : null;
     const heroStyle = hero ? getComputedStyle(hero) : null;
     const pureWhitePanels = [...document.querySelectorAll("main *")].filter(
@@ -413,9 +413,14 @@ test("salary adjustment uses its own standard lock and keeps dark contrast", asy
   expect(visualAudit.heroContrast).toBeGreaterThanOrEqual(4.5);
   expect(visualAudit.pureWhitePanels).toBe(0);
 
+  const revokedSession = page.waitForResponse((response) =>
+    response.url().endsWith("/api/reajuste-salarial/access/session") &&
+    response.request().method() === "DELETE",
+  );
   await page.getByRole("button", {
     name: "Bloquear módulo de reajuste salarial",
   }).click();
+  expect((await revokedSession).status()).toBe(200);
   await expect(page).toHaveURL(/\/reajuste-salarial\/acesso(?:\?|$)/);
 });
 
@@ -585,6 +590,7 @@ test("Unimed calculates a manual dependent from birth and inclusion dates", asyn
   await page.getByLabel("Pesquisar beneficiário").fill("4954");
   await page.getByRole("button", { name: "Buscar agora" }).click();
   await page.getByRole("button", { name: /Titular E2E/ }).click();
+  await page.locator("summary").filter({ hasText: /^Valores e dependentes$/ }).click();
   await page.getByRole("button", { name: "Adicionar dependente" }).click();
 
   const manualDependent = page.locator("details").last();

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
+import { PdfWorkspaceError } from "./pdf-job-polling";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 export type PageRotation = 0 | 90 | 180 | 270;
 
@@ -166,7 +167,7 @@ export const WORKSPACE_COPY: Record<
   },
   ORGANIZE: {
     eyebrow: "Organizar PDF",
-    title: "Monte o documento na ordem certa",
+    title: "Organizar páginas",
     emptyTitle: "Adicione o primeiro PDF",
     emptyDescription:
       "As páginas aparecerão aqui para você arrastar, selecionar e reorganizar.",
@@ -197,7 +198,7 @@ export async function createOrganizerJob(operation: StructuralPdfOperation, sign
   const body = (await response.json()) as { job: { id: string } } | ApiError;
 
   if (!response.ok || !("job" in body)) {
-    throw new Error(readApiError(body, "Não foi possível iniciar o trabalho."));
+    throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar o trabalho."));
   }
 
   return body.job.id;
@@ -243,14 +244,14 @@ export function uploadPdf(
       }
 
       reject(
-        new Error(
+        new PdfWorkspaceError(
           readApiError(body, "Não foi possível enviar o arquivo selecionado."),
         ),
       );
     });
 
     request.addEventListener("error", () => {
-      reject(new Error("A conexão foi interrompida durante o envio."));
+      reject(new PdfWorkspaceError("A conexão foi interrompida durante o envio."));
     });
 
     bindPdfUploadAbort(request, signal, reject);
@@ -333,7 +334,6 @@ export function SortablePage({
         >
           <GripVertical className="size-4" aria-hidden="true" />
         </button>
-        <span>Página {index + 1}</span>
         <button
           type="button"
           className="pdf-page-card__menu-button"
@@ -359,7 +359,11 @@ export function SortablePage({
         aria-pressed={selected}
         disabled={locked}
         onClick={(event) => onSelect(event, page.id)}
-      />
+      >
+        <span className="pdf-page-card__check" aria-hidden="true">
+          {selected ? <Check className="size-4" /> : null}
+        </span>
+      </button>
       <PdfPageThumbnail
         document={document}
         pageNumber={page.sourcePage}
@@ -368,16 +372,10 @@ export function SortablePage({
       />
 
       <footer className="pdf-page-card__footer">
+        <strong>Página {index + 1}</strong>
         <span title={page.fileName}>{page.fileName}</span>
         {page.rotation ? <small>{page.rotation}°</small> : null}
       </footer>
-
-      {selected ? (
-        <span className="pdf-page-card__selected">
-          <Check className="size-4" aria-hidden="true" />
-          <span className="sr-only">Selecionada</span>
-        </span>
-      ) : null}
 
       {menuOpen && !locked ? (
         <div

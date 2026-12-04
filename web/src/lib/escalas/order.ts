@@ -21,6 +21,8 @@ export function compareSectors(left: string, right: string): number {
 
 type DisplayEmployee = Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">;
 
+export type EscalaDisplayOrder = "schedule" | "name";
+
 function compareSectorAndRole(left: DisplayEmployee, right: DisplayEmployee): number {
   return compareSectors(left.sector, right.sector)
     || portuguese.compare(left.role, right.role)
@@ -30,7 +32,11 @@ function compareSectorAndRole(left: DisplayEmployee, right: DisplayEmployee): nu
 function compareEmployeeIdentity(left: DisplayEmployee, right: DisplayEmployee): number {
   return portuguese.compare(left.name, right.name)
     || portuguese.compare(left.role, right.role)
-    || portuguese.compare(left.registration, right.registration)
+    || compareRegistration(left, right);
+}
+
+function compareRegistration(left: DisplayEmployee, right: DisplayEmployee): number {
+  return portuguese.compare(left.registration, right.registration)
     || exact.compare(left.registration, right.registration)
     || exact.compare(left.id, right.id);
 }
@@ -58,7 +64,9 @@ export function sortRestEntries<T extends { employee: DisplayEmployee }>(entries
 }
 
 /** Screen order uses actual proposed shifts, not original imported references or shift IDs. */
-export function sortHoursEmployees(input: EscalaInput): EscalaEmployee[] {
+export function sortHoursEmployees(input: EscalaInput, order: EscalaDisplayOrder = "schedule"): EscalaEmployee[] {
+  if (order === "name") return [...input.employees].sort((left, right) => compareSectors(left.sector, right.sector)
+    || portuguese.compare(left.name, right.name) || compareRegistration(left, right));
   const visible = new Set(operationalDates(input));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const noClock = new Set(input.employees.filter(person => person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING").map(person => person.id));

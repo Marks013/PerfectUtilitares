@@ -105,7 +105,7 @@ async function pdfText(bytes: Buffer) {
 }
 
 async function expectBasicDownloads(page: Page, workspace: EscalaWorkspace, employeeName: string) {
-  await openEscalasArea(page, "roster");
+  await openEscalasArea(page, "files");
   for (const format of ["pdf", "xlsx"] as const) {
     const expected = await prepareBasicExport(page, workspace, format === "pdf" ? "PDF" : "XLSX");
     const link = page.getByRole("link", { name: `Baixar ${format.toUpperCase()}`, exact: true });
@@ -288,8 +288,8 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     await openEscalasArea(page, "generate");
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
     await expect(page.getByText(/^Alternar dias de 8h e 9h/)).toHaveCount(0);
-    await openEscalasArea(page, "roster");
-    await expect(page.locator("#escala-area-roster #escala-area-reports > summary")).toHaveText("Relatórios e gráficos PDF");
+    await openEscalasArea(page, "files");
+    await expect(page.locator("#escala-area-files #escala-area-reports > summary")).toHaveText("Relatórios e gráficos PDF");
     await expect(page.getByText("Turnos e arquivos de integração", { exact: true })).toHaveCount(0);
     await openEscalasArea(page, "team");
     await expect(page.getByText("Importar ou atualizar arquivos da equipe", { exact: true })).toHaveCount(0);
@@ -433,7 +433,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     await expectBasicDownloads(page, workspace, "Pessoa autorizada");
 
     // Revoke between the visible preparation click and the real request reaching the server; no bytes/download may escape.
-    await openEscalasArea(page, "roster");
+    await openEscalasArea(page, "files");
     let arrived!: () => void; const requestHeld = new Promise<void>(resolve => { arrived = resolve; });
     const release = new Promise<void>(resolve => { heldRelease = resolve; }); let downloads = 0; page.on("download", () => downloads++);
     await page.route("**/api/escalas/export?*", async route => { arrived(); await release; await route.continue(); });

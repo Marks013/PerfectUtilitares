@@ -48,7 +48,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
 
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
-    await openEscalasArea(page, "roster");
+    await openEscalasArea(page, "files");
     const confirmation = page.getByRole("checkbox", { name: "Conferi esta revisão da filial " + branch, exact: true, includeHidden: true });
     const approval = page.getByRole("button", { name: "Publicar proposta", exact: true });
     await revealEscalasControl(confirmation);
@@ -64,9 +64,10 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     await openEscalasArea(page, "generate");
     await expect(page.locator("#escala-area-review")).toBeHidden();
     await review(); await expect(gapView).toHaveAttribute("aria-pressed", "true");
-    await openEscalasArea(page, "roster");
+    await openEscalasArea(page, "files");
     await expect(confirmation).toBeChecked();
 
+    await openEscalasArea(page, "roster");
     await page.getByRole("button", { name: /^Pessoa de verificação, 02\/11\/2026:/ }).click();
     await page.getByText("Opções de edição", { exact: true }).click();
     await page.getByRole("checkbox", { name: "Preservar esta decisão nas próximas gerações", exact: true }).check();
@@ -78,6 +79,8 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     const revised: EscalaWorkspace = await saved.json(); owned.revision = revised.revision;
     expect(revised.validation.readyToPublish).toBe(true);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
+    await openEscalasArea(page, "files");
+    await revealEscalasControl(confirmation);
     await expect(confirmation).not.toBeChecked(); await expect(approval).toBeDisabled();
 
     await openEscalasArea(page, "generate");
@@ -96,6 +99,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     expect(final.input.assignments.find(day => day.employeeId === "audit-active" && day.date === "2026-11-02")?.locked).toBe(true);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
 
+    await openEscalasArea(page, "files");
     for (const format of ["pdf", "xlsx"]) {
       const exporting = page.waitForResponse(response => response.url().includes("/api/escalas/export") && new URL(response.url()).searchParams.get("format") === format);
       await page.getByRole("button", { name: "Gerar " + format.toUpperCase(), exact: true }).click();
@@ -106,7 +110,11 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
       const stream = await download.createReadStream(); if (!stream) throw new Error("Report download is missing");
       const chunks: Buffer[] = []; for await (const chunk of stream) chunks.push(Buffer.from(chunk)); const bytes = Buffer.concat(chunks);
       if (format === "pdf") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-      else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Horarios"');
+      else {
+        const book = strFromU8(unzipSync(bytes)["xl/workbook.xml"]);
+        expect(book).toContain('name="Escala"');
+        expect(book).not.toContain('name="Horarios"');
+      }
     }
     for (const width of [375, 768, 1280]) { await page.setViewportSize({ width, height: 900 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true); }
   } finally {

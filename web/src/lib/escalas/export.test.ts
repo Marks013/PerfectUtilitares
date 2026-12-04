@@ -73,9 +73,11 @@ it("leaves legacy AFASTADOS data out of all exported rows and preserves the work
   const original = structuredClone(workspace);
 
   const workbook = Buffer.from(exportEscalaXlsx(workspace)), expectedWorkbook = Buffer.from(exportEscalaXlsx(control));
-  for (const sheetName of ["Escala", "Horarios", "Excluidos"]) {
+  for (const sheetName of ["Escala", "Excluidos"]) {
     expect(await readSheet(workbook, sheetName)).toEqual(await readSheet(expectedWorkbook, sheetName));
   }
+  expect(await readSheet(Buffer.from(exportEscalaXlsx(workspace, "hours")), "Horarios"))
+    .toEqual(await readSheet(Buffer.from(exportEscalaXlsx(control, "hours")), "Horarios"));
   const textualPages = async (source: EscalaWorkspace) =>
     (await pdfContent(await exportEscalaPdf(source))).map(page => page.map(item => item.str));
   expect(await textualPages(workspace)).toEqual(await textualPages(control));
@@ -142,6 +144,70 @@ describe("hours references without daily attendance", () => {
 });
 
 describe("Escalas shared monthly presentation and real exports", () => {
+  it.each(["rest", "both", "hours"] as const)("distinguishes swapped work dates for equal-duration clocks in the %s PDF", async mode => {
+    const workspace = fixture("2026-12");
+    const { input } = workspace;
+    const original = input.shifts.find(shift => shift.id === "day");
+    if (!original) throw new Error("Day shift missing from the fixture");
+    input.scheduleWorkbookDates = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    input.employees = [{ ...input.employees[0], shiftIds: ["day", "later"] }];
+    input.shifts = [original, { ...original, id: "later", segments: original.segments.map(segment =>
+      ({ ...segment, start: segment.start + 60, end: segment.end + 60 })) }];
+    input.assignments = [
+      { employeeId: "p1", date: "2026-12-14", kind: "WORK", shiftId: "day" },
+      { employeeId: "p1", date: "2026-12-15", kind: "WORK", shiftId: "later" },
+      { employeeId: "p1", date: "2026-12-16", kind: "OFF" },
+    ];
+    const read = async () => (await pdfContent(await exportEscalaPdf(workspace, mode, { projection: "BASIC_SCHEDULE" })))
+      .flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
+    const initial = await read();
+    expect(initial).toMatch(/08:00-12:00 \/ 13:00-17:24 (?:· )?Datas: 14\/12\/2026/);
+    expect(initial).toMatch(/09:00-13:00 \/ 14:00-18:24 (?:· )?Datas: 15\/12\/2026/);
+    if (mode !== "hours") expect(initial).toMatch(/ T T F /);
+
+    input.assignments[0].shiftId = "later";
+    input.assignments[1].shiftId = "day";
+    const swapped = await read();
+    expect(swapped).toMatch(/08:00-12:00 \/ 13:00-17:24 (?:· )?Datas: 15\/12\/2026/);
+    expect(swapped).toMatch(/09:00-13:00 \/ 14:00-18:24 (?:· )?Datas: 14\/12\/2026/);
+    expect(swapped).not.toContain("Datas: 16/12/2026");
+  });
+
+  it("prints dates for identical working clocks with distinct paid breaks in the hours PDF", async () => {
+    const workspace = fixture("2026-12");
+    const { input } = workspace;
+    const original = input.shifts.find(shift => shift.id === "day");
+    if (!original) throw new Error("Day shift missing from the fixture");
+    input.scheduleWorkbookDates = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    input.employees = [{ ...input.employees[0], shiftIds: ["day", "paid"] }];
+    input.shifts = [original, { ...original, id: "paid", segments: original.segments.map(segment =>
+      segment.kind === "BREAK" ? { ...segment, kind: "PAID_BREAK" } : segment) }];
+    input.assignments = input.scheduleWorkbookDates.map((date, index) => ({
+      employeeId: "p1", date, kind: "WORK", shiftId: index ? "paid" : "day",
+    }));
+    const text = (await pdfContent(await exportEscalaPdf(workspace, "hours", { projection: "BASIC_SCHEDULE" })))
+      .flat().map(item => item.str).join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("08:00-12:00 / 13:00-17:24 Datas: 14/12/2026 12:00-13:00 08:24");
+    expect(text).toContain("08:00-12:00 / 13:00-17:24 Datas: 15/12/2026 a 16/12/2026 12:00-13:00 (pausa remunerada) 09:24");
+  });
+
+  it("keeps an oversized monthly list of applied variants inside the rest PDF pages", async () => {
+    const workspace = fixture("2026-12");
+    const { input } = workspace;
+    input.employees = [input.employees[0]];
+    input.shifts = dateRange("2026-12-01", "2026-12-31").map((date, index) => ({
+      id: date, name: `Variante ${index + 1}`,
+      segments: Array.from({ length: 12 }, (_, segment) =>
+        ({ start: 420 + index + segment * 35, end: 450 + index + segment * 35, kind: "WORK" as const })),
+    }));
+    input.employees[0].shiftIds = input.shifts.slice(0, 12).map(shift => shift.id);
+    input.assignments = input.shifts.map(shift => ({ employeeId: "p1", date: shift.id, kind: "WORK", shiftId: shift.id }));
+    const text = (await pdfContent(await exportEscalaPdf(workspace, "rest"))).flat().map(item => item.str).join(" ");
+    expect(text).toContain("Horários detalhados a seguir.");
+    expect(text).toContain("Horários — 0001 - Áurea Silva");
+    for (const date of dateRange("2026-12-01", "2026-12-31")) expect(text).toContain(`${date.slice(8)}/12/2026`);
+  });
+
   it("marks inherited monthly rests without changing holiday and rest semantics in PDF or Excel", async () => {
     const workspace = fixture("2026-12");
     workspace.input.policy.holidayDates = ["2026-12-24", "2026-12-25", "2026-12-26"];
@@ -169,10 +235,10 @@ describe("Escalas shared monthly presentation and real exports", () => {
   });
 
   it("stores identifiers as text and durations as accumulated numeric time with compact calendar headers", async () => {
-    const bytes = exportEscalaXlsx(fixture()), archive = unzipSync(bytes);
-    const main = strFromU8(archive["xl/worksheets/sheet1.xml"]), hours = strFromU8(archive["xl/worksheets/sheet2.xml"]);
+    const bytes = exportEscalaXlsx(fixture()), archive = unzipSync(bytes), hoursBytes = exportEscalaXlsx(fixture(), "hours");
+    const main = strFromU8(archive["xl/worksheets/sheet1.xml"]), hours = strFromU8(unzipSync(hoursBytes)["xl/worksheets/sheet1.xml"]);
     const styles = strFromU8(archive["xl/styles.xml"]);
-    const details = await readSheet(Buffer.from(bytes), "Horarios");
+    const details = await readSheet(Buffer.from(hoursBytes), "Horarios");
     const employeeIndex = details.findIndex(row => row[1] === "0001"), referenceIndex = details.findIndex(row => row[1] === "0003");
     expect(employeeIndex).toBeGreaterThanOrEqual(4); expect(referenceIndex).toBeGreaterThanOrEqual(4);
     expect(hours).toMatch(new RegExp(`<c r="B${employeeIndex + 1}"[^>]*t="inlineStr"[^>]*><is><t[^>]*>0001</t></is></c>`));
@@ -203,7 +269,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     workspace.input.coverageBasis = coverageBasis(workspace.input);
     const bytes = Buffer.from(exportEscalaXlsx(workspace));
     expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toMatch(/Capacidade|Desfalques/);
-    expect((await readSheet(bytes, "Horarios")).some(row => row[4] === "ENC" && row[7] === "Não apurada")).toBe(true);
+    expect((await readSheet(Buffer.from(exportEscalaXlsx(workspace, "hours")), "Horarios")).some(row => row[4] === "ENC" && row[7] === "Não apurada")).toBe(true);
     const text = (await pdfContent(await exportEscalaPdf(workspace))).flat().map(item => item.str).join(" ");
     expect(text).toContain("Escalados na faixa");
     expect(text).toMatch(exportedPdfRowPattern(["Reposição", "Sem referência", "—", "—", "—", 0, "—", "—", 0, "00:00"]));
@@ -296,10 +362,11 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(rows[3].slice(0, 4)).toEqual(["Setor", "Matrícula", "Colaborador", "Cargo"]);
     expect(rows[3][5]).toBe("01\nDom");
     expect(rows[3].at(-1)).toBe("30\nSeg");
-    expect(rows.filter(row => row[1]).slice(1).map((row) => row[2])).toEqual(["Ana Gerente", "Áurea Silva"]);
-    expect(rows.slice(4).map(row => row[3])).toEqual(["Gerente", "Repositor"]);
+    const roster = rows.slice(4).filter(row => row[4] != null && row.slice(5).some(Boolean));
+    expect(roster.map(row => row[2])).toEqual(["Ana Gerente", "Áurea Silva"]);
+    expect(roster.map(row => row[3])).toEqual(["Gerente", "Repositor"]);
     expect(rows.find(row => row[1] === "0002")).toContain("ENC");
-    expect(rows.find(row => row[1] === "0001")).toContain("T02");
+    expect(rows.find(row => row[1] === "0001")).toContain("T");
     expect(rows[4][0]).toBe("Reposição");
     const excluded = await readSheet(Buffer.from(bytes), "Excluidos");
     expect(excluded.find(row => row[0] === "X")).toContain("=1+1 Nome integral preservado");
@@ -318,8 +385,9 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(main).not.toContain("<f>");
     expect(strFromU8(archive["xl/styles.xml"])).toContain('wrapText="1"');
     expect(strFromU8(archive["xl/workbook.xml"])).not.toContain('_xlnm.Print_Titles');
-    expect(strFromU8(archive["xl/worksheets/sheet3.xml"])).not.toContain("POLICY_PENDING");
-    const hours = await readSheet(Buffer.from(bytes), "Horarios");
+    expect(strFromU8(archive["xl/worksheets/sheet2.xml"])).not.toContain("POLICY_PENDING");
+    expect(strFromU8(archive["xl/workbook.xml"])).not.toContain('name="Horarios"');
+    const hours = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "hours")), "Horarios");
     expect(hours.flat()).toContain("T02");
     expect(hours.flat().join(" ")).toContain("08:00-12:00 / 13:00-17:24");
     expect(hours.flat().join(" ")).not.toContain("Alternativa não selecionada");
@@ -369,7 +437,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     employee.name = "Nome integral\npreservado em\ntrês linhas";
     const expandedBytes = exportEscalaXlsx(expanded), expandedMain = strFromU8(unzipSync(expandedBytes)["xl/worksheets/sheet1.xml"]);
     const expandedRows = await readSheet(Buffer.from(expandedBytes), "Escala");
-    const expandedEmployeeIndex = expandedRows.findIndex(record => record[1] === employee.registration);
+    const expandedEmployeeIndex = expandedRows.findIndex(record => record[1] === "0001");
     expect(expandedEmployeeIndex).toBeGreaterThanOrEqual(4);
     for (const [originalIndex, expandedIndex, value] of [[1, 1, expanded.input.branchName], [originalEmployeeIndex + 1, expandedEmployeeIndex + 1, employee.name]] as const) {
       const expandedRow = row(expandedMain, expandedIndex);
@@ -407,7 +475,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     expect(text).toContain(`01/${month.slice(5)}/${month.slice(0, 4)} a ${days}/${month.slice(5)}/${month.slice(0, 4)}`);
     const gridPage = pages.find((items) => items.some((item) => item.str === "0001 - Áurea Silva"));
     expect(gridPage).toBeDefined();
-    for (const row of rows.slice(4).filter(row => row[1])) {
+    for (const row of rows.slice(4).filter(row => row[4] != null && row.slice(5).some(Boolean))) {
       const identity = gridPage?.find((item) => item.str === `${row[1]} - ${row[2]}`);
       expect(identity).toBeDefined();
       const cells = gridPage?.filter((item) => item.str.trim().length > 0 && "transform" in item && "transform" in (identity ?? {}) && Math.abs(item.transform[5] - (identity as { transform: number[] }).transform[5]) < 0.1 && item.transform[4] > 280).flatMap((item) => item.str.trim().split(/\s+/));
@@ -415,6 +483,26 @@ describe("Escalas shared monthly presentation and real exports", () => {
     }
     expect(workspace).toEqual(before);
   }, 20000);
+
+  it.each([false, true])("renders only the configured duration markings in the PDF rest grid (mixed=%s)", async mixed => {
+    const workspace = fixture(), { input } = workspace;
+    const employee = input.employees[0], dates = ["2026-11-02", "2026-11-03"];
+    input.scheduleWorkbookDates = dates;
+    input.mixed42Sectors = mixed ? [employee.sector] : ["Outro setor"];
+    input.shifts = [
+      { id: "short", name: "Curto", segments: [{ kind: "WORK", start: 480, end: 720 }, { kind: "BREAK", start: 720, end: 780 }, { kind: "WORK", start: 780, end: 1020 }] },
+      { id: "long", name: "Longo", segments: [{ kind: "WORK", start: 480, end: 750 }, { kind: "BREAK", start: 750, end: 930 }, { kind: "WORK", start: 930, end: 1200 }] },
+    ];
+    employee.shiftIds = input.shifts.map(shift => shift.id);
+    input.assignments = dates.map((date, index) => ({ employeeId: employee.id, date, kind: "WORK", shiftId: input.shifts[index].id }));
+    const pages = await pdfContent(await exportEscalaPdf(workspace, "rest"));
+    const page = pages.find(items => items.some(item => item.str === "0001 - Áurea Silva"));
+    const identity = page?.find(item => item.str === "0001 - Áurea Silva");
+    expect(identity).toBeDefined();
+    if (!identity || !("transform" in identity)) return;
+    expect(page?.filter(item => "transform" in item && item.transform[5] === identity.transform[5] && item.transform[4] > 280)
+      .flatMap(item => item.str.trim().split(/\s+/).filter(Boolean))).toEqual(mixed ? ["T8h", "T9h"] : ["T", "T"]);
+  });
 
   it("wraps complete long names and roles, repeats headers and stays compact across pages", async () => {
     const workspace = fixture();
@@ -540,7 +628,7 @@ describe("Escalas shared monthly presentation and real exports", () => {
     workspace.input.employees[0].simulationDailyMinutes = 350;
     workspace.input.shifts[1].segments = [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 735, kind: "BREAK" }, { start: 735, end: 845, kind: "WORK" }];
     workspace.validation.issues = ["p1", "manager"].map(employeeId => ({ code: "SHORT_REFERENCE_PRESERVED", severity: "PENDING", employeeId, message: "Referência curta individual preservada." }));
-    const rows = await readSheet(Buffer.from(exportEscalaXlsx(workspace)), "Horarios");
+    const rows = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "hours")), "Horarios");
     const target = rows.find(row => row[1] === "0001");
     expect(target?.[5]).toBe("08:00-12:00 / 12:15-14:05"); expect(exportedDurationMinutes(target?.[7])).toBe(350);
     expect(rows[3]).not.toContain("Carga contratual");
@@ -574,14 +662,14 @@ describe("separate rest and hourly exports", () => {
     const bytes = exportEscalaXlsx(workspace, mode), archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect(workbook).not.toMatch(/name="(?:Desfalques|Capacidade)"/);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual([
-      ...(mode !== "hours" ? ["Escala"] : []), ...(mode !== "rest" ? ["Horarios"] : []), "Excluidos",
+      ...(mode === "hours" ? ["Horarios"] : ["Escala"]), "Excluidos",
     ]);
     expect(Object.values(archive).map(value => strFromU8(value)).join(" ")).not.toMatch(/Variantes reais permanecem separadas|Até 3 faixas prioritárias|Não some picos/);
     expect(workbook.includes('name="Escala"')).toBe(mode !== "hours");
-    expect(workbook.includes('name="Horarios"')).toBe(mode !== "rest");
+    expect(workbook.includes('name="Horarios"')).toBe(mode === "hours");
     const excluded = await readSheet(Buffer.from(bytes), "Excluidos");
     expect(excluded.find(row => row[0] === "X")?.slice(0, 5)).toEqual(["X", "Reposição", "0003", "=1+1 Nome integral preservado", "Repositor"]);
-    if (mode !== "rest") {
+    if (mode === "hours") {
       const rows = await readSheet(Buffer.from(bytes), "Horarios");
       const excludedReference = rows.find(row => row[1] === "0003");
       expect(excludedReference?.slice(5, 7)).toEqual(["07:00-15:00 — Referência base: 01/11/2026 a 30/11/2026", "Sem intervalo informado"]);

@@ -4,11 +4,12 @@ import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortRestEntries } from "./order";
 import { applyRestEligibility, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
+import { usesMixed42Week } from "./labor-rules";
 import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 
 import { employeeReferenceShiftChoices } from "./shift-catalog/reference-choices";
-const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T01/T02 = Turno | ENC = Sem horário fixo | NP = Não processado | AF = Afastado | FV = Fora do vínculo | X = Não incluído ou não considerado";
+const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T = Trabalho | ENC = Sem horário fixo | NP = Não processado | AF = Afastado | FV = Fora do vínculo | X = Não incluído ou não considerado";
 export const CARRIED_HOLIDAY_REST_LEGEND = "* na célula: feriado que coincide com folga mensal herdada";
 export type EscalaExportMode = "rest" | "hours" | "both";
 const weekdays = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -51,6 +52,12 @@ export function assignmentPresentation(employee: EscalaEmployee, date: string, a
 
 export { escalaDuration } from "./dates";
 
+function escalaRestWorkCode(input: EscalaInput, employee: EscalaEmployee, date: string, shift: EscalaShift): "T" | "T8h" | "T9h" {
+  if (!usesMixed42Week(input, employee, date)) return "T";
+  const minutes = shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
+  return minutes === 480 ? "T8h" : minutes === 540 ? "T9h" : "T";
+}
+
 function scheduleText(shift: EscalaShift, breaks: boolean) {
   return shift.segments.filter((segment) => breaks ? segment.kind !== "WORK" : segment.kind === "WORK")
     .map((segment) => `${escalaDuration(segment.start)}-${escalaDuration(segment.end)}${segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`).join(" / ");
@@ -76,7 +83,8 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       const label = assignmentPresentation(employee, date, assignment, codes);
       const shift = /^T\d+$/.test(label.code) ? byShift.get(assignment?.shiftId ?? "") : undefined;
       const dailyMinutes = shift?.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
-      return { date, ...label, shiftId: shift?.id, schedule: shift ? scheduleText(shift, false) : label.description,
+      return { date, ...label, restCode: shift ? escalaRestWorkCode(input, employee, date, shift) : label.code,
+        shiftId: shift?.id, schedule: shift ? scheduleText(shift, false) : label.description,
         interval: shift ? scheduleText(shift, true) || "Sem intervalo informado" : "Não se aplica",
         daily: dailyMinutes === undefined ? "Não apurada" : escalaDuration(dailyMinutes) };
     });
@@ -107,13 +115,14 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
     // The workbook must carry application dates even if exported without the Horarios tab.
     const labelsByShift = new Map(choices.filter(choice => choice.source === "WORK").map(choice => [choice.shiftId, choice.label]));
     const hasDatedVariants = proposedVariants.every(entry => labelsByShift.has(entry.shiftId));
+    const hasUndatedWorkbookVariants = !hasDatedVariants && proposedVariants.length > 1 && !referencesOnly;
     const hasPaidBreak = (shiftId: string) => byShift.get(shiftId)?.segments.some(segment => segment.kind === "PAID_BREAK");
-    const workbookProposedSchedule = proposedVariants.length > 1
-      ? (referencesOnly ? "Referências: " : "Varia no mês: ") + proposedVariants.map(entry =>
-        entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "") + " " +
-        (hasDatedVariants ? labelsByShift.get(entry.shiftId) : entry.schedule)).join(" | ")
-      : proposedVariants.some(entry => hasPaidBreak(entry.shiftId)) ? proposedSchedule + WORKBOOK_PAID_BREAK_MARKER : proposedSchedule;
-    return { employee, cells, proposedSchedule, workbookProposedSchedule, proposedVariants };
+    const workbookProposedSchedule = hasDatedVariants && proposedVariants.length > 1
+      ? "Varia no mês: " + proposedVariants.map(entry => entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "")
+        + " " + labelsByShift.get(entry.shiftId)).join(" | ")
+      : hasUndatedWorkbookVariants ? "Sem trabalho com horário neste período"
+        : proposedVariants.some(entry => hasPaidBreak(entry.shiftId)) ? proposedSchedule + WORKBOOK_PAID_BREAK_MARKER : proposedSchedule;
+    return { employee, cells, proposedSchedule, workbookProposedSchedule, hasUndatedWorkbookVariants, proposedVariants };
   });
   const people = allPeople.filter(person => person.employee.planningEnabled !== false);
   const excluded = sortEmployees(employees.filter((employee) => employee.planningEnabled === false))
@@ -127,8 +136,10 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
   const restPeople = referencesOnly ? [] : sortRestEntries(people.filter(person => !restOmissions.has(person.employee.id)
     && !isRestPlanningExcludedRole(person.employee.role)));
   const hasCarriedHolidayRest = restPeople.some(person => person.cells.some(cell => cell.code === "FE*" || cell.code === "F*"));
+  const hasMixedWork = restPeople.some(person => person.cells.some(cell => cell.restCode === "T8h" || cell.restCode === "T9h"));
   const legend = referencesOnly ? "Referências de horários, sem grade diária."
-    : hasCarriedHolidayRest ? `${ESCALA_LEGEND} | ${CARRIED_HOLIDAY_REST_LEGEND}` : ESCALA_LEGEND;
+    : [ESCALA_LEGEND, hasMixedWork && "T8h = Trabalho de 8h | T9h = Trabalho de 9h",
+      hasCarriedHolidayRest && CARRIED_HOLIDAY_REST_LEGEND].filter(Boolean).join(" | ");
   return { dates, codes, people, hoursPeople, restPeople, excluded, legend, calendarLabel, holidayNotes };
 }
 

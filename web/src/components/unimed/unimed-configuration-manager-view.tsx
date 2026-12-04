@@ -5,11 +5,12 @@ import type { ReasonForm } from "./unimed-configuration-manager-model";
 import { UnimedConfigurationPriceHistory } from "./unimed-configuration-manager-price-history";
 import { UnimedConfigurationPlansSection } from "./unimed-configuration-manager-unimed-configuration-plans-section";
 import { UnimedExcelDevices } from "./unimed-excel-devices";
+import styles from "./unimed.module.css";
 
 type Model = ReturnType<typeof useUnimedConfigurationManagerController>;
 
 export function UnimedConfigurationManagerView({ model }: { model: Model }) {
-  const { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, Settings2, TextInput, Trash2, UnimedNoticeToast, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newPlanPrice, newReason, saveConfiguration, saving, setFeedback, setForm, updateAddon, updatePlan, updateReason } = model;
+  const { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, TextInput, Trash2, UnimedNoticeToast, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newPlanPrice, newReason, saveConfiguration, saving, setFeedback, setForm, updateAddon, updatePlan, updateReason } = model;
   if (loading) {
     return (
 <div className="grid min-h-[30rem] place-items-center" role="status">
@@ -31,17 +32,13 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
       value={{ errors: fieldErrors, clear: clearFieldError }}
     >
       <div className="space-y-6">
-        <header className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-7">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <header className={styles.managementHeader}>
+          <div className={styles.managementActions}>
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 py-1.5 text-xs font-black tracking-wide text-[color:var(--app-teal)] uppercase">
-                <Settings2 className="size-3.5" aria-hidden="true" />
-                Unimed · Administração
-              </div>
-              <h1 className="mt-4 text-3xl font-black tracking-tight text-[color:var(--app-fg)] sm:text-4xl">
+              <h1 className={styles.title}>
                 Configurações e valores
               </h1>
-              <p className="mt-3 max-w-3xl text-sm leading-6 text-[color:var(--app-muted)] sm:text-base">
+              <p className={styles.subtitle}>
                 O sistema mantém a tabela ativa e a competência anterior.
                 Valores financeiros usam duas casas decimais.
               </p>
@@ -50,7 +47,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
               type="button"
               onClick={() => void loadConfiguration()}
               disabled={saving}
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-black text-[color:var(--app-fg)] disabled:opacity-50"
+              className={styles.secondaryAction}
             >
               <RefreshCw className="size-4" aria-hidden="true" />
               Recarregar

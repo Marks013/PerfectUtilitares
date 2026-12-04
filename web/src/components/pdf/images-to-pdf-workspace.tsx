@@ -33,6 +33,7 @@ import { useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
+import { PdfWorkspaceError } from "./pdf-job-polling";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
 type ImageItem = {
@@ -92,11 +93,11 @@ function uploadImage(
       if (request.status >= 200 && request.status < 300) resolve();
       else
         reject(
-          new Error(readApiError(body, `Falha ao enviar ${file.name}.`)),
+          new PdfWorkspaceError(readApiError(body, `Falha ao enviar ${file.name}.`)),
         );
     });
     request.addEventListener("error", () =>
-      reject(new Error(`A conexão foi interrompida ao enviar ${file.name}.`)),
+      reject(new PdfWorkspaceError(`A conexão foi interrompida ao enviar ${file.name}.`)),
     );
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);
@@ -283,7 +284,7 @@ function ImagesToPdfWorkspaceSession() {
         | { job: { id: string } }
         | ApiError;
       if (!createResponse.ok || !("job" in createBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(createBody, "Não foi possível iniciar o trabalho."),
         );
       }
@@ -312,7 +313,7 @@ function ImagesToPdfWorkspaceSession() {
         | { job: JobResponse }
         | ApiError;
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(queueBody, "Não foi possível criar o PDF."),
         );
       }
@@ -331,7 +332,7 @@ function ImagesToPdfWorkspaceSession() {
           | { job: JobResponse }
           | ApiError;
         if (!response.ok || !("job" in body)) {
-          throw new Error(
+          throw new PdfWorkspaceError(
             readApiError(body, "Não foi possível acompanhar o trabalho."),
           );
         }
@@ -354,7 +355,7 @@ function ImagesToPdfWorkspaceSession() {
           body.job.status === "CANCELLED" ||
           body.job.status === "EXPIRED"
         ) {
-          throw new Error(
+          throw new PdfWorkspaceError(
             body.job.errorMessage ?? "O PDF não pôde ser criado.",
           );
         }
@@ -366,7 +367,7 @@ function ImagesToPdfWorkspaceSession() {
             : "Aguardando para criar o PDF",
         );
       }
-      throw new Error(
+      throw new PdfWorkspaceError(
         "A criação está levando mais tempo que o esperado. Tente novamente em instantes ou use menos imagens.",
       );
     } catch (caught) {
@@ -374,7 +375,7 @@ function ImagesToPdfWorkspaceSession() {
       setPhase("IDLE");
       setProgress(0);
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "Não foi possível criar o PDF.",
       );

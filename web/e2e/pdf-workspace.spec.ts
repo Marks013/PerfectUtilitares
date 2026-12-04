@@ -89,9 +89,20 @@ test.describe("organizer on touch screens", () => {
     document.addPage();
     document.addPage();
     await page.goto("/pdf/organizar");
-    await upload(page, Buffer.from(await document.save()));
-
+    await expect(page.getByRole("heading", { name: "Organizar páginas" })).toBeVisible();
+    const chooserPromise = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Adicionar PDFs" }).tap();
+    const chooser = await chooserPromise;
+    await chooser.setFiles({ name: "documento.pdf", mimeType: "application/pdf", buffer: Buffer.from(await document.save()) });
     const pages = page.getByRole("region", { name: "Páginas do documento" });
+    const toolbar = page.getByRole("group", { name: "Ações das páginas" });
+    const firstPage = pages.getByRole("button", { name: /^Selecionar página 1:/ });
+    await firstPage.tap();
+    await expect(firstPage).toHaveAttribute("aria-pressed", "true");
+    await expect(toolbar.getByRole("status")).toHaveText("1 página selecionada");
+    await expect(toolbar.getByRole("button", { name: "Duplicar" })).toBeVisible();
+    await toolbar.getByRole("button", { name: "Limpar seleção" }).tap();
+    await expect(firstPage).toHaveAttribute("aria-pressed", "false");
     const firstActions = pages.getByRole("button", { name: "Ações da página" }).first();
     await firstActions.tap();
     await pages.getByRole("button", { name: "Girar", exact: true }).tap();
@@ -112,5 +123,9 @@ test.describe("organizer on touch screens", () => {
     await expect(selection(1)).toBeVisible();
     await page.getByRole("button", { name: "Refazer", exact: true }).tap();
     await expect(selection(3)).toBeVisible();
+    const finish = page.getByRole("button", { name: "Finalizar PDF" });
+    await expect(finish).toBeEnabled();
+    expect((await finish.boundingBox())?.y).toBeGreaterThan((await pages.boundingBox())?.y ?? 0);
+    await expect.poll(() => page.evaluate(() => window.document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 });

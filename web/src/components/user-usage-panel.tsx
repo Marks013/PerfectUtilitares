@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Activity, CalendarDays, FileText, ImageIcon, TimerReset } from "lucide-react";
 import { useState } from "react";
+import styles from "./portal-admin.module.css";
 
 type UsagePeriod = "day" | "month" | "year";
 type UserStatus = "ACTIVE" | "BLOCKED" | "BANNED";
@@ -73,7 +74,7 @@ export function UserUsagePanel() {
     usage.data?.users.reduce((total, user) => total + user.total, 0) ?? 0;
 
   return (
-    <section className="app-radius-lg border app-border app-bg-card app-shadow">
+    <section className={styles.panel}>
       <div className="flex flex-col gap-4 border-b app-border p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
@@ -121,7 +122,7 @@ export function UserUsagePanel() {
           Atualizando os números...
         </div>
       ) : usage.isError ? (
-        <div className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <div role="alert" className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           {usage.error.message}
         </div>
       ) : (

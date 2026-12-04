@@ -1,191 +1,204 @@
 .photo-studio {
+  --photo-accent: var(--app-teal);
+  --photo-border: var(--app-border);
+  --photo-panel: var(--app-card);
+  --photo-radius: 0.75rem;
+  --photo-file-meta: var(--app-muted);
+  --photo-file-meta-active: oklch(92.2% 0 none);
+  padding: clamp(0.85rem, 2vw, 1.5rem);
+  border: 1px solid var(--photo-border);
+  border-radius: var(--photo-radius);
+  background: var(--photo-panel);
+}
+
+html[data-theme="light"] .photo-studio {
+  --photo-file-meta-active: var(--app-fg);
+}
+
+.photo-studio__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  border-bottom: 1px solid var(--photo-border);
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+}
+
+.photo-studio__header h1 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: clamp(1.8rem, 3vw, 2.7rem);
+  font-weight: 800;
+  line-height: 1.12;
+}
+
+.photo-studio__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(19rem, 0.36fr);
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.48fr);
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.photo-studio__body[data-has-files="true"] {
+  grid-template-columns: minmax(8.5rem, 0.47fr) minmax(0, 1.55fr) minmax(15rem, 0.9fr);
 }
 
 .photo-workbench,
-.photo-controls-panel {
-  border: 1px solid color-mix(in srgb, var(--app-fg) 12%, transparent);
-  border-radius: 2rem;
-  background: color-mix(in srgb, var(--app-card) 84%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.08),
-    var(--app-shadow);
+.photo-controls-panel,
+.photo-file-list {
+  min-width: 0;
+  border: 1px solid var(--photo-border);
+  border-radius: var(--photo-radius);
+  background: var(--app-surface);
+  padding: clamp(0.75rem, 1.5vw, 1.2rem);
 }
 
 .photo-workbench {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background:
-    radial-gradient(
-      circle at 88% 8%,
-      color-mix(in srgb, var(--app-teal) 9%, var(--app-card)),
-      transparent 28%
-    ),
-    linear-gradient(
-      145deg,
-      color-mix(in srgb, var(--app-card-raised) 92%, var(--app-card)),
-      color-mix(in srgb, var(--app-card) 98%, var(--app-surface))
-    );
-  padding: clamp(1rem, 2.2vw, 1.45rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
 }
 
-.photo-workbench::before {
-  content: none;
-}
-
-.photo-controls-panel {
-  align-self: start;
-  padding: clamp(1rem, 2vw, 1.3rem);
-}
-
-.photo-workbench__header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.photo-workbench__kicker {
-  margin: 0 0 0.45rem;
-  color: var(--app-gold);
-  font-size: 0.74rem;
-  font-weight: 950;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.photo-workbench__header h1 {
+.photo-workbench h2,
+.photo-controls-panel h2,
+.photo-file-list h2 {
   margin: 0;
   color: var(--app-fg);
-  font-size: clamp(2.25rem, 4.6vw, 4.8rem);
-  font-weight: 950;
-  letter-spacing: 0;
-  line-height: 0.94;
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  font-weight: 750;
+  line-height: 1.25;
 }
 
-.photo-size-pill {
-  border: 1px solid color-mix(in srgb, var(--app-teal) 42%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--app-teal) 14%, var(--app-card));
-  padding: 0.55rem 0.78rem;
-  color: var(--app-fg);
-  font-size: 0.78rem;
-  font-weight: 950;
-  white-space: nowrap;
-}
-
-.photo-upload-zone {
-  display: flex;
-  min-height: 5.4rem;
+.photo-upload-button {
+  position: relative;
   cursor: pointer;
-  align-items: center;
-  justify-content: center;
-  gap: 0.65rem;
-  border: 1px dashed color-mix(in srgb, var(--app-teal) 42%, var(--app-border));
-  border-radius: 1.35rem;
-  background: color-mix(in srgb, var(--app-surface) 70%, transparent);
-  color: var(--app-fg);
-  font-size: 0.95rem;
-  font-weight: 850;
-  transition:
-    border-color 180ms ease,
-    background-color 180ms ease,
-    transform 180ms ease;
 }
 
-.photo-upload-zone:hover {
-  border-color: color-mix(in srgb, var(--app-teal) 70%, transparent);
-  background: color-mix(in srgb, var(--app-teal) 12%, var(--app-surface));
-  transform: translateY(-1px);
+.photo-upload-button:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .photo-current-file,
 .photo-editor-toolbar,
-.photo-actions,
 .photo-file-list__header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .photo-current-file {
   justify-content: space-between;
-  border: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
-  border-radius: 1.2rem;
-  background: color-mix(in srgb, var(--app-surface) 72%, transparent);
-  padding: 0.85rem;
+}
+
+.photo-current-file > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.photo-current-file > div:first-child {
+  flex: 1 1 8rem;
+}
+
+.photo-editor-toolbar {
+  border-top: 1px solid var(--photo-border);
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
 }
 
 .photo-icon-button,
 .photo-mini-button,
 .photo-mode-button,
 .photo-primary-button,
-.photo-secondary-button {
+.photo-secondary-button,
+.photo-file-row__download {
   display: inline-flex;
+  min-height: 2.75rem;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  border-radius: 0.95rem;
-  font-weight: 850;
-  transition:
-    border-color 180ms ease,
-    background-color 180ms ease,
-    transform 180ms ease;
-}
-
-.photo-icon-button {
-  width: 2.35rem;
-  height: 2.35rem;
-  border: 1px solid color-mix(in srgb, var(--app-fg) 14%, transparent);
-  background: color-mix(in srgb, var(--app-card) 72%, transparent);
+  gap: 0.45rem;
+  border: 1px solid var(--photo-border);
+  border-radius: 0.5rem;
+  background: var(--app-card);
+  padding: 0.42rem 0.75rem;
   color: var(--app-fg);
-}
-
-.photo-mode-button,
-.photo-secondary-button,
-.photo-mini-button {
-  border: 1px solid color-mix(in srgb, var(--app-fg) 14%, transparent);
-  background: color-mix(in srgb, var(--app-card) 66%, transparent);
-  color: var(--app-fg);
-}
-
-.photo-mode-button {
-  min-height: 2.55rem;
-  padding: 0 0.9rem;
+  text-align: center;
   font-size: 0.86rem;
+  font-weight: 700;
 }
 
-.photo-mode-button--active,
+.photo-icon-button,
+.photo-file-row__download {
+  width: 2.75rem;
+  padding: 0;
+}
+
+.photo-mode-button--active {
+  border-color: var(--photo-accent);
+  background: color-mix(in srgb, var(--photo-accent) 17%, var(--app-card));
+}
+
 .photo-primary-button {
   border-color: transparent;
-  background: linear-gradient(
-    135deg,
-    var(--app-teal),
-    color-mix(in srgb, var(--app-gold) 35%, var(--app-teal))
-  );
+  background: var(--app-action-blue);
   color: var(--app-action-text);
+}
+
+.photo-studio :is(button, select, input, summary):focus-visible,
+.photo-upload-button:has(input:focus-visible) {
+  outline: 2px solid var(--photo-accent);
+  outline-offset: 3px;
+}
+
+.photo-studio :is(button, label.photo-upload-button):hover:not(:disabled) {
+  border-color: var(--photo-accent);
+}
+
+.photo-studio button:disabled {
+  opacity: 0.53;
+  cursor: not-allowed;
+}
+
+.photo-studio input[type="range"],
+.photo-studio input[type="checkbox"] {
+  accent-color: var(--photo-accent);
 }
 
 .photo-preview-stage {
   position: relative;
-  height: min(560px, 64dvh);
-  min-height: 340px;
+  height: clamp(18rem, 58dvh, 34rem);
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--app-fg) 12%, transparent);
-  border-radius: 1.45rem;
-  background:
-    radial-gradient(
-      circle at 50% 16%,
-      color-mix(in srgb, var(--app-teal) 12%, transparent),
-      transparent 36%
-    ),
-    var(--app-canvas);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  border: 1px solid var(--photo-border);
+  border-radius: 0.55rem;
+  background: var(--app-canvas);
+}
+
+.photo-preview-stage--empty {
+  display: grid;
+  height: auto;
+  min-height: 15rem;
+  justify-items: center;
+  place-content: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  color: var(--app-muted);
+  text-align: center;
+}
+
+.photo-zoom-control {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.65rem;
+  font-size: 0.875rem;
+}
+
+.photo-zoom-control input {
+  flex: 1;
+  min-width: 4rem;
 }
 
 .photo-work-progress {
@@ -226,7 +239,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--app-teal), var(--app-gold));
+  background: var(--photo-accent);
   transition: width 220ms ease;
 }
 
@@ -271,133 +284,128 @@
   white-space: nowrap;
 }
 
-.photo-file-list {
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--app-fg) 10%, transparent);
-  border-radius: 1.2rem;
-  background: color-mix(in srgb, var(--app-canvas) 20%, transparent);
-}
-
 .photo-file-list__header {
   justify-content: space-between;
-  border-bottom: 1px solid color-mix(in srgb, var(--app-fg) 9%, transparent);
-  background: color-mix(in srgb, var(--app-surface) 62%, transparent);
-  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--photo-border);
+  margin-bottom: 0.6rem;
+  padding-bottom: 0.6rem;
 }
 
-.photo-mini-button {
-  min-height: 2rem;
-  padding: 0 0.6rem;
-  font-size: 0.75rem;
+.photo-file-list__items {
+  display: grid;
+  gap: 0.65rem;
+  max-height: min(41rem, 70dvh);
+  overflow: auto;
+  padding: 0.25rem;
 }
 
 .photo-file-row {
   display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--app-fg) 8%, transparent);
-  padding: 0.85rem 1rem;
-  color: var(--app-muted);
-}
-
-.photo-file-row:last-child {
-  border-bottom: 0;
-}
-
-.photo-file-row:hover {
-  background: color-mix(in srgb, var(--app-fg) 5%, transparent);
-}
-
-.photo-file-row--active {
-  border-color: color-mix(in srgb, var(--app-teal) 52%, transparent);
-  background: color-mix(in srgb, var(--app-teal) 16%, var(--app-card));
-  color: var(--app-fg);
+  gap: 0.2rem 0.4rem;
 }
 
 .photo-file-row__select {
+  position: relative;
+  grid-column: 1 / -1;
+  display: grid;
   min-width: 0;
-  border: 0;
-  background: transparent;
-  color: color-mix(in srgb, var(--app-fg) 95%, transparent);
-  font: inherit;
-  font-weight: 800;
   overflow: hidden;
-  padding: 0;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  border: 1px solid var(--photo-border);
+  border-radius: 0.5rem;
+  background: var(--app-card);
+  text-align: start;
 }
 
 .photo-file-row--active .photo-file-row__select {
+  border-color: var(--photo-accent);
+  box-shadow: inset 0 0 0 1px var(--photo-accent);
+}
+
+.photo-file-row__thumbnail {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.photo-file-row__index {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.3rem;
+  border-radius: 0.35rem;
+  background: var(--app-card);
+  padding: 0.12rem 0.38rem;
   color: var(--app-fg);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.photo-file-row__name {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.35rem 0.45rem;
+  color: var(--app-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.76rem;
 }
 
 .photo-file-row__meta {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.45rem;
+  display: grid;
+  color: var(--photo-file-meta);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.photo-file-row--active .photo-file-row__meta {
+  color: var(--photo-file-meta-active);
 }
 
 .photo-file-row__meta small {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--app-teal) 22%, transparent);
-  color: inherit;
-  padding: 0.16rem 0.45rem;
-  font-size: 0.68rem;
-  font-weight: 900;
+  font-size: inherit;
 }
 
-.photo-file-row__download {
-  display: inline-flex;
-  height: 2rem;
-  width: 2rem;
+.photo-controls-panel :is(select, input[type="number"]) {
+  min-height: 2.75rem;
+  background: var(--app-card);
+}
+
+.photo-border-control {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
   align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--app-fg) 14%, transparent);
-  border-radius: 0.5rem;
-  background: color-mix(in srgb, var(--app-surface) 74%, transparent);
-  color: var(--app-fg);
-  transition:
-    border-color 150ms ease,
-    background 150ms ease;
+  gap: 0.65rem;
+  min-height: 2.75rem;
+  border-top: 1px solid var(--photo-border);
+  padding-top: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
-.photo-file-row__download:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--app-teal) 58%, transparent);
-  background: color-mix(in srgb, var(--app-teal) 14%, var(--app-card));
+.photo-border-control input {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-right: 0.15rem;
 }
 
-.photo-file-row__download:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
+.photo-actions {
+  display: grid;
+  gap: 0.55rem;
+  border-top: 1px solid var(--photo-border);
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
 }
 
-.photo-primary-button,
-.photo-secondary-button {
-  min-height: 2.85rem;
-  padding: 0 1rem;
-  white-space: nowrap;
+.photo-output-details {
+  margin-top: 0.85rem;
+  color: var(--app-muted);
+  font-size: 0.85rem;
 }
 
-.photo-primary-button:hover,
-.photo-secondary-button:hover,
-.photo-mode-button:hover,
-.photo-icon-button:hover,
-.photo-mini-button:hover {
-  transform: translateY(-1px);
-}
-
-.photo-primary-button:disabled,
-.photo-secondary-button:disabled,
-.photo-mode-button:disabled {
-  opacity: 0.58;
-  transform: none;
-}
-
-.photo-controls-panel h2 {
-  color: var(--app-fg);
+.photo-output-details summary {
+  min-height: 2.75rem;
+  padding-block: 0.65rem;
+  cursor: pointer;
 }

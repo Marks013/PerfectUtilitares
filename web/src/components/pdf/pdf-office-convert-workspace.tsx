@@ -16,7 +16,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { getPdfInputFileLimit } from "@/lib/pdf/constants";
-import { PdfJobUnavailableError, PdfOutputMissingError, pollPdfJob } from "./pdf-job-polling";
+import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
@@ -122,11 +122,11 @@ async function queueOfficeJob(jobId: string, signal: AbortSignal) {
     const response = await fetch(`/api/pdf/jobs/${jobId}/queue`, { method: "POST", signal });
     if (response.ok) return;
     const body: unknown = await response.json().catch(() => null);
-    throw new Error(readApiError(body, "Não foi possível iniciar a conversão. Retome o acompanhamento para conferir o mesmo trabalho."));
+    throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar a conversão. Retome o acompanhamento para conferir o mesmo trabalho."));
   } catch (error) {
     if (signal.aborted || !(error instanceof TypeError)) throw error;
     // A queue request with a lost response may already have succeeded.
-    throw new Error("A conexão caiu ao iniciar a conversão. Retome o acompanhamento para conferir o mesmo trabalho.");
+    throw new PdfWorkspaceError("A conexão caiu ao iniciar a conversão. Retome o acompanhamento para conferir o mesmo trabalho.");
   }
 }
 
@@ -159,7 +159,7 @@ async function createJob(operation: OfficeOperation, signal: AbortSignal) {
     | { job: { id: string } }
     | ApiError;
   if (!response.ok || !("job" in body)) {
-    throw new Error(readApiError(body, "Não foi possível iniciar a conversão."));
+    throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar a conversão."));
   }
   return body.job.id;
 }
@@ -201,13 +201,13 @@ function uploadFile({
         body = null;
       }
       reject(
-        new Error(
+        new PdfWorkspaceError(
           readApiError(body, `Não foi possível enviar “${file.name}”.`),
         ),
       );
     });
     request.addEventListener("error", () => {
-      reject(new Error("A conexão foi interrompida durante o envio."));
+      reject(new PdfWorkspaceError("A conexão foi interrompida durante o envio."));
     });
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);
@@ -309,7 +309,7 @@ function PdfOfficeConvertWorkspaceSession({
         onUpdate(job) {
           if (job.operation !== operation) {
             terminal = true;
-            throw new Error("Esta conversão pertence a outra ferramenta. Inicie uma conversão nesta página.");
+            throw new PdfWorkspaceError("Esta conversão pertence a outra ferramenta. Inicie uma conversão nesta página.");
           }
           terminal = job.status === "FAILED" || job.status === "CANCELLED" || job.status === "EXPIRED";
           if (job.status === "RUNNING") {
@@ -338,7 +338,7 @@ function PdfOfficeConvertWorkspaceSession({
         resumableJob.current = null;
         setOfficeJobReference(null);
       }
-      setError(caught instanceof Error ? caught.message : "Não foi possível acompanhar a conversão.");
+      setError(caught instanceof PdfWorkspaceError ? caught.message : "Não foi possível acompanhar a conversão.");
       setPhase(failed ? "FAILED" : "PAUSED");
     }
   }, [operation]);
@@ -405,7 +405,7 @@ function PdfOfficeConvertWorkspaceSession({
     } catch (caught) {
       if (signal.aborted) return;
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "A conversão não foi concluída. Confira se o documento abre normalmente e tente novamente.",
       );

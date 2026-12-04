@@ -2,7 +2,11 @@ import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } fro
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster";
-export type EscalaProblem = { message: string; explanation: string; tone: "error" | "warning"; action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated" };
+export type EscalaProblem = {
+  message: string; explanation: string; tone: "error" | "warning";
+  action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
+  diagnostic?: { operation: string; code?: string; status?: number; stage?: string };
+};
 
 export function generationBlockReason(workspace: EscalaWorkspace | null, options: {
   sessionLocked: boolean; revoked: boolean; allowed: boolean; busy: boolean; pending: boolean; unsavableEdit: boolean;
@@ -37,10 +41,11 @@ export function invalidatesCandidate(cause: unknown): boolean {
     || cause.code?.startsWith("ESCALA_PROPOSAL_") === true || cause.code === "ESCALA_ACCESS_REQUIRED");
 }
 
-export function toEscalaProblem(cause: unknown): EscalaProblem {
+export function toEscalaProblem(cause: unknown, operation = "Ação no planejamento"): EscalaProblem {
   const code = cause instanceof EscalaRequestError ? cause.code : undefined;
   const status = cause instanceof EscalaRequestError ? cause.status : 0;
-  const problem = (message: string, explanation: string, action?: EscalaRecoveryAction, actionLabel?: string): EscalaProblem => ({ message, explanation, tone: "error", ...(action ? { action, actionLabel } : {}) });
+  const diagnostic = { operation, code, status: status > 0 ? status : undefined };
+  const problem = (message: string, explanation: string, action?: EscalaRecoveryAction, actionLabel?: string): EscalaProblem => ({ message, explanation, tone: "error", diagnostic, ...(action ? { action, actionLabel } : {}) });
   if (status === 401 || code === "AUTH_REQUIRED" || code === "UNAUTHORIZED") return problem("Sua sessão terminou.", "Entre novamente nesta página. O rascunho permanece preservado e a revisão salva será conferida antes de retomar.", "login", "Liberar acesso novamente");
   if (code === "ESCALA_CONFIG_APPROVAL_REQUIRED" || code === "ESCALA_CONFIG_REVOKED") return problem(
     code === "ESCALA_CONFIG_REVOKED" ? "A configuração desta filial foi revogada." : "Este período precisa de uma configuração aprovada.",
@@ -101,6 +106,15 @@ export function generationSuccessNotice(result: import("./mass-generation").Gene
 }
 
 export function solverProblem(status: string, message = "", conflicts: EscalaGenerationConflict[] = [], evidence?: EscalaSolveResult["rejectionEvidence"], outcome?: EscalaSolveResult["outcome"]): EscalaProblem | null {
+  const problem = interpretSolverProblem(status, message, conflicts, evidence, outcome);
+  if (!problem) return null;
+  return { ...problem, diagnostic: {
+    operation: "Calcular proposta da filial", code: status,
+    stage: evidence === "PRECHECK" ? "Conferência de entrada" : evidence === "MODEL_PROOF" ? "Busca no modelo de escalas" : "Retorno da análise",
+  } };
+}
+
+function interpretSolverProblem(status: string, message: string, conflicts: EscalaGenerationConflict[], evidence?: EscalaSolveResult["rejectionEvidence"], outcome?: EscalaSolveResult["outcome"]): EscalaProblem | null {
   if (status === "OPTIMAL" || status === "FEASIBLE") return null;
   if (outcome?.kind === "SEARCH_UNFINISHED" && outcome.reason === "LOCAL_REPAIR_EXHAUSTED") return { outcome: "not-generated", tone: "warning", message: "O reparo local não encontrou uma proposta válida.", explanation: "A busca geral não foi iniciada. Confira as folgas e os bloqueios sem alterar a grade salva.", action: "roster", actionLabel: "Conferir dias na escala" };
   if (status === "UNKNOWN") return { outcome: "not-generated", tone: "warning", message: "O cálculo terminou sem uma proposta no tempo disponível.", explanation: "Isso não significa que a escala seja impossível. Tente gerar novamente; se repetir, confira os horários e bloqueios da equipe.", action: "generate", actionLabel: "Gerar novamente" };

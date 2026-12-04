@@ -16,7 +16,9 @@ export type PollablePdfJob<TArtifact> = {
 
 type ApiError = { error?: { message?: string } };
 
-export class PdfOutputMissingError extends Error {
+export class PdfWorkspaceError extends Error {}
+
+export class PdfOutputMissingError extends PdfWorkspaceError {
   constructor() {
     super(
       "Não conseguimos concluir este arquivo. Abra-o novamente e tente outra vez. Se o problema continuar, fale com o suporte.",
@@ -25,7 +27,7 @@ export class PdfOutputMissingError extends Error {
   }
 }
 
-export class PdfJobUnavailableError extends Error {
+export class PdfJobUnavailableError extends PdfWorkspaceError {
   constructor() {
     super("Este processamento não está mais disponível. Inicie outro com os arquivos desejados.");
     this.name = "PdfJobUnavailableError";
@@ -92,7 +94,7 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
           (body as ApiError).error?.message ??
           "Não foi possível consultar o processamento.";
         if (response.status < 500 && response.status !== 408 && response.status !== 429) {
-          throw new Error(message);
+          throw new PdfWorkspaceError(message);
         }
         throw new TypeError(message);
       }
@@ -111,7 +113,7 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
         body.job.status === "CANCELLED" ||
         body.job.status === "EXPIRED"
       ) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           body.job.errorMessage ??
             "Não foi possível concluir o processamento. Confira o arquivo e tente novamente.",
         );

@@ -14,6 +14,7 @@ import {
   UnimedEmailDeliveryUncertainError,
   UnimedEmailInProgressError,
 } from "@/lib/unimed/email";
+import { getUnimedEmailServiceFailure } from "@/lib/unimed/email-feedback";
 import { UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED } from "@/lib/unimed/email-reconciliation";
 import { unimedEmailRequestSchema, zodIssueDetails } from "@/lib/unimed/schema";
 
@@ -105,38 +106,12 @@ export async function POST(request: Request) {
         "O beneficiário não possui CPF válido ou não pertence às duas competências disponíveis.",
       );
     }
-    if (code === "SMTP_NOT_CONFIGURED") {
-      return jsonError(
-        503,
-        "SMTP_NOT_CONFIGURED",
-        "Configure SMTP_USER, SMTP_PASSWORD e SMTP_FROM_EMAIL no servidor.",
-      );
-    }
-    if (code === "SMTP_AUTH_ERROR") {
-      return jsonError(
-        503,
-        "SMTP_AUTH_ERROR",
-        "O Gmail recusou a autenticação. Gere uma nova senha de aplicativo e confira SMTP_USER e SMTP_PASSWORD.",
-      );
-    }
-    if (code === "SMTP_CONNECTION_ERROR") {
-      return jsonError(
-        503,
-        "SMTP_CONNECTION_ERROR",
-        "Não foi possível conectar ao servidor SMTP. Confira host, porta 465, TLS e a saída de rede do container.",
-      );
-    }
-    if (code === "SMTP_RECIPIENT_ERROR") {
-      return jsonError(
-        502,
-        "SMTP_RECIPIENT_ERROR",
-        "O servidor SMTP recusou um dos destinatários configurados.",
-      );
-    }
+    const failure = getUnimedEmailServiceFailure(code);
     return jsonError(
-      503,
-      "UNIMED_EMAIL_FAILED",
-      "O servidor SMTP não confirmou o envio. Consulte o registro do container e tente novamente.",
+      failure.status,
+      failure.publicCode,
+      failure.message,
+      access.accessLevel === "ADMIN" ? { diagnosticCode: failure.diagnostic.code } : undefined,
     );
   }
 }

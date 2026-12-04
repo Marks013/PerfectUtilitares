@@ -252,6 +252,7 @@ export async function applyReplacement(page: Page, panel: Locator, purpose: Impo
 export async function prepareBasicExport(
   page: Page, workspace: Pick<EscalaWorkspace, "id" | "revision">, format: "PDF" | "XLSX",
 ): Promise<Buffer> {
+  await openEscalasArea(page, "files");
   const matches = ({ pathname, searchParams }: URL) => pathname === "/api/escalas/export"
     && searchParams.get("id") === workspace.id && searchParams.get("revision") === String(workspace.revision)
     && searchParams.get("format") === format.toLowerCase() && searchParams.get("mode") === "both"

@@ -10,8 +10,8 @@ import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 async function openOperationalReports(page: Page) {
-  await openEscalasArea(page, "roster");
-  const reports = page.locator("#escala-area-roster #escala-area-reports");
+  await openEscalasArea(page, "files");
+  const reports = page.locator("#escala-area-files #escala-area-reports");
   if (!await reports.evaluate(element => (element as HTMLDetailsElement).open)) {
     await reports.locator(":scope > summary").click();
   }

@@ -389,7 +389,7 @@ describe("branch-wide proposal preparation", () => {
   it("exports the effective proposed daily target without administrative verification tabs", async () => {
     const input = fixture("2028-01-03", 42);
     const validation = validateEscala(input);
-    const bytes = exportEscalaXlsx({ id: "w", revision: 1, status: "DRAFT", input, validation, canEdit: true, canPublish: true, updatedAt: "2028-01-03" });
+    const bytes = exportEscalaXlsx({ id: "w", revision: 1, status: "DRAFT", input, validation, canEdit: true, canPublish: true, updatedAt: "2028-01-03" }, "hours");
     const archive = unzipSync(bytes);
     const rows = await readSheet(Buffer.from(bytes), "Horarios");
     expect(exportedDurationMinutes(rows.find(row => row[1] === "0001")?.[7])).toBe(480);

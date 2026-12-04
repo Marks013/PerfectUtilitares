@@ -97,7 +97,8 @@ describe("branch-scoped display permissions", () => {
     mocked.model.mockReturnValue({ input: workspace.input, workspace, workspaces: [workspace], canCreate: true, canEdit: true,
       busy: "", notice: "", error: "", dirty: false, localBackup: true, saveState: "saved", validation: workspace.validation });
     const html = contextMarkup(operator, <EscalasWorkspace />);
-    expect(html).toContain("Montar escala"); expect(html).toContain("Horários, folgas e arquivos");
+    expect(html).toContain("Montar escala");
+    for (const area of ["Folgas", "Horários", "Arquivos"]) expect(html).toContain(`>${area}</button>`);
     expect(html).toContain("O que gerar?");
     expect(html).not.toContain("Importar ou atualizar arquivos"); expect(html).not.toContain("Relatórios e gráficos PDF");
     expect(html).toContain("Fechamento da loja e dias de 8h/9h"); expect(html).not.toContain("Configurações da filial</button>");

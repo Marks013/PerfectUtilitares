@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { useUnimedCalculationWorkspaceController } from "./unimed-calculation-workspace";
 import { UnimedCalculationFeedback } from "./unimed-calculation-feedback";
 import { UnimedEmailFeedback } from "./unimed-email-feedback";
+import styles from "./unimed.module.css";
 
 type Model = ReturnType<typeof useUnimedCalculationWorkspaceController>;
 
 export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
   const [focusRequest, setFocusRequest] = useState(0);
-  const { AlertCircle, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, ArrowRight, Building2, Calculator, CircleDollarSign, FileText, Loader2, Mail, Printer, ResultMetric, RotateCcw, UnimedCalculationIdentificationSection, UnimedCalculationMovementSection, UnimedCalculationValuesSection, UnimedPrintSummary, apiError, blurDependentMoney, blurMoney, calculate, clearSelectedBeneficiary, dataCompetency, documentError, documentNotice, documentProgress, documentReady, documentRequired, emailConfirmed, emailDialogOpen, emailError, errors, form, formId, formatCompetencyResult, formatMoneyResult, generateDocument, includePayrollLoans, isCalculating, isGeneratingDocument, isSendingEmail, openGeneratedDocument, payrollLoans, reasons, resetWorkspace, result, selectBeneficiary, selectedBeneficiary, selectedReason, sendEmail, setEmailDialogOpen, updateDependent, updateExclusionDate, updateForm, updateHolder, updatePayrollLoansPrintPreference } = model;
-  const activeError = apiError ?? documentError ?? emailError;
+  const { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, ArrowRight, Calculator, FileText, Loader2, Mail, Printer, ResultMetric, RotateCcw, UnimedCalculationIdentificationSection, UnimedCalculationMovementSection, UnimedCalculationValuesSection, UnimedPrintSummary, apiError, blurDependentMoney, blurMoney, calculate, clearSelectedBeneficiary, dataCompetency, documentError, documentNotice, documentProgress, documentReady, documentRequired, emailConfirmed, emailDialogOpen, emailError, errors, form, formId, formatCompetencyResult, formatMoneyResult, generateDocument, includePayrollLoans, isCalculating, isGeneratingDocument, isSendingEmail, openGeneratedDocument, payrollLoans, reasons, resetWorkspace, result, selectBeneficiary, selectedBeneficiary, selectedReason, sendEmail, setEmailDialogOpen, updateDependent, updateExclusionDate, updateForm, updateHolder, updatePayrollLoansPrintPreference } = model;
   const documentProgressLabel =
     documentProgress < 15
       ? "Preparando documento"
@@ -20,40 +21,8 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
           ? "Validando o arquivo"
           : "Finalizando PDF";
   return (
-<div className="unimed-sheet-workspace">
-      <header className="unimed-sheet-header border border-[color:var(--app-border)]">
-        <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
-          <Building2 className="size-6 shrink-0" aria-hidden="true" />
-          <div>
-            <h1 className="text-xl font-black tracking-wide sm:text-2xl">
-              CÁLCULO UNIMED
-            </h1>
-            <p className="text-xs font-semibold sm:text-sm">
-              Ficha de exclusão, conferência financeira e documentos
-            </p>
-          </div>
-        </div>
-      </header>
-
-      {activeError ? (
-        <div
-          className="mx-3 mt-3 flex items-start gap-3 rounded-xl border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-3 text-sm text-[color:var(--app-fg)] sm:mx-5"
-          role="alert"
-        >
-          <AlertCircle
-            className="mt-0.5 size-5 shrink-0 text-[color:var(--app-coral)]"
-            aria-hidden="true"
-          />
-          <p className="font-semibold leading-5">{activeError}</p>
-        </div>
-      ) : null}
-
-      <div className="unimed-sheet-column-bar" aria-hidden="true">
-        <span>COLABORADOR</span>
-        <span>MOVIMENTO</span>
-        <span>VALORES DO PLANO</span>
-        <span>RESULTADO</span>
-      </div>
+    <div className={styles.calculation}>
+      <h1 className={styles.title}>Cálculo de exclusão</h1>
 
       <form
         id={formId}
@@ -62,9 +31,9 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
           setFocusRequest((current) => current + 1);
         }}
         noValidate
-        className="unimed-sheet-form grid items-start xl:grid-cols-[minmax(0,1.35fr)_minmax(22rem,0.65fr)]"
+        className={styles.calculationGrid}
       >
-        <div className="unimed-sheet-input-grid">
+        <div className={styles.inputPanel}>
           <UnimedCalculationIdentificationSection
             form={form}
             errors={errors}
@@ -82,36 +51,52 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
             updateExclusionDate={updateExclusionDate}
           />
 
-          <UnimedCalculationValuesSection
-            form={form}
+          <details className={styles.disclosure}>
+            <summary>
+              Valores e dependentes
+              <ChevronDown className="size-4 shrink-0" aria-hidden="true" />
+            </summary>
+            <UnimedCalculationValuesSection
+              form={form}
+              errors={errors}
+              selectedBeneficiary={selectedBeneficiary}
+              isCalculating={isCalculating}
+              updateForm={updateForm}
+              updateHolder={updateHolder}
+              blurMoney={blurMoney}
+              updateDependent={updateDependent}
+              blurDependentMoney={blurDependentMoney}
+            />
+          </details>
+          <UnimedCalculationFeedback
             errors={errors}
-            selectedBeneficiary={selectedBeneficiary}
-            isCalculating={isCalculating}
-            updateForm={updateForm}
-            updateHolder={updateHolder}
-            blurMoney={blurMoney}
-            updateDependent={updateDependent}
-            blurDependentMoney={blurDependentMoney}
+            message={apiError ?? documentError}
+            focusRequest={focusRequest}
           />
+          <div className={styles.formActions}>
+            <button
+              type="submit"
+              disabled={isCalculating || isGeneratingDocument}
+              className={styles.primaryAction}
+            >
+              {isCalculating ? (
+                <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
+              ) : (
+                <Calculator className="size-4" aria-hidden="true" />
+              )}
+              {isCalculating ? "Calculando…" : result ? "Recalcular exclusão" : "Calcular exclusão"}
+            </button>
+            <button type="button" onClick={resetWorkspace} disabled={isCalculating} className={styles.secondaryAction}>
+              <RotateCcw className="size-4" aria-hidden="true" />
+              Limpar formulário
+            </button>
+          </div>
         </div>
 
-        <aside className="unimed-sheet-output-grid">
-          <section className="unimed-sheet-panel border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 sm:p-5">
-            <div className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
-                <Calculator className="size-5" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-lg font-black text-[color:var(--app-fg)]">
-                  4. Resultado financeiro
-                </h2>
-                <p className="mt-1 text-sm text-[color:var(--app-muted)]">
-                  Resultado sempre exibido com duas casas decimais.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-4" aria-live="polite">
+        <div className={styles.outputPanel}>
+          <section className={styles.resultPanel} aria-labelledby="unimed-result-title">
+            <h2 id="unimed-result-title" className={styles.panelTitle}>Resultado financeiro</h2>
+            <div className={styles.resultContent} aria-live="polite" aria-busy={isCalculating}>
               {result ? (
                 <div>
                   <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
@@ -191,125 +176,91 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                   </div>
                 </div>
               ) : (
-                <div className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] p-6 text-center">
-                  <div>
-                    <CircleDollarSign
-                      className="mx-auto size-9 text-[color:var(--app-subtle)]"
-                      aria-hidden="true"
-                    />
-                    <h3 className="mt-3 font-black text-[color:var(--app-fg)]">
-                      Aguardando cálculo
-                    </h3>
-                    <p className="mt-2 text-sm leading-6 text-[color:var(--app-muted)]">
-                      Preencha identificação, regra e valores. Nenhum preço será
-                      preenchido por suposição.
-                    </p>
-                  </div>
+                <div className={styles.emptyResult}>
+                  <h3>{isCalculating ? "Calculando exclusão…" : "Aguardando cálculo"}</h3>
+                  <p>{isCalculating ? "Aguarde a conferência dos valores." : "Preencha os dados para calcular."}</p>
                 </div>
               )}
             </div>
 
-            <div className="mt-5 grid gap-3">
-              <UnimedCalculationFeedback
-                errors={errors}
-                message={apiError ?? documentError}
-                focusRequest={focusRequest}
-              />
-              <button
-                type="submit"
-                disabled={
-                  isCalculating || isGeneratingDocument
-                }
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-5 py-3 text-sm font-black text-[color:var(--app-action-text)] shadow-[0_14px_32px_rgba(20,184,166,0.22)] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60"
-              >
-                {isCalculating ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Calculator className="size-4" aria-hidden="true" />
-                )}
-                {result ? "Recalcular exclusão" : "Calcular exclusão"}
-              </button>
-              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-bold text-[color:var(--app-fg)]">
-                <input
-                  type="checkbox"
-                  checked={includePayrollLoans}
-                  onChange={(event) =>
-                    updatePayrollLoansPrintPreference(event.target.checked)
-                  }
-                  className="size-4 shrink-0 accent-[color:var(--app-teal)]"
-                />
-                <span>Incluir Empréstimo Consignado no PDF</span>
-              </label>
-              <button
-                type="button"
-                onClick={resetWorkspace}
-                disabled={isCalculating}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-teal)] disabled:opacity-50"
-              >
-                <RotateCcw className="size-4" aria-hidden="true" />
-                Limpar formulário
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                disabled={!result || isCalculating}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-gold)] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Printer className="size-4" aria-hidden="true" />
-                Imprimir duas vias
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (documentReady) {
-                    openGeneratedDocument();
-                    return;
-                  }
-                  await generateDocument();
-                  setFocusRequest((current) => current + 1);
-                }}
-                disabled={
-                  !result ||
-                  !selectedBeneficiary ||
-                  !documentRequired ||
-                  isGeneratingDocument
-                }
-                aria-busy={isGeneratingDocument}
-                className="relative inline-flex min-h-11 w-full overflow-hidden rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-teal)] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {isGeneratingDocument ? (
-                  <span
-                    className="absolute inset-y-0 left-0 bg-[color:var(--app-teal-soft)] transition-[width] duration-500 ease-out"
-                    style={{ width: `${documentProgress}%` }}
-                    role="progressbar"
-                    aria-label="Progresso da geração do documento"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={documentProgress}
-                  />
-                ) : null}
-                <span className="relative z-10 inline-flex items-center justify-center gap-2">
-                  {isGeneratingDocument ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : (
-                    <FileText className="size-4" aria-hidden="true" />
-                  )}
-                  {isGeneratingDocument
-                    ? `${documentProgressLabel} (${Math.max(1, documentProgress)}%)`
-                    : documentReady
-                      ? "Abrir PDF em nova aba"
-                      : "Gerar documento obrigatório"}
-                </span>
-              </button>
-              {documentNotice ? (
-                <p className="text-xs font-semibold leading-5 text-[color:var(--app-muted)]" role="status">
-                  {documentNotice}
-                </p>
-              ) : null}
-            </div>
+            <section className={styles.documents} aria-labelledby="unimed-documents-title">
+              <h3 id="unimed-documents-title">Documento</h3>
+              {result ? (
+                <>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-bold text-[color:var(--app-fg)]">
+                    <input
+                      type="checkbox"
+                      checked={includePayrollLoans}
+                      onChange={(event) =>
+                        updatePayrollLoansPrintPreference(event.target.checked)
+                      }
+                      className="size-4 shrink-0 accent-[color:var(--app-teal)]"
+                    />
+                    <span>Incluir Empréstimo Consignado no PDF</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    disabled={!result || isCalculating}
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-gold)] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Printer className="size-4" aria-hidden="true" />
+                    Imprimir duas vias
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (documentReady) {
+                        openGeneratedDocument();
+                        return;
+                      }
+                      await generateDocument();
+                      setFocusRequest((current) => current + 1);
+                    }}
+                    disabled={
+                      !result ||
+                      !selectedBeneficiary ||
+                      !documentRequired ||
+                      isGeneratingDocument
+                    }
+                    aria-busy={isGeneratingDocument}
+                    className="relative inline-flex min-h-11 w-full overflow-hidden rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-5 py-2.5 text-sm font-black text-[color:var(--app-fg)] transition hover:border-[color:var(--app-teal)] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {isGeneratingDocument ? (
+                      <span
+                        className="absolute inset-y-0 left-0 bg-[color:var(--app-teal-soft)] transition-[width] duration-500 ease-out"
+                        style={{ width: `${documentProgress}%` }}
+                        role="progressbar"
+                        aria-label="Progresso da geração do documento"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={documentProgress}
+                      />
+                    ) : null}
+                    <span className="relative z-10 inline-flex items-center justify-center gap-2">
+                      {isGeneratingDocument ? (
+                        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <FileText className="size-4" aria-hidden="true" />
+                      )}
+                      {isGeneratingDocument
+                        ? `${documentProgressLabel} (${Math.max(1, documentProgress)}%)`
+                        : documentReady
+                          ? "Abrir PDF em nova aba"
+                          : "Gerar documento obrigatório"}
+                    </span>
+                  </button>
+                  {documentNotice ? (
+                    <p className="text-xs font-semibold leading-5 text-[color:var(--app-muted)]" role="status">
+                      {documentNotice}
+                    </p>
+                  ) : null}
+                </>
+              ) : <p className={styles.unavailable}>Disponível após o cálculo</p>}
+            </section>
           </section>
 
-          <section className="unimed-sheet-panel border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 sm:p-5">
+          {result ? <section className={styles.noticePanel}>
             <div className="flex items-start gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-coral)]">
                 <Mail className="size-5" aria-hidden="true" />
@@ -342,9 +293,9 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
                   : "Selecione um beneficiário na pesquisa para liberar o envio."}
               </p>
             ) : null}
-            <UnimedEmailFeedback sent={emailConfirmed} error={emailError} />
-          </section>
-        </aside>
+            {!emailDialogOpen ? <UnimedEmailFeedback sent={emailConfirmed} error={emailError} /> : null}
+          </section> : null}
+        </div>
       </form>
 
       <AlertDialog open={emailDialogOpen} onOpenChange={setEmailDialogOpen}>
@@ -394,14 +345,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
               </dd>
             </div>
           </dl>
-          {emailError ? (
-            <p
-              className="mt-4 rounded-xl border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-3 text-sm font-semibold text-[color:var(--app-fg)]"
-              role="alert"
-            >
-              {emailError}
-            </p>
-          ) : null}
+          <UnimedEmailFeedback sent={false} error={emailError} />
           <AlertDialogFooter>
             <AlertDialogCancel
               disabled={isSendingEmail}

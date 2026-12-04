@@ -136,12 +136,14 @@ type ApiErrorBody = {
 };
 
 export async function getErrorMessage(response: Response) {
+  if (response.status === 429) return "Aguarde alguns instantes antes de tentar novamente.";
+  if (response.status >= 500) return "O serviço está indisponível. Tente novamente em instantes.";
   try {
     const data = (await response.json()) as ApiErrorBody;
     if (typeof data.error === "string") return data.error;
-    return data.error?.message ?? "Falha ao validar jornada";
+    return data.error?.message ?? "Não foi possível concluir a operação. Tente novamente.";
   } catch {
-    return "Falha ao validar jornada";
+    return "Não foi possível concluir a operação. Tente novamente.";
   }
 }
 
@@ -294,12 +296,13 @@ function ResultDetails({
   intervalLabel?: string;
 }) {
   const details = [
-    ["Duração", result.duracaoCalculada ?? "-"],
-    ["Código", result.codigo ?? "-"],
-    [intervalLabel, result.intervalo ?? "-"],
-    ["Horas semanais", result.horasSemanais ?? "-"],
-    ["Horas mensais", result.horasMensais ?? "-"],
-  ];
+    ["Total trabalhado", result.duracaoCalculada],
+    [intervalLabel, result.intervalo],
+    ["Código", result.codigo],
+    ["Horas semanais", result.horasSemanais],
+    ["Horas mensais", result.horasMensais],
+  ].filter(([, value]) => value != null);
+  if (details.length === 0) return null;
 
   return (
     <dl className="jornada-result-details">
@@ -329,14 +332,12 @@ export function ResultCard({
 
   return (
     <div className="jornada-result-card" data-valid={result.valido}>
-      <div className="jornada-result-card__heading">
-        <span className="jornada-result-card__icon">
-          <Icon className="size-4" aria-hidden="true" />
-        </span>
-        <span>{title}</span>
-      </div>
+      <h3 className="jornada-result-card__heading">{title}</h3>
       <div className="jornada-result-card__message">
-        <p>{primary}</p>
+        <p className="jornada-result-card__notice">
+          <Icon className="size-5 shrink-0" aria-hidden="true" />
+          <span>{primary}</span>
+        </p>
         {secondary.length > 0 ? (
           <ul>
             {secondary.map((line) => (

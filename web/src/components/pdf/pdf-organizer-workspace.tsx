@@ -46,7 +46,7 @@ import {
   type MouseEvent,
 } from "react";
 import { useDropzone } from "react-dropzone";
-import { isAbortError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
+import { isAbortError, PdfWorkspaceError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
 import { PdfVisualCropEditor } from "@/components/pdf/pdf-visual-crop-editor";
 import { cropWorkspacePages } from "./pdf-organizer-crop";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
@@ -174,12 +174,12 @@ export function usePdfOrganizerWorkspaceController({
         const body = (await response.json()) as
           { job: RecoverableJob } | ApiError;
         if (!response.ok || !("job" in body)) {
-          throw new Error(
+          throw new PdfWorkspaceError(
             readApiError(body, "Não foi possível reabrir esta organização."),
           );
         }
         if (body.job.status !== "DRAFT" || body.job.operation !== operation) {
-          throw new Error(
+          throw new PdfWorkspaceError(
             "Esta organização expirou. Adicione os PDFs novamente para continuar.",
           );
         }
@@ -200,7 +200,7 @@ export function usePdfOrganizerWorkspaceController({
           (artifact) => artifact.kind === "INPUT" && artifactIds.has(artifact.id),
         );
         if (!savedPages.length || !inputs.length) {
-          throw new Error("Rascunho não possui páginas salvas.");
+          throw new PdfWorkspaceError("Rascunho não possui páginas salvas.");
         }
 
         const inputNames = new Map(
@@ -268,7 +268,7 @@ export function usePdfOrganizerWorkspaceController({
       } catch (caught) {
         if (signal.aborted) return;
         setError(
-          caught instanceof Error
+          caught instanceof PdfWorkspaceError
             ? caught.message
             : "Não foi possível reabrir esta organização.",
         );
@@ -324,7 +324,7 @@ export function usePdfOrganizerWorkspaceController({
       } catch (caught) {
         if (signal.aborted) return;
         setError(
-          caught instanceof Error
+          caught instanceof PdfWorkspaceError
             ? caught.message
             : "Não foi possível abrir os arquivos selecionados.",
         );
@@ -335,13 +335,15 @@ export function usePdfOrganizerWorkspaceController({
     [commitPages, jobId, operation],
   );
 
-  const { getInputProps, getRootProps, isDragActive, fileRejections } =
+  const { getInputProps, getRootProps, isDragActive, fileRejections, open } =
     useDropzone({
       onDrop,
       accept: { "application/pdf": [".pdf"] },
       maxFiles: 20,
       maxSize: 100 * 1024 * 1024,
       disabled: Boolean(upload) || processingLocked,
+      noClick: true,
+      noKeyboard: true,
     });
 
   useEffect(() => {
@@ -358,7 +360,7 @@ export function usePdfOrganizerWorkspaceController({
     // Keep the final snapshot after any autosave already in flight.
     const save = manifestSave.current.catch(() => undefined).then(async () => {
     if (!jobId || !pagesToSave.length) {
-      throw new Error("Adicione ao menos uma página ao documento.");
+      throw new PdfWorkspaceError("Adicione ao menos uma página ao documento.");
     }
     setSaveState("saving");
     const response = await fetch(`/api/pdf/jobs/${jobId}`, {
@@ -383,7 +385,7 @@ export function usePdfOrganizerWorkspaceController({
     if (!response.ok) {
       const body = (await response.json()) as ApiError;
       setSaveState("error");
-      throw new Error(
+      throw new PdfWorkspaceError(
         readApiError(body, "Não foi possível salvar a organização."),
       );
     }
@@ -482,7 +484,7 @@ export function usePdfOrganizerWorkspaceController({
       setError(null);
     } catch (caught) {
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "Não foi possível aplicar o recorte. Tente novamente.",
       );
@@ -559,7 +561,7 @@ export function usePdfOrganizerWorkspaceController({
             cropMargins, documents.current)
         : pages;
       if (operation === "CROP" && !finalPages.some((page) => page.crop)) {
-        throw new Error("Ajuste a área de recorte antes de salvar o PDF.");
+        throw new PdfWorkspaceError("Ajuste a área de recorte antes de salvar o PDF.");
       }
       if (controller.signal.aborted || lifetime.current.signal.aborted) return;
       if (finalPages !== pages) {
@@ -577,7 +579,7 @@ export function usePdfOrganizerWorkspaceController({
       if (controller.signal.aborted) return;
 
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(queueBody, "Não foi possível iniciar o processamento."),
         );
       }
@@ -619,7 +621,7 @@ export function usePdfOrganizerWorkspaceController({
       const firstOutput = outputs[0];
 
       if (!firstOutput) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           "Não conseguimos gerar o arquivo. Confira se os PDFs abrem normalmente e tente novamente.",
         );
       }
@@ -636,7 +638,7 @@ export function usePdfOrganizerWorkspaceController({
         status: "FAILED",
       }));
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "Não foi possível concluir o PDF.",
       );
@@ -659,7 +661,7 @@ export function usePdfOrganizerWorkspaceController({
     setCropPending(true);
   }
 
-    return { jpgOptions, setJpgOptions, Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPending, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins: updateCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload };
+    return { jpgOptions, setJpgOptions, Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPending, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, open, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins: updateCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload };
 }
 
 function OrganizerContent(props: Parameters<typeof usePdfOrganizerWorkspaceController>[0]) {

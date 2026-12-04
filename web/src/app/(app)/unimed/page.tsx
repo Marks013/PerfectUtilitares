@@ -27,7 +27,7 @@ export default async function UnimedPage() {
 
   return (
     <>
-      <UnimedModuleNav showManagement={canManage} accessRole={session.role} />
+      <UnimedModuleNav current="calculo" showManagement={canManage} accessRole={session.role} />
       <UnimedCalculationWorkspace
         reasons={configuration.reasons.map((reason) => ({
           code: reason.code,

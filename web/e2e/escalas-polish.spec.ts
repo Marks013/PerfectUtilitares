@@ -51,11 +51,13 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await openEscalasArea(page, "roster");
     const roster = page.getByRole("region", { name: "Grade mensal da filial", exact: true });
-    await page.getByLabel("Visualização da escala", { exact: true }).selectOption("rest");
     await expect(roster.getByRole("row").filter({ hasText: "Aprendiz Teste" })).toHaveCount(0);
     await expect(roster.getByRole("row").filter({ hasText: "Encarregado Teste" })).toHaveCount(1);
-    await page.getByLabel("Visualização da escala", { exact: true }).selectOption("hours");
-    const names = await roster.locator('tbody th[scope="row"]').allTextContents();
+    await openEscalasArea(page, "hours");
+    const hours = page.getByRole("region", { name: "Tabela de horários da filial", exact: true });
+    const order = hours.getByLabel("Ordenar por", { exact: true });
+    await expect(order).toHaveValue("schedule");
+    const names = await hours.locator('tbody th[scope="row"]').allTextContents();
     const savedResponse = await page.request.get("/api/escalas?id=" + created.id);
     expect(savedResponse.status()).toBe(200);
     const saved: EscalaWorkspace = await savedResponse.json();
@@ -95,7 +97,12 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     expect(names.findIndex(text => text.includes("Zoe Horário"))).toBeLessThan(names.findIndex(text => text.includes("Ana Horário")));
     expect(names.findIndex(text => text.includes("Ana Horário"))).toBeLessThan(names.findIndex(text => text.includes("Bia Horário")));
     expect(names.findIndex(text => text.includes("Bia Horário"))).toBeLessThan(names.findIndex(text => text.includes("Aline Horário Tarde")));
-    await page.getByLabel("Visualização da escala", { exact: true }).selectOption("rest");
+    await order.selectOption({ label: "Setor, nome" });
+    const alphabetical = ["Aline Horário Tarde", "Ana Horário", "Bia Horário", "Zoe Horário", "Encarregado Teste", "Lia Setor"];
+    await expect(hours.locator('tbody th[scope="row"]')).toHaveText(alphabetical.map(name => new RegExp(name)));
+    await openEscalasArea(page, "roster");
+    await expect(roster.getByLabel("Ordenar por", { exact: true })).toHaveValue("name");
+    await expect(roster.locator('tbody th[scope="row"]')).toHaveText(alphabetical.map(name => new RegExp(name)));
     const managerRow = roster.getByRole("row").filter({ hasText: "Encarregado Teste" });
     expect(await managerRow.getByText("ENC", { exact: true }).count()).toBeGreaterThan(0);
     for (const width of [375, 768, 1280]) {
@@ -108,6 +115,8 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     if (process.env.E2E_VISUAL_REVIEW === "1") {
       await roster.scrollIntoViewIfNeeded();
       console.log("SYNTHETIC_UI_PNG:" + (await page.screenshot({ fullPage: false })).toString("base64"));
+      await openEscalasArea(page, "files");
+      await expect(page.getByText("Ordenação das linhas: setor e nome.", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Gerar PDF", exact: true }).click();
       await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toBeVisible();
       const downloading = page.waitForEvent("download");

@@ -3,6 +3,7 @@ import { Providers } from "@/app/providers";
 import { auth } from "@/auth";
 import { UsersManager } from "@/components/users-manager";
 import { UserUsagePanel } from "@/components/user-usage-panel";
+import styles from "@/components/portal-admin.module.css";
 import { prisma } from "@/lib/prisma";
 import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
 
@@ -59,17 +60,13 @@ export default async function UsuariosPage() {
   ]);
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold app-text">Usuários</h1>
-        <p className="mt-1 text-sm app-text-muted">
-          Administração de acesso ao sistema.
-        </p>
-      </div>
+    <div className={styles.workspace}>
+      <header className={styles.header}>
+        <h1>Usuários</h1>
+        <p>Gerencie contas, convites e empresas. Consulte o uso por usuário.</p>
+      </header>
 
       <Providers>
-        <UserUsagePanel />
-
         <UsersManager
           currentUserId={session.user.id}
           initialInvitations={invitations.map((invitation) => ({
@@ -89,6 +86,7 @@ export default async function UsuariosPage() {
             updatedAt: user.updatedAt.toISOString(),
           }))}
         />
+        <UserUsagePanel />
       </Providers>
     </div>
   );

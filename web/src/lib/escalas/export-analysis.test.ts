@@ -68,7 +68,7 @@ describe("central coverage analysis in real operational files", () => {
       const files = unzipSync(exportEscalaXlsx(workspace, mode));
       const workbook = strFromU8(files["xl/workbook.xml"]);
       expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]))
-        .toEqual(mode === "rest" ? ["Escala"] : mode === "hours" ? ["Horarios"] : ["Escala", "Horarios"]);
+        .toEqual(mode === "hours" ? ["Horarios"] : ["Escala"]);
       expect(analysisSpy).not.toHaveBeenCalled(); expect(reportSpy).not.toHaveBeenCalled();
       expect(workspace).toEqual(before);
     } finally { analysisSpy.mockRestore(); reportSpy.mockRestore(); }

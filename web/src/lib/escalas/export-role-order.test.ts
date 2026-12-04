@@ -51,7 +51,7 @@ describe("role order in real operational exports", () => {
     const workspace = fixture(), before = structuredClone(workspace), bytes = Buffer.from(exportEscalaXlsx(workspace, mode));
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]))
-      .toEqual(mode === "rest" ? ["Escala"] : mode === "hours" ? ["Horarios"] : ["Escala", "Horarios"]);
+      .toEqual(mode === "hours" ? ["Horarios"] : ["Escala"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques|Print_Titles/);
     if (mode !== "hours") {
       const rows = (await readSheet(bytes, "Escala")).slice(4);
@@ -59,8 +59,10 @@ describe("role order in real operational exports", () => {
       expect(rows.find(row => row[1] === "07")?.[4]).toContain("Varia no mês:");
       expect(rows.find(row => row[1] === "09")?.slice(5)).toEqual(["ENC", "ENC"]);
     }
-    if (mode !== "rest") {
-      const rows = (await readSheet(bytes, "Horarios")).slice(4);
+    if (mode === "hours") {
+      const report = await readSheet(bytes, "Horarios");
+      expect(report[3].slice(4, 6)).toEqual(["Código", "Horário"]);
+      const rows = report.slice(4);
       expect(rows.map(row => row[1])).toEqual(hoursOrder);
       expect(rows.filter(row => row[1] === "07").map(row => row[5])).toEqual(["08:00-12:00 / 13:00-17:00", "10:00-14:00 / 15:00-19:00"]);
       const manual = rows.find(row => row[1] === "03");
@@ -99,6 +101,7 @@ describe("role order in real operational exports", () => {
         expect(text).toContain("ENC — Sem horário fixo");
         expect(text).not.toMatch(/Aplicado:|\(escolha manual\)/);
         if (mode !== "rest") {
+          expect(text).toContain("Código");
           expect(text).toContain("06:00-10:00 / 11:00-15:00");
           expect(text).not.toContain("Referência manual");
           expect(text).toContain("Nominal semanal:"); expect(text).toContain("Desfalques de cobertura");

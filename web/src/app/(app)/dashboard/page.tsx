@@ -1,12 +1,14 @@
 import Link from "next/link";
+import { ArrowUpRight, CalendarRange, Clock3, FileText, HeartPulse, ImageIcon, TrendingUp } from "lucide-react";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
+import styles from "./dashboard.module.css";
 
 const publicTools = [
-  { href: "/jornada/validar", title: "Validar jornada", description: "Confira horários, intervalos e regras de jornada." },
-  { href: "/fotos", title: "Preparar fotos 3×4", description: "Corte, ajuste e baixe retratos no formato 3×4." },
-  { href: "/pdf", title: "Editar e converter PDFs", description: "Organize páginas, comprima e converta documentos." },
+  { href: "/jornada/validar", title: "Validar jornada", description: "Confira horários, intervalos e regras de jornada.", icon: Clock3 },
+  { href: "/fotos", title: "Preparar fotos 3×4", description: "Corte, ajuste e baixe retratos no formato 3×4.", icon: ImageIcon },
+  { href: "/pdf", title: "Editar e converter PDFs", description: "Organize páginas, comprima e converta documentos.", icon: FileText },
 ];
 
 export default async function DashboardPage() {
@@ -19,32 +21,25 @@ export default async function DashboardPage() {
     })
     : null;
   const showUnimed = user?.role === "ADMIN" || Boolean(unimedGrant);
+  const operationalTools = [
+    { href: "/escala", title: "Escalas 5×2", description: "Planeje a equipe, os horários e as folgas da filial.", icon: CalendarRange },
+    ...(showUnimed ? [{ href: "/unimed", title: "Unimed", description: "Calcule e confira os lançamentos do convênio.", icon: HeartPulse }] : []),
+    ...(isReajusteSalarialEnabled() && user?.role === "ADMIN"
+      ? [{ href: "/reajuste-salarial", title: "Reajuste salarial", description: "Prepare e revise os cálculos de reajuste.", icon: TrendingUp }] : []),
+  ];
 
   return (
-    <div className="space-y-8">
-      <section aria-labelledby="public-tools-title" className="space-y-4">
+    <div className={styles.dashboard}>
+      <section aria-labelledby="public-tools-title" className={styles.section}>
         <div>
-          <h1 id="public-tools-title" className="text-3xl font-bold app-text sm:text-4xl">Ferramentas online</h1>
-          <p className="mt-2 text-sm app-text-muted">Use Jornada, Fotos e PDF sem cadastro.</p>
+          <h1 id="public-tools-title" className={styles.title}>Ferramentas online</h1>
+          <p className={styles.description}>Use Jornada, Fotos e PDF sem cadastro.</p>
         </div>
-        <ul className="grid gap-3 sm:grid-cols-3">
-          {publicTools.map((tool) => (
-            <li key={tool.href}>
-              <Link href={tool.href} className="block h-full rounded-xl border app-border app-bg-card p-4 app-text outline-offset-4 focus-visible:outline-2">
-                <span className="block font-semibold underline underline-offset-4">{tool.title}</span>
-                <span className="mt-1 block text-sm app-text-muted">{tool.description}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <ToolLinks tools={publicTools} />
       </section>
-      <section id="area-operacional" aria-labelledby="operation-tools-title" className="space-y-3 border-t app-border pt-5">
-        <h2 id="operation-tools-title" className="text-lg font-semibold app-text">Área operacional</h2>
-        <ul className="flex flex-wrap gap-2">
-          <li><Link className="app-nav-link" href="/escala">Escalas 5×2</Link></li>
-          {showUnimed && <li><Link className="app-nav-link" href="/unimed">Unimed</Link></li>}
-          {isReajusteSalarialEnabled() && user?.role === "ADMIN" && <li><Link className="app-nav-link" href="/reajuste-salarial">Reajuste salarial</Link></li>}
-        </ul>
+      <section id="area-operacional" aria-labelledby="operation-tools-title" className={styles.section}>
+        <h2 id="operation-tools-title" className={styles.sectionTitle}>Área operacional</h2>
+        <ToolLinks tools={operationalTools} />
       </section>
       {!user && (
         <p className="text-sm app-text-muted">
@@ -53,5 +48,21 @@ export default async function DashboardPage() {
         </p>
       )}
     </div>
+  );
+}
+
+function ToolLinks({ tools }: { tools: typeof publicTools }) {
+  return (
+    <ul className={styles.tools}>
+      {tools.map(({ href, title, description, icon: Icon }) => (
+        <li key={href}>
+          <Link href={href} className={styles.tool} aria-label={title}>
+            <Icon className={styles.icon} aria-hidden="true" />
+            <span><strong>{title}</strong><span className={styles.description}>{description}</span></span>
+            <ArrowUpRight className={styles.arrow} aria-hidden="true" />
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

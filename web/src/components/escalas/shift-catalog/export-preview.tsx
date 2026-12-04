@@ -7,7 +7,7 @@ import type { ExportFlow } from "./use-export-flow";
 import { supportsTurnoVinculos, type TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
 
 const fileLabels: Record<TurnoExportFormat, { prepare: string; download: string }> = {
-  CADASTRO: { prepare: "Preparar cadastro em massa de jornadas e turnos", download: "Baixar cadastro de jornadas e turnos" },
+  CADASTRO: { prepare: "Preparar cadastro em massa de jornadas", download: "Baixar cadastro de jornadas" },
   VINCULOS: { prepare: "Preparar alteração de jornadas dos colaboradores", download: "Baixar vínculos por matrícula" },
   TXT1: { prepare: "Preparar arquivo de colaboradores (TXT1)", download: "Baixar TXT1 conferido" },
   TXT2: { prepare: "Preparar definições de turnos (TXT2)", download: "Baixar TXT2 conferido" },
@@ -37,7 +37,7 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
     <p className={styles.muted}>{flow.period} · {manifest.mode === "CATALOG" ? "Turnos cadastrados" : "Turnos por colaborador"}. Validade até {new Date(manifest.expiresAt).toLocaleTimeString("pt-BR")}. Identificação: {manifest.selectionDigest.slice(0, 12)}.</p>
     <section className={local.preview}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The preview must be keyboard-scrollable.
-      tabIndex={0} aria-label="Linhas conferidas para os arquivos"><table><thead><tr>{manifest.mode === "EMPLOYEES" && <th>Matrícula / pessoa</th>}<th>Código</th><th>Marcações conferidas</th></tr></thead><tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>{manifest.mode === "EMPLOYEES" && "employeeId" in row && <td>{row.registration} · {flow.people.find(person => person.workspaceId === row.workspaceId && person.employeeId === row.employeeId)?.name ?? row.employeeId}</td>}<td>{row.code}</td><td>{row.markings.join(" / ")}</td></tr>)}</tbody></table></section>
+      tabIndex={0} aria-label="Linhas conferidas para os arquivos"><table><thead><tr>{manifest.mode === "EMPLOYEES" && <th>Matrícula / pessoa</th>}<th>Código</th><th>Horário</th></tr></thead><tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>{manifest.mode === "EMPLOYEES" && "employeeId" in row && <td>{row.registration} · {flow.people.find(person => person.workspaceId === row.workspaceId && person.employeeId === row.employeeId)?.name ?? row.employeeId}</td>}<td>{row.code}</td><td>{row.markings.join(" / ")}</td></tr>)}</tbody></table></section>
     {manifest.omissions.length > 0 && <div><h4>Selecionados que não entrarão no arquivo</h4><ul>{manifest.omissions.map(item => <li key={`${item.workspaceId}:${item.employeeId}:${item.reason}`}>{item.registration || "Sem matrícula"} · {flow.people.find(person => person.workspaceId === item.workspaceId && person.employeeId === item.employeeId)?.name ?? item.employeeId}: {omissionLabels[item.reason]}</li>)}</ul></div>}
     {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários reduzidos já cadastrados no Validador de Jornadas ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
     {manifest.blockers.map(blocker => <p key={`${blocker.reason}:${blocker.members.map(personKey).join("|")}`} role="alert" className={styles.errorText}>{blocker.message} {blocker.members.map(key => flow.people.find(person => person.workspaceId === key.workspaceId && person.employeeId === key.employeeId)?.name ?? key.employeeId).join(", ")}</p>)}

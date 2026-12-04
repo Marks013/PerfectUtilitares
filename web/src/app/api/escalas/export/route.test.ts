@@ -130,34 +130,54 @@ describe("/api/escalas/export references without a roster", () => {
 });
 
 describe("/api/escalas/export", () => {
-  it("filters registered reduced clocks from the XLSX hours tab and refreshes when the Validador registration changes", async () => {
+  it("filters registered reduced clocks in XLSX hours and the combined appendix, refreshing the cache when the Validador changes", async () => {
     const current = workspace();
     current.input.shifts.push(
       { id: "registered", name: "Antigo", segments: [{ start: 420, end: 660, kind: "WORK" }] },
       { id: "new", name: "Novo", segments: [{ start: 540, end: 780, kind: "WORK" }] },
     );
     current.input.employees[0].shiftIds = ["registered", "new"];
+    current.input.employees.push({
+      ...current.input.employees[0], id: "learner", registration: "0099", name: "Aprendiz sintético", role: "AUX. DE SERVIÇOS EM SUPER",
+    });
     current.input.assignments = [
       { employeeId: "e1", date: "2026-10-26", kind: "WORK", shiftId: "registered" },
       { employeeId: "e1", date: "2026-10-27", kind: "WORK", shiftId: "new" },
       { employeeId: "e1", date: "2026-10-28", kind: "OFF" },
+      { employeeId: "learner", date: "2026-10-26", kind: "WORK", shiftId: "registered" },
+      { employeeId: "learner", date: "2026-10-27", kind: "WORK", shiftId: "new" },
     ];
     mocks.get.mockResolvedValue(current);
     mocks.jornada.mockResolvedValue([{ horariosNormalizado: "07:00 11:00" }]);
-    const request = () => new Request("http://localhost/api/escalas/export?id=w1&format=xlsx&mode=both&revision=3");
+    const url = "http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3";
+    const combined = await GET(new Request(url + "&mode=both"));
+    expect(combined.status).toBe(200);
+    const bytes = Buffer.from(await combined.arrayBuffer());
+    const rest = (await readSheet(bytes, "Escala")).find(row => row[1] === "0001");
+    expect(rest?.slice(5, 8)).toEqual(["T", "T", "F"]);
+    expect(rest?.[4]).toEqual(expect.stringContaining("07:00-11:00"));
+    expect(rest?.[4]).toEqual(expect.stringContaining("09:00-13:00"));
+    const appendix = (await readSheet(bytes, "Escala")).filter(row => row[1] === "0099");
+    expect(appendix).toHaveLength(1);
+    expect(appendix[0][4]).toEqual(expect.stringContaining("09:00-13:00"));
+    expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
+    const request = () => new Request(url + "&mode=hours");
     const response = await GET(request());
     expect(response.status).toBe(200);
-    const bytes = Buffer.from(await response.arrayBuffer());
-    const rest = (await readSheet(bytes, "Escala")).find(row => row[1] === "0001");
-    expect(rest?.slice(5, 8)).toEqual(["T02", "T03", "F"]);
-    const firstHours = (await readSheet(bytes, "Horarios")).filter(row => row[1] === "0001");
+    const firstHours = (await readSheet(Buffer.from(await response.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
     expect(firstHours.map(row => row[4])).toEqual(["T03"]);
     mocks.jornada.mockResolvedValue([]);
     const updated = await GET(request());
     expect(updated.status).toBe(200);
     const updatedHours = (await readSheet(Buffer.from(await updated.arrayBuffer()), "Horarios")).filter(row => row[1] === "0001");
     expect(updatedHours.map(row => row[4])).toEqual(["T02", "T03"]);
-    expect(mocks.capacity).toHaveBeenCalledTimes(2);
+    const updatedCombined = await GET(new Request(url + "&mode=both"));
+    expect(updatedCombined.status).toBe(200);
+    const updatedAppendix = (await readSheet(Buffer.from(await updatedCombined.arrayBuffer()), "Escala")).filter(row => row[1] === "0099");
+    expect(updatedAppendix).toHaveLength(2);
+    expect(updatedAppendix[0][4]).toEqual(expect.stringContaining("07:00-11:00"));
+    expect(updatedAppendix[1][4]).toEqual(expect.stringContaining("09:00-13:00"));
+    expect(mocks.capacity).toHaveBeenCalledTimes(4);
   });
   it("exports a real XLSX from the authorized exact revision with grouping and literal formula-like names", async () => {
     const current = workspace();
@@ -187,18 +207,15 @@ describe("/api/escalas/export", () => {
     expect(content).toContain('<mergeCells count="3">');
     expect(rows.find(row => row[2] === "=FORMULA")?.slice(0, 4)).toEqual(["Açougue", "0002", "=FORMULA", "Açougueiro"]);
     const ana = rows.find((row) => row[2] === "Ána Silva");
-    expect(ana?.slice(5)).toEqual(["T01", "NP", "NP", "NP", "NP", "NP", "NP"]);
-    const details = await readSheet(bytes, "Horarios");
-    const detail = details.find(row => row[2] === "Ána Silva");
-    expect(detail?.[4]).toBe("T01");
-    expect(exportedDurationMinutes(detail?.[7])).toBe(504);
+    expect(ana?.slice(4)).toEqual(["08:00-12:00 / 13:00-17:24", "T", "NP", "NP", "NP", "NP", "NP", "NP"]);
+    expect(current.input.employees.map(employee => employee.registration)).toEqual(["0001", "0002"]);
     const workbook = strFromU8(zip["xl/workbook.xml"]);
-    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala", "Horarios"]);
+    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     expect(workbook).not.toContain("_xlnm.Print_Titles");
     expect(workbook).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">\'Escala\'!$A$1:$L$6</definedName>');
     expect(content).toContain('<pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/>');
-    expect(strFromU8(zip["xl/worksheets/sheet2.xml"])).not.toContain("<pane");
+    expect(zip["xl/worksheets/sheet2.xml"]).toBeUndefined();
   });
   it("exports a readable compact draft PDF without the removed load summary", async () => {
     const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=pdf&mode=rest&separateSectors=false"));
@@ -217,7 +234,7 @@ describe("/api/escalas/export", () => {
       const text = content.items.filter(item => "str" in item).map(item => item.str).join(" ");
       expect(text).toContain("Ána Silva");
       expect(text).toContain("=FORMULA");
-      expect(text).toContain("T01");
+      expect(content.items.filter(item => "str" in item).map(item => item.str)).toContain("T");
       expect(text).toContain("RASCUNHO");
       expect(text).not.toContain("Resumo de carga e turnos");
     } finally { await loading.destroy(); }
@@ -264,6 +281,69 @@ describe("/api/escalas/export", () => {
 });
 
 describe("/api/escalas/export mode boundaries", () => {
+  it("exports the saved revision in legacy, schedule and name order with isolated cached bytes", async () => {
+    const current = workspace();
+    const base = current.input.employees[0];
+    current.input.employees = [
+      { ...base, name: "Zélia" },
+      { ...base, id: "e2", registration: "0002", name: "Beatriz", shiftIds: ["late"] },
+      { ...base, id: "e3", registration: "0003", name: "Ana", role: "Supervisora" },
+    ];
+    current.input.shifts.push({ id: "late", name: "Tarde", segments: [{ kind: "WORK", start: 780, end: 1020 }] });
+    current.input.assignments.push(
+      { employeeId: "e2", date: "2026-10-26", kind: "WORK", shiftId: "late" },
+      { employeeId: "e3", date: "2026-10-26", kind: "WORK", shiftId: "day" },
+    );
+    mocks.get.mockResolvedValue(current);
+    const url = "http://localhost/api/escalas/export?id=w1&format=xlsx&mode=both&revision=3";
+    const cases = [
+      { query: "", names: ["Beatriz", "Zélia", "Ana"] },
+      { query: "&order=schedule", names: ["Zélia", "Beatriz", "Ana"] },
+      { query: "&order=name", names: ["Ana", "Beatriz", "Zélia"] },
+    ];
+    for (const { query, names } of cases) {
+      const response = await GET(new Request(url + query));
+      expect(response.status).toBe(200);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const rows = await readSheet(bytes, "Escala");
+      expect(rows.slice(4).map(row => row[2])).toEqual(names);
+      const repeat = await GET(new Request(url + query));
+      expect(repeat.status).toBe(200);
+      expect(Buffer.from(await repeat.arrayBuffer())).toEqual(bytes);
+    }
+    expect(mocks.capacity).toHaveBeenCalledTimes(3);
+    expect(mocks.get).toHaveBeenCalledTimes(6);
+    expect(current.input.employees.map(employee => employee.name)).toEqual(["Zélia", "Beatriz", "Ana"]);
+  });
+
+  it("preserves the individual clock and dates for 8h and 9h marks in the single combined sheet", async () => {
+    const current = workspace();
+    current.input.simulation = true;
+    current.input.mixed42Sectors = ["Reposição"];
+    current.input.shifts.push(
+      { id: "eight", name: "Oito", segments: [{ kind: "WORK", start: 600, end: 840 },
+        { kind: "BREAK", start: 840, end: 900 }, { kind: "WORK", start: 900, end: 1140 }] },
+      { id: "nine", name: "Nove", segments: [{ kind: "WORK", start: 480, end: 750 },
+        { kind: "BREAK", start: 750, end: 930 }, { kind: "WORK", start: 930, end: 1200 }] },
+    );
+    current.input.employees[0].shiftIds = ["eight", "nine"];
+    current.input.assignments = [
+      { employeeId: "e1", date: "2026-10-26", kind: "WORK", shiftId: "eight" },
+      { employeeId: "e1", date: "2026-10-27", kind: "WORK", shiftId: "nine" },
+      { employeeId: "e1", date: "2026-10-28", kind: "OFF" },
+    ];
+    mocks.get.mockResolvedValue(current);
+    const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx&mode=both&revision=3"));
+    expect(response.status).toBe(200);
+    const bytes = Buffer.from(await response.arrayBuffer());
+    const rows = await readSheet(bytes, "Escala");
+    const person = rows.find(row => row[1] === "0001");
+    expect(person?.slice(5, 8)).toEqual(["T8h", "T9h", "F"]);
+    expect(person?.[4]).toEqual(expect.stringContaining("10:00-14:00 / 15:00-19:00 — Aplicado: 26/10/2026"));
+    expect(person?.[4]).toEqual(expect.stringContaining("08:00-12:30 / 15:30-20:00 — Aplicado: 27/10/2026"));
+    expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
+  });
+
   it.each(["rest", "hours", "both"] as const)("serves ADMIN_FULL %s XLSX with only operational sheets and real typed data", async mode => {
     const current = workspace(); current.input.demands = [{ id: "confirmed", date: "2026-10-26", sector: "Reposição", start: 480, end: 540, minimum: 3, estimated: false }];
     mocks.get.mockResolvedValue(current);
@@ -271,14 +351,16 @@ describe("/api/escalas/export mode boundaries", () => {
     expect(response.status).toBe(200); expect(response.headers.get("content-type")).toContain("spreadsheetml");
     const bytes = Buffer.from(await response.arrayBuffer()), archive = unzipSync(bytes);
     const names = [...strFromU8(archive["xl/workbook.xml"]).matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1]);
-    expect(names).toEqual(mode === "rest" ? ["Escala"] : mode === "hours" ? ["Horarios"] : ["Escala", "Horarios"]);
+    expect(names).toEqual(mode === "hours" ? ["Horarios"] : ["Escala"]);
     for (const [name, xml] of Object.entries(archive)) if (name.endsWith(".xml")) expect(strFromU8(xml)).not.toMatch(/Capacidade|Desfalques|Nominal semanal/);
-    const rows = await readSheet(bytes, mode === "rest" ? "Escala" : "Horarios");
-    expect(rows.some(row => row[1] === "0001" && row[2] === "Ána Silva")).toBe(true);
-    if (mode !== "rest") expect(exportedDurationMinutes(rows.find(row => row[2] === "Ána Silva")?.[7])).toBe(504);
+    const rows = await readSheet(bytes, mode === "hours" ? "Horarios" : "Escala");
+    const employee = rows.find(row => row[1] === "0001" && row[2] === "Ána Silva");
+    expect(employee).toBeDefined();
+    if (mode === "hours") expect(exportedDurationMinutes(employee?.[7])).toBe(504);
+    else expect(employee?.slice(4, 6)).toEqual(["08:00-12:00 / 13:00-17:24", "T"]);
     expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1", 3);
   });
-  it.each(["&sector=Reposição", "&employeeId=e1", "&profile=admin", "&revision=3&revision=4"])("rejects unsupported or ambiguous scope instead of exporting an unfiltered file: %s", async extra => {
+  it.each(["&sector=Reposição", "&employeeId=e1", "&profile=admin", "&revision=3&revision=4", "&order=invalid", "&order=name&order=schedule"])("rejects unsupported or ambiguous scope instead of exporting an unfiltered file: %s", async extra => {
     const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx" + extra));
     expect(response.status).toBe(400); expect(response.headers.get("content-type")).toContain("json");
     expect(mocks.get).not.toHaveBeenCalled(); expect(mocks.capacity).not.toHaveBeenCalled();
@@ -288,8 +370,8 @@ describe("/api/escalas/export mode boundaries", () => {
     expect(response.status).toBe(200);
     const bytes = new Uint8Array(await response.arrayBuffer()), archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect(workbook.includes('name="Escala"')).toBe(mode !== "hours");
-    expect(workbook.includes('name="Horarios"')).toBe(mode !== "rest");
-    if (mode !== "rest") {
+    expect(workbook.includes('name="Horarios"')).toBe(mode === "hours");
+    if (mode === "hours") {
       const rows = await readSheet(Buffer.from(bytes), "Horarios");
       const row = rows.find(row => row[1] === "0001");
       expect(row?.slice(0, 7)).toEqual(["Reposição", "0001", "Ána Silva", "Repositor", "T01", "08:00-12:00 / 13:00-17:24", "12:00-13:00"]);
@@ -317,7 +399,7 @@ describe("export availability and authorization on cache reuse", () => {
     const response = await GET(new Request(url + "&projection=BASIC_SCHEDULE")); expect(response.status).toBe(200);
     const bytes = new Uint8Array(await response.arrayBuffer());
     if (format === "pdf") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-    else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Horarios"');
+    else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Escala"');
     expect((await GET(new Request(url + "&projection=ADMIN_FULL"))).status).toBe(403);
     expect(mocks.capacity).toHaveBeenCalledTimes(1);
   });
@@ -379,7 +461,7 @@ describe("export availability and authorization on cache reuse", () => {
     const spreadsheet = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx"));
     expect(spreadsheet.status).toBe(200);
     const archive = unzipSync(new Uint8Array(await spreadsheet.arrayBuffer()));
-    expect(strFromU8(archive["xl/workbook.xml"])).toContain('name="Horarios"');
+    expect(strFromU8(archive["xl/workbook.xml"])).toContain('name="Escala"');
     for (const [name, bytes] of Object.entries(archive)) if (name.endsWith(".xml")) {
       expect(strFromU8(bytes)).not.toContain("Nominal semanal:"); expect(strFromU8(bytes)).not.toContain("Desfalques de cobertura");
     }
@@ -414,7 +496,7 @@ describe("export availability and authorization on cache reuse", () => {
     expect(mocks.capacity).toHaveBeenCalledTimes(1);
     expect(mocks.get).toHaveBeenCalledTimes(2);
     if (format === "pdf") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-    else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Horarios"');
+    else expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).toContain('name="Escala"');
   });
   it("starts each sector on its own page in one PDF and leaves XLSX unaffected", async () => {
     const url = "http://localhost/api/escalas/export?id=w1&mode=rest";
