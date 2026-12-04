@@ -1,6 +1,6 @@
 "use client";
 
-import { photoSettingsSchema } from "@/lib/photos/schema";
+import { maxPhotoBorderWidth, photoBorderWidthError, photoSettingsSchema } from "@/lib/photos/schema";
 import type { usePhoto3x4WorkspaceController } from "./photo-3x4-workspace";
 
 type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
@@ -8,7 +8,12 @@ type Model = ReturnType<typeof usePhoto3x4WorkspaceController>;
 export function Photo3x4WorkspaceView({ model }: { model: Model }) {
   const { Archive, ChevronLeft, ChevronRight, Cropper, Download, ImageIcon, Loader2, PHOTO_ASPECT, PHOTO_DEFAULTS, RotateCcw, ScanFace, Scissors, SlidersHorizontal, Upload, X, clearFiles, cropAreaBorderWidth, cropModeDescription, detectFace, detectFacesInBatch, downloadResult, editorStates, faceStatus, files, form, getEditorState, getFileKey, getPhotoFormErrorMessages, goToPhoto, hasFiles, isBatch, isBusy, isDetectingBatchFaces, isDetectingFace, previewBorderColor, previewBorderWidth, previewFilter, previewUrl, processPhotoFile, processZip, processingFileKey, progressPercent, resetAdjustments, selectedEditor, selectedFile, selectedIndex, selectedKey, setCropGeometry, setSelectedEditorState, setSelectedIndex, singlePhotoMutation, singleResult, updateFiles, watchedAddBorder, watchedBorderColor, watchedQuality, workPreview, workProgress, zipMutation, zipResult } = model;
   const parsedBorder = photoSettingsSchema.shape.borderWidth.safeParse(form.watch("borderWidth"));
-  const outputBorder = !watchedAddBorder ? 0 : parsedBorder.success ? parsedBorder.data : null;
+  const maxBorderWidth = maxPhotoBorderWidth(PHOTO_DEFAULTS.width, PHOTO_DEFAULTS.height);
+  const outputBorder = !watchedAddBorder ? 0
+    : parsedBorder.success && parsedBorder.data <= maxBorderWidth ? parsedBorder.data : null;
+  const borderError = outputBorder === null
+    ? parsedBorder.success ? photoBorderWidthError(maxBorderWidth) : parsedBorder.error.issues[0]?.message
+    : undefined;
   const outputSize = outputBorder === null
     ? "Confira a borda"
     : `${PHOTO_DEFAULTS.width} × ${PHOTO_DEFAULTS.height} px`;
@@ -520,10 +525,17 @@ export function Photo3x4WorkspaceView({ model }: { model: Model }) {
                 <input
                   type="number"
                   min={1}
-                  max={80}
+                  max={maxBorderWidth}
+                  aria-invalid={Boolean(borderError)}
+                  aria-describedby={borderError ? "photo-border-width-error" : undefined}
                   {...form.register("borderWidth", { valueAsNumber: true })}
                   className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
                 />
+                {borderError ? (
+                  <span id="photo-border-width-error" className="mt-1 block text-xs">
+                    {borderError}
+                  </span>
+                ) : null}
               </label>
               <label className="block text-sm font-medium app-text">
                 Cor

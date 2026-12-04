@@ -4,6 +4,11 @@ import { applicationTimeZone, periodGreeting } from "@/lib/email/greeting";
 import { escapeHtml, formatCpf } from "@/lib/email/html";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_UNIMED_EMAIL_SUBJECT } from "@/lib/unimed/defaults";
+import {
+  EMAIL_PENDING_TIMEOUT_MS,
+  UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED,
+  UNIMED_EMAIL_RECONCILED_NOT_DELIVERED,
+} from "@/lib/unimed/email-reconciliation";
 
 const DEFAULT_SIGNATURE_URL =
   "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEi0wOmIf_vL4iasN_lQEurWxAA2-ssiov-epwgZ2iprtRbPuxTypYvHIYlKkcEKS1QK2pLyENS4YOVFgsvp9E28ZJ5FpbLZORKS92b_ssQhkN5MFMBaQamVeV5aB2TdOgYNE083gvfXVBSDmJSx_aBkcAU5AqaWFraEyAD5vqnEOwUcwZfwdcTyjKXy/s320/45ed08d31e851604dcd0ba65ed259804.jpg";
@@ -87,12 +92,17 @@ export function buildUnimedEmailHtml(
   `;
 }
 
-const EMAIL_PENDING_TIMEOUT_MS = 5 * 60_000;
-
 export class UnimedEmailInProgressError extends Error {
   constructor() {
     super("UNIMED_EMAIL_IN_PROGRESS");
     this.name = "UnimedEmailInProgressError";
+  }
+}
+
+export class UnimedEmailDeliveryUncertainError extends Error {
+  constructor(readonly eventId: string) {
+    super("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+    this.name = "UnimedEmailDeliveryUncertainError";
   }
 }
 
@@ -256,6 +266,7 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
       beneficiaryId: true,
       recipientCount: true,
       rejectedRecipientCount: true,
+      errorCode: true,
       attempts: true,
       status: true,
       subjectSequence: true,
@@ -273,7 +284,10 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
     if (Date.now() - existing.updatedAt.getTime() < EMAIL_PENDING_TIMEOUT_MS) {
       throw new UnimedEmailInProgressError();
     }
-    throw new Error("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+    throw new UnimedEmailDeliveryUncertainError(existing.id);
+  }
+  if (existing.status === "FAILED" && existing.errorCode === UNIMED_EMAIL_RECONCILED_NOT_DELIVERED) {
+    throw new Error(UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED);
   }
 
   const staleBefore = new Date(Date.now() - EMAIL_PENDING_TIMEOUT_MS);
@@ -282,7 +296,7 @@ async function reserveEmailEvent(input: SendUnimedEmailInput) {
       id: existing.id,
       attempts: existing.attempts,
       OR: [
-        { status: "FAILED" },
+        { status: "FAILED", OR: [{ errorCode: null }, { errorCode: { not: UNIMED_EMAIL_RECONCILED_NOT_DELIVERED } }] },
         { status: "PENDING", updatedAt: { lt: staleBefore } },
       ],
     },
@@ -383,7 +397,7 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
         code === "SMTP_AUTH_ERROR" ||
         ["CONN", "EHLO", "HELO", "STARTTLS", "MAIL FROM", "RCPT TO"].includes(command) ||
         (responseCode >= 400 && responseCode < 600);
-      if (!rejected) throw new Error("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+      if (!rejected) throw new UnimedEmailDeliveryUncertainError(id);
       throw new Error(code);
     }
 
@@ -397,20 +411,22 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
     if (accepted === 0) throw new Error("SMTP_RECIPIENT_ERROR");
     const rejectedRecipients = recipientOutcomes.length - accepted;
     const outcome = rejectedRecipients > 0 ? "PARTIAL" : "SENT";
-    try {
-      await prisma.unimedEmailEvent.update({
-        where: { id },
-        data: {
-          completedAt: new Date(),
-          recipientCount: accepted,
-          rejectedRecipientCount: rejectedRecipients,
-          recipientOutcomes,
-          status: outcome,
-        },
-      });
-    } catch {
+    const persisted = await prisma.unimedEmailEvent.updateMany({
+      // If human reconciliation won the race, never overwrite its recorded outcome.
+      where: { id, attempts, status: "SENDING" },
+      data: {
+        completedAt: new Date(),
+        recipientCount: accepted,
+        rejectedRecipientCount: rejectedRecipients,
+        recipientOutcomes,
+        status: outcome,
+      },
+    }).catch(() => {
       console.error("UNIMED_EMAIL_OUTCOME_PERSIST_FAILED", { eventId: id });
-      throw new Error("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+      throw new UnimedEmailDeliveryUncertainError(id);
+    });
+    if (persisted.count !== 1) {
+      throw new Error(UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED);
     }
 
     await prisma.auditLog.create({
@@ -439,7 +455,8 @@ export async function sendUnimedExclusionEmail(input: SendUnimedEmailInput) {
   } catch (error) {
     if (
       error instanceof UnimedEmailInProgressError ||
-      (error instanceof Error && error.message === "UNIMED_EMAIL_DELIVERY_UNCERTAIN")
+      error instanceof UnimedEmailDeliveryUncertainError ||
+      (error instanceof Error && error.message === UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED)
     ) {
       throw error;
     }

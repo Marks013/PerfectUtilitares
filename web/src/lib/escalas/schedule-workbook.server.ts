@@ -13,6 +13,7 @@ import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { refreshInformationalCoverage } from "./automatic-coverage";
+import { isInformationalCoverageIssue } from "./validation-coverage";
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const registrations = new Map(rows.map(row => [row.registration, row.line]));
@@ -45,7 +46,7 @@ function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType
   const lines = workbookEmployeeLines(input, rows);
   const people = new Map(input.employees.map(person => [person.id, person]));
   const assessment = validateSavedEscala(input).issues;
-  const coverage = assessment.filter(issue => issue.code === "COVERAGE_PENDING");
+  const coverage = assessment.filter(isInformationalCoverageIssue);
   const issues = assessment.filter(issue => issue.severity !== "WARNING").map(issue => {
     if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
     const person = people.get(issue.employeeId);
@@ -87,7 +88,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const next = parseEscalaInput(plan.input);
   checkNewIssues(configured, next, rows);
   const proof = createHash("sha256").update(bytes)
-    .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates, [...catalog]]));
+    .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates,
+      [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)])]));
   if (plan.stats.legacyPrefix) proof.update(JSON.stringify(plan.stats.legacyPrefix));
   const previewId = proof.digest("hex");
   if (command.action === "PREVIEW") {
@@ -105,7 +107,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       bind: async (tx, candidate) => {
         await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();
-        for (const [key, marks] of workbookClockKeys(rows)) {
+        for (const [key, marks] of plan.usedClocks) {
           const expected = catalog.get(key);
           if (!expected) continue;
           const actual = await findTurnoCatalogMarkings(actor, marks, tx);

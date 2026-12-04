@@ -118,6 +118,57 @@ check_application_role() {
   '
 }
 
+read_applied_migrations() {
+  docker compose exec -T -e CANDIDATE="$1" db sh -c '
+    PGPASSWORD="$POSTGRES_PASSWORD" exec psql --no-psqlrc --username "$POSTGRES_USER" \
+      --dbname "${CANDIDATE:-$POSTGRES_DB}" --set ON_ERROR_STOP=1 --tuples-only --no-align --file -
+  ' <<'SQL'
+SELECT migration_name, checksum
+FROM public."_prisma_migrations"
+WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM public."_prisma_migrations"
+    WHERE finished_at IS NULL AND rolled_back_at IS NULL
+  )
+ORDER BY migration_name, checksum;
+SQL
+}
+
+check_candidate_schema() {
+  if ! active_migrations=$(read_applied_migrations "" 2>/dev/null) ||
+    ! candidate_migrations=$(read_applied_migrations "$candidate" 2>/dev/null) ||
+    [ -z "$active_migrations" ] || [ "$active_migrations" != "$candidate_migrations" ]; then
+    echo "Histórico de migrações incompatível. Prepare e verifique o backup em um banco segregado antes de restaurar." >&2
+    return 1
+  fi
+
+  # Check the restored schema without reading business records or requiring the
+  # app and worker to be running. Runtime credentials are checked after cutover.
+  if ! docker compose exec -T -e CANDIDATE="$candidate" db sh -c '
+    PGPASSWORD="$POSTGRES_PASSWORD" exec psql --no-psqlrc --username "$POSTGRES_USER" \
+      --dbname "$CANDIDATE" --set ON_ERROR_STOP=1 --file -
+  ' >/dev/null 2>&1 <<'SQL'
+BEGIN READ ONLY;
+SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'perfect_runtime') AS split_runtime
+\gset
+\if :split_runtime
+SET LOCAL ROLE perfect_runtime;
+\endif
+SELECT "securityVersion", "status" FROM public."User" LIMIT 0;
+SELECT "status", "recoveryAttempt", "expiresAt" FROM public."PdfJob" LIMIT 0;
+SELECT "jobId", "availableAt" FROM public."PdfFileDeletion" LIMIT 0;
+SELECT "revision", "approvedPolicyVersionId", "restHiddenEmployeeIds" FROM public."EscalaRevision" LIMIT 0;
+SELECT "snapshotScope" FROM public."UnimedExcelDevice" LIMIT 0;
+SELECT "revision" FROM public."UnimedExcelSnapshotRevision" LIMIT 0;
+SELECT "rejectedRecipientCount", "recipientOutcomes" FROM public."UnimedEmailEvent" LIMIT 0;
+COMMIT;
+SQL
+  then
+    echo "O banco candidato não atende aos contratos de leitura de App, PDF, Escalas e Unimed. Nenhum serviço foi parado." >&2
+    return 1
+  fi
+}
+
 finish() {
   status=$?
   trap - EXIT HUP INT TERM
@@ -151,11 +202,12 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+"$VERIFY_COMMAND" --stage "$candidate" "$backup"
+candidate_exists=true
+check_candidate_schema
 if [ "$include_files" = true ]; then
   stage=$(mktemp -d -- "$BACKUP_ROOT/.restore-$id.XXXXXXXX")
 fi
-"$VERIFY_COMMAND" --stage "$candidate" "$backup"
-candidate_exists=true
 stopped=true
 docker compose stop app pdf-worker
 swap_attempted=true

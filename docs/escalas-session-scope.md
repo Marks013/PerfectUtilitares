@@ -1,5 +1,7 @@
 # Validade da sessão operacional e escopo de filiais
 
+> Registro histórico do contrato inicial. A integração atual deve ser conferida no módulo `web/src/lib/escalas`, nas rotas e na cadeia de migrações vigente.
+
 13/11/2026, clone isolado na base `c10602c246f3ec7a5f4bf64ae805cddf3cb960ce`. Implementação pura em `web/src/lib/escalas/operator-session-policy.ts` e `permission-scope.ts`, acompanhada de testes. Nenhum chamador do produto foi alterado.
 
 ## Estado de sessão confiável

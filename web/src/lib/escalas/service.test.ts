@@ -1552,8 +1552,11 @@ describe("coverage provenance is preserved across every branch", () => {
     useCurrent(previous);
     const next = structuredClone(previous); next.policy.coverageReview = review;
     const saved = await saveEscala(actor, "w1", 1, next);
-    expect(saved.input.demands[0].estimated).toBe(true);
-    expect(saved.input.demands[1].estimated).toBe(false);
+    expect(saved.input.demands.filter(demand => demand.estimated !== true))
+      .toEqual(previous.demands.filter(demand => demand.estimated !== true));
+    expect(saved.input.demands.some(demand => demand.estimated === true)).toBe(true);
+    if (review === "CONFIRMED") expect(saved.input.coverageBasis).toMatch(/^coverage-v2:/);
+    else expect(saved.input.needsRegeneration).toBe(true);
     expect(previous.demands[0].estimated).toBe(true);
     expect(previous.demands[1].estimated).toBe(false);
   });

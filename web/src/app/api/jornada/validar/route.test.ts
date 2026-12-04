@@ -104,14 +104,16 @@ describe("/api/jornada/validar route", () => {
   });
 
   it.each([
-    { horarios: "08:00 12:24 12:54 16:54", periodoExcedido: null },
+    { horarios: "08:00 12:24 13:24 17:24", periodoExcedido: null },
+    { horarios: "08:00 12:24 12:54 16:54", periodoExcedido: null, intervaloInsuficiente: true },
     { horarios: "08:00 12:25 13:25 17:24", periodoExcedido: "Primeiro" },
     { horarios: "08:00 11:59 12:59 17:24", periodoExcedido: "Segundo" },
     { horarios: "08:00 13:00 14:00 17:24", periodoExcedido: "Primeiro" },
     { horarios: "08:00 11:24 12:24 17:24", periodoExcedido: "Segundo" },
-  ])("aplica o limite da jornada 5x2 mesmo com exceção em $horarios", async ({
+  ])("aplica limites e intervalo mínimo da jornada 5x2 mesmo com exceção em $horarios", async ({
     horarios,
     periodoExcedido,
+    intervaloInsuficiente,
   }) => {
     const userId = "operator-1";
     const excecaoId = "exception-1";
@@ -144,11 +146,14 @@ describe("/api/jornada/validar route", () => {
 
     expect(response.status).toBe(200);
     const result = await response.json();
-    const valido = periodoExcedido === null;
+    const valido = periodoExcedido === null && !intervaloInsuficiente;
     expect(result).toMatchObject({ valido, savedToHistory: true });
     if (periodoExcedido) {
       expect(result.mensagem).toContain(`${periodoExcedido} período`);
       expect(result.mensagem).toContain("limite de 04:24");
+      expect(result).not.toHaveProperty("excecaoId");
+    } else if (intervaloInsuficiente) {
+      expect(result.mensagem).toContain("Mínimo exigido: 1h");
       expect(result).not.toHaveProperty("excecaoId");
     } else {
       expect(result).toMatchObject({ excecaoId, duracaoCalculada: "08:24" });

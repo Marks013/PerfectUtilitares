@@ -57,8 +57,16 @@ um PDF sintético. Em uma intervenção de produção, pause a entrada de tráfe
 aguarde o fim dos trabalhos de PDF antes da troca.
 
 A restauração mantém os locks de manutenção e backup durante a operação.
-Restaura primeiro em um banco candidato, para app e worker e troca os nomes
-em uma transação PostgreSQL. O nome do banco anterior aparece na saída.
+Antes de parar app e worker, o script restaura em um banco candidato,
+compara os nomes e checksums das migrações concluídas com os do banco ativo
+e valida consultas essenciais de usuários, PDFs, Escalas e Unimed. No ambiente
+com papéis separados, essas consultas usam as permissões do papel `perfect_runtime`.
+Um snapshot incompatível requer preparação em banco segregado; o script não
+aplica migrações automaticamente. A verificação periódica da integridade do
+backup continua separada dessa checagem de compatibilidade para a troca.
+
+Após essas verificações, o script para app e worker e troca os nomes em
+uma transação PostgreSQL. O nome do banco anterior aparece na saída.
 O script aguarda a saúde dos serviços e verifica a consulta do app com a
 credencial de runtime. Uma falha antes da confirmação tenta restaurar a base
 anterior e retomar os serviços. Preserve a base anterior até o aceite e
@@ -68,7 +76,8 @@ Para recuperar também os arquivos de configuração e os modelos, use um
 snapshot com inventário de host cujos destinos correspondam ao Compose
 atual. O script preserva cópias dos arquivos anteriores e informa o caminho
 do inventário de reversão. Snapshots antigos permanecem disponíveis para
-restauração do banco. Antes de executar o comando em outro host, prepare
+recuperação em ambiente segregado ou restauração direta quando compatíveis
+com as migrações do banco ativo. Antes de executar o comando em outro host, prepare
 o Compose, os diretórios de destino, os papéis PostgreSQL e as imagens
 aprovadas nesse ambiente.
 

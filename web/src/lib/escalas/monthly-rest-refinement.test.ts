@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { buildCoveragePresence, coverageAt } from "./coverage-presence";
 import { dateRange } from "./dates";
@@ -11,6 +11,8 @@ const sunday = "2026-12-06", wanted = "2026-12-08", donor = "2026-12-10", end = 
 const preferences = new Map([["a", [1]]]);
 const record = (input: EscalaInput, person: string, date: string) => input.assignments.find(day =>
   day.employeeId === person && day.date === date);
+
+afterEach(() => vi.restoreAllMocks());
 
 function fixture() {
   const input = newInput("06", "Teste", "2026-12", 42);
@@ -50,6 +52,8 @@ it("honors a mixed employee's inherited variable rest without moving either fixe
   input.employees = input.employees.map(person => withFixedRestSlots(person, [{ enabled: true, weekday: 6 }, { enabled: false, weekday: null }]));
   expect(validateEscala(input).valid).toBe(true);
 
+  // Exercise the swap independently of CPU contention from parallel test files.
+  vi.spyOn(performance, "now").mockReturnValue(0);
   const refined = refineInheritedMonthlyRest(input, preferences, () => false);
 
   expect(record(refined, "a", wanted)?.kind).toBe("OFF");

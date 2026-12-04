@@ -1,4 +1,4 @@
-import { visibleDates } from "./dates";
+import { operationalDates } from "./dates";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
 const portuguese = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
@@ -59,7 +59,7 @@ export function sortRestEntries<T extends { employee: DisplayEmployee }>(entries
 
 /** Screen order uses actual proposed shifts, not original imported references or shift IDs. */
 export function sortHoursEmployees(input: EscalaInput): EscalaEmployee[] {
-  const visible = new Set(visibleDates(input));
+  const visible = new Set(operationalDates(input));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const noClock = new Set(input.employees.filter(person => person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING").map(person => person.id));
   const schedules = new Map<string, Set<string>>();

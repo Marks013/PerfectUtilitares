@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from ortools.sat.python import cp_model
 
+from control import SolveTimedOut
 from coverage_comparison import COMPARISON_CONFLICT, CoverageComparison
 from coverage_service_protection import SERVICE_CONFLICT, add_service_protection
 from diagnostics import ConflictRegistry
@@ -766,11 +767,17 @@ def _solve(data, control=None, started=None):
                        if advisory_dates else data["demands"])
 
     def build_estimated_coverage(values=None, scope="ESTIMATED"):
-        return _coverage(model, data, employees, choices, shifts, started, scope, values, sunday_coverage, sector_coverage,
-                         visible_sunday_coverage, visible_sector_coverage, closing_coverage,
-                         movement_terms=movement_coverage, priority_terms=priority_coverage,
-                         movement_groups=movement_groups, daily_terms=daily_coverage, role_terms=role_coverage,
-                         control=control if comparison_protected else None)
+        try:
+            return _coverage(model, data, employees, choices, shifts, started, scope, values, sunday_coverage, sector_coverage,
+                             visible_sunday_coverage, visible_sector_coverage, closing_coverage,
+                             movement_terms=movement_coverage, priority_terms=priority_coverage,
+                             movement_groups=movement_groups, daily_terms=daily_coverage, role_terms=role_coverage,
+                             control=control)
+        except SolveTimedOut:
+            if values is None:
+                raise
+            # Advisory refinement may time out without invalidating the proven incumbent.
+            return False
 
     def register_coverage(family, build):
         first = len(model.proto.constraints)
@@ -779,7 +786,8 @@ def _solve(data, control=None, started=None):
             conflicts.track_range(model, first, family)
         return outcome
 
-    hard_coverage = register_coverage("COVERAGE", lambda: _coverage(model, data, employees, choices, shifts, started, "HARD"))
+    hard_coverage = register_coverage("COVERAGE", lambda: _coverage(
+        model, data, employees, choices, shifts, started, "HARD", control=control))
     service_guard = data.get("_coverageServiceProtection", {})
     service_protected = bool(service_guard.get("days") or service_guard.get("bands"))
     if hard_coverage is not False and not isinstance(hard_coverage, str) and data.get("_coverageProtection"):
@@ -1795,15 +1803,15 @@ def _coverage_common_boundaries(references, presence):
 def _coverage(model, data, employees, choices, shifts, started, scope="ALL", values=None, sunday_terms=None,
               sector_terms=None, visible_sunday_terms=None, visible_sector_terms=None, closing_terms=None,
               movement_terms=None, priority_terms=None, movement_groups=None, daily_terms=None,
-               role_terms=None, control=None):
+              role_terms=None, control=None):
     protected = scope == "PROTECTED"
     advisory = scope == "ADVISORY"
     comparison = (CoverageComparison(data["_coverageComparison"])
                   if scope == "ESTIMATED" and "_coverageComparison" in data and "_restPairTarget" not in data else None)
     advisory_dates = coverage_advisory_estimate_dates(data) if advisory or comparison is not None else frozenset()
     bounded_coverage = protected or advisory or comparison is not None
-    # Regular estimates also need a deadline, without changing how their intervals are counted.
-    check_budget = bounded_coverage or scope == "ESTIMATED"
+    # Mandatory and estimated floors share cooperative limits, not their coverage semantics.
+    check_budget = bounded_coverage or scope in ("ESTIMATED", "HARD")
 
     def expired():
         if control is not None:
@@ -1890,7 +1898,9 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
         for sid, variable in options.items():
             register(pid, day, sid, variable)
     previous_day = (date.fromisoformat(data["startDate"]) - timedelta(days=1)).isoformat()
-    for person in employees:
+    for position, person in enumerate(employees):
+        if check_budget and position % 64 == 0 and expired():
+            return False
         if has_no_clock(person):
             continue
         for assignment in {a["date"]: a for a in person.get("planningHistory", []) + person["history"]}.values():
@@ -1906,10 +1916,8 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
             continue
         if demand["minimum"] == 0:
             continue  # A zero floor adds no constraint or shortage; keep it only in the reported estimates.
-        if time.monotonic() - started > MAX_SECONDS - 1:
+        if expired():
             return False
-        if bounded_coverage and control is not None:
-            control.checkpoint()
         begin, finish = instant(demand["date"], demand["start"]), instant(demand["date"], demand["end"])
         intervals, points = [], {begin, finish}
         for start, end, variable, role in index.get((demand["sector"], demand["date"]), []):

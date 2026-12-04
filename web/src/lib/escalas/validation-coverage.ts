@@ -3,6 +3,11 @@ import { buildCoveragePresence, coverageAt, coverageTimeline } from "./coverage-
 import { operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaIssue } from "./types";
 
+export function isInformationalCoverageIssue(issue: EscalaIssue): boolean {
+  return issue.severity === "WARNING"
+    && ["COVERAGE_PENDING", "ESTIMATED_SECTOR_EMPTY", "ESTIMATED_COVERAGE_GAP"].includes(issue.code);
+}
+
 /** Coverage and staffing references are independent of journey validation. */
 export function validateCoverage(rawInput: EscalaInput, presence = buildCoveragePresence(rawInput), scope?: readonly string[]): { issues: EscalaIssue[]; minimumCoverageMargin: number | null } {
   const input = operationalEscalaInput(rawInput);

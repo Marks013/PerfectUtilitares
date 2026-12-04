@@ -5,7 +5,7 @@ import type {
   PdfCompressionQuality,
 } from "./compression-types";
 
-export type PdfCompressionPreset = {
+type PdfCompressionPreset = {
   method: PdfCompressionMethod;
   dpi: number;
   colorMode: PdfCompressionColorPolicy;

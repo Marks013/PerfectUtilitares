@@ -11,8 +11,10 @@ import {
 import { requireUnimedAccess } from "@/lib/unimed/access.server";
 import {
   sendUnimedExclusionEmail,
+  UnimedEmailDeliveryUncertainError,
   UnimedEmailInProgressError,
 } from "@/lib/unimed/email";
+import { UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED } from "@/lib/unimed/email-reconciliation";
 import { unimedEmailRequestSchema, zodIssueDetails } from "@/lib/unimed/schema";
 
 export const runtime = "nodejs";
@@ -74,13 +76,17 @@ export async function POST(request: Request) {
         "Este envio já está em processamento.",
       );
     }
-    const code = error instanceof Error ? error.message : "";
-    if (code === "UNIMED_EMAIL_DELIVERY_UNCERTAIN") {
+    if (error instanceof UnimedEmailDeliveryUncertainError) {
       return jsonError(
         409,
-        code,
-        "Não foi possível confirmar todos os resultados do envio. Verifique a entrega com os destinatários antes de iniciar um novo envio.",
+        "UNIMED_EMAIL_DELIVERY_UNCERTAIN",
+        `Não foi possível confirmar o envio. Informe a referência ${error.eventId} a um administrador para conferir a entrega antes de tentar novamente.`,
+        { eventId: error.eventId },
       );
+    }
+    const code = error instanceof Error ? error.message : "";
+    if (code === UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED) {
+      return jsonError(409, code, "O resultado deste envio já foi registrado. Consulte um administrador antes de tentar um novo envio.");
     }
     if (code === "UNIMED_EMAIL_IDEMPOTENCY_CONFLICT") {
       return jsonError(409, code, "Esta confirmação pertence a outro envio.");

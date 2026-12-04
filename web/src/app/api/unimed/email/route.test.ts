@@ -12,12 +12,13 @@ vi.mock("@/lib/unimed/access.server", () => ({
   requireUnimedAccess: mocks.requireUnimedAccess,
 }));
 
-vi.mock("@/lib/unimed/email", () => ({
+vi.mock("@/lib/unimed/email", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/unimed/email")>(),
   sendUnimedExclusionEmail: mocks.sendUnimedExclusionEmail,
-  UnimedEmailInProgressError: class UnimedEmailInProgressError extends Error {},
 }));
 
 import { GET, POST } from "@/app/api/unimed/email/route";
+import { UnimedEmailDeliveryUncertainError } from "@/lib/unimed/email";
 
 let requestSequence = 1;
 
@@ -190,6 +191,23 @@ describe("Unimed email API", () => {
     expect(response.status).toBe(502);
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "SMTP_RECIPIENT_ERROR" },
+    });
+  });
+
+  it("returns only the authenticated send's reference when SMTP delivery is uncertain", async () => {
+    mocks.sendUnimedExclusionEmail.mockRejectedValue(
+      new UnimedEmailDeliveryUncertainError("email-attempt-1"),
+    );
+
+    const response = await POST(emailRequest(validInput));
+    expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual({
+      error: {
+        code: "UNIMED_EMAIL_DELIVERY_UNCERTAIN",
+        message: expect.stringContaining("email-attempt-1"),
+        details: { eventId: "email-attempt-1" },
+      },
     });
   });
 

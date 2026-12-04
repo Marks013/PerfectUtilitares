@@ -160,23 +160,31 @@ describe("publication accessibility guidance", () => {
     expect(area).toContain("28/11/2026 · Setor Caixa: presença 1, mínimo 2.");
     expect(area).toContain("Veja os demais em Conferir avisos e orientações (1).");
     expect(area).not.toContain("Referência documental.");
-    expect(area).not.toContain("Setor Deli: sem estimativa.");
+    expect(area).toContain("Setor Deli: sem estimativa.");
     expect(area).toContain("Confira a equipe e os horários das faixas indicadas.");
     expect(area).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
-    expect(area).toMatch(/<button[^>]*aria-describedby="escala-publication-guidance escala-publication-blockers"[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
+    expect(area).toMatch(/<button[^>]*aria-describedby="escala-publication-guidance escala-publication-blockers escala-publication-estimates"[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
 
     expect(approval(render({ workspace, dirty: true }))).not.toContain("Mínimos confirmados não atendidos");
   });
 
-  it("lets an authorized operator confirm a saved revision with only missing estimates", () => {
+  it("shows the three estimated coverage warnings without blocking confirmation", () => {
     const workspace = fixture();
     if (!workspace.validation) throw new Error("Expected synthetic validation");
-    workspace.validation.issues = [{ code: "COVERAGE_PENDING", severity: "WARNING", message: "Setor Caixa: sem estimativa." }];
+    workspace.validation.issues = [
+      { code: "COVERAGE_PENDING", severity: "WARNING", message: "Setor Caixa: sem estimativa." },
+      { code: "ESTIMATED_SECTOR_EMPTY", severity: "WARNING", message: "Setor Deli: sem presença horária conhecida." },
+      { code: "ESTIMATED_COVERAGE_GAP", severity: "WARNING", message: "Setor Padaria: 1 presente(s), estimativa 2." },
+    ];
     const operator = approval(render({ workspace, access: {
       channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
       branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.publish"] }],
     } }));
     expect(operator).toContain("Confira a revisão salva e marque a confirmação antes de publicar.");
+    expect(operator).toContain("Avisos de cobertura estimada (3)");
+    expect(operator).toContain("Setor Caixa: sem estimativa.");
+    expect(operator).toContain("Setor Deli: sem presença horária conhecida.");
+    expect(operator).toContain("Setor Padaria: 1 presente(s), estimativa 2.");
     expect(operator).toMatch(/<input(?:(?!disabled)[^>])*type="checkbox"(?:(?!disabled)[^>])*\/>/);
     expect(operator).not.toContain("escala-publication-blockers");
     expect(operator).not.toContain("Peça ao administrador");

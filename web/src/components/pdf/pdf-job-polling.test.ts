@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  PdfJobUnavailableError,
   PdfOutputMissingError,
   pollPdfJob,
 } from "@/components/pdf/pdf-job-polling";
@@ -7,7 +8,7 @@ import {
 type Artifact = { id: string; kind: "INPUT" | "OUTPUT" };
 
 function job(
-  status: "QUEUED" | "RUNNING" | "SUCCEEDED",
+  status: "DRAFT" | "QUEUED" | "RUNNING" | "SUCCEEDED",
   artifacts: Artifact[] = [],
 ) {
   return {
@@ -21,6 +22,19 @@ afterEach(() => {
 });
 
 describe("pollPdfJob", () => {
+  it.each([404, 410])("does not reconnect to an unavailable job (HTTP %s)", async status => {
+    const fetchJob = vi.fn().mockResolvedValue(new Response(null, { status }));
+    vi.stubGlobal("fetch", fetchJob);
+    await expect(pollPdfJob<Artifact, Artifact>({
+      jobId: "office-expired",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: vi.fn(),
+      onUpdate: vi.fn(),
+    })).rejects.toBeInstanceOf(PdfJobUnavailableError);
+    expect(fetchJob).toHaveBeenCalledTimes(1);
+  });
+
   it("never reports success when the job has no valid output", async () => {
     vi.stubGlobal(
       "fetch",
@@ -80,5 +94,49 @@ describe("pollPdfJob", () => {
     );
     expect(connection).toHaveBeenLastCalledWith(null);
     expect(updates).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the same job through a long queue, reconnection, and completion", async () => {
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback) => {
+      queueMicrotask(() => (callback as () => void)());
+      return 1 as unknown as ReturnType<typeof setTimeout>;
+    });
+    const onDraft = vi.fn().mockResolvedValue(undefined);
+    const fetchJob = vi.fn()
+      .mockResolvedValueOnce(Response.json(job("DRAFT")))
+      .mockRejectedValueOnce(new TypeError("offline"));
+    for (let attempt = 0; attempt <= 600; attempt++) {
+      fetchJob.mockResolvedValueOnce(Response.json(job("RUNNING")));
+    }
+    fetchJob.mockResolvedValueOnce(Response.json(job("SUCCEEDED", [{ id: "out", kind: "OUTPUT" }])));
+    vi.stubGlobal("fetch", fetchJob);
+
+    const outputs = await pollPdfJob<Artifact, Artifact>({
+      jobId: "office-1",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: vi.fn(),
+      onDraft,
+      onUpdate: vi.fn(),
+    });
+
+    expect(outputs).toEqual([{ id: "out", kind: "OUTPUT" }]);
+    expect(onDraft).toHaveBeenCalledTimes(1);
+    expect(fetchJob.mock.calls).toHaveLength(604);
+    expect(fetchJob.mock.calls.every(([url]) => url === "/api/pdf/jobs/office-1")).toBe(true);
+  });
+
+  it("allows aborting while a long-running job is being watched", async () => {
+    const controller = new AbortController();
+    const fetchJob = vi.fn().mockResolvedValue(Response.json(job("RUNNING")));
+    vi.stubGlobal("fetch", fetchJob);
+    await expect(pollPdfJob<Artifact, Artifact>({
+      jobId: "office-1",
+      signal: controller.signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: vi.fn(),
+      onUpdate: () => controller.abort(),
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchJob).toHaveBeenCalledTimes(1);
   });
 });

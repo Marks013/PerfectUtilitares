@@ -262,7 +262,7 @@ export function nextRotation(rotation: PageRotation): PageRotation {
   return ((rotation + 90) % 360) as PageRotation;
 }
 
-export type SortablePageProps = {
+type SortablePageProps = {
   page: WorkspacePage;
   document: PDFDocumentProxy | undefined;
   index: number;

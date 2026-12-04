@@ -11,13 +11,13 @@ import { generationScenarioBasis } from "./hours-reference";
 import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { hiddenScheduleColumns } from "./schedule-workbook-columns";
-import type { ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
+import { WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
-type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>; omitsLegacyPrefix?: true };
+type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>; omitsLegacyPrefix?: true; paidBreak?: true; paidBreakDates?: Set<string> };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -41,6 +41,10 @@ function rowError(line: number, message: string, marks?: TurnoClockMarks, source
   return new ScheduleWorkbookContentError(`Linha ${line}: ${message}`, {
     issues: [issue],
   });
+}
+
+function paidBreakError(line: number, date: string) {
+  return rowError(line, `Em ${label(date)}, este horário tem pausa remunerada, que a planilha não pode reaplicar. Mantenha ou ajuste o horário no rascunho.`, undefined, "DRAFT");
 }
 
 function workBlockIssue(line: number, marks: TurnoClockMarks): WorkbookIssue {
@@ -69,26 +73,37 @@ function parseMarks(value: string): TurnoClockMarks | null {
 
 /** Pairs clock values with explicit dates of a mixed schedule, never with Txx cells. */
 function clockValues(value: string, dates: string[], line: number, weekly?: Map<string, TurnoClockMarks>) {
-  const result = new Map<string, TurnoClockMarks>();
+  const clocks = new Map<string, TurnoClockMarks>();
+  const paidBreakDates = new Set<string>();
   const simple = parseMarks(value);
-  if (simple) return new Map(dates.map(date => [date, simple]));
-  if (!value || /^(?:ENC|NP|AF|FV|Sem trabalho com horário)/i.test(value)) return result;
+  if (simple) return { clocks: new Map(dates.map(date => [date, simple])), paidBreakDates };
+  if (!value || /^(?:ENC|NP|AF|FV|Sem trabalho com horário)/i.test(value)) return { clocks, paidBreakDates };
   if (!value.startsWith("Varia no mês: ")) throw rowError(line, "Corrija o “Horário proposto”. Informe entrada e saída em ordem, no formato HH:MM, e repita o par se houver intervalo.");
-  const variants = value.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/);
-  const allowed = new Set(variants.map(parseMarks).filter((marks): marks is TurnoClockMarks => marks !== null).map(markingKey));
-  if (weekly?.size && allowed.size === variants.length && [...weekly.values()].every(marks => allowed.has(markingKey(marks)))) return weekly;
-  for (const variant of variants) {
-    const marks = parseMarks(variant);
+  const variants = value.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/).map(variant => {
+    const paidBreak = variant.includes(WORKBOOK_PAID_BREAK_MARKER);
+    return { variant, paidBreak, marks: paidBreak ? null : parseMarks(variant) };
+  });
+  const allowed = new Set(variants.flatMap(({ marks }) => marks ? [markingKey(marks)] : []));
+  // The weekly sheet can omit a paid break variant whose clock it cannot parse.
+  if (weekly?.size && allowed.size === variants.length && [...weekly.values()].every(marks => allowed.has(markingKey(marks)))) {
+    return { clocks: weekly, paidBreakDates };
+  }
+  for (const { variant, paidBreak, marks } of variants) {
     const ranges = / — Aplicado: (.+?)(?: \(escolha manual\))?$/.exec(variant)?.[1];
-    if (!marks || !ranges) throw rowError(line, "Há mais de um horário sem indicação clara de datas. Indique um horário ou use a escala com as datas de cada horário.", marks ?? undefined);
+    if ((!marks && !paidBreak) || !ranges) throw rowError(line, "Há mais de um horário sem indicação clara de datas. Indique um horário ou use a escala com as datas de cada horário.", marks ?? undefined);
     for (const range of ranges.split(/;\s*/)) {
       const [from, until = from] = range.split(" a ").map(part => part.split("/").reverse().join("-"));
       const applied = dates.filter(date => date >= from && date <= until);
-      if (!applied.length || applied.some(date => result.has(date))) throw rowError(line, "Confira as datas desse horário. Use datas do rascunho e informe um único horário por dia.", marks);
-      for (const date of applied) result.set(date, marks);
+      if (!applied.length || applied.some(date => clocks.has(date) || paidBreakDates.has(date))) {
+        throw rowError(line, "Confira as datas desse horário. Use datas do rascunho e informe um único horário por dia.", marks ?? undefined);
+      }
+      for (const date of applied) {
+        if (paidBreak) paidBreakDates.add(date);
+        else if (marks) clocks.set(date, marks);
+      }
     }
   }
-  return result;
+  return { clocks, paidBreakDates };
 }
 
 async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: string[]) {
@@ -155,7 +170,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
   const omitsLegacyPrefix = decemberTransition && !hasLegacyMarks && newPeriodColumns.length === 19;
   const keepsOmittedPrefix = decemberTransition && !hasLegacyMarks && newPeriodColumns.length > 0
     && input.scheduleWorkbookLegacyPrefixOmitted === true;
-  // Icaraíma's proposed clocks apply only to the new 5×2 period.
+  // Na filial 06, os horários propostos se aplicam somente ao novo período 5×2.
   const transition = canonicalBranchCode(input.branchCode) === "06" && decemberTransition;
   const sourceDays = transition || omitsLegacyPrefix || keepsOmittedPrefix ? newPeriodColumns : visibleColumns;
   const importDates = sourceDays.map(day => day.date), inScope = new Set(importDates);
@@ -174,6 +189,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
     if (found.has(registration)) throw rowError(line, "A matrícula desta linha aparece mais de uma vez. Mantenha somente uma linha por pessoa.");
     found.add(registration);
     const reference = text(row[4]);
+    const paidBreak = reference.endsWith(WORKBOOK_PAID_BREAK_MARKER);
     const untimedReference = /^ENC(?:\s|$)/i.test(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>();
     for (const { index, date } of sourceDays) {
@@ -188,9 +204,10 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
       // T sozinho não confirma troca de folga fixa. O relógio vem do Horário proposto.
       else if (value !== "T") throw rowError(line, `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.`);
     }
-    const clocks = clockValues(reference, dates, line, weekly.get(registration));
+    const { clocks, paidBreakDates } = clockValues(paidBreak ? reference.slice(0, -WORKBOOK_PAID_BREAK_MARKER.length) : reference, dates, line, weekly.get(registration));
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
-      rests, duties, works, held, ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}) });
+      rests, duties, works, held, ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}), ...(paidBreak ? { paidBreak: true as const } : {}),
+      ...(paidBreakDates.size ? { paidBreakDates: new Set([...paidBreakDates].filter(date => inScope.has(date) && !held.has(date))) } : {}) });
   }
   if (rows.length === 0 || rows.length > 250) throw workbookError("A aba Escala precisa ter de 1 a 250 colaboradores.");
   return rows;
@@ -222,14 +239,27 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const closed = new Set(input.policy.closedDates), holidays = new Set(input.policy.holidayDates);
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])), employees = new Map(input.employees.map(person => [person.registration, person]));
   const local = new Map<string, EscalaInput["shifts"]>();
+  const legacyPaidClocks = new Map<string, Set<string>>();
   for (const shift of input.shifts) {
     const result = markingsFromShift(shift);
-    if (!result.ok) continue;
+    if (!result.ok) {
+      if (result.reason === "PAID_BREAK") {
+        // Old exports had only clock pairs; do not reinterpret matching saved paid shifts as unpaid.
+        const unpaidGeometry = markingsFromShift({ segments: shift.segments.map(segment =>
+          segment.kind === "PAID_BREAK" ? { ...segment, kind: "BREAK" } : segment) });
+        if (unpaidGeometry.ok) {
+          const key = markingKey(unpaidGeometry.markings), ids = legacyPaidClocks.get(key) ?? new Set<string>();
+          ids.add(shift.id); legacyPaidClocks.set(key, ids);
+        }
+      }
+      continue;
+    }
     const key = markingKey(result.markings);
     const list = local.get(key) ?? [];
     list.push(shift); local.set(key, list);
   }
   const missing = new Map<string, TurnoClockMarks>();
+  const usedClocks = new Map<string, TurnoClockMarks>();
   const additionalShifts = new Map<string, EscalaInput["shifts"][number]>();
   const excessiveBlocks = new Map<number, Map<string, WorkbookIssue>>();
   const stats: ScheduleWorkbookStats = { people: 0, fixed: [], restChanges: 0, clockChanges: 0, preserved: 0 };
@@ -270,6 +300,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     });
     const weeks = new Map<string, Set<string>>();
     for (const date of activeDates) {
+      if (row.paidBreakDates?.has(date)) throw paidBreakError(row.line, date);
       const marks = row.clocks.get(date);
       if (!marks) continue;
       const start = weekStart(date, input), kinds = weeks.get(start) ?? new Set<string>();
@@ -285,6 +316,12 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const marks = row.clocks.get(date);
       if (!marks) continue;
       const key = markingKey(marks), real = catalog.get(key);
+      const paidIds = legacyPaidClocks.get(key);
+      const existingShift = rosterDay(date)?.shiftId ?? "";
+      const confirmedUnpaid = row.paidBreakDates && local.get(key)?.some(shift => shift.id === existingShift);
+      if (row.paidBreak || paidIds && (paidIds.has(existingShift) || !confirmedUnpaid && person.shiftIds.some(id => paidIds.has(id)))) {
+        throw paidBreakError(row.line, date);
+      }
       if (real?.archived) {
         const label = real.code === null ? "O horário informado" : `O turno de código ${real.code}`;
         throw rowError(row.line, `${label} foi retirado. Restaure-o no catálogo ou escolha outro horário.`, marks, "DRAFT");
@@ -307,6 +344,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         if (mealIssue) throw rowError(row.line, mealIssue, marks);
       }
       if (!real?.code) missing.set(key, marks);
+      usedClocks.set(key, marks);
       schedules.set(key, { shiftId, marks, code: real?.code ?? null });
     }
     if (excessiveBlocks.has(row.line)) continue;
@@ -402,7 +440,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     scheduleWorkbookLegacyPrefixOmitted: clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
-  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()] };
+  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks };
 }
 
 export function workbookClockKeys(rows: WorkbookRow[]) {

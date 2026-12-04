@@ -343,12 +343,12 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
 }
 
 /** Refresh display estimates on a saved roster without changing its assignments or policy. */
-export function refreshInformationalCoverage(input: EscalaInput, previous?: EscalaInput): EscalaInput {
+export function refreshInformationalCoverage(input: EscalaInput): EscalaInput {
   const reportDates = new Set(operationalDates(input));
   if (!input.assignments.some(day => day.kind === "WORK" && reportDates.has(day.date))) return input;
   const estimates = input.demands.filter(demand => demand.estimated === true);
   if (estimates.length && (!input.scheduleWorkbookDates || estimates.every(demand => reportDates.has(demand.date)))
-    && (matchesCoverageBasis(input) || previous && coverageBasis(previous) === coverageBasis(input)
+    && (matchesCoverageBasis(input)
       || input.coverageBasis?.startsWith("coverage-v1:") && retainCoverageReference(input, input))) return input;
   const scope = input.scheduleWorkbookDates ? reportDates : new Set(dateRange(input.startDate, input.endDate));
   const refreshed = proposeAutomaticCoverage(input, scope);

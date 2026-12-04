@@ -1,10 +1,12 @@
 """Daily measurements, explicit daily guards and production aggregate safeguards."""
 import copy
+import threading
 import time
 import unittest
 from unittest.mock import patch
 
 from ortools.sat.python import cp_model
+from control import SolveCancelled, SolveControl, SolveTimedOut
 from optimization import ImprovementContext, Snapshot, improve, _movable_people
 from solver import MAX_SECONDS, _coverage, _coverage_reference_slices, solve
 from test_solver import fixture
@@ -19,7 +21,34 @@ class DailyCoverageTests(unittest.TestCase):
         self.assertIs(_coverage(model, data, [], {}, {}, expired, "ESTIMATED"), False)
         self.assertEqual(_coverage(model, data, [], {}, {}, expired, "HARD"), [])
         data["demands"][0]["estimated"] = False
+        self.assertIs(_coverage(model, data, [], {}, {}, expired, "HARD"), False)
+        self.assertEqual(len(model.proto.constraints), 0)
         self.assertIsInstance(_coverage(model, data, [], {}, {}, time.monotonic(), "HARD"), str)
+
+    def test_confirmed_and_regular_estimates_check_cancellation_before_adding_constraints(self):
+        cancelled = threading.Event()
+        cancelled.set()
+        control = SolveControl(cancelled, time.monotonic() + 5)
+        for scope in ("HARD", "ESTIMATED"):
+            with self.subTest(scope=scope), self.assertRaises(SolveCancelled):
+                data = fixture()
+                data["demands"] = [self.reference(estimated=scope == "ESTIMATED")]
+                _coverage(cp_model.CpModel(), data, [], {}, {}, time.monotonic(), scope, control=control)
+
+    def test_timeout_during_optional_refinement_keeps_mandatory_feasible_result(self):
+        data = fixture(40, people=3)
+        original = _coverage
+
+        def timeout_estimates(*args, **kwargs):
+            if args[6] == "ESTIMATED":
+                raise SolveTimedOut()
+            return original(*args, **kwargs)
+
+        with patch('solver._coverage', timeout_estimates):
+            result = solve(data)
+        self.assertEqual(result["status"], "FEASIBLE")
+        self.assertTrue(result["assignments"])
+        self.assertEqual(result["optimization"]["stopReason"], "TIME_BUDGET")
 
     def reference(self, minimum=1, start=480, end=540, role=None, estimated=True):
         return {'date': '2026-11-02', 'sector': 'Caixa', 'start': start,

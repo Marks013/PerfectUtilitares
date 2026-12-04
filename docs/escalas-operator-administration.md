@@ -1,5 +1,7 @@
 # Contrato candidato do cadastro administrativo de operadores
 
+> Registro histórico do protótipo. Não use este documento para inferir permissões atuais; confira as rotas, os testes de acesso e as migrações do módulo.
+
 13/11/2026. Clone isolado, base `c10602c246f3ec7a5f4bf64ae805cddf3cb960ce`. Implementação em `web/src/lib/escalas/operator-admin-input.ts`, sem chamadores no produto. A revisão independente aprovou estaticamente este contrato e os testes. Não há API, tela, gravação ou ativação de acesso nesta entrega.
 
 ## Comandos preparados

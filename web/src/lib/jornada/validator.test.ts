@@ -197,6 +197,18 @@ describe("validarJornadaManual", () => {
     expect(result.mensagem).toContain("exceção autorizada");
   });
 
+  it.each([
+    ["08:00 12:12 12:42 16:54", false],
+    ["08:00 12:12 13:12 17:24", true],
+  ])("mantém o intervalo mínimo de 08:24 com exceção de horário: %s", (horarios, valido) => {
+    const result = validarJornadaManual({ horarios }, [regra42h], undefined, [
+      { id: "exc_42h", nome: "Horário específico", horariosNormalizado: horarios, active: true },
+    ]);
+    expect(result.valido).toBe(valido);
+    if (valido) expect(result.excecaoId).toBe("exc_42h");
+    else expect(result.mensagem).toContain("Mínimo exigido: 1h");
+  });
+
   it("rejeita exceção de 08:00 com sábado quando validada sem complemento", () => {
     const result = validarJornadaManual(
       {

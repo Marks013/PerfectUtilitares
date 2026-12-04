@@ -4,6 +4,7 @@ import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortRestEntries } from "./order";
 import { applyRestEligibility, isRestPlanningExcludedRole, isShortFpre136Schedule, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
+import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 
 import { employeeReferenceShiftChoices } from "./shift-catalog/reference-choices";
@@ -104,9 +105,13 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       : cells.some((cell) => cell.code === "NP") ? "NP — horário ainda não processado" : "Sem trabalho com horário neste período";
     // The workbook must carry application dates even if exported without the Horarios tab.
     const labelsByShift = new Map(choices.filter(choice => choice.source === "WORK").map(choice => [choice.shiftId, choice.label]));
-    const workbookProposedSchedule = proposedVariants.length > 1 && proposedVariants.every(entry => labelsByShift.has(entry.shiftId))
-      ? "Varia no mês: " + proposedVariants.map(entry => entry.code + " " + labelsByShift.get(entry.shiftId)).join(" | ")
-      : proposedSchedule;
+    const hasDatedVariants = proposedVariants.every(entry => labelsByShift.has(entry.shiftId));
+    const hasPaidBreak = (shiftId: string) => byShift.get(shiftId)?.segments.some(segment => segment.kind === "PAID_BREAK");
+    const workbookProposedSchedule = proposedVariants.length > 1
+      ? (referencesOnly ? "Referências: " : "Varia no mês: ") + proposedVariants.map(entry =>
+        entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "") + " " +
+        (hasDatedVariants ? labelsByShift.get(entry.shiftId) : entry.schedule)).join(" | ")
+      : proposedVariants.some(entry => hasPaidBreak(entry.shiftId)) ? proposedSchedule + WORKBOOK_PAID_BREAK_MARKER : proposedSchedule;
     return { employee, cells, proposedSchedule, workbookProposedSchedule, proposedVariants };
   });
   const people = allPeople.filter(person => person.employee.planningEnabled !== false);

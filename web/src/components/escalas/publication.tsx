@@ -5,6 +5,7 @@ import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
+import { isInformationalCoverageIssue } from "@/lib/escalas/validation-coverage";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, responseMessage } from "./workspace-model";
 import { ProcessingBar } from "./workspace-feedback";
@@ -16,6 +17,18 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 type Format = "pdf" | "xlsx";
 type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode };
 const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários" };
+
+function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
+  const unique = [...new Set(issues.map(issue => [issue.date ? displayDate(issue.date) : "", issue.message].filter(Boolean).join(" · ")))];
+  return <div id="escala-publication-estimates" className={styles.stackSmall}>
+    <p><strong>Avisos de cobertura estimada ({unique.length})</strong></p>
+    <p>Confira a necessidade real da operação. Estes avisos não impedem a aprovação interna.</p>
+    <ul className="list-disc pl-5">
+      {unique.slice(0, 3).map(message => <li key={message}>{message}</li>)}
+      {unique.length > 3 && <li>Veja os demais em Conferir avisos e orientações ({unique.length - 3}).</li>}
+    </ul>
+  </div>;
+}
 
 function ApprovalBlockers({ issues, workspace }: {
   issues: EscalaIssue[]; workspace: EscalaWorkspace;
@@ -101,6 +114,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
   const blockers = !published && !referencesOnly && !dirty && !blocked && validation?.readyToPublish === false
     ? validation.issues.filter(issue => issue.severity !== "WARNING") : [];
+  const estimates = !published && !referencesOnly && !dirty && !blocked
+    ? validation?.issues.filter(isInformationalCoverageIssue) ?? [] : [];
   const confirmRevision = (checked: boolean) => setReviewed(checked ? { workspaceId: workspace.id, revision: workspace.revision, input: workspace.input } : null);
   // Explain existing publication gates without changing eligibility or pretending that estimates are approved.
   const approvalGuidance = published
@@ -186,12 +201,13 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
       {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
+      {estimates.length > 0 && <ApprovalCoverageWarnings issues={estimates} />}
       {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>
       </> : <>
         <Check label={"Conferi esta revisão da filial " + branchCode} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
-        <button type="button" className={buttonClass} aria-describedby={blockers.length > 0 ? "escala-publication-guidance escala-publication-blockers" : "escala-publication-guidance"} disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
+        <button type="button" className={buttonClass} aria-describedby={["escala-publication-guidance", blockers.length && "escala-publication-blockers", estimates.length && "escala-publication-estimates"].filter(Boolean).join(" ")} disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
       </>}
     </details> : <p className={styles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>}
   </section>;

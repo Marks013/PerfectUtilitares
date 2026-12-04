@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { UnimedConfigurationManager } from "@/components/unimed/unimed-configuration-manager";
+import { UnimedEmailReconciliation } from "@/components/unimed/unimed-email-reconciliation";
 import { UnimedModuleNav } from "@/components/unimed/unimed-module-nav";
 import { requireUnimedManagerPage } from "@/components/unimed/manager-page-access";
 
@@ -15,6 +16,7 @@ export default async function UnimedConfigurationPage() {
     <>
       <UnimedModuleNav showManagement accessRole={session.role} />
       <UnimedConfigurationManager />
+      {session.level === "ADMIN" && <UnimedEmailReconciliation />}
     </>
   );
 }

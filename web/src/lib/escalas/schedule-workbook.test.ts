@@ -56,6 +56,61 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it.each([false, true])("não converte pausa remunerada em não remunerada (arquivo antigo=%s)", async oldExport => {
+    const source = fixture(), date = "2026-12-13";
+    const work = source.input.assignments.find(day => day.date === date);
+    if (!work) throw new Error("Fixture sem jornada.");
+    source.input.shifts[0].segments = [
+      { kind: "WORK", start: 420, end: 540 }, { kind: "PAID_BREAK", start: 540, end: 555 }, { kind: "WORK", start: 555, end: 660 },
+    ];
+    source.input.scheduleWorkbookDates = [date];
+    const files = unzipSync(exportEscalaXlsx(source, "rest")), path = "xl/worksheets/sheet1.xml";
+    const xml = strFromU8(files[path]);
+    expect(xml).toContain("[pausa remunerada]");
+    if (oldExport) files[path] = strToU8(xml.replace(" [pausa remunerada]", ""));
+    const target = structuredClone(source.input);
+    if (!oldExport) target.shifts[0].segments[1].kind = "BREAK";
+    const rows = await readScheduleWorkbook(Buffer.from(zipSync(files)), target);
+    expect(() => planScheduleWorkbook(target, rows, new Map())).toThrow(/tem pausa remunerada/);
+    expect(target.assignments.find(day => day.date === date)).toEqual(work);
+  });
+
+  it.each([["rest", false], ["both", false], ["rest", true]] as const)("reaplica só a variante sem pausa paga na filial 06 (%s, relógio igual=%s)", async (mode, sameClock) => {
+    const source = fixture("06"), beforeCutover = "2026-12-01", afterCutover = "2026-12-13";
+    const originalId = source.input.shifts[0].id;
+    source.input.shifts.push({ id: "paid", name: "Com pausa remunerada", segments: sameClock
+      ? source.input.shifts[0].segments.map(segment => ({ ...segment, kind: segment.kind === "BREAK" ? "PAID_BREAK" : segment.kind }))
+      : [
+      { kind: "WORK", start: 420, end: 540 }, { kind: "PAID_BREAK", start: 540, end: 555 }, { kind: "WORK", start: 555, end: 660 },
+    ] });
+    source.input.employees[0].shiftIds.push("paid");
+    source.input.assignments = source.input.assignments.map(day => day.date === beforeCutover ? { ...day, shiftId: "paid" } : day);
+    const exported = exportEscalaXlsx(source, mode);
+    const files = unzipSync(exported), mainSheet = "xl/worksheets/sheet1.xml", xml = strFromU8(files[mainSheet]);
+    expect(xml).toMatch(/T\d+ \[pausa remunerada\] \d{2}:\d{2}/);
+    const rows = await readScheduleWorkbook(Buffer.from(exported), source.input);
+    expect(rows[0].clocks.has(beforeCutover)).toBe(false);
+    const imported = planScheduleWorkbook(source.input, rows, new Map()).input.assignments;
+    expect(imported.find(day => day.date === beforeCutover)).toMatchObject({ kind: "WORK", shiftId: "paid" });
+    expect(imported.find(day => day.date === afterCutover)).toMatchObject({ kind: "WORK", shiftId: originalId });
+
+    // Older mixed worksheets appended a single ambiguous marker to the whole proposed schedule.
+    const legacy = xml.replace(/ \/ \d{2}:\d{2}-\d{2}:\d{2} \(pausa remunerada\)/, "")
+      .replace(/(Varia no mês:[^<]+) \[pausa remunerada\]([^<]+)(<\/t>)/, "$1$2 [pausa remunerada]$3");
+    files[mainSheet] = strToU8(legacy);
+    const legacyRows = await readScheduleWorkbook(Buffer.from(zipSync(files)), source.input);
+    expect(() => planScheduleWorkbook(source.input, legacyRows, new Map())).toThrow(/tem pausa remunerada/);
+
+    source.input.assignments = source.input.assignments.map(day =>
+      day.kind === "WORK" && day.date >= afterCutover && day.date <= "2026-12-19" ? { ...day, shiftId: "paid" } : day);
+    const paidInScope = exportEscalaXlsx(source, mode);
+    const target = structuredClone(source.input);
+    target.shifts = target.shifts.map(shift => shift.id === "paid" ? { ...shift, segments: shift.segments.map(segment =>
+      ({ ...segment, kind: segment.kind === "PAID_BREAK" ? "BREAK" : segment.kind })) } : shift);
+    const scopedRows = await readScheduleWorkbook(Buffer.from(paidInScope), target);
+    expect(() => planScheduleWorkbook(target, scopedRows, new Map())).toThrow(/13\/12\/2026, este horário tem pausa remunerada/);
+  });
+
   it("lê 13-00 como 13:00 em um par de marcações e agrupa blocos longos em um único aviso", async () => {
     const source = fixture();
     const files = unzipSync(exportEscalaXlsx(source, "both")), path = "xl/worksheets/sheet1.xml";

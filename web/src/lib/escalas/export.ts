@@ -82,28 +82,28 @@ const XLSX_ROSTER_STYLES = XLSX_TYPED_STYLES.replace('<fills count="7">', '<fill
 
 const XLSX_HEADER_ROW = 4;
 
-function sheet(rows: SpreadsheetCell[][], widths: number[], grid = false, identityColumns = grid ? 5 : 0, sectors: number[] = []) {
+function sheet(rows: SpreadsheetCell[][], widths: number[], grid = false, identityColumns = grid ? 5 : 0) {
   const header = XLSX_HEADER_ROW, last = `${column(widths.length - 1)}${rows.length}`;
   const firstDataCell = `A${header + 1}`;
   const view = grid
     ? `<pane ySplit="${header}" topLeftCell="${firstDataCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${firstDataCell}" sqref="${firstDataCell}"/>`
     : '<selection activeCell="A1" sqref="A1"/>';
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${grid ? 85 : 90}" zoomScaleNormal="100">${view}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((row, index) => {
-    const title = index < 3 || sectors.includes(index);
+    const title = index < 3;
     const available = title ? widths.reduce((sum, width) => sum + width, 0) - 2 : 0;
     const lines = Math.max(1, ...row.map((value, cell) => index === header - 1 && grid && cell >= identityColumns
       ? spreadsheetText(value).split("\n").length : spreadsheetLines(spreadsheetText(value), title ? available : widths[cell])));
-    const height = index < 2 ? Math.max(20, lines * 13 + 4) : index === 2 ? Math.max(22, lines * 13 + 4) : index === header - 1 ? Math.max(42, lines * 14 + 10) : sectors.includes(index) ? Math.max(22, lines * 13 + 4) : Math.min(409, Math.max(22, lines * 13 + 6));
+    const height = index < 2 ? Math.max(20, lines * 13 + 4) : index === 2 ? Math.max(22, lines * 13 + 4) : index === header - 1 ? Math.max(42, lines * 14 + 10) : Math.min(409, Math.max(22, lines * 13 + 6));
     return `<row r="${index + 1}" ht="${height}" customHeight="1">${row.map((value, cell) => {
       const raw = spreadsheetValue(value);
-      const style = sectors.includes(index) ? 9 : index < 3 ? index === 0 ? 8 : 17 : index === header - 1 ? grid && cell >= identityColumns ? 10 : 1
+      const style = index < 3 ? index === 0 ? 8 : 17 : index === header - 1 ? grid && cell >= identityColumns ? 10 : 1
         : typeof value === "object" ? (value.format === "duration" ? 11 : value.format === "decimal" ? 13 : 18) + (index % 2 ? 0 : 1)
           : typeof raw === "number" ? 15 + (index % 2 ? 0 : 1)
             : grid && cell >= identityColumns ? 20 + rosterStateIndex(String(value)) : index % 2 ? 2 : 3;
       const text = `<t xml:space="preserve">${xml(raw)}</t>`;
       return typeof raw === "number" ? `<c r="${column(cell)}${index + 1}" s="${style}"><v>${raw}</v></c>` : `<c r="${column(cell)}${index + 1}" s="${style}" t="inlineStr"><is>${text}</is></c>`;
     }).join("")}</row>`;
-  }).join("")}</sheetData><autoFilter ref="A${header}:${last}"/>${`<mergeCells count="${3 + sectors.length}">${[1, 2, 3, ...sectors.map(index => index + 1)].map((row) => `<mergeCell ref="A${row}:${column(widths.length - 1)}${row}"/>`).join("")}</mergeCells>`}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
+  }).join("")}</sheetData><autoFilter ref="A${header}:${last}"/><mergeCells count="3">${[1, 2, 3].map(row => `<mergeCell ref="A${row}:${column(widths.length - 1)}${row}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
 }
 
 type ReportPerson = ReturnType<typeof buildEscalaPresentation>["people"][number];
@@ -171,40 +171,28 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const metadata = (title: string, description = ""): SpreadsheetCell[][] => [[model.branch],
     [title + ". " + reportPeriod(model.period) + ". Jornada escolhida: " + workspace.input.defaultWeeklyHours + "h. Revisão " + workspace.revision + ". " + model.state + simulation],
     [[`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel, model.holidayNotes.length ? "* Feriados: " + model.holidayNotes.join("; ") : "", mixedNotice, description].filter(Boolean).join(" | ")]];
-  const sectors = { main: [] as number[], hours: [] as number[], excluded: [] as number[] };
   const main = [...metadata("Escala de folgas", legend),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário proposto", ...model.dates.map(date => date.slice(8) + (holidayLabel(workspace.input, date) ? "*" : "") + "\n" + escalaDateLabel(date).split(" ")[1])]];
   const hours = [...metadata(referencesOnly ? "Referências de horários" : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Turno", "Horário proposto", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
-  let sector: string | undefined;
   for (const person of model.restPeople) {
     const { employee, cells, workbookProposedSchedule } = person;
-    if (sector !== employee.sector) {
-      sectors.main.push(main.length); main.push(["Setor: " + (employee.sector || "Não informado")]);
-      sector = employee.sector;
-    }
     main.push([employee.sector, employee.registration, employee.name, employee.role, workbookProposedSchedule, ...cells.map(cell => cell.code)]);
   }
-  sector = undefined;
   for (const row of hourly) {
     const { employee } = row;
-    if (sector !== employee.sector) {
-      sectors.hours.push(hours.length); hours.push(["Setor: " + (employee.sector || "Não informado")]); sector = employee.sector;
-    }
     hours.push([employee.sector, employee.registration, employee.name, employee.role, row.code, row.schedule, row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])]);
   }
   const excluded = [...metadata("Colaboradores não incluídos", "Relação separada: não entram na grade nem na cobertura."),
     ["Situação", "Setor", "Matrícula", "Colaborador", "Cargo", "Motivo da não inclusão"]];
-  sector = undefined;
   for (const { employee, code, reason } of model.excluded) {
-    if (sector !== employee.sector) { sectors.excluded.push(excluded.length); excluded.push(["Setor: " + (employee.sector || "Não informado")]); sector = employee.sector; }
     excluded.push([code, employee.sector, employee.registration, employee.name, employee.role, reason]);
   }
   const sheets = [
-    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1)], grid: true, sectors: sectors.main }] : []),
-    ...(mode !== "rest" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false, sectors: sectors.hours }] : []),
-    ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false, sectors: sectors.excluded }] : []),
-  ].map(entry => ({ ...entry, rows: entry.rows.filter((_, index) => !entry.sectors.includes(index)), sectors: [] as number[] }));
+    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1)], grid: true }] : []),
+    ...(mode !== "rest" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
+    ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
+  ];
   // Spreadsheet filters and sorting need contiguous records.
   // Each record already retains its sector; PDF keeps the visual sector bands.
   const definedNames = sheets.map((entry, index) => {
@@ -221,7 +209,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     "xl/_rels/workbook.xml.rels": strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, index) => `<Relationship Id="rId${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${index + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
     "xl/styles.xml": strToU8(XLSX_ROSTER_STYLES),
   };
-  for (const [index, entry] of sheets.entries()) files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheet(entry.rows, entry.widths, entry.grid, entry.identityColumns, entry.sectors));
+  for (const [index, entry] of sheets.entries()) files[`xl/worksheets/sheet${index + 1}.xml`] = strToU8(sheet(entry.rows, entry.widths, entry.grid, entry.identityColumns));
   return zipSync(files, { level: 6 });
 }
 

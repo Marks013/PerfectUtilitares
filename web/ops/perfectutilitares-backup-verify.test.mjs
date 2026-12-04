@@ -29,6 +29,10 @@ const lockConfig = section("GUARD_LOCK_FILE=", '\nif [ "$mode" = stage ]; then')
 const lockAdmission = section('flock --wait "$LOCK_WAIT_SECONDS" 8', "\nrequested=");
 const snapshotSelection = section('  newest=$(find', "\nelse\n");
 const freshness = section("assert_fresh() {", '\nif [ "$mode" = remote ]; then');
+const candidateCheck = restore.slice(
+  restore.indexOf("read_applied_migrations() {"),
+  restore.indexOf("\nfinish() {"),
+);
 
 test("the operations lock is acquired before selecting or reading a snapshot", () => {
   const lock = source.indexOf('flock --wait "$LOCK_WAIT_SECONDS" 8');
@@ -189,6 +193,7 @@ test("restore stages while locked and awaits healthy services before reporting s
   const boundaries = [
     'flock --wait "$LOCK_WAIT_SECONDS" 9',
     '"$VERIFY_COMMAND" --stage',
+    "candidate_exists=true\ncheck_candidate_schema",
     'stopped=true\ndocker compose stop',
     'rename_pair "$candidate" "$previous" false',
     "start_services\ncheck_application_role\nready=true",
@@ -198,4 +203,53 @@ test("restore stages while locked and awaits healthy services before reporting s
   assert.match(restore, /--single-transaction/);
   assert.match(restore, /rename_pair "\$candidate" "\$previous" true/);
   assert.doesNotMatch(restore, /dropdb[^\n]*POSTGRES_DB/);
+});
+
+test("restore admits matching migrations and critical reads, rejecting incompatible candidates before cutover", { skip: !shellAvailable }, () => {
+  for (const [name, history, reads, accepted] of [
+    ["same revision", "example_1|checksum_a\nexample_2|checksum_b", "0", true],
+    ["older revision", "example_1|checksum_a", "0", false],
+    ["changed migration", "example_1|checksum_a\nexample_2|checksum_changed", "0", false],
+    ["missing or incomplete history", "", "0", false],
+    ["missing critical column", "example_1|checksum_a\nexample_2|checksum_b", "1", false],
+  ]) {
+    const result = runShell(`
+candidate=perfectutil_restore_fixture
+active_history='example_1|checksum_a
+example_2|checksum_b'
+candidate_history='${history}'
+docker() {
+  sql=$(cat)
+  case "$*" in
+    *--tuples-only*)
+      case "$sql" in
+        *"finished_at IS NOT NULL"*"rolled_back_at IS NULL"*"finished_at IS NULL"*) ;;
+        *) return 88 ;;
+      esac
+      case "$5" in
+        CANDIDATE=perfectutil_restore_fixture) printf '%s\\n' "$candidate_history" ;;
+        CANDIDATE=) printf '%s\\n' "$active_history" ;;
+        *) return 89 ;;
+      esac
+      ;;
+    *CANDIDATE=perfectutil_restore_fixture*)
+      case "$sql" in
+        *"BEGIN READ ONLY"*"SET LOCAL ROLE perfect_runtime"*"PdfFileDeletion"*"EscalaRevision"*"snapshotScope"*"recipientOutcomes"*) ;;
+        *) return 90 ;;
+      esac
+      echo critical-reads >&3
+      return ${reads}
+      ;;
+    *) return 91 ;;
+  esac
+}
+${candidateCheck}
+check_candidate_schema
+echo cutover-eligible
+`);
+    assert.equal(result.status, accepted ? 0 : 1, `${name}: ${result.stderr}`);
+    assert.equal(result.stdout.includes("cutover-eligible"), accepted, name);
+    if (accepted || reads === "1") assert.match(result.stdout, /critical-reads/, name);
+    if (!accepted) assert.match(result.stderr, reads === "1" ? /contratos de leitura/ : /Histórico de migrações incompatível/, name);
+  }
 });

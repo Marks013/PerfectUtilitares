@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 
+export const WORKBOOK_PAID_BREAK_MARKER = " [pausa remunerada]";
+
 const target = {
   workspaceId: z.string().trim().min(1).max(100),
   expectedRevision: z.number().int().positive(),

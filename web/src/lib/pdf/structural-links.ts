@@ -2,12 +2,14 @@ import {
   PDFArray,
   PDFDict,
   type PDFDocument,
+  PDFHexString,
   PDFName,
   PDFNull,
   PDFNumber,
   type PDFObject,
   type PDFPage,
   PDFRef,
+  PDFString,
 } from "pdf-lib";
 
 const annotationsKey = PDFName.of("Annots");
@@ -19,6 +21,9 @@ const actionTypeKey = PDFName.of("S");
 const goToAction = PDFName.of("GoTo");
 const actionDestinationKey = PDFName.of("D");
 const annotationPageKey = PDFName.of("P");
+const namesKey = PDFName.of("Names");
+const destinationsKey = PDFName.of("Dests");
+const childrenKey = PDFName.of("Kids");
 
 type LinkEntry = {
   index: number;
@@ -45,12 +50,72 @@ function localAction(annotation: PDFDict) {
     : undefined;
 }
 
-function explicitDestination(owner: PDFDict, key: PDFName, index: number): LinkEntry | undefined {
+function destinationName(value: PDFObject | undefined) {
+  return value instanceof PDFName || value instanceof PDFString || value instanceof PDFHexString
+    ? value.decodeText()
+    : undefined;
+}
+
+function namedDestinations(source: PDFDocument) {
+  const destinations = new Map<string, PDFObject>();
+  const names = source.catalog.lookup(namesKey);
+  const root = names instanceof PDFDict && names.lookup(destinationsKey);
+  const pending = root instanceof PDFDict ? [root] : [];
+  const visited = new Set<PDFDict>();
+  while (pending.length) {
+    const node = pending.pop();
+    if (!node || visited.has(node)) continue;
+    visited.add(node);
+    const pairs = node.lookup(namesKey);
+    if (pairs instanceof PDFArray) {
+      for (let i = 0; i + 1 < pairs.size(); i += 2) {
+        const name = destinationName(pairs.lookup(i));
+        const value = pairs.lookup(i + 1);
+        if (name !== undefined && value && !destinations.has(name)) destinations.set(name, value);
+      }
+    }
+    const children = node.lookup(childrenKey);
+    if (children instanceof PDFArray) {
+      for (let i = 0; i < children.size(); i += 1) {
+        const child = children.lookup(i);
+        if (child instanceof PDFDict) pending.push(child);
+      }
+    }
+  }
+  return destinations;
+}
+
+function resolveLocalDestination(source: PDFDocument) {
+  let nameTree: ReturnType<typeof namedDestinations> | undefined;
+  return (value: PDFObject | undefined): PDFObject | undefined => {
+    const name = destinationName(value);
+    if (name === undefined) return value;
+    const legacy = source.catalog.lookup(destinationsKey);
+    const legacyDestination = () => legacy instanceof PDFDict ? legacy.lookup(PDFName.of(name)) : undefined;
+    const treeDestination = () => {
+      nameTree ??= namedDestinations(source);
+      return nameTree.get(name);
+    };
+    const resolved = value instanceof PDFName
+      ? legacyDestination() ?? treeDestination()
+      : treeDestination() ?? legacyDestination();
+    return resolved instanceof PDFDict ? resolved.lookup(actionDestinationKey) : resolved;
+  };
+}
+
+function localDestination(
+  owner: PDFDict,
+  key: PDFName,
+  index: number,
+  resolve: ReturnType<typeof resolveLocalDestination>,
+): LinkEntry | undefined {
   const value = owner.get(key);
-  const destination = owner.context.lookup(value);
-  if (!value || !(destination instanceof PDFArray)) return undefined;
+  const referenced = owner.context.lookup(value);
+  const destination = resolve(referenced);
+  if (!value || (!(referenced instanceof PDFArray) && destinationName(referenced) === undefined)) return undefined;
 
   const entry: LinkEntry = { index, key, owner, value, target: undefined, view: [] };
+  if (!(destination instanceof PDFArray)) return entry;
   const viewName = destination.lookup(1);
   if (!(viewName instanceof PDFName)) return entry;
 
@@ -64,7 +129,7 @@ function explicitDestination(owner: PDFDict, key: PDFName, index: number): LinkE
   return { ...entry, target: destination.get(0), view };
 }
 
-function linkEntries(page: PDFPage) {
+function linkEntries(page: PDFPage, resolve: ReturnType<typeof resolveLocalDestination>) {
   const annotations = page.node.lookup(annotationsKey);
   const entries: LinkEntry[] = [];
   if (!(annotations instanceof PDFArray)) return entries;
@@ -80,10 +145,10 @@ function linkEntries(page: PDFPage) {
       index: i, key: annotationPageKey, owner: annotation, value: backlink, target: undefined, view: [],
     });
 
-    const direct = explicitDestination(annotation, directKey, i);
+    const direct = localDestination(annotation, directKey, i, resolve);
     if (direct) entries.push(direct);
     const action = localAction(annotation);
-    const destination = action && explicitDestination(action, actionDestinationKey, i);
+    const destination = action && localDestination(action, actionDestinationKey, i, resolve);
     if (destination) entries.push(destination);
   }
   return entries;
@@ -95,8 +160,9 @@ export async function copyPagesWithLocalLinks(
   indexes: number[],
 ) {
   const sourcePages = source.getPages();
+  const resolve = resolveLocalDestination(source);
   const entriesByIndex = new Map(
-    [...new Set(indexes)].map((index) => [index, linkEntries(sourcePages[index])]),
+    [...new Set(indexes)].map((index) => [index, linkEntries(sourcePages[index], resolve)]),
   );
   const entries = [...entriesByIndex.values()].flat();
   // pdf-lib recursively copies referenced objects. Never let it follow these

@@ -182,6 +182,18 @@ describe("monthly roster presentation order", () => {
     expect(render(input, "rest").html).not.toContain('id="escala-hours-title"');
   });
 
+  it("ordena os horários pelo período importado, sem usar o turno do histórico oculto", () => {
+    const input = fixture(), date = "2026-12-13";
+    input.employees = input.employees.filter(person => person.id === "4" || person.id === "6");
+    input.scheduleWorkbookDates = [date];
+    input.assignments = [
+      { employeeId: "4", date: "2026-12-01", kind: "WORK", shiftId: "early" },
+      { employeeId: "4", date, kind: "WORK", shiftId: "late" },
+      { employeeId: "6", date, kind: "WORK", shiftId: "later-break" },
+    ];
+    expect(render(input, "hours").names).toEqual(["6 · Aline Outro Intervalo", "4 · Bia Manhã"]);
+  });
+
   it.each(["rest", "hours", "both"] as const)("keeps enabled original six-hour AM/PM employees out of active %s tables", (mode) => {
     const input = fixture();
     const reference = input.employees.find(person => person.id === "4");

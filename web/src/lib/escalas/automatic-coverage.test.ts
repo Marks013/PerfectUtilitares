@@ -196,6 +196,13 @@ describe("automatic provisional coverage", () => {
     expect(result.policy).toBe(input.policy);
     expect(refreshInformationalCoverage(result)).toBe(result);
 
+    const stale = { ...result, coverageBasis: "coverage-v3:0000000000000000" };
+    expect(matchesCoverageBasis(stale)).toBe(false);
+    const recalculated = refreshInformationalCoverage(stale);
+    expect(recalculated.coverageBasis).toBe(result.coverageBasis);
+    expect(recalculated.demands).toEqual(result.demands);
+    expect(recalculated.assignments).toBe(stale.assignments);
+
     const edited = { ...result, assignments: [...result.assignments, { employeeId: "e1", date: "2026-12-14", kind: "ABSENCE" as const }] };
     const refreshed = refreshInformationalCoverage(edited);
     expect(refreshed.coverageBasis).not.toBe(result.coverageBasis);

@@ -576,7 +576,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     // The client fingerprint identifies the scenario, not the submitted estimated values.
     if (actor.admin && !Object.keys(options).length && (input.coverageBasis !== current.input.coverageBasis
       || stableEscalaJson(estimatedDemands(input)) !== stableEscalaJson(estimatedDemands(current.input)))) input = withoutEstimatedCoverage(input);
-    input = refreshInformationalCoverage(input, workbook ? undefined : current.input);
+    input = refreshInformationalCoverage(input);
   }
   let validation = validateSavedEscala(input);
   const status = publish ? "PUBLISHED" : "DRAFT";

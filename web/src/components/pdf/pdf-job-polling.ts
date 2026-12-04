@@ -2,6 +2,7 @@ export type PollablePdfJob<TArtifact> = {
   artifacts: TArtifact[];
   errorCode: string | null;
   errorMessage: string | null;
+  operation?: string;
   progress: number;
   status:
     | "DRAFT"
@@ -21,6 +22,13 @@ export class PdfOutputMissingError extends Error {
       "Não conseguimos concluir este arquivo. Abra-o novamente e tente outra vez. Se o problema continuar, fale com o suporte.",
     );
     this.name = "PdfOutputMissingError";
+  }
+}
+
+export class PdfJobUnavailableError extends Error {
+  constructor() {
+    super("Este processamento não está mais disponível. Inicie outro com os arquivos desejados.");
+    this.name = "PdfJobUnavailableError";
   }
 }
 
@@ -54,13 +62,17 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
   isOutput,
   jobId,
   onConnectionIssue,
+  onDraft,
   onUpdate,
+  pollIntervalMs = 1_000,
   signal,
 }: {
   isOutput: (artifact: TArtifact) => artifact is TOutput;
   jobId: string;
   onConnectionIssue: (message: string | null) => void;
+  onDraft?: () => Promise<void>;
   onUpdate: (job: PollablePdfJob<TArtifact>, outputs: TOutput[]) => void;
+  pollIntervalMs?: number;
   signal: AbortSignal;
 }) {
   let consecutiveFailures = 0;
@@ -71,6 +83,7 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
         cache: "no-store",
         signal,
       });
+      if (response.status === 404 || response.status === 410) throw new PdfJobUnavailableError();
       const body = (await response.json()) as
         | { job: PollablePdfJob<TArtifact> }
         | ApiError;
@@ -103,7 +116,8 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
             "Não foi possível concluir o processamento. Confira o arquivo e tente novamente.",
         );
       }
-      await wait(1_000, signal);
+      if (body.job.status === "DRAFT") await onDraft?.();
+      await wait(pollIntervalMs, signal);
     } catch (error) {
       if (isAbortError(error) || signal.aborted) throw abortError();
       if (!(error instanceof TypeError) && !(error instanceof SyntaxError)) {

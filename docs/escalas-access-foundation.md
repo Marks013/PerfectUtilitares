@@ -1,5 +1,7 @@
 # Base isolada de permissões de Escalas
 
+> Registro histórico de 13/11/2026. Para o estado atual, consulte o schema e as migrações em `web/prisma`, os testes de acesso no módulo e o [procedimento de release](operations/RELEASE_AND_RECOVERY.md).
+
 Primeira entrega local do planejamento de relatórios e acessos, autorizada em 13/11/2026 após avaliação independente de viabilidade. Clone separado de `main` em `c10602c246f3ec7a5f4bf64ae805cddf3cb960ce`, branch `codex/escalas-permissoes-isoladas`. Essa base ainda não contém o lote que o Maestro Central está integrando.
 
 ## O que está implementado

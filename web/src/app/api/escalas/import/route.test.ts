@@ -284,6 +284,11 @@ describe("multipart SCHEDULE_XLSX", () => {
     }
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(body.preview).toMatchObject({ restChanges: 1, dateRanges: [{ from: date(16), to: date(19) }] });
+    const warnings = scheduleWorkbookDiagnosticsSchema.parse(body.preview.coverageWarnings).general ?? [];
+    expect(warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: "Presença abaixo da estimativa" }),
+      expect.objectContaining({ title: "Faixa sem presença horária conhecida" }),
+    ]));
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: body.preview.previewId, confirmNewShifts: false }));
     expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
     const { workspace } = await applied.json();
@@ -441,6 +446,30 @@ describe("multipart SCHEDULE_XLSX", () => {
     ]) });
     expect(JSON.stringify(error)).not.toMatch(/7618|Pessoa confidencial/);
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("applies a preview when the retired clock belongs only to a protected day", async () => {
+    const current = scheduleFixture(), shiftId = current.input.shifts[0].id, date = "2026-12-18";
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: date, scheduleMode: "TIMED" }];
+    const protectedDay: EscalaAssignment = { employeeId: "p1", date, kind: "WORK", shiftId, locked: true };
+    current.input.assignments = [protectedDay];
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = [date];
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: new Date("2026-12-20") });
+
+    const previewResponse = await POST(scheduleUpload(file, command));
+    expect(previewResponse.status, await previewResponse.clone().text()).toBe(200);
+    const { preview } = await previewResponse.json();
+    expect(preview).toMatchObject({ clockChanges: 0, newShifts: [], dateRanges: [{ from: date, to: date }] });
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.input.assignments).toEqual([protectedDay]);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+    expect(mocks.catalog).toHaveBeenCalledTimes(2);
   });
 
   it("rejects an archived workbook clock and restores the same permanent code after a new preview", async () => {

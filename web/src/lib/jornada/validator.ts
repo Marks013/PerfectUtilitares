@@ -159,6 +159,12 @@ export function validarJornadaManual(
     horariosNormalizado,
   );
   if (authorizedException) {
+    // A 42-hour rule's meal minimum remains mandatory even for a named clock exception.
+    if (rule?.duracaoMinutos === 504 && (intervaloMinutos ?? 0) < rule.intervaloMin) {
+      erros.push(
+        `Intervalo insuficiente (${formatarDuracaoLegivel(intervaloMinutos ?? 0)}) para ${rule.nome}. Mínimo exigido: ${formatarDuracaoLegivel(rule.intervaloMin)}.`,
+      );
+    }
     if (rule && erros.length > 0) {
       return createError(
         addPeriodosDetalhe(erros, periodosDetalhe),

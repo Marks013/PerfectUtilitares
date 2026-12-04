@@ -150,7 +150,7 @@ export type WorkState = {
   detail: string;
 };
 
-export type PdfCompressionCompletion = {
+type PdfCompressionCompletion = {
   phase: Extract<WorkState["phase"], "SUCCEEDED" | "UNCHANGED" | "PARTIAL">;
   detail: string;
   autoDownload: boolean;

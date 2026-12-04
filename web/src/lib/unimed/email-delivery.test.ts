@@ -6,7 +6,6 @@ const mocks = vi.hoisted(() => ({
   createTransport: vi.fn(),
   eventCreate: vi.fn(),
   eventFind: vi.fn(),
-  eventUpdate: vi.fn(),
   eventUpdateMany: vi.fn(),
   sendMail: vi.fn(),
   sequenceDelete: vi.fn(),
@@ -31,7 +30,6 @@ vi.mock("@/lib/prisma", () => ({
     unimedEmailEvent: {
       create: mocks.eventCreate,
       findUnique: mocks.eventFind,
-      update: mocks.eventUpdate,
       updateMany: mocks.eventUpdateMany,
     },
     unimedEmailSetting: { findUnique: mocks.settingFind },
@@ -77,7 +75,6 @@ describe("Unimed SMTP delivery workflow", () => {
     });
     mocks.sequenceDelete.mockResolvedValue({ count: 0 });
     mocks.sequenceUpsert.mockResolvedValue({ count: 1 });
-    mocks.eventUpdate.mockResolvedValue({ id: "event-1" });
     mocks.eventUpdateMany.mockResolvedValue({ count: 1 });
     mocks.auditCreate.mockResolvedValue({ id: "audit-1" });
     mocks.transaction.mockImplementation((operations: Promise<unknown>[]) =>
@@ -112,8 +109,9 @@ describe("Unimed SMTP delivery workflow", () => {
     expect(mocks.eventCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ moduleSessionId: "session-1" }),
     }));
-    expect(mocks.eventUpdate).toHaveBeenCalledWith(
+    expect(mocks.eventUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
+        where: { id: "event-1", attempts: 1, status: "SENDING" },
         data: expect.objectContaining({ status: "SENT", recipientCount: 1, rejectedRecipientCount: 0 }),
       }),
     );
@@ -141,8 +139,8 @@ describe("Unimed SMTP delivery workflow", () => {
     });
     const result = await sendUnimedExclusionEmail(input);
     expect(result).toMatchObject({ idempotent: false, recipients: 1, rejectedRecipients: 1 });
-    expect(mocks.eventUpdate).toHaveBeenCalledWith({
-      where: { id: "event-1" },
+    expect(mocks.eventUpdateMany).toHaveBeenCalledWith({
+      where: { id: "event-1", attempts: 1, status: "SENDING" },
       data: expect.objectContaining({
         status: "PARTIAL",
         recipientCount: 1,
@@ -170,14 +168,19 @@ describe("Unimed SMTP delivery workflow", () => {
   });
 
   it("preserves a submission in progress when SMTP accepted and the outcome write failed", async () => {
-    mocks.eventUpdate.mockRejectedValueOnce(new Error("database unavailable"));
+    mocks.eventUpdateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockRejectedValueOnce(new Error("database unavailable"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+      await expect(sendUnimedExclusionEmail(input)).rejects.toMatchObject({
+        message: "UNIMED_EMAIL_DELIVERY_UNCERTAIN",
+        eventId: "event-1",
+      });
     } finally {
       log.mockRestore();
     }
-    expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(2);
     expect(mocks.auditCreate).not.toHaveBeenCalled();
     mocks.eventCreate.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }),
@@ -188,14 +191,48 @@ describe("Unimed SMTP delivery workflow", () => {
       status: "SENDING",
       updatedAt: new Date(Date.now() - 10 * 60_000),
     });
-    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("UNIMED_EMAIL_DELIVERY_UNCERTAIN");
+    await expect(sendUnimedExclusionEmail(input)).rejects.toMatchObject({
+      message: "UNIMED_EMAIL_DELIVERY_UNCERTAIN",
+      eventId: "event-1",
+    });
     expect(mocks.sendMail).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an SMTP message ID without any accepted recipients", async () => {
     mocks.sendMail.mockResolvedValueOnce({ accepted: [], messageId: "no-acceptance" });
     await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("SMTP_RECIPIENT_ERROR");
-    expect(mocks.eventUpdate).not.toHaveBeenCalled();
+    expect(mocks.eventUpdateMany).not.toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "SENT" }),
+    }));
+  });
+
+  it("does not overwrite the administrator's recorded result when SMTP completes late", async () => {
+    mocks.eventUpdateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+
+    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED");
+    expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(2);
+    expect(mocks.eventUpdateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: "event-1", attempts: 1, status: "SENDING" },
+    }));
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse an idempotency key whose failure was confirmed by an administrator", async () => {
+    mocks.eventCreate.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("duplicate", { code: "P2002", clientVersion: "test" }),
+    );
+    mocks.eventFind.mockResolvedValueOnce({
+      id: "event-1",
+      beneficiaryId: input.beneficiaryId,
+      status: "FAILED",
+      errorCode: "UNIMED_EMAIL_RECONCILED_NOT_DELIVERED",
+    });
+
+    await expect(sendUnimedExclusionEmail(input)).rejects.toThrow("UNIMED_EMAIL_OUTCOME_ALREADY_RECORDED");
+    expect(mocks.eventUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.sendMail).not.toHaveBeenCalled();
   });
 
   it("keeps a confirmed SMTP outcome when writing the separate audit event fails", async () => {
@@ -208,8 +245,8 @@ describe("Unimed SMTP delivery workflow", () => {
     } finally {
       log.mockRestore();
     }
-    expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(1);
-    expect(mocks.eventUpdate).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.eventUpdateMany).toHaveBeenCalledTimes(2);
+    expect(mocks.eventUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "SENT" }),
     }));
   });
