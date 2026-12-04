@@ -240,7 +240,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     const teamToggle = team.locator(":scope > summary").filter({ hasText: /^Ver colaboradores e ajustar cadastro$/ });
     await expect(teamToggle).toHaveCount(1);
     await expect(teamToggle).toBeVisible();
-    await teamToggle.click();
+    await revealEscalasControl(teamToggle);
     await expect(team).toHaveAttribute("open", "");
     await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa de teste", exact: true });
@@ -396,7 +396,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
     const teamToggle = team.locator(":scope > summary").filter({ hasText: /^Ver colaboradores e ajustar cadastro$/ });
     await expect(teamToggle).toHaveCount(1);
     await expect(teamToggle).toBeVisible();
-    await teamToggle.click();
+    await revealEscalasControl(teamToggle);
     await expect(team).toHaveAttribute("open", "");
     const initialOptionsResponse = page.waitForResponse(response => {
       const url = new URL(response.url());

@@ -349,8 +349,10 @@ test("the December upgrade limits the draft to the month and preserves its legac
     expect(upgraded.input.assignments).toEqual([original.input.assignments[0]]);
     const boundary = { employeeId: "synthetic-calendar-person", date: "2027-01-03", kind: "ABSENCE", locked: true } as const;
     expect(upgraded.input.employees[0].planningFuture).toEqual([boundary]);
-    await expect(page.getByText("Semana: domingo a sábado. O domingo inicia uma nova semana.", { exact: true })).toBeVisible();
-    await expect(page.getByText(/duas folgas entre 1º e 5 de dezembro/)).toBeVisible();
+    await openEscalasArea(page, "generate");
+    const generation = page.getByRole("region", { name: "Monte uma proposta para conferir", exact: true });
+    await expect(generation.getByText(/^Semana de domingo a sábado\. O domingo inicia uma nova semana\./)).toBeVisible();
+    await expect(generation.getByText(/duas folgas entre 1º e 5 de dezembro/)).toBeVisible();
     const unchangedResponse = await page.request.get(`/api/escalas?id=${original.id}`);
     expect(unchangedResponse.status()).toBe(200);
     const unchanged: EscalaWorkspace = await unchangedResponse.json();
