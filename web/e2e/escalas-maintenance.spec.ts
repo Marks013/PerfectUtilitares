@@ -78,8 +78,9 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     expect(await roster.locator('button[aria-label*="01/12/2026"]').count()).toBe(0);
     const anaCell = roster.getByRole("button", { name: /^Ana Sintética, 03\/11\/2026:/ });
     const brunoCell = roster.getByRole("button", { name: /^Bruno Sintético, 03\/11\/2026:/ });
-    await expect(anaCell).toContainText(/^T\d+/);
-    const originalCode = await anaCell.locator("span").first().textContent();
+    await expect(anaCell.locator("span").first()).toHaveText("T");
+    await expect(anaCell).toHaveAttribute("data-code", /^T\d+$/);
+    const originalCode = (await anaCell.getAttribute("data-code"))!;
     await anaCell.click();
     await page.getByRole("button", { name: "Marcar folga", exact: true }).click();
     await expect(page.getByRole("region", { name: "Impacto da alteração", exact: true })).toContainText("0 presente(s), mínimo 1");
@@ -87,7 +88,8 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     await expect(anaCell.locator("span").first()).toHaveText("F");
     await expect(roster.getByRole("link", { name: /03\/11\/2026:.*cobertura/ })).toBeVisible();
     await roster.getByRole("button", { name: "Desfazer última alteração", exact: true }).click();
-    await expect(anaCell.locator("span").first()).toHaveText(originalCode ?? "");
+    await expect(anaCell.locator("span").first()).toHaveText("T");
+    await expect(anaCell).toHaveAttribute("data-code", originalCode);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
 
     await anaCell.click();
@@ -107,7 +109,8 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
       && response.request().postDataJSON()?.id === imported.id);
     await page.getByRole("button", { name: /^(Confirmar alteração|Aplicar com conflitos ao rascunho)$/ }).click();
     await expect(anaCell.locator("span").first()).toHaveText("F");
-    await expect(brunoCell.locator("span").first()).toHaveText(originalCode ?? "");
+    await expect(brunoCell.locator("span").first()).toHaveText("T");
+    await expect(brunoCell).toHaveAttribute("data-code", originalCode);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     expect((await savingSwap).status()).toBe(200);
     const persistedResponse = await page.request.get(`/api/escalas?id=${imported.id}`);

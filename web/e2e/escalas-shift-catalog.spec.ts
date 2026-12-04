@@ -13,7 +13,8 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 const catalogTest = test.extend<{ catalogScope: Awaited<ReturnType<typeof ownedAccountScope>> }>({
   catalogScope: [async ({ browser }, use, info) => {
     info.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated E2E database");
-    const scope = await ownedAccountScope(browser);
+    // A retry gets a new tenant and must also get a fresh local IP bucket.
+    const scope = await ownedAccountScope(browser, undefined, info.retry > 0 ? `catalog-retry-${info.retry}` : undefined);
     try {
       await use(scope);
     } finally {
@@ -310,6 +311,9 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     const lines = await expectTxt(page, exportPanel, manualResult, "TXT1");
     expect(lines.find(line => line[0] === "0001")?.slice(1)).toEqual(["09:19", "13:19", "14:19", "18:43"]);
     expect(lines.find(line => line[0] === "0002")?.slice(1)).toEqual(["07:17", "11:17", "12:17", "16:41"]);
+    await openEscalasArea(page, "team");
+    await revealEscalasControl(teamToggle);
+    await expect(team).toHaveAttribute("open", "");
     await expect(team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true })).toBeEnabled();
     await team.getByRole("button", { name: "Alterar horário de Pessoa de teste", exact: true }).click();
     expect((await chooseAndPreview(firstCode)).canApply).toBe(true);

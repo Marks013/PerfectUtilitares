@@ -18,7 +18,7 @@ export function syntheticBranch(prefix = "E2E") {
  * Invitation delivery must be captured by that environment, never sent to a real recipient.
  * No fallback to an existing tenant: a duplicate slug is an isolation failure.
  */
-export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${randomUUID()}`) {
+export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${randomUUID()}`, attemptRateLimitScope?: string) {
   if (process.env.E2E_MUTATION !== "1" || process.env.E2E_OWNED_ACCOUNT_PROVISIONING !== "1") {
     throw new Error("Owned accounts require a disposable database and explicit test-mail provisioning");
   }
@@ -38,6 +38,7 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
   const host = process.env.E2E_EXTERNAL_URL ? new URL(process.env.E2E_EXTERNAL_URL).hostname : "";
   const newContext = (rateLimitScope?: string) => {
     const source = createHash("sha256").update(test.info().testId);
+    if (attemptRateLimitScope) source.update("\0" + attemptRateLimitScope);
     if (rateLimitScope) source.update("\0" + rateLimitScope);
     const hash = source.digest();
     const extraHTTPHeaders = { ...test.info().project.use.extraHTTPHeaders,

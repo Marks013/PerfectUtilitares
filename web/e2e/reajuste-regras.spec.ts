@@ -218,7 +218,8 @@ test("original payroll imports with monthly eligibility and precise hand packer 
     expect(pdf.getPageCount()).toBeGreaterThan(0);
     await writeFile(path.join(root, filename), bytes, { mode: 0o600 });
     pdfs.push({ kind, pages: pdf.getPageCount(), bytes: bytes.length });
-    await expect(page.getByText(/PDF gerado\. Download iniciado:/)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "PDF gerado." }))
+      .toHaveText(`PDF gerado. Baixando ${downloaded.suggestedFilename()}.`);
     await expect(page.getByRole("button", { name: /^Remover \d\d-2026\.xlsx$/ })).toHaveCount(3);
     await expect(conference.locator("..")).not.toHaveAttribute("open");
   }
