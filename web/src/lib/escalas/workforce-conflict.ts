@@ -7,7 +7,7 @@ const reasons = {
   EMPLOYMENT_CONFLICT: "Compare a admissão ou o desligamento da Base Global com o vínculo e os dias protegidos no rascunho.",
   SHIFT_REFERENCE_MISSING: "Confira o horário padrão da matrícula na Base Global e a referência cadastrada na filial.",
   SHIFT_ID_CONFLICT: "Confira a referência do horário na Base Global. O mesmo identificador aponta para marcações diferentes no rascunho.",
-  MANUAL_SHIFT_CONFLICT: "Em Horários, confira a vigência do ajuste manual e compare com o horário padrão da Base Global.",
+  MANUAL_SHIFT_CONFLICT: "No cadastro do colaborador, compare o horário manual e sua vigência com o horário padrão na Base Global.",
   PROTECTED_WORK: "Na grade, confira o dia indicado e compare o horário existente com o novo padrão da equipe.",
   PROTECTED_ABSENCE: "Compare o afastamento importado com a marcação e o bloqueio do dia indicado na grade.",
   OVERNIGHT_CONFLICT: "Confira o horário que termina no dia seguinte e a data em que começa o afastamento ou encerramento do vínculo.",

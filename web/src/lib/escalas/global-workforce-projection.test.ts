@@ -363,6 +363,67 @@ describe("projeção da base global no rascunho", () => {
     expect(workspace.input.assignments).toEqual([datedWork, work(3)]);
   });
 
+  it("atualiza o cadastro FPRE136 sem substituir o horário manual da Matriz", () => {
+    const { workspace, snapshot } = fixture();
+    const manual = { shiftId: "manual-matriz", markings: ["08:30", "12:30", "00:00", "00:00"] as const,
+      catalogCode: null, effectiveFrom: day(13), effectiveUntil: day(31) };
+    const official = { id: "importado", name: "Horário da Base", segments: [{ start: 495, end: 735, kind: "WORK" as const }] };
+    const datedWork = { ...work(14), shiftId: manual.shiftId, locked: true };
+    const days = [off(13, true), datedWork, off(15), { ...work(16), shiftId: manual.shiftId }];
+    workspace.input = materializeManualShiftOverrides({
+      ...workspace.input,
+      generationMode: "DAYS_AND_HOURS",
+      scheduleWorkbookDates: dateRange(day(13), day(31)),
+      employees: [withManualShiftOverride(workspace.input.employees[0], manual)],
+      assignments: days,
+    });
+    const sourceSchedule = { report: "FPRE136" as const, code: "0018", description: "Horário importado",
+      weekday: "08:15-12:15", saturday: "" };
+    snapshot.catalogs[0].shifts = [official];
+    const source = snapshot.people[0].employee;
+    Object.assign(source, { sourceSchedule, shiftIds: [official.id], role: "Coordenação" });
+    const options = { preserveSavedWorkClocks: true };
+    const base = { revision: 2, snapshot };
+    const previous = { baseRevision: 1, managedAbsenceKeys: [], managedEmploymentEnds: [] };
+    const projected = projectWorkforceForDraft(workspace.input, previous, base, options);
+    expect(projected.state.baseRevision).toBe(2);
+    expect(projected.input.assignments).toEqual(days);
+    expect(projected.input.employees[0]).toMatchObject({
+      role: "Coordenação", sourceSchedule, manualShiftOverrides: [manual], manualShiftBaseIds: [shift.id],
+      shiftIds: workspace.input.employees[0].shiftIds,
+    });
+    expect(projected.input.shifts).toEqual(workspace.input.shifts);
+    expect(projectWorkforceForDraft(projected.input, projected.state, base, options).changed).toBe(false);
+
+    source.scheduleMode = "UNTIMED";
+    source.shiftIds = [];
+    expect(() => projectWorkforceForDraft(workspace.input, previous, base, options)).toThrow(expect.objectContaining({
+      context: { reason: "MANUAL_SHIFT_CONFLICT", registration: "0007", date: day(13) },
+    }));
+  });
+
+  it("mantém a jornada já gravada quando o cadastro da pessoa só lista um horário diferente", () => {
+    const saved = manualCatalogShift({
+      shiftId: "trabalho-salvo", markings: ["08:00", "12:00", "13:00", "17:24"], catalogCode: null,
+      effectiveFrom: day(13), effectiveUntil: day(31),
+    });
+    const longer = manualCatalogShift({
+      shiftId: "referencia-fpre136", markings: ["08:00", "12:00", "13:00", "17:54"], catalogCode: null,
+      effectiveFrom: day(13), effectiveUntil: day(31),
+    });
+    const scheduled = { ...work(14), shiftId: saved.id };
+    const { workspace, snapshot } = fixture([off(13, true), scheduled]);
+    workspace.input.shifts = [longer, saved];
+    workspace.input.employees[0].shiftIds = [longer.id];
+    workspace.input.scheduleWorkbookDates = dateRange(day(13), day(31));
+    snapshot.catalogs[0].shifts = [longer];
+    Object.assign(snapshot.people[0].employee, { shiftIds: [longer.id], role: "Coordenação" });
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { preserveSavedWorkClocks: true });
+    expect(projected.input.assignments).toEqual(workspace.input.assignments);
+    expect(projected.input.employees[0]).toMatchObject({ role: "Coordenação", shiftIds: [longer.id, saved.id] });
+    expect(projected.input.shifts).toEqual([longer, saved]);
+  });
+
   it.each(["DAYS_AND_HOURS", "HOURS_ONLY", "REST_ONLY"] as const)("conserva 8h24 preparadas em %s mesmo sem dia de trabalho salvo", generationMode => {
     const { workspace, snapshot, prepared, keptDay } = preparedJanuaryFixture();
     const input = { ...workspace.input, generationMode };

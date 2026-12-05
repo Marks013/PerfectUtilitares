@@ -280,6 +280,14 @@ export function EscalasWorkspace() {
       focusPeriod();
       return;
     }
+    if (action === "team" && !context && unrestricted && editTeam) {
+      const registration = model.problem?.diagnostic?.workforce?.registration;
+      const matches = registration ? input?.employees.filter(person => person.registration === registration) : undefined;
+      if (matches?.length === 1) {
+        resolve("team", { employeeId: matches[0].id });
+        return;
+      }
+    }
     resolve(action, context);
   }
   function focusPeriod() {

@@ -200,6 +200,7 @@ export function materializeEscalaWorkforceDraft(
     return earlierEnd(local, base);
   };
   const employees: EscalaEmployee[] = [];
+  const retainedDraftClocks = new Set<string>();
   for (const old of input.employees) {
     const source = sourceByRegistration.get(old.registration);
     if (!source) {
@@ -215,11 +216,15 @@ export function materializeEscalaWorkforceDraft(
     const localDefault = workforceClock(old, localShiftById);
     const newChosenDefault = chosenDefault
       && !same(chosenDefault.segments, localDefault?.segments);
-    const preserveAssignedClock = peopleWithSavedWork?.has(old.id) === true && !old.manualShiftOverrides?.length
+    // A routine import is a reference for future proposals. It must not replace the
+    // base of an existing dated manual choice or invalidate its saved workdays.
+    const preserveDraftClock = (peopleWithSavedWork?.has(old.id) === true
+      || preserveSavedWorkClocks && Boolean(old.manualShiftOverrides?.length))
       && old.scheduleMode !== "UNTIMED" && old.scheduleMode !== "MISSING" && old.shiftIds.length > 0
       && source.scheduleMode !== "UNTIMED" && source.scheduleMode !== "MISSING" && source.shiftIds.length > 0
       && !newChosenDefault;
-    const preserveClocks = preserveAssignedClock || preserveSavedWorkClocks
+    if (preserveDraftClock) retainedDraftClocks.add(old.id);
+    const preserveClocks = preserveDraftClock || preserveSavedWorkClocks
       && canRetainPreparedWorkforceClock(input, old, source, localShiftById, sourceShiftById);
     const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
     employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
@@ -287,12 +292,13 @@ export function materializeEscalaWorkforceDraft(
         const equivalent = timed && !manual && previousShift && allowed && [...allowed].some(id =>
           same(previousShift.segments, shiftsById.get(id)?.segments));
         const previous = previousPeople.get(entry.employeeId);
-        const keepProtectedClock = preserveSavedWorkClocks && timed && !manual
-          && (entry.locked !== false || historical) && previousShift
-          && previous?.shiftIds.includes(previousShift.id);
-        if ((equivalent || keepProtectedClock) && entry.shiftId
+        const keepSavedClock = preserveSavedWorkClocks && timed && !manual && previousShift && (
+          (entry.locked !== false || historical) && previous?.shiftIds.includes(previousShift.id)
+          || retainedDraftClocks.has(person.id) && !previous?.manualShiftOverrides?.some(choice => choice.shiftId === previousShift.id)
+        );
+        if ((equivalent || keepSavedClock) && entry.shiftId
           && (person.shiftIds.includes(entry.shiftId) || person.shiftIds.length < 12)) {
-          // Keep the saved clock on protected days even when the new default has different markings.
+          // A clock used by a saved workday may outlive the employee's list of defaults.
           if (!person.shiftIds.includes(entry.shiftId)) {
             person.shiftIds = [...person.shiftIds, entry.shiftId];
             if (person.manualShiftBaseIds) person.manualShiftBaseIds = [...person.shiftIds];

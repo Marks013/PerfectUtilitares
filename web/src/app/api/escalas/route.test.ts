@@ -3,7 +3,7 @@ import type { AppSession } from "@/auth";
 import { EscalaError } from "@/lib/escalas/access";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { branchWorkforceClockId } from "@/lib/escalas/global-workforce-shift-rules";
-import { manualCatalogShift } from "@/lib/escalas/shift-catalog/manual-override";
+import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import { EscalaSolverError } from "@/lib/escalas/solver-client";
 import { WorkforceDraftConflict } from "@/lib/escalas/workforce-conflict";
 import { DELETE, GET, PATCH, POST } from "./route";
@@ -104,17 +104,18 @@ describe("/api/escalas", () => {
   });
 
   it.each([
-    { source: "imported", confirmed: false, protectedClock: false },
-    { source: "confirmed", confirmed: true, protectedClock: false },
-    { source: "confirmed plus protected days in Matriz", confirmed: true, protectedClock: true },
-  ])("synchronizes the global team with an $source clock without rewriting a publication", async ({ confirmed, protectedClock }) => {
+    { source: "imported", confirmed: false, protectedClock: false, manualClock: false },
+    { source: "confirmed", confirmed: true, protectedClock: false, manualClock: false },
+    { source: "confirmed plus protected days in Matriz", confirmed: true, protectedClock: true, manualClock: false },
+    { source: "FPRE136 plus a saved manual choice in Matriz", confirmed: false, protectedClock: false, manualClock: true },
+  ])("synchronizes the global team with an $source clock without rewriting a publication", async ({ confirmed, protectedClock, manualClock }) => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-workforce-sync-secret-for-route-tests");
     if (!mocks.session) throw new Error("Expected an administrator session");
     mocks.session = { ...mocks.session, escalaSessionId: "workforce-sync-test-session" };
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
     mocks.read.mockImplementation(real.getEscalaForRead);
-    const branchCode = protectedClock ? "01" : "02";
-    const value = newInput(branchCode, "Filial sintética", "2026-12", 42);
+    const branchCode = protectedClock || manualClock ? "01" : "02";
+    let value = newInput(branchCode, "Filial sintética", "2026-12", 42);
     const worker = { ...newEmployee(42), id: "worker", registration: "0012", name: "Pessoa sintética",
       activeFrom: "2026-12-01", role: "Caixa", sector: "Frente de Caixa", scheduleMode: "UNTIMED" as const };
     const savedClock = { id: "horario-salvo", name: "Horário salvo", segments: [{ start: 480, end: 720, kind: "WORK" as const }] };
@@ -125,12 +126,16 @@ describe("/api/escalas", () => {
     });
     const timed = { ...worker, id: "timed", registration: "0013", shiftIds: [savedClock.id],
       fixedImportedShiftId: savedClock.id, scheduleMode: "TIMED" as const };
-    const work = { employeeId: timed.id, date: "2026-12-07", kind: "WORK" as const, shiftId: savedClock.id, locked: !confirmed };
+    const manual = { shiftId: "horario-manual", markings: ["08:30", "12:30", "00:00", "00:00"] as const,
+      catalogCode: null, effectiveFrom: "2026-12-07", effectiveUntil: "2026-12-09" };
+    const work = { employeeId: timed.id, date: "2026-12-07", kind: "WORK" as const,
+      shiftId: manualClock ? manual.shiftId : savedClock.id, locked: !confirmed };
     const preservedWork = { ...work, date: "2026-12-10", locked: true };
     const lockedRest = { employeeId: timed.id, date: "2026-12-09", kind: "OFF" as const, locked: true };
-    value.employees = [worker, timed];
+    value.employees = [worker, manualClock ? withManualShiftOverride(timed, manual) : timed];
     value.shifts = [savedClock];
     value.assignments = [...(protectedClock ? [preservedWork] : []), work, lockedRest];
+    if (manualClock) value = materializeManualShiftOverrides(value);
     const first = { input: structuredClone(value), revision: 1, status: "DRAFT", createdAt: new Date("2026-12-01") };
     const revisions = new Map([[1, first]]);
     let latest = { id: "w1", tenantId: "t1", branchCode, branchName: value.branchName, startDate: value.startDate,
@@ -146,7 +151,9 @@ describe("/api/escalas", () => {
       absences: [{ registration: "0012", startDate: "2026-12-08", endDate: "2026-12-08", source: "FPHI105" }],
       people: [{ branchCode, dismissedFrom: null, employee: { ...worker, id: "global", role: "Operador de caixa" } },
         { branchCode, dismissedFrom: null, employee: { ...timed, id: "global-timed", shiftIds: [baseClock.id],
-          ...(confirmed ? { originalShiftIds: [baseClock.id] } : {}), fixedImportedShiftId: baseClock.id } }],
+          ...(confirmed ? { originalShiftIds: [baseClock.id] } : {}), fixedImportedShiftId: baseClock.id,
+          ...(manualClock ? { sourceSchedule: { report: "FPRE136", code: "0018", description: "Horário importado",
+            weekday: "08:15-12:15", saturday: "" } } : {}) } }],
     } };
     candidateDb.workforce.mockResolvedValue(workforce);
     candidateDb.updateWorkspace.mockImplementation(async ({ where, data }) => {
@@ -190,9 +197,11 @@ describe("/api/escalas", () => {
     expect(await response.json()).toMatchObject({ revision: 2, status: "DRAFT", workforce: { needsSync: false },
       input: { needsRegeneration: true, employees: [{ id: "worker", registration: "0012", role: "Operador de caixa" },
         { id: "timed", registration: "0013", shiftIds: [expectedClockId, ...(protectedClock ? [savedClock.id] : [])], fixedImportedShiftId: expectedClockId,
-          ...(confirmed ? { originalShiftIds: [expectedClockId] } : {}) }],
-        shifts: confirmed ? [savedClock, baseClock] : [savedClock],
-        assignments: [...(protectedClock ? [preservedWork] : []), expect.objectContaining({ ...work, shiftId: expectedClockId }), lockedRest,
+          ...(confirmed ? { originalShiftIds: [expectedClockId] } : {}),
+          ...(manualClock ? { manualShiftOverrides: [manual], manualShiftBaseIds: [savedClock.id] } : {}) }],
+        shifts: confirmed ? [savedClock, baseClock] : value.shifts,
+        assignments: [...(protectedClock ? [preservedWork] : []),
+          expect.objectContaining({ ...work, shiftId: manualClock ? manual.shiftId : expectedClockId }), lockedRest,
           { employeeId: "worker", date: "2026-12-08", kind: "ABSENCE" }] } });
     expect(candidateDb.updateWorkspace).toHaveBeenCalledWith({ where: { id: "w1", tenantId: "t1", branchCode, revision: 1, status: "DRAFT" },
       data: { revision: 2, workforceState: { baseRevision: 5, managedAbsenceKeys: [["worker", "2026-12-08"]], managedEmploymentEnds: [] } } });

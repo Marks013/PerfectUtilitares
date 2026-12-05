@@ -163,12 +163,15 @@ export function workforceSyncProblem(cause: unknown, phase?: "preview" | "apply"
     };
   }
   if (request?.code === "ESCALA_WORKFORCE_DRAFT_CONFLICT") {
+    const manualClock = request.workforceConflict?.reason === "MANUAL_SHIFT_CONFLICT";
     return {
       tone: "warning",
-      message: "Planejamento aberto. A equipe precisa de conferência.",
-      explanation: "A revisão salva está disponível. O cadastro atual tem uma diferença que afeta registros da escala. Confira a equipe com o administrador da filial antes de gerar uma nova proposta.",
+      message: manualClock ? "Um horário manual precisa de conferência." : "Planejamento aberto. A equipe precisa de conferência.",
+      explanation: manualClock
+        ? "O horário manual continua salvo. Confira as marcações deste período e o horário padrão na Base Global. Depois de corrigir o cadastro, abra uma nova prévia."
+        : "A revisão salva está disponível. O cadastro atual tem uma diferença que afeta registros da escala. Confira a equipe com o administrador da filial antes de gerar uma nova proposta.",
       action: "team",
-      actionLabel: "Conferir equipe da filial",
+      actionLabel: manualClock ? "Conferir horário do colaborador" : "Conferir equipe da filial",
       diagnostic: problem.diagnostic && { ...problem.diagnostic, ...(request.workforceConflict ? { workforce: request.workforceConflict } : {}) },
     };
   }
