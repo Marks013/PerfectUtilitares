@@ -32,6 +32,7 @@ import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { withBranchPlanningDefaults } from "./rest-configuration";
 import { assertGenerationRosterReady } from "./generation-readiness";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
+import { prepareWithWorkforceClockRecovery } from "./workforce-clock-recovery.server";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -82,7 +83,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   const qualityReference = structuredClone(current.input);
   const scope = { tenantId: actor.tenantId, owner: JSON.stringify([actor.userId, actor.moduleSessionId, actor.accountSessionId]), workspaceId: id, revision: expectedRevision };
   const configured = actor.admin ? withBranchPlanningDefaults(current.input) : current.input;
-  const prepared = prepareWithMonthlyCarry(configured, input => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin }));
+  const prepared = await prepareWithWorkforceClockRecovery(prisma, scope, configured, officialFpre136EmployeeIds,
+    currentInput => prepareWithMonthlyCarry(currentInput, input => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin })));
   if (isHoursReferenceOnly(prepared.input)) {
     const proposalInput = parseEscalaInput({ ...prepared.input, needsRegeneration: false, generationBasis: generationScenarioBasis(prepared.input) });
     try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }

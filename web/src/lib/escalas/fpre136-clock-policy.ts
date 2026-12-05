@@ -1,5 +1,7 @@
+import { planningWeekDates } from "./dates";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "./eligibility";
 import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
+import { effectiveWeeklyHours } from "./labor-rules";
 import { hasPreparedReducedClock } from "./reduced-clock";
 import type { EscalaInput } from "./types";
 
@@ -8,13 +10,18 @@ type Fpre136ClockPolicy = {
   preserveAll: boolean;
 };
 
-type ClockPolicyInput = Pick<EscalaInput, "employees" | "defaultWeeklyHours"> & Partial<Pick<EscalaInput, "startDate" | "endDate">>;
+type ClockPolicyInput = Pick<EscalaInput, "employees" | "defaultWeeklyHours">
+  & Partial<Pick<EscalaInput, "startDate" | "endDate" | "planningWeekStartsOn">>;
 
 export function fpre136ClockPolicy(input: ClockPolicyInput, officialFpre136EmployeeIds?: readonly string[]): Fpre136ClockPolicy {
   const matchingEmployeeIds = new Set<string>();
   if (!officialFpre136EmployeeIds?.length || input.defaultWeeklyHours !== 42) return { matchingEmployeeIds, preserveAll: false };
   const officialIds = new Set(officialFpre136EmployeeIds);
   const selectedMinutes = input.defaultWeeklyHours * 60;
+  const weeksBelowSelectedLoad = input.startDate && input.endDate
+    ? planningWeekDates({ ...input, startDate: input.startDate, endDate: input.endDate })
+      .filter(week => effectiveWeeklyHours({ weeklyHours: input.defaultWeeklyHours }, week[0], input) < input.defaultWeeklyHours)
+    : [];
   let considered = 0;
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person) || isRestPlanningExcludedRole(person.role)) continue;
@@ -25,6 +32,8 @@ export function fpre136ClockPolicy(input: ClockPolicyInput, officialFpre136Emplo
     considered++;
     if (mode === "MISSING" || !officialIds.has(person.id) || person.sourceSchedule?.report !== "FPRE136"
       || (person.weeklyHoursMode !== "BRANCH" && person.weeklyHours !== input.defaultWeeklyHours)) continue;
+    if (weeksBelowSelectedLoad.some(week => person.activeFrom <= week[week.length - 1]
+      && (!person.activeUntil || person.activeUntil >= week[0]))) continue;
     if (fpre136WeeklyMinutes(person.sourceSchedule) === selectedMinutes) matchingEmployeeIds.add(person.id);
   }
   return { matchingEmployeeIds, preserveAll: matchingEmployeeIds.size > 0 && matchingEmployeeIds.size === considered };

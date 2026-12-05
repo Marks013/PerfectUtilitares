@@ -91,6 +91,8 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   if (holidayLock) throw new EscalaError(422, "ESCALA_HOLIDAY_LOCK_CONFLICT", `Há um dia bloqueado em ${holidayLock}, quando a loja fecha por feriado. Confira e desbloqueie esse dia antes de gerar; nenhum bloqueio ou afastamento foi alterado.`);
   const closing = storeClosingMinutes(input);
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const absentDaysByEmployee = new Map<string, Set<string>>();
+  const fullyAbsentEmployees = new Set<string>();
   const savedWorkClocks = new Map<string, Set<string>>();
   const savedOrdinaryClocks = new Map<string, Set<string>>();
   const lockedWorkByEmployee = new Map<string, EscalaInput["assignments"]>();
@@ -101,6 +103,11 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const employeesWithEditableWork = new Set<string>();
   const originalPeople = new Map(input.employees.map(person => [person.id, person]));
   for (const day of input.assignments) {
+    if (input.generationMode === "REST_ONLY" && day.kind === "ABSENCE") {
+      const absentDays = absentDaysByEmployee.get(day.employeeId) ?? new Set<string>();
+      absentDays.add(day.date);
+      absentDaysByEmployee.set(day.employeeId, absentDays);
+    }
     if (day.kind !== "WORK" || !day.shiftId) continue;
     const clocks = savedWorkClocks.get(day.employeeId) ?? new Set<string>();
     clocks.add(day.shiftId);
@@ -161,6 +168,12 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (isRestPlanningExcludedRole(person.role)) excludedEmployeeIds.push(person.id);
     if (person.planningEnabled === false || person.activeFrom > input.endDate || (person.activeUntil && person.activeUntil < input.startDate)
       || (person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return person;
+    const absentDays = absentDaysByEmployee.get(person.id);
+    if (absentDays && dates.every(date => date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
+      || absentDays.has(date))) {
+      fullyAbsentEmployees.add(person.id);
+      return applyRestEligibility(original);
+    }
     const savedClocks = savedOrdinaryClocks.get(person.id);
     const reference = planningWeeklyHours(person, input.defaultWeeklyHours, input.defaultWeeklyHours);
     const hours = reference.weeklyHours;
@@ -477,7 +490,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     return { ...person, shiftIds: [...proposed.keys()] };
   });
   const employees = alternatives.map(person => {
-    if (administrativeIds.has(person.id) || outsideWorkbookTransition(person)) return person;
+    if (administrativeIds.has(person.id) || outsideWorkbookTransition(person) || fullyAbsentEmployees.has(person.id)) return person;
     const prepared = input.generationMode === "REST_ONLY" && !importedPolicy.matchingEmployeeIds.has(person.id) ? restOnlyReferences(person, shifts) : person;
     if (refreshedWorkforceClocks.has(person.id)) {
       const protectedClocks = protectedWorkClocks.get(person.id);

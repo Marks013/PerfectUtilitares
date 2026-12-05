@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { newInput } from "@/components/escalas/workspace-model";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
+import { prepareGeneration } from "./generation";
+import { paidMinutes } from "./generation-references";
 import type { EscalaEmployee, WeeklyHours } from "./types";
 
 const source = {
@@ -94,5 +97,31 @@ describe("proteção de horários oficiais do FPRE136", () => {
       person("003", { activeFrom: "2026-03-01", sourceSchedule: undefined })];
     expect(fpre136ClockPolicy({ employees, defaultWeeklyHours: 42, startDate: "2026-02-01", endDate: "2026-02-28" }, ["001"]))
       .toEqual({ matchingEmployeeIds: new Set(["001"]), preserveAll: true });
+  });
+
+  it("confirma 42h em janeiro de 2027 conforme as semanas do mês", () => {
+    const input = { employees: [person("001")], defaultWeeklyHours: 42 as const,
+      startDate: "2027-01-01", endDate: "2027-01-31", planningWeekStartsOn: "SUNDAY" as const };
+    expect(fpre136ClockPolicy(input, ["001"])).toEqual({ matchingEmployeeIds: new Set(["001"]), preserveAll: true });
+  });
+
+  it.each([
+    ["2027-12", [480, 504]],
+    ["2028-01", [480]],
+  ])("prepara as durações efetivas quando há semanas de 40h em %s", (month, expected) => {
+    const input = newInput("06", "Filial sintética", month, 42);
+    input.generationMode = "DAYS_AND_HOURS";
+    input.employees = [person("001", { shiftIds: [] })];
+    expect(fpre136ClockPolicy(input, ["001"])).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+    const { input: proposal } = prepareGeneration(input, { officialFpre136EmployeeIds: ["001"] });
+    const clocks = new Set(proposal.employees[0].shiftIds);
+    const minutes = proposal.shifts.filter(shift => clocks.has(shift.id)).map(paidMinutes);
+    expect([...new Set(minutes)].sort((a, b) => a - b)).toEqual(expected);
+  });
+
+  it("mantém a referência de quem encerra o vínculo antes da primeira semana mais curta", () => {
+    const input = { employees: [person("short", { activeUntil: "2027-12-11" }), person("whole")],
+      defaultWeeklyHours: 42 as const, startDate: "2027-12-01", endDate: "2027-12-31", planningWeekStartsOn: "SUNDAY" as const };
+    expect(fpre136ClockPolicy(input, ["short", "whole"])).toEqual({ matchingEmployeeIds: new Set(["short"]), preserveAll: false });
   });
 });

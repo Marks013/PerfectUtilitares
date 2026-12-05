@@ -1,15 +1,21 @@
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { addDays } from "./dates";
+import { addDays, planningWeekDates } from "./dates";
 import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
+import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
 import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
+import { mealMinutes, paidMinutes } from "./generation-references";
+import { effectiveWeeklyHours, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
 import { stableEscalaJson } from "./operational-input-policy";
-import { importedShiftReference } from "./preparation";
+import { importedShiftReference, planningWeeklyHours } from "./preparation";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
+import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import type { EscalaAssignment, EscalaEmployee, EscalaShift, EscalaWorkspace } from "./types";
+import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 import { workforceClock } from "./workforce-clock";
 
 type Draft = Pick<EscalaWorkspace, "status" | "input">;
@@ -30,6 +36,38 @@ function hasContinuity(person: EscalaEmployee) {
 
 function earlierEnd(local: string | undefined, base: string | undefined) {
   return local && (!base || local < base) ? local : base;
+}
+
+/** Preserve a valid draft reference from a 44h source whose imported clock did not change. */
+export function canRetainPreparedWorkforceClock(input: EscalaInput, prior: EscalaEmployee, imported: EscalaEmployee,
+  shifts: ReadonlyMap<string, EscalaShift>, importedShifts: ReadonlyMap<string, EscalaShift> = shifts): boolean {
+  const schedule = imported.sourceSchedule;
+  if (input.defaultWeeklyHours !== 42 || usesFixedWeekendProfile(input) || prior.registration !== imported.registration
+    || prior.manualShiftOverrides?.length || prior.manualShiftBaseIds?.length || imported.manualShiftOverrides?.length
+    || schedule?.report !== "FPRE136" || !same(prior.sourceSchedule, schedule) || fpre136WeeklyMinutes(schedule) !== 44 * 60
+    || effectiveScheduleMode(prior) !== "TIMED" || effectiveScheduleMode(imported) !== "TIMED"
+    || imported.fixedImportedShiftId && hasChosenWorkforceShift(imported, imported.fixedImportedShiftId)
+    || !prior.shiftIds.length || !imported.shiftIds.length
+    || prior.fixedImportedShiftId && !prior.shiftIds.includes(prior.fixedImportedShiftId)) return false;
+  const official = importedShiftReference(imported);
+  if (!official || paidMinutes(official) === 42 * 12
+    || !imported.shiftIds.every(id => same(importedShifts.get(id)?.segments, official.segments))) return false;
+  const load = planningWeeklyHours(prior, input.defaultWeeklyHours, input.defaultWeeklyHours);
+  const target = load.weeklyHours * 12;
+  const weeks = planningWeekDates(input).filter(week => week.some(date => date >= input.startDate && date <= input.endDate
+    && inEmployment(prior, date) && inEmployment(imported, date)));
+  if (target !== 42 * 12 || target > input.policy.dailyLimitMinutes
+    || prior.simulationDailyMinutes !== undefined && prior.simulationDailyMinutes < target
+    || usesMixed42(input, { ...prior, ...load, sector: imported.sector })
+    || !weeks.length || weeks.some(week => effectiveWeeklyHours(load, week[0], input) !== 42)) return false;
+  const closing = storeClosingMinutes(input);
+  return prior.shiftIds.every(id => {
+    const shift = shifts.get(id);
+    if (!shift || paidMinutes(shift) !== target || exceedsShiftWorkBlock(shift) || !fitsStoreClosing(shift, closing)) return false;
+    const meal = mealMinutes(shift);
+    return meal >= minimumMealMinutes(input.policy, target, input.simulation)
+      && weeks.every(week => meal <= maximumMealMinutes(input.policy, week[0]));
+  });
 }
 
 function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
@@ -171,10 +209,12 @@ export function materializeEscalaWorkforceDraft(
     const localDefault = workforceClock(old, localShiftById);
     const newChosenDefault = chosenDefault
       && !same(chosenDefault.segments, localDefault?.segments);
-    const preserveClocks = peopleWithSavedWork?.has(old.id) === true && !old.manualShiftOverrides?.length
+    const preserveAssignedClock = peopleWithSavedWork?.has(old.id) === true && !old.manualShiftOverrides?.length
       && old.scheduleMode !== "UNTIMED" && old.scheduleMode !== "MISSING" && old.shiftIds.length > 0
       && source.scheduleMode !== "UNTIMED" && source.scheduleMode !== "MISSING" && source.shiftIds.length > 0
       && !newChosenDefault;
+    const preserveClocks = preserveAssignedClock || preserveSavedWorkClocks
+      && canRetainPreparedWorkforceClock(input, old, source, localShiftById, sourceShiftById);
     const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
     employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
       employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault)));

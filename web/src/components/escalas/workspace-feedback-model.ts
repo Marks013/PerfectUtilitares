@@ -75,6 +75,14 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_IMPORTED_CLOCKS_ACTIVE") return problem(
     "Os horários da Base Global já correspondem à jornada.",
     "Escolha a geração de folgas para usar os horários da Base Global e os horários padrão definidos na equipe. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
+  if (code === "ESCALA_REST_ONLY_CLOCK_REQUIRED") return problem(
+    "Falta um horário compatível para gerar só folgas.",
+    "Confira em Equipe se os horários cadastrados atendem à jornada e ao fechamento da filial neste mês. Se precisar de acesso para corrigir, peça ajuda à administração da filial. A escala salva foi preservada.",
+    "team", "Conferir horários da equipe");
+  if (code === "ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT") return problem(
+    "Um horário confirmado da equipe precisa de ajuste.",
+    "Confira o horário em Equipe e revise a duração do trabalho, os intervalos e o fechamento da filial. Se precisar de acesso para corrigir, peça ajuda à administração da filial. A escala salva foi preservada.",
+    "team", "Conferir horários da equipe");
   if (code === "ESCALA_IMPORTED_CLOCK_CONFLICT") return problem(
     "O horário da equipe precisa de conferência.",
     cause instanceof EscalaRequestError && cause.message

@@ -30,6 +30,18 @@ describe("plain language planning recovery", () => {
     expect(problem.action).toBeUndefined();
     expect(JSON.stringify(problem)).not.toContain("private");
   });
+  it.each([
+    ["ESCALA_REST_ONLY_CLOCK_REQUIRED", "Falta um horário compatível para gerar só folgas."],
+    ["ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT", "Um horário confirmado da equipe precisa de ajuste."],
+  ])("guides the team review for %s without exposing the response payload", (code, message) => {
+    const operation = "Sugerindo folgas para toda a filial";
+    const problem = toEscalaProblem(new EscalaRequestError(code, 422, "private employee payload"), operation);
+    expect(problem).toMatchObject({ message, action: "team", actionLabel: "Conferir horários da equipe",
+      diagnostic: { operation, code, status: 422 } });
+    expect(problem.explanation).toContain("administração da filial");
+    expect(problem.explanation).toContain("A escala salva foi preservada.");
+    expect(JSON.stringify(problem)).not.toContain("private employee payload");
+  });
   it("explains missing and revoked administrative approval without sending the operator to edit protected rules", () => {
     for (const code of ["ESCALA_CONFIG_APPROVAL_REQUIRED", "ESCALA_CONFIG_REVOKED"]) {
       const problem = toEscalaProblem(new EscalaRequestError(code, 409, "private"));
