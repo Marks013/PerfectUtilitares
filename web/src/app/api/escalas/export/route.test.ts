@@ -10,7 +10,7 @@ import { createEscalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/es
 import { ResourceCapacityError } from "@/lib/system/resource-capacity";
 import { generationScenarioBasis } from "@/lib/escalas/hours-reference";
 import { escalaInputSchema } from "@/lib/escalas/schema";
-import { validateEscala } from "@/lib/escalas/validation";
+import { validateEscala, validateSavedEscala } from "@/lib/escalas/validation";
 import { exportedDurationMinutes } from "@/lib/escalas/export-test-utils";
 import { GET, POST } from "./route";
 
@@ -281,6 +281,44 @@ describe("/api/escalas/export", () => {
 });
 
 describe("/api/escalas/export mode boundaries", () => {
+  it("uses the marked review PDF for a saved weekly-hours error with no regeneration flag", async () => {
+    const current = workspace();
+    current.input.needsRegeneration = false;
+    current.input.employees = current.input.employees.slice(0, 1);
+    current.input.shifts[0].segments[2].end = 1020;
+    current.input.assignments = ["26", "27", "28", "29", "30"].map(day => ({
+      employeeId: "e1", date: `2026-10-${day}`, kind: "WORK", shiftId: "day",
+    }));
+    current.input.assignments.push({ employeeId: "e1", date: "2026-10-31", kind: "OFF" },
+      { employeeId: "e1", date: "2026-11-01", kind: "OFF" });
+    current.validation = validateSavedEscala(current.input);
+    expect(current.validation.issues).toContainEqual(expect.objectContaining({ code: "WEEKLY_MINUTES", severity: "ERROR" }));
+    mocks.get.mockResolvedValue(current);
+    const url = "http://localhost/api/escalas/export?id=w1&revision=3&mode=hours";
+    const ordinary = await GET(new Request(url + "&format=pdf"));
+    expect(ordinary.status).toBe(409);
+    expect(await ordinary.json()).toMatchObject({ error: { code: "ESCALA_DRAFT_PDF_REQUIRED" } });
+    expect(mocks.capacity).not.toHaveBeenCalled();
+
+    const draft = await GET(new Request(url + "&format=pdf&draft=true"));
+    expect(draft.status).toBe(200);
+    expect(draft.headers.get("content-disposition")).toContain("-v3-rascunho.pdf");
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const loading = pdfjs.getDocument(pdfJsServerDocumentOptions(new Uint8Array(await draft.arrayBuffer())));
+    const document = await loading.promise;
+    try {
+      const { items } = await (await document.getPage(1)).getTextContent();
+      const text = items.filter(item => "str" in item).map(item => item.str).join(" ");
+      expect(text).toContain("Rascunho para conferência");
+      expect(text).toContain("08:00-12:00 / 13:00-17:00");
+    } finally { await loading.destroy(); }
+    expect((await GET(new Request(url + "&format=pdf&projection=ADMIN_FULL"))).status).toBe(200);
+    expect((await GET(new Request(url + "&format=xlsx"))).status).toBe(200);
+    mocks.get.mockResolvedValue({ ...current, status: "PUBLISHED" });
+    expect((await GET(new Request(url + "&format=pdf"))).status).toBe(200);
+    expect(current.input.needsRegeneration).toBe(false);
+  });
+
   it("renders an explicit saved draft PDF with applied marks and unprocessed days, despite review pendencies", async () => {
     const current = workspace();
     current.input.branchCode = "01";

@@ -44,7 +44,7 @@ describe("stable endpoint selection in clock generation", () => {
       { employeeId: person.id, date: "2026-11-14", kind: "OFF", locked: false },
     ];
     const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
-    expect(prepared.employees[0]).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL",
+    expect(prepared.employees[0]).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "BRANCH",
       fixedImportedShiftId: "source", shiftIds: ["source"], manualShiftOverrides: [dated], manualShiftByDate: { [dated.effectiveFrom]: "manual" } });
     expect(prepared.assignments).toEqual(input.assignments);
     expect(matchesRestOnlyReferences(prepared, prepared.assignments)).toBe(true);
@@ -237,6 +237,39 @@ describe("stable endpoint selection in clock generation", () => {
       .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED", context: {
         employeeId: "pessoa", registration: "1", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: true,
       } }));
+  });
+
+  it.each(["turno manual", "afastamento"] as const)("dispensa horário base quando %s cobre o recorte de dezembro", coverage => {
+    const source = fixture();
+    const input = { ...newInput("01", "Matriz", "2026-12", 42), employees: source.employees, shifts: source.shifts };
+    input.generationMode = "REST_ONLY";
+    input.scheduleWorkbookDates = dateRange("2026-12-13", "2026-12-31");
+    input.scheduleWorkbookLegacyPrefixOmitted = true;
+    const [person] = input.employees;
+    if (!person.sourceSchedule) throw new Error("Fixture sem horário de origem");
+    person.activeFrom = "2026-11-01";
+    person.sourceSchedule.saturday = "00:00-00:00 / 00:00-00:00";
+    input.shifts[0].segments = standardSegments;
+    const historical = { employeeId: person.id, date: "2026-12-10", kind: "WORK", shiftId: input.shifts[0].id, locked: true } as const;
+    input.assignments = [historical];
+    const manual = { shiftId: "turno-manual", catalogCode: 1500, markings: ["08:00", "12:00", "13:00", "17:00"],
+      effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31" } as const;
+    if (coverage === "turno manual") input.employees = [withManualShiftOverride(person, manual)];
+    else input.assignments.push(...input.scheduleWorkbookDates.map(date =>
+      ({ employeeId: person.id, date, kind: "ABSENCE", absenceSource: "MANUAL", locked: true } as const)));
+
+    const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
+    expect(prepared.assignments).toEqual(input.assignments);
+    expect(prepared.shifts).toContainEqual(input.shifts[0]);
+    if (coverage === "turno manual") {
+      expect(prepared.employees[0].manualShiftByDate).toEqual(Object.fromEntries(input.scheduleWorkbookDates.map(date => [date, manual.shiftId])));
+      expect(matchesRestOnlyReferences(prepared, [historical, { ...historical, date: "2026-12-14", shiftId: manual.shiftId, locked: false }])).toBe(true);
+      input.employees = [withManualShiftOverride(person, { ...manual, effectiveFrom: "2026-12-15" })];
+    } else {
+      input.assignments = input.assignments.filter(day => day.date !== "2026-12-14");
+    }
+    expect(() => prepareGeneration(escalaInputSchema.parse(input)))
+      .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
   it("mantém a seleção manual fora do domínio do padrão e só na data autorizada", () => {

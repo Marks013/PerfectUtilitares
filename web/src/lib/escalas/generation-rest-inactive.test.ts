@@ -21,10 +21,13 @@ function fixture(month: string, official: boolean) {
   const absent = {
     ...newEmployee(42, "legacy"), id: "absent", registration: "01", name: "Pessoa afastada", sector: "Caixa",
     scheduleMode: "TIMED" as const, activeFrom: input.startDate, activeUntil: input.endDate,
-    ...(official ? { sourceSchedule: {
-      report: "FPRE136" as const, code: "042", description: "Jornada em seis dias",
-      weekday: "08:00-12:00 / 13:00-17:00", saturday: "08:00-10:00 / 00:00-00:00",
-    } } : {}),
+    ...(official ? {
+      sourceSchedule: {
+        report: "FPRE136" as const, code: "042", description: "Jornada em cinco dias",
+        weekday: "08:00-12:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00",
+      },
+      originalShiftIds: ["legacy"], fixedImportedShiftId: "legacy",
+    } : {}),
   };
   input.employees = [absent, {
     ...newEmployee(42, "compatible"), id: "active", registration: "02", name: "Pessoa ativa", sector: "Caixa",

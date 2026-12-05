@@ -7,7 +7,7 @@ import { sortEmployees } from "./order";
 import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { hasPreparedReducedClock, reducedClockMinutes } from "./reduced-clock";
 import { fixedBoundaryReservations } from "./boundary";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
+import { withEffectiveFpre136Reference } from "./fpre136-schedule";
 import { validateEmployee } from "./validation-employee";
 import { validateCoverage, validateJourney, validateUntimedDuty, workJourney, type WorkJourney } from "./validation-time";
 import { CCT_FROM, CCT_UNTIL, SUPERMARKET_CCT, transitionWeeks, usesMixed42, usesMixed42Week } from "./labor-rules";
@@ -55,7 +55,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
   const shiftsById = new Map(raw.shifts.map(shift => [shift.id, shift]));
   const operational = options.publishedSnapshot ? raw : { ...raw, employees: raw.employees.map(person => {
     if (!isEscalaPlanningParticipant(person)) return person;
-    const reference = hasFpre136FortyHourWeek(person) && person.weeklyHours !== 40 ? { ...person, weeklyHours: 40 as const } : person;
+    const reference = withEffectiveFpre136Reference(person);
     const eligible = reference.planningEnabled === false ? applyRestEligibility(reference) : reference;
     const minutes = reducedClockMinutes(eligible, shiftsById);
     return minutes === undefined || minutes === eligible.simulationDailyMinutes ? eligible : { ...eligible, simulationDailyMinutes: minutes };

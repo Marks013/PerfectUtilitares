@@ -72,14 +72,26 @@ describe("vacation consultation", () => {
     expect(html).not.toContain("Baixar PDF da equipe");
   });
 
-  it("keeps the existing holiday priority even when the calendar has an OFF assignment on that date", () => {
+  it("shows the OFF marking on a holiday while preserving its restriction", () => {
     const scenario = fixture();
+    scenario.input.policy.calendarMode = "MANUAL";
     scenario.input.policy.holidayDates.push("2026-12-11");
-    const html = renderToStaticMarkup(prepare(12, undefined, scenario)());
+    const render = prepare(12, undefined, scenario);
+    state.values[3] = "2026-12-11";
+    const html = renderToStaticMarkup(render());
     const holiday = html.match(/<button[^>]*data-date="2026-12-11"[^>]*>.*?<\/button>/)?.[0];
-    expect(holiday).toMatch(/data-advice="avoid".*>×<\/span>/);
-    expect(holiday).not.toContain("data-rest");
-    expect(holiday).not.toContain("Folga na escala");
+    expect(holiday).toMatch(/data-advice="avoid".*data-rest="OFF".*Folga na escala.*>F<\/span>/);
+    expect(html).toContain("O início coincide com um feriado.");
+  });
+
+  it("labels a closed holiday with carried rest as FE*", () => {
+    const scenario = fixture();
+    scenario.input.assignments.push({
+      employeeId: scenario.employee.id, date: "2026-12-25", kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true,
+    });
+    const html = renderToStaticMarkup(prepare(12, undefined, scenario)());
+    const holiday = html.match(/<button[^>]*data-date="2026-12-25"[^>]*>.*?<\/button>/)?.[0];
+    expect(holiday).toMatch(/data-advice="avoid".*Feriado com fechamento e folga herdada.*>FE\*<\/span>/);
   });
 
   it("downloads the complete saved revision for the consulted duration with no write request", async () => {

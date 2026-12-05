@@ -18,7 +18,12 @@ const statuses = {
 const arrowOffset: Record<string, number | undefined> = {
   ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7,
 };
-const restLabels = { OFF: "Folga na escala", FIXED_REST: "Folga fixa prevista" } as const;
+const restPresentation = {
+  OFF: { label: "Folga na escala", mark: "F" },
+  FIXED_REST: { label: "Folga fixa prevista", mark: "F" },
+  CARRIED_OPEN_HOLIDAY_REST: { label: "Folga herdada em feriado com a filial aberta", mark: "F*" },
+  CARRIED_CLOSED_HOLIDAY_REST: { label: "Feriado com fechamento e folga herdada", mark: "FE*" },
+} as const;
 type ReportContext = {
   workspace: EscalaWorkspace;
   blockedReason?: string;
@@ -34,6 +39,7 @@ function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string
     case "HOLIDAY": return reason.date === start ? "O início coincide com um feriado." : `Há feriado em ${date}, um dos dois dias após o início.`;
     case "ABSENCE": return "Já existe um afastamento no dia de início.";
     case "EMPLOYMENT_END": return `A simulação termina depois de ${date}, a data registrada para o fim do vínculo.`;
+    case "CALENDAR_LIMIT": return "O término ultrapassa as datas disponíveis no calendário.";
     case "UNKNOWN": return reason.date === start ? "O dia de início ainda precisa ser conferido na escala." : `A escala de ${date} ainda precisa ser conferida.`;
   }
 }
@@ -206,6 +212,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
             <span aria-hidden="true">{item.mark}</span> {item.label}
           </li>)}
           <li><span aria-hidden="true">F</span> Folga na data ou folga fixa prevista</li>
+          <li><span aria-hidden="true">F* / FE*</span> Folga herdada que coincide com feriado</li>
         </ul>
         <div className={styles.weekdays} aria-hidden="true">{WEEKDAYS.map(day => <span key={day}>{day}</span>)}</div>
         <p id={`${id}-keyboard`} className="sr-only">Use as setas para percorrer as datas e Enter para selecionar.</p>
@@ -215,21 +222,20 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
             const day = byDate.get(date);
             if (!day) return <li key={date} aria-hidden="true" className={styles.unavailable}>{Number(date.slice(8))}</li>;
             const status = statuses[day.status];
-            const rest = day.reasons.find(reason => reason.date === date && (reason.type === "OFF" || reason.type === "FIXED_REST"));
-            const restLabel = rest?.type === "OFF" || rest?.type === "FIXED_REST" ? restLabels[rest.type] : undefined;
-            return <li key={date}><button type="button" className={styles.day} data-advice={day.status} data-date={date} data-rest={rest?.type}
+            const rest = day.rest ? restPresentation[day.rest] : undefined;
+            return <li key={date}><button type="button" className={styles.day} data-advice={day.status} data-date={date} data-rest={day.rest}
               aria-pressed={selected === date} tabIndex={selected === date ? 0 : -1}
-              aria-label={`${displayDate(date)}, ${weekdayFormat.format(new Date(date + "T00:00:00Z"))}, ${status.label}${restLabel ? ", " + restLabel : ""}`}
+              aria-label={`${displayDate(date)}, ${weekdayFormat.format(new Date(date + "T00:00:00Z"))}, ${status.label}${rest ? ", " + rest.label : ""}`}
               onClick={() => setSelectedDate(date)}
               onKeyDown={event => moveDay(event, index)}>
-              <span>{Number(date.slice(8))}</span><span aria-hidden="true" className={styles.mark}>{restLabel ? "F" : status.mark}</span>
+              <span>{Number(date.slice(8))}</span><span aria-hidden="true" className={styles.mark}>{rest?.mark ?? status.mark}</span>
             </button></li>;
           })}
         </ul>
         {suggestions === 0 && <p className={styles.help}>Nenhum início sugerido neste mês com os dados da escala atual.</p>}
         {selectedAdvice && <div className={styles.detail} role="status" aria-live="polite" aria-atomic="true">
           <p><strong>{displayDate(selectedAdvice.date)} · {statuses[selectedAdvice.status].label}</strong></p>
-          <p>Último dia da simulação em <strong>{displayDate(selectedAdvice.endDate)}</strong>.</p>
+          {selectedAdvice.endDate && <p>Último dia da simulação em <strong>{displayDate(selectedAdvice.endDate)}</strong>.</p>}
           {selectedAdvice.visibleUntil && <p className={styles.periodNote}>A simulação continua após {displayDate(selectedAdvice.visibleUntil)}, última data exibida neste planejamento.</p>}
           {selectedAdvice.reasons.length > 0 && <ul>
             {selectedAdvice.reasons.map(reason => <li key={`${reason.type}-${reason.date}`}>{reasonLabel(reason, selectedAdvice.date)}</li>)}

@@ -3,7 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
-import { allowedBranches, branchPermission, EscalaError, requireEscalaPermission, type EscalaActor, type EscalaPermission } from "./access";
+import { allowedBranches, branchPermission, EscalaError, requireEscalaPermission, type EscalaActor } from "./access";
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
@@ -47,6 +47,8 @@ import { generateEscalaWith } from "./service-generation";
 import { preservesWorkbookHistory } from "./generation-references";
 import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest-configuration";
 import { refreshInformationalCoverage } from "./automatic-coverage";
+import { materializeFpre136References } from "./fpre136-schedule";
+import { savedWorkspaceView } from "./saved-workspace-view";
 
 type WorkspaceRow = {
   id: string; tenantId: string; branchCode: string; branchName: string;
@@ -65,16 +67,6 @@ export function parseEscalaInput(value: unknown): EscalaInput {
   const parsed = escalaInputSchema.safeParse(value);
   if (!parsed.success) throw new EscalaError(400, "ESCALA_INVALID_INPUT", parsed.error.issues.slice(0, 8).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "));
   return parsed.data;
-}
-
-function view(row: WorkspaceRow, input: EscalaInput, permission: EscalaPermission): EscalaWorkspace {
-  // A saved draft can predate the closing rule. Flag its actual workdays on
-  // read, without writing a revision or modifying published history.
-  if (row.status !== "PUBLISHED" && !input.needsRegeneration && workAfterStoreClosing(input).length)
-    input = { ...input, needsRegeneration: true };
-  return { id: row.id, revision: row.revision, status: row.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT", input,
-    validation: validateSavedEscala(input, row.status === "PUBLISHED"),
-    ...permission, updatedAt: row.updatedAt.toISOString() };
 }
 
 export async function listEscalas(actor: EscalaActor) {
@@ -135,7 +127,7 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
     const hidden = version.restHiddenEmployeeIds.filter((id): id is string => typeof id === "string" && ids.has(id));
     if (hidden.length) workforce = { needsSync: false, openEndedAbsenceEmployeeIds: hidden };
   }
-  return { ...view({ ...row, revision: version.revision, status: version.status, updatedAt: version.createdAt }, input, effectivePermission),
+  return { ...savedWorkspaceView({ ...row, revision: version.revision, status: version.status, updatedAt: version.createdAt }, input, effectivePermission),
     approvedPolicyVersionId: version.approvedPolicyVersionId, ...(unavailable ? { approvedPolicyRevoked: true as const } : {}), ...(workforce ? { workforce } : {}) };
 }
 
@@ -245,7 +237,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     throw error;
   });
   if (row.kind === "existing") return { ...await getEscalaForRead(actor, row.id), openedExisting: true };
-  return { ...view(row.row, input, permission), approvedPolicyVersionId: approvedPolicyVersionId ?? null, ...(workforce ? { workforce } : {}),
+  return { ...savedWorkspaceView(row.row, input, permission), approvedPolicyVersionId: approvedPolicyVersionId ?? null, ...(workforce ? { workforce } : {}),
     ...(row.monthlyInheritance ? { monthlyInheritance: row.monthlyInheritance } : {}),
     ...(reuseImportedTeam ? { teamSeed: importedFrom ? "LATEST_IMPORT" : "APPROVED_CONFIGURATION" } : {}) };
 }
@@ -639,7 +631,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
         || approved.row.visibleMonth !== (input.visibleMonth ?? null)) throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "Configuração de outro período.");
     }
     if (publish) {
-      input = await preservePublishedContinuity(tx, actor, id, input);
+      input = materializeFpre136References(await preservePublishedContinuity(tx, actor, id, input));
       if (workforce) await assertTransferredWorkDoesNotOverlap(tx, actor.tenantId, input, workforce.snapshot);
       validation = validateSavedEscala(input);
       if (!validation.readyToPublish) throw new EscalaError(422, "ESCALA_NOT_READY", "A escala possui impedimentos ou pendências. Resolva a conferência antes de publicar.");

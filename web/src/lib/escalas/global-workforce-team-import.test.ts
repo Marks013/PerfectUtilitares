@@ -7,18 +7,19 @@ const startDate = "2026-12-01";
 const endDate = "2026-12-31";
 const empty: EscalaWorkforceSnapshot = { version: 1, people: [], catalogs: [], absences: [] };
 const header = [["0001", "-", "Empresa", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"]];
-type Person = { registration: string; untimed?: boolean; name?: string; role?: string; finish?: string };
+type Person = { registration: string; untimed?: boolean; name?: string; role?: string; finish?: string; saturdayOff?: boolean };
 type Team = { branch: string; people: Person[] };
 
 function previews(teams: Team[], tail: string[][] = []) {
   const rows = [...header, ...teams.flatMap(({ branch, people }) => [
     [`${branch}.01 , FILIAL SINTÉTICA, LOJA`],
     ["Horário:", "0026", "-", "Referência"],
-    ...people.flatMap(({ registration, untimed, name = "Pessoa sintética", role = "Operador", finish = "16:20" }) => {
+    ...people.flatMap(({ registration, untimed, name = "Pessoa sintética", role = "Operador", finish = "16:20", saturdayOff }) => {
       const [start, pause, resume, end] = untimed ? ["00:00", "00:00", "00:00", "00:00"] : ["07:00", "11:00", "13:00", finish];
+      const [saturdayStart, saturdayPause, saturdayResume, saturdayEnd] = saturdayOff ? ["00:00", "00:00", "00:00", "00:00"] : [start, pause, resume, end];
       return [
         [registration, "-", name, role, start, "-", pause, resume, "-", end],
-        ["Sábado:", start, "-", pause, resume, "-", end, start, "0026"],
+        ["Sábado:", saturdayStart, "-", saturdayPause, saturdayResume, "-", saturdayEnd, saturdayStart, "0026"],
       ];
     }),
   ]), ...tail];
@@ -47,20 +48,19 @@ function pickedDefault() {
 }
 
 describe("importação global da equipe FPRE136", () => {
-  it("keeps the individual 40h source and preserves an explicit individual contract on reimport", () => {
-    const original = apply(empty, [primaryTeam]);
-    const [incoming] = previews([primaryTeam]);
-    const reference = incoming.employees[0];
-    if (!reference.sourceSchedule) throw new Error("Expected a FPRE136 source");
-    Object.assign(reference, { weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL",
-      sourceSchedule: { ...reference.sourceSchedule, weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00 / 00:00-00:00" } });
-    const updated = applyEscalaWorkforceFpre136(original, [incoming], ["02"]);
-    const find = (snapshot: EscalaWorkforceSnapshot) => snapshot.people.find(({ employee }) => employee.registration === reference.registration)?.employee;
-    expect(find(updated)).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL", sourceSchedule: reference.sourceSchedule });
-    const explicit = find(original);
+  it("refreshes a FPRE136-derived 40h week on reimport while preserving an explicit individual contract", () => {
+    const team = (finish: string): Team => ({ branch: "02", people: [{ registration: "0007", finish, saturdayOff: true }] });
+    const previous = apply(empty, [team("17:00")]);
+    const loaded = previous.people[0].employee;
+    expect(loaded).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "BRANCH" });
+    expect(apply(previous, [team("17:24")]).people[0].employee).toMatchObject({
+      weeklyHours: 42, weeklyHoursMode: "BRANCH", sourceSchedule: { weekday: "07:00-11:00 / 13:00-17:24" },
+    });
+    const explicit = structuredClone(previous).people[0].employee;
     if (!explicit) throw new Error("Expected a matched workforce record");
     explicit.weeklyHoursMode = "INDIVIDUAL";
-    expect(find(applyEscalaWorkforceFpre136(original, [incoming], ["02"]))).toMatchObject({ weeklyHours: 42, weeklyHoursMode: "INDIVIDUAL" });
+    const manualBase = { ...previous, people: [{ ...previous.people[0], employee: explicit }] };
+    expect(apply(manualBase, [team("17:24")]).people[0].employee).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" });
   });
   it("mantém a escolha de horário da mesma filial e fonte em importação idêntica ou com alteração de nome e cargo", () => {
     const { original, person, catalog } = pickedDefault();

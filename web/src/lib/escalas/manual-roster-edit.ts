@@ -5,7 +5,7 @@ import type { EscalaAssignment, EscalaInput } from "./types";
 
 export const manualRosterKey = ({ employeeId, date }: Pick<EscalaAssignment, "employeeId" | "date">) => `${employeeId}\0${date}`;
 
-export function isWorkOrRestMark(kind: EscalaAssignment["kind"]) {
+function isWorkOrRestMark(kind: EscalaAssignment["kind"]) {
   return kind === "WORK" || kind === "DUTY" || kind === "OFF";
 }
 

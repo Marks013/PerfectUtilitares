@@ -8,7 +8,7 @@ import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbo
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX } from "./schedule-workbook-contracts";
 import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { escalaInputSchema } from "./schema";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 import { prepareGeneration } from "./generation";
 import type { EscalaAssignment, EscalaWorkspace } from "./types";
 
@@ -764,6 +764,28 @@ describe("round trip do XLSX de planejamento", () => {
     const rows = await readScheduleWorkbook(legacyGrid(modern), target.input);
     const { input } = planScheduleWorkbook(target.input, rows, new Map());
     expect(input.assignments.find(day => day.date === date)).toEqual(target.input.assignments.find(day => day.date === date));
+  });
+
+  it.each([undefined, "MISSING"] as const)("valida a presença importada do ENC legado com modo %s", async scheduleMode => {
+    const target = fixture("07"), date = "2026-12-15";
+    const person = { ...target.input.employees[0], scheduleMode, shiftIds: [], sourceSchedule: {
+      report: "FPRE136" as const, code: "ENC", description: "Referência sintética sem controle",
+      weekday: "00:00-00:00 / 00:00-00:00", saturday: "00:00-00:00 / 00:00-00:00",
+    } };
+    const duty = { employeeId: person.id, date, kind: "DUTY" as const, locked: false };
+    target.input.employees = [person];
+    target.input.assignments = [];
+    const workbook = { ...target, input: { ...target.input, employees: [{ ...person, scheduleMode: "UNTIMED" as const }], assignments: [duty] } };
+    const bytes = changeCell(exportEscalaXlsx(workbook, "rest"), 15, /ENC/, "T");
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    const planned = escalaInputSchema.parse(planScheduleWorkbook(target.input, rows, new Map()).input);
+
+    expect(planned.assignments).toEqual([duty]);
+    expect(planned.employees[0]).toMatchObject({ scheduleMode: "UNTIMED", shiftIds: [], sourceSchedule: person.sourceSchedule });
+    const issues = validateSavedEscala(planned).issues.map(issue => issue.code);
+    expect(issues).not.toContain("SCHEDULE_MODE");
+    expect(issues).not.toContain("MISSING_SCHEDULE");
+    expect(target.input.employees[0].scheduleMode).toBe(scheduleMode);
   });
 
   it("recusa horário explícito com T para quem não tem controle de horário", async () => {

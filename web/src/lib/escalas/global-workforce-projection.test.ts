@@ -137,6 +137,38 @@ describe("projeção da base global no rascunho", () => {
     expect(workspace.input.assignments).toEqual([off(23), off(24), holiday]);
   });
 
+  it("aplica afastamento da Base numa folga editável ou dia vazio dentro da vigência de horário manual", () => {
+    const { workspace, snapshot } = fixture([off(19)]);
+    const manual = { shiftId: "manual", catalogCode: 1500, markings: ["08:30", "12:30", "00:00", "00:00"] as const,
+      effectiveFrom: day(13), effectiveUntil: day(31) };
+    workspace.input = materializeManualShiftOverrides({
+      ...workspace.input, employees: [withManualShiftOverride(workspace.input.employees[0], manual)],
+    });
+    addAbsence(snapshot, 19, 20);
+    const options = { preserveSavedWorkClocks: true };
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, options);
+    expect(projected.input.assignments).toEqual([absence(19), absence(20)]);
+    expect(projected.input.employees[0].manualShiftOverrides).toEqual([manual]);
+    workspace.input.assignments = [{ ...work(19), shiftId: manual.shiftId }];
+    expect(() => materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, options))
+      .toThrow(expect.objectContaining({ context: expect.objectContaining({ reason: "PROTECTED_ABSENCE" }) }));
+  });
+
+  it("refreshes the inferred 40h load on a draft while keeping saved days during a global source change", () => {
+    const { workspace, snapshot } = fixture([work(16), off(17)]);
+    Object.assign(workspace.input.employees[0], {
+      weeklyHoursMode: "BRANCH", weeklyHours: 40,
+      sourceSchedule: { report: "FPRE136", code: "001", description: "40h", weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" },
+    });
+    workspace.input.defaultWeeklyHours = 42;
+    Object.assign(snapshot.people[0].employee, { weeklyHours: 42, weeklyHoursMode: "BRANCH",
+      sourceSchedule: { ...workspace.input.employees[0].sourceSchedule, weekday: "08:00-12:00 / 13:00-17:24" } });
+    const next = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { preserveSavedWorkClocks: true }).input;
+    expect(next.employees[0]).toMatchObject({ weeklyHours: 42, weeklyHoursMode: "BRANCH" });
+    expect(next.assignments).toEqual(workspace.input.assignments);
+    expect(next.needsRegeneration).toBe(true);
+  });
+
   it("após o retorno remove apenas dias geridos e deixa os dias livres sem inventar trabalho ou folga", () => {
     const legacy = absence(19);
     const manual = { ...absence(21), absenceSource: "MANUAL" as const };

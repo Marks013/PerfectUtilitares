@@ -210,7 +210,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
         return <article key={format} className={styles.fileCard} aria-label={"Arquivo " + label}><div><h3 className="font-semibold">{label}</h3><p className={styles.muted}>{exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}</p></div>{current && <a href={file.url} download={file.filename} className={primaryClass}>Baixar {label}</a>}<button type="button" className={current ? buttonClass : primaryClass} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>{exporting === format ? "Gerando…" : "Gerar " + label}</button></article>;
       })}</div>
     </>}
-    {!needsSync && draftPdfAvailable ? <p className="text-sm">Rascunho para conferência. O PDF usa as marcações da revisão salva e avisa que há pendências. Para liberar XLSX ou aprovação, atualize a grade e confira a validação.</p>
+    {!needsSync && draftPdfAvailable ? <p className="text-sm">Rascunho para conferência. O PDF usa as marcações da revisão salva e avisa que há pendências. Confira a validação antes de aprovar a grade.</p>
       : !needsSync && outdated ? <div className={styles.stackSmall}>
       <p className="text-sm">{canRegenerate
         ? "A grade está desatualizada. Gere uma nova proposta. Os arquivos ficarão disponíveis depois que a grade for atualizada e salva."

@@ -149,6 +149,18 @@ describe("vacation advisory PDF", () => {
     expect(text).toContain("Pessoa 45 Sintética");
   });
 
+  it("distinguishes dates past the calendar limit from valid suggestions in December 2099", async () => {
+    const workspace = fixture();
+    Object.assign(workspace.input, { periodMode: undefined, visibleMonth: "2099-12", startDate: "2099-12-01", endDate: "2099-12-31" });
+    workspace.input.assignments = dateRange("2099-12-01", "2099-12-31").map(date => ({ date, employeeId: "a", kind: "DUTY" }));
+    mocks.get.mockResolvedValue(workspace);
+    const response = await GET(request("id=synthetic&revision=12&days=2"));
+    expect(response.status).toBe(200);
+    const text = await extractPdfText(response);
+    expect(text).toContain("Ágata Sintética 01/12");
+    expect(text).toContain("1 data com término fora do calendário disponível.");
+  });
+
   it("returns a readable error when the font cannot represent a registered character", async () => {
     const workspace = fixture();
     workspace.input.employees[0].name = "Pessoa sintética 😉";

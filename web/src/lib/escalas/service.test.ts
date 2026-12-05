@@ -316,6 +316,22 @@ describe("canonical scheduling branch service", () => {
     expect(saved.input.policy.compensationAuthorized).toBe(false);
     expect(mocks.revision.create.mock.calls[0][0].data.input.policy.compensationAuthorized).toBe(false);
   });
+  it("publishes the effective 40h FPRE136 load and reopens the saved publication with the same validation", async () => {
+    const value = input();
+    value.shifts[0].segments[2].end = 1020;
+    Object.assign(value.employees[0], { weeklyHours: 42, weeklyHoursMode: "BRANCH", scheduleMode: "TIMED",
+      sourceSchedule: { report: "FPRE136", code: "1", description: "40h", weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" } });
+    useCurrent(value);
+    const saved = await saveEscala(actor, "w1", 1, value, true);
+    const stored = mocks.revision.create.mock.calls[0][0].data.input;
+    expect(stored.employees[0]).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "BRANCH" });
+    expect(stored.assignments).toEqual(value.assignments);
+    expect(saved.validation.readyToPublish).toBe(true);
+    mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2, status: "PUBLISHED" }));
+    mocks.revision.findUnique.mockResolvedValue(version(stored, 2, "PUBLISHED"));
+    expect((await getEscala(actor, "w1")).validation).toMatchObject({ valid: true, readyToPublish: true });
+    expect(value.employees[0].weeklyHours).toBe(42);
+  });
   it("prepares and saves real hours references without a roster or a solver request", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.needsRegeneration = true;
     value.assignments = [{ employeeId: "e1", date: value.startDate, kind: "ABSENCE", locked: true }];

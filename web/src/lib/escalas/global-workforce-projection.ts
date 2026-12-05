@@ -3,7 +3,7 @@ import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, planningWeekDates, workbookHistoryDates } from "./dates";
 import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
-import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
+import { effectiveScheduleMode, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
 import { mealMinutes, paidMinutes } from "./generation-references";
@@ -94,9 +94,15 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
 }
 
 function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined,
-  preserveSavedWorkClocks: boolean, keepChosenClock: boolean, updateAroundManualShift: boolean): EscalaEmployee {
+  preserveSavedWorkClocks: boolean, keepChosenClock: boolean, updateAroundManualShift: boolean, defaultHours: EscalaInput["defaultWeeklyHours"]): EscalaEmployee {
+  const sourceSchedule = source.sourceSchedule ?? old.sourceSchedule;
+  const updatedReference = { ...old, sourceSchedule, scheduleMode: source.scheduleMode ?? old.scheduleMode };
+  const importedForty = hasFpre136FortyHourWeek(updatedReference);
   const next = {
     ...old,
+    ...(old.weeklyHoursMode !== "INDIVIDUAL" && (importedForty || hasFpre136FortyHourWeek(old))
+      ? { weeklyHours: importedForty ? 40 as const : defaultHours, weeklyHoursMode: "BRANCH" as const }
+      : {}),
     name: source.name,
     sector: source.sector,
     role: source.role,
@@ -229,7 +235,7 @@ export function materializeEscalaWorkforceDraft(
     const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
     employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
       employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault),
-      preserveSavedWorkClocks && Boolean(newChosenDefault)));
+      preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours));
   }
   for (const source of sources) {
     if (!oldByRegistration.has(source.registration)) {
@@ -276,7 +282,7 @@ export function materializeEscalaWorkforceDraft(
     if (ownedAbsence && !requested && !historical) continue;
     if (ownedAbsence) managedAbsenceKeys.add(key);
     if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
-      if (entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || manualShiftAt(person, entry.date)) {
+      if (entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || entry.kind === "WORK" && manualShiftAt(person, entry.date)) {
         conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.", person.registration, entry.date);
       }
       assignments.set(key, { employeeId: person.id, date: entry.date, kind: "ABSENCE" });
@@ -314,9 +320,6 @@ export function materializeEscalaWorkforceDraft(
   }
   for (const [key, entry] of desiredAbsence) {
     if (closed.has(entry.date)) continue;
-    const person = peopleById.get(entry.employeeId);
-    if (person && manualShiftAt(person, entry.date)) conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um ajuste manual.",
-      person.registration, entry.date);
     assignments.set(key, entry);
     managedAbsenceKeys.add(key);
   }

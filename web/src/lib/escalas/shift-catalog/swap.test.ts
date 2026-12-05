@@ -110,6 +110,52 @@ it("applies a start-only shift through the current plan without changing attenda
 });
 
 describe("dated swap compatibility", () => {
+  it.each(["materialized", "canonical", "alias"] as const)("maps a clock with a segmented local alias to the correct geometry (%s)", async mode => {
+    const { validateEscala } = await vi.importActual<typeof import("../validation")>("../validation");
+    state.validate.mockImplementation(validateEscala);
+    const previous = { employeeId: "e1", date: "2026-12-13", kind: "WORK" as const, shiftId: "segmented", locked: false };
+    const changed = { ...previous, date: "2026-12-14", shiftId: "old" };
+    const plan = current(undefined, [previous, changed]);
+    const canonical = { id: "catalog-1500", name: "Novo", segments: [
+      { start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" },
+      { start: 840, end: 1080, kind: "WORK" },
+    ] };
+    const legacy = { ...canonical, id: "segmented", segments: [canonical.segments[0],
+      { start: 780, end: 810, kind: "BREAK" }, { start: 810, end: 840, kind: "BREAK" }, canonical.segments[2]] };
+    plan.input.shifts.push(legacy);
+    plan.input.employees[0].shiftIds.push(legacy.id);
+    if (mode !== "materialized") plan.input.shifts.push({ ...canonical, id: "same-segments" });
+    if (mode === "canonical") plan.input.shifts.push(canonical);
+    const expected = mode === "alias" ? "same-segments" : canonical.id;
+    const input = escalaInputSchema.parse(plan.input);
+    state.get.mockResolvedValue({ ...plan, input });
+    const selection = { ...request, effectiveFrom: changed.date, effectiveUntil: changed.date };
+    const preview = await previewTurnoSwap(actor, selection);
+    expect(preview).toMatchObject({ canApply: true, validationIssues: [], affected: [{ date: changed.date, nextShiftId: expected }] });
+    await applyTurnoSwap(actor, { ...selection, previewId: preview.previewId, confirm: true });
+    const saved = state.save.mock.lastCall?.[3] as EscalaInput;
+    expect(saved.assignments).toEqual([previous, { ...changed, shiftId: expected }]);
+    expect(saved.shifts.find(shift => shift.id === previous.shiftId)?.segments).toEqual(legacy.segments);
+    expect(saved.shifts.find(shift => shift.id === expected)?.segments).toEqual(canonical.segments);
+    expect(saved.shifts).toHaveLength(input.shifts.length + (mode === "materialized" ? 1 : 0));
+    expect(buildEscalaSchedule(saved).people[0].cells.find(cell => cell.date === changed.date)).toMatchObject({
+      schedule: "09:00-13:00 / 14:00-18:00", interval: "13:00-14:00",
+    });
+  });
+
+  it("rejects a catalog ID occupied by a different clock even when a matching alias exists", async () => {
+    const plan = current(undefined, []);
+    plan.input.shifts.push({ ...plan.input.shifts[0], id: "catalog-1500" }, {
+      id: "exact-alias", name: "Novo", segments: [
+        { start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" },
+        { start: 840, end: 1080, kind: "WORK" },
+      ],
+    });
+    state.get.mockResolvedValue(plan);
+    await expect(previewTurnoSwap(actor, request)).rejects.toMatchObject({ code: "TURNO_LOCAL_ID_CONFLICT" });
+    expect(state.save).not.toHaveBeenCalled();
+  });
+
   it("applies a clock only to selected workbook dates and keeps a hidden gap unchanged", async () => {
     const assignments = ["2026-12-13", "2026-12-14", "2026-12-15"].map(date => ({
       employeeId: "e1", date, kind: "WORK" as const, shiftId: "old", locked: false,

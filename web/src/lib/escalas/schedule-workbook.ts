@@ -462,6 +462,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const duty = row.duties.has(date) && effectiveScheduleMode(person) === "UNTIMED";
       if (!off && !schedule && !duty) continue;
       const kind = off ? "OFF" : duty ? "DUTY" : "WORK";
+      if (kind === "DUTY" && person.scheduleMode !== "UNTIMED") person = { ...person, scheduleMode: "UNTIMED" };
       const shiftId = kind === "WORK" ? schedule?.shiftId ?? old?.shiftId : undefined;
       if (old?.kind === kind && old.shiftId === shiftId) continue;
       if (protectedAssignment(old)) throw rowError(row.line, `${label(date)} está bloqueado. Mantenha a marcação do rascunho para esse dia.`, undefined, "DRAFT");

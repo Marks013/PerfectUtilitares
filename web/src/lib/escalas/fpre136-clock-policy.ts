@@ -1,8 +1,8 @@
 import { planningWeekDates } from "./dates";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "./eligibility";
-import { effectiveScheduleMode, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
+import { effectiveScheduleMode, fpre136WeekdayMinutes, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { effectiveWeeklyHours } from "./labor-rules";
-import { hasPreparedReducedClock, reducedClockMinutes } from "./reduced-clock";
+import { hasPreparedReducedClock, paidMinutes, reducedClockMinutes } from "./reduced-clock";
 import type { EscalaInput } from "./types";
 import { workforceClock } from "./workforce-clock";
 
@@ -30,14 +30,19 @@ export function fpre136ClockPolicy(input: ClockPolicyInput, officialFpre136Emplo
     if ((input.endDate && person.activeFrom > input.endDate)
       || (input.startDate && person.activeUntil && person.activeUntil < input.startDate)) continue;
     const mode = effectiveScheduleMode(person);
+    const configured = workforceClock(person, shifts);
     if (mode === "UNTIMED" || hasFpre136FortyHourWeek(person) || shortFpre136Minutes(person) !== undefined || (!person.sourceSchedule && hasPreparedReducedClock(person))
-      || (workforceClock(person, shifts) && reducedClockMinutes(person, shifts) !== undefined)) continue;
+      || (configured && reducedClockMinutes(person, shifts) !== undefined)) continue;
     considered++;
     if (mode === "MISSING" || !officialIds.has(person.id) || person.sourceSchedule?.report !== "FPRE136"
       || (person.weeklyHoursMode !== "BRANCH" && person.weeklyHours !== input.defaultWeeklyHours)) continue;
     if (weeksBelowSelectedLoad.some(week => person.activeFrom <= week[week.length - 1]
       && (!person.activeUntil || person.activeUntil >= week[0]))) continue;
-    if (fpre136WeeklyMinutes(person.sourceSchedule) === selectedMinutes) matchingEmployeeIds.add(person.id);
+    if (fpre136WeeklyMinutes(person.sourceSchedule) !== selectedMinutes) continue;
+    // An equal six-day load can still need a different clock for five workdays.
+    const fitsFiveWorkdays = fpre136WeekdayMinutes(person.sourceSchedule.weekday) === selectedMinutes / 5
+      || configured && paidMinutes(configured) === selectedMinutes / 5;
+    if (fitsFiveWorkdays) matchingEmployeeIds.add(person.id);
   }
   return { matchingEmployeeIds, preserveAll: matchingEmployeeIds.size > 0 && matchingEmployeeIds.size === considered };
 }

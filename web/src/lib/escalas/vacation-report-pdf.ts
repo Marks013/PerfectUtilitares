@@ -105,10 +105,15 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace, durati
   for (const [sector, employees] of sectors) {
     const heading = wrapBold(sector, 11, contentWidth - 16);
     for (const [index, employee] of employees.entries()) {
-      const suggestions = buildVacationAdvice(input, employee, durationDays).filter(day => day.status === "suggested");
+      const advice = buildVacationAdvice(input, employee, durationDays);
+      const suggestions = advice.filter(day => day.status === "suggested");
       const startDates = suggestions.map(day => dateLabel(day.date).slice(0, 5)).join(", ");
+      const beyondCalendar = advice.filter(day => !day.endDate).length;
+      const limitNote = beyondCalendar === 1 ? "1 data com término fora do calendário disponível."
+        : `${beyondCalendar} datas com término fora do calendário disponível.`;
       const name = wrapBold(`${employee.registration} - ${employee.name}`, 10, contentWidth);
       const dates = wrap(startDates || "Sem datas sugeridas neste período.", 9, contentWidth);
+      if (beyondCalendar > 0) dates.push(...wrap(limitNote, 9, contentWidth));
       const rowHeight = name.length * 14 + dates.length * 13 + 8;
       const headingHeight = index === 0 ? heading.length * 15 + 10 : 0;
       if (y - rowHeight - headingHeight < margin) {

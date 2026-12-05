@@ -51,8 +51,10 @@ export async function GET(request: Request) {
     if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
     if (isHoursReferenceOnly(workspace.input) && parsed.data.mode !== "hours") return jsonError(409, "ESCALA_HOURS_REFERENCES_ONLY", "Este planejamento contém somente referências de horários. Selecione o relatório de jornadas ou gere também as folgas antes de exportar uma escala completa.");
     if (isHoursReferenceOnly(workspace.input) && !workspace.validation.valid) return jsonError(409, "ESCALA_HOURS_REFERENCE_INVALID", "Confira os horários indicados antes de exportar as referências.");
-    if (draftForReview && !canExportSavedDraftPdf(workspace)) return jsonError(409, "ESCALA_DRAFT_PDF_UNAVAILABLE", "Esta revisão não está disponível como PDF para conferência. Confira a revisão salva da grade.");
+    const requiresDraftPdf = pdf && projection === "BASIC_SCHEDULE" && canExportSavedDraftPdf(workspace);
+    if (draftForReview && !requiresDraftPdf) return jsonError(409, "ESCALA_DRAFT_PDF_UNAVAILABLE", "Esta revisão não está disponível como PDF para conferência. Confira a revisão salva da grade.");
     if (workspace.input.policy.maxConsecutiveWorkDays > 5 || workspace.input.needsRegeneration && !draftForReview) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");
+    if (requiresDraftPdf && !draftForReview) return jsonError(409, "ESCALA_DRAFT_PDF_REQUIRED", "Use “Gerar PDF do rascunho” para baixar a revisão salva com o aviso de pendências.");
     const separateSectors = pdf && parsed.data.separateSectors === "true";
     // Authorization and stale-scenario checks deliberately precede all cache access.
     const descriptor = createEscalaExportDescriptor({ contentVersion: ESCALA_EXPORT_CONTENT_VERSION, tenantId: guard.actor.tenantId,

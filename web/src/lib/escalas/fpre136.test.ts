@@ -11,7 +11,7 @@ const rows = () => [...header, ["02.01 , ICARAIMA, ADMINISTRATIVO"], ["Horário:
 const csv = (data: unknown[][]) => data.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n");
 
 describe("FPRE136 single report import", () => {
-  it("keeps 8h on five weekdays as an individual 40h week only when Saturday is explicitly empty", () => {
+  it("uses the FPRE136 40h reference only when five 8h weekdays and a free Saturday are documented", () => {
     const timed = (registration: string, saturday: string) => [
       [registration, "-", "Pessoa sintética", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:00"],
       ["Sábado:", saturday === "00:00" ? "00:00" : "08:00", "-", saturday, "00:00", "-", "00:00", "07:00", "0026"],
@@ -19,7 +19,7 @@ describe("FPRE136 single report import", () => {
     const result = previewEscalaRows([...header, ["02.01 , ICARAIMA, LOJA"], ["Horário:", "0026", "-", "Diurno"],
       ...timed("001", "00:00"), ...timed("002", "12:00")], options);
     expect(result.employees).toEqual([
-      expect.objectContaining({ registration: "001", weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" }),
+      expect.objectContaining({ registration: "001", weeklyHours: 40, weeklyHoursMode: "BRANCH" }),
       expect.objectContaining({ registration: "002", weeklyHours: 42, weeklyHoursMode: "BRANCH" }),
     ]);
   });

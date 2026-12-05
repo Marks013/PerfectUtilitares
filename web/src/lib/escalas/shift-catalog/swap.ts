@@ -6,7 +6,7 @@ import { canAssignCatalogShift } from "./reference-choices";
 import { validateEscala } from "../validation";
 import { findTurnoCatalogCode, getActiveTurnoCatalogEntry } from "./catalog";
 import type { TurnoSwapPreviewDto, TurnoSwapRequest, TurnoSwapPreviewRequest, TurnoSwapApplyRequest, TurnoSwapAffectedDayDto, TurnoSwapPreservedDayDto } from "./contracts";
-import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
+import { fitsTurnoWorkBlockLimit, markingsFromShift, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
 
 import { manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues, resolveCatalogShiftWindow, withManualShiftOverride } from "./manual-override";
 import { generationScenarioBasis } from "../hours-reference";
@@ -21,10 +21,6 @@ type SwapComputation = {
   preview: TurnoSwapPreviewDto;
   nextInput: EscalaInput;
 };
-
-function sameMarkings(left: ReturnType<typeof markingsFromShift>, right: TurnoSwapPreviewDto["target"]["markings"]): boolean {
-  return left.ok && markingKey(left.markings) === markingKey(right);
-}
 
 function compareScheduleErrors(before: EscalaInput, after: EscalaInput) {
   const previous = new Map<string, number>();
@@ -85,15 +81,15 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const target = await getActiveTurnoCatalogEntry(actor, request.catalogCode);
 
   const existingShifts = workspace.input.shifts;
-  let targetShift = existingShifts.find(shift => sameMarkings(markingsFromShift(shift), target.markings));
   const candidate = manualCatalogShift({ catalogCode: target.code, shiftId: `catalog-${target.code}`, markings: target.markings, ...window });
-  if (!targetShift) {
-    const idCollision = existingShifts.find(shift => shift.id === candidate.id);
-    if (idCollision && !sameMarkings(markingsFromShift(idCollision), target.markings)) {
-      throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "Não foi possível materializar o código sem colidir com um identificador local.");
-    }
-    targetShift = idCollision ?? candidate;
+  const signature = stableEscalaJson(candidate.segments);
+  const catalogShift = existingShifts.find(shift => shift.id === candidate.id);
+  if (catalogShift && stableEscalaJson(catalogShift.segments) !== signature) {
+    throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "Não foi possível materializar o código sem colidir com um identificador local.");
   }
+  // Four clock marks can describe shifts with different internal break segments.
+  const reusableShift = catalogShift ?? existingShifts.find(shift => stableEscalaJson(shift.segments) === signature);
+  const targetShift = reusableShift ?? candidate;
 
   const affected: TurnoSwapAffectedDayDto[] = [];
   const preserved: TurnoSwapPreservedDayDto[] = [];
@@ -129,12 +125,12 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     const oldShift = currentShiftMap.get(assignment.shiftId);
     const oldMarkings = oldShift && markingsFromShift(oldShift);
     const previousCatalogCode = oldMarkings?.ok ? previousCodesByShiftId.get(assignment.shiftId) ?? null : null;
-    const next = { ...assignment, shiftId: (targetShift as NonNullable<typeof targetShift>).id };
+    const next = { ...assignment, shiftId: targetShift.id };
     affected.push({
       date: assignment.date,
       previousShiftId: assignment.shiftId,
       previousCatalogCode,
-      nextShiftId: (targetShift as NonNullable<typeof targetShift>).id,
+      nextShiftId: targetShift.id,
       nextCatalogCode: target.code,
     });
     return next;
@@ -153,7 +149,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const nextInput = materializeManualShiftOverrides({
     ...workspace.input,
     employees: workspace.input.employees.map(person => person.id === employee.id ? nextEmployee : person),
-    shifts: existingShifts.some(shift => shift.id === (targetShift as NonNullable<typeof targetShift>).id) ? existingShifts : [...existingShifts, targetShift],
+    shifts: reusableShift ? existingShifts : [...existingShifts, targetShift],
     assignments,
   });
   const validationLevel = assignments.some(day => ["WORK", "OFF", "DUTY"].includes(day.kind)) ? "FULL_SCHEDULE" as const : "NO_SCHEDULE" as const;

@@ -6,7 +6,7 @@ import { sortEmployees } from "./order";
 import { applyRestEligibility } from "./eligibility";
 import type { EscalaEmployee, EscalaShift } from "./types";
 import { canonicalBranchCode as normalizeBranch } from "./branch-code";
-import { classifyFpre136Schedule, hasFpre136FortyHourWeek } from "./fpre136-schedule";
+import { classifyFpre136Schedule, withFpre136FortyHourWeek } from "./fpre136-schedule";
 import { inferLeadership } from "./leadership";
 import type { ImportSyncMissingRegistration } from "./import-sync-contracts";
 
@@ -145,7 +145,7 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions & {
         sourceSchedule: { report: "FPRE136", code: required(record.code, 40), description: required(record.description, 180), weekday: classified.weekday, saturday: classified.saturday },
         offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE",
         preferredOffDays: [], historyKnown: false, history: [] };
-      result.employees.push(hasFpre136FortyHourWeek(employee) ? { ...employee, weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" } : employee);
+      result.employees.push(withFpre136FortyHourWeek(employee));
       if (shift) shifts.set(shift.id, shift);
       if (classified.mode === "MISSING" && result.report) result.report.missingSchedule++;
       for (const message of classified.warnings) result.issues.push({ line: record.line, message });

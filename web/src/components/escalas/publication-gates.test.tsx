@@ -224,9 +224,9 @@ describe("publication accessibility guidance", () => {
     expect(render({ workspace: frozen, outdated: true })).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
   });
 
-  it("offers a clearly marked draft PDF while keeping XLSX and publication blocked", () => {
+  it.each([true, false])("offers a marked draft PDF with a weekly hours error regardless of the regeneration flag (%s)", needsRegeneration => {
     const workspace = fixture();
-    workspace.input.needsRegeneration = true;
+    workspace.input.needsRegeneration = needsRegeneration;
     if (!workspace.validation) throw new Error("Expected synthetic validation");
     workspace.validation = { ...workspace.validation, valid: false, readyToPublish: false, issues: [
       { code: "WEEKLY_LIMIT", message: "Jornada de referência acima do limite.", severity: "ERROR" },

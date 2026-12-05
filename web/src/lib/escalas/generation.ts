@@ -84,6 +84,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const outsideWorkbookTransition = (person: EscalaEmployee) => optionalHistoryEnd !== undefined
     && (person.activeFrom > input.endDate || Boolean(person.activeUntil && person.activeUntil <= optionalHistoryEnd));
   const dates = dateRange(input.startDate, input.endDate);
+  const restClockDates = restClockHistoryEnd ? dates.filter(date => date > restClockHistoryEnd) : dates;
   const operational = operationalEscalaInput(input);
   for (const person of operational.employees) {
     const error = fixedRestConfigurationError(person);
@@ -183,7 +184,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (person.planningEnabled === false || person.activeFrom > input.endDate || (person.activeUntil && person.activeUntil < input.startDate)
       || (person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return person;
     const absentDays = absentDaysByEmployee.get(person.id);
-    if (absentDays && dates.every(date => date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
+    if (absentDays && restClockDates.every(date => date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
       || absentDays.has(date))) {
       fullyAbsentEmployees.add(person.id);
       return applyRestEligibility(original);
@@ -298,7 +299,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     }
     // Five matching workdays prove compatibility with this scenario, not the original employment contract.
     const fixedForty = hasFpre136FortyHourWeek(person);
-    const usesBaseReference = !person.manualShiftOverrides?.length || dates.some(date =>
+    const usesBaseReference = !person.manualShiftOverrides?.length || restClockDates.some(date =>
       (entryOnly || !workbookHistory.has(date)) && date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil) && !manualShiftAt(person, date));
     if ((!entryOnly || fixedForty) && !usesBaseReference) {
       // Historical work keeps its own clock. Every other date uses the dated
