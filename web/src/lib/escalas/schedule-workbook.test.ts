@@ -70,6 +70,30 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it("reimports both edges of a 21–20 payroll cycle without moving dates into the closing month", async () => {
+    const source = fixture(), { input } = source;
+    const first = "2027-01-21", last = "2027-02-20";
+    Object.assign(input, { startDate: first, endDate: last, visibleMonth: undefined, periodMode: "PAYROLL_21_20" });
+    input.policy = { ...input.policy, validFrom: first, validUntil: last, closedDates: [], holidayDates: [] };
+    input.assignments = [
+      { employeeId: "person-1", date: first, kind: "WORK", shiftId: input.shifts[0].id, locked: false },
+      { employeeId: "person-1", date: last, kind: "OFF", locked: false },
+    ];
+    const bytes = exportEscalaXlsx(source, "both");
+    const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
+    expect(rows[0].dates).toEqual(visibleDates(input));
+    expect(rows[0].dates.at(0)).toBe(first);
+    expect(rows[0].dates.at(-1)).toBe(last);
+    expect(rows[0].rests.has(last)).toBe(true);
+    expect(rows[0].clocks.has(first)).toBe(true);
+    const planned = planScheduleWorkbook(input, rows, new Map()).input;
+    expect(escalaInputSchema.parse(planned)).toMatchObject({ startDate: first, endDate: last, periodMode: "PAYROLL_21_20" });
+    expect(planned.assignments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date: first, kind: "WORK" }),
+      expect.objectContaining({ date: last, kind: "OFF" }),
+    ]));
+  });
+
   it.each([false, true])("reimporta horários exatos da primeira aba com jornada mista=%s e códigos novos ou legados", async mixed => {
     const source = fixture(), { input } = source;
     const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];

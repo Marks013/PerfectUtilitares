@@ -1,25 +1,26 @@
-.dashboard { display: grid; gap: clamp(1.5rem, 4vw, 3rem); }
-.section { display: grid; gap: .85rem; }
+.dashboard { display: grid; gap: clamp(1.25rem, 3vw, 2rem); }
+.section { display: grid; gap: .75rem; }
 .title { font-size: clamp(1.85rem, 4vw, 2.85rem); font-weight: 750; line-height: 1.1; }
 .sectionTitle { font-size: 1.25rem; font-weight: 700; }
 .description { display: block; margin-block-start: .25rem; color: var(--app-muted); font-size: .875rem; line-height: 1.55; }
 .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
 .tool {
-  min-block-size: 5.5rem;
+  min-block-size: 4.5rem;
   block-size: 100%;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: .75rem;
-  align-items: start;
-  padding: 1rem;
+  align-items: center;
+  padding: .75rem;
   color: var(--app-fg);
   background: var(--app-surface);
   border: 1px solid var(--app-border);
   border-radius: .75rem;
 }
 .tool:hover { border-color: var(--app-action-blue); background: var(--app-card-raised); }
-.icon, .arrow { inline-size: 1.125rem; block-size: 1.125rem; margin-block-start: .125rem; }
+.tool:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }
+.icon, .arrow { inline-size: 1.125rem; block-size: 1.125rem; }
 .icon { color: var(--app-action-blue); }
 .arrow { color: var(--app-muted); }
 @media (max-width: 52rem) { .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 34rem) { .tools { grid-template-columns: 1fr; } .tool { min-block-size: 4.5rem; padding: .75rem; } }
+@media (max-width: 34rem) { .tools { grid-template-columns: 1fr; } }

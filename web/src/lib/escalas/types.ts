@@ -162,6 +162,8 @@ export type EscalaInput = {
   endDate: string;
   /** Civil month shown to users. Technical dates retain full weeks for continuity. */
   visibleMonth?: string;
+  /** The payroll cycle is named by its closing month, taken from endDate. */
+  periodMode?: "PAYROLL_21_20";
   scheduleWorkbookDates?: string[];
   /** An imported December 2026 schedule started on the 13th without a preceding 6×1 roster. */
   scheduleWorkbookLegacyPrefixOmitted?: true;

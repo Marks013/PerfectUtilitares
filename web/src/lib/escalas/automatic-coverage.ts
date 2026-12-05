@@ -114,7 +114,8 @@ function coverageFingerprint(input: EscalaInput, version: 1 | 2 | 3): string {
   });
   const policy = input.policy;
   const workbookHistory = workbookHistoryDates(input);
-  const data = [input.startDate, input.endDate, ...(input.planningWeekStartsOn ? [input.planningWeekStartsOn] : []), input.defaultWeeklyHours, input.timeZone, storeClosingMinutes(input), [...(input.mixed42Sectors ?? [])].sort(),
+  const data = [input.startDate, input.endDate, ...(input.planningWeekStartsOn ? [input.planningWeekStartsOn] : []),
+    ...(input.periodMode ? [input.periodMode] : []), input.defaultWeeklyHours, input.timeZone, storeClosingMinutes(input), [...(input.mixed42Sectors ?? [])].sort(),
     [policy.weeklyLimit, policy.dailyLimitMinutes, policy.minInterShiftMinutes, policy.minWeeklyRestMinutes, policy.minMealMinutes,
       policy.maxConsecutiveWorkDays, policy.allowShortMealSimulation === true, policy.limitContinuousWorkBlocks === true,
       [...policy.closedDates].sort(), [...policy.holidayDates].sort(), [...policy.authorizedHolidayDates].sort(), policy.holidayRestAllowed,

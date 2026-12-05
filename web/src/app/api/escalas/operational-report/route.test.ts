@@ -45,6 +45,22 @@ function coverageMapRequest(date?: string, revision = 19) {
 }
 
 describe("GET daily coverage map", () => {
+  it("renders an authorized 21–20 coverage map for a day before the closing month", async () => {
+    const current = await mocks.get();
+    Object.assign(current.input, { startDate: "2027-01-21", endDate: "2027-02-20", visibleMonth: undefined, periodMode: "PAYROLL_21_20",
+      scheduleWorkbookDates: ["2027-01-21", "2027-02-20"], assignments: [{ employeeId: "a", date: "2027-01-21", kind: "WORK", shiftId: "day" }] });
+    const url = new URL(coverageMapRequest("2027-01-21").url);
+    url.searchParams.set("month", "2027-02");
+    const response = await GET(new Request(url));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="mapa-cobertura-06-2027-01-21-21-a-20-r19.pdf"');
+    expect((await PDFDocument.load(new Uint8Array(await response.arrayBuffer()))).getPageCount()).toBeGreaterThan(0);
+    url.searchParams.set("date", "2027-01-22");
+    const hidden = await GET(new Request(url));
+    expect(hidden.status).toBe(400);
+    expect(await hidden.json()).toMatchObject({ error: { code: "ESCALA_INVALID_OPERATIONAL_SELECTION" } });
+  });
+
   it("returns the selected day and sector in a real aggregate PDF without changing the saved revision", async () => {
     const current = await mocks.get();
     current.input.scheduleWorkbookDates = ["2026-12-01", "2026-12-02"];

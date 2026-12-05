@@ -6,13 +6,15 @@ from datetime import date, timedelta
 from itertools import combinations
 from rest_quality import visible_month
 from rest_configuration import fixed_weekend_profile, repeated_variable_pattern
-from planning_calendar import ICARAIMA_DECEMBER_CLOSING_WEEK, is_civil_month_period, planning_weeks
+from planning_calendar import ICARAIMA_DECEMBER_CLOSING_WEEK, is_monthly_planning_period, planning_weeks
 
 
 def _calendar_blocks(dates, policy):
     calendar = {'startDate': dates[0], 'endDate': dates[-1],
                 'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')} if dates else {}
-    if calendar and is_civil_month_period(calendar):
+    if calendar and policy.get('_periodMode'):
+        calendar['periodMode'] = policy['_periodMode']
+    if calendar and is_monthly_planning_period(calendar):
         return [week['dates'] for week in planning_weeks(calendar)]
     return [dates[index:index + 7] for index in range(0, len(dates), 7)]
 
@@ -318,7 +320,8 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
     weekdays = {day: date.fromisoformat(day).weekday() for day in dates}
     if '_visibleMonth' not in policy:
         policy = {**policy, '_visibleMonth': visible_month({'startDate': dates[0], 'endDate': dates[-1],
-                  'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')})}
+                  'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY'),
+                  **({'periodMode': policy['_periodMode']} if policy.get('_periodMode') else {})})}
     history_cutoff = (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
     for person in sorted(employees, key=lambda item: hashlib.sha256(item["id"].encode()).digest()):
         if control is not None:

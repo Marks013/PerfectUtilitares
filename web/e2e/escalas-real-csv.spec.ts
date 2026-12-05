@@ -23,7 +23,7 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada isolada");
   await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
-  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE");
+  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE_MONTH");
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const createdResponse = await creating;
   expect(createdResponse.status()).toBe(201);

@@ -4,7 +4,7 @@ import { closedHolidayDates } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
 import { effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
-import { isCivilMonthPeriod, isDecember2026Cutover, isIcaraimaDecemberClosingRest, planningWeekEnd, planningWeekStart } from "./planning-calendar";
+import { isMonthlyPlanningPeriod, isDecember2026Cutover, isIcaraimaDecemberClosingRest, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
 import { assignmentKey } from "./manual-absence";
@@ -215,7 +215,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       message: `Disponível neste planejamento de ${formatDate(first)} a ${formatDate(last)} por ${cause}. Fora dessas datas não há vínculo ativo; isso não significa contrato com jornada reduzida. Nas semanas de admissão ou desligamento não se exige a jornada semanal integral. Nenhuma ação é necessária se as datas estiverem corretas.` });
   }
   const cutover = isDecember2026Cutover(input);
-  const civilMonth = isCivilMonthPeriod(input);
+  const monthlyPeriod = isMonthlyPlanningPeriod(input);
   const convention = { planningWeekStartsOn: input.planningWeekStartsOn };
   const weeks = planningWeekDates(input);
   for (const week of weeks) {
@@ -229,7 +229,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const minutes = minutesByWeek.get(start) ?? 0;
     const target = effectiveWeeklyMinutes(person, start, input) / 60;
     const first = planningWeekStart(start, convention), last = planningWeekEnd(start, convention);
-    const boundaryWork = civilMonth && !cutover && week.length < 7 ? all.filter(entry =>
+    const boundaryWork = monthlyPeriod && !cutover && week.length < 7 ? all.filter(entry =>
       (entry.date < input.startDate || entry.date > input.endDate) && (entry.kind === "WORK" || entry.kind === "DUTY")
       && entry.date >= first && entry.date <= last) : [];
     const boundaryDates = new Set(boundaryWork.map(entry => entry.date));

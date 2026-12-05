@@ -6,7 +6,7 @@ import { fixedRestConfigurationError, fixedRestSlots, withFixedRestSlots } from 
 import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
 import { paidMinutes } from "./generation-references";
 import { effectiveWeeklyMinutes, isLegacyWorkbookDate, usesMixed42 } from "./labor-rules";
-import { precedingMonth, scheduledMonth } from "./monthly-creation";
+import { precedesMonthlyPeriod } from "./monthly-creation";
 import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { importedShiftReference, planningWeeklyHours, preparedShiftSignature } from "./preparation";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
@@ -98,15 +98,13 @@ function recurringRest(rows: readonly EscalaAssignment[], weeks: readonly Planni
 export function inheritObservedMonthlySetup(target: EscalaInput, published: EscalaInput,
   canUseClock?: (person: EscalaEmployee, shift: EscalaShift) => boolean, canUseRest = true) {
   const inherited = { clocks: 0, fixedRest: 0, restPreferences: 0 };
-  const month = scheduledMonth(target);
-  if (!month || published.needsRegeneration || target.branchCode !== published.branchCode
-    || scheduledMonth(published) !== precedingMonth(month)
+  if (published.needsRegeneration || target.branchCode !== published.branchCode
+    || !precedesMonthlyPeriod(published, target)
     || target.policy.planningProfile !== published.policy.planningProfile
     || planningWeekStartsOn(target) !== planningWeekStartsOn(published)
     || usesFixedWeekendProfile(target)) return { input: target, inherited };
 
-  const priorMonth = precedingMonth(month);
-  const sourceDates = new Set(operationalDates(published).filter(date => date.startsWith(priorMonth + "-") && !isLegacyWorkbookDate(date)));
+  const sourceDates = new Set(operationalDates(published).filter(date => !isLegacyWorkbookDate(date)));
   const exceptional = new Set([...published.policy.holidayDates, ...published.policy.closedDates, ...(published.policy.paidHolidayDates ?? [])]);
   const sourceWeeks = planningWeeks(published);
   const weekByDate = new Map(sourceWeeks.flatMap(week => week.dates.map(date => [date, week.startDate] as const)));
@@ -123,7 +121,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, published: Esca
   const calendar = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...target, restRulesVersion: 3 }));
   const weeks = planningWeeks(calendar);
   const calendarExceptions = new Set([...calendar.policy.holidayDates, ...calendar.policy.closedDates, ...(calendar.policy.paidHolidayDates ?? [])]);
-  const targetDates = operationalDates(calendar).filter(date => date.startsWith(month + "-") && !calendarExceptions.has(date));
+  const targetDates = operationalDates(calendar).filter(date => !calendarExceptions.has(date));
   const targetWeekdays = new Set(targetDates.map(dayOfWeek));
 
   const employees = target.employees.map(person => {

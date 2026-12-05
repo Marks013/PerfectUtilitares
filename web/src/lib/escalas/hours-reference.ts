@@ -18,6 +18,7 @@ function scenarioFingerprint(input: EscalaInput): string {
   const policy = Object.fromEntries(Object.entries(input.policy).filter(([key]) => !["source", "reviewedBy", "reviewed"].includes(key)));
   const scenario = {
     mode: input.generationMode ?? "DAYS_AND_HOURS", hours: input.defaultWeeklyHours,
+    ...(input.periodMode ? { periodMode: input.periodMode } : {}),
     restRulesVersion: input.restRulesVersion, startDate: input.startDate, endDate: input.endDate,
     scheduleWorkbookDates: input.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: input.scheduleWorkbookLegacyPrefixOmitted,

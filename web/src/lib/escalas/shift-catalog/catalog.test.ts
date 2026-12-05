@@ -309,4 +309,14 @@ describe("turn catalog registration", () => {
     await expect(sync("w1", ["a"])).rejects.toMatchObject({ code: "TURNO_INITIAL_DECEMBER_REQUIRED" });
     expect(state.entries).toHaveLength(0);
   });
+
+  it("preserves the initial catalog requirement for the accepted civil December planning", async () => {
+    const saved = workspace("w1");
+    const payroll = { ...saved, input: { ...saved.input, startDate: "2026-11-21", endDate: "2026-12-20",
+      visibleMonth: undefined, periodMode: "PAYROLL_21_20" as const } };
+    state.revisions.set("w1", { revision: payroll.revision, input: payroll.input });
+    state.getEscala.mockResolvedValueOnce(payroll);
+    await expect(sync("w1", ["a"])).rejects.toMatchObject({ code: "TURNO_INITIAL_DECEMBER_REQUIRED" });
+    expect(state.entries).toHaveLength(0);
+  });
 });

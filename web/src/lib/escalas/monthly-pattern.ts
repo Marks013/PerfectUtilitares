@@ -1,5 +1,6 @@
 import { closedHolidayDates } from "./calendar";
-import { addDays, dayOfWeek, monthBounds, visibleDates } from "./dates";
+import { dayOfWeek, visibleDates } from "./dates";
+import { precedesMonthlyPeriod } from "./monthly-creation";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
@@ -33,12 +34,6 @@ function indexAssignments(input: EscalaInput) {
     assignments.set(item.employeeId, days);
   }
   return assignments;
-}
-
-function fullCivilMonth(dates: readonly string[]) {
-  if (!dates.length) return undefined;
-  const bounds = monthBounds(dates[0].slice(0, 7));
-  return dates[0] === bounds.startDate && dates.at(-1) === bounds.endDate ? bounds : undefined;
 }
 
 // A cycle must repeat twice in every position. Missing and exceptional source days are not votes.
@@ -113,10 +108,8 @@ function keepCompatiblePattern(context: EscalaInput, person: EscalaEmployee,
 
 /** Carry a demonstrated cycle into blank days of the next civil month, within the destination's existing options. */
 export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput): EscalaInput {
-  if (target.branchCode !== source.branchCode || target.generationMode === "HOURS_ONLY") return target;
+  if (target.branchCode !== source.branchCode || target.generationMode === "HOURS_ONLY" || !precedesMonthlyPeriod(source, target)) return target;
   const sourceDates = visibleDates(source), targetDates = visibleDates(target);
-  const from = fullCivilMonth(sourceDates), to = fullCivilMonth(targetDates);
-  if (!from || !to || addDays(from.endDate, 1) !== to.startDate) return target;
 
   const sourcePeople = indexPeople(source), targetPeople = indexPeople(target);
   const sourceAssignments = indexAssignments(source), targetAssignments = indexAssignments(target);

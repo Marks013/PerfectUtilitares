@@ -5,6 +5,7 @@ import { workbookHistoryDates } from "@/lib/escalas/dates";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
+import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { isInformationalCoverageIssue } from "@/lib/escalas/validation-coverage";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -122,7 +123,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   // Explain existing publication gates without changing eligibility or pretending that estimates are approved.
   const approvalGuidance = published
     ? canReopen ? "Esta revisão publicada permanece congelada. A reabertura cria um rascunho separado; as mudanças só valem após nova publicação." : "Esta é a revisão publicada da filial."
-    : needsSync ? "Atualize a equipe do rascunho antes de confirmar a revisão."
+    : needsSync ? "Use “Atualizar somente o necessário” antes de confirmar a revisão."
     : referencesOnly ? "Referências de horários não representam uma escala diária pronta para publicação."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
@@ -143,7 +144,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     try {
       const snapshot = onPrepare ? await onPrepare() : dirty ? null : workspace;
       if (!snapshot) throw new Error("O rascunho ainda não foi salvo. Use Tentar salvar e gere o arquivo após a confirmação.");
-      if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Atualize a equipe do rascunho antes de gerar arquivos.");
+      if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Use “Atualizar somente o necessário” antes de gerar arquivos.");
       if (snapshot.input.branchCode !== branchCode || !canDisplayEscalaAction(latest.current.access, `export.schedule.${format}`, branchCode)) throw new Error("A filial ou o acesso mudou. Confira a revisão antes de gerar o arquivo.");
       const params = new URLSearchParams({ id: snapshot.id, revision: String(snapshot.revision), format, mode: capturedMode, projection: "BASIC_SCHEDULE" });
       if (order) params.set("order", order);
@@ -166,7 +167,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
         || current.selectedMode !== capturedMode || current.order !== order) throw new Error("O cenário mudou enquanto o arquivo era gerado. Gere novamente para baixar a revisão atual.");
       const url = URL.createObjectURL(blob); urls.current.add(url);
       const old = files[format]; if (old) { URL.revokeObjectURL(old.url); urls.current.delete(old.url); }
-      const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + (snapshot.input.visibleMonth ?? snapshot.input.startDate) + "-r" + snapshot.revision + "-" + capturedMode + "." + format;
+      const period = isPayrollPeriod(snapshot.input) ? `${snapshot.input.startDate}-a-${snapshot.input.endDate}` : snapshot.input.visibleMonth ?? snapshot.input.startDate;
+      const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + period + "-r" + snapshot.revision + "-" + capturedMode + "." + format;
       setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order } }));
     } catch (cause) {
       setError(cause instanceof TypeError
@@ -178,10 +180,11 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   }
 
   return <section className={panelClass} aria-labelledby="escala-publication-title">
-    <div><h2 id="escala-publication-title" className={styles.sectionTitle}>Arquivos do planejamento</h2><p className={styles.subtitle}>Filial {workspace.input.branchCode} · {workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p>
+    <div><h2 id="escala-publication-title" className={styles.sectionTitle}>Arquivos do planejamento</h2><p className={styles.subtitle}>Filial {workspace.input.branchCode} · {isPayrollPeriod(workspace.input)
+      ? `${displayDate(workspace.input.startDate)} a ${displayDate(workspace.input.endDate)}` : workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p>
       {order && <p className={styles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>}
     </div>
-    <p role="status" className={styles.muted}>{needsSync ? <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar arquivos.</a>
+    <p role="status" className={styles.muted}>{needsSync ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
       : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
     {candidatePending && <section className={styles.stackSmall} aria-label="Proposta candidata pendente">

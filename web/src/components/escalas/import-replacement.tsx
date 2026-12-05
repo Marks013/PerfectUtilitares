@@ -205,8 +205,8 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
   }
   const people = new Map(workspace.input.employees.map(p => [p.id, p.name]));
   const labelPerson = (id: string, registration: string) => `${registration || "Sem matrícula"} · ${people.get(id) ?? "Pessoa incluída pelo arquivo"}`;
-  const { startDate, endDate, visibleMonth } = workspace.input;
-  const hasMonthEdges = visibleMonth && (!startDate.startsWith(visibleMonth) || !endDate.startsWith(visibleMonth));
+  const { startDate, endDate, periodMode, visibleMonth } = workspace.input;
+  const hasMonthEdges = !periodMode && visibleMonth && (!startDate.startsWith(visibleMonth) || !endDate.startsWith(visibleMonth));
   const canConfirm = Boolean(coverage && preview?.canApply && !preview.blockers.length
     && !preview.missingEmployeeDetails?.length && !preview.missingRegistrations?.some(row => !row.resolved));
   const reviewPeople = new Map([

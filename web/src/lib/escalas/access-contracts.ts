@@ -46,7 +46,8 @@ export type EscalaAbsenceCommand =
   | (EscalaAbsencePeriod & { action: "UPDATE_ABSENCE"; previousStartDate: string; previousEndDate: string });
 export type EscalaOperationalCommand =
   | { action: "CREATE_APPROVED"; approvedPolicyVersionId: string }
-  | { action: "CREATE_MONTH"; branchCode: string; month: string }
+  | { action: "CREATE_MONTH"; branchCode: string; month: string; periodMode?: import("./planning-calendar").EscalaPeriodMode;
+      branchName?: string; approvedPolicyVersionId?: string }
   | ({ action: "APPLY_PROPOSAL"; input: EscalaInput; proposalProof: string } & EscalaVersionTarget)
   | ({ action: "ADD_EMPLOYEE" } & EscalaEmployeeEnrollment & EscalaVersionTarget)
   | ({ action: "REMOVE_EMPLOYEE"; employeeId: string } & EscalaVersionTarget)

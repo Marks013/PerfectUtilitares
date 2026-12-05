@@ -51,9 +51,14 @@ export type TurnoEmployeeExportLine = TurnoFlowPersonKey & {
 };
 export const TURNO_CATALOG_EXPORT_FORMATS = ["TXT2", "CADASTRO"] as const;
 export const TURNO_EMPLOYEE_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
+export function turnoPayrollFileSuffix(payrollSources: readonly boolean[]): "" | "-periodos-mistos" | "-21-a-20" {
+  if (!payrollSources.includes(true)) return "";
+  return payrollSources.includes(false) ? "-periodos-mistos" : "-21-a-20";
+}
 type TurnoSelectionCounts = { found: number; selected: number; includedEmployees: number; includedCodes: number;
   txt1Lines: number; txt2Lines: number; omitted: number; blockers: number };
 type ManifestCommon = { selectionVersion: 2; manifestId: string; expiresAt: string; selectionDigest: string;
+  periodSuffix?: "-periodos-mistos" | "-21-a-20";
   catalogPreparation?: true;
   counts: TurnoSelectionCounts; omissions: TurnoSelectionOmission[]; blockers: TurnoSelectionBlocker[] };
 export type TurnoSelectionManifestDto = ManifestCommon & (

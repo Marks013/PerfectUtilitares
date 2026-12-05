@@ -12,6 +12,87 @@ test.beforeEach(async ({ page }) => {
   await loginAsAdmin(page);
 });
 
+test("opens the civil and payroll drafts for one closing month without duplicating either", async ({ page }) => {
+  const branch = `E2E-CYCLE-${Date.now().toString(36)}`, month = "2027-02";
+  const created = new Set<string>();
+  await page.goto("/escala");
+  const branchControl = page.getByLabel("Código da filial", { exact: true });
+  const periodType = page.getByLabel("Tipo de período", { exact: true });
+  const scenario = page.getByRole("region", { name: `Filial ${branch} · Filial sintética do calendário`, exact: true });
+  const payrollDates = "21/01/2027 a 20/02/2027", civilDates = "01/02/2027 a 28/02/2027";
+
+  async function createMonth(periodMode: "CALENDAR_MONTH" | "PAYROLL_21_20", expectedStatus: 200 | 201) {
+    await revealEscalasControl(branchControl);
+    await branchControl.fill(branch);
+    await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética do calendário");
+    await periodType.selectOption(periodMode);
+    const field = periodMode === "PAYROLL_21_20" ? "Mês de fechamento" : "Mês de referência";
+    await page.getByLabel(field, { exact: true }).fill(month);
+    const createForm = branchControl.locator("xpath=ancestor::form");
+    await expect(createForm.getByText(periodMode === "PAYROLL_21_20" ? payrollDates : civilDates, { exact: true })).toBeVisible();
+    const [response] = await Promise.all([
+      page.waitForResponse(response => {
+        if (response.request().method() !== "POST" || new URL(response.url()).pathname !== "/api/escalas") return false;
+        const command = response.request().postDataJSON();
+        return command?.action === "CREATE_MONTH" && command.branchCode === branch && command.month === month && command.periodMode === periodMode;
+      }),
+      page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click(),
+    ]);
+    expect(response.status()).toBe(expectedStatus);
+    const saved = await response.json() as EscalaWorkspace & { openedExisting?: boolean };
+    if (expectedStatus === 201) created.add(saved.id);
+    expect(saved.input.branchCode).toBe(branch);
+    return saved;
+  }
+
+  try {
+    const civil = await createMonth("CALENDAR_MONTH", 201);
+    expect(civil.input).toMatchObject({ visibleMonth: month, startDate: "2027-02-01", endDate: "2027-02-28" });
+    await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
+    const payroll = await createMonth("PAYROLL_21_20", 201);
+    expect(payroll.id).not.toBe(civil.id);
+    expect(payroll.input).toMatchObject({ periodMode: "PAYROLL_21_20", startDate: "2027-01-21", endDate: "2027-02-20" });
+    await expect(scenario.getByText(new RegExp(payrollDates))).toBeVisible();
+
+    await selectEscalasWorkspace(page, civil);
+    await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
+    const picker = page.getByRole("group", { name: "Selecionar planejamento por filial, ano e mês", exact: true, includeHidden: true });
+    await revealEscalasControl(picker);
+    await expect(picker.getByLabel("Mês", { exact: true })).toHaveValue("02");
+    await picker.getByLabel("Planejamento", { exact: true }).selectOption(payroll.id);
+    const [opened] = await Promise.all([
+      page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return response.request().method() === "GET" && url.pathname === "/api/escalas" && url.searchParams.get("id") === payroll.id;
+      }),
+      picker.getByRole("button", { name: "Abrir planejamento", exact: true }).click(),
+    ]);
+    expect(opened.status()).toBe(200);
+    await expect(scenario.getByText(new RegExp(payrollDates))).toBeVisible();
+
+    const reopened = await createMonth("PAYROLL_21_20", 200);
+    expect(reopened).toMatchObject({ id: payroll.id, revision: payroll.revision, status: "DRAFT", openedExisting: true });
+    const list = await page.request.get("/api/escalas");
+    expect(list.status()).toBe(200);
+    const { workspaces } = await list.json() as { workspaces: EscalaWorkspace[] };
+    expect(workspaces.filter(workspace => workspace.input.branchCode === branch).map(workspace => workspace.id).sort())
+      .toEqual([civil.id, payroll.id].sort());
+  } finally {
+    for (const id of created) {
+      const response = await page.request.get(`/api/escalas?id=${encodeURIComponent(id)}`);
+      if (response.status() === 404) continue;
+      expect(response.status()).toBe(200);
+      const current = await response.json() as EscalaWorkspace;
+      expect(current).toMatchObject({ status: "DRAFT", input: { branchCode: branch } });
+      const removed = await page.request.delete("/api/escalas", {
+        headers: { origin: new URL(page.url()).origin },
+        data: { workspaceId: current.id, expectedRevision: current.revision },
+      });
+      expect(removed.status()).toBe(200);
+    }
+  }
+});
+
 test("monthly planning imports, previews real coverage loss, edits, undoes, swaps and safely deletes with persistence", async ({ page }) => {
   const suffix = Date.now().toString(36);
   const branch = `E2E-${suffix}`;
@@ -24,7 +105,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
   const creating = page.waitForResponse(response => {
     if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
     const request = response.request().postDataJSON();
-    return request?.action === "CREATE" && request.input?.branchCode === branch && request.input?.visibleMonth === "2026-11";
+    return request?.action === "CREATE_MONTH" && request.branchCode === branch && request.month === "2026-11";
   });
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const created = await creating;
@@ -170,7 +251,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const creating = page.waitForResponse(response => {
     if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
     const request = response.request().postDataJSON();
-    return request?.action === "CREATE" && request.input?.branchCode === branch && request.input?.visibleMonth === "2026-11";
+    return request?.action === "CREATE_MONTH" && request.branchCode === branch && request.month === "2026-11";
   });
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const createResponse = await creating;

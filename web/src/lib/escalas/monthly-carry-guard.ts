@@ -3,7 +3,7 @@ import { applyLocalHolidayCalendar } from "./calendar";
 import { dayOfWeek, workbookHistoryDates } from "./dates";
 import { EscalaError } from "./errors";
 import { SUPERMARKET_CCT } from "./labor-rules";
-import { isCivilMonthPeriod, isDecember2026Cutover } from "./planning-calendar";
+import { isMonthlyPlanningPeriod, isDecember2026Cutover } from "./planning-calendar";
 import type { EscalaInput, EscalaAssignment } from "./types";
 
 const geometry = (shift: EscalaInput["shifts"][number]) =>
@@ -29,7 +29,7 @@ export function retainMonthlyCarry(previous: EscalaInput | undefined, next: Esca
 }
 
 export function usesSoftMonthlyCarry(input: EscalaInput): boolean {
-  return isCivilMonthPeriod(input) && !isDecember2026Cutover(input) && input.generationMode !== "HOURS_ONLY";
+  return isMonthlyPlanningPeriod(input) && !isDecember2026Cutover(input) && input.generationMode !== "HOURS_ONLY";
 }
 
 /** Only persisted, permitted coincidences are promises, not ordinary learned rests. */

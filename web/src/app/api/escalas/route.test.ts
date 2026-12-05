@@ -557,18 +557,31 @@ it("removes a collaborator through the scoped revision action and returns the sa
   expect(mocks.removeEmployee).toHaveBeenCalledTimes(1);
 });
 
-it("accepts the month command from a verified nominal session without accepting a caller-supplied policy", async () => {
+it("creates and reopens a month from a verified nominal session without accepting caller-supplied policy data", async () => {
   mocks.session = null;
   mocks.module.mockResolvedValue({ id: "module-1", tenantId: "default-company", expiresAt: new Date("2030-01-01") });
   const data = { action: "CREATE_MONTH", branchCode: "07", month: "2027-01" };
   const created = await POST(command(data));
   expect(created.status).toBe(201);
   expect(await created.json()).toEqual(workspace);
-  expect(mocks.create).toHaveBeenCalledWith({ userId: null, tenantId: "default-company", admin: false, moduleSessionId: "module-1" }, "07", "2027-01");
+  expect(mocks.create).toHaveBeenCalledWith({ userId: null, tenantId: "default-company", admin: false, moduleSessionId: "module-1" },
+    "07", "2027-01", { periodMode: undefined, branchName: undefined, approvedPolicyVersionId: undefined });
   mocks.create.mockResolvedValueOnce({ ...workspace, openedExisting: true });
   expect((await POST(command(data))).status).toBe(200);
-  expect((await POST(command({ ...data, approvedPolicyVersionId: "forged" }))).status).toBe(400);
+  expect((await POST(command({ ...data, policy: { id: "forged" } }))).status).toBe(400);
   expect(mocks.create).toHaveBeenCalledTimes(2);
+});
+
+it("creates a payroll period using the requested closing month and scoped approval reference", async () => {
+  const input = { branchCode: "07", branchName: "Filial sintética", startDate: "2027-01-21", endDate: "2027-02-20", periodMode: "PAYROLL_21_20" };
+  mocks.create.mockResolvedValueOnce({ ...workspace, input });
+  const data = { action: "CREATE_MONTH", branchCode: "07", month: "2027-02", periodMode: "PAYROLL_21_20", approvedPolicyVersionId: "payroll-approved" };
+  const response = await POST(command(data));
+  expect(response.status).toBe(201);
+  expect(await response.json()).toMatchObject({ input });
+  expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "07", "2027-02",
+    { periodMode: "PAYROLL_21_20", approvedPolicyVersionId: "payroll-approved", branchName: undefined });
+  expect((await POST(command({ ...data, startDate: "2027-01-19" }))).status).toBe(400);
 });
 
 describe("automatic completion of a new month with observed inheritance", () => {

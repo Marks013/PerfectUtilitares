@@ -60,6 +60,23 @@ function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest", or
 beforeEach(() => { state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0; });
 
 describe("monthly roster presentation order", () => {
+  it("lets a read-only branch operator consult vacations from the rest roster", () => {
+    const input = fixture();
+    const viewer: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.read"] }] };
+    const html = renderToStaticMarkup(<EscalaAccessProvider value={viewer}>
+      <Roster input={input} validation={null} disabled canUnlock={false} onChange={vi.fn()} mode="rest" />
+    </EscalaAccessProvider>);
+    expect(html).toMatch(/<button type="button"[^>]* aria-label="Consultar início de férias de Ana Tarde">Consultar início de férias<\/button>/);
+    expect(html).not.toContain("Consultar início de férias de Aprendiz Excluído");
+    expect(render(input, "hours").html).not.toContain("Consultar início de férias");
+    const otherBranch = { ...viewer, branches: [{ ...viewer.branches[0], code: "10" }] };
+    const foreign = renderToStaticMarkup(<EscalaAccessProvider value={otherBranch}>
+      <Roster input={input} validation={null} disabled canUnlock={false} onChange={vi.fn()} mode="rest" />
+    </EscalaAccessProvider>);
+    expect(foreign).not.toContain("Consultar início de férias");
+  });
+
   it.each(["schedule", "name"] as const)("keeps a reconciled reduced-hours day consultable or editable in %s order", (order) => {
     const input = fixture();
     const employee = input.employees[0];

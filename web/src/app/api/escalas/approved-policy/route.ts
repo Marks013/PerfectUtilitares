@@ -10,9 +10,11 @@ export async function GET(request: Request) {
   const guard = await requireEscalaAccess(); if (!guard.ok) return guard.response;
   const params = new URL(request.url).searchParams;
   const parsed = z.strictObject({ branchCode: z.string().trim().min(1).max(160).transform(canonicalBranchCode),
-    startDate: z.string().refine(isDate), endDate: z.string().refine(isDate) }).safeParse(Object.fromEntries(params));
+    startDate: z.string().refine(isDate), endDate: z.string().refine(isDate),
+    periodMode: z.enum(["CALENDAR_MONTH", "PAYROLL_21_20"]).optional() }).safeParse(Object.fromEntries(params));
   if (!parsed.success) return jsonError(400, "ESCALA_INVALID_COMMAND", "Informe filial e período exatos.");
-  try { return escalaJson(await listEscalaApprovals(guard.actor, parsed.data.branchCode, parsed.data.startDate, parsed.data.endDate)); }
+  try { return escalaJson(await listEscalaApprovals(guard.actor, parsed.data.branchCode,
+    parsed.data.startDate, parsed.data.endDate, parsed.data.periodMode)); }
   catch (error) { return escalaFailure(error); }
 }
 export async function POST(request: Request) {

@@ -1,4 +1,5 @@
 import type { EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { operationalCommand } from "./operational-client";
 
@@ -7,6 +8,8 @@ type TeamCommand =
   | ({ action: "ADD_EMPLOYEE" } & Required<EscalaEmployeeEnrollment>)
   | Pick<Extract<EscalaOperationalCommand, { action: "REMOVE_EMPLOYEE" }>, "action" | "employeeId">;
 export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbsenceCommand;
+export type CreateMonthOptions = { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string };
+export type CreateMonth = (branchCode: string, month: string, options?: CreateMonthOptions) => void;
 
 export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice }: {
   workspaceId?: string;
@@ -31,10 +34,10 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
-  function createMonth(branchCode: string, month: string) {
+  function createMonth(branchCode: string, month: string, options?: CreateMonthOptions) {
     if (!canCreate) return;
     void run("Abrindo o planejamento da filial…", async (signal, isCurrent) => {
-      const saved = await operationalCommand({ action: "CREATE_MONTH", branchCode, month }, signal);
+      const saved = await operationalCommand({ action: "CREATE_MONTH", branchCode, month, ...options }, signal);
       if (!isCurrent()) return;
       if ("openedExisting" in saved && saved.openedExisting === true) {
         await acceptOpenedWorkspace(saved, signal, isCurrent);

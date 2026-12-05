@@ -55,13 +55,25 @@ def _horizon_length(first, last, convention):
 
 def is_civil_month_period(data):
     first, last = _civil(data.get('startDate')), _civil(data.get('endDate'))
-    return (_FIRST_PLANNING_DATE <= first <= last <= _LAST_PLANNING_DATE
+    return ('periodMode' not in data and _FIRST_PLANNING_DATE <= first <= last <= _LAST_PLANNING_DATE
             and first.day == 1 and first.year == last.year and first.month == last.month
             and (last + timedelta(days=1)).day == 1)
 
 
+def is_payroll_period(data):
+    if data.get('periodMode') != 'PAYROLL_21_20':
+        return False
+    first, last = _civil(data.get('startDate')), _civil(data.get('endDate'))
+    return (_FIRST_PLANNING_DATE <= first <= last <= _LAST_PLANNING_DATE
+            and last.day == 20 and first == (last.replace(day=1) - timedelta(days=1)).replace(day=21))
+
+
+def is_monthly_planning_period(data):
+    return is_payroll_period(data) if 'periodMode' in data else is_civil_month_period(data)
+
+
 def is_december_cutover(data):
-    return (planning_week_starts_on(data) == 'SUNDAY'
+    return ('periodMode' not in data and planning_week_starts_on(data) == 'SUNDAY'
             and data.get('startDate') == _DECEMBER_CUTOVER_START
             and data.get('endDate') == _DECEMBER_CUTOVER_END)
 
@@ -77,10 +89,13 @@ def icaraima_december_rest_dates(data):
 
 
 def planning_weeks(data):
-    """Aligned weeks, clipping the edges of a complete civil month."""
+    """Aligned weeks, clipping the edges of civil months and payroll periods."""
     convention = planning_week_starts_on(data)
     first, last = _civil(data.get('startDate')), _civil(data.get('endDate'))
-    if not is_civil_month_period(data):
+    if 'periodMode' in data:
+        if not is_payroll_period(data) or 'visibleMonth' in data:
+            raise ValueError('INVALID_PAYROLL_PERIOD')
+    elif not is_civil_month_period(data):
         _horizon_length(first, last, convention)
     weeks = []
     while first <= last:

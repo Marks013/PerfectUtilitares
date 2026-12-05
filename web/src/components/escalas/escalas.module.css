@@ -309,3 +309,5 @@
 .rosterFacts > summary::before { content: "+"; margin-inline-end: .375rem; font-weight: 700; }
 .rosterFacts[open] > summary::before { content: "−"; }
 .rosterFacts > :not(summary) { margin-block-start: .25rem; }
+.vacationAction { display: flex; align-items: center; min-block-size: 2.75rem; color: var(--app-fg); font-size: .8125rem; text-decoration: underline; text-underline-offset: .2em; }
+.vacationAction:focus-visible { outline: 2px solid var(--app-teal); outline-offset: 2px; }

@@ -19,7 +19,7 @@ from model_input import (coverage_advisory_estimate_dates, optional_workbook_his
                          validate_manual_shifts, validate_planning_horizon)
 from rest_configuration import add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile, repeated_variable_pattern
 from planning_calendar import (ICARAIMA_DECEMBER_CLOSING_WEEK, icaraima_december_rest_dates,
-                               is_civil_month_period, is_december_cutover, planning_week_end,
+                               is_monthly_planning_period, is_december_cutover, planning_week_end,
                                planning_week_start, planning_week_starts_on, planning_weeks)
 from optimization import ImprovementContext, RestPresenceCell, Snapshot, improve, improve_sector_presence, remember
 from rest_quality import build_rest_quality, mutable_rest, person_records, visible_month
@@ -492,7 +492,7 @@ def _solve(data, control=None, started=None):
     if workbook_history:
         data = {**data, "demands": [demand for demand in data["demands"] if demand["date"] not in workbook_history]}
     cutover = is_december_cutover(data)
-    civil_month = is_civil_month_period(data)
+    monthly_period = is_monthly_planning_period(data)
     icaraima_rests = icaraima_december_rest_dates(data)
     employees = sorted((p for p in data["employees"] if p.get("planningEnabled") is not False), key=lambda e: e["id"])
     if not 1 <= len(employees) <= 250:
@@ -500,6 +500,7 @@ def _solve(data, control=None, started=None):
     policy = {**data["policy"], "_simulation": data.get("simulation") is True,
               "_visibleMonth": _coverage_month(data),
               "_planningWeekStartsOn": planning_week_starts_on(data),
+              "_periodMode": data.get('periodMode'),
               "_restRulesVersion": data.get('restRulesVersion', 1),
               "_generationMode": data.get('generationMode'), "_icaraimaDecemberRestDates": icaraima_rests,
               "_workbookHistoryDates": workbook_history}
@@ -680,7 +681,7 @@ def _solve(data, control=None, started=None):
             first_cutover_week = cutover and index == 0 and len(group) == len(week['dates'])
             complete_week = len(group) == 7
             boundary_work = []
-            if civil_month and not cutover and len(week['dates']) < 7:
+            if monthly_period and not cutover and len(week['dates']) < 7:
                 first = planning_week_start(week['startDate'], data)
                 last = planning_week_end(week['endDate'], data)
                 boundary_work = [a for day, a in boundary.items() if first <= day <= last
@@ -1527,6 +1528,7 @@ def _rest_spacing(model, employees, dates, off, baseline, history, policy, value
                     for person in employees]
     data = {'startDate': dates[0], 'endDate': dates[-1], 'policy': policy,
             'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY'),
+            **({'periodMode': policy['_periodMode']} if policy.get('_periodMode') else {}),
             'employees': participants, 'assignments': [{'employeeId': pid, 'date': day, **entry}
                 for (pid, day), entry in baseline.items()]}
     quality = build_rest_quality(model, data, participants, off, values,

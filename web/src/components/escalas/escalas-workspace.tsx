@@ -9,7 +9,7 @@ import { operationalDates } from "@/lib/escalas/dates";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import { planningMonth } from "@/lib/escalas/planning-month";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
-import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
+import { type EscalaPeriodMode, isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
@@ -41,7 +41,9 @@ import { useEscalasWorkspace } from "./use-escalas-workspace";
 import type { ReviewTarget } from "./validation-guidance";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import type { EscalaProblem, EscalaRecoveryAction } from "./workspace-feedback-model";
-import { changeBranchWeeklyHours, clock, displayDate, errorMessage, HOURS, newInput, pruneMixed42Sectors } from "./workspace-model";
+import { changeBranchWeeklyHours, clock, displayDate, errorMessage, HOURS, pruneMixed42Sectors } from "./workspace-model";
+import { PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
+import type { CreateMonth } from "./workspace-team-actions";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { ApprovedEmployeeForm, CreateApprovedPlan } from "./approved-forms";
@@ -64,12 +66,13 @@ const TOOLS: { id: Area; label: string }[] = [
   { id: "adjustments", label: "Configurações da filial" },
 ];
 
-function CreatePlan({ disabled, create, initial = false }: { disabled: boolean; create: (input: ReturnType<typeof newInput>) => void; initial?: boolean }) {
+function CreatePlan({ disabled, createMonth, initial = false }: { disabled: boolean; createMonth: CreateMonth; initial?: boolean }) {
   const access = useEscalaClientAccess();
   const administrative = access?.channel === "ACCOUNT" && access.administrator && access.allBranches;
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [month, setMonth] = useState(planningMonth);
+  const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [error, setError] = useState("");
   return <details className={styles.disclosure} open={initial || undefined}>
     <summary className={styles.disclosureTrigger}>Criar planejamento</summary>
@@ -79,14 +82,15 @@ function CreatePlan({ disabled, create, initial = false }: { disabled: boolean; 
       try {
         if (!administrative) throw new Error("A configuração deste período precisa ser preparada pelo administrador.");
         if (!code.trim()) throw new Error("Informe o código da filial.");
-        create(newInput(code, name.trim() || `Filial ${code.trim()}`, month, 40));
+        if (!selectedPlanningPeriod(month, periodMode)) throw new Error("Selecione um mês válido para este tipo de período.");
+        createMonth(code.trim(), month, { periodMode, ...(name.trim() ? { branchName: name.trim() } : {}) });
       } catch (cause) { setError(errorMessage(cause)); }
     }}>
       <fieldset disabled={disabled} className={styles.stackSmall}>
         <div className={`${styles.formGrid} ${styles.formGridWide}`}>
           <Field label="Código da filial">{(id) => <input id={id} required maxLength={40} value={code} onChange={(event) => setCode(event.target.value)} className={controlClass} />}</Field>
           <Field label="Nome da filial (opcional)">{(id) => <input id={id} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className={controlClass} />}</Field>
-          <Field label="Mês de referência">{(id) => <input id={id} required type="month" min="2000-01" max="2099-12" value={month} onChange={(event) => setMonth(event.target.value)} className={controlClass} />}</Field>
+          <PlanningPeriodFields month={month} mode={periodMode} monthLabel="Mês de referência" onMode={setPeriodMode} onMonth={setMonth} />
         </div>
         {error && <p role="alert" className={styles.errorText}>{error}</p>}
         <button type="submit" className={primaryClass}>Iniciar planejamento</button>
@@ -114,7 +118,7 @@ export function EscalasStatus({ busy, notice, cancellable, onCancel, cancelLabel
 export function EscalasWorkspace() {
   const model = useEscalasWorkspace();
   const { input, workspace, conflict, readOnlyDraft } = model;
-  const needsCivilMonth = Boolean(input?.visibleMonth && !isCivilMonthPeriod(input));
+  const needsCivilMonth = Boolean(!input?.periodMode && input?.visibleMonth && !isCivilMonthPeriod(input));
   const access = useEscalaClientAccess();
   const can = (capability: Parameters<typeof canDisplayEscalaAction>[1]) => canDisplayEscalaAction(access, capability, input?.branchCode);
   const readable = Boolean(input && workspace && can("workspace.read"));
@@ -336,7 +340,7 @@ export function EscalasWorkspace() {
       <h2 id="escala-list-title" className={styles.sectionTitle}>Selecionar planejamento</h2>
       {allowedPlans.length > 0 || showEmptySelection ? <PlanSelector plans={allowedPlans} selectedId={workspace?.id} disabled={Boolean(model.busy)} onSelect={model.open} showSummary={!workspace} /> : <p className={styles.muted}>{model.busy ? "Carregando planejamentos…" : model.error ? "Não foi possível carregar os planejamentos. Confira a orientação abaixo; nenhum cadastro foi apagado." : canCreate ? "Comece pela filial e pelo mês. Depois confira a equipe e monte a escala." : "Nenhuma escala disponível para este acesso. Peça ao administrador para liberar sua filial e o período."}</p>}
       {showEmptySelection && !model.busy && <p className={styles.muted}>{canCreate ? "Comece pelo mês. Depois confira a equipe e monte a escala." : "Peça ao administrador para liberar o período."}</p>}
-      {canCreate && <div className={styles.periodCreate}>{unrestricted ? <CreatePlan initial={!allowedPlans.length} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} create={model.create} /> : <CreateApprovedPlan disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} create={model.createApproved} createMonth={model.createMonth} />}</div>}
+      {canCreate && <div className={styles.periodCreate}>{unrestricted ? <CreatePlan initial={!allowedPlans.length} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} createMonth={model.createMonth} /> : <CreateApprovedPlan disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} createMonth={model.createMonth} />}</div>}
     </section>
     {(readable || tools.length > 0) && <div className={styles.navigationFrame}>
     {readable && <nav aria-label="Etapas do planejamento" className={styles.guidedNavigation}>
@@ -413,7 +417,7 @@ export function EscalasWorkspace() {
     {input && workspace && can("workspace.read") && <div key={workspace.id} className={styles.stack}>
       <section className={styles.scenarioBar} aria-labelledby="escala-scenario-title">
         <div><h2 id="escala-scenario-title" className={styles.scenarioTitle}>Filial {input.branchCode} · {input.branchName}</h2>
-          <p className={styles.muted}>{input.scheduleWorkbookDates && "Recorte importado · "}{displayDate(activeDates[0] ?? input.startDate)} a {displayDate(activeDates.at(-1) ?? input.endDate)} · {included} na equipe · revisão {workspace.revision}</p>
+          <p className={styles.muted}>{input.periodMode === "PAYROLL_21_20" && "Fechamento de folha · "}{input.scheduleWorkbookDates && "Recorte importado · "}{displayDate(activeDates[0] ?? input.startDate)} a {displayDate(activeDates.at(-1) ?? input.endDate)} · {included} na equipe · revisão {workspace.revision}</p>
         </div>
         <span role="status" className={styles.saveStatus} data-state={model.saveState}>{SAVE_LABEL[model.saveState]} · {workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"}</span>
       </section>
@@ -442,7 +446,7 @@ export function EscalasWorkspace() {
           </div>}
         </> : <p className={styles.muted}>Peça a alguém autorizado a salvar o rascunho para conferir as mudanças da equipe.</p>}
       </section>}
-      {canUpgradePlanningCalendar(input) && unrestricted && workspace.canEdit && model.canCreate && <section className={panelClass} aria-label={needsCivilMonth ? "Limitar escala ao mês" : "Atualizar semana do planejamento"}>
+      {!input.periodMode && canUpgradePlanningCalendar(input) && unrestricted && workspace.canEdit && model.canCreate && <section className={panelClass} aria-label={needsCivilMonth ? "Limitar escala ao mês" : "Atualizar semana do planejamento"}>
         <p className={styles.muted}>{needsCivilMonth
           ? "Crie um rascunho do dia 1º ao último dia do mês. A escala original, os afastamentos e os bloqueios serão preservados."
           : "Para usar domingo como primeiro dia da semana, crie um novo rascunho a partir deste. O original, seus afastamentos e bloqueios serão preservados."}</p>

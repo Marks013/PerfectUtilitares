@@ -6,6 +6,7 @@ import { EscalaAccessBoundary } from "./operational-access";
 import { CreateApprovedPlan } from "./approved-forms";
 import { OperatorAdministration } from "./operator-administration";
 import { Field } from "./controls";
+import { PlanningPeriodFields } from "./planning-period-fields";
 import { Shifts } from "./configuration";
 import { newInput } from "./workspace-model";
 
@@ -22,13 +23,21 @@ describe("operational roles and contextual controls", () => {
     expect(html).not.toContain("Protected");
   });
   it("offers only allowed branches and waits for the configuration lookup before opening a draft", () => {
-    const create = vi.fn(), createMonth = vi.fn();
-    const html = as(operator, <CreateApprovedPlan disabled={false} create={create} createMonth={createMonth} />);
+    const createMonth = vi.fn();
+    const html = as(operator, <CreateApprovedPlan disabled={false} createMonth={createMonth} />);
     expect(html).toContain("07 · Centro");
     expect(html).not.toContain("Código da filial");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Criar ou abrir rascunho/);
-    expect(create).not.toHaveBeenCalled();
+    expect(html).toContain("Fechamento de folha (21 a 20)");
     expect(createMonth).not.toHaveBeenCalled();
+  });
+  it("names the payroll month for its closing date and shows the full cross-month interval", () => {
+    const html = renderToStaticMarkup(<PlanningPeriodFields mode="PAYROLL_21_20" month="2027-02"
+      monthLabel="Mês de referência" onMode={vi.fn()} onMonth={vi.fn()} />);
+    expect(html).toContain('value="PAYROLL_21_20" selected=""');
+    expect(html).toContain("Mês de fechamento");
+    expect(html).toContain("21/01/2027 a 20/02/2027");
+    expect(html).toContain('aria-live="polite"');
   });
   it("reserves operator administration and free shift definitions to the administrative account", () => {
     expect(as(operator, <OperatorAdministration />)).toBe("");

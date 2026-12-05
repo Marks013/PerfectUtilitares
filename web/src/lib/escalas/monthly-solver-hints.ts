@@ -1,6 +1,6 @@
 import { dayOfWeek, visibleDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
-import { precedingMonth, scheduledMonth } from "./monthly-creation";
+import { precedesMonthlyPeriod, scheduledMonth } from "./monthly-creation";
 import { isDecember2026Cutover, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { preparedShiftSignature } from "./preparation";
 import { manualShiftAt } from "./shift-catalog/manual-override";
@@ -36,9 +36,8 @@ export function canUseMonthlySolverHints(input: EscalaInput) {
 /** Carry independent evidence, not individual dated assignments or protected history. */
 export function monthlySolverHints(target: EscalaInput, source: EscalaInput): MonthlySolverHints {
   const clocks = new Map<string, string>(), restDays = new Map<string, number[]>();
-  const month = scheduledMonth(target);
-  if (!month || target.generationMode === "HOURS_ONLY" || isDecember2026Cutover(target) || source.needsRegeneration
-    || source.branchCode !== target.branchCode || scheduledMonth(source) !== precedingMonth(month)
+  if (target.generationMode === "HOURS_ONLY" || isDecember2026Cutover(target) || source.needsRegeneration
+    || source.branchCode !== target.branchCode || !precedesMonthlyPeriod(source, target)
     || planningWeekStartsOn(source) !== planningWeekStartsOn(target)) return { clocks, restDays };
   const previous = byRegistration(source.employees), wanted = byRegistration(target.employees);
   const edited = editedPeople(target);

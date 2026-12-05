@@ -255,6 +255,17 @@ describe("optional FPHI105 absence import", () => {
     expect(result.issues[0].code).toBe("REPORT_PERIOD_MISMATCH");
     expect(result.counts.days).toBe(3);
   });
+
+  it("restricts leave records to the payroll calendar across civil months", () => {
+    const settings = { ...options, visibleMonth: undefined, startDate: "2027-01-21", endDate: "2027-02-20" };
+    const data = (period: string) => Buffer.from([period, header, row("1", "20/01/2027", "23/01/2027")].join("\n"));
+    const exact = previewFphi105Import(data("Período,21/01/2027,a,20/02/2027"), settings);
+    expect(exact.issues).toEqual([]);
+    expect(exact.assignments.map(entry => entry.date)).toEqual(["2027-01-21", "2027-01-22", "2027-01-23"]);
+    const mismatch = previewFphi105Import(data("Período,01/01/2027,a,31/01/2027"), settings);
+    expect(mismatch.issues).toContainEqual(expect.objectContaining({ code: "REPORT_PERIOD_MISMATCH" }));
+    expect(mismatch.assignments).toEqual(exact.assignments);
+  });
   it("flags malformed employee rows and distinguishes an empty report from an unknown layout", () => {
     expect(preview(["0001,1,1,incomplete"]).counts.invalidRows).toBe(1);
     expect(preview([]).issues[0].code).toBe("NO_ABSENCE_ROWS");

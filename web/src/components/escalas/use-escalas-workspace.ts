@@ -21,7 +21,7 @@ import { workspaceTeamActions } from "./workspace-team-actions";
 import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
 
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
-  input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "visibleMonth" | "planningWeekStartsOn">;
+  input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "periodMode" | "visibleMonth" | "planningWeekStartsOn">;
 };
 
 export function useEscalasWorkspace() {

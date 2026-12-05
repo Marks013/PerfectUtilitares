@@ -91,6 +91,47 @@ class SundayWeekBoundaryTests(unittest.TestCase):
 
 
 class SundayWeekAllocationTests(unittest.TestCase):
+    def test_payroll_period_keeps_both_months_and_enforces_published_boundary(self):
+        first, last = '2027-01-21', '2027-02-20'
+        data = fixture(40, start_date=first)
+        data.update(SUNDAY, endDate=last, periodMode='PAYROLL_21_20',
+                    restRulesVersion=3, generationMode='REST_ONLY')
+        data['policy'].update(validUntil='2027-12-31', planningProfile='FIXED_WEEKEND_ENTRY_ONLY')
+        person = data['employees'][0]
+        person.update(offMode='FIXED', fixedOffDays=[5, 6], offPattern='CONSECUTIVE')
+        days = [day for week in planning_weeks(data) for day in week['dates']]
+        locked_roster(data, {day for day in days if date.fromisoformat(day).weekday() >= 5})
+        absence = next(item for item in data['assignments'] if item['date'] == '2027-02-03')
+        absence.update(kind='ABSENCE')
+        del absence['shiftId']
+        validate_model_input(data)
+        self.assertIsNone(visible_month(data))
+        result = self.assert_preserved(data)
+        self.assertEqual([item['date'] for item in result['assignments']], days)
+        self.assertEqual(len(days), 31)
+
+        sunday = next(item for item in person['history'] if item['date'] == '2027-01-17')
+        sunday.update(kind='WORK', shiftId='day')
+        result = solve(data)
+        self.assertEqual(result['status'], 'INFEASIBLE')
+        self.assertEqual(result['assignments'], [])
+
+    def test_payroll_metadata_is_validated_before_model_allocation(self):
+        for fields, path in (
+            ({'endDate': '2027-02-21'}, 'endDate'),
+            ({'periodMode': 'CALENDAR_MONTH'}, 'periodMode'),
+            ({'visibleMonth': '2027-02'}, 'visibleMonth'),
+        ):
+            data = fixture(40, start_date='2027-01-21')
+            data.update(SUNDAY, endDate='2027-02-20', periodMode='PAYROLL_21_20')
+            data.update(fields)
+            for entrypoint in (validate_model_input, solve):
+                with self.subTest(fields=fields, entrypoint=entrypoint.__name__):
+                    with patch('solver._solve', side_effect=AssertionError('must reject before CP')):
+                        with self.assertRaises(ModelInputError) as error:
+                            entrypoint(data)
+                    self.assertEqual(error.exception.fields[0]['path'], path)
+
     def month_end_rest(self, start, last, first_future, next_future, following_kind, closed, week_start):
         data = fixture(42, start_date=start)
         data.update(planningWeekStartsOn=week_start, branchCode='08', endDate=last,

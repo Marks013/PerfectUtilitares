@@ -8,7 +8,8 @@ import { EscalaError } from "./errors";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { canonicalBranchCode } from "./branch-code";
-import { precedingMonth, scheduledMonth } from "./monthly-creation";
+import { precedesMonthlyPeriod } from "./monthly-creation";
+import type { EscalaPeriodMode } from "./planning-calendar";
 const approve = z.strictObject({ action: z.literal("APPROVE"), input: z.unknown(),
   origin: z.strictObject({ workspaceId: z.string().min(1).max(100), revision: z.number().int().positive() }).nullable(),
   selectedSeedAssignments: z.array(z.unknown()).max(10500), regimeModelSelections: z.array(z.unknown()).max(250) });
@@ -23,12 +24,12 @@ export function hasCarriedApproval(snapshot: unknown): boolean {
 }
 
 export async function loadEscalaApproval(actor: EscalaActor, id: string, db: Prisma.TransactionClient = prisma,
-  scope?: Pick<EscalaInput, "branchCode" | "startDate" | "endDate" | "visibleMonth">) {
+  scope?: Pick<EscalaInput, "branchCode" | "startDate" | "endDate" | "visibleMonth" | "periodMode">) {
   return readApprovalChain(actor, id, db, scope, new Set());
 }
 
 async function readApprovalChain(actor: EscalaActor, id: string, db: Prisma.TransactionClient,
-  scope: Pick<EscalaInput, "branchCode" | "startDate" | "endDate" | "visibleMonth"> | undefined,
+  scope: Pick<EscalaInput, "branchCode" | "startDate" | "endDate" | "visibleMonth" | "periodMode"> | undefined,
   seen: Set<string>): Promise<{ row: Awaited<ReturnType<Prisma.TransactionClient["escalaBranchPolicyVersion"]["findFirstOrThrow"]>>; snapshot: import("./approved-policy").EscalaApprovedPolicySnapshot }> {
   const row = await db.escalaBranchPolicyVersion.findFirst({ where: { tenantId: actor.tenantId, id } });
   if (!row || row.id !== id || row.tenantId !== actor.tenantId) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "É necessária uma configuração administrativa aprovada para este período.");
@@ -43,10 +44,11 @@ async function readApprovalChain(actor: EscalaActor, id: string, db: Prisma.Tran
     throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A referência administrativa é inconsistente.");
   }
   if (scope && (row.branchCode !== scope.branchCode || row.startDate !== scope.startDate || row.endDate !== scope.endDate
-    || row.visibleMonth !== (scope.visibleMonth ?? null))) throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "A aprovação não pertence a esta filial e período.");
+    || row.visibleMonth !== (scope.visibleMonth ?? null) || config.periodMode !== scope.periodMode))
+    throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "A aprovação não pertence a esta filial e período.");
   if (config.carriedApproval) {
     const origin = provenance.origin;
-    if (!origin || !config.visibleMonth || seen.has(id))
+    if (!origin || seen.has(id))
       throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A origem da configuração herdada não pôde ser conferida.");
     seen.add(id);
     const previous = await db.escalaRevision.findUnique({
@@ -55,7 +57,7 @@ async function readApprovalChain(actor: EscalaActor, id: string, db: Prisma.Tran
     });
     const source = escalaInputSchema.safeParse(previous?.input);
     if (!previous?.approvedPolicyVersionId || !source.success || source.data.branchCode !== config.branchCode
-      || scheduledMonth(source.data) !== precedingMonth(config.visibleMonth))
+      || !precedesMonthlyPeriod(source.data, config))
       throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A origem da configuração herdada não pertence ao mês anterior desta filial.");
     const parent = await readApprovalChain(actor, previous.approvedPolicyVersionId, db, source.data, seen);
     if (parent.row.approvedById !== row.approvedById || parent.row.approvedAt.valueOf() !== row.approvedAt.valueOf())
@@ -70,14 +72,15 @@ export async function inputFromEscalaApproval(actor: EscalaActor, id: string) {
   if (!result.ok) throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "Configuração inválida.");
   return result.value;
 }
-export async function listEscalaApprovals(actor: EscalaActor, branchCode: string, startDate: string, endDate: string) {
+export async function listEscalaApprovals(actor: EscalaActor, branchCode: string, startDate: string, endDate: string, mode?: EscalaPeriodMode) {
   await requireEscalaCapability(actor, "workspace.read", branchCode);
   const rows = await prisma.escalaBranchPolicyVersion.findMany({ where: { tenantId: actor.tenantId, branchCode, startDate, endDate }, orderBy: { version: "desc" } });
-  return { policies: rows.map(row => {
+  return { policies: rows.flatMap(row => {
     const checked = readEscalaApprovedPolicy(row.snapshot, row.snapshotHash);
-    return { id: row.id, branchCode: row.branchCode, startDate: row.startDate, endDate: row.endDate,
+    if (mode && (!checked.ok || (checked.value.configuration.periodMode ?? "CALENDAR_MONTH") !== mode)) return [];
+    return [{ id: row.id, branchCode: row.branchCode, startDate: row.startDate, endDate: row.endDate,
       visibleMonth: row.visibleMonth, version: row.version, approvedAt: row.approvedAt.toISOString(), revokedAt: row.revokedAt?.toISOString() ?? null,
-      regimeModels: checked.ok ? checked.value.regimeModels.map(model => ({ id: model.id, label: model.label })) : [] };
+      regimeModels: checked.ok ? checked.value.regimeModels.map(model => ({ id: model.id, label: model.label })) : [] }];
   }) };
 }
 export async function administerEscalaApproval(actor: EscalaActor, value: unknown) {

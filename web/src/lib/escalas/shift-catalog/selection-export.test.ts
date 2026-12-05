@@ -244,6 +244,26 @@ describe("exact shift selections and HTTP files", () => {
       expect(denied.headers.get("content-disposition")).toBeNull();
     }
   });
+  it("exports an individual clock from the previous-month half of a payroll cycle", async () => {
+    const payroll = input();
+    Object.assign(payroll, { startDate: "2027-01-21", endDate: "2027-02-20", visibleMonth: undefined, periodMode: "PAYROLL_21_20",
+      scheduleWorkbookDates: ["2027-01-21", "2027-02-20"] });
+    payroll.employees[0].activeUntil = "2027-01-21";
+    payroll.employees[0].shiftIds = ["s1", "s2"];
+    payroll.assignments = [{ employeeId: "e1", date: "2027-01-21", kind: "WORK", shiftId: "s2" }];
+    state.sources.set("w1", { input: payroll, revision: 1 });
+    const value = { ...request(), year: 2027, month: 2 };
+    value.members = [{ workspaceId: "w1", employeeId: "e1", localShiftId: "s2" }];
+    const preview = await POST(http(value));
+    expect(preview.status).toBe(201);
+    const manifest = await preview.json();
+    expect(manifest.periodSuffix).toBe("-21-a-20");
+    const response = await download(manifest.manifestId, "VINCULOS");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toContain("turnos-2027-02-21-a-20-VINCULOS.txt");
+    expect(await response.text()).toBe("0007;1501\r\n");
+    expect((await POST(http({ ...value, month: 1 }))).status).toBe(409);
+  });
   it("uses one permanent code for independent company origins without sharing plans or manifests", async () => {
     const second = input("02");
     second.employees[0].registration = "008";

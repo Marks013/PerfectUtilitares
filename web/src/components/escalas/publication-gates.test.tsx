@@ -213,13 +213,13 @@ describe("publication accessibility guidance", () => {
     const workspace = fixture();
     workspace.workforce = { needsSync: true };
     const draft = render({ workspace });
-    expect(draft).toContain("Atualize a equipe do rascunho para gerar arquivos.");
+    expect(draft).toContain("Use “Atualizar somente o necessário” para gerar arquivos.");
     expect(draft).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
     expect(draft).toMatch(/<button[^>]*disabled=""[^>]*>Gerar XLSX<\/button>/);
     expect(approval(draft)).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
     const frozen = { ...workspace, status: "PUBLISHED" as const };
     const published = render({ workspace: frozen });
-    expect(published).not.toContain("Atualize a equipe do rascunho");
+    expect(published).not.toContain("Atualizar somente o necessário");
     expect(published).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
     expect(render({ workspace: frozen, outdated: true })).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
   });

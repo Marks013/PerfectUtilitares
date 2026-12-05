@@ -22,6 +22,7 @@ import { ShiftSummary } from "./shift-summary";
 import { RosterCellAbsence } from "./roster-cell-absence";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
 import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
+import { VacationAdvisor } from "./vacation-advisor";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import type { AbsenceCommand } from "./workspace-team-actions";
@@ -64,6 +65,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const [sector, setSector] = useState("");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RosterDay | null>(null);
+  const [vacationEmployeeId, setVacationEmployeeId] = useState<string | null>(null);
+  const vacationOrigin = useRef<HTMLButtonElement | null>(null);
   const rosterElement = useRef<HTMLElement>(null);
   const rosterHeading = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -84,6 +87,10 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     return groups;
   }, [dates, input]);
   const restDates = weeks.find(group => group[0] === week) ?? dates;
+  const canConsultVacation = active && view !== "hours" && canDisplayEscalaAction(access, "workspace.read", input.branchCode);
+  const vacationEmployee = canConsultVacation && vacationEmployeeId
+    ? input.employees.find(employee => employee.id === vacationEmployeeId)
+    : undefined;
   const presentation = useMemo(() => buildEscalaSchedule(input, restOmissions, published), [input, restOmissions, published]);
   const scheduleByEmployee = useMemo(() => new Map(presentation.people.map((person) => [person.employee.id, person])), [presentation]);
   const dateIndexes = useMemo(() => new Map(presentation.dates.map((date, index) => [date, index])), [presentation.dates]);
@@ -297,6 +304,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 {employee.planningEnabled === false && <span className="block text-xs font-normal text-[color:var(--app-coral)]">Não incluído · {employee.planningExclusionReason || "Conferência necessária"}</span>}
                 </details>
                 {scheduleAction(employee)}
+                {canConsultVacation && <button type="button" className={styles.vacationAction} aria-haspopup="dialog"
+                  aria-label={`Consultar início de férias de ${employee.name}`}
+                  onClick={event => { vacationOrigin.current = event.currentTarget; setVacationEmployeeId(employee.id); }}>
+                  Consultar início de férias
+                </button>}
               </th>
               {restDates.map((date) => {
                 const assignment = assignments.get(`${employee.id}:${date}`);
@@ -374,6 +386,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       <span className="text-sm">Página {currentPage + 1} de {pages}</span>
       <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>Próxima</button>
     </div>}
+    {vacationEmployee && <VacationAdvisor key={vacationEmployee.id} input={input} employee={vacationEmployee} initialDate={restDates[0]}
+      onClose={() => { setVacationEmployeeId(null); vacationOrigin.current?.focus(); }} />}
     <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos utilizados na escala</summary><ShiftSummary input={input} usedOnly /></details>
     {presentation.excluded.length > 0 && <details className="border-t border-[color:var(--app-border)] pt-3"><summary className={styles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>
       <ul className="space-y-3 text-sm">{presentation.excluded.map(({ employee, code, reason, guidance }) => <li key={employee.id}><p><strong>{code} · {employee.registration} · {employee.name}</strong> · {employee.role} · {employee.sector}</p><p>Motivo: {reason}</p><p>{guidance}</p>{onReviewEmployee && <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>Conferir colaborador</button>}</li>)}</ul>

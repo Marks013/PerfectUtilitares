@@ -3,6 +3,7 @@ import { addDays, operationalDates } from "./dates";
 import { applyRestEligibility, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { compareSectors } from "./order";
+import { isPayrollPeriod, planningCompetence } from "./planning-calendar";
 import type { OperationalAnalysis, OperationalAnalysisOptions, OperationalCounts, OperationalDay, OperationalWindow } from "./coverage-report-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 
@@ -21,7 +22,7 @@ export function analyzeOperational(source: EscalaInput, options: OperationalAnal
   const dates = requested.filter(date => visible.has(date)), omittedDates = requested.filter(date => !visible.has(date));
   const people = [...new Map(raw.employees.map(person => [person.id, applyRestEligibility(person)])).values()];
   const input = { ...raw, employees: people }, limitations: string[] = [];
-  const result: OperationalAnalysis = { status: "READY", branchCode: raw.branchCode, visibleMonth: raw.visibleMonth ?? null,
+  const result: OperationalAnalysis = { status: "READY", branchCode: raw.branchCode, visibleMonth: isPayrollPeriod(raw) ? planningCompetence(raw) ?? null : raw.visibleMonth ?? null,
     dates, omittedDates, technicalPeriod: { startDate: raw.startDate, endDate: raw.endDate }, limitations, days: [] };
   if (isHoursReferenceOnly(input) || !dates.length) {
     result.status = "UNAVAILABLE"; limitations.push(isHoursReferenceOnly(input) ? "HOURS_ONLY_WITHOUT_ROSTER" : "NO_VISIBLE_DATES"); return result;

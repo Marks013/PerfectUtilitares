@@ -1,6 +1,7 @@
 import { parse } from "csv-parse/sync";
 import { canonicalBranchCode } from "./branch-code";
 import { EscalaError } from "./errors";
+import { isPayrollPeriod } from "./planning-calendar";
 import type { EscalaAssignment } from "./types";
 
 export type AbsenceImportOptions = {
@@ -189,7 +190,11 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
   if (report.reportPeriod) {
     result.reportPeriod = report.reportPeriod;
     const month = options.visibleMonth;
-    if (month && (report.reportPeriod.startDate.slice(0, 7) !== month || report.reportPeriod.endDate.slice(0, 7) !== month)) issue(0, "REPORT_PERIOD_MISMATCH", "O período do relatório difere do mês da escala. Somente os dias dentro do planejamento serão considerados.");
+    const { startDate, endDate } = report.reportPeriod;
+    const mismatch = month
+      ? startDate.slice(0, 7) !== month || endDate.slice(0, 7) !== month
+      : isPayrollPeriod({ ...options, periodMode: "PAYROLL_21_20" }) && (startDate !== options.startDate || endDate !== options.endDate);
+    if (mismatch) issue(0, "REPORT_PERIOD_MISMATCH", "O período do relatório difere do calendário da escala. Somente os dias dentro do planejamento serão considerados.");
   }
   const identities = new Map<string, Set<string>>();
   for (const { registration, companyCode, employmentType } of report.records) {

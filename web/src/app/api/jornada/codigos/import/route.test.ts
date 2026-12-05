@@ -30,6 +30,14 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 const admin = { user: { id: "admin-test", status: "ACTIVE", role: "ADMIN" } };
 
 const routePath = "/api/jornada/codigos/import";
+const fileLimit = 8 * 1024 * 1024;
+
+function jsonFileAtSize(bytes: number) {
+  const row = JSON.stringify([["1038", "06:00 10:00 12:00 15:20"]]);
+  const form = new FormData();
+  form.set("file", new File([row.padEnd(bytes)], "turnos.json"));
+  return new Request(`http://localhost${routePath}`, { method: "POST", body: form });
+}
 
 describe("/api/jornada/codigos/import route", () => {
   it("imports a valid CSV through multipart and persists parsed rows", async () => {
@@ -58,10 +66,32 @@ describe("/api/jornada/codigos/import route", () => {
     );
   });
 
+  it("imports a file of exactly 8 MiB plus the multipart envelope", async () => {
+    mocks.auth.mockResolvedValueOnce(admin);
+    mocks.persist.mockResolvedValueOnce({ totalLido: 1, importados: 1, ignorados: 0, erros: [] });
+    const response = await POST(jsonFileAtSize(fileLimit));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ importados: 1 });
+    expect(mocks.persist).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        importaveis: [expect.objectContaining({ codigo: "1038", origem: "JSON" })],
+      }),
+    );
+  });
+
+  it("rejects an individual file above 8 MiB within the multipart body limit", async () => {
+    mocks.auth.mockResolvedValueOnce(admin);
+    mocks.persist.mockClear();
+    const response = await POST(jsonFileAtSize(fileLimit + 1));
+    expect(response.status).toBe(413);
+    expect(mocks.persist).not.toHaveBeenCalled();
+  });
+
   it("returns 413 for a multipart body above the cap without a declared size", async () => {
     mocks.auth.mockResolvedValueOnce(admin);
     mocks.persist.mockClear();
-    const response = await POST(oversizedMultipartRequest(routePath, 8));
+    const response = await POST(oversizedMultipartRequest(routePath, 9));
     expect(response.status).toBe(413);
     expect(mocks.persist).not.toHaveBeenCalled();
   });

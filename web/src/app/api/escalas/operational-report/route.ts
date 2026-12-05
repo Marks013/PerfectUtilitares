@@ -11,6 +11,7 @@ import { validateHoursReferences } from "@/lib/escalas/hours-reference";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
 import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
+import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
     const bytes = await exportOperationalReportPdf(buildOperationalReport(workspace, parsed.data));
     await authorize();
     return new Response(Buffer.from(bytes), { headers: { "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${operationalReportFilename(workspace.input.branchCode, parsed.data)}"`,
+      "Content-Disposition": `attachment; filename="${operationalReportFilename(workspace.input.branchCode, parsed.data, isPayrollPeriod(workspace.input))}"`,
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie" } });
   } catch (error) {
     const capacity = resourceCapacityErrorResponse(error);

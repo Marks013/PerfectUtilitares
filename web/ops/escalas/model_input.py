@@ -109,6 +109,10 @@ def validate_fixed_rest_settings(data):
 
 def validate_planning_horizon(data):
     """The transport and direct solver share the same versioned week boundary."""
+    if 'periodMode' in data and data['periodMode'] != 'PAYROLL_21_20':
+        raise ModelInputError('periodMode', 'INVALID_VALUE')
+    if 'periodMode' in data and 'visibleMonth' in data:
+        raise ModelInputError('visibleMonth', 'INCOMPATIBLE_PERIOD')
     try:
         planning_week_starts_on(data)
     except (ValueError, TypeError):

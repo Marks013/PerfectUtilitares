@@ -38,7 +38,8 @@ import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAb
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
 import { isLegacyWorkbookDate } from "./labor-rules";
-import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft } from "./monthly-creation.server";
+import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, readPayrollCalendars, findMonthlyApproval } from "./monthly-creation.server";
+import type { EscalaPeriodMode } from "./planning-calendar";
 import { carryMonthlyConfiguration } from "./monthly-creation";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
 import { generateEscalaWith } from "./service-generation";
@@ -82,9 +83,10 @@ export async function listEscalas(actor: EscalaActor) {
     orderBy: [{ branchCode: "asc" }, { startDate: "desc" }, { id: "asc" }],
   });
   rows = await excludeSupersededDecemberDrafts(actor.tenantId, rows);
+  const payroll = await readPayrollCalendars(prisma, actor.tenantId, rows);
   return rows.sort((a, b) => compareBranches(a, b) || b.startDate.localeCompare(a.startDate) || a.id.localeCompare(b.id)).map((row) => {
     const sunday = { planningWeekStartsOn: "SUNDAY" as const };
-    const calendar = dayOfWeek(row.startDate) === 6 || isDecember2026Cutover({ ...row, ...sunday }) ? sunday : {};
+    const calendar = payroll.get(row.id) ?? (dayOfWeek(row.startDate) === 6 || isDecember2026Cutover({ ...row, ...sunday }) ? sunday : {});
     const visible = visibleDates({ ...row, ...calendar });
     const month = visible[0]?.slice(0, 7);
     const visibleMonth = month && visible[0] === monthBounds(month).startDate && visible.at(-1) === monthBounds(month).endDate ? month : undefined;
@@ -137,7 +139,7 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
 }
 
 export async function createEscala(actor: EscalaActor, input: EscalaInput, approvedPolicyVersionId?: string, origin?: EscalaWorkspace,
-  reuseImportedTeam = false, scopedMonth = false): Promise<EscalaWorkspace & EscalaApprovedCreationMetadata & { approvedPolicyVersionId: string | null; openedExisting?: true }> {
+  reuseImportedTeam = false, scopedMonth: boolean | { preferredApprovalId?: string } = false): Promise<EscalaWorkspace & EscalaApprovedCreationMetadata & { approvedPolicyVersionId: string | null; openedExisting?: true }> {
   if ((input.scheduleWorkbookDates || input.scheduleWorkbookLegacyPrefixOmitted) && !origin) throw new EscalaError(400, "ESCALA_WORKBOOK_PERIOD", "Importe a planilha no rascunho para definir os dias visíveis.");
   if (input.planningCalendarSource && (!origin || input.planningCalendarSource.workspaceId !== origin.id
     || input.planningCalendarSource.revision !== origin.revision))
@@ -169,16 +171,9 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       if (!latest || latest.revision !== origin.revision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento original mudou. Recarregue antes de atualizar a semana.");
       originWorkforce = latest.workforceState;
     }
-    const periodPolicy = scopedMonth ? await tx.escalaBranchPolicyVersion.findFirst({
-      where: { tenantId: actor.tenantId, branchCode: input.branchCode, startDate: input.startDate, endDate: input.endDate,
-        visibleMonth: input.visibleMonth },
-      orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }], select: { id: true, revokedAt: true },
-    }) : null;
-    if (!actor.admin && periodPolicy?.revokedAt) {
-      throw new EscalaError(409, "ESCALA_CONFIG_REVOKED", "A configuração deste período foi revogada. Consulte o administrador.");
-    }
-    const configured = periodPolicy && !periodPolicy.revokedAt ? periodPolicy : null;
-    const previous = origin ? undefined : await precedingSchedules(tx, actor, input);
+    const configured = scopedMonth ? await findMonthlyApproval(tx, actor, input,
+      typeof scopedMonth === "object" ? scopedMonth.preferredApprovalId : undefined) : null;
+    const previous = origin ? undefined : await precedingSchedules(tx, actor, input, Boolean(scopedMonth));
     const prior = previous?.configuration;
     if (configured) {
       const approved = await loadEscalaApproval(actor, configured.id, tx, input);
@@ -222,7 +217,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       startDate: input.startDate, endDate: input.endDate, ...(projection ? { workforceState: projection.state } : {}),
     } });
     const inherited = await inheritMonthlyDraft(tx, actor, await planningContext(actor, created.id, input, tx), previous,
-      applicableApproval, creationContext, scopedMonth, actor.admin && !approvedPolicyVersionId && !origin);
+      applicableApproval, creationContext, Boolean(scopedMonth), actor.admin && !approvedPolicyVersionId && !origin);
     input = parseEscalaInput(inherited.input);
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
@@ -258,8 +253,13 @@ export async function createEscalaApproved(actor: EscalaActor, approvedPolicyVer
   return createEscala(actor, await inputFromEscalaApproval(actor, approvedPolicyVersionId), approvedPolicyVersionId, undefined, true);
 }
 
-export async function createEscalaMonth(actor: EscalaActor, branchCode: string, month: string) {
-  return createEscala(actor, parseEscalaInput(scopedMonthDraft(branchCode, month)), undefined, undefined, false, true);
+export async function createEscalaMonth(actor: EscalaActor, branchCode: string, month: string,
+  options: { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string } = {}) {
+  if (options.branchName && !actor.admin) throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "Apenas a administração pode definir o nome da filial.");
+  const input = parseEscalaInput(scopedMonthDraft(branchCode, month, options.periodMode, options.branchName));
+  const saved = await createEscala(actor, input, undefined, undefined, Boolean(options.approvedPolicyVersionId), { preferredApprovalId: options.approvedPolicyVersionId });
+  if (saved.input.periodMode !== input.periodMode) throw new EscalaError(409, "ESCALA_CALENDAR_CONFLICT", "Já existe um planejamento desse intervalo com outro calendário.");
+  return saved;
 }
 
 /** Explicit upgrade creates another revision history; the source is never overwritten. */
@@ -520,7 +520,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       approvalId = null;
     }
   }
-  if (input.branchCode !== current.input.branchCode || input.startDate !== current.input.startDate || input.endDate !== current.input.endDate) {
+  if (input.branchCode !== current.input.branchCode || input.startDate !== current.input.startDate || input.endDate !== current.input.endDate
+    || input.periodMode !== current.input.periodMode) {
     throw new EscalaError(409, "ESCALA_IDENTITY_CHANGED", "Filial e período identificam esta escala. Crie outra proposta para alterar esses campos.");
   }
   if (!options.proposalProof) assertNoNewManualHolidayRest(current.input, input);

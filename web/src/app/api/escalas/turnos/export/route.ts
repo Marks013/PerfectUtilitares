@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     await requireEscalaCapability(guard.actor, "export.integration");
     return new Response(Buffer.from(result.bytes), { headers: {
       "Content-Type": "text/plain; charset=utf-8",
-      "Content-Disposition": `attachment; filename="turnos-${result.year}-${String(result.month).padStart(2, "0")}-${parsed.data.format}.txt"`,
+      "Content-Disposition": `attachment; filename="turnos-${result.year}-${String(result.month).padStart(2, "0")}${result.periodSuffix}-${parsed.data.format}.txt"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
       Vary: "Cookie",

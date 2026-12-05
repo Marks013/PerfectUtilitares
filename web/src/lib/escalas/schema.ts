@@ -162,6 +162,7 @@ export const escalaInputSchema = z.strictObject({
   schemaVersion: z.literal(1), branchCode: label.transform(canonicalBranchCode), branchName: label, startDate: planningDate, endDate: planningDate,
   restRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   visibleMonth: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),
+  periodMode: z.literal("PAYROLL_21_20").optional(),
   scheduleWorkbookDates: z.array(date).min(1).max(42).optional(),
   scheduleWorkbookLegacyPrefixOmitted: z.literal(true).optional(),
   defaultWeeklyHours: weeklyHours, timeZone: z.literal("America/Sao_Paulo"), policy,
@@ -182,13 +183,18 @@ export const escalaInputSchema = z.strictObject({
   try {
     planningWeeks(value);
   } catch {
-    context.addIssue({ code: "custom", path: ["endDate"], message: value.planningWeekStartsOn === "SUNDAY"
+    context.addIssue({ code: "custom", path: ["endDate"], message: value.periodMode
+      ? "O período de folha deve ir do dia 21 ao dia 20 do mês seguinte"
+      : value.planningWeekStartsOn === "SUNDAY"
       ? "Selecione de 1 a 6 semanas completas, de domingo a sábado"
       : "Selecione de 1 a 6 semanas completas, de segunda a domingo" });
+    if (value.periodMode) return;
   }
   if (value.planningCalendarSource && value.planningWeekStartsOn !== "SUNDAY")
     context.addIssue({ code: "custom", path: ["planningCalendarSource"], message: "A origem de atualização exige semana de domingo a sábado" });
-  if (value.visibleMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth)) {
+  if (value.periodMode && value.visibleMonth) {
+    context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O período de folha usa a competência da data de encerramento" });
+  } else if (value.visibleMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth)) {
     const month = monthBounds(value.visibleMonth);
     if (month.startDate < value.startDate || month.endDate > value.endDate)
       context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O horizonte técnico deve conter todo o mês selecionado" });
@@ -199,7 +205,8 @@ export const escalaInputSchema = z.strictObject({
     context.addIssue({ code: "custom", path: ["scheduleWorkbookLegacyPrefixOmitted"],
       message: "A dispensa do histórico 6×1 vale apenas para a planilha de dezembro de 2026 com datas a partir de 13/12" });
   }
-  if (value.scheduleWorkbookDates && (!value.visibleMonth || /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth))) {
+  if (value.scheduleWorkbookDates && (!value.periodMode || !value.visibleMonth)
+    && (!value.visibleMonth || /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth))) {
     const month = value.visibleMonth ? monthBounds(value.visibleMonth) : value;
     if (month.startDate >= value.startDate && month.endDate <= value.endDate) {
       const dates = new Set(visibleDates(value));

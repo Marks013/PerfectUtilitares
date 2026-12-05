@@ -31,6 +31,15 @@ describe("monthly draft creation feedback", () => {
   const inheritance = { clocks: 93, fixedRest: 25, restPreferences: 57, sourceMonth: "2026-12" };
   const ready = { ...inheritance, status: "READY" } as const;
 
+  it("sends the selected payroll period and its approval to monthly creation", async () => {
+    const state = setup(false, true);
+    vi.mocked(operationalCommand).mockResolvedValueOnce(result);
+    state.createMonth("06", "2027-02", { periodMode: "PAYROLL_21_20", approvedPolicyVersionId: "policy-payroll" });
+    await state.run.mock.results[0].value;
+    expect(operationalCommand).toHaveBeenLastCalledWith({ action: "CREATE_MONTH", branchCode: "06", month: "2027-02",
+      periodMode: "PAYROLL_21_20", approvedPolicyVersionId: "policy-payroll" }, state.signal);
+  });
+
   it.each([
     ["complete inherited grade", true, ready,
       "Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho."],

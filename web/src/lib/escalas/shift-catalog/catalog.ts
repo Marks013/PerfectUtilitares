@@ -5,6 +5,7 @@ import { getEscala, parseEscalaInput } from "../service";
 import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "../access";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import { EscalaError } from "../errors";
+import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
 import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
 import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
@@ -120,7 +121,7 @@ async function writeCatalogMarkings(
   tx: Prisma.TransactionClient,
   actor: EscalaActor,
   markings: readonly TurnoCatalogEntryDto["markings"][],
-  options: { rejectExisting?: true; sourceMonths?: string[]; sourceCount?: number } = {},
+  options: { rejectExisting?: true; sourceMonths?: string[]; sourceCount?: number; payrollSource?: boolean } = {},
 ): Promise<TurnoCatalogSyncResult> {
   const candidates = new Map(markings.map(value => [markingKey(value), value]));
   if (candidates.size === 0 || [...candidates.values()].some(value => !readTurnoClockMarks(value.join(" ")))) {
@@ -140,7 +141,7 @@ async function writeCatalogMarkings(
   const sequence = await tx.globalShiftCatalogSequence.findUnique({ where: { id: sequenceId }, select: { nextCode: true } });
   const nextCode = Math.max(sequence?.nextCode ?? 1500, existing.reduce((max, row) => Math.max(max, row.code + 1), 1500));
   const isInitial = existing.length === 0 && nextCode === 1500;
-  if (isInitial && options.sourceMonths?.some(month => month !== "2026-12")) {
+  if (isInitial && (options.payrollSource || options.sourceMonths?.some(month => month !== "2026-12"))) {
     throw new EscalaError(409, "TURNO_INITIAL_DECEMBER_REQUIRED", "O primeiro cadastro deve usar referências aceitas de dezembro de 2026.");
   }
 
@@ -273,6 +274,7 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
 
     const candidates = new Map<string, TurnoCatalogEntryDto["markings"]>();
     const sourceMonths: string[] = [];
+    let payrollSource = false;
     for (const source of request.sources) {
       if (revisionByWorkspace.get(source.workspaceId) !== source.expectedRevision) {
         throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize as referências antes de cadastrar os turnos.");
@@ -290,7 +292,11 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
       if (selected.size !== source.localShiftIds.length) throw new EscalaError(400, "TURNO_INVALID_SELECTION", "A seleção contém um turno repetido.");
       const ignored = administrativeOnlyShiftIds(input);
       const allowed = [...selected].filter(id => !ignored.has(id));
-      if (allowed.length) sourceMonths.push(input.visibleMonth ?? input.startDate.slice(0, 7));
+      if (allowed.length) {
+        const payroll = isPayrollPeriod(input);
+        payrollSource ||= payroll;
+        sourceMonths.push((payroll ? planningCompetence(input) : input.visibleMonth) ?? input.startDate.slice(0, 7));
+      }
       for (const id of allowed) {
         const shift = shifts.get(id);
         if (!shift) throw new EscalaError(404, "TURNO_REFERENCE_NOT_FOUND", "Um dos horários selecionados não pertence à revisão.");
@@ -301,7 +307,7 @@ export async function syncTurnoCatalog(actor: EscalaActor, request: TurnoCatalog
     }
     if (candidates.size === 0) throw new EscalaError(422, "TURNO_EMPTY_SELECTION", "Selecione pelo menos um horário representável.");
 
-    return writeCatalogMarkings(tx, actor, [...candidates.values()], { sourceMonths, sourceCount: request.sources.length });
+    return writeCatalogMarkings(tx, actor, [...candidates.values()], { sourceMonths, sourceCount: request.sources.length, payrollSource });
   }));
 }
 

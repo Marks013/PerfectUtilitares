@@ -39,7 +39,7 @@ describe("operational PDF options shared by browser and server", () => {
   it("validates civil dates and requires an explicit map day, never a horizon fallback", () => {
     expect(operationalReportOptionsSchema.safeParse({ ...input(), sections: ["presence"] }).success).toBe(false);
     expect(operationalReportOptionsSchema.safeParse({ ...input(), sections: ["coverage-map"] }).success).toBe(false);
-    for (const date of ["2026-11-30", "2026-12-32", "2026-12-00", "2026-12-01T00:00:00Z"]) {
+    for (const date of ["2026-11-31", "2026-12-32", "2026-12-00", "2026-12-01T00:00:00Z"]) {
       expect(operationalReportOptionsSchema.safeParse({ ...input(), sections: ["presence"], date }).success).toBe(false);
     }
     expect(operationalReportOptionsSchema.safeParse({ ...input(), month: "2028-02", sections: ["presence"], date: "2028-02-29" }).success).toBe(true);
@@ -64,5 +64,11 @@ describe("operational PDF options shared by browser and server", () => {
   it("restricts the map to visible days even in a short period without an imported sheet", () => {
     const value = operationalReportOptionsSchema.parse({ ...input(), sections: ["coverage-map"], date: "2026-12-01" });
     expect(validateOperationalReportSelection(value, { ...context, reportDates: ["2026-12-02"] }).map(issue => issue.field)).toEqual(["date"]);
+  });
+  it("accepts a previous-month day only when it belongs to the saved operating period", () => {
+    const date = "2027-01-21", month = "2027-02";
+    const value = operationalReportOptionsSchema.parse({ ...input(), month, sections: ["presence"], date });
+    expect(validateOperationalReportSelection(value, { ...context, visibleMonth: month, reportDates: [date] })).toEqual([]);
+    expect(validateOperationalReportSelection(value, { ...context, visibleMonth: month, reportDates: ["2027-02-20"] })).toMatchObject([{ field: "date" }]);
   });
 });

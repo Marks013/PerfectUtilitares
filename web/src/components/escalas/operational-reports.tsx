@@ -1,6 +1,6 @@
 "use client";
 
-import { operationalDates } from "@/lib/escalas/dates";
+import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import { useEffect, useId, useMemo, useRef, useState, type SetStateAction } from "react";
 import { OPERATIONAL_REPORT_CONTENT_TYPE, OPERATIONAL_REPORT_PATH, OPERATIONAL_REPORT_PRESETS, OPERATIONAL_REPORT_SECTION_LABELS, OPERATIONAL_REPORT_SECTIONS, operationalReportCapabilities, operationalReportFilename, operationalReportOptionsSchema, reportDateRequired, serializeOperationalReportQuery, validateOperationalReportSelection, type OperationalReportSection } from "@/lib/escalas/operational-report-contracts";
 import { operationalReportContext } from "@/lib/escalas/operational-report-context";
@@ -18,13 +18,12 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
     catch { return null; }
   }, [workspace]);
   const month = reportContext?.visibleMonth ?? "";
+  const payroll = isPayrollPeriod(input);
   const hasRoster = reportContext?.hasRoster ?? false;
   const capabilities = operationalReportCapabilities(reportContext?.generationMode ?? "DAYS_AND_HOURS", hasRoster);
   const available = OPERATIONAL_REPORT_SECTIONS.filter(section => capabilities.sections.includes(section));
   const sectors = reportContext?.sectors.filter(sector => sector.trim()) ?? [];
-  const dates = useMemo(() => month
-    ? [...new Set(operationalDates(input).filter(date => date.slice(0, 7) === month))].sort()
-    : [], [input, month]);
+  const dates = reportContext?.reportDates ?? [];
   const inFlight = useRef(false);
   const activeRequest = useRef<AbortController | null>(null);
   const context = `${workspace.id}:${workspace.revision}:${needsSync}:${disabled}`;
@@ -83,7 +82,7 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
       if (!valid()) return;
       if (!blob.size) throw new Error("O PDF retornado está vazio.");
       const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = operationalReportFilename(input.branchCode, parsed.data); anchor.click();
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = operationalReportFilename(input.branchCode, parsed.data, payroll); anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       setStage("done"); setMessage("PDF preparado para download.");
     } catch (cause) { if (valid()) { setStage("error"); setMessage(cause instanceof Error ? cause.message : "Não foi possível preparar o relatório."); } }
@@ -96,7 +95,7 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
   return <section className={panelClass} aria-labelledby="operational-reports-title">
     <h2 id="operational-reports-title" className={styles.sectionTitle}>Relatórios e gráficos PDF</h2>
     <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      <p className={styles.muted}>Filial {input.branchCode} · mês {month || "não informado"} · revisão salva {workspace.revision}.</p>
+      <p className={styles.muted}>Filial {input.branchCode} · {payroll ? "competência 21 a 20" : "mês"} {month || "não informado"} · revisão salva {workspace.revision}.</p>
       {!hasRoster && month && <p role="status" className={styles.muted}>Sem grade calculada: estão disponíveis apenas jornadas e variantes.</p>}
       {!month && <p role="alert" className={styles.errorText}>Este planejamento não informa o mês visível. Atualize o planejamento antes de gerar o relatório.</p>}
       <fieldset disabled={disabled || needsSync || stage === "processing"} className={styles.stackSmall}>

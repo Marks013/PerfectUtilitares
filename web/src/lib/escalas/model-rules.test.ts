@@ -3,6 +3,7 @@ import { newEmployee } from "@/components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { prepareGeneration } from "./generation";
+import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { validateEscala } from "./validation";
@@ -49,6 +50,19 @@ describe("supermarket 5x2 model invariants", () => {
     const input = fixture();
     input.employees[0].history = dateRange("2026-10-28", "2026-11-01").map(date => ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
     expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "WORK_STREAK", date: "2026-11-02" }));
+  });
+
+  it("includes published boundary days in the payroll week's work and hour limits", () => {
+    const input = { ...fixture(), ...planningPeriodForMonth("2027-02", "PAYROLL_21_20"), planningWeekStartsOn: "SUNDAY" as const };
+    input.demands = [];
+    input.employees[0].planningHistory = dateRange("2027-01-17", "2027-01-20")
+      .map(date => ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
+    input.assignments = ["2027-01-21", "2027-01-22"].map(date =>
+      ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
+    expect(escalaInputSchema.safeParse(input).success).toBe(true);
+    expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "WEEKLY_LIMIT", date: "2027-01-21" }));
+    expect(escalaInputSchema.safeParse({ ...input, endDate: "2027-02-21", scheduleWorkbookDates: ["2027-01-21"] }).success).toBe(false);
+    expect(escalaInputSchema.safeParse({ ...input, visibleMonth: "2027-02", scheduleWorkbookDates: ["2027-01-21"] }).success).toBe(false);
   });
 
   it("explains real absence dates once without requiring full weekly hours or a new rule", () => {

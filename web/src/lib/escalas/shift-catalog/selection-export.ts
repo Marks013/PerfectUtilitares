@@ -7,14 +7,15 @@ import { canonicalBranchCode } from "../branch-code";
 import { effectiveScheduleMode } from "../fpre136-schedule";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import { stableEscalaJson } from "../operational-input-policy";
-import type { EscalaEmployee, EscalaWorkspace } from "../types";
+import type { EscalaEmployee, EscalaInput } from "../types";
 import { operationalDates } from "../dates";
+import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
 import { employeeReferenceShiftChoices } from "./reference-choices";
 import { registeredReducedClockKeys } from "./validator-registered-clocks";
 import { clockMinutes, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
 import { isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp } from "./catalog";
-import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
+import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoPayrollFileSuffix, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
   type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoSelectionBlocker } from "./flow-contracts";
 
 export type TurnoSelectionPayload = { version: 2; request: TurnoSelectionManifestRequest; selectionDigest: string };
@@ -40,8 +41,7 @@ function normalize(value: TurnoSelectionManifestRequest): TurnoSelectionManifest
   return request;
 }
 
-function referenceChoices(workspace: EscalaWorkspace, employee: EscalaEmployee, month: string): Reference[] {
-  const input = { ...workspace.input, visibleMonth: month };
+function referenceChoices(input: EscalaInput, employee: EscalaEmployee): Reference[] {
   const dates = new Set(operationalDates(input).filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil)));
   const work = input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && dates.has(day.date));
   const choices = employeeReferenceShiftChoices(input, employee);
@@ -62,17 +62,23 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
   const month = `${request.year}-${String(request.month).padStart(2, "0")}`, start = month + "-01";
   const end = `${month}-${String(new Date(Date.UTC(request.year, request.month, 0)).getUTCDate()).padStart(2, "0")}`;
   const people: Person[] = [], branches = new Set<string>();
+  const payrollSources: boolean[] = [];
   const rawEmployeeKeys = new Set<string>(), administrativeKeys = new Set<string>();
   for (const source of request.sources) {
     const workspace = await getEscala(actor, source.workspaceId);
     if (workspace.revision !== source.revision) return error("TURNO_REVISION_CONFLICT", "O planejamento mudou. Confira a seleção novamente.", 409);
-    if ((workspace.input.visibleMonth ?? workspace.input.startDate.slice(0, 7)) !== month
-      || workspace.input.startDate > end || workspace.input.endDate < start) return error("TURNO_MONTH_MISMATCH", "A fonte não corresponde ao mês selecionado.", 409);
-    const branchCode = canonicalBranchCode(workspace.input.branchCode);
+    const saved = workspace.input;
+    const payroll = isPayrollPeriod(saved);
+    const competence = payroll ? planningCompetence(saved) : saved.visibleMonth ?? saved.startDate.slice(0, 7);
+    if (competence !== month || (!payroll && (saved.startDate > end || saved.endDate < start)))
+      return error("TURNO_MONTH_MISMATCH", "A fonte não corresponde à competência selecionada.", 409);
+    const branchCode = canonicalBranchCode(saved.branchCode);
     if (branches.has(branchCode)) return error("TURNO_DUPLICATE_BRANCH", "Selecione somente um planejamento por filial.");
     branches.add(branchCode);
-    const dates = operationalDates({ ...workspace.input, visibleMonth: month });
-    for (const employee of workspace.input.employees) {
+    payrollSources.push(payroll);
+    const input = payroll || saved.scheduleWorkbookDates ? saved : { ...saved, visibleMonth: month };
+    const dates = operationalDates(input);
+    for (const employee of input.employees) {
       const employeeKey = key({ workspaceId: workspace.id, employeeId: employee.id });
       rawEmployeeKeys.add(employeeKey);
       if (isAdministrativeEscalaSector(employee.sector)) {
@@ -84,10 +90,10 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
       const projectedEmployee = { ...employee,
         manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => activeDates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)) };
       people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, branchCode,
-        references: referenceChoices(workspace, projectedEmployee, month) });
+        references: referenceChoices(input, projectedEmployee) });
     }
   }
-  return { people, rawEmployeeKeys, administrativeKeys };
+  return { people, rawEmployeeKeys, administrativeKeys, periodSuffix: turnoPayrollFileSuffix(payrollSources) };
 }
 
 async function catalogEntries(people: Person[], explicitCodes: number[], activeOnly: boolean) {
@@ -144,7 +150,7 @@ function matchesReference(reference: Reference, request: TurnoSelectionManifestR
 async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManifestRequest) {
   const request = normalize(value);
   await requireEscalaCapability(actor, "export.integration");
-  const { people, rawEmployeeKeys, administrativeKeys } = await sourcePeople(actor, request);
+  const { people, rawEmployeeKeys, administrativeKeys, periodSuffix } = await sourcePeople(actor, request);
   if (request.mode === "EMPLOYEES") {
     if (request.members.some(member => !rawEmployeeKeys.has(key(member)))) {
       return error("TURNO_SELECTION_OUTSIDE_FILTER", "Uma pessoa não pertence às fontes, vínculos ou filtros conferidos.");
@@ -245,7 +251,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   // Existing v2 manifests hash the scope and rows without the display branch.
   const digestRows = rows.map(row => "branchCode" in row ? { ...row, branchCode: undefined } : row);
   const selectionDigest = createHash("sha256").update(stableEscalaJson({ ...snapshot, rows: digestRows, counts: { ...counts, found: undefined } })).digest("hex");
-  return { request, rows, omissions, omittedCatalogCodes, blockers, counts, selectionDigest };
+  return { request, rows, omissions, omittedCatalogCodes, blockers, counts, selectionDigest, periodSuffix };
 }
 
 export async function createTurnoSelectionManifest(actor: EscalaActor, value: TurnoSelectionManifestRequest,
@@ -269,6 +275,7 @@ export async function createTurnoSelectionManifest(actor: EscalaActor, value: Tu
   const catalogPreparation = !seal && !await isTurnoCatalogSealed();
   await requireEscalaCapability(actor, "export.integration");
   const common = { selectionVersion: 2 as const, manifestId, expiresAt: expiresAt.toISOString(), selectionDigest: snapshot.selectionDigest,
+    ...(snapshot.periodSuffix ? { periodSuffix: snapshot.periodSuffix } : {}),
     ...(catalogPreparation ? { catalogPreparation: true as const } : {}),
     counts: snapshot.counts, omissions: snapshot.omissions, blockers: snapshot.blockers };
   return snapshot.request.mode === "CATALOG"
@@ -300,5 +307,5 @@ export async function downloadTurnoSelection(actor: EscalaActor, payload: TurnoS
   }
   const bytes = renderTurnoTxt(format, rows);
   await requireEscalaCapability(actor, "export.integration");
-  return { bytes, omissions: snapshot.omissions, month: snapshot.request.month, year: snapshot.request.year };
+  return { bytes, omissions: snapshot.omissions, month: snapshot.request.month, year: snapshot.request.year, periodSuffix: snapshot.periodSuffix };
 }

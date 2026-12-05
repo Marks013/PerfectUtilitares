@@ -1,16 +1,17 @@
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
 import type { EscalaMonthlyInheritance } from "./access-contracts";
 import { approvedShiftIdsForEmployee, buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { monthBounds, visibleDates } from "./dates";
+import { addDays, operationalDates, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
-import { carryMonthlyConfiguration, precedingMonth, scheduledMonth } from "./monthly-creation";
+import { carryMonthlyConfiguration, precedesMonthlyPeriod, precedingMonth, scheduledMonth } from "./monthly-creation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { inheritMonthlyPattern } from "./monthly-pattern";
 import { stableEscalaJson } from "./operational-input-policy";
 import { decideEscalaPermission, type EscalaPermissionContext } from "./permissions";
+import { isPayrollPeriod, planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
@@ -22,14 +23,39 @@ import { workforceClock } from "./workforce-clock";
 type MonthlySource = { input: EscalaInput; approvedPolicyVersionId: string | null; workspaceId: string; revision: number };
 type MonthlyApproval = Awaited<ReturnType<typeof loadEscalaApproval>>["snapshot"];
 
+/** The first payroll cycle can reuse recurring settings, without adopting civil dates or approval. */
+async function firstPayrollConfiguration(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput): Promise<MonthlySource | undefined> {
+  if (!isPayrollPeriod(target)) return;
+  const nearby = await db.escalaWorkspace.findMany({
+    where: { tenantId: actor.tenantId, branchCode: target.branchCode, startDate: { lt: target.startDate },
+      endDate: { gte: addDays(target.startDate, -42) }, status: { in: ["DRAFT", "PUBLISHED"] } },
+    select: { id: true, revision: true },
+    orderBy: [{ startDate: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
+  });
+  for (const row of nearby) {
+    const version = await db.escalaRevision.findUnique({ where: { tenantId_workspaceId_revision: {
+      tenantId: actor.tenantId, workspaceId: row.id, revision: row.revision,
+    } }, select: { input: true, approvedPolicyVersionId: true } });
+    const parsed = escalaInputSchema.safeParse(version?.input);
+    if (!parsed.success || parsed.data.branchCode !== target.branchCode || parsed.data.periodMode || !scheduledMonth(parsed.data)) continue;
+    if (version?.approvedPolicyVersionId) {
+      try { await loadEscalaApproval(actor, version.approvedPolicyVersionId, db, parsed.data); }
+      catch (error) {
+        if (error instanceof EscalaError && [403, 409].includes(error.status)) continue;
+        throw error;
+      }
+    }
+    return { input: parsed.data, workspaceId: row.id, revision: row.revision, approvedPolicyVersionId: null };
+  }
+}
+
 /** Carry confirmed clocks, not attendance, into a newly created compatible period. */
 export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, actor: EscalaActor,
   target: EscalaInput, source: EscalaInput, approval?: MonthlyApproval): Promise<EscalaInput> {
-  const month = scheduledMonth(target);
-  if (!month || (!actor.admin && !approval) || target.branchCode !== source.branchCode || scheduledMonth(source) !== precedingMonth(month)) return target;
-  const previousEnd = monthBounds(precedingMonth(month)).endDate;
+  if ((!actor.admin && !approval) || target.branchCode !== source.branchCode || !precedesMonthlyPeriod(source, target)) return target;
+  const previousEnd = visibleDates(source).at(-1);
   const begin = visibleDates(target)[0];
-  if (!begin) return target;
+  if (!begin || !previousEnd) return target;
   const people = (input: EscalaInput) => {
     const entries = new Map<string, EscalaInput["employees"][number] | null>();
     for (const person of input.employees) {
@@ -100,12 +126,13 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
 }
 
 /** Configuration and operational evidence can come from different revisions of the same branch/month. */
-export async function precedingSchedules(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput) {
+export async function precedingSchedules(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput, forCreation = false) {
   const visibleMonth = scheduledMonth(target);
   if (!visibleMonth) return;
   const month = precedingMonth(visibleMonth);
   if (month < "2000-01") return;
-  const { startDate, endDate } = monthBounds(month);
+  if (target.periodMode === "PAYROLL_21_20" && month === "2000-01") return;
+  const { startDate, endDate } = planningPeriodForMonth(month, target.periodMode);
   const rows = await db.escalaWorkspace.findMany({
     where: { tenantId: actor.tenantId, branchCode: target.branchCode, startDate: { lte: startDate }, endDate: { gte: endDate } },
     select: { id: true, revision: true, status: true },
@@ -120,10 +147,11 @@ export async function precedingSchedules(db: Prisma.TransactionClient, actor: Es
       select: { input: true, approvedPolicyVersionId: true },
     });
     const parsed = escalaInputSchema.safeParse(version?.input);
-    if (!version || !parsed.success || parsed.data.branchCode !== target.branchCode || scheduledMonth(parsed.data) !== month) continue;
+    if (!version || !parsed.success || parsed.data.branchCode !== target.branchCode || !precedesMonthlyPeriod(parsed.data, target)) continue;
     const source = { input: parsed.data, approvedPolicyVersionId: version.approvedPolicyVersionId, workspaceId: row.id, revision: row.revision };
+    const dateScope = new Set(operationalDates(source.input));
     const usablePattern = !source.input.needsRegeneration && source.input.assignments.some(day =>
-      day.date.startsWith(month + "-") && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY"));
+      dateScope.has(day.date) && (day.kind === "WORK" || day.kind === "OFF" || day.kind === "DUTY"));
     if (row.status === "DRAFT") {
       configurationDraft ??= source;
       if (usablePattern) patternDraft ??= source;
@@ -133,8 +161,44 @@ export async function precedingSchedules(db: Prisma.TransactionClient, actor: Es
     }
     if (patternDraft && patternPublished) break;
   }
-  return { configuration: configurationDraft ?? configurationPublished, pattern: (patternDraft ?? patternPublished)?.input,
+  const configuration = configurationDraft ?? configurationPublished ?? (forCreation ? await firstPayrollConfiguration(db, actor, target) : undefined);
+  return { configuration, pattern: (patternDraft ?? patternPublished)?.input,
     publishedPattern: patternPublished };
+}
+
+/** Read only the public calendar metadata from the exact authorized revisions. */
+export async function readPayrollCalendars(db: Prisma.TransactionClient, tenantId: string, rows: readonly {
+  id: string; revision: number; startDate: string; endDate: string;
+}[]) {
+  const periodMode = "PAYROLL_21_20" as const;
+  const candidates = rows.filter(row => isPayrollPeriod({ ...row, periodMode }));
+  if (!candidates.length) return new Map<string, { periodMode: typeof periodMode; planningWeekStartsOn?: "SUNDAY" }>();
+  const identity = candidates.map(row => Prisma.sql`(${row.id}::text, ${row.revision}::integer)`);
+  const selected = await db.$queryRaw<{ id: string; startsOn: string | null }[]>`
+    SELECT r."workspaceId" AS id, r.input->>'planningWeekStartsOn' AS "startsOn"
+    FROM "EscalaRevision" r
+    WHERE r."tenantId" = ${tenantId} AND r.input->>'periodMode' = ${periodMode}
+      AND (r."workspaceId", r.revision) IN (${Prisma.join(identity)})
+  `;
+  return new Map(selected.map(row => [row.id, { periodMode,
+    ...(row.startsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" as const } : {}) }]));
+}
+
+export async function findMonthlyApproval(db: Prisma.TransactionClient, actor: EscalaActor, input: EscalaInput, preferred?: string) {
+  const row = await db.escalaBranchPolicyVersion.findFirst({
+    where: { tenantId: actor.tenantId, branchCode: input.branchCode, startDate: input.startDate, endDate: input.endDate,
+      visibleMonth: input.visibleMonth ?? null, ...payrollApprovalFilter(input), ...(preferred ? { id: preferred } : {}) },
+    orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }], select: { id: true, revokedAt: true },
+  });
+  if (preferred && (!row || row.id !== preferred))
+    throw new EscalaError(409, "ESCALA_CONFIG_APPROVAL_REQUIRED", "A configuração selecionada não pertence a esta filial e período.");
+  if (row?.revokedAt && (preferred || !actor.admin))
+    throw new EscalaError(409, "ESCALA_CONFIG_REVOKED", "A configuração deste período foi revogada. Consulte o administrador.");
+  return row && !row.revokedAt ? row : null;
+}
+
+function payrollApprovalFilter(input: EscalaInput): Prisma.EscalaBranchPolicyVersionWhereInput {
+  return input.periodMode ? { snapshot: { path: ["configuration", "periodMode"], equals: input.periodMode } } : {};
 }
 
 export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput,
@@ -177,11 +241,16 @@ export async function authorizeMonthlyConfiguration(db: Prisma.TransactionClient
   catch (error) { if (error instanceof EscalaError && (error.status === 403 || error.status === 409)) return; throw error; }
   // A configuration explicitly registered for the target period takes precedence,
   // even when all versions were revoked. The fallback must not bypass that choice.
+  const period = { tenantId: actor.tenantId, branchCode: target.branchCode, startDate: target.startDate, endDate: target.endDate };
   const exact = await db.escalaBranchPolicyVersion.findFirst({
-    where: { tenantId: actor.tenantId, branchCode: target.branchCode, startDate: target.startDate, endDate: target.endDate },
+    where: { ...period, ...payrollApprovalFilter(target) },
     select: { id: true },
   });
   if (exact) return;
+  const last = target.periodMode ? await db.escalaBranchPolicyVersion.findFirst({
+    where: period, orderBy: { version: "desc" }, select: { version: true },
+  }) : null;
+  if (last && last.version >= 2_147_483_647) return;
   const inherited = carryMonthlyConfiguration(target, source.input);
   const candidate = buildEscalaApprovedPolicy({
     input: {
@@ -191,7 +260,7 @@ export async function authorizeMonthlyConfiguration(db: Prisma.TransactionClient
         manualShiftBaseIds: undefined, manualShiftByDate: undefined,
       })),
     },
-    version: 1, carriedApproval: true, selectedSeedAssignments: [],
+    version: (last?.version ?? 0) + 1, carriedApproval: true, selectedSeedAssignments: [],
     regimeModelSelections: parent.snapshot.regimeModels.map(model => ({
       id: model.id, label: model.label, employeeId: model.sourceEmployeeId,
     })),

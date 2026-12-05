@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { planningMonthPeriod, planningWeekEnd, planningWeeks, planningWeekStart, planningWeekStartsOn,
+import { planningCompetence, planningMonthPeriod, planningPeriodForMonth, planningWeekEnd, planningWeeks, planningWeekStart, planningWeekStartsOn,
   type PlanningCalendar, type PlanningPeriod, type PlanningWeek, type PlanningWeekStartsOn } from "./planning-calendar";
+import { visibleDates } from "./dates";
 
 const sunday: PlanningCalendar = { planningWeekStartsOn: "SUNDAY" };
 
@@ -76,4 +77,26 @@ it("clips both edge weeks without importing neighbouring days, including leap ye
     expect(planningWeekStart(period.startDate, period)).toBe(period.startDate);
     expect(planningWeekEnd(period.endDate, period)).toBe(period.endDate);
   }
+});
+
+it.each([
+  ["2027-01", "2026-12-21", "2027-01-20", [6, 7, 7, 7, 4]],
+  ["2027-02", "2027-01-21", "2027-02-20", [3, 7, 7, 7, 7]],
+  ["2028-03", "2028-02-21", "2028-03-20", [6, 7, 7, 7, 2]],
+] as const)("recognizes payroll competence %s while keeping its real dates", (month, startDate, endDate, lengths) => {
+  const period = { ...planningPeriodForMonth(month, "PAYROLL_21_20"), ...sunday };
+  expect(period).toEqual({ ...sunday, startDate, endDate, periodMode: "PAYROLL_21_20" });
+  expect(planningCompetence(period)).toBe(month);
+  expect(planningWeeks(period).map(week => week.dates.length)).toEqual(lengths);
+  expect(visibleDates(period)).toEqual(planningWeeks(period).flatMap(week => week.dates));
+  expect(planningWeekStart(startDate, period)).toBe(startDate);
+  expect(planningWeekEnd(endDate, period)).toBe(endDate);
+});
+
+it("preserves civil and legacy competence and rejects a forged payroll horizon", () => {
+  expect(planningPeriodForMonth("2028-02")).toEqual({ startDate: "2028-02-01", endDate: "2028-02-29" });
+  expect(planningCompetence({ ...planningMonthPeriod("2027-01", sunday), ...sunday })).toBe("2027-01");
+  expect(planningCompetence({ startDate: "2027-02-07", endDate: "2027-02-13", ...sunday })).toBeUndefined();
+  expect(() => planningPeriodForMonth("2000-01", "PAYROLL_21_20")).toThrow();
+  expect(() => planningWeeks({ startDate: "2027-01-21", endDate: "2027-02-21", periodMode: "PAYROLL_21_20", ...sunday })).toThrow();
 });

@@ -172,7 +172,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         const issues = optionalDiagnostics.safeParse(result.preview.publicationIssues);
         const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
         const markings = optionalDiagnostics.safeParse(result.preview.markingWarnings);
-        if (!issues.success) throw new Error("Não foi possível conferir os avisos desta importação.");
+        if (!issues.success || !coverage.success || !markings.success) {
+          throw new Error("Não foi possível exibir os avisos da planilha. Clique em “Conferir mudanças” para atualizar a prévia.");
+        }
         setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data, markingWarnings: markings.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); onApplied();

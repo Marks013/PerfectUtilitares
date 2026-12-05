@@ -230,7 +230,11 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     await page.getByText("Criar planejamento", { exact: true }).click();
     await page.getByLabel("Mês do novo planejamento", { exact: true }).fill("2026-12");
     await page.getByLabel("Configuração aprovada", { exact: true }).selectOption(approved.id);
-    const creating = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "CREATE_APPROVED");
+    const creating = page.waitForResponse(response => {
+      if (response.request().method() !== "POST") return false;
+      const request = response.request().postDataJSON();
+      return request?.action === "CREATE_MONTH" && request.approvedPolicyVersionId === approved.id;
+    });
     await page.getByRole("button", { name: "Criar com esta equipe", exact: true }).click();
     const createdResponse = await creating; expect(createdResponse.status()).toBe(201);
     let workspace = scope.trackWorkspace(await createdResponse.json() as EscalaWorkspace);

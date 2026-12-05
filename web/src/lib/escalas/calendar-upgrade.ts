@@ -1,6 +1,6 @@
 import { addDays, dateRange, monthBounds, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
-import { isCivilMonthPeriod, planningWeekStart, planningWeekStartsOn } from "./planning-calendar";
+import { isCivilMonthPeriod, isPayrollPeriod, planningWeekStart, planningWeekStartsOn } from "./planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 function sameDay(a: EscalaAssignment, b: EscalaAssignment): boolean {
@@ -66,7 +66,7 @@ function calendarMonth(input: EscalaInput): string | undefined {
 }
 
 export function canUpgradePlanningCalendar(input: EscalaInput): boolean {
-  return planningWeekStartsOn(input) !== "SUNDAY" || Boolean(calendarMonth(input) && !isCivilMonthPeriod(input));
+  return !isPayrollPeriod(input) && (planningWeekStartsOn(input) !== "SUNDAY" || Boolean(calendarMonth(input) && !isCivilMonthPeriod(input)));
 }
 
 /** Create a new dated proposal; never move dates or reinterpret the saved source in place. */

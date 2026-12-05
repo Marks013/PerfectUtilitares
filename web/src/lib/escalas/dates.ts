@@ -1,4 +1,4 @@
-import { isCivilMonthPeriod, isDecember2026Cutover, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
+import { isDecember2026Cutover, isMonthlyPlanningPeriod, isPayrollPeriod, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
 
 const DAY_MS = 86_400_000;
 const branchFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -36,7 +36,7 @@ export function dateRange(start: string, end: string): string[] {
 
 /** Calendar weeks for calculations that also accept unvalidated legacy previews. */
 export function planningWeekDates(input: PlanningPeriod & PlanningCalendar): string[][] {
-  if (isCivilMonthPeriod(input)) return planningWeeks(input).map(week => week.dates);
+  if (isMonthlyPlanningPeriod(input)) return planningWeeks(input).map(week => week.dates);
   const days = dateRange(input.startDate, input.endDate);
   return days.filter((_, index) => index % 7 === 0).map((_, index) => days.slice(index * 7, index * 7 + 7));
 }
@@ -69,6 +69,10 @@ export function escalaDuration(minutes: number): string {
 }
 
 export function visibleDates(input: PresentationPeriod): string[] {
+  if (input.periodMode) {
+    if (!isPayrollPeriod(input) || input.visibleMonth) throw new Error("Período de folha inválido.");
+    return dateRange(input.startDate, input.endDate);
+  }
   if (input.visibleMonth) {
     const month = monthBounds(input.visibleMonth);
     if (month.startDate < input.startDate || month.endDate > input.endDate) throw new Error("O mês não está contido no horizonte técnico.");

@@ -10,6 +10,8 @@ def calendar_days(first, last):
     return [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
 
 def visible_month(data):
+    if data.get('periodMode') == 'PAYROLL_21_20':
+        return None  # Every date of the 21–20 horizon is visible.
     if data.get('visibleMonth'):
         return data['visibleMonth']
     if not data.get('startDate') or not data.get('endDate'):

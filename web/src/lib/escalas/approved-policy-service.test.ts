@@ -53,6 +53,21 @@ describe("approved policy persistence and HTTP", () => {
     const list = await listingResponse.json(); expect(list.policies).toHaveLength(1); expect(JSON.stringify(list)).not.toContain('"seed"');
     expect(mocks.lock.mock.invocationCallOrder[0]).toBeLessThan(mocks.create.mock.invocationCallOrder[0]);
   });
+  it("lists only approvals of the requested mode when a legacy and a payroll period share both bounds", async () => {
+    const command = approve();
+    const input: EscalaInput = { ...command.input, startDate: "2027-02-21", endDate: "2027-03-20",
+      visibleMonth: undefined, planningWeekStartsOn: "SUNDAY",
+      employees: command.input.employees.map(person => ({ ...person, history: [], historyKnown: false })) };
+    expect((await POST(request({ ...command, input }))).status).toBe(201);
+    expect((await POST(request({ ...command, input: { ...input, periodMode: "PAYROLL_21_20" } }))).status).toBe(201);
+    const url = "http://localhost/api/escalas/approved-policy?branchCode=02&startDate=2027-02-21&endDate=2027-03-20";
+    const payroll = await GET(new Request(url + "&periodMode=PAYROLL_21_20"));
+    expect(payroll.status).toBe(200);
+    expect((await payroll.json()).policies.map((policy: { id: string }) => policy.id)).toEqual(["approval-2"]);
+    const legacy = await GET(new Request(url + "&periodMode=CALENDAR_MONTH"));
+    expect(legacy.status).toBe(200);
+    expect((await legacy.json()).policies.map((policy: { id: string }) => policy.id)).toEqual(["approval-1"]);
+  });
   it("retains approved factual history while derived published context is reloaded by server services", async () => {
     const command = approve(); command.origin = { workspaceId: "w", revision: 3 };
     command.input.employees[0].planningHistory = [...command.input.employees[0].history];

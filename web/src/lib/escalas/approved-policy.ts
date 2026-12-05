@@ -15,7 +15,7 @@ const configurationSchema = z.strictObject({
   schemaVersion: fields.schemaVersion, restRulesVersion: fields.restRulesVersion,
   generationMode: fields.generationMode, simulation: fields.simulation,
   branchCode: fields.branchCode, branchName: fields.branchName,
-  startDate: fields.startDate, endDate: fields.endDate, visibleMonth: fields.visibleMonth,
+  startDate: fields.startDate, endDate: fields.endDate, visibleMonth: fields.visibleMonth, periodMode: fields.periodMode,
   planningWeekStartsOn: fields.planningWeekStartsOn,
   defaultWeeklyHours: fields.defaultWeeklyHours, timeZone: fields.timeZone,
   storeClosingMinutes: fields.storeClosingMinutes, mixed42Sectors: fields.mixed42Sectors,
@@ -215,7 +215,8 @@ export function addEmployeeFromEscalaApprovedModel(snapshot: unknown, expectedHa
   if (!model) return failure();
   const configuration = approved.value.configuration;
   if (current && (current.branchCode !== configuration.branchCode || current.startDate !== configuration.startDate
-    || current.endDate !== configuration.endDate || current.visibleMonth !== configuration.visibleMonth)) return failure();
+    || current.endDate !== configuration.endDate || current.visibleMonth !== configuration.visibleMonth
+    || current.periodMode !== configuration.periodMode)) return failure();
   // The model comes from the immutable approval. Registration conflicts are checked in the live roster.
   const input = current ?? inputOf(approved.value);
   const checked = escalaInputSchema.safeParse({ ...input, employees: [...input.employees,

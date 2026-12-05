@@ -3,54 +3,58 @@
 import { useEffect, useRef, useState } from "react";
 import type { EscalaApprovedPolicyView, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
+import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { approvedPoliciesFor } from "./operational-client";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
-import { monthPeriod } from "./workspace-model";
+import { PlanningPeriodFields, selectedPlanningPeriod } from "./planning-period-fields";
+import type { CreateMonth } from "./workspace-team-actions";
 import { planningMonth } from "@/lib/escalas/planning-month";
 import styles from "./escalas.module.css";
 
-export function useApprovedPolicies(branchCode: string, startDate: string, endDate: string, enabled = true, revision = 0) {
+export function useApprovedPolicies(branchCode: string, startDate: string, endDate: string, enabled = true, revision = 0,
+  periodMode: EscalaPeriodMode = "CALENDAR_MONTH") {
   const [retry, setRetry] = useState(0);
-  const key = `${branchCode}:${startDate}:${endDate}:${revision}:${retry}`;
+  const key = `${branchCode}:${startDate}:${endDate}:${periodMode}:${revision}:${retry}`;
   const [state, setState] = useState<{ key: string; policies: EscalaApprovedPolicyView[]; loading: boolean; error: string }>({ key: "", policies: [], loading: enabled, error: "" });
   useEffect(() => {
     if (!enabled || !branchCode || !startDate || !endDate) return;
     const abort = new AbortController();
     setState({ key, policies: [], loading: true, error: "" });
-    void approvedPoliciesFor({ branchCode, startDate, endDate }, abort.signal)
+    void approvedPoliciesFor({ branchCode, startDate, endDate, periodMode }, abort.signal)
       .then(policies => { if (!abort.signal.aborted) setState({ key, policies, loading: false, error: "" }); })
       .catch(cause => { if (!abort.signal.aborted) setState({ key, policies: [], loading: false, error: cause instanceof Error ? cause.message : "Não foi possível consultar as configurações. Tente novamente." }); });
     return () => abort.abort();
-  }, [branchCode, startDate, endDate, enabled, key]);
+  }, [branchCode, startDate, endDate, periodMode, enabled, key]);
   return { policies: state.key === key ? state.policies : [], loading: enabled && (state.key !== key || state.loading), error: state.key === key ? state.error : "", refresh: () => setRetry(value => value + 1) };
 }
 
-export function CreateApprovedPlan({ disabled, create, createMonth }: { disabled: boolean; create: (id: string) => void; createMonth: (branch: string, month: string) => void }) {
+export function CreateApprovedPlan({ disabled, createMonth }: { disabled: boolean; createMonth: CreateMonth }) {
   const access = useEscalaClientAccess();
   const branches = access?.branches.filter(branch => branch.capabilities.includes("workspace.create") && branch.capabilities.includes("workspace.read")) ?? [];
-  const [branchCode, setBranch] = useState(branches.length === 1 ? branches[0].code : "");
+  const [branchChoice, setBranch] = useState("");
+  const branchCode = branches.some(branch => branch.code === branchChoice) ? branchChoice : branches.length === 1 ? branches[0].code : "";
   const [month, setMonth] = useState(planningMonth);
+  const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [selected, setSelected] = useState("");
-  let period = { startDate: "", endDate: "" };
-  try { if (month) period = monthPeriod(month); } catch { /* Invalid dates stay outside the request. */ }
-  const policies = useApprovedPolicies(branchCode, period.startDate, period.endDate, Boolean(branchCode && month));
+  const period = selectedPlanningPeriod(month, periodMode);
+  const policies = useApprovedPolicies(branchCode, period?.startDate ?? "", period?.endDate ?? "", Boolean(branchCode && period), 0, periodMode);
   const available = policies.policies.filter(policy => !policy.revokedAt);
   const selection = available.find(policy => policy.id === selected) ?? available[0];
-  const ready = !disabled && !policies.loading && Boolean(branchCode && period.startDate);
+  const ready = !disabled && !policies.loading && Boolean(branchCode && period);
   return <details className={styles.disclosure}>
     <summary className={styles.disclosureTrigger}>Criar planejamento</summary>
     <form className={styles.stackSmall} onSubmit={event => {
       event.preventDefault();
       if (!ready) return;
-      if (selection) create(selection.id);
-      else createMonth(branchCode, month);
+      createMonth(branchCode, month, { periodMode, ...(selection ? { approvedPolicyVersionId: selection.id } : {}) });
     }}>
-      <p className={styles.muted}>Escolha a filial e o mês. Sem configuração específica, será usada a configuração válida do rascunho anterior. Sem uma origem válida, o novo rascunho fica disponível para consulta.</p>
+      <p className={styles.muted}>Escolha o período da filial. A configuração aprovada dessa faixa tem prioridade. Se precisar, o sistema confere a configuração do planejamento anterior.</p>
       <fieldset disabled={disabled} className={styles.formGrid}>
         <Field label="Filial autorizada">{id => <select id={id} required className={controlClass} value={branchCode} onChange={event => { setBranch(event.target.value); setSelected(""); }}><option value="">Escolha a filial</option>{branches.map(branch => <option key={branch.code} value={branch.code}>{branch.code} · {branch.label}</option>)}</select>}</Field>
-        <Field label="Mês do novo planejamento">{id => <input id={id} type="month" required min="2000-01" max="2099-12" className={controlClass} value={month} onChange={event => { setMonth(event.target.value); setSelected(""); }} />}</Field>
+        <PlanningPeriodFields mode={periodMode} month={month} monthLabel="Mês do novo planejamento"
+          onMode={value => { setPeriodMode(value); setSelected(""); }} onMonth={value => { setMonth(value); setSelected(""); }} />
         {selection && <Field label="Configuração aprovada">{id => <select id={id} className={controlClass} value={selection.id} onChange={event => setSelected(event.target.value)}>{available.map(policy => <option key={policy.id} value={policy.id}>Versão {policy.version} · aprovada em {new Date(policy.approvedAt).toLocaleDateString("pt-BR")}</option>)}</select>}</Field>}
       </fieldset>
       {policies.loading && <p role="status">Consultando configurações aprovadas…</p>}
@@ -67,7 +71,7 @@ export function ApprovedEmployeeForm({ workspace, disabled, add }: {
 }) {
   const approvalId = (workspace as EscalaWorkspace & Partial<EscalaWorkspaceAccessMetadata>).approvedPolicyVersionId;
   const input = workspace.input;
-  const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, Boolean(approvalId), workspace.revision);
+  const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, Boolean(approvalId), workspace.revision, input.periodMode);
   const approval = policies.policies.find(policy => policy.id === approvalId);
   const [modelId, setModelId] = useState("");
   const [name, setName] = useState("");

@@ -1,0 +1,81 @@
+.dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(calc(100% - 1rem), 38rem);
+  max-block-size: calc(100dvh - 1rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(.875rem, 4vw, 1.5rem);
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-surface);
+  color: var(--app-fg);
+}
+
+.dialog::backdrop { background: rgb(0 0 0 / .55); }
+
+.header, .monthNav {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .75rem;
+}
+
+.header h2 { font-size: clamp(1.125rem, 4vw, 1.375rem); line-height: 1.3; font-weight: 750; }
+.person { margin-block-start: .25rem; font-weight: 600; overflow-wrap: anywhere; }
+.help { margin-block: .75rem; color: var(--app-muted); font-size: .875rem; line-height: 1.5; }
+.form { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .75rem; }
+.form > div { flex: 1 1 12rem; }
+.form > button { align-self: flex-start; margin-block-start: 1.625rem; }
+.results { margin-block-start: 1.125rem; padding-block-start: 1rem; border-block-start: 1px solid var(--app-border); }
+.monthNav { align-items: center; }
+.monthNav > button { min-inline-size: 2.75rem; padding-inline: .5rem; font-size: 1.375rem; line-height: 1; }
+.monthNav h3 { text-align: center; font-size: 1rem; font-weight: 700; text-transform: capitalize; }
+.legend { display: flex; flex-wrap: wrap; gap: .375rem .75rem; margin-block: .75rem; font-size: .8125rem; }
+.legend span { margin-inline-end: .125rem; font-weight: 800; }
+.weekdays, .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: clamp(.125rem, 1vw, .375rem); }
+.weekdays { text-align: center; padding-block-end: .375rem; font-size: .75rem; color: var(--app-muted); }
+.unavailable { display: grid; place-items: center; min-block-size: 2.75rem; color: var(--app-muted); font-size: .875rem; }
+.day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: .125rem;
+  border: 1px solid var(--app-border);
+  border-radius: .5rem;
+  background: var(--app-input);
+  color: var(--app-muted);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.day .mark { font-size: .75rem; font-weight: 800; }
+.day[data-advice="suggested"] { border-color: var(--app-success-border); color: var(--app-success-text); background: var(--app-success-soft); }
+.day[data-advice="avoid"] { border-color: var(--app-warning-border); color: var(--app-warning-text); background: var(--app-warning-soft); }
+.legend [data-advice="suggested"] { color: var(--app-success-text); }
+.legend [data-advice="avoid"] { color: var(--app-warning-text); }
+.legend [data-advice="unknown"] { color: var(--app-muted); }
+.day[aria-pressed="true"] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; font-weight: 750; }
+.day:focus-visible, .monthNav h3:focus-visible { outline: 2px solid var(--app-teal); outline-offset: 1px; }
+.detail {
+  display: grid;
+  gap: .25rem;
+  margin-block-start: .75rem;
+  padding: .75rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-input);
+  font-size: .875rem;
+  line-height: 1.5;
+}
+.detail ul { padding-inline-start: 1rem; list-style: disc; }
+
+@media (max-width: 24rem) {
+  .form > button { margin-block-start: 0; }
+  .day { gap: .125rem; }
+  .day .mark { font-size: .6875rem; }
+}

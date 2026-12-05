@@ -31,6 +31,21 @@ function renderSelector(props: ComponentProps<typeof PlanSelector>, access = adm
 }
 
 describe("hierarchical planning selection", () => {
+  it("keeps the civil and payroll drafts separately selectable by closing month", () => {
+    const civil = plan("civil", "08", "2027-02");
+    const payroll = plan("payroll", "08", "2027-02");
+    delete payroll.input.visibleMonth;
+    Object.assign(payroll.input, { periodMode: "PAYROLL_21_20", startDate: "2027-01-21", endDate: "2027-02-20" });
+    const selection = planSelection([civil, payroll], civil.id, undefined, { planId: payroll.id });
+    expect(selection.month).toBe("02");
+    expect(selection.chosen?.id).toBe(payroll.id);
+    expect(selection.matching.map(item => item.id)).toEqual([civil.id, payroll.id]);
+    const html = renderSelector({ plans: [civil, payroll], selectedId: payroll.id, disabled: false, onSelect: vi.fn() });
+    expect(html).toContain('value="payroll" selected=""');
+    expect(html).toContain("Fechamento de folha (21 a 20) · 21/01/2027 a 20/02/2027");
+    expect(html).toContain("Mês civil · 01/02/2027 a 28/02/2027");
+  });
+
   it("distinguishes a Sunday copy from its legacy original in the same month", () => {
     const sunday = plan("sunday", "06", "2026-12"), legacy = plan("legacy", "06", "2026-12");
     delete legacy.input.planningWeekStartsOn;

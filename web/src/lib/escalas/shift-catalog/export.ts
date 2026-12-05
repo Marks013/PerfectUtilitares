@@ -6,6 +6,7 @@ import { EscalaError } from "../errors";
 import { canonicalBranchCode } from "../branch-code";
 import { effectiveScheduleMode } from "../fpre136-schedule";
 import { operationalEscalaInput } from "../eligibility";
+import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
 import type { EscalaActor } from "../access";
 import type { EscalaWorkspace } from "../types";
 import type {
@@ -19,6 +20,7 @@ import type { TurnoUnrepresentableReason } from "./domain";
 import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
 import { registeredReducedClockKeys } from "./validator-registered-clocks";
+import { turnoPayrollFileSuffix } from "./flow-contracts";
 
 type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection };
 
@@ -48,10 +50,12 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
   for (const selection of selections) {
     const workspace = await getEscala(actor, selection.workspaceId);
     if (workspace.revision !== selection.revision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão do planejamento mudou. Atualize a prévia de exportação.");
-    if ((workspace.input.visibleMonth ?? workspace.input.startDate.slice(0, 7)) !== `${year}-${String(month).padStart(2, "0")}`) {
+    const payroll = isPayrollPeriod(workspace.input);
+    const competence = payroll ? planningCompetence(workspace.input) : workspace.input.visibleMonth ?? workspace.input.startDate.slice(0, 7);
+    if (competence !== `${year}-${String(month).padStart(2, "0")}`) {
       throw new EscalaError(409, "TURNO_MONTH_MISMATCH", "O planejamento selecionado não corresponde ao mês escolhido.");
     }
-    if (workspace.input.startDate > end || workspace.input.endDate < start) {
+    if (!payroll && (workspace.input.startDate > end || workspace.input.endDate < start)) {
       throw new EscalaError(409, "TURNO_MONTH_OUTSIDE_PLAN", "O planejamento não cobre o mês selecionado.");
     }
     const branchCode = canonicalBranchCode(workspace.input.branchCode);
@@ -114,7 +118,9 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
 
   for (const { workspace, selection } of selected) {
     const input = workspace.input;
-    const people = input.employees.filter(person => person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= start))
+    const payroll = isPayrollPeriod(input);
+    const from = payroll ? input.startDate : start, until = payroll ? input.endDate : end;
+    const people = input.employees.filter(person => person.activeFrom <= until && (!person.activeUntil || person.activeUntil >= from))
       .sort((a, b) => a.registration.localeCompare(b.registration) || a.id.localeCompare(b.id));
     const choices = new Map(selection.employees.map(choice => [choice.employeeId, choice.localShiftId]));
     const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -210,7 +216,7 @@ export async function downloadTurnoExport(actor: EscalaActor, manifestId: string
   if (format !== "TXT1" && format !== "TXT2") {
     throw new EscalaError(400, "TURNO_FORMAT_FORBIDDEN", "Confira a seleção atual para gerar este formato.");
   }
-  const { rows, omissions } = await buildExportRows(actor, payload.month, payload.year, payload.selections);
+  const { rows, omissions, selected } = await buildExportRows(actor, payload.month, payload.year, payload.selections);
   if (hashRows(rows) !== payload.rowsHash) throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O recorte da exportação mudou. Gere uma nova prévia.");
   if (rows.length === 0) throw new EscalaError(409, "TURNO_EXPORT_EMPTY", "Não há horários válidos para exportar.");
   if (omissions.length > 0 && !acceptOmissions) throw new EscalaError(409, "TURNO_EXPORT_OMISSIONS", "Revise os horários omitidos e confirme explicitamente para baixar o arquivo.");
@@ -221,6 +227,7 @@ export async function downloadTurnoExport(actor: EscalaActor, manifestId: string
     omissions,
     month: payload.month,
     year: payload.year,
+    periodSuffix: turnoPayrollFileSuffix(selected.map(({ workspace }) => isPayrollPeriod(workspace.input))),
   };
 }
 

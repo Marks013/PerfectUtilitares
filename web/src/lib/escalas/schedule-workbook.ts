@@ -9,7 +9,7 @@ import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis } from "./hours-reference";
 import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
-import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
+import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { hiddenScheduleColumns } from "./schedule-workbook-columns";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
@@ -486,8 +486,9 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     { issues: [...excessiveBlocks.values()].flatMap(issues => [...issues.values()]) });
   }
   const importedDates = rows[0]?.dates;
-  const includesLegacyDecember = importedDates?.some(isLegacyWorkbookDate);
-  const onlyNewPeriod = isDecember2026Cutover(input) && importedDates !== undefined && importedDates.length > 0 && !includesLegacyDecember;
+  const transition = isDecember2026Cutover(input);
+  const includesLegacyDecember = !isPayrollPeriod(input) && importedDates?.some(isLegacyWorkbookDate);
+  const onlyNewPeriod = transition && importedDates !== undefined && importedDates.length > 0 && !includesLegacyDecember;
   const clearsLegacyPrefix = onlyNewPeriod && importedDates.length === 19 && rows.every(row => row.omitsLegacyPrefix === true);
   if (clearsLegacyPrefix) {
     const legacyPrefix = { cleared: 0, protected: 0 };

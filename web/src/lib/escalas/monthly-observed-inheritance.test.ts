@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { dateRange, dayOfWeek } from "./dates";
 import { prepareGeneration } from "./generation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
+import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "./types";
 
@@ -100,6 +101,21 @@ describe("observed monthly draft inheritance", () => {
     expect(inheritObservedMonthlySetup(target, { ...source, planningWeekStartsOn: "MONDAY" }).input).toBe(target);
     source.employees.push({ ...source.employees[0], id: "duplicate" });
     expect(inheritObservedMonthlySetup(target, source).input).toBe(target);
+  });
+
+  it("learns from the previous payroll cycle and ignores an overlapping civil plan of the same competence", () => {
+    const { target, source, old } = setup();
+    Object.assign(target, planningPeriodForMonth("2027-02", "PAYROLL_21_20"), { visibleMonth: undefined,
+      assignments: [], policy: { ...target.policy, validUntil: "2027-02-20" } });
+    Object.assign(source, planningPeriodForMonth("2027-01", "PAYROLL_21_20"), { visibleMonth: undefined, scheduleWorkbookDates: undefined });
+    source.assignments = dateRange("2026-12-21", "2027-01-20").map(date => [1, 3].includes(dayOfWeek(date))
+      ? { employeeId: old.id, date, kind: "OFF" }
+      : { employeeId: old.id, date, kind: "WORK", shiftId: observed.id });
+    const inherited = inheritObservedMonthlySetup(target, source);
+    expect(inherited.inherited).toEqual({ clocks: 1, fixedRest: 1, restPreferences: 1 });
+    expect(inherited.input.assignments).toHaveLength(0);
+    const civil = { ...source, ...planningPeriodForMonth("2027-01"), periodMode: undefined, visibleMonth: "2027-01" };
+    expect(inheritObservedMonthlySetup(target, civil).input).toBe(target);
   });
 
   it("does not fix clocks with two observed geometries or work in just one week", () => {

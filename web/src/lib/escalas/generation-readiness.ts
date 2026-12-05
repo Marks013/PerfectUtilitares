@@ -4,7 +4,7 @@ import { EscalaError } from "./errors";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { scheduledMonth } from "./monthly-creation";
-import { isCivilMonthPeriod } from "./planning-calendar";
+import { isMonthlyPlanningPeriod } from "./planning-calendar";
 import type { EscalaInput } from "./types";
 
 export function assertImportedClockSuggestionAllowed(input: EscalaInput, preserveAll: boolean): void {
@@ -16,7 +16,7 @@ export function assertImportedClockSuggestionAllowed(input: EscalaInput, preserv
 
 /** Reject incompatible input before reserving a calculation, and again before solving. */
 export function assertGenerationRosterReady(input: EscalaInput, officialFpre136EmployeeIds?: readonly string[]): void {
-  if (!isCivilMonthPeriod(input) && scheduledMonth(input)) {
+  if (!isMonthlyPlanningPeriod(input) && scheduledMonth(input)) {
     throw new EscalaError(409, "ESCALA_CIVIL_MONTH_REQUIRED", "Este rascunho inclui dias de outro mês. Crie um rascunho só deste mês antes de gerar uma proposta. O original foi preservado.");
   }
   if (input.generationMode !== "HOURS_ONLY") return;

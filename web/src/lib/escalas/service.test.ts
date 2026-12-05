@@ -14,7 +14,7 @@ import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 import { allowedBranches, branchPermission, escalaActor, requireEscalaPermission, requireEscalaCapability } from "./access";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { validateEscala } from "./validation";
-import { publishedPlanningContext } from "./continuity";
+import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { generationScenarioBasis } from "./hours-reference";
 import { withFixedRestSlots } from "./fixed-rest";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
@@ -732,6 +732,26 @@ describe("Escalas publication continuity", () => {
     const previous = period("2026-10-26");
     previous.shifts[0].segments[2].end = 1020;
     expect(() => publishedPlanningContext(current, [previous])).toThrow(/120/);
+  });
+
+  it("locks overlapping published civil days when planning 21–20 without copying earlier days", () => {
+    const fixture = input();
+    const employee = { ...fixture.employees[0], activeFrom: "2026-01-01" };
+    const civil = { ...scopedMonthDraft("02", "2027-01"), employees: [employee], shifts: fixture.shifts };
+    civil.assignments = [
+      { employeeId: employee.id, date: "2027-01-20", kind: "OFF" },
+      { employeeId: employee.id, date: "2027-01-21", kind: "WORK", shiftId: fixture.shifts[0].id },
+    ];
+    const payroll = { ...scopedMonthDraft("02", "2027-02", "PAYROLL_21_20"), employees: [employee], shifts: fixture.shifts };
+
+    expect(preservePublishedDays(payroll, [civil]).assignments).toEqual([
+      { ...civil.assignments[1], locked: true },
+    ]);
+    expect(() => preservePublishedDays({
+      ...payroll, assignments: [{ employeeId: employee.id, date: "2027-01-21", kind: "OFF" }],
+    }, [civil])).toThrow(expect.objectContaining({ code: "ESCALA_PUBLISHED_OVERLAP" }));
+    expect(payroll.assignments).toEqual([]);
+    expect(civil.assignments.every(day => !day.locked)).toBe(true);
   });
 
   it("allows identical assignments in overlapping complete-week periods", async () => {
@@ -1564,9 +1584,36 @@ describe("coverage provenance is preserved across every branch", () => {
 
 describe("Shared operational provenance", () => {
   const shared = { tenantId: "company-a", userId: null, admin: false, moduleSessionId: "operational-session" };
-  it("uses the exact approved month even when the operator sends CREATE_MONTH directly", async () => {
+  it.each([false, true])("keeps the first payroll cycle independent of civil approval, revoked=%s", async revoked => {
+    const seed = scopedMonthDraft("02", "2027-01", "CALENDAR_MONTH", "Filial sintética");
+    const civil = { ...seed, defaultWeeklyHours: 42 as const, storeClosingMinutes: 1170,
+      policy: { ...seed.policy, validUntil: "2027-03-31", reviewed: true, reviewedBy: "Responsável sintético",
+        compensationAuthorized: true } };
+    const employee = { ...input().employees[0], activeFrom: "2026-01-01", scheduleMode: "UNTIMED" as const, shiftIds: [] };
+    civil.employees = [employee];
+    civil.assignments = [{ employeeId: employee.id, date: "2027-01-25", kind: "DUTY" }];
+    mocks.workspace.findFirst.mockResolvedValue(null);
+    mocks.peers.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "civil-reference", revision: 4, status: "DRAFT" }]);
+    mocks.revision.findUnique.mockResolvedValue({ ...version(civil, 4), approvedPolicyVersionId: revoked ? "civil-only-policy" : null });
+    if (revoked) mocks.approval.mockImplementation(async ({ where }) => where.id === "civil-only-policy"
+      ? { id: "civil-only-policy", tenantId: actor.tenantId, revokedAt: new Date() } : null);
+    const created = await createEscalaMonth(actor, "02", "2027-02", { periodMode: "PAYROLL_21_20" });
+    expect(created).toMatchObject({ approvedPolicyVersionId: null, input: {
+      startDate: "2027-01-21", endDate: "2027-02-20", periodMode: "PAYROLL_21_20",
+      defaultWeeklyHours: revoked ? 40 : 42, assignments: [],
+      policy: { reviewed: false, reviewedBy: "", compensationAuthorized: false } } });
+    expect(created.input.storeClosingMinutes).toBe(revoked ? undefined : 1170);
+    expect(created.monthlyInheritance).toBeUndefined();
+    expect(mocks.createApproval).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { periodMode: "CALENDAR_MONTH", month: "2027-01", startDate: "2027-01-01", endDate: "2027-01-31" },
+    { periodMode: "PAYROLL_21_20", month: "2027-02", startDate: "2027-01-21", endDate: "2027-02-20" },
+  ] as const)("uses the exact approved $periodMode draft when the operator sends CREATE_MONTH directly", async ({ periodMode, month, startDate, endDate }) => {
     const fixture = input();
-    const january = { ...scopedMonthDraft("02", "2027-01"), shifts: fixture.shifts,
+    const payroll = periodMode === "PAYROLL_21_20";
+    const january = { ...scopedMonthDraft("02", month, periodMode), shifts: fixture.shifts,
       employees: fixture.employees.map(person => ({ ...person, historyKnown: false, history: [], scheduleMode: "TIMED" as const })) };
     january.policy.dailyLimitMinutes = 480;
     const built = buildEscalaApprovedPolicy({ input: january, version: 1, selectedSeedAssignments: [],
@@ -1579,15 +1626,27 @@ describe("Shared operational provenance", () => {
       operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
         tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }] } });
     mocks.workspace.findFirst.mockResolvedValue(null);
-    const created = await createEscalaMonth(shared, "02", "2027-01");
+    const selected = payroll ? { approvedPolicyVersionId: "jan-explicit" } : {};
+    const created = await createEscalaMonth(shared, "02", month, { periodMode, ...selected });
     expect(created).toMatchObject({ canEdit: true, canPublish: true, approvedPolicyVersionId: "jan-explicit" });
     expect(created.input.policy.dailyLimitMinutes).toBe(480);
+    expect(created.input).toMatchObject({ startDate, endDate });
+    expect(created.input.periodMode).toBe(payroll ? periodMode : undefined);
+    expect(created.input.visibleMonth).toBe(payroll ? undefined : month);
     expect(mocks.createApproval).not.toHaveBeenCalled();
     expect(mocks.approval).toHaveBeenCalledWith({
-      where: { tenantId: actor.tenantId, branchCode: "02", startDate: "2027-01-01", endDate: "2027-01-31", visibleMonth: "2027-01" },
+      where: { tenantId: actor.tenantId, branchCode: "02", startDate, endDate, visibleMonth: payroll ? null : month,
+        ...(payroll ? { id: selected.approvedPolicyVersionId, snapshot: { path: ["configuration", "periodMode"], equals: periodMode } } : {}) },
       orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }],
       select: { id: true, revokedAt: true },
     });
+    if (payroll) {
+      mocks.workspace.create.mockClear();
+      await expect(createEscalaMonth(shared, "02", month, { periodMode, approvedPolicyVersionId: "another-period" }))
+        .rejects.toMatchObject({ code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
+      expect(mocks.workspace.create).not.toHaveBeenCalled();
+      await expect(createEscalaMonth(shared, "07", month, { periodMode })).rejects.toMatchObject({ status: 403 });
+    }
   });
 
   it.each([

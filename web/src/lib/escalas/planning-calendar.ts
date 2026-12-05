@@ -2,7 +2,8 @@
 import { canonicalBranchCode } from "./branch-code.ts";
 
 export type PlanningWeekStartsOn = "MONDAY" | "SUNDAY";
-export type PlanningCalendar = { planningWeekStartsOn?: PlanningWeekStartsOn };
+export type EscalaPeriodMode = "CALENDAR_MONTH" | "PAYROLL_21_20";
+export type PlanningCalendar = { planningWeekStartsOn?: PlanningWeekStartsOn; periodMode?: "PAYROLL_21_20" };
 export type PlanningPeriod = { startDate: string; endDate: string };
 export type PlanningWeek = PlanningPeriod & { dates: string[] };
 
@@ -12,14 +13,58 @@ const DECEMBER_2026_CUTOVER = { startDate: "2026-12-01", endDate: "2026-12-31" }
 
 export function isCivilMonthPeriod(period: PlanningCalendar & Partial<PlanningPeriod>): boolean {
   const { startDate, endDate } = period;
-  if (!startDate || !endDate || !/^20\d{2}-(?:0[1-9]|1[0-2])-01$/.test(startDate)) return false;
+  if (period.periodMode || !startDate || !endDate || !/^20\d{2}-(?:0[1-9]|1[0-2])-01$/.test(startDate)) return false;
   const first = civilDate(startDate);
   const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
   return endDate === shift(last, 0);
 }
 
+/** A payroll competence is named for its closing month. */
+export function planningPeriodForMonth(month: string, mode: EscalaPeriodMode = "CALENDAR_MONTH"):
+  PlanningPeriod & Pick<PlanningCalendar, "periodMode"> {
+  if (typeof month !== "string" || !/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) throw new Error("Mês de planejamento inválido.");
+  const first = civilDate(`${month}-01`);
+  const year = first.getUTCFullYear(), monthIndex = first.getUTCMonth();
+  if (mode === "CALENDAR_MONTH") {
+    return { startDate: shift(first, 0), endDate: shift(new Date(Date.UTC(year, monthIndex + 1, 0)), 0) };
+  }
+  if (mode !== "PAYROLL_21_20") throw new Error("Tipo de período inválido.");
+  const startDate = shift(new Date(Date.UTC(year, monthIndex - 1, 21)), 0);
+  if (startDate < FIRST_PLANNING_DATE) throw new Error("A competência está fora do intervalo permitido.");
+  return { startDate, endDate: `${month}-20`, periodMode: "PAYROLL_21_20" };
+}
+
+export function isPayrollPeriod(period: PlanningCalendar & Partial<PlanningPeriod>): boolean {
+  const { startDate, endDate, periodMode } = period;
+  if (periodMode !== "PAYROLL_21_20" || !startDate || endDate?.length !== 10 || !/^20\d{2}-(?:0[1-9]|1[0-2])-20$/.test(endDate)
+    || endDate === "2000-01-20") return false;
+  return startDate === planningPeriodForMonth(endDate.slice(0, 7), periodMode).startDate;
+}
+
+export function isMonthlyPlanningPeriod(period: PlanningCalendar & Partial<PlanningPeriod>): boolean {
+  return isCivilMonthPeriod(period) || isPayrollPeriod(period);
+}
+
+export function planningCompetence(period: PlanningCalendar & Partial<PlanningPeriod> & { visibleMonth?: string }): string | undefined {
+  const { startDate, endDate } = period;
+  if (period.periodMode) return isPayrollPeriod(period) ? endDate?.slice(0, 7) : undefined;
+  if (period.visibleMonth) return period.visibleMonth;
+  if (!startDate || !endDate || endDate < startDate) return undefined;
+  if (isCivilMonthPeriod(period)) return startDate.slice(0, 7);
+  // Earlier releases expanded some civil months to full technical weeks.
+  try {
+    const first = civilDate(startDate), last = civilDate(endDate);
+    const length = (last.valueOf() - first.valueOf()) / DAY_MS + 1;
+    const month = shift(first, Math.floor(length / 2)).slice(0, 7);
+    const civil = planningPeriodForMonth(month);
+    const convention = { planningWeekStartsOn: period.planningWeekStartsOn };
+    return planningWeekStart(civil.startDate, convention) === startDate
+      && planningWeekEnd(civil.endDate, convention) === endDate ? month : undefined;
+  } catch { return undefined; }
+}
+
 export function isDecember2026Cutover(period: PlanningCalendar & Partial<PlanningPeriod>): period is typeof DECEMBER_2026_CUTOVER & { planningWeekStartsOn: "SUNDAY" } {
-  return period.planningWeekStartsOn === "SUNDAY" && period.startDate === DECEMBER_2026_CUTOVER.startDate
+  return !period.periodMode && period.planningWeekStartsOn === "SUNDAY" && period.startDate === DECEMBER_2026_CUTOVER.startDate
     && period.endDate === DECEMBER_2026_CUTOVER.endDate;
 }
 
@@ -70,7 +115,7 @@ export function planningWeekLabel(calendar: PlanningCalendar & Partial<PlanningP
 export function planningWeekStart(value: string, calendar: PlanningCalendar & Partial<PlanningPeriod> = {}): string {
   const day = civilDate(value);
   const start = shift(day, -weekOffset(day, planningWeekStartsOn(calendar)));
-  return calendar.startDate && calendar.endDate && isCivilMonthPeriod(calendar) && value >= calendar.startDate && value <= calendar.endDate && start < calendar.startDate
+  return calendar.startDate && calendar.endDate && isMonthlyPlanningPeriod(calendar) && value >= calendar.startDate && value <= calendar.endDate && start < calendar.startDate
     ? calendar.startDate : start;
 }
 
@@ -78,7 +123,7 @@ export function planningWeekEnd(value: string, calendar: PlanningCalendar & Part
   const day = civilDate(value);
   // Calculate from the original civil date: its surrounding week may start in 1899.
   const end = shift(day, 6 - weekOffset(day, planningWeekStartsOn(calendar)));
-  return calendar.startDate && calendar.endDate && isCivilMonthPeriod(calendar) && value >= calendar.startDate && value <= calendar.endDate && end > calendar.endDate
+  return calendar.startDate && calendar.endDate && isMonthlyPlanningPeriod(calendar) && value >= calendar.startDate && value <= calendar.endDate && end > calendar.endDate
     ? calendar.endDate : end;
 }
 
@@ -91,11 +136,13 @@ function horizonLength(start: Date, end: Date, convention: PlanningWeekStartsOn)
   return length;
 }
 
-/** Civil months clip their edge weeks; older technical planning periods remain aligned. */
+/** Monthly periods clip their edge weeks; older technical planning periods remain aligned. */
 export function planningWeeks(period: PlanningPeriod & PlanningCalendar): PlanningWeek[] {
   const convention = planningWeekStartsOn(period);
   const start = civilDate(period.startDate), end = civilDate(period.endDate);
-  if (isCivilMonthPeriod(period)) {
+  const payroll = isPayrollPeriod(period);
+  if (period.periodMode && !payroll) throw new Error("O período de folha deve ir do dia 21 ao dia 20 do mês seguinte.");
+  if (payroll || isCivilMonthPeriod(period)) {
     const weeks: PlanningWeek[] = [];
     const length = (end.valueOf() - start.valueOf()) / DAY_MS + 1;
     for (let offset = 0; offset < length; offset++) {
@@ -117,11 +164,9 @@ export function planningWeeks(period: PlanningPeriod & PlanningCalendar): Planni
 
 /** Expand the visible month, not a previous horizon shifted by one day. */
 export function planningMonthPeriod(month: string, calendar: PlanningCalendar = {}): PlanningPeriod {
-  if (typeof month !== "string" || !/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) throw new Error("Mês de planejamento inválido.");
+  const civilPeriod = planningPeriodForMonth(month);
   const convention = planningWeekStartsOn(calendar);
-  const first = civilDate(`${month}-01`);
-  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
-  const civilPeriod = { startDate: shift(first, 0), endDate: shift(last, 0) };
+  const first = civilDate(civilPeriod.startDate), last = civilDate(civilPeriod.endDate);
   if (isDecember2026Cutover({ ...civilPeriod, planningWeekStartsOn: convention })) return civilPeriod;
   const start = new Date(first.valueOf() - weekOffset(first, convention) * DAY_MS);
   const end = new Date(last.valueOf() + (6 - weekOffset(last, convention)) * DAY_MS);

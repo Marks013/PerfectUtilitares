@@ -36,6 +36,8 @@ describe("dashboard module discovery", () => {
     for (const route of ["/jornada/validar", "/fotos", "/pdf", "/escala"]) {
       expect(guest).toContain(`href="${route}"`);
     }
+    expect(guest.indexOf('href="/fotos"')).toBeLessThan(guest.indexOf('href="/pdf"'));
+    expect(guest.indexOf('href="/pdf"')).toBeLessThan(guest.indexOf('href="/jornada/validar"'));
   });
 
   it("shows the Unimed shortcut for an operator with an active grant", async () => {

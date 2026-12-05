@@ -6,9 +6,9 @@ import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
 import styles from "./dashboard.module.css";
 
 const publicTools = [
-  { href: "/jornada/validar", title: "Validar jornada", description: "Confira horários, intervalos e regras de jornada.", icon: Clock3 },
   { href: "/fotos", title: "Preparar fotos 3×4", description: "Corte, ajuste e baixe retratos no formato 3×4.", icon: ImageIcon },
   { href: "/pdf", title: "Editar e converter PDFs", description: "Organize páginas, comprima e converta documentos.", icon: FileText },
+  { href: "/jornada/validar", title: "Validar jornada", description: "Confira horários, intervalos e regras de jornada.", icon: Clock3 },
 ];
 
 export default async function DashboardPage() {

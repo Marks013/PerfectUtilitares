@@ -1,4 +1,6 @@
 import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
+import { operationalDates } from "@/lib/escalas/dates";
+import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto } from "@/lib/escalas/shift-catalog/contracts";
 import type { TurnoFlowFilters, TurnoSelectionManifestDto, TurnoSelectionManifestRequest } from "@/lib/escalas/shift-catalog/flow-contracts";
@@ -25,8 +27,10 @@ export function flowPeople(workspaces: readonly EscalaWorkspace[], entries: read
   return workspaces.flatMap(workspace => {
     const month = planPeriod(workspace).key, start = month + "-01";
     const end = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
+    const days = isPayrollPeriod(workspace.input) || workspace.input.scheduleWorkbookDates ? operationalDates(workspace.input) : undefined;
     return workspace.input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)
-      && person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= start)).map(person => {
+      && (days ? days.some(date => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date))
+        : person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= start))).map(person => {
       const references = employeeReferenceShiftChoices(workspace.input, person).map(choice => {
         const shift = workspace.input.shifts.find(item => item.id === choice.shiftId);
         const marks = shift && markingsFromShift(shift);
