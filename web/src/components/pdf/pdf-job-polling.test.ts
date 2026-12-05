@@ -19,6 +19,7 @@ function job(
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("pollPdfJob", () => {
@@ -60,8 +61,8 @@ describe("pollPdfJob", () => {
   });
 
   it("reconnects after transient failures instead of declaring the job failed", async () => {
-    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback) => {
-      queueMicrotask(() => (callback as () => void)());
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
+      if (Number(delay) <= 10_000) queueMicrotask(() => (callback as () => void)());
       return 1 as unknown as ReturnType<typeof setTimeout>;
     });
     vi.stubGlobal(
@@ -97,8 +98,8 @@ describe("pollPdfJob", () => {
   });
 
   it("keeps the same job through a long queue, reconnection, and completion", async () => {
-    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback) => {
-      queueMicrotask(() => (callback as () => void)());
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
+      if (Number(delay) <= 10_000) queueMicrotask(() => (callback as () => void)());
       return 1 as unknown as ReturnType<typeof setTimeout>;
     });
     const onDraft = vi.fn().mockResolvedValue(undefined);
@@ -124,6 +125,39 @@ describe("pollPdfJob", () => {
     expect(onDraft).toHaveBeenCalledTimes(1);
     expect(fetchJob.mock.calls).toHaveLength(604);
     expect(fetchJob.mock.calls.every(([url]) => url === "/api/pdf/jobs/office-1")).toBe(true);
+  });
+
+  it.each(["headers", "body"])("reconnects when the status request stalls on %s", async (part) => {
+    vi.useFakeTimers();
+    const stall = (_url: string, { signal }: { signal: AbortSignal }) => {
+      const pending = () => new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+      if (part === "headers") return pending();
+      const response = new Response(null);
+      vi.spyOn(response, "json").mockImplementation(pending);
+      return Promise.resolve(response);
+    };
+    const fetchJob = vi.fn(stall)
+      .mockImplementationOnce(stall)
+      .mockImplementationOnce(stall)
+      .mockResolvedValueOnce(Response.json(job("SUCCEEDED", [{ id: "output", kind: "OUTPUT" }])));
+    vi.stubGlobal("fetch", fetchJob);
+    const connection = vi.fn();
+    const polling = pollPdfJob<Artifact, Artifact>({
+      jobId: "stalled-job",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: connection,
+      onUpdate: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(33_000);
+
+    await expect(polling).resolves.toEqual([{ id: "output", kind: "OUTPUT" }]);
+    expect(connection).toHaveBeenCalledWith(expect.stringContaining("Tentando reconectar"));
+    expect(connection).toHaveBeenLastCalledWith(null);
+    expect(fetchJob.mock.calls.map(([url]) => url)).toEqual(Array(3).fill("/api/pdf/jobs/stalled-job"));
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("allows aborting while a long-running job is being watched", async () => {

@@ -36,9 +36,11 @@ function shiftId(shift: EscalaShift): string {
   return `prep-${(hash >>> 0).toString(16)}`;
 }
 
-export function fixedWeekendClockReference(input: EscalaInput, person: EscalaEmployee): EscalaShift | undefined {
-  return usesFixedWeekendStandardClock(input, person) ? manualCatalogShift({ shiftId: "branch-weekend-standard", catalogCode: null,
-    markings: FIXED_WEEKEND_STANDARD_MARKS, effectiveFrom: input.startDate, effectiveUntil: input.endDate }) : undefined;
+export function fixedWeekendClockReference(input: EscalaInput, person: EscalaEmployee, configured?: EscalaShift): EscalaShift | undefined {
+  if (!usesFixedWeekendStandardClock(input, person)) return undefined;
+  if (configured?.id.startsWith("global-clock-")) return configured;
+  return manualCatalogShift({ shiftId: "branch-weekend-standard", catalogCode: null,
+    markings: FIXED_WEEKEND_STANDARD_MARKS, effectiveFrom: input.startDate, effectiveUntil: input.endDate });
 }
 
 /** REST_ONLY can reuse an existing clock derived from the standard without changing its marks. */
@@ -403,7 +405,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     if ((person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return { ...person, planningEnabled: true, planningExclusionReason: undefined, shiftIds: [] };
     const configured = workforceClock(person, shifts);
     const source = configured ?? originalShift(person);
-    const branchClock = fixedWeekendClockReference(input, person);
+    const branchClock = fixedWeekendClockReference(input, person, configured);
     const originalShiftIds = !person.sourceSchedule ? person.manualShiftBaseIds ?? person.originalShiftIds : undefined;
     const base = branchClock ? [branchClock] : person.sourceSchedule ? (source ? [source] : []) : (originalShiftIds ?? person.shiftIds)
       .filter(id => !isGeneratedMixed42Shift(id)).map(id => shifts.get(id))

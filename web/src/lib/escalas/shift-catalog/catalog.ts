@@ -60,7 +60,9 @@ async function withTransactionRetry<T>(operation: () => Promise<T>): Promise<T> 
 
 export async function listTurnoCatalog(_actor: EscalaActor, search: string, cursor: number, requestedLimit: number, activeOnly = false): Promise<TurnoCatalogPageDto> {
   const pageSize = Math.min(100, Math.max(1, requestedLimit));
-  const query = search.trim().slice(0, 48).replace(/[\\%_]/g, "\\$&");
+  const typed = search.trim().slice(0, 48);
+  const normalized = /^\d{2}:\d{2}[\s/–—-]/u.test(typed) ? typed.replace(/\s*[/–—-]\s*|\s+/gu, " ") : typed;
+  const query = normalized.replace(/[\\%_]/g, "\\$&");
   const pattern = `%${query}%`;
   const rows = await prisma.$queryRaw<CatalogRow[]>`
     SELECT "code", "firstIn", "firstOut", "secondIn", "secondOut", "archivedAt"

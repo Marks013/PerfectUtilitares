@@ -442,7 +442,7 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/jornada/codigos/route.ts",
     expectedStatus: 200,
-    run: () => getCodigos(),
+    run: () => getCodigos(getRequest("/api/jornada/codigos")),
   },
   {
     route: "src/app/api/jornada/excecoes/[id]/route.ts",

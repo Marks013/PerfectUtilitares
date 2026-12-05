@@ -169,35 +169,23 @@ function validarHorariosLote(
       if (saturdayError) return createError(saturdayError);
     }
 
-    if (config.validarJornada) {
-      if (!validarLimiteDiario(duration, JORNADA_CONFIG.periodoMaximoHoras)) {
-        return createError(`Duração excede 10h: ${formatarDuracao(duration)}`);
-      }
-
-      const rule = getRule(rules, duration, context);
-      if (!rule) return createError(`Duração não válida: ${formatarDuracao(duration)}`);
-      if (
-        config.validarPeriodos &&
-        duration > rule.limitePeriodoMinutos
-      ) {
-        return createError(
-          `Período único > ${formatarDuracao(
-            rule.limitePeriodoMinutos,
-          )}: ${formatarDuracao(duration)}`,
-        );
-      }
-      if (rule.intervaloMin > 0) return createError("Jornada requer intervalo (4 horários)");
-      return createSuccess(rule, duration, null, horarios.join(" "), codigoByHorario, Boolean(context.linhaSabado));
+    const rule = getRule(rules, duration, context);
+    const periodLimit = rule?.limitePeriodoMinutos ?? JORNADA_CONFIG.limitePeriodoPadraoMinutos;
+    const errors: string[] = [];
+    if (config.validarPeriodos && duration > periodLimit) {
+      errors.push(`Período único > ${formatarDuracao(periodLimit)}: ${formatarDuracao(duration)}`);
     }
-
-    return createSuccess(
-      getRule(rules, duration, context),
-      duration,
-      null,
-      horarios.join(" "),
-      codigoByHorario,
-      Boolean(context.linhaSabado),
-    );
+    if (config.validarJornada && !validarLimiteDiario(duration, JORNADA_CONFIG.periodoMaximoHoras)) {
+      errors.push(`Duração trabalhada excede ${JORNADA_CONFIG.periodoMaximoHoras}h: ${formatarDuracao(duration)}`);
+    }
+    if (config.validarJornada && !rule) {
+      errors.push(`Duração não válida: ${formatarDuracao(duration)}`);
+    }
+    if (config.validarIntervalos && rule && rule.intervaloMin > 0) {
+      errors.push(`A regra “${rule.nome}” requer intervalo. Informe entrada, saída para intervalo, retorno e saída final.`);
+    }
+    if (errors.length > 0) return createError(errors.join(" | "));
+    return createSuccess(rule, duration, null, horarios.join(" "), codigoByHorario, Boolean(context.linhaSabado));
   }
 
   const [start1, end1, start2, end2] = times;
@@ -237,15 +225,10 @@ function validarHorariosLote(
         )}: ${formatarDuracao(duration2)}`,
       );
     }
+  }
 
-    const totalPeriodHours = (totalDuration + interval) / 60;
-    if (totalPeriodHours > JORNADA_CONFIG.periodoMaximoHoras) {
-      errors.push(
-        `Período total > ${JORNADA_CONFIG.periodoMaximoHoras.toFixed(
-          1,
-        )}h: ${totalPeriodHours.toFixed(1)}h`,
-      );
-    }
+  if (config.validarJornada && !validarLimiteDiario(totalDuration, JORNADA_CONFIG.periodoMaximoHoras)) {
+    errors.push(`Duração trabalhada excede ${JORNADA_CONFIG.periodoMaximoHoras}h: ${formatarDuracao(totalDuration)}`);
   }
 
   if (config.validarJornada && !rule) {

@@ -5,8 +5,9 @@ from datetime import date, timedelta
 
 from ortools.sat.python import cp_model
 from optimization import Snapshot, _phase_budget, _spacing_people
+from rest_quality import build_rest_quality
 import solver
-from solver import _rest_distribution, _rest_spacing, _streaks, solve
+from solver import _rest_distribution, _streaks, solve
 from test_solver import fixture, make_untimed
 
 
@@ -127,15 +128,17 @@ class RestSpacingTests(unittest.TestCase):
     def spacing(self, kinds, off_pattern='ANY', off_mode='VARIABLE'):
         data = fixture(40)
         person = data['employees'][0]
-        person.update(offPattern=off_pattern, offMode=off_mode)
-        model, values, offs, baseline = cp_model.CpModel(), {}, {}, {}
+        person.update(offPattern=off_pattern, offMode=off_mode, history=[])
+        model, values, offs = cp_model.CpModel(), {}, {}
         dates = [(date.fromisoformat(data['startDate']) + timedelta(days=index)).isoformat() for index in range(len(kinds))]
+        data['endDate'] = dates[-1]
         for day, kind in zip(dates, kinds):
             variable = model.new_bool_var(day)
             offs['p0', day] = variable
             values[variable.index] = int(kind == 'OFF')
-            baseline['p0', day] = {'kind': kind}
-        terms, by_person = _rest_spacing(model, [person], dates, offs, baseline, {'p0': {}}, data['policy'], values)
+            data['assignments'].append({'employeeId': 'p0', 'date': day, 'kind': kind})
+        by_person = build_rest_quality(model, data, [person], offs, values, [['p0']])['people']
+        terms = [term for terms in by_person.values() for term in terms]
         return Snapshot(values).value(sum(terms)), by_person
 
     def test_pairs_are_soft_costs_but_absence_and_holiday_are_not_off(self):

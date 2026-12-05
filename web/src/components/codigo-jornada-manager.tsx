@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -17,9 +17,13 @@ type CodigoJornada = {
   horariosOriginal: string;
   horariosNormalizado: string;
   origem: "XLSX" | "CSV" | "JSON" | "MANUAL";
-  linha: number | null;
-  createdAt: string | Date;
-  updatedAt: string | Date;
+};
+
+type CodigoPage = {
+  codigos: CodigoJornada[];
+  page: number;
+  pageCount: number;
+  total: number;
 };
 
 type ImportResult = {
@@ -38,39 +42,60 @@ const defaultValues: CodigoJornadaFormInput = {
   horariosOriginal: "",
 };
 
-function sortCodigos(codigos: CodigoJornada[]) {
-  return [...codigos].sort((a, b) => {
-    return (
-      b.updatedAt.toString().localeCompare(a.updatedAt.toString()) ||
-      a.codigo.localeCompare(b.codigo)
-    );
-  });
-}
+const importErrorsPerPage = 20;
 
-async function getErrorMessage(response: Response) {
+async function getErrorMessage(
+  response: Response,
+  fallback = "Falha ao salvar código",
+) {
   try {
     const data = (await response.json()) as ApiErrorBody;
     if (typeof data.error === "string") {
       return data.error;
     }
 
-    return data.error?.message ?? "Falha ao salvar código";
+    return data.error?.message ?? fallback;
   } catch {
-    return "Falha ao salvar código";
+    return fallback;
   }
 }
 
 export function CodigoJornadaManager({
-  initialCodigos,
-  canManage,
+  initialPage,
 }: {
-  initialCodigos: CodigoJornada[];
-  canManage: boolean;
+  initialPage: CodigoPage;
 }) {
+  const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [codigos, setCodigos] = useState(() => sortCodigos(initialCodigos));
+  const [searchText, setSearchText] = useState("");
+  const [list, setList] = useState({ query: "", page: 1 });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [importErrorPage, setImportErrorPage] = useState(0);
+  const codigosQuery = useQuery({
+    queryKey: ["jornada-codigos", list.query, list.page],
+    initialData: list.query === "" && list.page === 1 ? initialPage : undefined,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({
+        q: list.query,
+        page: String(list.page),
+      });
+      const response = await fetch(`/api/jornada/codigos?${params}`, {
+        cache: "no-store",
+        signal,
+      });
+      if (!response.ok) {
+        throw new Error(
+          await getErrorMessage(
+            response,
+            "Não foi possível carregar os códigos.",
+          ),
+        );
+      }
+      return (await response.json()) as CodigoPage;
+    },
+  });
+  const results = codigosQuery.data;
 
   const form = useForm<
     CodigoJornadaFormInput,
@@ -81,19 +106,15 @@ export function CodigoJornadaManager({
     defaultValues,
   });
 
-  async function reloadCodigos() {
-    const response = await fetch("/api/jornada/codigos");
-    if (!response.ok) {
-      throw new Error(await getErrorMessage(response));
-    }
-
-    setCodigos(sortCodigos((await response.json()) as CodigoJornada[]));
-  }
+  const refreshCodes = () =>
+    queryClient.invalidateQueries({ queryKey: ["jornada-codigos"] });
 
   const saveMutation = useMutation({
     mutationFn: async (values: CodigoJornadaFormValues) => {
       const response = await fetch(
-        editingId ? `/api/jornada/codigos/${editingId}` : "/api/jornada/codigos",
+        editingId
+          ? `/api/jornada/codigos/${editingId}`
+          : "/api/jornada/codigos",
         {
           method: editingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
@@ -107,17 +128,10 @@ export function CodigoJornadaManager({
 
       return (await response.json()) as CodigoJornada;
     },
-    onSuccess(codigo) {
-      setCodigos((current) => {
-        const exists = current.some((item) => item.id === codigo.id);
-        const next = exists
-          ? current.map((item) => (item.id === codigo.id ? codigo : item))
-          : [codigo, ...current];
-
-        return sortCodigos(next);
-      });
+    onSuccess() {
       setEditingId(null);
       form.reset(defaultValues);
+      void refreshCodes();
     },
   });
 
@@ -134,11 +148,11 @@ export function CodigoJornadaManager({
       return codigo.id;
     },
     onSuccess(id) {
-      setCodigos((current) => current.filter((codigo) => codigo.id !== id));
       if (editingId === id) {
         setEditingId(null);
         form.reset(defaultValues);
       }
+      void refreshCodes();
     },
   });
 
@@ -163,9 +177,10 @@ export function CodigoJornadaManager({
 
       return (await response.json()) as ImportResult;
     },
-    async onSuccess(result) {
+    onSuccess(result) {
       setImportResult(result);
-      await reloadCodigos();
+      setImportErrorPage(0);
+      void refreshCodes();
     },
   });
 
@@ -194,9 +209,7 @@ export function CodigoJornadaManager({
                 {editingId ? "Editar código" : "Novo código"}
               </h2>
               <p className="mt-1 text-sm app-text-muted">
-                {canManage
-                  ? "Cadastro manual para consulta na validação."
-                  : "Somente administradores alteram códigos."}
+                Cadastro manual para consulta na validação.
               </p>
             </div>
             {editingId ? (
@@ -216,7 +229,6 @@ export function CodigoJornadaManager({
               Código
               <input
                 {...form.register("codigo")}
-                disabled={!canManage}
                 className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
               />
             </label>
@@ -225,7 +237,6 @@ export function CodigoJornadaManager({
               Horários
               <input
                 {...form.register("horariosOriginal")}
-                disabled={!canManage}
                 placeholder="08:00 12:00 13:00 17:00"
                 className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
               />
@@ -245,7 +256,7 @@ export function CodigoJornadaManager({
 
             <button
               type="submit"
-              disabled={!canManage || saveMutation.isPending}
+              disabled={saveMutation.isPending}
               className="inline-flex w-full items-center justify-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
             >
               <Save className="size-4" aria-hidden="true" />
@@ -255,21 +266,19 @@ export function CodigoJornadaManager({
         </section>
 
         <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
-          <h2 className="text-base font-semibold app-text">
-            Importação
-          </h2>
+          <h2 className="text-base font-semibold app-text">Importação</h2>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <input
               ref={fileRef}
               type="file"
               accept=".xlsx,.csv,.json"
-              disabled={!canManage}
+              aria-label="Arquivo de códigos"
               className="min-w-0 flex-1 app-radius-md border app-border px-3 py-2 text-sm app-disabled-surface"
             />
             <button
               type="button"
               onClick={() => importMutation.mutate()}
-              disabled={!canManage || importMutation.isPending}
+              disabled={importMutation.isPending}
               className="inline-flex items-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
             >
               <Upload className="size-4" aria-hidden="true" />
@@ -284,59 +293,162 @@ export function CodigoJornadaManager({
           ) : null}
 
           {importResult ? (
-            <div className="mt-3 grid gap-2 text-sm app-text-muted sm:grid-cols-4">
-              <div>Lidas: {importResult.totalLido}</div>
-              <div>Importadas: {importResult.importados}</div>
-              <div>Ignoradas: {importResult.ignorados}</div>
-              <div>Erros: {importResult.erros.length}</div>
+            <div className="mt-3 space-y-2 text-sm app-text-muted">
+              <p role="status">
+                {importResult.importados} de {importResult.totalLido} linhas
+                importadas · {importResult.ignorados} ignoradas ·{" "}
+                {importResult.erros.length} com erro
+              </p>
+              {importResult.erros.length > 0 && (
+                <details className="app-radius-md border app-border p-3">
+                  <summary className="cursor-pointer font-medium app-text">
+                    Conferir as linhas com erro
+                  </summary>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    {importResult.erros
+                      .slice(
+                        importErrorPage * importErrorsPerPage,
+                        (importErrorPage + 1) * importErrorsPerPage,
+                      )
+                      .map(({ linha, mensagem }) => (
+                        <li key={linha}>
+                          <strong>Linha {linha}:</strong> {mensagem}
+                        </li>
+                      ))}
+                  </ul>
+                  {importResult.erros.length > importErrorsPerPage && (
+                    <Pagination
+                      page={importErrorPage + 1}
+                      pageCount={Math.ceil(
+                        importResult.erros.length / importErrorsPerPage,
+                      )}
+                      onPage={(page) => setImportErrorPage(page - 1)}
+                      label="Páginas de erros da importação"
+                    />
+                  )}
+                </details>
+              )}
             </div>
           ) : null}
         </section>
       </div>
 
       <section className="overflow-hidden app-radius-lg border app-border app-bg-card app-shadow">
-        <table className="w-full text-left text-sm">
-          <thead className="app-bg-surface app-text-muted">
-            <tr>
-              <th className="px-4 py-3">Código</th>
-              <th className="px-4 py-3">Horários</th>
-              <th className="px-4 py-3">Origem</th>
-              <th className="px-4 py-3 text-right">Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {codigos.map((codigo) => (
-              <tr key={codigo.id} className="border-t app-border">
-                <td className="px-4 py-3 font-medium app-text">
-                  {codigo.codigo}
-                </td>
-                <td className="px-4 py-3">{codigo.horariosNormalizado}</td>
-                <td className="px-4 py-3">{codigo.origem}</td>
-                <td className="px-4 py-3">
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => editCodigo(codigo)}
-                      className="inline-flex items-center gap-1 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
-                    >
-                      <Pencil className="size-4" aria-hidden="true" />
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => deleteMutation.mutate(codigo)}
-                      disabled={!canManage || deleteMutation.isPending}
-                      className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-50"
-                    >
-                      <Trash2 className="size-4" aria-hidden="true" />
-                      Excluir
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <form
+          className="flex flex-wrap items-end gap-2 p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const query = searchText.trim();
+            if (list.query === query && list.page === 1)
+              void codigosQuery.refetch();
+            else setList({ query, page: 1 });
+          }}
+        >
+          <label className="min-w-0 flex-1 text-sm font-medium app-text">
+            Buscar por código ou horário
+            <input
+              type="search"
+              value={searchText}
+              maxLength={80}
+              onChange={(event) => setSearchText(event.currentTarget.value)}
+              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
+            />
+          </label>
+          <button type="submit" className={tableControlClass}>
+            Buscar
+          </button>
+          {list.query && (
+            <button
+              type="button"
+              className={tableControlClass}
+              onClick={() => {
+                setSearchText("");
+                setList({ query: "", page: 1 });
+              }}
+            >
+              Limpar busca
+            </button>
+          )}
+        </form>
+        {codigosQuery.isError && (
+          <p role="alert" className="px-4 pb-3 text-sm app-text-danger">
+            {codigosQuery.error.message}
+          </p>
+        )}
+        {codigosQuery.isPending && (
+          <p role="status" className="px-4 pb-3 text-sm app-text-muted">
+            Carregando códigos…
+          </p>
+        )}
+        {results && (
+          <>
+            <p role="status" className="px-4 pb-3 text-sm app-text-muted">
+              {results.total > 0
+                ? `${results.total} ${results.total === 1 ? "código encontrado" : "códigos encontrados"}`
+                : "Nenhum código encontrado."}
+            </p>
+            {results.codigos.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="app-bg-surface app-text-muted">
+                    <tr>
+                      <th className="px-4 py-3">Código</th>
+                      <th className="px-4 py-3">Horários</th>
+                      <th className="px-4 py-3">Origem</th>
+                      <th className="px-4 py-3 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {results.codigos.map((codigo) => (
+                      <tr key={codigo.id} className="border-t app-border">
+                        <td className="px-4 py-3 font-medium app-text">
+                          {codigo.codigo}
+                        </td>
+                        <td className="px-4 py-3">
+                          {codigo.horariosNormalizado}
+                        </td>
+                        <td className="px-4 py-3">{codigo.origem}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => editCodigo(codigo)}
+                              className="inline-flex items-center gap-1 app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface"
+                            >
+                              <Pencil className="size-4" aria-hidden="true" />
+                              Editar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteMutation.mutate(codigo)}
+                              disabled={deleteMutation.isPending}
+                              className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-50"
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                              Excluir
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {results.pageCount > 1 && (
+              <div className="px-4 pb-4">
+                <Pagination
+                  page={results.page}
+                  pageCount={results.pageCount}
+                  onPage={(page) =>
+                    setList((previous) => ({ ...previous, page }))
+                  }
+                  label="Páginas de códigos"
+                />
+              </div>
+            )}
+          </>
+        )}
 
         {deleteMutation.isError ? (
           <p className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
@@ -345,5 +457,47 @@ export function CodigoJornadaManager({
         ) : null}
       </section>
     </div>
+  );
+}
+
+const tableControlClass =
+  "app-radius-md border app-border px-3 py-2 text-sm font-medium app-text app-hover-surface disabled:opacity-50";
+
+function Pagination({
+  page,
+  pageCount,
+  onPage,
+  label,
+}: {
+  page: number;
+  pageCount: number;
+  onPage: (page: number) => void;
+  label: string;
+}) {
+  return (
+    <nav
+      aria-label={label}
+      className="mt-3 flex flex-wrap items-center gap-2 text-sm app-text-muted"
+    >
+      <button
+        type="button"
+        className={tableControlClass}
+        disabled={page <= 1}
+        onClick={() => onPage(page - 1)}
+      >
+        Anterior
+      </button>
+      <span>
+        Página {page} de {pageCount}
+      </span>
+      <button
+        type="button"
+        className={tableControlClass}
+        disabled={page >= pageCount}
+        onClick={() => onPage(page + 1)}
+      >
+        Próxima
+      </button>
+    </nav>
   );
 }

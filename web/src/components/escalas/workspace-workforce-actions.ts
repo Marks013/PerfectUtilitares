@@ -38,7 +38,7 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
         if (!result.success) throw new EscalaRequestError("INVALID_RESPONSE", 200, "O servidor não confirmou a prévia.");
         setPreview({ ...result.data.preview, target });
       } catch (cause) {
-        if (isCurrent()) setProblem(workforceSyncProblem(cause));
+        if (isCurrent() && sameWorkforceTarget(eligibleTarget(), target)) setProblem(workforceSyncProblem(cause, "preview"));
       }
     });
   }
@@ -53,13 +53,17 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
           action: "SYNC_WORKFORCE", id: target.id, expectedRevision: target.revision, previewProof: proof,
         }, AbortSignal.any([signal, AbortSignal.timeout(30_000)]));
         if (!isCurrent() || !sameWorkforceTarget(eligibleTarget(), target)) return;
-        if (saved.id !== target.id || saved.revision <= target.revision || saved.status !== "DRAFT") {
+        if (saved.id !== target.id || saved.revision < target.revision || saved.status !== "DRAFT") {
           throw new EscalaRequestError("INVALID_RESPONSE", 200, "O servidor não confirmou a nova revisão.");
         }
+        if (saved.revision === target.revision && saved.workforce?.needsSync) {
+          throw new EscalaRequestError("ESCALA_WORKFORCE_PREVIEW_STALE", 409, "A Base Global mudou durante a atualização.");
+        }
         acceptWorkspace(saved);
-        setNotice(preview.pendingDays ? "Atualização salva. Confira os dias pendentes na escala." : "Atualização salva no rascunho.");
+        setNotice(saved.revision === target.revision ? "A equipe já está atualizada nesta revisão."
+          : preview.pendingDays ? "Atualização salva. Confira os dias pendentes na escala." : "Atualização salva no rascunho.");
       } catch (cause) {
-        if (isCurrent()) setProblem(workforceSyncProblem(cause));
+        if (isCurrent() && sameWorkforceTarget(eligibleTarget(), target)) setProblem(workforceSyncProblem(cause, "apply"));
       }
     });
   }

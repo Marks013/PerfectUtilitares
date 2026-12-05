@@ -1,6 +1,6 @@
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { addDays, planningWeekDates } from "./dates";
+import { addDays, planningWeekDates, workbookHistoryDates } from "./dates";
 import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
 import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
@@ -17,6 +17,7 @@ import { manualShiftAt } from "./shift-catalog/manual-override";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 import { workforceClock } from "./workforce-clock";
+import { WorkforceDraftConflict, type WorkforceConflictContext } from "./workforce-conflict";
 
 type Draft = Pick<EscalaWorkspace, "status" | "input">;
 type ManagedEmploymentEnd = { employeeId: string; localActiveUntil: string | null; baseActiveUntil: string };
@@ -26,8 +27,8 @@ const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJso
 const inEmployment = (person: EscalaEmployee, day: string) =>
   person.activeFrom <= day && (!person.activeUntil || day <= person.activeUntil);
 
-function conflict(message: string): never {
-  throw new EscalaError(409, "ESCALA_WORKFORCE_DRAFT_CONFLICT", message);
+function conflict(reason: WorkforceConflictContext["reason"], message: string, registration?: string, date?: string): never {
+  throw new WorkforceDraftConflict(message, { reason, registration, date });
 }
 
 function hasContinuity(person: EscalaEmployee) {
@@ -76,10 +77,10 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
   const preferred = [...new Set([...(old.manualShiftBaseIds ?? old.shiftIds), ...(old.originalShiftIds ?? [])])];
   const localId = (id: string) => {
     const incoming = sourceShifts.get(id);
-    if (!incoming) conflict("O cadastro exige uma referência de turno não encontrada.");
+    if (!incoming) conflict("SHIFT_REFERENCE_MISSING", "O cadastro exige uma referência de turno não encontrada.", old.registration);
     const collision = localShifts.get(id);
     if (collision && !same(collision.segments, incoming.segments)) {
-      conflict("Um identificador de turno da base já existe no rascunho com outra geometria.");
+      conflict("SHIFT_ID_CONFLICT", "Um identificador de turno da base já existe no rascunho com outras marcações.", old.registration);
     }
     if (id === chosenDefaultId && !old.manualShiftOverrides?.length) return id;
     // Keep the draft identity when only the external ID differs.
@@ -93,7 +94,7 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
 }
 
 function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined,
-  preserveSavedWorkClocks: boolean, keepChosenClock: boolean): EscalaEmployee {
+  preserveSavedWorkClocks: boolean, keepChosenClock: boolean, updateAroundManualShift: boolean): EscalaEmployee {
   const next = {
     ...old,
     name: source.name,
@@ -106,7 +107,7 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
   };
   for (const entry of [...old.history, ...(old.planningHistory ?? []), ...(old.planningFuture ?? [])]) {
     if (inEmployment(old, entry.date) && !inEmployment(next, entry.date)) {
-      conflict("A vigência da base conflita com uma decisão de continuidade do rascunho.");
+      conflict("EMPLOYMENT_CONFLICT", "A vigência da base conflita com uma decisão de continuidade do rascunho.", old.registration, entry.date);
     }
   }
 
@@ -126,8 +127,13 @@ function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, active
   const newIds = source.shiftIds;
   if (old.manualShiftOverrides?.length) {
     const oldBase = old.manualShiftBaseIds ?? old.shiftIds;
+    if (updateAroundManualShift && newIds.length && (!source.scheduleMode || source.scheduleMode === "TIMED")) {
+      return { ...next, shiftIds: newIds, manualShiftBaseIds: newIds, originalShiftIds: source.originalShiftIds,
+        fixedImportedShiftId: source.fixedImportedShiftId, sourceSchedule: source.sourceSchedule ?? old.sourceSchedule };
+    }
     if (!same(oldBase, newIds) || source.scheduleMode && source.scheduleMode !== "TIMED") {
-      conflict("A referência da base conflita com um turno escolhido manualmente.");
+      conflict("MANUAL_SHIFT_CONFLICT", "A referência da base conflita com um turno escolhido manualmente.",
+        old.registration, old.manualShiftOverrides[0].effectiveFrom);
     }
     return { ...next, sourceSchedule: source.sourceSchedule ?? old.sourceSchedule };
   }
@@ -150,11 +156,11 @@ function appendReferencedShifts(shifts: EscalaShift[], sources: EscalaShift[], e
     if (!referenced.has(shift.id)) continue;
     const prior = byId.get(shift.id);
     if (prior && !same(prior.segments, shift.segments)) {
-      conflict("Um identificador de turno da base já existe no rascunho com outra geometria.");
+      conflict("SHIFT_ID_CONFLICT", "Um identificador de turno da base já existe no rascunho com outras marcações.");
     }
     if (!prior) byId.set(shift.id, structuredClone(shift));
   }
-  if ([...referenced].some(id => !byId.has(id))) conflict("O cadastro exige uma referência de turno não encontrada.");
+  if ([...referenced].some(id => !byId.has(id))) conflict("SHIFT_REFERENCE_MISSING", "O cadastro exige uma referência de turno não encontrada.");
   return [...byId.values()];
 }
 
@@ -172,7 +178,7 @@ export function materializeEscalaWorkforceDraft(
   const input = workspace.input;
   const branch = canonicalBranchCode(input.branchCode);
   if (!snapshot.catalogs.some(catalog => catalog.branchCode === branch)) {
-    conflict("A filial não tem uma equipe global confirmada. O rascunho foi preservado.");
+    conflict("BASE_UNCONFIRMED", "A filial não tem uma equipe global confirmada. O rascunho foi preservado.");
   }
   const { employees: sources, shifts: sourceShifts, absenceDates } =
     projectEscalaWorkforceDraft(snapshot, branch, input.startDate, input.endDate);
@@ -180,7 +186,7 @@ export function materializeEscalaWorkforceDraft(
   const sourceShiftById = new Map(sourceShifts.map(shift => [shift.id, shift]));
   const oldByRegistration = new Map<string, EscalaEmployee>();
   for (const old of input.employees) {
-    if (oldByRegistration.has(old.registration)) conflict("Há mais de um vínculo local para a mesma matrícula.");
+    if (oldByRegistration.has(old.registration)) conflict("DUPLICATE_EMPLOYMENT", "Há mais de um vínculo local para a mesma matrícula.", old.registration);
     oldByRegistration.set(old.registration, old);
   }
   const sourceByRegistration = new Map(sources.map(person => [person.registration, person]));
@@ -198,7 +204,7 @@ export function materializeEscalaWorkforceDraft(
     const source = sourceByRegistration.get(old.registration);
     if (!source) {
       if (old.manualShiftOverrides?.length || hasContinuity(old)) {
-        conflict("A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade.");
+        conflict("EMPLOYMENT_CONFLICT", "A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade.", old.registration);
       }
       continue;
     }
@@ -217,7 +223,8 @@ export function materializeEscalaWorkforceDraft(
       && canRetainPreparedWorkforceClock(input, old, source, localShiftById, sourceShiftById);
     const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
     employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
-      employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault)));
+      employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault),
+      preserveSavedWorkClocks && Boolean(newChosenDefault)));
   }
   for (const source of sources) {
     if (!oldByRegistration.has(source.registration)) {
@@ -226,40 +233,46 @@ export function materializeEscalaWorkforceDraft(
     }
   }
   const peopleById = new Map(employees.map(person => [person.id, person]));
-  if (peopleById.size !== employees.length) conflict("O identificador global colide com outro vínculo do rascunho.");
+  if (peopleById.size !== employees.length) conflict("DUPLICATE_EMPLOYMENT", "O identificador global colide com outro vínculo do rascunho.");
   const shifts = appendReferencedShifts(input.shifts, sourceShifts, employees);
   const shiftsById = new Map(shifts.map(shift => [shift.id, shift]));
   const calendar = applyLocalHolidayCalendar(input).policy;
   const closed = new Set(calendar.closedDates);
   const holidays = new Set(calendar.holidayDates);
+  const historicalDays = preserveSavedWorkClocks ? workbookHistoryDates(input) : new Set<string>();
   const desiredAbsence = new Map<string, EscalaAssignment>();
   for (const person of employees) {
     for (const date of absenceDates.get(person.registration) ?? []) {
-      if (!inEmployment(person, date)) continue;
+      if (!inEmployment(person, date) || historicalDays.has(date)) continue;
       const entry = { employeeId: person.id, date, kind: "ABSENCE" } as const;
       desiredAbsence.set(keyOf(entry), entry);
     }
   }
 
   const assignments = new Map<string, EscalaAssignment>();
+  const previousPeople = new Map(input.employees.map(person => [person.id, person]));
+  // A clock retained for one protected date must not become a default for an editable date.
+  const projectedClocks = new Map(employees.map(person => [person.id, new Set(person.shiftIds)]));
   const managedAbsenceKeys = new Set<string>();
   for (const entry of input.assignments) {
     const key = keyOf(entry);
     const person = peopleById.get(entry.employeeId);
     const requested = desiredAbsence.delete(key);
+    const historical = historicalDays.has(entry.date);
     const officialHoliday = entry.kind === "HOLIDAY" && (closed.has(entry.date) || holidays.has(entry.date));
     const ownedAbsence = entry.kind === "ABSENCE" && !entry.locked && !entry.absenceSource && previousManagedAbsenceKeys.has(key);
     if (!person || !inEmployment(person, entry.date)) {
-      if (entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday) {
-        conflict("A vigência da base atingiria um dia bloqueado ou protegido.");
+      if (historical || entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday) {
+        conflict("EMPLOYMENT_CONFLICT", "A vigência da base atingiria um dia bloqueado ou protegido.",
+          previousPeople.get(entry.employeeId)?.registration, entry.date);
       }
       continue;
     }
-    if (ownedAbsence && !requested) continue;
-    if (requested && entry.kind === "ABSENCE" && ownedAbsence) managedAbsenceKeys.add(key);
+    if (ownedAbsence && !requested && !historical) continue;
+    if (ownedAbsence) managedAbsenceKeys.add(key);
     if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
       if (entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || manualShiftAt(person, entry.date)) {
-        conflict("O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.");
+        conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.", person.registration, entry.date);
       }
       assignments.set(key, { employeeId: person.id, date: entry.date, kind: "ABSENCE" });
       managedAbsenceKeys.add(key);
@@ -268,17 +281,26 @@ export function materializeEscalaWorkforceDraft(
     if (entry.kind === "WORK") {
       const manual = manualShiftAt(person, entry.date);
       const timed = person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING";
-      if (!timed || !entry.shiftId || (manual ? manual !== entry.shiftId : !person.shiftIds.includes(entry.shiftId))) {
+      const allowed = projectedClocks.get(person.id);
+      if (!timed || !entry.shiftId || (manual ? manual !== entry.shiftId : !allowed?.has(entry.shiftId))) {
         const previousShift = entry.shiftId && localShiftById.get(entry.shiftId);
-        const equivalent = timed && !manual && previousShift && person.shiftIds.some(id =>
+        const equivalent = timed && !manual && previousShift && allowed && [...allowed].some(id =>
           same(previousShift.segments, shiftsById.get(id)?.segments));
-        if (equivalent && entry.shiftId && person.shiftIds.length < 12) {
-          // A protected decision can retain another local ID for the same clock.
-          person.shiftIds = [...person.shiftIds, entry.shiftId];
+        const previous = previousPeople.get(entry.employeeId);
+        const keepProtectedClock = preserveSavedWorkClocks && timed && !manual
+          && (entry.locked !== false || historical) && previousShift
+          && previous?.shiftIds.includes(previousShift.id);
+        if ((equivalent || keepProtectedClock) && entry.shiftId
+          && (person.shiftIds.includes(entry.shiftId) || person.shiftIds.length < 12)) {
+          // Keep the saved clock on protected days even when the new default has different markings.
+          if (!person.shiftIds.includes(entry.shiftId)) {
+            person.shiftIds = [...person.shiftIds, entry.shiftId];
+            if (person.manualShiftBaseIds) person.manualShiftBaseIds = [...person.shiftIds];
+          }
         } else {
           if (entry.locked === false && !manual && !closed.has(entry.date) && !holidays.has(entry.date) &&
             input.generationMode !== "HOURS_ONLY") continue;
-          conflict("Uma atribuição existente não é compatível com o turno indicado pela base.");
+          conflict("PROTECTED_WORK", "Uma atribuição existente não é compatível com o turno indicado pela base.", person.registration, entry.date);
         }
       }
     }
@@ -287,7 +309,8 @@ export function materializeEscalaWorkforceDraft(
   for (const [key, entry] of desiredAbsence) {
     if (closed.has(entry.date)) continue;
     const person = peopleById.get(entry.employeeId);
-    if (person && manualShiftAt(person, entry.date)) conflict("O afastamento da base conflita com um ajuste manual.");
+    if (person && manualShiftAt(person, entry.date)) conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um ajuste manual.",
+      person.registration, entry.date);
     assignments.set(key, entry);
     managedAbsenceKeys.add(key);
   }
@@ -299,7 +322,7 @@ export function materializeEscalaWorkforceDraft(
     const nextDate = addDays(entry.date, 1);
     const nextKey = keyOf({ employeeId: entry.employeeId, date: nextDate });
     if (managedAbsenceKeys.has(nextKey) || person?.activeUntil === entry.date) {
-      conflict("Um turno existente ultrapassa o início de um afastamento ou desligamento.");
+      conflict("OVERNIGHT_CONFLICT", "Um turno existente ultrapassa o início de um afastamento ou desligamento.", person?.registration, entry.date);
     }
   }
 
@@ -310,6 +333,10 @@ export function materializeEscalaWorkforceDraft(
     ...input, employees, shifts, assignments: nextAssignments,
     needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined,
   });
-  if (!parsed.success) conflict("A base não pode ser aplicada sem revisar as vigências e os ajustes do rascunho.");
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path.map(String).join(".");
+    throw new WorkforceDraftConflict("A base não pode ser aplicada sem revisar as vigências e os ajustes do rascunho.",
+      { reason: "INVALID_PROJECTED_DRAFT", field });
+  }
   return { input: parsed.data, managedAbsenceKeys, managedEmploymentEnds, changed };
 }

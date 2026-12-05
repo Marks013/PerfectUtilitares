@@ -7,6 +7,7 @@ import { isDate } from "@/lib/escalas/dates";
 import { validateEscala } from "@/lib/escalas/validation";
 import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
 import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
+import { WorkforceDraftConflict, workforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "@/lib/escalas/solve-operations";
 import { escalaFailure, escalaJson } from "./http";
 import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
@@ -118,7 +119,17 @@ export async function POST(request: Request) {
       case "PREVIEW_WORKFORCE_SYNC": return escalaJson({ preview: await previewEscalaWorkforceDraft(actor, data.id, data.expectedRevision) });
       case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof));
     }
-  } catch (error) { return escalaFailure(error); }
+  } catch (error) {
+    if (error instanceof WorkforceDraftConflict) {
+      const context = workforceConflictContext.safeParse({
+        ...error.context, condition: error.context.condition ?? error.message,
+      });
+      const details = guard.actor.admin && context.success ? { workforceConflict: context.data } : undefined;
+      return jsonError(error.status, error.code,
+        "A atualização encontrou uma diferença que afeta a escala preenchida. A revisão salva foi preservada.", details);
+    }
+    return escalaFailure(error);
+  }
 }
 
 export function PATCH() { return methodNotAllowed(["GET", "POST", "DELETE"]); }

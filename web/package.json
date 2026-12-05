@@ -120,7 +120,7 @@
     "@playwright/test": "1.62.1",
     "@tailwindcss/postcss": "4.3.3",
     "@types/archiver": "8.0.0",
-    "@types/node": "26.4.1",
+    "@types/node": "24.19.4",
     "@types/nodemailer": "8.0.1",
     "@types/pdfkit": "^0.17.6",
     "@types/pg": "8.23.1",
@@ -145,10 +145,10 @@
     "fast-uri": "3.1.9",
     "glob": {
       ".": "14.0.6",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "readdir-glob": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     },
     "vite": {
       "lightningcss": "1.32.0"

@@ -23,9 +23,12 @@ function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string
   const date = displayDate(reason.date);
   switch (reason.type) {
     case "OFF": return reason.date === start ? "O início coincide com uma folga." : `Há folga em ${date}, um dos dois dias após o início.`;
+    case "FIXED_REST": return `A configuração prevê folga fixa em ${date}. O dia ainda está sem marcação.`;
+    case "CLOSURE": return reason.date === start ? "O início coincide com o fechamento da filial." : `A filial fecha em ${date}, um dos dois dias após o início.`;
     case "HOLIDAY": return reason.date === start ? "O início coincide com um feriado." : `Há feriado em ${date}, um dos dois dias após o início.`;
     case "ABSENCE": return "Já existe um afastamento no dia de início.";
-    case "UNKNOWN": return reason.date === start ? "O dia de início está sem marcação na escala." : `A escala de ${date} ainda precisa ser conferida.`;
+    case "EMPLOYMENT_END": return `A simulação termina depois de ${date}, a data registrada para o fim do vínculo.`;
+    case "UNKNOWN": return reason.date === start ? "O dia de início ainda precisa ser conferido na escala." : `A escala de ${date} ainda precisa ser conferida.`;
   }
 }
 
@@ -125,7 +128,8 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
           </li>)}
         </ul>
         <div className={styles.weekdays} aria-hidden="true">{WEEKDAYS.map(day => <span key={day}>{day}</span>)}</div>
-        <ul className={styles.days} aria-labelledby={`${id}-calendar`}>
+        <p id={`${id}-keyboard`} className="sr-only">Use as setas para percorrer as datas e Enter para selecionar.</p>
+        <ul className={styles.days} aria-labelledby={`${id}-calendar`} aria-describedby={`${id}-keyboard`}>
           {bounds && WEEKDAYS.slice(0, dayOfWeek(bounds.startDate)).map(day => <li aria-hidden="true" key={day} />)}
           {monthDays.map((date, index) => {
             const status = byDate.get(date)?.status;
@@ -143,6 +147,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
         {selectedAdvice && <div className={styles.detail} role="status" aria-live="polite" aria-atomic="true">
           <p><strong>{displayDate(selectedAdvice.date)} · {statuses[selectedAdvice.status].label}</strong></p>
           <p>Último dia da simulação em <strong>{displayDate(selectedAdvice.endDate)}</strong>.</p>
+          {selectedAdvice.visibleUntil && <p className={styles.periodNote}>A simulação continua após {displayDate(selectedAdvice.visibleUntil)}, última data exibida neste planejamento.</p>}
           {selectedAdvice.reasons.length > 0 && <ul>
             {selectedAdvice.reasons.map(reason => <li key={`${reason.type}-${reason.date}`}>{reasonLabel(reason, selectedAdvice.date)}</li>)}
           </ul>}

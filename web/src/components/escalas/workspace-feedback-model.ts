@@ -1,11 +1,12 @@
 import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
+import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster" | "select-plan";
 export type EscalaProblem = {
   message: string; explanation: string; tone: "error" | "warning";
   action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
-  diagnostic?: { operation: string; code?: string; status?: number; stage?: string };
+  diagnostic?: { operation: string; code?: string; status?: number; stage?: string; workforce?: WorkforceConflictContext };
 };
 
 export function generationBlockReason(workspace: EscalaWorkspace | null, options: {
@@ -24,7 +25,8 @@ export function generationBlockReason(workspace: EscalaWorkspace | null, options
 
 /** Keep structured API context without exposing response bodies or stack traces in the workspace. */
 export class EscalaRequestError extends Error {
-  constructor(public readonly code: string | undefined, public readonly status: number, message: string, public readonly retryAfterSeconds?: number) {
+  constructor(public readonly code: string | undefined, public readonly status: number, message: string,
+    public readonly retryAfterSeconds?: number, public readonly workforceConflict?: WorkforceConflictContext) {
     super(message); this.name = "EscalaRequestError";
   }
 }
@@ -113,9 +115,12 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   return problem("Não foi possível concluir esta ação.", "Sua equipe e suas alterações locais foram preservadas. Tente a mesma ação novamente; se continuar, informe o problema ao suporte.");
 }
 
-export function workforceSyncProblem(cause: unknown): EscalaProblem {
+export function workforceSyncProblem(cause: unknown, phase?: "preview" | "apply"): EscalaProblem {
   const problem = toEscalaProblem(cause, "Atualizar somente o necessário");
   const request = cause instanceof EscalaRequestError ? cause : undefined;
+  if (problem.diagnostic && phase) {
+    problem.diagnostic.stage = phase === "preview" ? "Conferência antes de aplicar" : "Conferência da revisão ao aplicar";
+  }
   if (problem.action === "login") return problem;
   if (request?.code === "ESCALA_WORKFORCE_PREVIEW_STALE") {
     return {
@@ -164,7 +169,7 @@ export function workforceSyncProblem(cause: unknown): EscalaProblem {
       explanation: "A revisão salva está disponível. O cadastro atual tem uma diferença que afeta registros da escala. Confira a equipe com o administrador da filial antes de gerar uma nova proposta.",
       action: "team",
       actionLabel: "Conferir equipe da filial",
-      diagnostic: problem.diagnostic,
+      diagnostic: problem.diagnostic && { ...problem.diagnostic, ...(request.workforceConflict ? { workforce: request.workforceConflict } : {}) },
     };
   }
   const retry = request?.status === 429 ? `${retryAfterInstruction(request.retryAfterSeconds)} ` : "";

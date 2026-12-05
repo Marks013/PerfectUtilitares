@@ -5,6 +5,7 @@ import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { branchWorkforceClockId } from "@/lib/escalas/global-workforce-shift-rules";
 import { manualCatalogShift } from "@/lib/escalas/shift-catalog/manual-override";
 import { EscalaSolverError } from "@/lib/escalas/solver-client";
+import { WorkforceDraftConflict } from "@/lib/escalas/workforce-conflict";
 import { DELETE, GET, PATCH, POST } from "./route";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 
@@ -103,15 +104,17 @@ describe("/api/escalas", () => {
   });
 
   it.each([
-    { source: "imported", confirmed: false },
-    { source: "confirmed", confirmed: true },
-  ])("synchronizes the global team with an $source clock without rewriting a publication", async ({ confirmed }) => {
+    { source: "imported", confirmed: false, protectedClock: false },
+    { source: "confirmed", confirmed: true, protectedClock: false },
+    { source: "confirmed plus protected days in Matriz", confirmed: true, protectedClock: true },
+  ])("synchronizes the global team with an $source clock without rewriting a publication", async ({ confirmed, protectedClock }) => {
     vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-workforce-sync-secret-for-route-tests");
     if (!mocks.session) throw new Error("Expected an administrator session");
     mocks.session = { ...mocks.session, escalaSessionId: "workforce-sync-test-session" };
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
     mocks.read.mockImplementation(real.getEscalaForRead);
-    const value = newInput("02", "Filial sintética", "2026-12", 42);
+    const branchCode = protectedClock ? "01" : "02";
+    const value = newInput(branchCode, "Filial sintética", "2026-12", 42);
     const worker = { ...newEmployee(42), id: "worker", registration: "0012", name: "Pessoa sintética",
       activeFrom: "2026-12-01", role: "Caixa", sector: "Frente de Caixa", scheduleMode: "UNTIMED" as const };
     const savedClock = { id: "horario-salvo", name: "Horário salvo", segments: [{ start: 480, end: 720, kind: "WORK" as const }] };
@@ -123,13 +126,14 @@ describe("/api/escalas", () => {
     const timed = { ...worker, id: "timed", registration: "0013", shiftIds: [savedClock.id],
       fixedImportedShiftId: savedClock.id, scheduleMode: "TIMED" as const };
     const work = { employeeId: timed.id, date: "2026-12-07", kind: "WORK" as const, shiftId: savedClock.id, locked: !confirmed };
+    const preservedWork = { ...work, date: "2026-12-10", locked: true };
     const lockedRest = { employeeId: timed.id, date: "2026-12-09", kind: "OFF" as const, locked: true };
     value.employees = [worker, timed];
     value.shifts = [savedClock];
-    value.assignments = [work, lockedRest];
+    value.assignments = [...(protectedClock ? [preservedWork] : []), work, lockedRest];
     const first = { input: structuredClone(value), revision: 1, status: "DRAFT", createdAt: new Date("2026-12-01") };
     const revisions = new Map([[1, first]]);
-    let latest = { id: "w1", tenantId: "t1", branchCode: "02", branchName: value.branchName, startDate: value.startDate,
+    let latest = { id: "w1", tenantId: "t1", branchCode, branchName: value.branchName, startDate: value.startDate,
       endDate: value.endDate, status: "DRAFT", revision: 1, updatedAt: first.createdAt, workforceState: null as unknown };
     candidateDb.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: where.tenantId, status: "ACTIVE", role: "ADMIN" }));
     candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
@@ -138,10 +142,10 @@ describe("/api/escalas", () => {
     candidateDb.revision.mockImplementation(async ({ where }) => revisions.get(where.tenantId_workspaceId_revision.revision));
     candidateDb.peers.mockResolvedValue([]);
     const workforce = { revision: 5, snapshot: {
-      version: 1, catalogs: [{ branchCode: "02", shifts: [baseClock] }],
+      version: 1, catalogs: [{ branchCode, shifts: [baseClock] }],
       absences: [{ registration: "0012", startDate: "2026-12-08", endDate: "2026-12-08", source: "FPHI105" }],
-      people: [{ branchCode: "02", dismissedFrom: null, employee: { ...worker, id: "global", role: "Operador de caixa" } },
-        { branchCode: "02", dismissedFrom: null, employee: { ...timed, id: "global-timed", shiftIds: [baseClock.id],
+      people: [{ branchCode, dismissedFrom: null, employee: { ...worker, id: "global", role: "Operador de caixa" } },
+        { branchCode, dismissedFrom: null, employee: { ...timed, id: "global-timed", shiftIds: [baseClock.id],
           ...(confirmed ? { originalShiftIds: [baseClock.id] } : {}), fixedImportedShiftId: baseClock.id } }],
     } };
     candidateDb.workforce.mockResolvedValue(workforce);
@@ -155,6 +159,18 @@ describe("/api/escalas", () => {
     });
     const preview = (expectedRevision: number) => POST(command({ action: "PREVIEW_WORKFORCE_SYNC", id: "w1", expectedRevision }));
     const sync = (expectedRevision: number, previewProof: string) => POST(command({ action: "SYNC_WORKFORCE", id: "w1", expectedRevision, previewProof }));
+    if (protectedClock) {
+      const conflicts = [...workforce.snapshot.absences,
+        { registration: timed.registration, startDate: preservedWork.date, endDate: preservedWork.date, source: "FPHI105" }];
+      candidateDb.workforce.mockResolvedValue({ ...workforce, snapshot: { ...workforce.snapshot, absences: conflicts } });
+      const denied = await preview(1);
+      expect(denied.status).toBe(409);
+      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_DRAFT_CONFLICT", details: {
+        workforceConflict: { reason: "PROTECTED_ABSENCE", registration: timed.registration, date: preservedWork.date },
+      } } });
+      expect(candidateDb.appendRevision).not.toHaveBeenCalled();
+      candidateDb.workforce.mockResolvedValue(workforce);
+    }
     const previewResponse = await preview(1);
     expect(previewResponse.status).toBe(200);
     const { preview: plan } = await previewResponse.json();
@@ -173,11 +189,12 @@ describe("/api/escalas", () => {
     const expectedClockId = confirmed ? baseClock.id : savedClock.id;
     expect(await response.json()).toMatchObject({ revision: 2, status: "DRAFT", workforce: { needsSync: false },
       input: { needsRegeneration: true, employees: [{ id: "worker", registration: "0012", role: "Operador de caixa" },
-        { id: "timed", registration: "0013", shiftIds: [expectedClockId], fixedImportedShiftId: expectedClockId,
+        { id: "timed", registration: "0013", shiftIds: [expectedClockId, ...(protectedClock ? [savedClock.id] : [])], fixedImportedShiftId: expectedClockId,
           ...(confirmed ? { originalShiftIds: [expectedClockId] } : {}) }],
         shifts: confirmed ? [savedClock, baseClock] : [savedClock],
-        assignments: [expect.objectContaining({ ...work, shiftId: expectedClockId }), lockedRest, { employeeId: "worker", date: "2026-12-08", kind: "ABSENCE" }] } });
-    expect(candidateDb.updateWorkspace).toHaveBeenCalledWith({ where: { id: "w1", tenantId: "t1", branchCode: "02", revision: 1, status: "DRAFT" },
+        assignments: [...(protectedClock ? [preservedWork] : []), expect.objectContaining({ ...work, shiftId: expectedClockId }), lockedRest,
+          { employeeId: "worker", date: "2026-12-08", kind: "ABSENCE" }] } });
+    expect(candidateDb.updateWorkspace).toHaveBeenCalledWith({ where: { id: "w1", tenantId: "t1", branchCode, revision: 1, status: "DRAFT" },
       data: { revision: 2, workforceState: { baseRevision: 5, managedAbsenceKeys: [["worker", "2026-12-08"]], managedEmploymentEnds: [] } } });
     expect(candidateDb.appendRevision).toHaveBeenCalledTimes(1);
     expect(first.input).toEqual(value);
@@ -199,6 +216,20 @@ describe("/api/escalas", () => {
     expect(candidateDb.appendRevision).toHaveBeenCalledTimes(1);
     expect(revisions.get(3)).toBe(published);
   });
+  it("confirms that workforce conflict details are restricted on the HTTP response", async () => {
+    mocks.session = { user: { id: "planner", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
+    candidateDb.user.mockResolvedValue({ id: "planner", tenantId: "t1", status: "ACTIVE", role: "OPERATOR", securityVersion: 1 });
+    candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "SCOPED", version: 1 });
+    candidateDb.grants.mockResolvedValue([{ tenantId: "t1", userId: "planner", branchCode: "02", role: "OPERATOR" }]);
+    mocks.read.mockRejectedValueOnce(new WorkforceDraftConflict("Detalhe interno do conflito.", {
+      reason: "PROTECTED_ABSENCE", registration: "0007", date: "2027-01-19",
+    }));
+    const response = await POST(command({ action: "PREVIEW_WORKFORCE_SYNC", id: "w1", expectedRevision: 1 }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: { code: "ESCALA_WORKFORCE_DRAFT_CONFLICT",
+      message: "A atualização encontrou uma diferença que afeta a escala preenchida. A revisão salva foi preservada." } });
+  });
+
   it("reopens the exact publication as a separately audited draft and rejects payload overrides", async () => {
     const publishedInput = newInput("02", "Filial sintética", "2026-12", 42);
     const snapshot = Object.freeze({ status: "PUBLISHED", input: publishedInput, approvedPolicyVersionId: null });

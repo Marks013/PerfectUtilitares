@@ -19,7 +19,7 @@ import { catalogPost, catalogRequest } from "./client";
 import { CatalogScope, useCatalogTask } from "./use-catalog-task";
 import { validCatalogEntry } from "./flow-model";
 
-type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: () => void; onClose: () => void };
+type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: (saved: EscalaWorkspace, date: string) => void; onClose: () => void };
 type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];
 
 const choiceKey = (entry: ShiftChoice) => `code:${entry.code}`;
@@ -144,15 +144,21 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       const result = await catalogPost<EscalaWorkspace>("/api/escalas/turnos", { action: "APPLY_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, ...choiceTarget(chosen), effectiveFrom: from, previewId: currentPreview.previewId, confirm: true }, signal);
       if (result.id !== workspace.id || result.revision !== workspace.revision + 1 || result.input?.branchCode !== workspace.input.branchCode) throw new Error("A gravação não foi confirmada. Atualize o planejamento antes de repetir.");
       return result;
-    }, () => { setPreview(null); restoreFocus(); onApplied(); }, { focusOnError: true });
+    }, saved => {
+      setPreview(null);
+      restoreFocus();
+      onApplied(saved, currentPreview.affected.map(day => day.date).sort()[0] ?? currentPreview.effectiveFrom);
+    }, { focusOnError: true });
   }
-  const originalId = from && rosterWorkShift(workspace.input, employee, from);
-  const original = employeeClockGroups(rosterShiftOptions(workspace.input.shifts, employee, from).filter(shift => !originalId || shift.id === originalId));
+  const savedDay = workspace.input.assignments.find(day => day.employeeId === employee.id && day.date === from && day.kind === "WORK");
+  const originalId = savedDay?.shiftId ?? (from && rosterWorkShift(workspace.input, employee, from));
+  const original = employeeClockGroups(originalId ? workspace.input.shifts.filter(shift => shift.id === originalId)
+    : rosterShiftOptions(workspace.input.shifts, employee, from));
   const details = chosen ? shiftTimeDetails(chosen.markings) : null;
   return <section className={panelClass} aria-label={`Atribuir turno cadastrado a ${employee.name}`}>
     <div className={styles.header}><div><h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Alterar horário</h3><p className={styles.muted}>{employee.registration} - {employee.name}</p></div><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => { restoreFocus(); onClose(); }}>Fechar</button></div>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} aria-label="Problemas na atribuição de turno" className={`${styles.errorText} ${styles.feedbackFocus}`}><p><strong>Confira a atribuição de turno</strong></p><p>{task.error}</p></div>}
-    <p className={styles.muted}><strong>{originalId ? "Horário atual na data inicial:" : "Horários de referência:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
+    <p className={styles.muted}><strong>{savedDay ? "Horário salvo na data inicial:" : "Horário de referência na data inicial:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
     <div className={styles.stackSmall} hidden={!enabled || showReview}>
       <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={until} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setFrom(event.target.value); }} />}</Field>
       <p className={styles.muted}>Escolha no catálogo global. O novo horário permanece até a próxima alteração ou o fim do vínculo. Folgas e dias protegidos são preservados.</p>
@@ -181,6 +187,8 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       <p><strong>Novo horário:</strong> {shiftTimeLabel(currentPreview.target.markings)}{details?.interval && ` · Intervalo ${details.interval}`}{details && ` · Total do dia ${details.total}`}</p>
       <p><strong>Nesta grade:</strong> {displayDate(from)} a {displayDate(currentPreview.effectiveUntil ?? until)}. {currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}</p>
       <p>{currentPreview.affected.length} {currentPreview.affected.length === 1 ? "dia" : "dias"} com troca · {currentPreview.preserved.length} {currentPreview.preserved.length === 1 ? "dia mantido" : "dias mantidos"}.</p>
+      {!currentPreview.affected.length && currentPreview.validationLevel === "FULL_SCHEDULE" && currentPreview.canApply &&
+        <p>Nenhum dia trabalhado pode ser alterado nessa vigência. O novo horário ficará como referência para os dias editáveis.</p>}
       {currentPreview.affected.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias afetados</summary><ul>{currentPreview.affected.map(day => <li key={day.date}>{displayDate(day.date)} · {day.previousCatalogCode ?? "Referência local"} → {day.nextCatalogCode ?? "Horário da filial"}</li>)}</ul></details>}
       {currentPreview.preserved.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias preservados</summary><ul>{currentPreview.preserved.map(day => <li key={`${day.date}:${day.reason}`}>{displayDate(day.date)} · {({ LOCKED: "Bloqueado", MANUAL: "Ajuste manual", ABSENCE: "Afastamento", OFF: "Folga", HOLIDAY: "Feriado", NO_SHIFT: "Sem turno" } as const)[day.reason]}</li>)}</ul></details>}
       {currentPreview.validationIssues.map(issue => <p className={styles.errorText} key={JSON.stringify(issue)}>{issue.message}</p>)}

@@ -29,7 +29,7 @@ import type { AbsenceCommand } from "./workspace-team-actions";
 
 export { CellEditor } from "./roster-editor";
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
   canSetFixedRest?: boolean; managedTeam?: boolean; published?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
@@ -37,6 +37,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   onOrderChange?: (order: EscalaDisplayOrder) => void;
   review?: EscalaRecoveryRequest; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void; onReviewEmployee?: (employeeId: string) => void; onReviewCoverage?: () => void; onUndo?: (previous: EscalaInput, applied: EscalaInput) => Promise<boolean>; active?: boolean;
   onSwap?: (employee: EscalaEmployee, effectiveFrom: string) => void; swapDisabled?: boolean;
+  hoursDate?: string; onHoursDateChange?: (date: string) => void;
   changeAbsence?: (command: AbsenceCommand) => Promise<boolean>;
   legacyAbsenceDays?: readonly [employeeId: string, date: string][];
   absenceEditDisabled?: boolean;
@@ -59,7 +60,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     && canChangeRosterDay(day, administrative, canUnlock, managedTeam) && (!fixedWeekend || day?.locked === true);
   const [localMode, setLocalMode] = useState<EscalaExportMode>(() => hoursOnly ? "hours" : input.generationMode === "REST_ONLY" ? "rest" : "both");
   const view = mode ?? (hoursOnly ? "hours" : localMode);
-  const [hoursDate, setHoursDate] = useState("");
+  const [localHoursDate, setLocalHoursDate] = useState("");
+  const consultedDate = hoursDate ?? localHoursDate;
   const [week, setWeek] = useState("");
   const [filter, setFilter] = useState("");
   const [sector, setSector] = useState("");
@@ -94,7 +96,12 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const presentation = useMemo(() => buildEscalaSchedule(input, restOmissions, published), [input, restOmissions, published]);
   const scheduleByEmployee = useMemo(() => new Map(presentation.people.map((person) => [person.employee.id, person])), [presentation]);
   const dateIndexes = useMemo(() => new Map(presentation.dates.map((date, index) => [date, index])), [presentation.dates]);
-  const currentDate = dates.includes(hoursDate) ? hoursDate : dates[0];
+  const currentDate = dates.includes(consultedDate) ? consultedDate : dates[0];
+  function selectHoursDate(date: string) {
+    if (onHoursDateChange) onHoursDateChange(date);
+    else setLocalHoursDate(date);
+    setSelected(null);
+  }
   const assignments = useMemo(() => new Map(input.assignments.map((day) => [`${day.employeeId}:${day.date}`, day])), [input.assignments]);
   const codes = useMemo(() => escalaShiftCodes(input), [input]);
   const coverageCache = useRef<{ input: EscalaInput; dates: string[]; sector: string; value: ReturnType<typeof rosterCoverageIssues> } | null>(null);
@@ -142,8 +149,9 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     setSector("");
     setWeek("");
     setSelected({ employeeId: review.employeeId, date: review.date });
-    setHoursDate(review.date);
-  }, [review, input.employees, dates, active]);
+    if (onHoursDateChange) onHoursDateChange(review.date);
+    else setLocalHoursDate(review.date);
+  }, [review, input.employees, dates, active, onHoursDateChange]);
   const selectedEmployee = selected && dates.includes(selected.date)
     ? restByEmployee.get(selected.employeeId) ?? input.employees.find((person) => person.id === selected.employeeId)
     : undefined;
@@ -241,7 +249,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           setSelected(null);
           setPage(0);
         }}><option value="schedule">Setor, cargo, horário, nome</option><option value="name">Setor, nome</option></select>}</Field>}
-        {mode === "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => { setHoursDate(event.target.value); setSelected(null); }}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
+        {mode === "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
         {mode === "rest" && weeks.length > 1 && <Field label="Semana">{(id) => <select id={id} className={controlClass} value={restDates === dates ? "" : week} onChange={event => { setWeek(event.target.value); setSelected(null); }}>
           <option value="">Período inteiro</option>
           {weeks.map(group => <option key={group[0]} value={group[0]}>{displayDate(group[0])} a {displayDate(group.at(-1) ?? group[0])}</option>)}
@@ -338,7 +346,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     {view !== "rest" && <details aria-labelledby="escala-hours-title" className={styles.disclosure} open={view === "hours" || undefined}>
       <summary id="escala-hours-title" className={styles.disclosureTrigger}>Escala de horários</summary>
       <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
-      {mode !== "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => { setHoursDate(event.target.value); setSelected(null); }}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
+      {mode !== "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
       <p className={styles.muted}>Horários deste planejamento na data escolhida. Pausas, folgas, afastamentos e pessoas sem horário fixo não entram na contagem por hora.</p>
       {displayedHours.length > 0 && <section className={styles.tableScroll}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the hours table independently.

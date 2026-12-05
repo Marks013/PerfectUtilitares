@@ -108,6 +108,9 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
           const existingShift = shifts.find(shift => shift.id === existing.shiftId);
           if (JSON.stringify([existing.kind, existingShift ? shiftSignature(existingShift) : ""]) !== signature)
             throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", "Uma alteração nesta proposta diverge de um dia já publicado em " + item.date + ". Confira a continuidade; nenhum planejamento foi sobrescrito.");
+          // An existing absence is already immutable during generation. Keep
+          // its provenance and stored lock flag when it matches the publication.
+          if (existing.kind === "ABSENCE") continue;
         }
         let shiftId: string | undefined;
         if (sourceShift) {

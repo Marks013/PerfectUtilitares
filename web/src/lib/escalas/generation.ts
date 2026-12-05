@@ -96,6 +96,8 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const savedWorkClocks = new Map<string, Set<string>>();
   const savedOrdinaryClocks = new Map<string, Set<string>>();
   const lockedWorkByEmployee = new Map<string, EscalaInput["assignments"]>();
+  const lockedClockIds = new Map<string, string[]>();
+  const commitmentsByEmployee = new Map<string, string[]>();
   const protectedWorkClocks = new Map<string, Set<string>>();
   const importedWorkByEmployee = new Map<string, EscalaInput["assignments"]>();
   const importedProtectedDays = importedPolicy.matchingEmployeeIds.size
@@ -103,12 +105,22 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const employeesWithEditableWork = new Set<string>();
   const originalPeople = new Map(input.employees.map(person => [person.id, person]));
   for (const day of input.assignments) {
+    if (day.locked || day.kind === "ABSENCE" || day.kind === "HOLIDAY") {
+      const ids = commitmentsByEmployee.get(day.employeeId) ?? [];
+      if (day.shiftId) ids.push(day.shiftId);
+      commitmentsByEmployee.set(day.employeeId, ids);
+    }
     if (input.generationMode === "REST_ONLY" && day.kind === "ABSENCE") {
       const absentDays = absentDaysByEmployee.get(day.employeeId) ?? new Set<string>();
       absentDays.add(day.date);
       absentDaysByEmployee.set(day.employeeId, absentDays);
     }
     if (day.kind !== "WORK" || !day.shiftId) continue;
+    if (day.locked) {
+      const ids = lockedClockIds.get(day.employeeId) ?? [];
+      ids.push(day.shiftId);
+      lockedClockIds.set(day.employeeId, ids);
+    }
     const clocks = savedWorkClocks.get(day.employeeId) ?? new Set<string>();
     clocks.add(day.shiftId);
     savedWorkClocks.set(day.employeeId, clocks);
@@ -253,7 +265,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     }
     const weekHours = weeks.filter(week => person.activeFrom <= week[week.length - 1] && (!person.activeUntil || person.activeUntil >= week[0]))
       .map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
-    const branchClock = fixedWeekendClockReference(input, person);
+    const branchClock = fixedWeekendClockReference(input, person, configured);
     const imported = branchClock ?? configured ?? importedShiftReference(person);
     const compatibleImport = Boolean(imported && weekHours.length && weekHours.every(week => paidMinutes(imported) === week * 12));
     // A legacy short-clock marker must not activate mixed hours only after the clock choice is frozen.
@@ -324,8 +336,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       const existing = shifts.get(fixed.id);
       if (existing && preparedShiftSignature(existing) !== preparedShiftSignature(fixed)) throw new EscalaError(422, "ESCALA_SHIFT_CONFLICT", "Dois horários têm o mesmo identificador e períodos diferentes. Confira os horários da filial antes de gerar.");
       if (!existing) shifts.set(fixed.id, fixed);
-      const lockedIds = input.assignments.filter(day => day.employeeId === person.id && day.locked && day.kind === "WORK")
-        .flatMap(day => day.shiftId ? [day.shiftId] : []);
+      const lockedIds = lockedClockIds.get(person.id) ?? [];
       const shiftIds = [...new Set([fixed.id, ...explicitReferences, ...(person.manualShiftOverrides?.length ? [] : lockedIds)])];
       if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "O horário importado e os dias bloqueados excedem 12 alternativas por pessoa. Confira os horários antes de gerar.");
       adaptedOptions.set(person.id, new Set([fixed.id]));
@@ -364,7 +375,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     if (!needsAdjustment) {
       const source = imported ?? allowed[0];
       if (!source || !imported && !allowed.some(shift => isAutomaticPreparedShift(shift) || isGeneratedMixed42Shift(shift.id))) return person;
-      const lockedIds = input.assignments.filter(day => day.employeeId === person.id && day.locked && day.kind === "WORK").flatMap(day => day.shiftId ? [day.shiftId] : []);
+      const lockedIds = lockedClockIds.get(person.id) ?? [];
       const compatible = allowed.filter(shift => targets.has(paidMinutes(shift)) || mixedWeeks && isMixed42LongShift(shift));
       const normal = compatible.filter(shift => !lockedIds.includes(shift.id));
       const saved = compatible.find(shift => shift.id === original.fixedImportedShiftId);
@@ -406,12 +417,11 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       shiftIds: stableCandidates.map(shift => shift.id),
       fixedImportedShiftId: !mixedWeeks && stableCandidates.length === 1
         ? stableCandidates[0].id : undefined } : preparedPerson;
-    const commitments = input.assignments.filter((item) => item.employeeId === person.id && (item.locked || item.kind === "ABSENCE" || item.kind === "HOLIDAY"));
     if (candidate.planningEnabled === false) {
       if (entryOnly) throw new EscalaError(422, "ESCALA_FIRST_ENTRY_CONFLICT", `A jornada de ${person.registration} · ${person.name} (${person.sector}) não cabe alterando apenas a primeira entrada. Confira o horário de referência. Intervalo, saída, bloqueios e afastamentos foram preservados.`);
       if (needsMealRepair) throw new EscalaError(422, "ESCALA_MEAL_REFERENCE_CONFLICT", "Não foi possível encaixar o intervalo nos limites configurados e antes do fechamento. Confira entrada, saída e intervalo da equipe; nenhum dado foi alterado.");
       if (mixedWeeks) throw new EscalaError(422, "ESCALA_MIXED_42_SHIFT_REQUIRED", `Não há horário diurno compatível com 9h de trabalho e 3h de intervalo para ${person.registration} · ${person.name} (${person.sector}). Confira a entrada ou a saída de referência, ou retire o setor da jornada mista. Nenhum registro foi alterado.`);
-      if (commitments.length) throw new EscalaError(422, "ESCALA_REFERENCE_REVIEW_REQUIRED", "Há um horário importado incompatível com a jornada 5×2 e dias bloqueados ou ausências já registrados. Confira as exceções da equipe antes de gerar; os registros foram preservados.");
+      if (commitmentsByEmployee.has(person.id)) throw new EscalaError(422, "ESCALA_REFERENCE_REVIEW_REQUIRED", "Há um horário importado incompatível com a jornada 5×2 e dias bloqueados ou ausências já registrados. Confira as exceções da equipe antes de gerar; os registros foram preservados.");
       throw new EscalaError(422, "ESCALA_REFERENCE_REVIEW_REQUIRED", `Não foi possível adaptar o horário de ${person.registration} · ${person.name} (${person.sector}) para a jornada escolhida. Ninguém foi excluído. Use Ajustar horários para manter a saída ou confira o horário individual; bloqueios e afastamentos permanecem preservados.`);
     }
     const proposedIds = new Set(candidate.shiftIds);
@@ -432,7 +442,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     }
     adjustedEmployeeIds.push(person.id);
     adaptedOptions.set(person.id, new Set(candidate.shiftIds));
-    const lockedShiftIds = commitments.flatMap((item) => item.shiftId ? [item.shiftId] : []);
+    const lockedShiftIds = commitmentsByEmployee.get(person.id) ?? [];
     // A locked clock is still in its assignment and shift definition. For this profile
     // it must not become an alternative on another, editable day.
     const shiftIds = [...new Set([...candidate.shiftIds, ...explicitReferences, ...(entryOnly || person.manualShiftOverrides?.length ? [] : lockedShiftIds)])];
@@ -440,8 +450,9 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     return { ...person, ...reference, planningEnabled: true, simulationDailyMinutes: candidate.simulationDailyMinutes, originalShiftIds: candidate.originalShiftIds, fixedImportedShiftId: candidate.fixedImportedShiftId, shiftIds };
   });
   const selected = selectMonthlyClockReferences(operationalEscalaInput({ ...input, employees: adjustedEmployees }), monthlyChoices).references;
+  const choicesByEmployee = new Map(monthlyChoices.map(choice => [choice.employeeId, choice]));
   adjustedEmployees = adjustedEmployees.map(person => {
-    const references = selected.get(person.id), choice = monthlyChoices.find(item => item.employeeId === person.id);
+    const references = selected.get(person.id), choice = choicesByEmployee.get(person.id);
     if (!references || !choice) return person;
     const baseline = new Set(choice.baseline.map(shift => shift.id));
     const shiftIds = [...new Set([...references.map(shift => shift.id), ...person.shiftIds.filter(id => !baseline.has(id))])];

@@ -73,6 +73,7 @@
   line-height: 1.5;
 }
 .detail ul { padding-inline-start: 1rem; list-style: disc; }
+.periodNote { color: var(--app-muted); }
 
 @media (max-width: 24rem) {
   .form > button { margin-block-start: 0; }

@@ -1,7 +1,6 @@
 import { refreshInformationalCoverage } from "./automatic-coverage";
 import { operationalDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
-import { EscalaError } from "./errors";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis, isHoursReferenceOnly } from "./hours-reference";
 import { assignmentKey } from "./manual-absence";
@@ -10,12 +9,7 @@ import { isOperationallyReusable } from "./roster-quality";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateSavedEscala } from "./validation";
 import { workforceClock } from "./workforce-clock";
-
-function clockConflict(day?: string) {
-  const affectedDay = day ? ` em ${day.split("-").reverse().join("/")}` : "";
-  return new EscalaError(409, "ESCALA_WORKFORCE_DRAFT_CONFLICT",
-    `O horário novo conflita com um dia de trabalho já preenchido${affectedDay}. Confira o horário da equipe. O rascunho foi preservado.`);
-}
+import { WorkforceDraftConflict } from "./workforce-conflict";
 
 /** A new reference may change a clock, but cannot silently remove a scheduled workday. */
 function restoreWorkDays(before: EscalaInput, projected: EscalaInput): EscalaInput {
@@ -31,7 +25,11 @@ function restoreWorkDays(before: EscalaInput, projected: EscalaInput): EscalaInp
     const clock = workforceClock(person, shifts) ?? (person.shiftIds.length === 1 ? shifts.get(person.shiftIds[0]) : undefined);
     const mode = effectiveScheduleMode(person);
     if (!visible.has(day.date) || !isEscalaPlanningParticipant(person) || mode === "UNTIMED" || mode === "MISSING"
-      || day.locked !== false || !clock) throw clockConflict(day.date);
+      || day.locked !== false || !clock) {
+      throw new WorkforceDraftConflict("O horário novo conflita com um dia de trabalho já preenchido.", {
+        reason: "PROTECTED_WORK", registration: person.registration, date: day.date,
+      });
+    }
     return [[key, { ...day, shiftId: clock.id }] as const];
   });
   if (!restored.length) return projected;
@@ -54,6 +52,9 @@ function pendingKeys(issues: readonly EscalaIssue[]) {
 }
 
 export function planWorkforceDraftUpdate(before: EscalaInput, projected: EscalaInput) {
+  if (before === projected) return {
+    input: before, impact: { addedEmployees: 0, removedEmployees: 0, updatedEmployees: 0, addedAbsences: 0, removedAbsences: 0, changedDays: 0, pendingDays: 0 },
+  };
   const input = restoreWorkDays(before, projected);
   const previousPeople = new Map(before.employees.map(person => [person.id, person]));
   const currentPeople = new Map(input.employees.map(person => [person.id, person]));
@@ -84,7 +85,11 @@ export function planWorkforceDraftUpdate(before: EscalaInput, projected: EscalaI
   if (input !== projected) {
     const priorErrors = new Set(beforeIssues.filter(issue => issue.severity === "ERROR").map(issueKey));
     const error = nextIssues.find(issue => issue.severity === "ERROR" && !priorErrors.has(issueKey(issue)));
-    if (error) throw clockConflict(error.date);
+    if (error) throw new WorkforceDraftConflict("O horário novo causaria uma inconsistência na escala preenchida.", {
+      reason: "NEW_RULE_VIOLATION", date: error.date, rule: error.code,
+      registration: error.employeeId ? currentPeople.get(error.employeeId)?.registration : undefined,
+      condition: error.message.slice(0, 480),
+    });
   }
   const beforePending = new Set(pendingKeys(beforeIssues));
   const pendingDays = pendingKeys(nextIssues).filter(key => !beforePending.has(key)).length;

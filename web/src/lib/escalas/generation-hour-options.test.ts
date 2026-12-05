@@ -3,6 +3,7 @@ import { newEmployee, newInput } from "../../components/escalas/workspace-model"
 import { prepareGeneration } from "./generation";
 import { paidMinutes } from "./generation-references";
 import { prepareRoster } from "./preparation";
+import { branchWorkforceClockId } from "./global-workforce-shift-rules";
 import type { EscalaInput } from "./types";
 
 const standardSegments: EscalaInput["shifts"][number]["segments"] = [
@@ -78,6 +79,22 @@ describe("stable endpoint selection in clock generation", () => {
     const original = structuredClone(input);
     expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_FIRST_ENTRY_CONFLICT" }));
     expect(input).toEqual(original);
+  });
+
+  it.each(["REST_ONLY", "DAYS_AND_HOURS"] as const)("usa o horário escolhido na Matriz em %s", generationMode => {
+    const input = fixture();
+    Object.assign(input, { branchCode: "01", branchName: "Matriz", generationMode });
+    const marks = ["08:00", "12:00", "13:00", "17:24"] as const;
+    const id = branchWorkforceClockId("01", marks);
+    const selected = { ...input.shifts[0], id, segments: input.shifts[0].segments.map((segment, i) =>
+      i === 2 ? { ...segment, end: 1044 } : segment) };
+    input.shifts.push(selected);
+    Object.assign(input.employees[0], { shiftIds: [id], originalShiftIds: [id], fixedImportedShiftId: id });
+
+    const prepared = prepareGeneration(input).input;
+
+    expect(prepared.employees[0]).toMatchObject({ fixedOffDays: [5, 6], fixedImportedShiftId: id });
+    expect(prepared.shifts.find(shift => shift.id === id)?.segments).toEqual(selected.segments);
   });
 
   it("mantém horário salvo sem apagar a alternativa da transição de 44h para 42h", () => {

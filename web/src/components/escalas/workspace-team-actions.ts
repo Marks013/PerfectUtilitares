@@ -11,11 +11,12 @@ export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbse
 export type CreateMonthOptions = { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string };
 export type CreateMonth = (branchCode: string, month: string, options?: CreateMonthOptions) => void;
 
-export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice }: {
+export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, shiftTarget, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice }: {
   workspaceId?: string;
   canCreate: boolean;
   canChangeTeam: boolean;
   absenceTarget?: () => Revision | null;
+  shiftTarget?: () => EscalaWorkspace | null;
   run: (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>) => Promise<void>;
   flushDraft: () => Promise<Revision | null>;
   acceptWorkspace: (value: EscalaWorkspace) => void;
@@ -91,10 +92,21 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     return confirmed;
   }
 
+  function acceptShiftSwap(before: EscalaWorkspace, saved: EscalaWorkspace) {
+    const current = shiftTarget?.();
+    if (!current || current.id !== before.id || current.revision !== before.revision
+      || saved.id !== current.id || saved.revision !== current.revision + 1
+      || saved.input.branchCode !== current.input.branchCode) return false;
+    acceptWorkspace(saved);
+    setNotice("Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência.");
+    return true;
+  }
+
   return {
     createApproved,
     createMonth,
     changeAbsence,
+    acceptShiftSwap,
     addEmployee: (enrollment: Required<EscalaEmployeeEnrollment>) => changeTeam({ action: "ADD_EMPLOYEE", ...enrollment }),
     removeEmployee: (employeeId: string) => changeTeam({ action: "REMOVE_EMPLOYEE", employeeId }),
   };

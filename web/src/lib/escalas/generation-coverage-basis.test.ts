@@ -38,6 +38,15 @@ describe("persisted staffing comparison basis", () => {
     expect(escalaInputSchema.safeParse(second).success).toBe(true);
     expect(input).toEqual(before);
   });
+
+  it("accepts an imposed Saturday closure without treating it as a paid holiday", () => {
+    const input = fixture();
+    input.restRulesVersion = 3;
+    input.policy.closedDates = ["2026-11-07"];
+    expect(validateEscalaProposal(input).valid).toBe(true);
+    expect(validateEscalaProposal({ ...input, policy: { ...input.policy, closedDates: [] } }).issues)
+      .toContainEqual(expect.objectContaining({ code: "SATURDAY_REST_FORBIDDEN", date: "2026-11-07" }));
+  });
   it("preserves the same ruler after weekday swaps, extra allowed shifts and JSONB property ordering", () => {
     const raw = fixture();
     raw.assignments = raw.assignments.map(day => day.date === "2026-11-05" ? { employeeId: day.employeeId, date: day.date, kind: "OFF" as const }

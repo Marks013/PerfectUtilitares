@@ -68,7 +68,7 @@ def december_holiday_rest_forbidden(policy, person, day, old=None):
 def saturday_rest_forbidden(policy, day, person=None, old=None):
     """Forbid newly chosen Saturday rests, not a person's imposed rest."""
     if (fixed_weekend_profile(policy) or policy.get('_restRulesVersion', 1) < 2
-            or date.fromisoformat(day).weekday() != 5):
+            or date.fromisoformat(day).weekday() != 5 or day in policy.get('closedDates', ())):
         return False
     if person is not None and 5 in person['fixedOffDays']:
         return False

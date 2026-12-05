@@ -199,15 +199,6 @@ export function validarJornadaManual(
   }
 
   if (
-    times.length === 2 &&
-    !validarLimiteDiario(duracaoMinutos, JORNADA_CONFIG.periodoMaximoHoras)
-  ) {
-    erros.push(
-      `Período total (${formatarDuracaoLegivel(duracaoMinutos)}) excede o limite diário de ${JORNADA_CONFIG.periodoMaximoHoras}h.`,
-    );
-  }
-
-  if (
     tipoDia === "sabado" &&
     duracaoMinutos !== JORNADA_CONFIG.complementoSabadoMinutos
   ) {
@@ -223,6 +214,12 @@ export function validarJornadaManual(
 
   if (!rule && !duracaoInvalidaParaDia) {
     erros.push(...createUnmatchedDurationMessages(rules, duracaoMinutos, tipoDia, periodos));
+  }
+
+  if (!validarLimiteDiario(duracaoMinutos, JORNADA_CONFIG.periodoMaximoHoras)) {
+    erros.push(
+      `Duração trabalhada (${formatarDuracaoLegivel(duracaoMinutos)}) excede o limite diário de ${JORNADA_CONFIG.periodoMaximoHoras}h.`,
+    );
   }
 
   if (rule) {

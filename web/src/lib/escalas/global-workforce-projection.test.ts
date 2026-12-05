@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { dateRange } from "./dates";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import { projectWorkforceForDraft } from "./global-workforce-draft";
 import { materializeEscalaWorkforceDraft } from "./global-workforce-projection";
 import { branchWorkforceClockId } from "./global-workforce-shift-rules";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
-import { manualCatalogShift } from "./shift-catalog/manual-override";
+import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 import { protectedRestFrom, validateEscalaProposal } from "./validation";
 import { workforceClock } from "./workforce-clock";
@@ -148,6 +149,18 @@ describe("projeção da base global no rascunho", () => {
     const again = materializeEscalaWorkforceDraft({ ...workspace, input: projected.input }, snapshot, projected.managedAbsenceKeys);
     expect(again.changed).toBe(false);
     expect(again.managedAbsenceKeys).toEqual(projected.managedAbsenceKeys);
+  });
+
+  it("does not replace existing marks or fill empty dates outside the imported schedule when updating the draft", () => {
+    const protectedMarks = [work(5), absence(6), off(7)];
+    const { workspace, snapshot } = fixture([...protectedMarks, off(15)]);
+    workspace.input.scheduleWorkbookDates = dateRange(day(13), day(31));
+    addAbsence(snapshot, 5, 5);
+    addAbsence(snapshot, 7, 8);
+    addAbsence(snapshot, 15, 15);
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, new Set([key(6)]), undefined, { preserveSavedWorkClocks: true });
+    expect(projected.input.assignments).toEqual([...protectedMarks, absence(15)]);
+    expect(projected.managedAbsenceKeys).toEqual(new Set([key(6), key(15)]));
   });
 
   it("preserva dias anteriores ao desligamento e não mantém atribuições após a data efetiva", () => {
@@ -309,8 +322,11 @@ describe("projeção da base global no rascunho", () => {
     expect(projected.input.needsRegeneration).toBe(true);
 
     for (const locked of [true, undefined]) {
-      workspace.input.assignments[0] = { ...work(2), locked };
-      expect(() => sync(workspace)).toThrow("não é compatível com o turno");
+      const protectedDay = { ...work(2), locked };
+      workspace.input.assignments[0] = protectedDay;
+      const next = sync(workspace).input;
+      expect(next.assignments).toEqual([protectedDay, off(3, true)]);
+      expect(next.employees[0]).toMatchObject({ fixedImportedShiftId: confirmed.id, shiftIds: [confirmed.id, shift.id] });
     }
     const matchingDay = { ...work(2), shiftId: equivalentOption.id, locked: true };
     workspace.input.assignments[0] = matchingDay;
@@ -324,6 +340,27 @@ describe("projeção da base global no rascunho", () => {
     const refreshed = sync({ ...workspace, input: afterAdaptation });
     expect(refreshed.input.employees[0]).toMatchObject({ fixedImportedShiftId: confirmed.id, role: "Coordenação", shiftIds: ["prep-adaptado"] });
     expect(refreshed.input.assignments).toEqual(afterAdaptation.assignments);
+  });
+
+  it("updates the confirmed default around a manual shift, preserving the selected dates", () => {
+    const { workspace, snapshot } = fixture();
+    const markings = ["08:15", "12:15", "00:00", "00:00"] as const;
+    const confirmed = manualCatalogShift({ shiftId: branchWorkforceClockId("01", markings), markings, catalogCode: null,
+      effectiveFrom: day(1), effectiveUntil: day(31) });
+    const manual = { shiftId: "manual", markings: ["08:30", "12:30", "00:00", "00:00"] as TurnoClockMarks,
+      catalogCode: null, effectiveFrom: day(2), effectiveUntil: day(2) };
+    const person = withManualShiftOverride(workspace.input.employees[0], manual);
+    const datedWork = { ...work(2), shiftId: manual.shiftId };
+    workspace.input = materializeManualShiftOverrides({ ...workspace.input, employees: [person], assignments: [datedWork, work(3)] });
+    snapshot.catalogs[0].shifts = [confirmed];
+    Object.assign(snapshot.people[0].employee, {
+      shiftIds: [confirmed.id], originalShiftIds: [confirmed.id], fixedImportedShiftId: confirmed.id,
+    });
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { preserveSavedWorkClocks: true });
+    expect(projected.input.employees[0]).toMatchObject({ manualShiftOverrides: [manual], manualShiftBaseIds: [confirmed.id],
+      fixedImportedShiftId: confirmed.id });
+    expect(projected.input.assignments).toEqual([datedWork]);
+    expect(workspace.input.assignments).toEqual([datedWork, work(3)]);
   });
 
   it.each(["DAYS_AND_HOURS", "HOURS_ONLY", "REST_ONLY"] as const)("conserva 8h24 preparadas em %s mesmo sem dia de trabalho salvo", generationMode => {
@@ -379,7 +416,9 @@ describe("projeção da base global no rascunho", () => {
     const days = [work(2), off(3, true), off(4)];
     const { workspace, snapshot } = fixture(days);
     snapshot.catalogs[0].shifts[0].segments[0].end++;
-    expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow("outra geometria");
+    expect(() => materializeEscalaWorkforceDraft(workspace, snapshot)).toThrow(expect.objectContaining({
+      context: expect.objectContaining({ reason: "SHIFT_ID_CONFLICT" }),
+    }));
     snapshot.catalogs[0].shifts[0].id = "novo-turno";
     snapshot.people[0].employee.shiftIds = ["novo-turno"];
     const projected = materializeEscalaWorkforceDraft(workspace, snapshot);

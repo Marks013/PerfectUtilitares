@@ -37,7 +37,17 @@ const snapshotSchema = z.object({
   catalogs: z.array(z.object({ branchCode: z.string().optional(), shifts: z.array(branchShift).optional() })),
   sourceCompanyCode: z.string().nullish(),
 });
-const mutationSchema = z.object({ revision, changed: z.boolean() });
+const mark = z.string().regex(/^\d{2}:\d{2}$/);
+const mutationSchema = z.object({
+  revision,
+  changed: z.boolean(),
+  catalogEntry: z.object({
+    code: z.number().int().min(1500),
+    name: z.string(),
+    markings: z.tuple([mark, mark, mark, mark]),
+  }).optional(),
+  clockRegistration: z.enum(["CREATED", "ADDED_TO_BRANCH", "ALREADY_AVAILABLE"]).optional(),
+});
 const previewSchema = z.object({
   preview: z.object({
     revision,
@@ -77,6 +87,7 @@ export type WorkforceSnapshot = z.infer<typeof snapshotSchema>;
 export type WorkforcePerson = z.infer<typeof personSchema>;
 export type WorkforceAbsence = z.infer<typeof absenceSchema>;
 export type WorkforceBranchShift = z.infer<typeof branchShift>;
+export type WorkforceMutation = z.infer<typeof mutationSchema>;
 export type WorkforceImportPreview = z.infer<typeof previewSchema>["preview"];
 export type WorkforceImportPurpose = "EMPLOYEES" | "ABSENCES" | "DEMOGRAPHICS";
 export type WorkforceRegistrationCorrection = { line: number; registration: string };

@@ -82,7 +82,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   if (!person.sector || !person.role) issue("ORGANIZATION_PENDING", "Informe setor e cargo antes da publicação.", undefined, "PENDING");
   if (!fixedWeekend && !person.fixedOffDays.includes(5) && enforceSaturdayRest && (input.restRulesVersion ?? 0) >= 2) for (const record of current) {
     const preserved = restProtection?.saturdayRests.has(assignmentKey(record)) ?? record.locked === true;
-    if (!preserved && record.kind === "OFF" && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
+    if (!preserved && record.kind === "OFF" && !closedDates.has(record.date) && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
       issue("SATURDAY_REST_FORBIDDEN", "A sugestão automática não pode criar uma folga comum de sábado. As folgas fixas ou bloqueadas já definidas são preservadas.", record.date);
   }
   if (!fixedWeekend && enforceRestSpacing) for (const date of regularRestQuality(input, person, current, restProtection?.lockedDays).longWindows.filter(date => !outsideWorkbook(date))) {
@@ -233,8 +233,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       (entry.date < input.startDate || entry.date > input.endDate) && (entry.kind === "WORK" || entry.kind === "DUTY")
       && entry.date >= first && entry.date <= last) : [];
     const boundaryDates = new Set(boundaryWork.map(entry => entry.date));
-    const boundaryMinutes = boundaryDates.size ? journeys.filter(journey => boundaryDates.has(journey.assignment.date))
-      .reduce((total, journey) => total + journey.minutes, 0) : 0;
+    const boundaryJourneys = boundaryDates.size ? journeys.filter(journey => boundaryDates.has(journey.assignment.date)) : [];
+    const boundaryMinutes = boundaryJourneys.reduce((total, journey) => total + journey.minutes, 0);
     const weeklyBudget = Math.max(0, Math.min(target, input.policy.weeklyLimit) * 60 - boundaryMinutes);
     if (!untimed && target > input.policy.weeklyLimit) issue("CONTRACT_LIMIT", "Carga contratual efetiva superior ao limite normativo cadastrado.", start);
     const weekPeriod = { periodEnd: week.at(-1) ?? start };
@@ -268,7 +268,13 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     }
     if (usesMixed42Week(input, person, start)) {
       const long = longByWeek.get(start) ?? 0;
-      if (long > 2 || (!limitedAvailability && !closedWeekdays && long !== 2)) issue("MIXED_42_WEEK", "Na jornada mista, a semana completa deve ter dois dias de 9h e três de 8h; em semanas com afastamento ou feriado fechado, não ultrapasse dois dias de 9h.", start);
+      const boundaryLong = boundaryJourneys.filter(journey => isMixed42LongShift(journey.shift)).length;
+      if (long > Math.max(0, 2 - boundaryLong)) {
+        const neighboring = boundaryLong ? " A contagem inclui os dias de 9h já registrados no período vizinho." : "";
+        issue("MIXED_42_WEEK", `A jornada mista permite até dois dias de 9h na mesma semana.${neighboring}`, start, "ERROR", weekPeriod);
+      } else if (!limitedAvailability && !closedWeekdays && long < 2) {
+        issue("MIXED_42_WEEK", "A semana completa da jornada mista deve ter dois dias de 9h e três de 8h.", start, "ERROR", weekPeriod);
+      }
     }
     const maxWork = Math.max(0, 5 - boundaryWork.length);
     const wrongDistribution = !fixedWeekend && enforceRestCount && (work !== expectedWork || offs.length !== expectedOff);

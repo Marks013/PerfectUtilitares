@@ -23,7 +23,7 @@ from planning_calendar import (ICARAIMA_DECEMBER_CLOSING_WEEK, icaraima_december
                                planning_week_start, planning_week_starts_on, planning_weeks)
 from optimization import ImprovementContext, RestPresenceCell, Snapshot, improve, improve_sector_presence, remember
 from rest_quality import build_rest_quality, mutable_rest, person_records, visible_month
-from policy_reference import CCT_FROM, CCT_PROFILE, CCT_UNTIL, REFERENCE, TRANSITION_40_DATE, TRANSITION_42_DATE
+from policy_reference import REFERENCE, TRANSITION_40_DATE, TRANSITION_42_DATE
 from runtime_settings import (MAX_SECONDS, RANDOM_SEED, REST_PAIR_PROCESS_TIMEOUT_SECONDS,
                               REST_PAIR_SEARCH_SECONDS)
 from sunday_peak import build_sunday_peaks
@@ -301,27 +301,6 @@ def sunday_limit(person, day="2026-12-13"):
     return min(person["maxConsecutiveSundays"], protected)
 
 
-def reviewed_document(document, day, identifier):
-    return (isinstance(document, dict) and document.get("reviewed") is True
-            and isinstance(document.get(identifier), str) and bool(document[identifier].strip())
-            and isinstance(document.get("reviewedBy"), str) and bool(document["reviewedBy"].strip())
-            and isinstance(document.get("validFrom"), str) and isinstance(document.get("validUntil"), str)
-            and len(document["validFrom"]) == 10 and len(document["validUntil"]) == 10
-            and document["validFrom"] <= day <= document["validUntil"])
-
-
-def certificate_authorizes(policy, day, scope):
-    document = policy.get("operationalCertificate")
-    return (CCT_FROM <= day <= CCT_UNTIL and reviewed_document(document, day, "identifier")
-            and document.get(scope) is True)
-
-
-def cct_admissible(shift, policy, day):
-    # Documentary references do not block drafts or internal publication.
-    # Explicit operational limits remain enforced by admissible().
-    return True
-
-
 def maximum_meal_minutes(policy, day):
     document = policy.get('mealIntervalAgreement')
     maximum = document.get('maximumMinutes') if isinstance(document, dict) else None
@@ -369,8 +348,6 @@ def admissible(shift, policy, day, mixed_42=False):
     if not long_turn and paid > min(policy["dailyLimitMinutes"], ceiling):
         return False
     if paid > 480 and not policy["compensationAuthorized"] and not policy.get("_simulation"):
-        return False
-    if not cct_admissible(shift, policy, day):
         return False
     first, last = shift["segments"][0]["start"], shift["segments"][-1]["end"]
     meals = [s["end"] - s["start"] for s in shift["segments"]
@@ -508,6 +485,7 @@ def _solve(data, control=None, started=None):
     mixed_people = set()
     shifts = {s["id"]: s for s in data["shifts"]}
     metrics = {key: shift_metrics(value) for key, value in shifts.items()}
+    mixed_long_shifts = {sid for sid, shift in shifts.items() if _is_mixed_42_long_shift(shift)}
     closing = data.get('storeClosingMinutes')
     beyond_closing = {sid for sid, shift in shifts.items() if any(
         segment['start'] < 0 or segment['end'] > closing for segment in shift['segments'])} if closing is not None else set()
@@ -710,10 +688,11 @@ def _solve(data, control=None, started=None):
                                     and all(day in group and day in current_dates for day in icaraima_rests))
             if icaraima_rests and (tuple(group) == ICARAIMA_DECEMBER_CLOSING_WEEK or reduced_closing_week) and not absences:
                 conflicts.track(model.add(sum(off[pid, day] for day in icaraima_rests) == 1), "REST")
-            if absences or closed_weekdays or len(week['dates']) < 7:
-                if week['startDate'] in mixed_days:
-                    model.add(sum(v for d in group for s, v in choices[pid, d].items()
-                                  if metrics[s][0] == 540) <= 2)
+            if group and week['startDate'] in mixed_days:
+                boundary_long = sum(a['kind'] == 'WORK' and a.get('shiftId') in mixed_long_shifts
+                                    for a in boundary_work)
+                conflicts.track(model.add(sum(v for d in group for s, v in choices[pid, d].items()
+                                              if s in mixed_long_shifts) <= max(0, 2 - boundary_long)), "WEEKLY_MINUTES")
             if not untimed:
                 conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                 <= max(0, min(effective_weekly_minutes(person, week['endDate'], policy["_simulation"]),
@@ -1519,21 +1498,6 @@ def _variable_rest_streaks(model, person, dates, off, prior, active, baseline, p
             continue  # Fully imposed OFFs and historical-only windows remain intact.
         terms = [off.get((pid, day), int(prior.get(day, {}).get('kind') == 'OFF')) for day in window]
         model.add(sum(terms) <= 2)
-
-
-def _rest_spacing(model, employees, dates, off, baseline, history, policy, values):
-    """Compatibility entrypoint exercising the production rest-quality builder."""
-    participants = [{**person, 'history': [{'date': day, **entry}
-                     for day, entry in history.get(person['id'], {}).items()]}
-                    for person in employees]
-    data = {'startDate': dates[0], 'endDate': dates[-1], 'policy': policy,
-            'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY'),
-            **({'periodMode': policy['_periodMode']} if policy.get('_periodMode') else {}),
-            'employees': participants, 'assignments': [{'employeeId': pid, 'date': day, **entry}
-                for (pid, day), entry in baseline.items()]}
-    quality = build_rest_quality(model, data, participants, off, values,
-                                 [[person['id'] for person in participants]])
-    return [term for terms in quality['people'].values() for term in terms], quality['people']
 
 
 def _streaks(model, person, dates, work, off, prior, active, policy, baseline=None):

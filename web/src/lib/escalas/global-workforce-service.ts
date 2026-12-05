@@ -253,7 +253,8 @@ function appendBranchClock(snapshot: EscalaWorkforceSnapshot, catalog: ReturnTyp
     throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT", "O horário conflita com uma referência existente da filial.");
   }
   validateBranchWorkforceShift(shift, today);
-  if (existing || !canonical && catalog.shifts.some(sameClock)) return { snapshot, shift: existing ?? shift };
+  const registered = existing ?? (!canonical ? catalog.shifts.find(sameClock) : undefined);
+  if (registered) return { snapshot, shift: registered };
   // A foreign/imported ID is not an authority for approval. Keep its historical
   // references, and create at most one context-bound alias for active choices.
   if (catalog.shifts.length >= 120) {
@@ -369,7 +370,12 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
       if (!entry) throw new EscalaError(409, "TURNO_CATALOG_CHANGED", "Não foi possível confirmar o código permanente. Nenhum horário foi cadastrado.");
       const next = appendBranchClock(current.snapshot, catalog, entry.markings, entry.code).snapshot;
       const result = await persistChange(tx, actor, current, next, command.action, { branchCode: command.branchCode });
-      return { ...result, changed: result.changed || createdCount > 0 };
+      return {
+        ...result,
+        changed: result.changed || createdCount > 0,
+        catalogEntry: entry,
+        clockRegistration: createdCount > 0 ? "CREATED" as const : result.changed ? "ADDED_TO_BRANCH" as const : "ALREADY_AVAILABLE" as const,
+      };
     }
     if (command.action === "CREATE_PERSON") {
       return persistChange(tx, actor, current, addWorkforcePerson(current.snapshot, command), command.action, { branchCode: command.branchCode });

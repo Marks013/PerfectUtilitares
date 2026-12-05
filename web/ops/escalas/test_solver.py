@@ -5,7 +5,7 @@ from unittest.mock import patch
 from datetime import date, timedelta
 from ortools.sat.python import cp_model
 
-from solver import _civil_rest, _feasibility_hints, admissible, certificate_authorizes, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
+from solver import _civil_rest, _feasibility_hints, admissible, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
 from weekend_balance import weekend_objectives
 
 
@@ -715,16 +715,6 @@ class SolverTests(unittest.TestCase):
                               holidayDates=["2026-11-02"], holidayRestAllowed=True)
         data["assignments"] = [{"employeeId": "p0", "date": "2026-11-02", "kind": "OFF", "locked": True}]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
-
-    def test_certificate_cannot_extend_expired_cct_validity(self):
-        policy = fixture(40)["policy"]
-        policy["operationalCertificate"] = {
-            "identifier": "Certidão de cenário", "validFrom": "2026-01-01", "validUntil": "2028-12-31",
-            "reviewedBy": "DP", "reviewed": True, "sundays": True, "holidays": True, "after20": True,
-        }
-        self.assertTrue(certificate_authorizes(policy, "2027-05-31", "after20"))
-        self.assertFalse(certificate_authorizes(policy, "2027-06-01", "after20"))
-        self.assertFalse(certificate_authorizes(policy, "2026-05-31", "after20"))
 
     def test_incompatible_shift_is_not_filled_with_extra_day(self):
         data = fixture(40)

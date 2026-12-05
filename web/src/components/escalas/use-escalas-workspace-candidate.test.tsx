@@ -259,6 +259,18 @@ it("keeps the saved January roster through a preview conflict and requires a fre
   expect(current.problem).toBeNull();
 });
 
+it("accepts an idempotent workforce update without announcing a new revision", async () => {
+  const saved = januaryBig();
+  saved.workforce = { needsSync: true };
+  await open(saved.id);
+  current.previewWorkforceUpdate(); await settle();
+  pendingSync = Promise.resolve({ status: 200, body: { ...saved, workforce: { needsSync: false } } });
+  current.applyWorkforceUpdate(); await settle();
+  expect(current.workspace).toMatchObject({ id: saved.id, revision: saved.revision, workforce: { needsSync: false } });
+  expect(current.notice).toBe("A equipe já está atualizada nesta revisão.");
+  expect(current.problem).toBeNull();
+});
+
 it("opens an existing month for a scoped operator without updating it until confirmation", async () => {
   const saved = januaryBig();
   saved.workforce = { needsSync: true };
