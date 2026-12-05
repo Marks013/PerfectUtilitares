@@ -1,6 +1,7 @@
 "use client";
 
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
 import styles from "./escalas.module.css";
 
@@ -160,7 +161,7 @@ export function EmployeeEditor({
           {(id, accessibility) => (
             <select
               id={id} {...accessibility}
-              value={draft.weeklyHours}
+              value={hasFpre136FortyHourWeek(draft) ? 40 : draft.weeklyHours}
               onChange={(event) => change("weeklyHours", Number(event.target.value) as WeeklyHours)}
               className={controlClass}
             >
@@ -545,7 +546,7 @@ export function Employees({
                   ? "Sem horário fixo · folgas planejadas"
                   : employee.scheduleMode === "UNTIMED"
                   ? "ENC · sem horário fixo · folgas planejadas"
-                  : `referência ${employee.weeklyHours}h`}
+                  : `referência ${hasFpre136FortyHourWeek(employee) ? 40 : employee.weeklyHours}h`}
                 {employee.maxConsecutiveSundays > 1 && employee.sundayRestRule !== "COMMERCE" &&
                   " · domingos: enquadramento pendente"}
                 {employee.planningEnabled === false && " · fora do planejamento"}

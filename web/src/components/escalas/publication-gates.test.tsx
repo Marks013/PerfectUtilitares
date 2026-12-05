@@ -223,4 +223,19 @@ describe("publication accessibility guidance", () => {
     expect(published).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
     expect(render({ workspace: frozen, outdated: true })).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
   });
+
+  it("offers a clearly marked draft PDF while keeping XLSX and publication blocked", () => {
+    const workspace = fixture();
+    workspace.input.needsRegeneration = true;
+    if (!workspace.validation) throw new Error("Expected synthetic validation");
+    workspace.validation = { ...workspace.validation, valid: false, readyToPublish: false, issues: [
+      { code: "WEEKLY_LIMIT", message: "Jornada de referência acima do limite.", severity: "ERROR" },
+    ] };
+    const html = render({ workspace, outdated: true });
+    expect(html).toContain("Rascunho para conferência.");
+    expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF do rascunho<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Gerar XLSX<\/button>/);
+    expect(approval(html)).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
+    expect(render({ workspace, outdated: true, anonymous: true })).not.toContain("PDF do rascunho");
+  });
 });

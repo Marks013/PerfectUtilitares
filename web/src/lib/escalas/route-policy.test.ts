@@ -215,6 +215,13 @@ describe("Escalas route authorization contract, before handler integration", () 
       });
     }
   });
+  it("requires branch read and PDF export access for the team vacation report", () => {
+    const request = { route: `${root}/vacation-report`, method: "GET" };
+    expect(hasCapabilities(request)).toBe(true);
+    expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
+    expect(hasCapabilities(request, operator(["export.schedule.pdf"]))).toBe(false);
+    expect(hasCapabilities(request, operator(), "07")).toBe(false);
+  });
 
   it("requires administration and an owned, checked manifest to make codes permanent", () => {
     const command = { route: `${root}/turnos/export/manifest`, method: "POST", action: "FINALIZE_CODES" };
@@ -315,6 +322,7 @@ describe("closed inventory of the current route files and literal action schemas
       ["turnos/opcoes", ["GET"], ["POST", "PATCH", "DELETE"]],
       ["export", ["GET"], ["POST"]],
       ["operational-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
+      ["vacation-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["turnos/export/manifest", ["POST"], ["GET", "PATCH", "DELETE"]],
       ["turnos/export", ["GET"], ["POST", "PATCH", "DELETE"]],
     ];

@@ -7,6 +7,7 @@ import { sortEmployees } from "./order";
 import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { hasPreparedReducedClock, reducedClockMinutes } from "./reduced-clock";
 import { fixedBoundaryReservations } from "./boundary";
+import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { validateEmployee } from "./validation-employee";
 import { validateCoverage, validateJourney, validateUntimedDuty, workJourney, type WorkJourney } from "./validation-time";
 import { CCT_FROM, CCT_UNTIL, SUPERMARKET_CCT, transitionWeeks, usesMixed42, usesMixed42Week } from "./labor-rules";
@@ -54,7 +55,8 @@ export function validateEscala(rawInput: EscalaInput, options: {
   const shiftsById = new Map(raw.shifts.map(shift => [shift.id, shift]));
   const operational = options.publishedSnapshot ? raw : { ...raw, employees: raw.employees.map(person => {
     if (!isEscalaPlanningParticipant(person)) return person;
-    const eligible = person.planningEnabled === false ? applyRestEligibility(person) : person;
+    const reference = hasFpre136FortyHourWeek(person) && person.weeklyHours !== 40 ? { ...person, weeklyHours: 40 as const } : person;
+    const eligible = reference.planningEnabled === false ? applyRestEligibility(reference) : reference;
     const minutes = reducedClockMinutes(eligible, shiftsById);
     return minutes === undefined || minutes === eligible.simulationDailyMinutes ? eligible : { ...eligible, simulationDailyMinutes: minutes };
   }) };
@@ -75,7 +77,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
     message: "Jornada mista para negociação: 3 dias de 8h e 2 de 9h com intervalo de 3h nos dias longos. Use como rascunho; esta opção não confirma o acordo nem libera a publicação.",
   });
   if (input.policy.maxConsecutiveWorkDays > 5) issues.push({ code: "FIVE_BY_TWO_POLICY_OUTDATED", severity: "PENDING", message: "Este planejamento usa o limite antigo de 6 dias consecutivos. O modelo 5×2 agora permite no máximo 5, inclusive entre semanas e meses. Gere e aplique uma nova proposta para atualizar a grade; os dias salvos não foram alterados." });
-  if (input.needsRegeneration) issues.push({ code: "SCENARIO_OUTDATED", severity: "PENDING", message: "O cenário foi alterado após a geração da grade. Gere e aplique uma nova proposta antes de exportar ou aprovar." });
+  if (input.needsRegeneration) issues.push({ code: "SCENARIO_OUTDATED", severity: "PENDING", message: "A proposta está desatualizada. Gere e aplique uma nova proposta antes da aprovação interna." });
   if (!input.employees.length) issues.push({ code: "EMPLOYEES_PENDING", severity: "PENDING", message: "Cadastre os colaboradores da filial." });
   else if (!input.employees.some((person) => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate))) issues.push({ code: "ACTIVE_EMPLOYEES_PENDING", severity: "PENDING", message: "Nenhum colaborador está incluído na geração neste período." });
   if (!input.shifts.length && input.employees.some((person) => person.planningEnabled !== false && (person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING"))) issues.push({ code: "SHIFTS_PENDING", severity: "PENDING", message: "Cadastre os horários permitidos antes de gerar a escala." });

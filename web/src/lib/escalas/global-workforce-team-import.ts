@@ -72,7 +72,10 @@ function updateExisting(
       role: source.role,
       activeFrom: employee.activeFrom || source.activeFrom,
       sex: employee.sex ?? source.sex,
-      ...(employee.weeklyHoursMode === "INDIVIDUAL" ? {} : { weeklyHours: source.weeklyHours }),
+      ...(employee.weeklyHoursMode === "INDIVIDUAL" ? {} : {
+        weeklyHours: source.weeklyHours,
+        ...(source.weeklyHoursMode === "INDIVIDUAL" ? { weeklyHoursMode: source.weeklyHoursMode } : {}),
+      }),
       leadership: branchCode === previous.branchCode && employee.leadership?.source === "MANUAL" ? employee.leadership : source.leadership,
       // An identical official clock is not a request to undo an explicit local choice.
       shiftIds: retainChosenClock ? employee.shiftIds : source.shiftIds,

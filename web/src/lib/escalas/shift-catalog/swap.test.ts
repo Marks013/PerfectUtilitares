@@ -3,6 +3,7 @@ import { applyTurnoSwap, previewTurnoSwap } from "./swap";
 import type { EscalaAssignment, EscalaInput } from "../types";
 import { assertEscalaOperationalInput } from "../operational-input-policy";
 import { escalaInputSchema } from "../schema";
+import { buildEscalaSchedule } from "../presentation";
 vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(), requireEscalaCapability: async () => undefined }));
 
 const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn() }));
@@ -233,6 +234,34 @@ describe("employee turn swap", () => {
     expect(state.save.mock.calls[0][3].employees[0]).toMatchObject({ sourceSchedule: source,
       manualShiftOverrides: [expect.objectContaining({ catalogCode: 1500, shiftId: "catalog-1500" })] });
     expect(state.save.mock.calls[0][3].assignments).toEqual([]);
+  });
+  it("saves a different 8h clock in a 42h branch and projects both actual clocks for reports", async () => {
+    const source = { report: "FPRE136", code: "X", description: "40h", weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00 / 00:00-00:00" };
+    const days = ["14", "15", "16", "17", "18", "19", "20"].map((day, index): EscalaAssignment => ({
+      employeeId: "e1", date: "2026-12-" + day, locked: false, ...(index < 5 ? { kind: "WORK", shiftId: "old" } : { kind: "OFF" }),
+    }));
+    const plan = current(source, days);
+    const input = escalaInputSchema.parse({ ...plan.input, branchName: "MATRIZ", defaultWeeklyHours: 42,
+      employees: [{ ...plan.input.employees[0], weeklyHours: 42, weeklyHoursMode: "BRANCH", scheduleMode: "TIMED" }] });
+    const { validateEscala } = await vi.importActual<typeof import("../validation")>("../validation");
+    state.validate.mockImplementation(validateEscala);
+    state.parse.mockImplementation(value => escalaInputSchema.parse(value));
+    state.get.mockResolvedValue({ ...plan, input });
+    const scope = { ...request, effectiveFrom: "2026-12-16", effectiveUntil: "2026-12-20" };
+    state.entry.mockResolvedValueOnce({ code: 1500, markings: ["08:00", "12:00", "13:00", "17:24"], name: "8h24" });
+    expect(await previewTurnoSwap(actor, scope)).toMatchObject({ canApply: false, validationIssues: expect.arrayContaining([
+      expect.objectContaining({ code: "MANUAL_SHIFT_WEEKLY_HOURS" }),
+    ]) });
+    const preview = await previewTurnoSwap(actor, scope);
+    expect(preview).toMatchObject({ canApply: true, affected: expect.arrayContaining([expect.objectContaining({ date: "2026-12-16" })]) });
+    await applyTurnoSwap(actor, { ...scope, previewId: preview.previewId, confirm: true });
+    const saved = state.save.mock.calls[0][3] as EscalaInput;
+    expect(saved.assignments).toEqual(days.map((day, index) => index >= 2 && index < 5 ? { ...day, shiftId: "catalog-1500" } : day));
+    const variants = buildEscalaSchedule(saved).restPeople[0].proposedVariants;
+    expect(variants).toEqual(expect.arrayContaining([
+      expect.objectContaining({ shiftId: "old", daily: "08:00", dates: ["2026-12-14", "2026-12-15"] }),
+      expect.objectContaining({ shiftId: "catalog-1500", daily: "08:00", dates: ["2026-12-16", "2026-12-17", "2026-12-18"] }),
+    ]));
   });
   it("saves a nominal clock change on a previously excluded short import with the real schema", async () => {
     const source = { report: "FPRE136", code: "X", description: "Original 4h", weekday: "07:00-11:00", saturday: "00:00-00:00" };

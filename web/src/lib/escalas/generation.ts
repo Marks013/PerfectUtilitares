@@ -1,11 +1,12 @@
 import { EscalaError } from "./errors";
+import { RestOnlyClockRequired } from "./rest-only-clock-error";
 import { applyBranchRestCalendar, applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { fixedRestConfigurationError } from "./fixed-rest";
 import { applyLocalHolidayCalendar, assertHolidayLocks } from "./calendar";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { retainCoverageReference } from "./automatic-coverage";
 import { applyRestEligibility, isAdministrativeEscalaSector, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput, shortFpre136Minutes } from "./eligibility";
-import { effectiveScheduleMode } from "./fpre136-schedule";
+import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { assertImportedClockSuggestionAllowed } from "./generation-readiness";
 import { dateRange, dayOfWeek, planningWeekDates, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
@@ -78,6 +79,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const entryOnly = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
   const workbookHistory = workbookHistoryDates(input);
   const optionalHistoryEnd = [...workbookOptionalHistoryDates(input)].at(-1);
+  const restClockHistoryEnd = input.generationMode === "REST_ONLY" ? optionalHistoryEnd : undefined;
   // Narrower workbook selections still keep 13–31 as the transition planning period.
   const outsideWorkbookTransition = (person: EscalaEmployee) => optionalHistoryEnd !== undefined
     && (person.activeFrom > input.endDate || Boolean(person.activeUntil && person.activeUntil <= optionalHistoryEnd));
@@ -263,7 +265,12 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       if (shiftIds.length > 12) throw new EscalaError(422, "ESCALA_SHIFT_OPTIONS_LIMIT", "A referência reduzida e os horários da grade excedem 12 alternativas.");
       return { ...reduced, shiftIds, ...(person.manualShiftOverrides?.length ? { manualShiftBaseIds: shiftIds } : {}) };
     }
-    const weekHours = weeks.filter(week => person.activeFrom <= week[week.length - 1] && (!person.activeUntil || person.activeUntil >= week[0]))
+    // A saved December prefix uses its recorded clocks and requires no selectable clock for those weeks.
+    const weekHours = weeks.filter(week => {
+      const end = week[week.length - 1];
+      return (!restClockHistoryEnd || end > restClockHistoryEnd)
+        && person.activeFrom <= end && (!person.activeUntil || person.activeUntil >= week[0]);
+    })
       .map(week => effectiveWeeklyHours({ weeklyHours: hours }, week[0], input));
     const branchClock = fixedWeekendClockReference(input, person, configured);
     const imported = branchClock ?? configured ?? importedShiftReference(person);
@@ -290,9 +297,10 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       throw new EscalaError(422, "ESCALA_CLOSING_LOCK_CONFLICT", `Há um dia bloqueado com saída após ${storeClosingLabel(input)}. Ajuste esse horário ou desbloqueie o dia antes de gerar. O registro foi preservado.`);
     }
     // Five matching workdays prove compatibility with this scenario, not the original employment contract.
+    const fixedForty = hasFpre136FortyHourWeek(person);
     const usesBaseReference = !person.manualShiftOverrides?.length || dates.some(date =>
       (entryOnly || !workbookHistory.has(date)) && date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil) && !manualShiftAt(person, date));
-    if (!entryOnly && !usesBaseReference) {
+    if ((!entryOnly || fixedForty) && !usesBaseReference) {
       // Historical work keeps its own clock. Every other date uses the dated
       // choice, so do not adapt the saved base or add automatic alternatives.
       manualOnlyEmployees.add(person.id);
@@ -303,27 +311,36 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       && allowed.some(shift => preparedShiftSignature(shift) === preparedShiftSignature(imported) || isAutomaticPreparedShift(shift))) {
       throw new EscalaError(422, "ESCALA_IMPORTED_MEAL_CONFLICT", "O horário importado já corresponde à jornada escolhida, mas o intervalo excede o máximo configurado. Ele não foi alterado. Confira o horário individual ou a configuração documentada do intervalo antes de gerar.");
     }
-    if (input.generationMode === "REST_ONLY") {
+    if (input.generationMode === "REST_ONLY" || fixedForty) {
       // Only select an existing reference. Rebalancing blocks, moving clocks, or
       // converting a 6×1 journey are hour changes and require the other mode.
       const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
-        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift)));
+        && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift))
+        && (!fixedForty || targets.has(paidMinutes(shift))));
       // An explicitly selected normal clock is not interchangeable with legacy
       // references of the same duration. A dated/manual or mixed regime has its own domain.
-      const confirmed = !entryOnly && !mixedWeeks && configured?.id === original.fixedImportedShiftId ? configured : undefined;
+      const confirmed = (!entryOnly || fixedForty) && !mixedWeeks && configured?.id === original.fixedImportedShiftId ? configured : undefined;
       const active = (id: string | undefined) => usable.find(shift => shift.id === id && targets.has(paidMinutes(shift)));
-      if (usesBaseReference && confirmed && !active(confirmed.id)) {
+      const incompatibleConfirmed = usesBaseReference && confirmed && !active(confirmed.id);
+      const missingTarget = usesBaseReference && ([...targets].some(target => !usable.some(shift => paidMinutes(shift) === target))
+        || mixedWeeks && !usable.some(isMixed42LongShift));
+      if (fixedForty && input.generationMode !== "REST_ONLY" && (incompatibleConfirmed || missingTarget)) {
+        throw new EscalaError(422, "ESCALA_IMPORTED_CLOCK_CONFLICT",
+          "A jornada individual de 40h precisa de um horário válido de 8h cadastrado na equipe. Nenhum horário foi modificado.");
+      }
+      if (incompatibleConfirmed) {
         throw new EscalaError(422, "ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT",
           `O horário confirmado de ${person.registration} · ${person.name} é incompatível com a jornada, os intervalos ou o fechamento deste período. Corrija esse horário na equipe antes de gerar. Nenhum horário foi trocado.`);
       }
-      if (usesBaseReference && ([...targets].some(target => !usable.some(shift => paidMinutes(shift) === target))
-        || mixedWeeks && !usable.some(isMixed42LongShift))) {
-        throw new EscalaError(422, "ESCALA_REST_ONLY_CLOCK_REQUIRED",
-          `Não há horário cadastrado compatível para ${person.registration} · ${person.name}. Ajuste o horário na equipe ou escolha “Folgas e horários”. Nenhum horário foi modificado.`);
+      if (missingTarget) {
+        throw new RestOnlyClockRequired({ employeeId: person.id, registration: person.registration,
+          requiredMinutes: mixedWeeks ? [...targets, 540] : [...targets],
+          availableMinutes: [...new Set(allowed.map(paidMinutes))], fixedWeekend: entryOnly });
       }
       const saved = savedOrdinaryClocks.get(person.id);
       const preferred = active(original.fixedImportedShiftId) ?? (saved?.size === 1 ? active([...saved][0]) : undefined)
-        ?? (imported && usable.find(shift => targets.has(paidMinutes(shift)) && (branchClock || preparedShiftSignature(shift) === preparedShiftSignature(imported))));
+        ?? (imported && usable.find(shift => targets.has(paidMinutes(shift)) && (branchClock || preparedShiftSignature(shift) === preparedShiftSignature(imported))))
+        ?? (fixedForty ? usable[0] : undefined);
       const usablePerson = { ...person, ...reference, shiftIds: usable.map(shift => shift.id) };
       return { ...(branchClock ? usablePerson : restOnlyReferences(usablePerson, shifts)),
         fixedImportedShiftId: !mixedWeeks && targets.size === 1 ? preferred?.id : undefined };

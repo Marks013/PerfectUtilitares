@@ -3,7 +3,7 @@ import { TURNO_EXPORT_FORMATS } from "./shift-catalog/domain";
 
 export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas", "/api/escalas/access/session", "/api/escalas/import", "/api/escalas/turnos",
-  "/api/escalas/export", "/api/escalas/operational-report",
+  "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report",
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
   "/api/escalas/workforce",
@@ -212,6 +212,10 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
   }
   if (request.route === "/api/escalas/operational-report") return request.method === "GET"
     ? resource("report.analytics", ["workspace.read", "schedule.generate"], "workspace", ["canonical-resource", "current-revision", "hours-only-state", "authorization-recheck"])
+    : denied("UNKNOWN_METHOD");
+  if (request.route === "/api/escalas/vacation-report") return request.method === "GET"
+    ? resource("report.vacation-advice", ["workspace.read", "export.schedule.pdf"], "workspace",
+      ["canonical-resource", "current-revision", "hours-only-state", "authorization-recheck"])
     : denied("UNKNOWN_METHOD");
   if (request.route === "/api/escalas/turnos/export/manifest") {
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");

@@ -8,6 +8,7 @@ import { validateEscala } from "@/lib/escalas/validation";
 import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
 import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
 import { WorkforceDraftConflict, workforceConflictContext } from "@/lib/escalas/workforce-conflict";
+import { RestOnlyClockRequired, restOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "@/lib/escalas/solve-operations";
 import { escalaFailure, escalaJson } from "./http";
 import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
@@ -120,6 +121,10 @@ export async function POST(request: Request) {
       case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof));
     }
   } catch (error) {
+    if (error instanceof RestOnlyClockRequired) {
+      const details = guard.actor.admin ? restOnlyClockContext.safeParse(error.context).data : undefined;
+      return jsonError(error.status, error.code, error.message, details ? { restOnlyClock: details } : undefined);
+    }
     if (error instanceof WorkforceDraftConflict) {
       const context = workforceConflictContext.safeParse({
         ...error.context, condition: error.context.condition ?? error.message,

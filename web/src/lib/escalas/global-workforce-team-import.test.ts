@@ -47,6 +47,21 @@ function pickedDefault() {
 }
 
 describe("importação global da equipe FPRE136", () => {
+  it("keeps the individual 40h source and preserves an explicit individual contract on reimport", () => {
+    const original = apply(empty, [primaryTeam]);
+    const [incoming] = previews([primaryTeam]);
+    const reference = incoming.employees[0];
+    if (!reference.sourceSchedule) throw new Error("Expected a FPRE136 source");
+    Object.assign(reference, { weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL",
+      sourceSchedule: { ...reference.sourceSchedule, weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00 / 00:00-00:00" } });
+    const updated = applyEscalaWorkforceFpre136(original, [incoming], ["02"]);
+    const find = (snapshot: EscalaWorkforceSnapshot) => snapshot.people.find(({ employee }) => employee.registration === reference.registration)?.employee;
+    expect(find(updated)).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL", sourceSchedule: reference.sourceSchedule });
+    const explicit = find(original);
+    if (!explicit) throw new Error("Expected a matched workforce record");
+    explicit.weeklyHoursMode = "INDIVIDUAL";
+    expect(find(applyEscalaWorkforceFpre136(original, [incoming], ["02"]))).toMatchObject({ weeklyHours: 42, weeklyHoursMode: "INDIVIDUAL" });
+  });
   it("mantém a escolha de horário da mesma filial e fonte em importação idêntica ou com alteração de nome e cargo", () => {
     const { original, person, catalog } = pickedDefault();
     const saved = structuredClone(original);

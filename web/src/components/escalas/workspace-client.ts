@@ -1,4 +1,5 @@
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
+import { restOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import { workforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import { EscalaRequestError, responseCode } from "./workspace-feedback-model";
 import { responseMessage } from "./workspace-model";
@@ -18,10 +19,12 @@ export async function requestWorkspaceJson<T>(url: string, init?: RequestInit): 
   init?.signal?.throwIfAborted();
   if (!response.ok) {
     const code = responseCode(body);
-    const payload = body as { error?: { details?: { workforceConflict?: unknown } } } | null;
+    const payload = body as { error?: { details?: { workforceConflict?: unknown; restOnlyClock?: unknown } } } | null;
     const detail = code === "ESCALA_WORKFORCE_DRAFT_CONFLICT"
       ? workforceConflictContext.safeParse(payload?.error?.details?.workforceConflict).data : undefined;
-    throw new EscalaRequestError(code, response.status, responseMessage(body), parseRetryAfterSeconds(response.headers.get("Retry-After")), detail);
+    const clock = code === "ESCALA_REST_ONLY_CLOCK_REQUIRED"
+      ? restOnlyClockContext.safeParse(payload?.error?.details?.restOnlyClock).data : undefined;
+    throw new EscalaRequestError(code, response.status, responseMessage(body), parseRetryAfterSeconds(response.headers.get("Retry-After")), detail, clock);
   }
   return body as T;
 }

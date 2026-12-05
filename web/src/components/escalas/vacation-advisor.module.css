@@ -29,6 +29,8 @@
 .form > div { flex: 1 1 12rem; }
 .form > button { align-self: flex-start; margin-block-start: 1.625rem; }
 .results { margin-block-start: 1.125rem; padding-block-start: 1rem; border-block-start: 1px solid var(--app-border); }
+.report { margin-block-end: 1rem; }
+.report .help { margin-block: .375rem 0; }
 .monthNav { align-items: center; }
 .monthNav > button { min-inline-size: 2.75rem; padding-inline: .5rem; font-size: 1.375rem; line-height: 1; }
 .monthNav h3 { text-align: center; font-size: 1rem; font-weight: 700; text-transform: capitalize; }
@@ -54,6 +56,7 @@
   cursor: pointer;
 }
 .day .mark { font-size: .75rem; font-weight: 800; }
+.day[data-rest] .mark { border: 1px solid currentColor; border-radius: .25rem; padding-inline: .1875rem; line-height: 1.1; }
 .day[data-advice="suggested"] { border-color: var(--app-success-border); color: var(--app-success-text); background: var(--app-success-soft); }
 .day[data-advice="avoid"] { border-color: var(--app-warning-border); color: var(--app-warning-text); background: var(--app-warning-soft); }
 .legend [data-advice="suggested"] { color: var(--app-success-text); }
@@ -79,4 +82,5 @@
   .form > button { margin-block-start: 0; }
   .day { gap: .125rem; }
   .day .mark { font-size: .6875rem; }
+  .day[data-rest] .mark { padding-inline: .0625rem; }
 }

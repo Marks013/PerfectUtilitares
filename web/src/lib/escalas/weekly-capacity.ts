@@ -1,5 +1,6 @@
 import { planningWeekDates } from "./dates";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole } from "./eligibility";
+import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { effectiveWeeklyHours } from "./labor-rules";
 import { compareSectors } from "./order";
 import { planningWeeklyHours } from "./preparation";
@@ -61,7 +62,8 @@ export function weeklySectorCapacity(input: EscalaInput): WeeklySectorCapacity[]
       continue;
     }
     row.people++;
-    const hypothetical = (hours: WeeklyHours) => person.weeklyHoursMode === "INDIVIDUAL" ? Math.min(person.weeklyHours, hours) : hours;
+    const individualHours = hasFpre136FortyHourWeek(person) ? 40 : person.weeklyHoursMode === "INDIVIDUAL" ? person.weeklyHours : undefined;
+    const hypothetical = (hours: WeeklyHours) => individualHours === undefined ? hours : Math.min(individualHours, hours);
     row.referenceHours += hypothetical(44);
     row.hours42 += hypothetical(42);
     row.hours40 += hypothetical(40);

@@ -1,12 +1,13 @@
 import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } from "@/lib/escalas/types";
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
+import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster" | "select-plan";
 export type EscalaProblem = {
   message: string; explanation: string; tone: "error" | "warning";
   action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
-  diagnostic?: { operation: string; code?: string; status?: number; stage?: string; workforce?: WorkforceConflictContext };
+  diagnostic?: { operation: string; code?: string; status?: number; stage?: string; workforce?: WorkforceConflictContext; restOnlyClock?: RestOnlyClockContext };
 };
 
 export function generationBlockReason(workspace: EscalaWorkspace | null, options: {
@@ -26,7 +27,8 @@ export function generationBlockReason(workspace: EscalaWorkspace | null, options
 /** Keep structured API context without exposing response bodies or stack traces in the workspace. */
 export class EscalaRequestError extends Error {
   constructor(public readonly code: string | undefined, public readonly status: number, message: string,
-    public readonly retryAfterSeconds?: number, public readonly workforceConflict?: WorkforceConflictContext) {
+    public readonly retryAfterSeconds?: number, public readonly workforceConflict?: WorkforceConflictContext,
+    public readonly restOnlyClock?: RestOnlyClockContext) {
     super(message); this.name = "EscalaRequestError";
   }
 }
@@ -77,10 +79,13 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_IMPORTED_CLOCKS_ACTIVE") return problem(
     "Os horários da Base Global já correspondem à jornada.",
     "Escolha a geração de folgas para usar os horários da Base Global e os horários padrão definidos na equipe. Se a opção estiver bloqueada, peça ajuda à administração da filial.");
-  if (code === "ESCALA_REST_ONLY_CLOCK_REQUIRED") return problem(
-    "Falta um horário compatível para gerar só folgas.",
-    "Confira em Equipe se os horários cadastrados atendem à jornada e ao fechamento da filial neste mês. Se precisar de acesso para corrigir, peça ajuda à administração da filial. A escala salva foi preservada.",
-    "team", "Conferir horários da equipe");
+  if (code === "ESCALA_REST_ONLY_CLOCK_REQUIRED") {
+    const clock = cause instanceof EscalaRequestError ? cause.restOnlyClock : undefined;
+    return { ...problem(
+      "Falta um horário compatível para gerar só folgas.",
+      "A sugestão de folgas mantém os horários existentes. Confira a jornada e o horário da equipe ou peça ajuda à administração da filial. A escala salva foi preservada.",
+      "team", "Conferir horários da equipe"), diagnostic: { ...diagnostic, restOnlyClock: clock } };
+  }
   if (code === "ESCALA_REST_ONLY_CONFIRMED_CLOCK_CONFLICT") return problem(
     "Um horário confirmado da equipe precisa de ajuste.",
     "Confira o horário em Equipe e revise a duração do trabalho, os intervalos e o fechamento da filial. Se precisar de acesso para corrigir, peça ajuda à administração da filial. A escala salva foi preservada.",

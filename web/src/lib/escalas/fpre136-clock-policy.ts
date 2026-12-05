@@ -1,6 +1,6 @@
 import { planningWeekDates } from "./dates";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole, shortFpre136Minutes } from "./eligibility";
-import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
+import { effectiveScheduleMode, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { effectiveWeeklyHours } from "./labor-rules";
 import { hasPreparedReducedClock, reducedClockMinutes } from "./reduced-clock";
 import type { EscalaInput } from "./types";
@@ -30,7 +30,7 @@ export function fpre136ClockPolicy(input: ClockPolicyInput, officialFpre136Emplo
     if ((input.endDate && person.activeFrom > input.endDate)
       || (input.startDate && person.activeUntil && person.activeUntil < input.startDate)) continue;
     const mode = effectiveScheduleMode(person);
-    if (mode === "UNTIMED" || shortFpre136Minutes(person) !== undefined || (!person.sourceSchedule && hasPreparedReducedClock(person))
+    if (mode === "UNTIMED" || hasFpre136FortyHourWeek(person) || shortFpre136Minutes(person) !== undefined || (!person.sourceSchedule && hasPreparedReducedClock(person))
       || (workforceClock(person, shifts) && reducedClockMinutes(person, shifts) !== undefined)) continue;
     considered++;
     if (mode === "MISSING" || !officialIds.has(person.id) || person.sourceSchedule?.report !== "FPRE136"

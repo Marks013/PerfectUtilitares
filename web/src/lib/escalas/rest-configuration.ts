@@ -2,7 +2,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { withFixedRestSlots } from "./fixed-rest";
-import { effectiveScheduleMode } from "./fpre136-schedule";
+import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
 /** Operational instruction for branch 02, independent of holiday or employee settings. */
@@ -24,7 +24,7 @@ export function usesFixedWeekendProfile(input: Pick<EscalaInput, "branchCode" | 
 export const FIXED_WEEKEND_STANDARD_MARKS = ["07:36", "11:30", "13:30", "18:00"] as const;
 
 export function usesFixedWeekendStandardClock(input: Pick<EscalaInput, "branchCode" | "branchName">, person: EscalaEmployee): boolean {
-  if (!hasFixedWeekendBranch(input) || person.weeklyHoursMode !== "BRANCH") return false;
+  if (!hasFixedWeekendBranch(input) || person.weeklyHoursMode !== "BRANCH" || hasFpre136FortyHourWeek(person)) return false;
   const mode = effectiveScheduleMode(person);
   return mode === "TIMED" || mode === undefined && Boolean((person.manualShiftBaseIds ?? person.shiftIds).length);
 }

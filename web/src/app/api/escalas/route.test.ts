@@ -5,6 +5,7 @@ import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { branchWorkforceClockId } from "@/lib/escalas/global-workforce-shift-rules";
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import { EscalaSolverError } from "@/lib/escalas/solver-client";
+import { RestOnlyClockRequired } from "@/lib/escalas/rest-only-clock-error";
 import { WorkforceDraftConflict } from "@/lib/escalas/workforce-conflict";
 import { DELETE, GET, PATCH, POST } from "./route";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
@@ -522,6 +523,30 @@ describe("/api/escalas", () => {
     expect(await generated.json()).toMatchObject({ result: { status: "FEASIBLE" }, preparation: { includedEmployees: 81, untimedEmployees: 12, generatedCoverageSlots: 7 } });
     expect(mocks.generate).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1", 1, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(mocks.rate).toHaveBeenCalledWith(expect.any(Request), { keyPrefix: "escalas-solver", limit: 6, windowMs: 120_000 });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it.each([true, false])("returns clock diagnostics only to administrators (admin=%s)", async admin => {
+    if (!admin) {
+      mocks.session = null;
+      mocks.module.mockResolvedValueOnce({ id: "operator-session", tenantId: "t1" });
+      candidateDb.policy.mockResolvedValueOnce({ tenantId: "t1", mode: "SCOPED", version: 1 });
+      candidateDb.moduleSession.mockResolvedValueOnce({ id: "operator-session", tenantId: "t1", operatorId: "operator",
+        createdAt: new Date("2025-01-01"), expiresAt: new Date("2099-01-01"), revokedAt: null, permissionVersion: 1, accessPolicyVersion: 1,
+        operator: { id: "operator", tenantId: "t1", active: true, permissionVersion: 1, branchGrants: [{
+          tenantId: "t1", operatorId: "operator", branchCode: "02", active: true, capabilities: ["workspace.read", "schedule.generate"],
+        }] } });
+    }
+    const detail = { employeeId: "employee-1", registration: "00978", availableMinutes: [480], requiredMinutes: [504], fixedWeekend: true };
+    mocks.generate.mockRejectedValueOnce(new RestOnlyClockRequired(detail));
+    const response = await POST(command({ action: "GENERATE", id: "w1", expectedRevision: 1 }));
+    expect(response.status).toBe(422);
+    const result = await response.json();
+    expect(result).toMatchObject({ error: { code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" } });
+    if (admin) expect(result.error.details).toEqual({ restOnlyClock: detail });
+    else {
+      expect(result.error.details).toBeUndefined();
+      expect(JSON.stringify(result)).not.toContain(detail.registration);
+    }
     expect(mocks.save).not.toHaveBeenCalled();
   });
   it("denies unauthenticated sessions, missing tenants and foreign origins", async () => {

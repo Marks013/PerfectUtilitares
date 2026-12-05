@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ProcessingBar, WorkspaceFeedback } from "./workspace-feedback";
-import { EscalaRequestError, workforceSyncProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
 
 describe("honest accessible processing feedback", () => {
   it("exposes an indeterminate progress bar without a fabricated percentage", () => {
@@ -59,5 +59,19 @@ describe("honest accessible processing feedback", () => {
       "STORE_CLOSING_EXCEEDED", "O novo horário termina depois do fechamento.", "Como resolver"]) {
       expect(adminMarkup).toContain(text);
     }
+  });
+  it("shows the employee and saved versus required clock duration only to administrators", () => {
+    const problem = toEscalaProblem(new EscalaRequestError("ESCALA_REST_ONLY_CLOCK_REQUIRED", 422, "Horário incompatível",
+      undefined, undefined, { employeeId: "e1", registration: "00978", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: true }),
+    "Gerar só folgas");
+    const props = { busy: "", notice: "", error: "", problem, onAction: vi.fn() };
+    const operator = renderToStaticMarkup(<WorkspaceFeedback {...props} />);
+    expect(operator).toContain("A sugestão de folgas mantém os horários existentes");
+    expect(operator).not.toMatch(/00978|08:24|08:00|Conferir horário do colaborador/);
+    const administrator = renderToStaticMarkup(<WorkspaceFeedback {...props} administrator />);
+    expect(administrator).toContain("Conferir horário do colaborador");
+    expect(administrator).toContain("00978");
+    expect(administrator).toContain("08:24");
+    expect(administrator).toContain("08:00");
   });
 });

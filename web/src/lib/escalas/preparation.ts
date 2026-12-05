@@ -4,7 +4,7 @@ import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMe
 import { fitProposalToClosing, fitsStoreClosing, storeClosingMinutes } from "./store-hours";
 import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { effectiveScheduleMode } from "./fpre136-schedule";
+import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { FIXED_WEEKEND_STANDARD_MARKS, usesFixedWeekendProfile, usesFixedWeekendStandardClock } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./types";
 
@@ -17,6 +17,7 @@ import { EscalaError } from "./errors";
 /** Legacy references below the saved branch default may be individual contracts and are never raised. */
 export function planningWeeklyHours(person: EscalaEmployee, savedDefault: WeeklyHours, requested: WeeklyHours): Pick<EscalaEmployee, "weeklyHours" | "weeklyHoursMode"> {
   if (person.weeklyHoursMode === "INDIVIDUAL") return { weeklyHours: person.weeklyHours, weeklyHoursMode: "INDIVIDUAL" };
+  if (hasFpre136FortyHourWeek(person)) return { weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" };
   const branchReference = person.weeklyHoursMode === "BRANCH" || (person.weeklyHoursMode !== "INDIVIDUAL"
     && person.sourceSchedule?.report === "FPRE136" && person.weeklyHours === savedDefault);
   const individualMode = person.weeklyHoursMode ?? (person.sourceSchedule?.report === "FPRE136" ? "INDIVIDUAL" : undefined);
@@ -403,6 +404,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     const eligible = applyRestEligibility(person);
     if (eligible.planningEnabled === false) return eligible;
     if (matchingEmployeeIds.has(person.id)) return { ...eligible, ...planningWeeklyHours(person, input.defaultWeeklyHours, hours) };
+    if (hasFpre136FortyHourWeek(person)) return { ...eligible, weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" };
     const reduced = preserveReducedClock(eligible, shifts);
     if (reduced) return reduced;
     if ((person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return { ...person, planningEnabled: true, planningExclusionReason: undefined, shiftIds: [] };
@@ -489,7 +491,8 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     });
   }
   // Reference text remains on each imported employee; only keep referenced shift definitions.
-  const reducedIds = new Set(employees.filter(person => person.planningEnabled !== false && reducedClockMinutes(person, shifts) !== undefined).map(person => person.id));
+  const reducedIds = new Set(employees.filter(person => person.planningEnabled !== false
+    && (hasFpre136FortyHourWeek(person) || reducedClockMinutes(person, shifts) !== undefined)).map(person => person.id));
   const assignments = input.assignments.filter(day => reducedIds.has(day.employeeId) || administrativeIds.has(day.employeeId) || matchingEmployeeIds.has(day.employeeId)
     || day.kind === "OFF" || day.kind === "ABSENCE" || day.kind === "HOLIDAY");
   const used = new Set([...employees.flatMap((person) => [...person.shiftIds, ...(person.originalShiftIds ?? [])]),
