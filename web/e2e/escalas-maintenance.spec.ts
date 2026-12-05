@@ -368,10 +368,11 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await page.locator('button[aria-controls="escala-area-generate"]').click();
   await journey.selectOption("40");
   await openEscalasArea(page, "roster");
-  await expect(page.getByText("Cenário alterado.", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Proposta desatualizada.", { exact: true }).first()).toBeVisible();
   await openEscalasArea(page, "files");
   await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Gerar PDF do rascunho", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Gerar XLSX", exact: true })).toBeDisabled();
   await page.locator('button[aria-controls="escala-area-generate"]').click();
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });

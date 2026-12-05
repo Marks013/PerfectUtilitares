@@ -7,6 +7,7 @@ import {
   normalizarHorarioLote,
   validarJornadaBatchXlsx,
 } from "./batch-validation";
+import { validarJornadaManual } from "./validator";
 
 async function createWorkbook(sheetXml: string) {
   const zip = new JSZip();
@@ -24,6 +25,43 @@ describe("normalizarHorarioLote", () => {
 });
 
 describe("validarJornadaBatchXlsx", () => {
+  it("aplica o mesmo limite às horas trabalhadas do manual, descontando o intervalo", async () => {
+    const markings = ["07:36 11:30 13:30 18:00", "05:00 10:00 11:00 16:01"];
+    const rules = [
+      { ...DEFAULT_JORNADA_RULES[0], nome: "Jornada 42h", duracaoMinutos: 504, diasValidos: ["util"], intervaloMin: 60, intervaloMax: 120, limitePeriodoMinutos: 300 },
+      { ...DEFAULT_JORNADA_RULES[0], nome: "Mais de 10h", duracaoMinutos: 601, diasValidos: ["util"], intervaloMin: 60, intervaloMax: 120, limitePeriodoMinutos: 360 },
+    ];
+    const buffer = await createWorkbook(`<worksheet><sheetData>${markings.map((hours, index) =>
+      `<row r="${index + 3}"><c r="A${index + 3}"><v>${index + 1}</v></c><c r="B${index + 3}" t="inlineStr"><is><t>${hours}</t></is></c></row>`,
+    ).join("")}</sheetData></worksheet>`);
+    const report = await validarJornadaBatchXlsx({
+      buffer,
+      fileName: "jornadas.xlsx",
+      config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true },
+      rules,
+    });
+
+    expect(markings.map((horarios) => validarJornadaManual({ horarios }, rules).valido)).toEqual([true, false]);
+    expect(report.linhas[0]?.resultado).toMatchObject({ valido: true, duracaoCalculada: "08:24", intervalo: "02:00" });
+    expect(report.linhas[1]?.resultado).toMatchObject({ valido: false, mensagem: "Duração trabalhada excede 10h: 10:01" });
+  });
+
+  it.each([
+    { validarPeriodos: true, validarJornada: false, validarIntervalos: false, valido: false, reason: "Período único > 04:30: 05:00" },
+    { validarPeriodos: false, validarJornada: true, validarIntervalos: false, valido: true, reason: "Jornada configurada" },
+    { validarPeriodos: false, validarJornada: false, validarIntervalos: true, valido: false, reason: "requer intervalo" },
+  ])("respeita as opções escolhidas em jornadas com duas marcações", async ({ valido, reason, ...toggles }) => {
+    const buffer = await createWorkbook('<worksheet><sheetData><row r="3"><c r="A3"><v>1</v></c><c r="B3" t="inlineStr"><is><t>07:00 12:00</t></is></c></row></sheetData></worksheet>');
+    const report = await validarJornadaBatchXlsx({
+      buffer,
+      fileName: "jornadas.xlsx",
+      config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true, ...toggles },
+      rules: [{ ...DEFAULT_JORNADA_RULES[0], nome: "Jornada configurada", duracaoMinutos: 300, diasValidos: ["util"], intervaloMin: 15, intervaloMax: 60, limitePeriodoMinutos: 270 }],
+    });
+
+    expect(report.linhas[0]?.resultado).toMatchObject({ valido, mensagem: expect.stringContaining(reason) });
+  });
+
   it("reads the first logical sheet with its name, preserving order, duplicates and midnight", async () => {
     const zip = new JSZip();
     const ns = "http://schemas.openxmlformats.org";

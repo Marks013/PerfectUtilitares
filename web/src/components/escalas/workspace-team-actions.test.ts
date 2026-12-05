@@ -16,16 +16,32 @@ function setup(canChangeTeam = false, canCreate = false) {
   const acceptWorkspace = vi.fn();
   const acceptOpenedWorkspace = vi.fn(async () => {});
   const setNotice = vi.fn();
+  const shiftTarget = vi.fn<() => EscalaWorkspace | null>(() => null);
   const run = vi.fn<Parameters<typeof workspaceTeamActions>[0]["run"]>(
     async (_label, operation) => { await operation(signal, () => true); },
   );
   const actions = workspaceTeamActions({
     workspaceId: target.id, canCreate, canChangeTeam,
-    absenceTarget: () => current, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice, run,
+    absenceTarget: () => current, shiftTarget, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice, run,
   });
-  return { ...actions, signal, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice, run,
+  return { ...actions, signal, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice, run, shiftTarget,
     setCurrent: (value: typeof target | null) => { current = value; } };
 }
+
+it("adota a revisão da troca da Matriz imediatamente e recusa uma resposta após mudar de planejamento", () => {
+  const state = setup();
+  const input = { branchCode: "01" } as EscalaWorkspace["input"];
+  const before = { ...result, ...target, input };
+  const saved = { ...result, input };
+  state.shiftTarget.mockReturnValue({ ...before, id: "other" });
+  expect(state.acceptShiftSwap(before, saved)).toBe(false);
+  expect(state.acceptWorkspace).not.toHaveBeenCalled();
+
+  state.shiftTarget.mockReturnValue(before);
+  expect(state.acceptShiftSwap(before, saved)).toBe(true);
+  expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
+  expect(state.run).not.toHaveBeenCalled();
+});
 
 describe("monthly draft creation feedback", () => {
   const inheritance = { clocks: 93, fixedRest: 25, restPreferences: 57, sourceMonth: "2026-12" };

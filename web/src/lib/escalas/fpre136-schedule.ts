@@ -1,4 +1,4 @@
-import type { EscalaEmployee } from "./types";
+import type { EscalaEmployee, EscalaInput } from "./types";
 
 type Classification = {
   mode: "TIMED" | "MISSING" | "UNTIMED";
@@ -78,4 +78,28 @@ export function fpre136WeeklyMinutes(source: Pick<NonNullable<EscalaEmployee["so
   const zeroSaturday = parts.length <= 2 && parts.every(part => /^00:00\s*-\s*00:00$/.test(part));
   const saturday = zeroSaturday ? 0 : fpre136WeekdayMinutes(source.saturday);
   return saturday === null ? null : weekday * 5 + saturday;
+}
+
+/** Preserve the documented five-day 40h week without guessing from an 8h weekday alone. */
+export function hasFpre136FortyHourWeek(person: Pick<EscalaEmployee, "scheduleMode" | "sourceSchedule" | "weeklyHours" | "weeklyHoursMode">): boolean {
+  const source = person.sourceSchedule;
+  return source?.report === "FPRE136" && person.scheduleMode !== "MISSING" && person.scheduleMode !== "UNTIMED"
+    && (person.weeklyHoursMode !== "INDIVIDUAL" || person.weeklyHours === 40)
+    && fpre136WeekdayMinutes(source.weekday) === 480 && fpre136WeeklyMinutes(source) === 2400;
+}
+
+export function withFpre136FortyHourWeek(person: EscalaEmployee): EscalaEmployee {
+  if (person.weeklyHoursMode === "INDIVIDUAL" || !hasFpre136FortyHourWeek(person)) return person;
+  return person.weeklyHours === 40 && person.weeklyHoursMode === "BRANCH"
+    ? person : { ...person, weeklyHours: 40, weeklyHoursMode: "BRANCH" };
+}
+
+export function withEffectiveFpre136Reference(person: EscalaEmployee): EscalaEmployee {
+  const scheduleMode = effectiveScheduleMode(person);
+  return withFpre136FortyHourWeek(scheduleMode === person.scheduleMode ? person : { ...person, scheduleMode });
+}
+
+export function materializeFpre136References(input: EscalaInput): EscalaInput {
+  const employees = input.employees.map(withEffectiveFpre136Reference);
+  return employees.some((person, index) => person !== input.employees[index]) ? { ...input, employees } : input;
 }

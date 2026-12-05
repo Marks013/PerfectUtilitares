@@ -198,6 +198,19 @@ describe("validarJornadaManual", () => {
   });
 
   it.each([
+    ["08:00 13:00 14:00 19:00", true],
+    ["08:00 13:00 14:00 19:01", false],
+    ["07:00 17:01", false],
+  ])("faz o teto de 10h valer na validação manual mesmo com exceção para %s", (horarios, valido) => {
+    const result = validarJornadaManual({ horarios }, [], undefined, [
+      { id: "exc_teto", nome: "Horário autorizado", horariosNormalizado: horarios, active: true },
+    ]);
+    expect(result.valido).toBe(valido);
+    if (valido) expect(result.excecaoId).toBe("exc_teto");
+    else expect(result.mensagem).toContain("excede o limite diário de 10h");
+  });
+
+  it.each([
     ["08:00 12:12 12:42 16:54", false],
     ["08:00 12:12 13:12 17:24", true],
   ])("mantém o intervalo mínimo de 08:24 com exceção de horário: %s", (horarios, valido) => {

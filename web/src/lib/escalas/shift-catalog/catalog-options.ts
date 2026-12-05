@@ -2,9 +2,10 @@ import { getEscala } from "../service";
 import { requireEscalaCapability, type EscalaActor } from "../access";
 import { loadEscalaApproval } from "../approved-policy-service";
 import { EscalaError } from "../errors";
+import { checkWorkforceReady } from "../global-workforce-binding";
 import { listTurnoCatalog } from "./catalog";
 import { turnoCatalogOptionsSchema, type TurnoCatalogOptionsRequest, type TurnoCatalogOptionsDto } from "./flow-contracts";
-import { manualCatalogShift, manualShiftIssues, resolveManualShiftWindow } from "./manual-override";
+import { manualCatalogShift, manualShiftIssues, resolveCatalogShiftWindow } from "./manual-override";
 import { canAssignCatalogShift } from "./reference-choices";
 
 async function optionsContext(actor: EscalaActor, request: TurnoCatalogOptionsRequest) {
@@ -12,9 +13,10 @@ async function optionsContext(actor: EscalaActor, request: TurnoCatalogOptionsRe
   await requireEscalaCapability(actor, "shift.manage", workspace.input.branchCode);
   if (workspace.revision !== request.expectedRevision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "O planejamento mudou. Atualize as opções.");
   if (workspace.status !== "DRAFT") throw new EscalaError(409, "TURNO_PUBLISHED_IMMUTABLE", "Abra uma proposta em rascunho para atribuir turnos.");
+  checkWorkforceReady(workspace);
   const employee = workspace.input.employees.find(person => person.id === request.employeeId);
   if (!employee) throw new EscalaError(404, "TURNO_EMPLOYEE_NOT_FOUND", "O colaborador não pertence a esta revisão.");
-  const window = resolveManualShiftWindow(workspace.input, employee, request.effectiveFrom, request.effectiveUntil);
+  const window = resolveCatalogShiftWindow(workspace.input, employee, request.effectiveFrom, request.effectiveUntil);
   if (!actor.admin && workspace.approvedPolicyVersionId) {
     await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input);
   }
@@ -43,7 +45,8 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
     try {
       const shift = manualCatalogShift(choice);
       const incompatible = manualShiftIssues({ ...workspace.input, generationMode: "HOURS_ONLY", assignments: ownAssignments,
-        shifts: [shift], employees: [{ ...employee, manualShiftOverrides: [choice] }] })
+        shifts: [...workspace.input.shifts.filter(item => item.id !== shift.id), shift],
+        employees: [{ ...employee, manualShiftOverrides: [choice] }] })
         .find(issue => issue.code !== "MANUAL_SHIFT_LOCK_CONFLICT");
       return incompatible ? { ...entry, unavailableReason: incompatible.message } : entry;
     } catch (error) {

@@ -34,7 +34,7 @@ export function EmployeeClockChoices({ shifts, ids, onChange }: {
   const selected = new Set(ids);
   return <fieldset className={styles.stackSmall} aria-describedby={hint}>
     <legend className={styles.fieldLabel}>Turnos autorizados</legend>
-    <p id={hint} className={styles.fieldHint}>Selecione os horários que esta pessoa pode cumprir. Para definir quando o novo horário começa, use Alterar horário na grade ou na lista da equipe.</p>
+    <p id={hint} className={styles.fieldHint}>Esta lista mostra os horários da proposta. Para consultar todo o catálogo ou indicar a data da troca, use Alterar horário.</p>
     <div className="flex flex-wrap gap-x-5">
       {employeeClockGroups(shifts).map(({ key, clocks, title }) => {
         const aliases = new Set(clocks.map(shift => shift.id));

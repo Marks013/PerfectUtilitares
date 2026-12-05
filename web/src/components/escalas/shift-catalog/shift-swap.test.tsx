@@ -4,7 +4,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "../access-context";
 import { newEmployee, newInput } from "../workspace-model";
-import { ShiftSwap } from "./shift-swap";
+import { ShiftSwap, ShiftSwapReviewFeedback } from "./shift-swap";
 
 const administrator: EscalaClientAccess = {
   channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],
@@ -31,6 +31,23 @@ function render(access: EscalaClientAccess, initialDate?: string) {
 }
 
 describe("alteração de horário a partir de uma data", () => {
+  it("avisa sobre pendências anteriores sem apresentar um impedimento de troca", () => {
+    const html = renderToStaticMarkup(<ShiftSwapReviewFeedback canApply hasRemainingPlanErrors validationIssues={[]} />);
+    expect(html).toContain("pendências anteriores à troca");
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it("mostra o impedimento uma vez e mantém as datas consultáveis", () => {
+    const message = "Descanso insuficiente entre jornadas.";
+    const html = renderToStaticMarkup(<ShiftSwapReviewFeedback canApply={false} validationIssues={[
+      { code: "INTER_SHIFT_REST", date: "2026-12-15", message },
+      { code: "INTER_SHIFT_REST", date: "2026-12-16", message },
+    ]} />);
+    expect(html.split(message)).toHaveLength(2);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Conferir 2 datas");
+    expect(html).toContain("15/12/2026, 16/12/2026");
+  });
   it.each([administrator, operator])("mostra a data inicial pronta pelos limites do vínculo para $roleLabel", access => {
     const html = render(access);
     expect(html).toContain("O novo horário permanece até a próxima alteração");

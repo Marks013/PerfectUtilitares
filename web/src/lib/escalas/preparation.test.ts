@@ -34,6 +34,20 @@ const paid = (input: EscalaInput, id: string) => {
 };
 
 describe("automatic clock repairs", () => {
+  it.each(["EXCLUDE", "BRANCH_DEFAULT"] as const)("keeps a legacy four-zero FPRE136 reference untimed with %s", missingSchedule => {
+    const input = fixture();
+    const sourceSchedule = { report: "FPRE136" as const, code: "ENC", description: "Sem controle de horário",
+      weekday: "00:00-00:00 / 00:00-00:00", saturday: "07:00-11:00 / 00:00-00:00" };
+    input.employees[0] = { ...input.employees[0], sourceSchedule, shiftIds: [] };
+    input.assignments = [{ employeeId: "p1", date: input.startDate, kind: "OFF" }];
+
+    const prepared = prepareRoster(input, 42, missingSchedule);
+
+    expect(prepared.employees[0]).toMatchObject({ scheduleMode: "UNTIMED", planningEnabled: true, shiftIds: [], sourceSchedule });
+    expect(prepared.shifts).toEqual([]);
+    expect(prepared.assignments).toEqual(input.assignments);
+    expect(input.employees[0].scheduleMode).toBeUndefined();
+  });
   it.each([true, false])("inserts the policy meal at equal duration with block preference %s", blocks => {
     const value = fixture();
     const person = value.employees[0];

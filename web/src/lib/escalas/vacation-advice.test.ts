@@ -29,6 +29,29 @@ describe("vacation start advice", () => {
     expect(days[0].endDate).toBe("2027-02-10");
   });
 
+  it("reads the effective branch weekend even before its rests are recorded", () => {
+    const input = fixture();
+    input.branchCode = "01";
+    input.branchName = "Matriz";
+    input.assignments = input.assignments.filter(day => ![5, 6].includes(dayOfWeek(day.date)));
+    const days = buildVacationAdvice(input, employee, 5);
+    expect(days.slice(0, 3).map(day => day.status)).toEqual(["suggested", "suggested", "suggested"]);
+    expect(days[3]).toMatchObject({ status: "avoid", reasons: [{ type: "FIXED_REST", date: "2027-02-06" }] });
+    expect(days[4].reasons).toEqual([{ type: "FIXED_REST", date: "2027-02-06" }, { type: "FIXED_REST", date: "2027-02-07" }]);
+  });
+
+  it("uses personal fixed rests only when there is no explicit assignment", () => {
+    const input = fixture();
+    const person = { ...employee, fixedOffDays: [2, 6] };
+    const daysWithWork = buildVacationAdvice(input, person, 3);
+    expect(daysWithWork[0].status).toBe("suggested");
+    input.assignments = input.assignments.filter(day => day.date !== "2027-02-03");
+    const daysWithoutWork = buildVacationAdvice(input, person, 3);
+    expect(daysWithoutWork[0]).toMatchObject({ status: "avoid", reasons: [{ type: "FIXED_REST", date: "2027-02-03" }] });
+    input.assignments.push({ employeeId: person.id, date: "2027-02-03", kind: "OFF" });
+    expect(buildVacationAdvice(input, person, 3)[0].reasons).toEqual([{ type: "OFF", date: "2027-02-03" }]);
+  });
+
   it("checks each variable day off and includes the reason on the day off itself", () => {
     const days = buildVacationAdvice(fixture([2, 6]), employee, 1).slice(0, 7);
     expect(days.map(day => day.status)).toEqual(["avoid", "avoid", "avoid", "suggested", "avoid", "avoid", "avoid"]);
@@ -47,6 +70,17 @@ describe("vacation start advice", () => {
     expect(days[2]).toMatchObject({ status: "avoid", reasons: [{ type: "HOLIDAY", date: "2027-02-05" }] });
     expect(days[3]).toMatchObject({ status: "avoid", reasons: [{ type: "HOLIDAY", date: "2027-02-05" }, { type: "OFF", date: "2027-02-06" }] });
     expect(days[4].status).toBe("avoid");
+  });
+
+  it("separates an ordinary store closure from a holiday and drops obsolete local-calendar dates", () => {
+    const input = fixture();
+    input.policy.calendarMode = "LOCAL";
+    input.policy.holidayDates = ["2027-02-04", "2027-02-06"];
+    input.policy.closedDates = ["2027-02-04", "2027-02-07"];
+    input.policy.calendarProvenance = { version: "legacy", municipality: "UMUARAMA", dates: ["2027-02-04"], closedDates: ["2027-02-04"] };
+    const days = buildVacationAdvice(input, employee, 7);
+    expect(days[1].status).toBe("suggested");
+    expect(days[4].reasons).toEqual([{ type: "HOLIDAY", date: "2027-02-06" }, { type: "CLOSURE", date: "2027-02-07" }]);
   });
 
   it("checks a known holiday across the month and calculates the inclusive finish across years", () => {
@@ -113,11 +147,51 @@ describe("vacation start advice", () => {
     expect(days[6].status).toBe("unknown");
   });
 
+  it("keeps duration informational outside the visible period and flags a finish after employment", () => {
+    const input = fixture();
+    const month = buildVacationAdvice(input, employee, 30);
+    expect(month[0]).toMatchObject({ status: "suggested", endDate: "2027-03-02", visibleUntil: "2027-02-28" });
+    const endingEmployment = buildVacationAdvice(input, { ...employee, activeUntil: "2027-02-20" }, 21);
+    expect(endingEmployment[0]).toMatchObject({ status: "unknown", reasons: [{ type: "EMPLOYMENT_END", date: "2027-02-20" }] });
+  });
+
   it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER])("rejects invalid or unsupported duration %s", duration => {
     expect(buildVacationAdvice(fixture(), employee, duration)).toEqual([]);
   });
 
-  it("rejects a finish outside the supported civil dates", () => {
-    expect(buildVacationAdvice(fixture([], "2099-12"), employee, 2)).toEqual([]);
+  it("keeps valid dates and identifies individual finishes outside the supported calendar", () => {
+    const input = fixture([], "2099-12");
+    const days = buildVacationAdvice(input, employee, 2);
+    expect(days[0]).toMatchObject({ date: "2099-12-01", status: "suggested", endDate: "2099-12-02" });
+    expect(days.at(-1)).toMatchObject({ date: "2099-12-31", status: "unknown", endDate: undefined });
+    expect(days.at(-1)?.reasons).toContainEqual({ type: "CALENDAR_LIMIT", date: "2099-12-31" });
+    expect(buildVacationAdvice(input, employee, 33).every(day => day.reasons.some(reason => reason.type === "CALENDAR_LIMIT"))).toBe(true);
+  });
+
+  it("keeps Sunday closures for branch 02 at the calendar's upper boundary", () => {
+    const input = { ...fixture([], "2099-12"), branchCode: "02", restRulesVersion: 3 as const };
+    const days = buildVacationAdvice(input, employee, 2);
+    expect(days.find(day => day.date === "2099-12-27")).toMatchObject({
+      status: "avoid", reasons: [{ type: "CLOSURE", date: "2099-12-27" }],
+    });
+    expect(days.filter(day => dayOfWeek(day.date) === 6).every(day => day.status === "avoid")).toBe(true);
+  });
+
+  it("keeps rest markings separate from holiday and closure restrictions", () => {
+    const input = fixture([4]);
+    Object.assign(input.policy, { calendarMode: "MANUAL", holidayDates: ["2027-02-05", "2027-02-12", "2027-02-19"],
+      closedDates: ["2027-02-12", "2027-02-19"] });
+    input.assignments = input.assignments.filter(day => day.date !== "2027-02-19");
+    const carried = input.assignments.find(day => day.date === "2027-02-12");
+    if (!carried) throw new Error("Marcação sintética ausente");
+    Object.assign(carried, { kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true });
+    const days = buildVacationAdvice(input, employee, 3);
+    expect(days.find(day => day.date === "2027-02-05")).toMatchObject({
+      status: "avoid", rest: "OFF", reasons: [{ type: "HOLIDAY", date: "2027-02-05" }],
+    });
+    expect(days.find(day => day.date === "2027-02-12")).toMatchObject({
+      status: "avoid", rest: "CARRIED_CLOSED_HOLIDAY_REST", reasons: [{ type: "HOLIDAY", date: "2027-02-12" }],
+    });
+    expect(days.find(day => day.date === "2027-02-19")).not.toHaveProperty("rest");
   });
 });

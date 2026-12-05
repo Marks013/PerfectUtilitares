@@ -48,7 +48,7 @@ export function rosterWorkShift(input: EscalaInput, person: EscalaEmployee, date
 }
 
 export function canEditBranchRosterDay(assignment: EscalaAssignment) {
-  return assignment.locked === false && assignment.kind !== "ABSENCE" && assignment.kind !== "HOLIDAY";
+  return assignment.kind === "WORK" || assignment.kind === "OFF" || assignment.kind === "DUTY";
 }
 
 export function isFixedRosterRest(input: EscalaInput, person: EscalaEmployee, date: string) {
@@ -66,7 +66,7 @@ export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee
   if (input.generationMode === "HOURS_ONLY" || usesFixedWeekendProfile(input) || !scope.includes(date)
     || !isEscalaPlanningParticipant(person) || (person.activeFrom && date < person.activeFrom)
     || (person.activeUntil && date > person.activeUntil) || holidayRestDates(input).has(date)
-    || (selected && (selected.locked === true || selected.kind === "ABSENCE" || selected.kind === "HOLIDAY"
+    || (selected && (selected.kind === "ABSENCE" || selected.kind === "HOLIDAY"
       || branchScoped && !canEditBranchRosterDay(selected)))) return null;
   const weekday = dayOfWeek(date);
   const slots = fixedRestSlots(person);
@@ -91,13 +91,13 @@ export function rosterFixedRestOption(input: EscalaInput, person: EscalaEmployee
     const protectedDates = new Set([...holidayRestDates(input), ...closed, ...input.policy.closedDates]);
     const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
     for (const day of input.assignments) {
-      if (day.employeeId !== person.id || day.kind !== "OFF" || !rests.has(day.date) || day.locked === true
+      if (day.employeeId !== person.id || day.kind !== "OFF" || !rests.has(day.date)
         || (branchScoped && !canEditBranchRosterDay(day)) || protectedDates.has(day.date) || isFixedRosterRest(input, person, day.date)
         || (person.activeFrom && day.date < person.activeFrom) || (person.activeUntil && day.date > person.activeUntil)) continue;
-      if (untimed) replacements.push({ employeeId: person.id, date: day.date, kind: "DUTY", locked: false });
+      if (untimed) replacements.push({ employeeId: person.id, date: day.date, kind: "DUTY", locked: day.locked });
       else {
         const shiftId = rosterWorkShift(input, person, day.date);
-        if (shiftId) replacements.push({ employeeId: person.id, date: day.date, kind: "WORK", shiftId, locked: false });
+        if (shiftId) replacements.push({ employeeId: person.id, date: day.date, kind: "WORK", shiftId, locked: day.locked });
       }
     }
     if (!replacements.length) return { message: "Esta semana já tem duas folgas e nenhuma pode ser substituída com segurança. Confira as folgas semanais e o horário do colaborador." };
@@ -115,14 +115,15 @@ export function applyRosterFixedRest(input: EscalaInput, employeeId: string, dat
   if (option.replacements.length ? !replacement : replacementDate !== undefined) {
     throw new Error("Escolha uma folga móvel desta semana para substituir. Nenhum dia foi alterado.");
   }
+  const previous = input.assignments.find(day => day.employeeId === employeeId && day.date === date);
   const next = applyRosterChanges(input, [
-    { employeeId, date, kind: "OFF", locked: false }, ...(replacement ? [replacement] : []),
-  ]);
+    { employeeId, date, kind: "OFF", locked: previous ? previous.locked : false }, ...(replacement ? [replacement] : []),
+  ], false, true);
   return { ...next, employees: next.employees.map(employee => employee.id === employeeId ? fixed : employee) };
 }
 
-/** A confirmed edit never changes another cell or bypasses a previously locked decision. */
-export function applyRosterChanges(input: EscalaInput, changes: EscalaAssignment[], canUnlock = false): EscalaInput {
+/** An explicit manual edit can correct a cell and keep its protection during generation. */
+export function applyRosterChanges(input: EscalaInput, changes: EscalaAssignment[], canUnlock = false, manualEdit = false): EscalaInput {
   const assignments = new Map(input.assignments.map((day) => [key(day), day]));
   const employees = new Map(input.employees.map((person) => [person.id, person]));
   const holidays = holidayRestDates(input);
@@ -137,7 +138,9 @@ export function applyRosterChanges(input: EscalaInput, changes: EscalaAssignment
     if (next.kind === "OFF" && previous?.kind !== "OFF" && holidays.has(next.date)) {
       throw new Error(manualHolidayRestMessage);
     }
-    if (previous?.locked && (previous.kind !== next.kind || previous.shiftId !== next.shiftId
+    const preservesProtection = manualEdit && previous && previous.locked === next.locked
+      && canEditBranchRosterDay(previous) && canEditBranchRosterDay(next);
+    if (previous?.locked && !preservesProtection && (previous.kind !== next.kind || previous.shiftId !== next.shiftId
       || (!next.locked && !canUnlock))) {
       throw new Error("Esta decisão está bloqueada. Um aprovador precisa desbloqueá-la e salvar antes de alterar o dia.");
     }
@@ -163,7 +166,6 @@ export function swapRosterDays(input: EscalaInput, first: RosterDay, second: Ros
   const after = assignments.get(key(second));
   if (!before || !after) throw new Error("Defina os dois dias antes de realizar a troca.");
   if (before.kind === "ABSENCE" || after.kind === "ABSENCE") throw new Error("Ausências não são transferidas entre colaboradores. Ajuste a informação individualmente quando houver correção real.");
-  if (before.locked || after.locked) throw new Error("Uma das decisões está bloqueada. Desbloqueie e salve antes de trocar.");
   if (branchScoped && (!canEditBranchRosterDay(before) || !canEditBranchRosterDay(after))) {
     throw new Error("Escolha dois dias registrados e liberados para edição pela filial.");
   }
@@ -183,7 +185,7 @@ export function swapRosterDays(input: EscalaInput, first: RosterDay, second: Ros
   return applyRosterChanges(input, [
     { employeeId: work.employeeId, date: work.date, kind: "OFF", locked: branchScoped ? work.locked : true },
     { employeeId: rest.employeeId, date: rest.date, ...(untimed ? { kind: "DUTY" } : { kind: "WORK", shiftId }), locked: branchScoped ? rest.locked : true },
-  ]);
+  ], false, true);
 }
 
 /** Check only relevant dates/sectors while retaining every colleague who can cover those intervals. */

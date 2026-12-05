@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
-import { maximumMealMinutes } from "@/lib/escalas/labor-rules";
-import type { TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
+import { workforceShiftLoadCheck } from "@/lib/escalas/global-workforce-shift-load";
+import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "@/lib/escalas/labor-rules";
+import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { clockMinutes, fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
@@ -42,19 +43,28 @@ const untimed = (person: WorkforcePerson["employee"]) => effectiveScheduleMode(p
 
 function shiftRestriction(marks: TurnoClockMarks, today: string) {
   const start = clockMinutes(marks[0]), end = clockMinutes(marks[marks[3] === "00:00" ? 1 : 3]);
-  if (!readTurnoClockMarks(marks.join(" ")) || start === null || end === null || start < 300 || end > 1320) return "Vigência deve ser conferida no planejamento";
-  if (!fitsTurnoWorkBlockLimit(marks)) return `Período superior a ${TURNO_WORK_BLOCK_LIMIT_CLOCK}`;
-  if (turnoClockMealIssue(marks)) return "Intervalo abaixo do mínimo";
+  if (!readTurnoClockMarks(marks.join(" ")) || start === null || end === null) return "Confira a ordem das marcações do mesmo dia";
   const [before, after] = turnoClockWorkMinutes(marks);
-  if (before + after > 360 && after && Number(clockMinutes(marks[2])) - Number(clockMinutes(marks[1])) > maximumMealMinutes({}, today)) return "Intervalo superior a 02:00";
+  if (!fitsTurnoWorkBlockLimit(marks)) {
+    const longest = after && marks[1] === marks[2] ? before + after : Math.max(before, after);
+    return `Período contínuo de ${clock(longest)}. O limite é ${TURNO_WORK_BLOCK_LIMIT_CLOCK}`;
+  }
+  const mealIssue = turnoClockMealIssue(marks);
+  if (mealIssue) return mealIssue;
+  const meal = after ? Number(clockMinutes(marks[2])) - Number(clockMinutes(marks[1])) : 0;
+  if (before + after > 360 && meal > maximumMealMinutes({}, today)) return `Intervalo de ${clock(meal)}. Para o padrão da Base Global, use até 02:00`;
+  if (start < 300 || end > 1320) return `Horário de ${marks[0]} a ${marks[marks[3] === "00:00" ? 1 : 3]}. Para usar horário noturno, confira a vigência no planejamento`;
+  const dayLimit = Math.min(dailyMinuteCeiling(today), legalWeeklyHours(today) * 12);
+  if (before + after > dayLimit) return `Horário de ${clock(before + after)}. A jornada padrão vigente permite até ${clock(dayLimit)}`;
   return null;
 }
 
-export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit, disabled, mutate }: {
+export function WorkforceShifts({ branchCode, person, absences, shifts, registeredClock, canEdit, disabled, mutate }: {
   branchCode: string;
   person: WorkforcePerson;
   absences: WorkforceAbsence[];
   shifts: WorkforceBranchShift[];
+  registeredClock?: TurnoCatalogEntryDto;
   canEdit: boolean;
   disabled: boolean;
   mutate: (command: WorkforceChange) => Promise<boolean>;
@@ -68,8 +78,14 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit,
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
   const unavailable = restriction(person, absences, today);
   const byId = new Map(shifts.map(shift => [shift.id, shift]));
-  const options = page?.entries.filter(shift => !shift.archived) ?? [];
-  const optionRestriction = new Map(options.map(shift => [shift.code, shiftRestriction(shift.markings, today)]));
+  const entries = page?.entries.filter(shift => !shift.archived) ?? [];
+  const options = registeredClock && !entries.some(entry => entry.code === registeredClock.code)
+    ? [registeredClock, ...entries] : entries;
+  const checkLoad = workforceShiftLoadCheck(employee, shifts, today);
+  const optionRestriction = new Map(options.map(shift => {
+    const [before, after] = turnoClockWorkMinutes(shift.markings);
+    return [shift.code, shiftRestriction(shift.markings, today) ?? checkLoad(before + after)?.message];
+  }));
   const chosen = options.find(shift => String(shift.code) === code && !optionRestriction.get(shift.code));
   const fixed = employee.fixedImportedShiftId ? byId.get(employee.fixedImportedShiftId) : undefined;
   const references = [...new Set([...employee.shiftIds ?? [], ...employee.originalShiftIds ?? []])]
@@ -80,17 +96,22 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit,
 
   async function consult(cursor?: string) {
     if (!mayEdit || busy) return;
-    setCode(""); setReview(false); setPage(null);
+    if (!cursor) { setCode(""); setReview(false); }
     const query = new URLSearchParams({ branchCode, search: search.trim(), limit: "20" });
     if (cursor) query.set("cursor", cursor);
     await task.run("Consultando catálogo global…", signal =>
-      catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${query}`, { signal }), setPage, { focusOnError: true });
+      catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${query}`, { signal }), result => {
+        const previous = cursor ? page?.entries ?? [] : [];
+        const entriesByCode = new Map([...previous, ...result.entries].map(entry => [entry.code, entry]));
+        setPage({ ...result, entries: [...entriesByCode.values()] });
+      }, { focusOnError: true });
   }
 
   async function confirm() {
     if (!mayConfirm || !review || !chosen) return;
-    setReview(false);
-    await mutate({ action: "SET_PERSON_SHIFT", registration: employee.registration, catalogCode: chosen.code, expectedMarkings: chosen.markings });
+    if (await mutate({ action: "SET_PERSON_SHIFT", registration: employee.registration, catalogCode: chosen.code, expectedMarkings: chosen.markings })) {
+      setReview(false);
+    }
   }
 
   return <section className={`${styles.disclosure} ${styles.stackSmall}`} aria-label="Horários do colaborador">
@@ -112,29 +133,30 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, canEdit,
     {mayEdit && <details>
       <summary className={styles.disclosureTrigger}>{fixed ? "Alterar horário padrão" : "Definir horário padrão"}</summary>
       <div className={styles.stackSmall}>
-        <p className={styles.muted}>Escolha um horário do catálogo para este colaborador. Sincronize os rascunhos para usar esse horário como padrão na geração de folgas.</p>
+        <p className={styles.muted}>Escolha um horário do catálogo para este colaborador. Sincronize os rascunhos em “Atualizar somente o necessário” para usar o novo padrão.</p>
         <form className={styles.stackSmall} onSubmit={event => { event.preventDefault(); void consult(); }}>
           <Field label="Buscar no catálogo global" hint="Busque pelo código ou pelas marcações. Em branco, lista os turnos ativos.">
-            {id => <input id={id} type="search" className={controlClass} value={search} maxLength={48} disabled={busy}
+            {(id, accessibility) => <input id={id} {...accessibility} type="search" className={controlClass} value={search} maxLength={48} disabled={busy}
               onChange={event => { setSearch(event.target.value); setPage(null); setCode(""); setReview(false); }} />}
           </Field>
           <button type="submit" className={buttonClass} disabled={busy}>Buscar horários</button>
         </form>
         {task.busy && <p role="status">{task.busy}</p>}
         {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{task.error}</div>}
-        {page && (!options.length ? <p role="status">Nenhum turno ativo encontrado.</p> :
+        {page && !entries.length && <p role="status">A busca não encontrou horários ativos. Confira o código ou as marcações.</p>}
+        {!!options.length &&
           <Field label="Novo horário padrão">
             {id => <select id={id} className={controlClass} value={code} disabled={busy}
               onChange={event => { setCode(event.target.value); setReview(false); }}>
               <option value="">Selecione o horário</option>
               {options.map(shift => {
                 const reason = optionRestriction.get(shift.code);
-                return <option key={shift.code} value={String(shift.code)} disabled={Boolean(reason)}>{shift.code} · {catalogClockLabel(shift.markings)}{reason && ` — ${reason}`}</option>;
+                return <option key={shift.code} value={String(shift.code)} disabled={Boolean(reason)}>{shift.code} · {catalogClockLabel(shift.markings)}{shift.code === registeredClock?.code && " · conferido agora"}{reason && ` — ${reason}`}</option>;
               })}
             </select>}
-          </Field>)}
+          </Field>}
         {page?.nextCursor && <button type="button" className={buttonClass} disabled={busy}
-          onClick={() => void consult(page.nextCursor ?? undefined)}>Próxima página</button>}
+          onClick={() => void consult(page.nextCursor ?? undefined)}>Carregar mais horários</button>}
         {review && chosen ? <div className={styles.stackSmall}>
           <p role="status">Salvar {chosen.code} · {catalogClockLabel(chosen.markings)} como horário padrão de {employee.name}?</p>
           <div className={styles.actions}>
@@ -159,9 +181,10 @@ export function WorkforceNewBranchShift({ disabled, mutate }: {
   const [review, setReview] = useState(false);
   const trimmed = input.trim();
   const marks = readTurnoClockMarks(trimmed.split(/\s+/).length === 2 ? `${trimmed} 00:00 00:00` : trimmed);
+  const issue = review && marks ? shiftRestriction(marks, new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" })) : null;
 
   async function save() {
-    if (disabled || !review || !marks) return;
+    if (disabled || !review || !marks || issue) return;
     setReview(false);
     if (await mutate({ action: "CREATE_BRANCH_SHIFT", markings: marks, confirm: true })) setInput("");
   }
@@ -176,7 +199,8 @@ export function WorkforceNewBranchShift({ disabled, mutate }: {
             onChange={event => { setInput(event.target.value); setReview(false); }} />}
         </Field>
         {review && !marks && <p role="alert" className={styles.errorText}>Informe as marcações em ordem, no formato HH:MM.</p>}
-        {review && marks ? <div className={styles.stackSmall}>
+        {issue && <p role="alert" className={styles.errorText}>{issue}.</p>}
+        {review && marks && !issue ? <div className={styles.stackSmall}>
           <p role="status">Cadastrar {catalogClockLabel(marks)}?</p>
           <div className={styles.actions}>
             <button type="button" className={primaryClass} disabled={disabled} onClick={() => void save()}>Confirmar cadastro do horário</button>

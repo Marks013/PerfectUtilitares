@@ -175,6 +175,13 @@ export function supportsTurnoVinculos(rows: readonly Pick<TurnoTxtRow, "registra
 
 const compareLiteral = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 
+export function compareTurnoEmployeeRows(
+  left: Pick<TurnoTxtRow, "branchCode" | "registration">,
+  right: Pick<TurnoTxtRow, "branchCode" | "registration">,
+): number {
+  return compareLiteral(left.branchCode ?? "", right.branchCode ?? "") || compareLiteral(left.registration, right.registration);
+}
+
 export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTxtRow[]): Uint8Array {
   let lines: string[];
   switch (format) {
@@ -183,8 +190,7 @@ export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTx
       break;
     case "VINCULOS":
       if (!supportsTurnoVinculos(rows)) return new Uint8Array();
-      lines = [...rows].sort((left, right) => compareLiteral(left.registration, right.registration)
-        || compareLiteral(left.branchCode ?? "", right.branchCode ?? ""))
+      lines = [...rows].sort(compareTurnoEmployeeRows)
         .map(row => [row.registration, row.code].join(";"));
       break;
     case "TXT2":

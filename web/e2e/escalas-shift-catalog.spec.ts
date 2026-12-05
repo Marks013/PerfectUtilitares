@@ -88,9 +88,7 @@ async function expectTxt(page: Page, panel: Locator, manifest: TurnoSelectionMan
       expect(rows.map(row => row[0])).toContain("0001");
     } else if (format === "VINCULOS") {
       if (manifest.mode !== "EMPLOYEES") throw new Error("VINCULOS requires explicit employee selection");
-      expect(rows).toEqual([...manifest.rows]
-        .sort((left, right) => left.registration.localeCompare(right.registration, "en"))
-        .map(row => [row.registration, String(row.code)]));
+      expect(rows).toEqual(manifest.rows.map(row => [row.registration, String(row.code)]));
       expect(rows.map(row => row[0])).toContain("0001");
     } else {
       const definitions = [...new Map(manifest.rows.map(row => [row.code, row])).values()].sort((a,b) => a.code-b.code);

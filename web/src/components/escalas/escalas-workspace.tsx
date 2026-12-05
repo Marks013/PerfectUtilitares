@@ -174,6 +174,7 @@ export function EscalasWorkspace() {
   const [visited, setVisited] = useState<Set<Area>>(() => new Set(["team"]));
   const [focusArea, setFocusArea] = useState<"team" | "company" | null>(null);
   const [swap, setSwap] = useState<{ id: string; area: "team" | "roster"; date?: string } | null>(null);
+  const [hoursConsultation, setHoursConsultation] = useState<{ workspaceId: string; date: string } | null>(null);
   const planPicker = useRef<HTMLElement>(null);
   const toolsMenu = useRef<HTMLDetailsElement>(null);
   const companyPanel = useRef<HTMLElement>(null);
@@ -279,6 +280,14 @@ export function EscalasWorkspace() {
       focusPeriod();
       return;
     }
+    if (action === "team" && !context && unrestricted && editTeam) {
+      const registration = model.problem?.diagnostic?.workforce?.registration;
+      const matches = registration ? input?.employees.filter(person => person.registration === registration) : undefined;
+      if (matches?.length === 1) {
+        resolve("team", { employeeId: matches[0].id });
+        return;
+      }
+    }
     resolve(action, context);
   }
   function focusPeriod() {
@@ -312,11 +321,14 @@ export function EscalasWorkspace() {
   }
   const swapEmployee = input?.employees.find(person => person.id === swap?.id && !isAdministrativeEscalaSector(person.sector));
   const shiftEditor = canSwapShift && swapEmployee && workspace && swap && <ShiftSwap
-    key={workspace.id + ":" + workspace.revision + ":" + swapEmployee.id + ":" + (swap.date ?? "")}
+    key={`${workspace.id}:${workspace.revision}:${swapEmployee.id}:${swap.date ?? ""}`}
     workspace={workspace} employee={swapEmployee} initialDate={swap.date} disabled={swapDisabled}
-    onClose={() => setSwap(null)} onApplied={() => {
+    onClose={() => setSwap(null)} onApplied={(saved, date) => {
+      if (!latestModel.current.acceptShiftSwap(workspace, saved)) {
+        throw new Error(`O horário foi salvo na revisão ${saved.revision}. A tela mudou durante a gravação. Confira a revisão salva antes de tentar novamente.`);
+      }
       setSwap(null);
-      if (latestModel.current.workspace?.id === workspace.id) latestModel.current.open(workspace.id);
+      setHoursConsultation({ workspaceId: workspace.id, date });
     }} />;
   const administrativeIds = new Set(input?.employees.filter(person => isAdministrativeEscalaSector(person.sector)).map(person => person.id));
   const hasRoster = Boolean(visibleAssignments?.some(day => !administrativeIds.has(day.employeeId)));
@@ -429,7 +441,7 @@ export function EscalasWorkspace() {
             onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button></div>
           {model.workforcePreview && <div className={styles.stackSmall}>
             <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>Confira antes de aplicar</h3>
-            <p className={styles.muted}>As marcações fora desta atualização serão preservadas.</p>
+            <p className={styles.muted}>Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha mantêm suas marcações.</p>
             <ul>
               <li>Equipe · {model.workforcePreview.addedEmployees} inclusões, {model.workforcePreview.removedEmployees} retiradas e {model.workforcePreview.updatedEmployees} atualizações</li>
               <li>Dias de afastamento · {model.workforcePreview.addedAbsences} inclusões e {model.workforcePreview.removedAbsences} retiradas</li>
@@ -537,12 +549,16 @@ export function EscalasWorkspace() {
 
       {(visited.has("roster") || visited.has("hours")) && <section hidden={!rosterActive} inert={!rosterActive} id="escala-area-roster" className={styles.stackSmall} aria-label={area === "hours" ? "Horários da filial" : "Folgas da filial"}>
         {canReadReports && <EstimatedCoverageNotice validation={model.validation} hasRoster={hasCalculatedRoster} outdated={model.outdated} onReview={() => { setReviewSection("coverage"); setArea("review"); }} />}
-        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-coral)] bg-[color:var(--app-danger-soft)] p-4 text-sm"><strong>Cenário alterado.</strong> A grade anterior fica visível para comparação, mas precisa ser gerada novamente antes de exportar.</div>}
+        {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-coral)] bg-[color:var(--app-danger-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> A grade salva continua disponível para conferência. Atualize a proposta antes da aprovação interna.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
         <div id="escala-roster" tabIndex={-1} className={styles.stackSmall}>
           {hasRoster && <p className={styles.muted}>Grade atual · revisão salva {workspace.revision}{model.dirty ? " · alterações aguardando salvamento" : ""}{model.generated ? " · a candidata acima ainda não foi aplicada" : ""}.</p>}
           <div className={swap?.area === "roster" && shiftEditor ? styles.editorColumns : styles.stackSmall}>
           {referencesOnly && hasHourReferences(input) ? <HoursReferencePreview input={input} /> : hasRoster ? <Roster active={rosterActive} mode={rosterMode} order={order} onOrderChange={setOrder} key={`${workspace.id}:${generationMode}`} input={input} managedTeam={globalTeam} published={workspace.status === "PUBLISHED"} openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds} review={reviewContext?.target === "roster" ? reviewContext : undefined} onReviewEmployee={employeeId => resolve("team", { employeeId })} onReviewCoverage={() => { setReviewSection("coverage"); setArea("review"); }} validation={model.validation} disabled={!editRoster}
+            workforceSyncRequired={needsWorkforceSync}
+            vacationReport={{ workspace, blocked: model.dirty || Boolean(model.recovery || model.busy), isCurrent: model.isCurrentRevision }}
+            hoursDate={hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : ""}
+            onHoursDateChange={date => setHoursConsultation({ workspaceId: workspace.id, date })}
             canSetFixedRest={editTeam} canUnlock={can("workspace.unlock")} onUndo={model.undoRoster} onChange={model.update}
             swapDisabled={swapDisabled} onSwap={canSwapShift ? (person, date) => setSwap({ id: person.id, area: "roster", date }) : undefined}
             changeAbsence={model.changeAbsence} legacyAbsenceDays={workspace.workforce?.legacyAbsenceDays}

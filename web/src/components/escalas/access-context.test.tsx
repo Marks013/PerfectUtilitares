@@ -120,4 +120,27 @@ describe("branch-scoped display permissions", () => {
     expect(day).toContain("Afastamentos e feriados registrados são preservados");
     expect(day).not.toContain("Manter este dia nas próximas gerações");
   });
+  it("keeps the dated clock action independent of the permission to mark rest in a cell", () => {
+    const { input } = plan();
+    const scopedShiftOnly: EscalaClientAccess = { ...operator, branches: [{ ...operator.branches[0],
+      capabilities: ["workspace.read", "workspace.save", "shift.manage"] }] };
+    const editor = <CellEditor input={input} employee={input.employees[0]} date="2026-12-01" assignment={input.assignments[0]}
+      canUnlock={false} readOnly onEditSchedule={vi.fn()} onApply={vi.fn()} onCancel={vi.fn()} />;
+    const ownBranch = contextMarkup(scopedShiftOnly, editor);
+    expect(ownBranch).toContain("Alterar horário a partir deste dia");
+    expect(ownBranch).not.toContain("Marcar folga");
+    const other = { ...scopedShiftOnly, branches: [{ ...scopedShiftOnly.branches[0], code: "08" }] };
+    expect(contextMarkup(other, editor)).not.toContain("Alterar horário a partir deste dia");
+  });
+
+  it.each([operator, administrator])("shows the rest and clock actions on an editable day for $roleLabel", access => {
+    const { input } = plan();
+    input.assignments[0] = { ...input.assignments[0], locked: false };
+    const html = contextMarkup(access, <CellEditor input={input} employee={input.employees[0]} date="2026-12-01"
+      assignment={input.assignments[0]} canUnlock={false} canSetFixedRest
+      onEditSchedule={vi.fn()} onApply={vi.fn()} onCancel={vi.fn()} />);
+    expect(html).toContain("Alterar horário a partir deste dia");
+    expect(html).toContain("Marcar folga");
+    expect(html).toContain("Marcar folga fixa");
+  });
 });

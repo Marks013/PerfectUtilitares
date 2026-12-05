@@ -8,7 +8,7 @@ import styles from "./escalas.module.css";
 import {
   applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce,
   type WorkforceAbsence, type WorkforceChange, type WorkforceImportPreview, type WorkforceImportPurpose,
-  type WorkforceEmployeeDetails, type WorkforceEmployeeSex, type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
+  type WorkforceEmployeeDetails, type WorkforceEmployeeSex, type WorkforceMutation, type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
 } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
@@ -44,6 +44,8 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [registration, setRegistration] = useState("");
+  const [registeredClock, setRegisteredClock] = useState<WorkforceMutation["catalogEntry"]>();
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const reader = useRef<AbortController | null>(null);
   const writer = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -60,9 +62,12 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
     setError("");
     try {
       const updated = await readWorkforce(branchCode, request.signal);
-      if (!request.signal.aborted) setSnapshot(updated);
+      if (!request.signal.aborted) { setSnapshot(updated); setRefreshFailed(false); }
     } catch (cause) {
-      if (!request.signal.aborted) { setSnapshot(undefined); setError(describeError(cause)); }
+      if (!request.signal.aborted) {
+        setRefreshFailed(true);
+        setError(`${describeError(cause)} Use “Atualizar base da filial” para retomar a edição.`);
+      }
     } finally {
       if (reader.current === request && !request.signal.aborted) setLoading(false);
     }
@@ -100,8 +105,18 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
     }
   };
 
-  async function updated(result: { revision: number; changed: boolean }) {
-    setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
+  async function updated(result: WorkforceMutation, action: WorkforceChange["action"]) {
+    if (result.catalogEntry && result.clockRegistration) {
+      const { code } = result.catalogEntry;
+      setRegisteredClock(result.catalogEntry);
+      setNotice(result.clockRegistration === "CREATED" ? `Horário cadastrado com o código ${code}. Ele já pode ser selecionado.`
+        : result.clockRegistration === "ADDED_TO_BRANCH" ? `O código ${code} já existia e foi disponibilizado para esta filial.`
+          : `Este horário já está disponível com o código ${code}. Use esse código na seleção.`);
+    } else if (action === "SET_PERSON_SHIFT" && result.changed) {
+      setNotice("Horário padrão salvo. Para levá-lo a uma grade já montada, abra o rascunho e confira “Atualizar somente o necessário”.");
+    } else {
+      setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
+    }
     if (!result.changed) return;
     await refresh();
     if (reader.current?.signal.aborted) return;
@@ -112,18 +127,22 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   }
 
   const mutate: Mutate = async command => {
-    if (!snapshot || command.action === "SET_PERSON_SHIFT" && !canChangeShift
+    if (!snapshot || refreshFailed || command.action === "SET_PERSON_SHIFT" && !canChangeShift
       || (command.action === "ADD_BRANCH_SHIFT" || command.action === "CREATE_BRANCH_SHIFT") && !canAddBranchShifts) return false;
     const result = await run(signal => changeWorkforce(branchCode, snapshot.revision, command, signal));
     if (!result) return false;
-    await updated(result);
+    await updated(result, command.action);
     return true;
   };
 
-  const disabled = loading || busy || !snapshot;
+  const disabled = loading || busy || refreshFailed || !snapshot;
   const people = [...snapshot?.people ?? []].sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pt-BR") || a.employee.registration.localeCompare(b.employee.registration));
   const person = people.find(item => item.employee.registration === registration);
+  const employee = person?.employee;
   const absences = snapshot?.absences.filter(item => item.registration === registration) ?? [];
+  // Reload a form only when its saved fields change, not on unrelated catalog revisions.
+  const personFormKey = employee && JSON.stringify([registration, employee.name, employee.sector, employee.role, employee.sex, employee.activeFrom]);
+  const operationsKey = JSON.stringify([registration, person?.dismissedFrom, absences.map(({ startDate, endDate, source }) => [startDate, endDate, source])]);
   const branchShifts = snapshot?.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? [];
   useEffect(() => {
     if (person?.employee.registration !== focusRegistration.current) return;
@@ -157,20 +176,20 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
         </Field>
         {snapshot.catalogs.length ? <details ref={createSection} className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Novo colaborador</summary>
-          <PersonForm key={snapshot.revision} disabled={disabled} mutate={mutate} onCreated={openCreatedPerson} />
+          <PersonForm disabled={disabled} mutate={mutate} onCreated={openCreatedPerson} />
         </details> : <p className={styles.muted}>A filial precisa constar na base global antes do cadastro manual.</p>}
         {person && <section className={`${styles.stackSmall} ${styles.disclosure}`} aria-labelledby={personTitle}>
           <h3 id={personTitle} ref={personHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Ficha de {person.employee.name}</h3>
           <section className={styles.stackSmall} aria-label="Dados do colaborador">
             <h4 className={styles.fieldLabel}>Dados do colaborador</h4>
-            <PersonForm key={`${registration}:${snapshot.revision}`} person={person} disabled={disabled} canEditSex={canEditSex} mutate={mutate} />
+            <PersonForm key={personFormKey} person={person} disabled={disabled} canEditSex={canEditSex} mutate={mutate} />
           </section>
-          <WorkforceShifts key={`${registration}:${snapshot.revision}`} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts}
+          <WorkforceShifts key={registration} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts} registeredClock={registeredClock}
             canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
-          <PersonOperations key={`${registration}:${snapshot.revision}`} person={person} absences={absences} disabled={disabled} mutate={mutate} />
+          <PersonOperations key={operationsKey} person={person} absences={absences} disabled={disabled} mutate={mutate} />
         </section>}
         {canAddBranchShifts && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
-          && <WorkforceNewBranchShift key={snapshot.revision} disabled={disabled} mutate={mutate} />}
+          && <WorkforceNewBranchShift disabled={disabled} mutate={mutate} />}
       </>}
     </div>
   </details>;
@@ -183,14 +202,18 @@ function PersonForm({ person, disabled, mutate, canEditSex = false, onCreated }:
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (disabled) return;
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const name = value(data, "name"), sector = value(data, "sector"), role = value(data, "role"), activeFrom = value(data, "activeFrom");
     const sex = canSetSex ? parseSex(value(data, "sex")) : undefined;
     const registration = current?.registration ?? value(data, "registration");
     if (!name || !registration) return;
-    if (current) void mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
-      ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) });
+    if (current) {
+      if (await mutate({ action: "UPDATE_PERSON", registration, name, sector, role,
+        ...(activeFrom ? { activeFrom } : {}), ...(sex ? { sex } : {}) })) form.reset();
+    }
     else if (activeFrom && sex && await mutate({ action: "CREATE_PERSON", registration, name, sector, role, activeFrom, sex })) {
+      form.reset();
       onCreated?.(registration);
     }
   }

@@ -190,12 +190,18 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
     expect(prepared.assignments).toEqual([protectedDay]);
   });
 
-  it.each(["sábado pago", "8h e 9h", "fechamento"] as const)("orienta conferência sem adaptar a base no conflito com %s", scenario => {
+  it("adapta as 42h oficiais com sábado pago apenas no modo que permite mudar horários", () => {
     const raw = official42();
-    if (scenario === "sábado pago") raw.employees[0].sourceSchedule = {
+    const source = raw.employees[0].sourceSchedule = {
       report: "FPRE136", code: "0042", description: "Horário de 42 horas com sábado",
       weekday: "07:00-11:00 / 13:00-16:30", saturday: "07:00-11:30 / 00:00-00:00",
     };
+    const { input: proposed } = prepareGeneration({ ...raw, generationMode: "DAYS_AND_HOURS" }, officialWorkforce);
+    expect(proposed.employees[0].sourceSchedule).toEqual(source);
+    expect(proposed.employees[0].shiftIds.length).toBeGreaterThan(0);
+  });
+  it.each(["8h e 9h", "fechamento"] as const)("orienta conferência sem adaptar a base no conflito com %s", scenario => {
+    const raw = official42();
     if (scenario === "8h e 9h") raw.mixed42Sectors = [raw.employees[0].sector];
     if (scenario === "fechamento") raw.storeClosingMinutes = 1080;
     expect(() => prepareGeneration(raw, officialWorkforce)).toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCK_CONFLICT" }));

@@ -200,7 +200,17 @@ test("replacement blocks protected collisions, then preserves borders and locked
   await page.reload();
   await selectEscalasWorkspace(page, created);
   await openEscalasArea(page, "files");
-  await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
+  const [draftPdf] = await Promise.all([
+    page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/escalas/export" && url.searchParams.get("id") === stale.id
+        && url.searchParams.get("revision") === String(stale.revision) && url.searchParams.get("draft") === "true";
+    }),
+    page.getByRole("button", { name: "Gerar PDF do rascunho", exact: true }).click(),
+  ]);
+  expect(draftPdf.status()).toBe(200);
+  expect((await draftPdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+  await expect(page.getByRole("link", { name: "Baixar PDF do rascunho", exact: true })).toBeVisible();
   await page.locator('button[aria-controls="escala-area-generate"]').click();
   const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
   await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();

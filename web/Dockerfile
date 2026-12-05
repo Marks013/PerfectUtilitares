@@ -5,7 +5,7 @@
 # Keep pinned Alpine releases and signature checks; permit an official HTTPS
 # mirror when the default CDN is unreachable from the build network.
 ARG ALPINE_APK_MIRROR=dl-cdn.alpinelinux.org
-FROM node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS base
+FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS base
 ARG ALPINE_APK_MIRROR
 RUN case "$ALPINE_APK_MIRROR" in dl-cdn.alpinelinux.org|dl-3.alpinelinux.org) ;; *) exit 64 ;; esac \
     && sed -i "s|https://dl-cdn.alpinelinux.org/alpine/|https://${ALPINE_APK_MIRROR}/alpine/|g" /etc/apk/repositories \

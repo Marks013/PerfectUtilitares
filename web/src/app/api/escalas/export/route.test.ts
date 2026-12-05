@@ -10,7 +10,7 @@ import { createEscalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/es
 import { ResourceCapacityError } from "@/lib/system/resource-capacity";
 import { generationScenarioBasis } from "@/lib/escalas/hours-reference";
 import { escalaInputSchema } from "@/lib/escalas/schema";
-import { validateEscala } from "@/lib/escalas/validation";
+import { validateEscala, validateSavedEscala } from "@/lib/escalas/validation";
 import { exportedDurationMinutes } from "@/lib/escalas/export-test-utils";
 import { GET, POST } from "./route";
 
@@ -281,6 +281,118 @@ describe("/api/escalas/export", () => {
 });
 
 describe("/api/escalas/export mode boundaries", () => {
+  it("uses the marked review PDF for a saved weekly-hours error with no regeneration flag", async () => {
+    const current = workspace();
+    current.input.needsRegeneration = false;
+    current.input.employees = current.input.employees.slice(0, 1);
+    current.input.shifts[0].segments[2].end = 1020;
+    current.input.assignments = ["26", "27", "28", "29", "30"].map(day => ({
+      employeeId: "e1", date: `2026-10-${day}`, kind: "WORK", shiftId: "day",
+    }));
+    current.input.assignments.push({ employeeId: "e1", date: "2026-10-31", kind: "OFF" },
+      { employeeId: "e1", date: "2026-11-01", kind: "OFF" });
+    current.validation = validateSavedEscala(current.input);
+    expect(current.validation.issues).toContainEqual(expect.objectContaining({ code: "WEEKLY_MINUTES", severity: "ERROR" }));
+    mocks.get.mockResolvedValue(current);
+    const url = "http://localhost/api/escalas/export?id=w1&revision=3&mode=hours";
+    const ordinary = await GET(new Request(url + "&format=pdf"));
+    expect(ordinary.status).toBe(409);
+    expect(await ordinary.json()).toMatchObject({ error: { code: "ESCALA_DRAFT_PDF_REQUIRED" } });
+    expect(mocks.capacity).not.toHaveBeenCalled();
+
+    const draft = await GET(new Request(url + "&format=pdf&draft=true"));
+    expect(draft.status).toBe(200);
+    expect(draft.headers.get("content-disposition")).toContain("-v3-rascunho.pdf");
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const loading = pdfjs.getDocument(pdfJsServerDocumentOptions(new Uint8Array(await draft.arrayBuffer())));
+    const document = await loading.promise;
+    try {
+      const { items } = await (await document.getPage(1)).getTextContent();
+      const text = items.filter(item => "str" in item).map(item => item.str).join(" ");
+      expect(text).toContain("Rascunho para conferência");
+      expect(text).toContain("08:00-12:00 / 13:00-17:00");
+    } finally { await loading.destroy(); }
+    expect((await GET(new Request(url + "&format=pdf&projection=ADMIN_FULL"))).status).toBe(200);
+    expect((await GET(new Request(url + "&format=xlsx"))).status).toBe(200);
+    mocks.get.mockResolvedValue({ ...current, status: "PUBLISHED" });
+    expect((await GET(new Request(url + "&format=pdf"))).status).toBe(200);
+    expect(current.input.needsRegeneration).toBe(false);
+  });
+
+  it("renders an explicit saved draft PDF with applied marks and unprocessed days, despite review pendencies", async () => {
+    const current = workspace();
+    current.input.branchCode = "01";
+    current.input.startDate = "2026-12-01";
+    current.input.endDate = "2026-12-31";
+    current.input.needsRegeneration = true;
+    current.input.policy.dailyLimitMinutes = 480;
+    current.input.shifts.push({ id: "manual", name: "Aplicado", segments: [
+      { kind: "WORK", start: 510, end: 750 }, { kind: "BREAK", start: 750, end: 810 },
+      { kind: "WORK", start: 810, end: 1074 },
+    ] });
+    current.input.employees[0].shiftIds.push("manual");
+    current.input.assignments = [
+      { employeeId: "e1", date: "2026-12-01", kind: "WORK", shiftId: "manual" },
+      { employeeId: "e1", date: "2026-12-02", kind: "OFF" },
+    ];
+    current.validation = validateEscala(current.input);
+    expect(current.validation.valid).toBe(false);
+    expect(current.validation.readyToPublish).toBe(false);
+    expect(current.validation.issues).toContainEqual(expect.objectContaining({ code: "DAY_PENDING" }));
+    expect(current.validation.issues).toContainEqual(expect.objectContaining({ code: "DAILY_LIMIT", severity: "ERROR" }));
+    mocks.get.mockResolvedValue(current);
+    mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
+    mocks.grants.mockResolvedValue([{ tenantId: "t1", userId: "u1", branchCode: "01", role: "VIEWER" }]);
+    const before = structuredClone(current);
+    const url = "http://localhost/api/escalas/export?id=w1&format=pdf&mode=both&revision=3&draft=true";
+    const response = await GET(new Request(url));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-disposition")).toContain("-v3-rascunho.pdf");
+    expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1", 3);
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const loading = pdfjs.getDocument(pdfJsServerDocumentOptions(new Uint8Array(await response.arrayBuffer())));
+    const document = await loading.promise;
+    try {
+      const pages: string[] = [];
+      for (let page = 1; page <= document.numPages; page++) {
+        const { items } = await (await document.getPage(page)).getTextContent();
+        const text = items.filter(item => "str" in item).map(item => item.str).join(" ");
+        expect(text).toContain("Rascunho para conferência. Há pendências de revisão.");
+        pages.push(text);
+      }
+      const text = pages.join(" ");
+      expect(text).toContain("08:30-12:30 / 13:30-17:54");
+      expect(text).toContain("NP = Não processado");
+      expect(text).not.toContain("08:00-12:00 / 13:00-17:24");
+      expect(text).not.toContain("Desfalques de cobertura");
+    } finally { await loading.destroy(); }
+    expect(current).toEqual(before);
+    mocks.grants.mockResolvedValue([{ tenantId: "t1", userId: "u1", branchCode: "02", role: "VIEWER" }]);
+    expect((await GET(new Request(url))).status).toBe(403);
+    expect(mocks.capacity).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["format=xlsx&revision=3", "format=pdf&projection=ADMIN_FULL&revision=3", "format=pdf"])("rejects draft=true outside a revision of the basic PDF (%s)", async suffix => {
+    const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&draft=true&" + suffix));
+    expect(response.status).toBe(400);
+    expect(mocks.get).not.toHaveBeenCalled();
+  });
+
+  it.each(["PUBLISHED", "empty", "legacy", "workforce", "reference"] as const)("rejects the review PDF for %s before generating a file", async state => {
+    const current = workspace();
+    current.input.needsRegeneration = true;
+    if (state === "PUBLISHED") current.status = state;
+    if (state === "empty" || state === "reference") current.input.assignments = [];
+    if (state === "reference") current.input.generationMode = "HOURS_ONLY";
+    if (state === "legacy") current.input.policy.maxConsecutiveWorkDays = 6;
+    if (state === "workforce") current.workforce = { needsSync: true };
+    mocks.get.mockResolvedValue(current);
+    const response = await GET(new Request("http://localhost/api/escalas/export?id=w1&format=pdf&revision=3&draft=true"));
+    expect(response.status).toBe(409);
+    expect(mocks.capacity).not.toHaveBeenCalled();
+  });
+
   it("exports the saved revision in legacy, schedule and name order with isolated cached bytes", async () => {
     const current = workspace();
     const base = current.input.employees[0];

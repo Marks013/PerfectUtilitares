@@ -371,9 +371,11 @@ export function useEscalasWorkspace() {
     });
   }
 
-  const { createApproved, createMonth, addEmployee, removeEmployee, changeAbsence } = workspaceTeamActions({
+  const teamActions = workspaceTeamActions({
     workspaceId: workspace?.id, canCreate: !dirty && !generated && !recovery,
     canChangeTeam: !generated && !recovery, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice,
+    shiftTarget: () => !mounted.current || sessionRequests.current.signal.aborted || working.current || generatedReference.current
+      || unresolvedRecovery.current || latestDirty.current ? null : latestWorkspace.current,
     absenceTarget: () => {
       const target = latestWorkspace.current;
       return target?.canEdit && target.status === "DRAFT" && target.id === workspace?.id && target.revision === workspace.revision && !latestDirty.current
@@ -692,11 +694,7 @@ export function useEscalasWorkspace() {
     update,
     open,
     create,
-    createApproved,
-    createMonth,
-    addEmployee,
-    removeEmployee,
-    changeAbsence,
+    ...teamActions,
     replaceImport,
     rebaseApproved,
     upgradeCalendar,

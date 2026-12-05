@@ -15,6 +15,7 @@ export type PollablePdfJob<TArtifact> = {
 };
 
 type ApiError = { error?: { message?: string } };
+const STATUS_REQUEST_TIMEOUT_MS = 15_000;
 
 export class PdfWorkspaceError extends Error {}
 
@@ -60,6 +61,27 @@ function wait(milliseconds: number, signal: AbortSignal) {
   });
 }
 
+async function readJobStatus<TArtifact>(jobId: string, signal: AbortSignal) {
+  const deadline = new AbortController();
+  const timer = globalThis.setTimeout(() => deadline.abort(), STATUS_REQUEST_TIMEOUT_MS);
+  try {
+    const response = await fetch(`/api/pdf/jobs/${jobId}`, {
+      cache: "no-store",
+      signal: AbortSignal.any([signal, deadline.signal]),
+    });
+    if (response.status === 404 || response.status === 410) throw new PdfJobUnavailableError();
+    const body = (await response.json()) as { job: PollablePdfJob<TArtifact> } | ApiError;
+    return { response, body };
+  } catch (error) {
+    if (deadline.signal.aborted && !signal.aborted) {
+      throw new TypeError("A consulta de status demorou demais.");
+    }
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
   isOutput,
   jobId,
@@ -81,14 +103,8 @@ export async function pollPdfJob<TArtifact, TOutput extends TArtifact>({
 
   while (!signal.aborted) {
     try {
-      const response = await fetch(`/api/pdf/jobs/${jobId}`, {
-        cache: "no-store",
-        signal,
-      });
-      if (response.status === 404 || response.status === 410) throw new PdfJobUnavailableError();
-      const body = (await response.json()) as
-        | { job: PollablePdfJob<TArtifact> }
-        | ApiError;
+      const { response, body } = await readJobStatus<TArtifact>(jobId, signal);
+      if (signal.aborted) throw abortError();
       if (!response.ok || !("job" in body)) {
         const message =
           (body as ApiError).error?.message ??

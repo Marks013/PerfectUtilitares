@@ -6,6 +6,7 @@ import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { canExportSavedDraftPdf } from "@/lib/escalas/saved-draft-pdf";
 import type { EscalaIssue, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { isInformationalCoverageIssue } from "@/lib/escalas/validation-coverage";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -17,7 +18,7 @@ import styles from "./escalas.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
 type Format = "pdf" | "xlsx";
-type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode; order?: EscalaDisplayOrder };
+type FileState = { url: string; filename: string; workspaceId: string; revision: number; mode: EscalaExportMode; order?: EscalaDisplayOrder; draftForReview: boolean };
 const CONTENT = { rest: "Folgas", hours: "Horários", both: "Folgas e horários" };
 
 function ApprovalCoverageWarnings({ issues }: { issues: EscalaIssue[] }) {
@@ -85,6 +86,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const branchCode = workspace.input.branchCode;
   const canDownload = (format: Format) => canDisplayEscalaAction(access, `export.schedule.${format}`, branchCode);
   const allowedFormats = (["pdf", "xlsx"] as const).filter(canDownload);
+  const draftPdfAvailable = allowedFormats.includes("pdf") && canExportSavedDraftPdf(workspace);
   const published = workspace.status === "PUBLISHED";
   const needsSync = !published && workspace.workforce?.needsSync === true;
   const canRegenerate = !published && onRegenerate
@@ -112,7 +114,10 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     return () => { owned.forEach(url => { URL.revokeObjectURL(url); }); owned.clear(); };
   }, []);
   const hasReferences = hasHourReferences(workspace.input);
-  const blocked = busy || outdated || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
+  const unavailable = busy || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
+  const blocked = unavailable || outdated;
+  const isDraftPdf = (format: Format) => format === "pdf" && draftPdfAvailable;
+  const exportBlocked = (format: Format) => unavailable || outdated && !isDraftPdf(format);
   const ready = !referencesOnly && canPublish && !dirty && !blocked && Boolean(validation?.readyToPublish) && !published;
   const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
   const blockers = !published && !referencesOnly && !dirty && !blocked && validation?.readyToPublish === false
@@ -135,10 +140,10 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
 
   const isDownloadCurrent = (file: FileState | undefined, format: Format) => Boolean(canDownload(format) && file
     && file.workspaceId === workspace.id && file.revision === workspace.revision && file.mode === selectedMode && file.order === order
-    && !dirty && !outdated && !needsSync);
+    && file.draftForReview === isDraftPdf(format) && !dirty && (!outdated || file.draftForReview) && !needsSync);
 
   async function prepare(format: Format) {
-    if (!canDownload(format) || blocked || inFlight.current) return;
+    if (!canDownload(format) || exportBlocked(format) || inFlight.current) return;
     inFlight.current = true; setExporting(format); setError("");
     const capturedMode = selectedMode;
     try {
@@ -146,8 +151,10 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       if (!snapshot) throw new Error("O rascunho ainda não foi salvo. Use Tentar salvar e gere o arquivo após a confirmação.");
       if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Use “Atualizar somente o necessário” antes de gerar arquivos.");
       if (snapshot.input.branchCode !== branchCode || !canDisplayEscalaAction(latest.current.access, `export.schedule.${format}`, branchCode)) throw new Error("A filial ou o acesso mudou. Confira a revisão antes de gerar o arquivo.");
+      const draftForReview = format === "pdf" && canExportSavedDraftPdf(snapshot);
       const params = new URLSearchParams({ id: snapshot.id, revision: String(snapshot.revision), format, mode: capturedMode, projection: "BASIC_SCHEDULE" });
       if (order) params.set("order", order);
+      if (draftForReview) params.set("draft", "true");
       const response = await fetch("/api/escalas/export?" + params.toString(), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
       if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
       if (!response.ok) {
@@ -163,13 +170,13 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       const current = latest.current;
       if ((isCurrent ? !isCurrent(snapshot) : current.workspace.id !== snapshot.id || current.workspace.revision !== snapshot.revision || current.dirty)
         || current.workspace.input.branchCode !== branchCode || !canDisplayEscalaAction(current.access, `export.schedule.${format}`, branchCode)
-        || current.needsSync || current.outdated
+        || current.needsSync || current.outdated && !draftForReview
         || current.selectedMode !== capturedMode || current.order !== order) throw new Error("O cenário mudou enquanto o arquivo era gerado. Gere novamente para baixar a revisão atual.");
       const url = URL.createObjectURL(blob); urls.current.add(url);
       const old = files[format]; if (old) { URL.revokeObjectURL(old.url); urls.current.delete(old.url); }
       const period = isPayrollPeriod(snapshot.input) ? `${snapshot.input.startDate}-a-${snapshot.input.endDate}` : snapshot.input.visibleMonth ?? snapshot.input.startDate;
-      const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + period + "-r" + snapshot.revision + "-" + capturedMode + "." + format;
-      setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order } }));
+      const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + period + "-r" + snapshot.revision + "-" + capturedMode + (draftForReview ? "-rascunho" : "") + "." + format;
+      setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order, draftForReview } }));
     } catch (cause) {
       setError(cause instanceof TypeError
         ? "A conexão caiu durante a geração. Confira a internet e tente novamente."
@@ -199,10 +206,12 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       <div className={styles.fileGrid}>{allowedFormats.map(format => {
         const file = files[format];
         const current = file && isDownloadCurrent(file, format);
-        return <article key={format} className={styles.fileCard} aria-label={"Arquivo " + format.toUpperCase()}><div><h3 className="font-semibold">{format.toUpperCase()}</h3><p className={styles.muted}>{exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}</p></div>{current && <a href={file.url} download={file.filename} className={primaryClass}>Baixar {format.toUpperCase()}</a>}<button type="button" className={current ? buttonClass : primaryClass} disabled={blocked} onClick={() => void prepare(format)}>{exporting === format ? "Gerando…" : "Gerar " + format.toUpperCase()}</button></article>;
+        const label = isDraftPdf(format) ? "PDF do rascunho" : format.toUpperCase();
+        return <article key={format} className={styles.fileCard} aria-label={"Arquivo " + label}><div><h3 className="font-semibold">{label}</h3><p className={styles.muted}>{exporting === format ? "Processando…" : current ? "Pronto para baixar" : file ? "Desatualizado — gere novamente" : "Ainda não gerado"}</p></div>{current && <a href={file.url} download={file.filename} className={primaryClass}>Baixar {label}</a>}<button type="button" className={current ? buttonClass : primaryClass} disabled={exportBlocked(format)} onClick={() => void prepare(format)}>{exporting === format ? "Gerando…" : "Gerar " + label}</button></article>;
       })}</div>
     </>}
-    {!needsSync && outdated ? <div className={styles.stackSmall}>
+    {!needsSync && draftPdfAvailable ? <p className="text-sm">Rascunho para conferência. O PDF usa as marcações da revisão salva e avisa que há pendências. Confira a validação antes de aprovar a grade.</p>
+      : !needsSync && outdated ? <div className={styles.stackSmall}>
       <p className="text-sm">{canRegenerate
         ? "A grade está desatualizada. Gere uma nova proposta. Os arquivos ficarão disponíveis depois que a grade for atualizada e salva."
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>

@@ -312,6 +312,13 @@ function* datedDeficitIncreases(before: Map<string, DatedDeficitBand[]>, after: 
   }
 }
 
+/** Clock edits compare each mandatory band, including later gaps omitted from the review summary. */
+export function firstMandatoryCoverageIncrease(before: EscalaInput, after: EscalaInput) {
+  const dates = before.scheduleWorkbookDates;
+  return datedDeficitIncreases(datedDeficitBands(before, before, false, dates),
+    datedDeficitBands(after, before, false, dates)).next().value;
+}
+
 /** This explicit notice does not change the estimate source, findings, or publication gates. */
 export function decemberEstimatedCoverageNotice(reference: EscalaInput, proposal: EscalaInput): string | undefined {
   if (!isDecember2026Cutover(reference) || !isDecember2026Cutover(proposal) || !comparableRoster(reference, proposal)) return undefined;

@@ -51,6 +51,20 @@ class GenerationContractsTests(unittest.TestCase):
                 self.assertEqual(item['kind'], kind)
                 self.assertTrue(item['locked'])
 
+    def test_ordinary_saturday_closure_is_imposed_without_creating_a_paid_holiday(self):
+        for mode in ('REST_ONLY', 'DAYS_AND_HOURS'):
+            with self.subTest(mode=mode):
+                data = fixture(40)
+                saturday = '2026-11-07'
+                data.update(generationMode=mode, restRulesVersion=3)
+                data['policy']['closedDates'] = [saturday]
+                result = solve(data)
+                self.assert_feasible(result)
+                entries = result['assignments']
+                self.assertEqual(next(a['kind'] for a in entries if a['date'] == saturday), 'OFF')
+                self.assertEqual(sum(a['kind'] == 'WORK' for a in entries), 5)
+                self.assertFalse(any(a['kind'] == 'HOLIDAY' for a in entries))
+
     def test_v3_preserves_fixed_or_locked_saturday_and_fills_the_remaining_week(self):
         for fixed, day in ((True, '2026-11-07'), (False, '2026-11-07'),
                            (False, '2026-10-31'), (False, '2026-12-05')):

@@ -1,4 +1,5 @@
-import type { PrismaClient } from "@/generated/prisma/client";
+import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { normalizarHorarios } from "./horario-normalizer";
 import type { CodigoImportParseResult } from "./importer";
 
 export type CodigoImportPersistResult = CodigoImportParseResult & {
@@ -6,24 +7,47 @@ export type CodigoImportPersistResult = CodigoImportParseResult & {
 };
 
 const IMPORT_BATCH_SIZE = 50;
+const CODE_PAGE_SIZE = 50;
+
+export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, query = "") {
+  // In PostgreSQL, LIKE treats percent and underscore as wildcards.
+  const literal = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+  const where: Prisma.CodigoJornadaWhereInput = query
+    ? {
+      OR: [
+        { codigo: { contains: literal(query), mode: "insensitive" } },
+        { horariosNormalizado: { contains: literal(normalizarHorarios(query)) } },
+      ],
+    }
+    : {};
+  const total = await prisma.codigoJornada.count({ where });
+  const pageCount = Math.max(1, Math.ceil(total / CODE_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const codigos = await prisma.codigoJornada.findMany({
+    where,
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    select: { id: true, codigo: true, horariosOriginal: true, horariosNormalizado: true, origem: true },
+    skip: (currentPage - 1) * CODE_PAGE_SIZE,
+    take: CODE_PAGE_SIZE,
+  });
+  return { codigos, page: currentPage, pageCount, total };
+}
 
 export async function persistCodigoImport(
   prisma: PrismaClient,
   parsed: CodigoImportParseResult,
 ): Promise<CodigoImportPersistResult> {
+  // A repeated clock keeps the last line's code and needs only one write.
+  const lastByClock = new Map<string, (typeof parsed.importaveis)[number]>();
+  for (const row of parsed.importaveis) lastByClock.set(row.horariosNormalizado, row);
+  const rows = [...lastByClock.values()].sort((left, right) =>
+    left.horariosNormalizado.localeCompare(right.horariosNormalizado)
+  );
+
   return prisma.$transaction(
     async (transaction) => {
-      let importados = 0;
-
-      for (
-        let offset = 0;
-        offset < parsed.importaveis.length;
-        offset += IMPORT_BATCH_SIZE
-      ) {
-        const batch = parsed.importaveis.slice(
-          offset,
-          offset + IMPORT_BATCH_SIZE,
-        );
+      for (let offset = 0; offset < rows.length; offset += IMPORT_BATCH_SIZE) {
+        const batch = rows.slice(offset, offset + IMPORT_BATCH_SIZE);
         await Promise.all(
           batch.map((row) =>
             transaction.codigoJornada.upsert({
@@ -46,12 +70,11 @@ export async function persistCodigoImport(
             }),
           ),
         );
-        importados += batch.length;
       }
 
       return {
         ...parsed,
-        importados,
+        importados: parsed.importaveis.length,
       };
     },
     {

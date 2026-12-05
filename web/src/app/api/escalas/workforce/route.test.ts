@@ -79,10 +79,17 @@ describe("base global de Escalas por HTTP", () => {
     calls.guard.mockResolvedValue({ ok: true, actor: admin });
     const result = await POST(manual(command));
     expect(result.status).toBe(200);
-    expect(await result.json()).toEqual({ revision: 2, changed: true });
+    expect(await result.json()).toMatchObject({ revision: 2, changed: true, clockRegistration: "CREATED",
+      catalogEntry: { code: 1510, markings: command.markings } });
     expect(calls.catalogCreate).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
       code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080,
     }) });
+    calls.catalogList.mockResolvedValue([{ code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null }]);
+    const duplicate = await POST(manual({ ...command, expectedRevision: 2 }));
+    expect(duplicate.status).toBe(200);
+    expect(await duplicate.json()).toMatchObject({ revision: 2, changed: false, clockRegistration: "ALREADY_AVAILABLE",
+      catalogEntry: { code: 1510, markings: command.markings } });
+    expect(calls.catalogCreate).toHaveBeenCalledOnce();
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const after = await (await GET(new Request(`${url}?branchCode=02`))).json();
     expect(after.catalogs).toEqual([expect.objectContaining({ branchCode: "02", shifts: expect.arrayContaining([

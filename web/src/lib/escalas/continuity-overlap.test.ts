@@ -5,6 +5,8 @@ import { fixedBoundaryReservations } from "./boundary";
 import { validateEscala } from "./validation";
 import { escalaInputSchema } from "./schema";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
+import { preserveManualAbsences } from "./manual-absence";
+import { assertEscalaProtectedAssignments } from "./operational-input-policy";
 
 function fixture() {
   const input = newInput("08", "Filial sintética", "2026-11", 40);
@@ -76,6 +78,19 @@ describe("published overlap preservation", () => {
     ]));
     expect(input.assignments).toEqual([]);
     expect(previous.assignments[0].locked).toBeUndefined();
+  });
+  it("preserves the stored manual absence when a published day already has that absence", () => {
+    const input = fixture(), peer = fixture();
+    const date = "2026-11-05";
+    peer.employees[0].id = "peer";
+    peer.assignments = [{ employeeId: "peer", date, kind: "ABSENCE", locked: true }];
+    input.assignments = [{ employeeId: "e", date, kind: "ABSENCE", absenceSource: "MANUAL" }];
+    const contextual = preservePublishedDays(input, [peer]);
+    expect(contextual.assignments).toEqual(input.assignments);
+    expect(() => preserveManualAbsences(input, contextual)).not.toThrow();
+    expect(() => assertEscalaProtectedAssignments(input, contextual, true)).not.toThrow();
+    peer.assignments[0] = { employeeId: "peer", date, kind: "OFF", locked: true };
+    expect(() => preservePublishedDays(input, [peer])).toThrow(/diverge/);
   });
   it("matches only the active employment record for each published registration and date", () => {
     const input = fixture(); const peer = fixture();

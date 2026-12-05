@@ -133,10 +133,11 @@ function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = 
 }
 
 /** Keep distinct working times, breaks and paid durations even when grid labels are identical. */
-function proposedRows(person: ReportPerson, format: "pdf" | "xlsx") {
+function proposedRows(person: ReportPerson, format: "pdf" | "xlsx", draftForReview = false) {
   const appliedClocks = format === "pdf" ? new Map(person.cells.map(cell => [cell.shiftId, cell.schedule])) : undefined;
   const variants = new Map<string, { code: string; schedule: string; interval: string; daily: string; entry: number; dates: string[]; shiftId?: string }>();
   for (const variant of person.proposedVariants) {
+    if (draftForReview && !appliedClocks?.has(variant.shiftId)) continue;
     const schedule = appliedClocks?.get(variant.shiftId) ?? variant.schedule;
     const key = JSON.stringify([schedule, variant.interval, variant.daily]);
     const existing = variants.get(key);
@@ -147,7 +148,9 @@ function proposedRows(person: ReportPerson, format: "pdf" | "xlsx") {
   const code = !person.cells.length ? effectiveScheduleMode(person.employee) === "UNTIMED" ? "ENC" : "NP"
     : person.cells.some(cell => cell.code === "ENC") ? "ENC" : person.cells.some(cell => cell.code === "NP") ? "NP"
     : person.cells.every(cell => cell.code === "AF") ? "AF" : person.cells.every(cell => cell.code === "FV") ? "FV" : "—";
-  return [{ code, schedule: person.proposedSchedule, interval: "Não se aplica", daily: "Não apurada", entry: Infinity, dates: [] as string[], shiftId: undefined }];
+  const schedule = !draftForReview ? person.proposedSchedule : code === "NP" ? "Horário não processado"
+    : code === "ENC" ? "Sem horário fixo" : "Sem trabalho com horário neste período";
+  return [{ code, schedule, interval: "Não se aplica", daily: "Não apurada", entry: Infinity, dates: [] as string[], shiftId: undefined }];
 }
 
 function appliedDates(dates: string[]): string {
@@ -162,10 +165,10 @@ function appliedDates(dates: string[]): string {
 }
 
 /** Flatten before ordering: a person's later variant must not precede someone else's earlier shift. */
-function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput, format: "pdf" | "xlsx", rank?: ReadonlyMap<string, number>) {
+function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: EscalaInput, format: "pdf" | "xlsx", rank?: ReadonlyMap<string, number>, draftForReview = false) {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const rows = model.hoursPeople.flatMap(person => {
-    const variants = proposedRows(person, format);
+    const variants = proposedRows(person, format, draftForReview);
     const hasAppliedVariants = variants.filter(row => row.dates.length).length > 1;
     return variants.map(row => {
       const application = isHoursReferenceOnly(input) ? "" : mixedWeeklyApplication(input, person.employee, row.dates);
@@ -340,9 +343,9 @@ function wrapText(text: string, width: number, font: PDFFont, size: number): str
   return result;
 }
 
-type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string>; order?: EscalaDisplayOrder };
+type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string>; order?: EscalaDisplayOrder; draftForReview?: boolean };
 
-export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts, order }: PdfLayout = {}): Promise<Uint8Array> {
+export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts, order, draftForReview = false }: PdfLayout = {}): Promise<Uint8Array> {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
@@ -364,9 +367,9 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
         hoursPeople: model.hoursPeople.filter(({ employee }) => employee.sector === sector),
         restPeople: model.restPeople.filter(({ employee }) => employee.sector === sector),
         excluded: model.excluded.filter(({ employee }) => employee.sector === sector),
-      }, coverage.filter(row => row.sector === sector), analysis, rank, sector);
+      }, coverage.filter(row => row.sector === sector), analysis, draftForReview, rank, sector);
     }
-  } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis, rank);
+  } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis, draftForReview, rank);
   const pages = document.getPages();
   pages.forEach((item, index) => { item.drawText(`PerfectUtilitares | Filial ${safePdfText(workspace.input.branchCode, font)} | ${index + 1}/${pages.length}`, { x: 26, y: 16, size: 8, font }); });
   document.setTitle(`${referencesOnly ? "Referências de horários" : "Escala"} - Filial ${workspace.input.branchCode} - ${model.dates[0] ?? workspace.input.startDate}`);
@@ -375,10 +378,10 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
 
 function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, workspace: EscalaWorkspace, mode: EscalaExportMode,
   model: ReturnType<typeof buildEscalaPresentation>, coverage: CoverageReportRow[], analysis: CoverageAnalysis | null,
-  rank?: ReadonlyMap<string, number>, sectionSector?: string) {
+  draftForReview: boolean, rank?: ReadonlyMap<string, number>, sectionSector?: string) {
   const grouped = sectionSector !== undefined;
   const referencesOnly = isHoursReferenceOnly(workspace.input);
-  const hourly = hourEntries(model, workspace.input, "pdf", rank);
+  const hourly = hourEntries(model, workspace.input, "pdf", rank, draftForReview);
   const weekly = hourly.some(row => row.application);
   const capacities = new Map((analysis?.sectors ?? []).map(row => [row.sector, row]));
   const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
@@ -397,6 +400,9 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       write(line, margin, y, 10, true); y -= 14;
     }
     write(`${reportTitle}${referencesOnly ? "" : " | 5x2"} | Jornada ${workspace.input.defaultWeeklyHours}h | ${reportPeriod(model.period)} | Versão ${workspace.revision} | ${model.state}`, margin, y, 9); y -= 15;
+    if (draftForReview) {
+      write("Rascunho para conferência. Há pendências de revisão. Uso interno.", margin, y, 9, true); y -= 14;
+    }
     write([`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel].filter(Boolean).join(" | "), margin, y, 8); y -= 12;
     if (model.holidayNotes.length) for (const line of wrapText("* Feriados: " + model.holidayNotes.join("; "), width - 2 * margin, font, 7.5)) {
       write(line, margin, y, 7.5); y -= 11;
@@ -482,7 +488,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     const { employee, cells } = person;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(employee.role, labelWidth - 12, font, 7.5);
-    const schedules = proposedRows(person, "pdf");
+    const schedules = proposedRows(person, "pdf", draftForReview);
     const first = schedules[0];
     const restCodeByDate = new Map(cells.map(cell => [cell.date, cell.restCode]));
     const variantCodes = schedules.map(entry => new Set(entry.dates.map(date => restCodeByDate.get(date))));

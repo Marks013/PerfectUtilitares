@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { Field } from "./controls";
 import { EscalaWorkforcePanel } from "./workforce-panel";
-import { changeWorkforce, readWorkforce, type WorkforceSnapshot } from "./workforce-panel-client";
+import { changeWorkforce, readWorkforce, type WorkforceMutation, type WorkforceSnapshot } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
 const state = vi.hoisted(() => ({ cursor: 0, slots: [] as unknown[], scope: null as EscalaClientAccess | null }));
@@ -38,9 +38,9 @@ const snapshot: WorkforceSnapshot = { revision: 9, absences: [], catalogs: [{ br
 ] };
 const signal = new AbortController().signal;
 const mutate = vi.fn(async () => true);
-const render = (canEdit = true, person = snapshot.people[0]) => {
+const render = (canEdit = true, person = snapshot.people[0], registeredClock?: WorkforceMutation["catalogEntry"]) => {
   state.cursor = 0;
-  return WorkforceShifts({ branchCode: "07", canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate });
+  return WorkforceShifts({ branchCode: "07", canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate, registeredClock });
 };
 type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
   onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean };
@@ -107,6 +107,39 @@ describe("horário padrão da base global", () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
+  it("desabilita no seletor um horário que ampliaria a jornada reduzida importada", () => {
+    const person = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee, weeklyHours: 42 as const,
+      sourceSchedule: { report: "FPRE136" as const, code: "004", description: "Jornada reduzida",
+        weekday: "07:00-11:00", saturday: "" },
+    } };
+    const clock: NonNullable<WorkforceMutation["catalogEntry"]> = {
+      code: 1510, name: "Horário de 8h", markings: ["08:00", "12:00", "13:00", "17:00"],
+    };
+    const html = renderToStaticMarkup(render(true, person, clock));
+    expect(html).toContain("O novo horário precisa manter a duração da jornada reduzida já cadastrada.");
+    expect(html).toMatch(/<option[^>]*value="1510"[^>]*disabled=""/);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("mantém a seleção ao carregar outros horários e disponibiliza o código recém-conferido sem substituir a escolha", async () => {
+    const entry = (code: number) => ({ code, name: String(code), markings: ["08:00", "12:00", "14:00", "18:24"] as [string, string, string, string] });
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ entries: [entry(1510)], pageSize: 20, nextCursor: "1510" }))
+      .mockResolvedValueOnce(Response.json({ entries: [entry(1512)], pageSize: 20, nextCursor: null }));
+    vi.stubGlobal("fetch", fetcher);
+    nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
+    await vi.waitFor(() => expect(nodes(render()).filter(item => item.type === "option")).toHaveLength(2));
+    nodes(render()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "1510" } });
+
+    const registered = entry(1600);
+    nodes(render(true, snapshot.people[0], registered)).find(item => item.type === "button" && item.props.children === "Carregar mais horários")?.props.onClick?.();
+    await vi.waitFor(() => expect(nodes(render(true, snapshot.people[0], registered)).filter(item => item.type === "option")).toHaveLength(4));
+    const html = renderToStaticMarkup(render(true, snapshot.people[0], registered));
+    expect(html).toMatch(/option value="1510" selected/);
+    expect(html).toContain('value="1512"');
+    expect(html).toContain('value="1600"');
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   it("reúne os dados e os horários na ficha da pessoa selecionada", () => {
     state.scope = operator;
     const selected = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee,
@@ -154,6 +187,13 @@ describe("horário padrão da base global", () => {
       .resolves.toEqual({ revision: 10, changed: true });
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ action: "SET_PERSON_SHIFT", branchCode: "07", expectedRevision: 9, registration: "042", shiftId: "interno-horario-123" });
     await expect(readWorkforce("07", signal)).rejects.toThrow("filial selecionada");
+  });
+
+  it("exibe a identidade do código canônico retornado quando o horário já existe", async () => {
+    const catalogEntry = { code: 1510, name: "Horário existente", markings: ["08:00", "12:00", "14:00", "18:24"] as const };
+    const unchanged = { revision: 9, changed: false, clockRegistration: "ALREADY_AVAILABLE", catalogEntry };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(unchanged)));
+    await expect(changeWorkforce("07", 9, { action: "CREATE_BRANCH_SHIFT", confirm: true, markings: catalogEntry.markings }, signal)).resolves.toEqual(unchanged);
   });
 
 });

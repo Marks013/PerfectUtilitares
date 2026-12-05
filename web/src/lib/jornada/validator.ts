@@ -153,19 +153,23 @@ export function validarJornadaManual(
     }
   }
 
+  const dailyLimitError = validarLimiteDiario(duracaoMinutos, JORNADA_CONFIG.periodoMaximoHoras)
+    ? undefined
+    : `Duração trabalhada (${formatarDuracaoLegivel(duracaoMinutos)}) excede o limite diário de ${JORNADA_CONFIG.periodoMaximoHoras}h.`;
   const authorizedException = findAuthorizedException(
     exceptions,
     tipoDia,
     horariosNormalizado,
   );
   if (authorizedException) {
+    if (dailyLimitError) erros.push(dailyLimitError);
     // A 42-hour rule's meal minimum remains mandatory even for a named clock exception.
     if (rule?.duracaoMinutos === 504 && (intervaloMinutos ?? 0) < rule.intervaloMin) {
       erros.push(
         `Intervalo insuficiente (${formatarDuracaoLegivel(intervaloMinutos ?? 0)}) para ${rule.nome}. Mínimo exigido: ${formatarDuracaoLegivel(rule.intervaloMin)}.`,
       );
     }
-    if (rule && erros.length > 0) {
+    if (erros.length > 0) {
       return createError(
         addPeriodosDetalhe(erros, periodosDetalhe),
         tipoDia,
@@ -199,15 +203,6 @@ export function validarJornadaManual(
   }
 
   if (
-    times.length === 2 &&
-    !validarLimiteDiario(duracaoMinutos, JORNADA_CONFIG.periodoMaximoHoras)
-  ) {
-    erros.push(
-      `Período total (${formatarDuracaoLegivel(duracaoMinutos)}) excede o limite diário de ${JORNADA_CONFIG.periodoMaximoHoras}h.`,
-    );
-  }
-
-  if (
     tipoDia === "sabado" &&
     duracaoMinutos !== JORNADA_CONFIG.complementoSabadoMinutos
   ) {
@@ -224,6 +219,8 @@ export function validarJornadaManual(
   if (!rule && !duracaoInvalidaParaDia) {
     erros.push(...createUnmatchedDurationMessages(rules, duracaoMinutos, tipoDia, periodos));
   }
+
+  if (dailyLimitError) erros.push(dailyLimitError);
 
   if (rule) {
     if (intervaloMinutos == null && rule.intervaloMin > 0) {

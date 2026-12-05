@@ -148,7 +148,9 @@ describe("serviço interno da base global de Escalas", () => {
     db.find.mockResolvedValue({ revision: 3, snapshot: base });
     await expect(editEscalaWorkforce(operator, createClock)).rejects.toMatchObject({ status: 403 });
     expect(db.catalogCreate).not.toHaveBeenCalled();
-    await expect(editEscalaWorkforce(admin, createClock)).resolves.toEqual({ revision: 4, changed: true });
+    await expect(editEscalaWorkforce(admin, createClock)).resolves.toMatchObject({
+      revision: 4, changed: true, clockRegistration: "CREATED", catalogEntry: { code: 1510, markings: createClock.markings },
+    });
     expect(db.catalogCreate).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
       code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080,
     }) });
@@ -164,7 +166,9 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "CREATE_BRANCH_SHIFT" }) }));
     db.find.mockResolvedValue(changes());
     db.catalogList.mockResolvedValue([clockRow]);
-    await expect(editEscalaWorkforce(admin, { ...createClock, expectedRevision: 4 })).resolves.toEqual({ revision: 4, changed: false });
+    await expect(editEscalaWorkforce(admin, { ...createClock, expectedRevision: 4 })).resolves.toMatchObject({
+      revision: 4, changed: false, clockRegistration: "ALREADY_AVAILABLE", catalogEntry: { code: 1510, markings: createClock.markings },
+    });
     expect(db.update).toHaveBeenCalledOnce();
     expect(db.catalogCreate).toHaveBeenCalledOnce();
     await expect(editEscalaWorkforce(operator, { ...assignClock, expectedRevision: 4 }))

@@ -9,6 +9,7 @@ import { assertResourceCapacity } from "@/lib/system/resource-capacity";
 import { getEscala } from "@/lib/escalas/service";
 import { exportEscalaPdf, exportEscalaXlsx } from "@/lib/escalas/export";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
+import { canExportSavedDraftPdf } from "@/lib/escalas/saved-draft-pdf";
 import { escalaExportCache, ESCALA_EXPORT_CONTENT_VERSION } from "@/lib/escalas/export-cache";
 import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
 import { markingKey, markingsFromShift } from "@/lib/escalas/shift-catalog/domain";
@@ -16,7 +17,7 @@ import { registeredReducedClockKeys } from "@/lib/escalas/shift-catalog/validato
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
-const query = z.object({ id: z.string().min(1).max(100), format: z.enum(["pdf", "xlsx"]), mode: z.enum(["rest", "hours", "both"]).default("both"), order: z.enum(["schedule", "name"]).optional(), revision: z.coerce.number().int().min(1).max(2_000_000_000).optional(), separateSectors: z.enum(["true", "false"]).default("true"), projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]).default("BASIC_SCHEDULE") });
+const query = z.object({ id: z.string().min(1).max(100), format: z.enum(["pdf", "xlsx"]), mode: z.enum(["rest", "hours", "both"]).default("both"), order: z.enum(["schedule", "name"]).optional(), revision: z.coerce.number().int().min(1).max(2_000_000_000).optional(), separateSectors: z.enum(["true", "false"]).default("true"), projection: z.enum(["BASIC_SCHEDULE", "ADMIN_FULL"]).default("BASIC_SCHEDULE"), draft: z.literal("true").optional() });
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
@@ -29,9 +30,15 @@ export async function GET(request: Request) {
   const parsed = query.safeParse({ id: params.get("id"), format: params.get("format"),
     mode: params.get("mode") ?? undefined, revision: params.get("revision") ?? undefined,
     separateSectors: params.get("format") === "pdf" ? params.get("separateSectors") ?? undefined : undefined,
-    projection: params.get("projection") ?? undefined, order: params.get("order") ?? undefined,
+    projection: params.get("projection") ?? undefined, order: params.get("order") ?? undefined, draft: params.get("draft") ?? undefined,
   });
   if (!parsed.success) return jsonError(400, "ESCALA_INVALID_EXPORT", "Informe uma escala, versão, visualização e formato válidos.");
+  const { format, projection, draft } = parsed.data;
+  const pdf = format === "pdf";
+  const draftForReview = draft === "true";
+  if (draftForReview && (!pdf || projection !== "BASIC_SCHEDULE" || parsed.data.revision === undefined)) {
+    return jsonError(400, "ESCALA_INVALID_EXPORT", "O PDF para conferência exige uma revisão da grade e a visualização básica.");
+  }
   try {
     const owner = createHash("sha256").update(JSON.stringify([guard.actor.tenantId, guard.actor.userId, guard.actor.moduleSessionId, guard.actor.accountSessionId])).digest("hex").slice(0, 24);
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-export:" + owner, limit: 20, windowMs: 60_000 });
@@ -44,8 +51,10 @@ export async function GET(request: Request) {
     if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
     if (isHoursReferenceOnly(workspace.input) && parsed.data.mode !== "hours") return jsonError(409, "ESCALA_HOURS_REFERENCES_ONLY", "Este planejamento contém somente referências de horários. Selecione o relatório de jornadas ou gere também as folgas antes de exportar uma escala completa.");
     if (isHoursReferenceOnly(workspace.input) && !workspace.validation.valid) return jsonError(409, "ESCALA_HOURS_REFERENCE_INVALID", "Confira os horários indicados antes de exportar as referências.");
-    if (workspace.input.needsRegeneration || workspace.input.policy.maxConsecutiveWorkDays > 5) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");
-    const pdf = parsed.data.format === "pdf";
+    const requiresDraftPdf = pdf && projection === "BASIC_SCHEDULE" && canExportSavedDraftPdf(workspace);
+    if (draftForReview && !requiresDraftPdf) return jsonError(409, "ESCALA_DRAFT_PDF_UNAVAILABLE", "Esta revisão não está disponível como PDF para conferência. Confira a revisão salva da grade.");
+    if (workspace.input.policy.maxConsecutiveWorkDays > 5 || workspace.input.needsRegeneration && !draftForReview) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");
+    if (requiresDraftPdf && !draftForReview) return jsonError(409, "ESCALA_DRAFT_PDF_REQUIRED", "Use “Gerar PDF do rascunho” para baixar a revisão salva com o aviso de pendências.");
     const separateSectors = pdf && parsed.data.separateSectors === "true";
     // Authorization and stale-scenario checks deliberately precede all cache access.
     const descriptor = createEscalaExportDescriptor({ contentVersion: ESCALA_EXPORT_CONTENT_VERSION, tenantId: guard.actor.tenantId,
@@ -60,17 +69,17 @@ export async function GET(request: Request) {
     const registered = await registeredReducedClockKeys(clocks.map(({ markings }) => markings));
     const omittedHourShifts = new Set(clocks.filter(({ markings }) => registered.has(markingKey(markings))).map(({ id }) => id).sort());
     // A change to the Validador can change this projection without a new Escalas revision.
-    const key = JSON.stringify([descriptor.cacheKey, owner, restOmissions, [...omittedHourShifts]]);
+    const key = JSON.stringify([descriptor.cacheKey, owner, restOmissions, [...omittedHourShifts], draftForReview]);
     const content = await escalaExportCache.get(key, async () => {
       await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 4 });
-      return pdf ? exportEscalaPdf(workspace, parsed.data.mode, { separateSectors, projection: parsed.data.projection, omittedHourShifts, order: parsed.data.order })
+      return pdf ? exportEscalaPdf(workspace, parsed.data.mode, { separateSectors, projection: parsed.data.projection, omittedHourShifts, order: parsed.data.order, draftForReview })
         : exportEscalaXlsx(workspace, parsed.data.mode, omittedHourShifts, parsed.data.order);
     });
     await requireEscalaCapability(guard.actor, `export.schedule.${parsed.data.format}`, workspace.input.branchCode);
     if (parsed.data.projection === "ADMIN_FULL") await requireEscalaCapability(guard.actor, "report.analytics");
     return new Response(Buffer.from(content), { headers: {
       "Content-Type": pdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="escala-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "_")}-${workspace.input.startDate}-v${workspace.revision}.${parsed.data.format}"`,
+      "Content-Disposition": `attachment; filename="escala-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "_")}-${workspace.input.startDate}-v${workspace.revision}${draftForReview ? "-rascunho" : ""}.${parsed.data.format}"`,
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie",
     } });
   } catch (error) {

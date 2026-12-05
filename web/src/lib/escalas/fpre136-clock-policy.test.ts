@@ -3,6 +3,7 @@ import { newInput } from "@/components/escalas/workspace-model";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { prepareGeneration } from "./generation";
 import { paidMinutes } from "./generation-references";
+import { adaptCompatibleSchedules } from "./schedule-adaptation";
 import type { EscalaEmployee, WeeklyHours } from "./types";
 
 const source = {
@@ -52,13 +53,61 @@ describe("proteção de horários oficiais do FPRE136", () => {
     expect(policy([person("001")], 44).preserveAll).toBe(false);
   });
 
-  it("calcula a carga pelas marcações do relatório, inclusive sábado pago", () => {
+  it.each(["REST_ONLY", "DAYS_AND_HOURS"] as const)("usa a referência reduzida escolhida na equipe em %s", generationMode => {
+    const input = newInput("06", "Filial sintética", "2027-01", 42);
+    input.generationMode = generationMode;
+    const configured = { id: "global-clock-reduzido", name: "Horário escolhido", segments: [
+      { start: 540, end: 780, kind: "WORK" as const }, { start: 780, end: 795, kind: "BREAK" as const },
+      { start: 795, end: 915, kind: "WORK" as const },
+    ] };
+    input.shifts = [configured];
+    input.employees = [person("001", {
+      shiftIds: [configured.id], originalShiftIds: [configured.id], fixedImportedShiftId: configured.id,
+    })];
+
+    const { input: prepared } = prepareGeneration(input, { officialFpre136EmployeeIds: ["001"] });
+
+    expect(prepared.employees[0]).toMatchObject({ shiftIds: [configured.id], fixedImportedShiftId: configured.id,
+      simulationDailyMinutes: 360, weeklyHours: 42, sourceSchedule: source });
+    expect(prepared.shifts).toEqual([configured]);
+    expect(fpre136ClockPolicy(input, ["001"])).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+  });
+
+  it("mantém disponível o ajuste explícito de 42h oficiais distribuídas em seis dias", () => {
     const timetable = { ...source, weekday: "08:00-12:00 / 13:00-17:00" };
     const old = person("44", { sourceSchedule: { ...timetable, saturday: "08:00-12:00 / 00:00-00:00" } });
     const next = person("42", { sourceSchedule: { ...timetable, saturday: "08:00-10:00 / 00:00-00:00" } });
     expect(policy([old], 42)).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
     expect(policy([old], 44)).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
-    expect(policy([next], 42).preserveAll).toBe(true);
+    expect(policy([next], 42)).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+
+    const input = newInput("06", "Loja sintética", "2027-01", 42);
+    input.policy.compensationAuthorized = true;
+    input.employees = [next];
+    input.shifts = [{ id: "oficial", name: "Horário importado", segments: [
+      { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" },
+    ] }];
+    const options = { officialFpre136EmployeeIds: [next.id] };
+    expect(() => prepareGeneration({ ...input, generationMode: "REST_ONLY" }, options))
+      .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    for (const proposed of [adaptCompatibleSchedules(input, "BOTH", [next.id]).input,
+      prepareGeneration({ ...input, generationMode: "DAYS_AND_HOURS" }, options).input,
+      prepareGeneration({ ...input, generationMode: "HOURS_ONLY" }, options).input]) {
+      expect(proposed.employees[0].sourceSchedule).toEqual(next.sourceSchedule);
+      expect(proposed.shifts.filter(shift => proposed.employees[0].shiftIds.includes(shift.id)).map(paidMinutes)).toEqual([504]);
+    }
+
+    const confirmed = { ...input.shifts[0], id: "global-clock-escolha", segments: input.shifts[0].segments.map((segment, index) =>
+      index === 2 ? { ...segment, end: 1044 } : segment) };
+    const withChoice = { ...input, shifts: [confirmed], employees: [{ ...next, shiftIds: [confirmed.id],
+      originalShiftIds: [confirmed.id], fixedImportedShiftId: confirmed.id }] };
+    expect(fpre136ClockPolicy(withChoice, [next.id]).preserveAll).toBe(true);
+    expect(() => prepareGeneration({ ...withChoice, generationMode: "REST_ONLY" }, options))
+      .toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_CLOCK_CONFLICT" }));
+    withChoice.policy = { ...input.policy, collectiveAgreement: {
+      source: "Acordo sintético", validFrom: "2027-01-01", validUntil: "2027-01-31", reviewed: true, reviewedBy: "Teste",
+    } };
+    expect(prepareGeneration({ ...withChoice, generationMode: "REST_ONLY" }, options).input.employees[0].fixedImportedShiftId).toBe(confirmed.id);
   });
 
   it.each(["", "08:00-00:00 / 00:00-00:00", "00:00-00:00 / 00:00-00:00 / 00:00-00:00"])(

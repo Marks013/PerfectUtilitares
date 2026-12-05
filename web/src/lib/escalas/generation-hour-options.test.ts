@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
-import { prepareGeneration } from "./generation";
+import { dateRange } from "./dates";
+import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { paidMinutes } from "./generation-references";
 import { prepareRoster } from "./preparation";
+import { escalaInputSchema } from "./schema";
+import { branchWorkforceClockId } from "./global-workforce-shift-rules";
+import { adaptCompatibleSchedules } from "./schedule-adaptation";
+import { manualCatalogShift, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { EscalaInput } from "./types";
 
 const standardSegments: EscalaInput["shifts"][number]["segments"] = [
@@ -19,6 +24,35 @@ function fixture(): EscalaInput {
 }
 
 describe("stable endpoint selection in clock generation", () => {
+  it.each(["REST_ONLY", "DAYS_AND_HOURS", "HOURS_ONLY"] as const)("keeps a documented 40h weekday roster and its dated manual 8h clock in %s", generationMode => {
+    const input = fixture();
+    input.branchCode = "01";
+    input.branchName = "MATRIZ";
+    input.generationMode = generationMode;
+    input.shifts.push({ id: "integral", name: "42h da filial", segments: standardSegments });
+    const dated = { shiftId: "manual", catalogCode: 1500, markings: ["09:00", "13:00", "14:00", "18:00"] as [string, string, string, string],
+      effectiveFrom: "2026-11-10", effectiveUntil: "2026-11-10" };
+    input.shifts.push(manualCatalogShift(dated));
+    const person = input.employees[0];
+    person.shiftIds.push("integral");
+    if (!person.sourceSchedule) throw new Error("Expected a FPRE136 source");
+    person.sourceSchedule.saturday = "00:00-00:00 / 00:00-00:00";
+    input.employees = [withManualShiftOverride(person, dated)];
+    input.assignments = [
+      { employeeId: person.id, date: "2026-11-09", kind: "WORK", shiftId: "source", locked: false },
+      { employeeId: person.id, date: "2026-11-10", kind: "WORK", shiftId: "manual", locked: false },
+      { employeeId: person.id, date: "2026-11-14", kind: "OFF", locked: false },
+    ];
+    const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
+    expect(prepared.employees[0]).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "BRANCH",
+      fixedImportedShiftId: "source", shiftIds: ["source"], manualShiftOverrides: [dated], manualShiftByDate: { [dated.effectiveFrom]: "manual" } });
+    expect(prepared.assignments).toEqual(input.assignments);
+    expect(matchesRestOnlyReferences(prepared, prepared.assignments)).toBe(true);
+    expect(matchesRestOnlyReferences(prepared, prepared.assignments.map(day =>
+      day.date === dated.effectiveFrom ? { ...day, shiftId: "source" } : day))).toBe(false);
+    expect(adaptCompatibleSchedules(input, "BOTH").input.employees[0]).toEqual(input.employees[0]);
+    expect(prepareRoster(input, 42).assignments).toEqual(input.assignments);
+  });
   it("selects the nearest endpoint geometry without changing imported reference text or meal duration", () => {
     const input = fixture(), original = structuredClone(input), result = prepareGeneration(input).input;
     const shifts = result.employees[0].shiftIds.map(id => result.shifts.find(shift => shift.id === id));
@@ -80,6 +114,22 @@ describe("stable endpoint selection in clock generation", () => {
     expect(input).toEqual(original);
   });
 
+  it.each(["REST_ONLY", "DAYS_AND_HOURS"] as const)("usa o horário escolhido na Matriz em %s", generationMode => {
+    const input = fixture();
+    Object.assign(input, { branchCode: "01", branchName: "Matriz", generationMode });
+    const marks = ["08:00", "12:00", "13:00", "17:24"] as const;
+    const id = branchWorkforceClockId("01", marks);
+    const selected = { ...input.shifts[0], id, segments: input.shifts[0].segments.map((segment, i) =>
+      i === 2 ? { ...segment, end: 1044 } : segment) };
+    input.shifts.push(selected);
+    Object.assign(input.employees[0], { shiftIds: [id], originalShiftIds: [id], fixedImportedShiftId: id });
+
+    const prepared = prepareGeneration(input).input;
+
+    expect(prepared.employees[0]).toMatchObject({ fixedOffDays: [5, 6], fixedImportedShiftId: id });
+    expect(prepared.shifts.find(shift => shift.id === id)?.segments).toEqual(selected.segments);
+  });
+
   it("mantém horário salvo sem apagar a alternativa da transição de 44h para 42h", () => {
     const original = fixture();
     const input = { ...newInput("01", "Matriz", "2026-12", 44), shifts: original.shifts, employees: original.employees };
@@ -116,6 +166,10 @@ describe("stable endpoint selection in clock generation", () => {
     const allowed = result.shifts.filter(shift => result.employees[0].shiftIds.includes(shift.id));
     expect(allowed).toContainEqual(input.shifts[0]);
     expect(allowed.map(paidMinutes).sort()).toEqual([480, 540]);
+    expect(() => prepareGeneration({ ...input, generationMode: "REST_ONLY" }))
+      .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED", context: expect.objectContaining({
+        requiredMinutes: [480, 540], availableMinutes: [480],
+      }) }));
   });
 
   it("exclui do domínio automático o horário antigo incompatível, preservando-o na data bloqueada", () => {
@@ -153,6 +207,69 @@ describe("stable endpoint selection in clock generation", () => {
     const result = prepareGeneration(input).input;
     expect(result.employees[0]).toMatchObject({ shiftIds: ["padrao"], fixedImportedShiftId: "padrao" });
     expect(result.shifts.find(shift => shift.id === "padrao")?.segments).toEqual(standardSegments);
+  });
+
+  it("preserva o turno histórico de dezembro sem exigir sua jornada no recorte só de folgas", () => {
+    const input = newInput("01", "Matriz", "2026-12", 44);
+    input.generationMode = "REST_ONLY";
+    input.scheduleWorkbookDates = dateRange("2026-12-13", "2026-12-31");
+    input.scheduleWorkbookLegacyPrefixOmitted = true;
+    const standard = { id: "padrao", name: "Padrão cadastrado", segments: standardSegments };
+    const historical = { id: "historico", name: "Horário histórico", segments: standardSegments.map((segment, index) =>
+      index === 0 ? { ...segment, start: 432 } : segment) };
+    input.shifts = [standard, historical];
+    input.employees = [{ ...newEmployee(44, standard.id), id: "pessoa", name: "Pessoa", registration: "1", sector: "Loja",
+      activeFrom: input.startDate, weeklyHoursMode: "BRANCH", scheduleMode: "TIMED" }];
+    const recorded = { employeeId: "pessoa", date: "2026-12-10", kind: "WORK", shiftId: historical.id, locked: false } as const;
+    input.assignments = [recorded];
+
+    const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
+    expect(prepared.assignments).toEqual([recorded]);
+    expect(prepared.shifts).toEqual([standard, historical]);
+    expect(prepared.employees[0]).toMatchObject({ shiftIds: [standard.id], fixedImportedShiftId: standard.id });
+    const current = { ...recorded, date: "2026-12-14", shiftId: standard.id };
+    expect(matchesRestOnlyReferences(prepared, [recorded, current])).toBe(true);
+    expect(matchesRestOnlyReferences(prepared, [recorded, { ...current, shiftId: historical.id }])).toBe(false);
+
+    const short = { ...standard, segments: standardSegments.map((segment, index) =>
+      index === 0 ? { ...segment, start: 480 } : segment) };
+    expect(() => prepareGeneration(escalaInputSchema.parse({ ...input, shifts: [short, historical] })))
+      .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED", context: {
+        employeeId: "pessoa", registration: "1", requiredMinutes: [504], availableMinutes: [480], fixedWeekend: true,
+      } }));
+  });
+
+  it.each(["turno manual", "afastamento"] as const)("dispensa horário base quando %s cobre o recorte de dezembro", coverage => {
+    const source = fixture();
+    const input = { ...newInput("01", "Matriz", "2026-12", 42), employees: source.employees, shifts: source.shifts };
+    input.generationMode = "REST_ONLY";
+    input.scheduleWorkbookDates = dateRange("2026-12-13", "2026-12-31");
+    input.scheduleWorkbookLegacyPrefixOmitted = true;
+    const [person] = input.employees;
+    if (!person.sourceSchedule) throw new Error("Fixture sem horário de origem");
+    person.activeFrom = "2026-11-01";
+    person.sourceSchedule.saturday = "00:00-00:00 / 00:00-00:00";
+    input.shifts[0].segments = standardSegments;
+    const historical = { employeeId: person.id, date: "2026-12-10", kind: "WORK", shiftId: input.shifts[0].id, locked: true } as const;
+    input.assignments = [historical];
+    const manual = { shiftId: "turno-manual", catalogCode: 1500, markings: ["08:00", "12:00", "13:00", "17:00"],
+      effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31" } as const;
+    if (coverage === "turno manual") input.employees = [withManualShiftOverride(person, manual)];
+    else input.assignments.push(...input.scheduleWorkbookDates.map(date =>
+      ({ employeeId: person.id, date, kind: "ABSENCE", absenceSource: "MANUAL", locked: true } as const)));
+
+    const prepared = prepareGeneration(escalaInputSchema.parse(input)).input;
+    expect(prepared.assignments).toEqual(input.assignments);
+    expect(prepared.shifts).toContainEqual(input.shifts[0]);
+    if (coverage === "turno manual") {
+      expect(prepared.employees[0].manualShiftByDate).toEqual(Object.fromEntries(input.scheduleWorkbookDates.map(date => [date, manual.shiftId])));
+      expect(matchesRestOnlyReferences(prepared, [historical, { ...historical, date: "2026-12-14", shiftId: manual.shiftId, locked: false }])).toBe(true);
+      input.employees = [withManualShiftOverride(person, { ...manual, effectiveFrom: "2026-12-15" })];
+    } else {
+      input.assignments = input.assignments.filter(day => day.date !== "2026-12-14");
+    }
+    expect(() => prepareGeneration(escalaInputSchema.parse(input)))
+      .toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
   it("mantém a seleção manual fora do domínio do padrão e só na data autorizada", () => {

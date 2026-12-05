@@ -74,6 +74,13 @@ describe("plain language planning recovery", () => {
     expect(conflict.explanation).toContain("A revisão salva está disponível.");
     expect(JSON.stringify(conflict)).not.toContain("private");
   });
+  it("orienta a conferir o horário da pessoa quando existe conflito com a seleção manual", () => {
+    const workforce = { reason: "MANUAL_SHIFT_CONFLICT" as const, registration: "0007", date: "2026-12-13" };
+    expect(workforceSyncProblem(new EscalaRequestError("ESCALA_WORKFORCE_DRAFT_CONFLICT", 409, "private", undefined, workforce), "preview"))
+      .toMatchObject({ action: "team", actionLabel: "Conferir horário do colaborador",
+        explanation: expect.stringContaining("O horário manual continua salvo."),
+        diagnostic: { stage: "Conferência antes de aplicar", workforce } });
+  });
   it.each(["ESCALA_CONFIG_REVOKED", "ESCALA_CONFIG_APPROVAL_REQUIRED"])("keeps the approval guidance for %s after opening", (code) => {
     const problem = workforceSyncProblem(new EscalaRequestError(code, 409, "private"));
     expect(problem).toMatchObject({

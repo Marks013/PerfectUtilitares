@@ -8,7 +8,7 @@ import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbo
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX } from "./schedule-workbook-contracts";
 import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { escalaInputSchema } from "./schema";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 import { prepareGeneration } from "./generation";
 import type { EscalaAssignment, EscalaWorkspace } from "./types";
 
@@ -70,6 +70,56 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it.each([false, true])("preserva o horário padrão e os turnos datados na reimportação do mesmo XLSX (turno datado=%s)", async dated => {
+    const source = fixture(), { input } = source;
+    const base = input.shifts[0];
+    input.employees[0] = { ...input.employees[0], fixedImportedShiftId: base.id, originalShiftIds: [base.id] };
+    if (dated) {
+      const date = "2026-12-16";
+      const shift = { id: "dated-clock", name: "Horário datado", segments: base.segments.map(segment =>
+        ({ ...segment, start: segment.start + 60, end: segment.end + 60 })) };
+      input.shifts.push(shift);
+      input.employees[0] = withManualShiftOverride(input.employees[0], { catalogCode: 1510, shiftId: shift.id,
+        markings: ["09:00", "13:00", "14:00", "18:24"], effectiveFrom: date, effectiveUntil: date });
+      input.assignments = input.assignments.map(day => day.date === date ? { ...day, shiftId: shift.id } : day);
+    }
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), input);
+    const projected = planScheduleWorkbook(input, rows, new Map());
+
+    expect(projected.stats.clockChanges).toBe(0);
+    expect(projected.input.assignments).toEqual(input.assignments);
+    expect(projected.input.employees[0].fixedImportedShiftId).toBe(base.id);
+    expect(projected.input.employees[0].manualShiftOverrides).toEqual(input.employees[0].manualShiftOverrides);
+
+    rows[0].clocks.set("2026-12-16", ["08:30", "12:30", "13:30", "17:54"]);
+    expect(() => planScheduleWorkbook(input, rows, new Map())).toThrow(/Use um horário por pessoa/);
+  });
+
+  it("não transforma um turno datado da planilha em opção ordinária da jornada mista", async () => {
+    const source = fixture(), { input } = source;
+    const date = "2026-12-16";
+    const [short, long, dated] = ([
+      ["ordinary-8h", 480, 720, 780, 1020], ["ordinary-9h", 420, 690, 750, 1020], ["dated-8h", 540, 780, 840, 1080],
+    ] as const).map(([id, start, meal, resume, end]) => ({ id, name: id, segments: [
+      { kind: "WORK" as const, start, end: meal },
+      { kind: "BREAK" as const, start: meal, end: resume },
+      { kind: "WORK" as const, start: resume, end },
+    ] }));
+    input.shifts = [short, long, dated];
+    input.mixed42Sectors = ["Caixa"];
+    input.employees[0] = withManualShiftOverride({ ...input.employees[0], shiftIds: [short.id, long.id] }, {
+      catalogCode: 1510, shiftId: dated.id, markings: ["09:00", "13:00", "14:00", "18:00"], effectiveFrom: date, effectiveUntil: date,
+    });
+    input.assignments = input.assignments.map(day => day.kind === "WORK"
+      ? { ...day, shiftId: day.date === date ? dated.id : day.date === "2026-12-17" ? long.id : short.id } : day);
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), input);
+    const projected = planScheduleWorkbook(input, rows, new Map()).input;
+
+    expect(projected.employees[0].shiftIds).toEqual([short.id, long.id]);
+    expect(projected.employees[0].manualShiftByDate?.[date]).toBe(dated.id);
+    expect(projected.assignments).toEqual(input.assignments);
+  });
+
   it("reimports both edges of a 21–20 payroll cycle without moving dates into the closing month", async () => {
     const source = fixture(), { input } = source;
     const first = "2027-01-21", last = "2027-02-20";
@@ -714,6 +764,28 @@ describe("round trip do XLSX de planejamento", () => {
     const rows = await readScheduleWorkbook(legacyGrid(modern), target.input);
     const { input } = planScheduleWorkbook(target.input, rows, new Map());
     expect(input.assignments.find(day => day.date === date)).toEqual(target.input.assignments.find(day => day.date === date));
+  });
+
+  it.each([undefined, "MISSING"] as const)("valida a presença importada do ENC legado com modo %s", async scheduleMode => {
+    const target = fixture("07"), date = "2026-12-15";
+    const person = { ...target.input.employees[0], scheduleMode, shiftIds: [], sourceSchedule: {
+      report: "FPRE136" as const, code: "ENC", description: "Referência sintética sem controle",
+      weekday: "00:00-00:00 / 00:00-00:00", saturday: "00:00-00:00 / 00:00-00:00",
+    } };
+    const duty = { employeeId: person.id, date, kind: "DUTY" as const, locked: false };
+    target.input.employees = [person];
+    target.input.assignments = [];
+    const workbook = { ...target, input: { ...target.input, employees: [{ ...person, scheduleMode: "UNTIMED" as const }], assignments: [duty] } };
+    const bytes = changeCell(exportEscalaXlsx(workbook, "rest"), 15, /ENC/, "T");
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    const planned = escalaInputSchema.parse(planScheduleWorkbook(target.input, rows, new Map()).input);
+
+    expect(planned.assignments).toEqual([duty]);
+    expect(planned.employees[0]).toMatchObject({ scheduleMode: "UNTIMED", shiftIds: [], sourceSchedule: person.sourceSchedule });
+    const issues = validateSavedEscala(planned).issues.map(issue => issue.code);
+    expect(issues).not.toContain("SCHEDULE_MODE");
+    expect(issues).not.toContain("MISSING_SCHEDULE");
+    expect(target.input.employees[0].scheduleMode).toBe(scheduleMode);
   });
 
   it("recusa horário explícito com T para quem não tem controle de horário", async () => {

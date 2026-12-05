@@ -1,5 +1,6 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
+import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
 import { reducedClockMinutes } from "./reduced-clock";
 import { usesFixedWeekendProfile } from "./rest-configuration";
@@ -17,7 +18,8 @@ export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleS
   const exceptions: ScheduleException[] = [];
   const preservedShiftIds = new Set<string>();
   const employees = input.employees.map(person => {
-    if (!isEscalaPlanningParticipant(person) || matchingEmployeeIds.has(person.id) || reducedClockMinutes(person, shifts) !== undefined) {
+    if (!isEscalaPlanningParticipant(person) || matchingEmployeeIds.has(person.id)
+      || hasFpre136FortyHourWeek(person) || reducedClockMinutes(person, shifts) !== undefined) {
       const references = [
         ...(person.manualShiftBaseIds ?? []),
         ...Object.values(person.manualShiftByDate ?? {}),

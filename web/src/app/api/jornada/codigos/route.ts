@@ -10,15 +10,26 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { listCodigoJornadaPage } from "@/lib/codigos/repository";
 import { codigoJornadaSchema, zodIssueDetails } from "@/lib/codigos/schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
   const guard = await requireAdmin();
   if (!guard.ok) {
     return guard.response;
+  }
+
+  const params = new URL(request.url).searchParams;
+  if (params.has("page") || params.has("q")) {
+    const page = params.get("page") ?? "1";
+    const query = params.get("q")?.trim() ?? "";
+    if (!/^[1-9]\d{0,8}$/.test(page) || query.length > 80) {
+      return jsonError(400, "CODIGO_QUERY_INVALID", "Informe uma página válida e busque com até 80 caracteres.");
+    }
+    return NextResponse.json(await listCodigoJornadaPage(prisma, Number(page), query));
   }
 
   const codigos = await prisma.codigoJornada.findMany({

@@ -1,8 +1,8 @@
 import { canonicalBranchCode } from "./branch-code";
-import { addDays, dateRange, dayOfWeek, operationalDates, weekStart } from "./dates";
+import { addDays, dateRange, dayOfWeek, isDate, operationalDates, weekStart } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { withFixedRestSlots } from "./fixed-rest";
-import { effectiveScheduleMode } from "./fpre136-schedule";
+import { effectiveScheduleMode, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
 /** Operational instruction for branch 02, independent of holiday or employee settings. */
@@ -24,7 +24,7 @@ export function usesFixedWeekendProfile(input: Pick<EscalaInput, "branchCode" | 
 export const FIXED_WEEKEND_STANDARD_MARKS = ["07:36", "11:30", "13:30", "18:00"] as const;
 
 export function usesFixedWeekendStandardClock(input: Pick<EscalaInput, "branchCode" | "branchName">, person: EscalaEmployee): boolean {
-  if (!hasFixedWeekendBranch(input) || person.weeklyHoursMode !== "BRANCH") return false;
+  if (!hasFixedWeekendBranch(input) || person.weeklyHoursMode !== "BRANCH" || hasFpre136FortyHourWeek(person)) return false;
   const mode = effectiveScheduleMode(person);
   return mode === "TIMED" || mode === undefined && Boolean((person.manualShiftBaseIds ?? person.shiftIds).length);
 }
@@ -61,7 +61,10 @@ export function fixedWeekendEditIssue(previous: EscalaInput, next: EscalaInput) 
 export function applyBranchRestCalendar(input: EscalaInput): EscalaInput {
   if ((input.restRulesVersion ?? 1) < 3 || !branchClosesOnSunday(input)) return input;
   // Include civil carry at either edge so a Saturday turn cannot occupy a closed Sunday.
-  const sundays = new Set(dateRange(addDays(input.startDate, -1), addDays(input.endDate, 1)).filter(day => dayOfWeek(day) === 6));
+  const carryStart = addDays(input.startDate, -1);
+  const carryEnd = addDays(input.endDate, 1);
+  const sundays = new Set(dateRange(isDate(carryStart) ? carryStart : input.startDate,
+    isDate(carryEnd) ? carryEnd : input.endDate).filter(day => dayOfWeek(day) === 6));
   const closedDates = [...new Set([...input.policy.closedDates, ...sundays])].sort();
   const demands = input.demands.filter(item => !(item.estimated === true && sundays.has(item.date)));
   if (JSON.stringify(closedDates) === JSON.stringify(input.policy.closedDates) && demands.length === input.demands.length) return input;

@@ -66,4 +66,22 @@ describe("persistCodigoImport", () => {
     expect(upsert).not.toHaveBeenCalled();
     expect(result.importados).toBe(0);
   });
+
+  it("writes each repeated clock once and keeps the last line as the saved code", async () => {
+    const upsert = vi.fn().mockResolvedValue({});
+    const transaction = vi.fn(async (callback) => callback({ codigoJornada: { upsert } }));
+    const parsed = parsedRows(2);
+    const [first, other] = parsed.importaveis;
+    parsed.importaveis = [other, first, { ...first, codigo: "0073", linha: 3 }];
+    parsed.totalLido = parsed.importaveis.length;
+
+    const result = await persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsed);
+
+    expect(result.importados).toBe(3);
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: { horariosNormalizado: first.horariosNormalizado },
+      update: expect.objectContaining({ codigo: "0073", linha: 3 }),
+    }));
+  });
 });

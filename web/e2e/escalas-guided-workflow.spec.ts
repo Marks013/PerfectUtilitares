@@ -228,7 +228,8 @@ test("the main workspace prepares real files for the exact saved revision and in
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
     await selectStep(page, "files");
-    await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Gerar PDF do rascunho", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Gerar XLSX", exact: true })).toBeDisabled();
     await selectStep(page, "generate");
     await page.locator("#escala-adjust-hours-title").click();
     await page.getByRole("button", { name: "Ajustar horários no rascunho", exact: true }).click();

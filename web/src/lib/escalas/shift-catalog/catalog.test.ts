@@ -78,7 +78,10 @@ const listRows = vi.fn(async (sql: TemplateStringsArray, cursor: number, activeO
   expect(sql.join(" ")).not.toContain('"tenantId"');
   expect(patternByCode).toEqual(patternByClock);
   return state.entries.filter(row => row.code > cursor && (!activeOnly || !row.archivedAt)
-    && (!query || String(row.code).includes(query))).sort((a, b) => a.code - b.code).slice(0, limit);
+    && (!query || String(row.code).includes(query)
+      || [row.firstIn, row.firstOut, row.secondIn, row.secondOut].map(minute =>
+        `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`).join(" ").includes(query)))
+    .sort((a, b) => a.code - b.code).slice(0, limit);
 });
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -243,6 +246,7 @@ describe("turn catalog registration", () => {
     await expect(listTurnoCatalog(operator, "", 0, 1, true)).resolves.toEqual({ entries: [second], pageSize: 1, nextCursor: null });
     await expect(listTurnoCatalog(actor("t3"), "", 0, 1)).resolves.toEqual({ entries: [{ ...first, archived: true }], pageSize: 1, nextCursor: "1500" });
     await expect(listTurnoCatalog(operator, "1501", 1500, 1, true)).resolves.toMatchObject({ entries: [second] });
+    await expect(listTurnoCatalog(operator, "08:00–12:00 / 14:00–18:24", 0, 1, true)).resolves.toMatchObject({ entries: [second] });
     expect(tx.globalShiftCatalogSequence.update).toHaveBeenCalledTimes(2);
   });
 
