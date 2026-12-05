@@ -9,20 +9,59 @@ const target = { id: "plan", revision: 4 };
 const result = { ...target, revision: 5 } as EscalaWorkspace;
 const range = { employeeId: "person", startDate: "2026-12-01", endDate: "2026-12-03" };
 
-function setup(canChangeTeam = false) {
+function setup(canChangeTeam = false, canCreate = false) {
   const signal = new AbortController().signal;
   let current: typeof target | null = target;
   const flushDraft = vi.fn();
   const acceptWorkspace = vi.fn();
   const acceptOpenedWorkspace = vi.fn(async () => {});
   const setNotice = vi.fn();
+  const run = vi.fn<Parameters<typeof workspaceTeamActions>[0]["run"]>(
+    async (_label, operation) => { await operation(signal, () => true); },
+  );
   const actions = workspaceTeamActions({
-    workspaceId: target.id, canCreate: false, canChangeTeam,
-    absenceTarget: () => current, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice,
-    run: async (_label, operation) => { await operation(signal, () => true); },
+    workspaceId: target.id, canCreate, canChangeTeam,
+    absenceTarget: () => current, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice, run,
   });
-  return { ...actions, signal, flushDraft, acceptWorkspace, setNotice, setCurrent: (value: typeof target | null) => { current = value; } };
+  return { ...actions, signal, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice, run,
+    setCurrent: (value: typeof target | null) => { current = value; } };
 }
+
+describe("monthly draft creation feedback", () => {
+  const inheritance = { clocks: 93, fixedRest: 25, restPreferences: 57, sourceMonth: "2026-12" };
+  const ready = { ...inheritance, status: "READY" } as const;
+
+  it.each([
+    ["complete inherited grade", true, ready,
+      "Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho."],
+    ["inheritance that needs review", true, { ...inheritance, status: "REVIEW" } as const,
+      "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento."],
+    ["inheritance with no generation status", true, inheritance,
+      "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento."],
+    ["creation without inheritance", true, undefined, "Planejamento criado. Confira a equipe antes de gerar a escala."],
+    ["read-only creation", false, ready, "Planejamento aberto para consulta. Ainda não há configuração válida para gerar ou publicar."],
+  ] as const)("shows the correct notice for %s", async (_label, canEdit, monthlyInheritance, notice) => {
+    const state = setup(false, true);
+    const saved = { ...result, canEdit, monthlyInheritance };
+    vi.mocked(operationalCommand).mockResolvedValueOnce(saved);
+    state.createMonth("06", "2027-01");
+    await state.run.mock.results[0].value;
+    expect(operationalCommand).toHaveBeenLastCalledWith({ action: "CREATE_MONTH", branchCode: "06", month: "2027-01" }, state.signal);
+    expect(state.acceptWorkspace).toHaveBeenCalledWith(saved);
+    expect(state.setNotice).toHaveBeenCalledWith(notice);
+  });
+
+  it("opens the latest revision of an existing workspace through its usual flow", async () => {
+    const state = setup(false, true);
+    const saved = { ...result, openedExisting: true };
+    vi.mocked(operationalCommand).mockResolvedValueOnce(saved);
+    state.createMonth("06", "2027-01");
+    await state.run.mock.results[0].value;
+    expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function));
+    expect(state.acceptWorkspace).not.toHaveBeenCalled();
+    expect(state.setNotice).toHaveBeenCalledWith("Planejamento existente aberto na última revisão salva.");
+  });
+});
 
 it("posts registered sex and admission with the current saved revision when enrolling", async () => {
   const state = setup(true);

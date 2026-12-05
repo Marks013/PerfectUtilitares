@@ -32,20 +32,18 @@ import { addEmployeeFromEscalaApprovedModel, createInputFromEscalaApprovedPolicy
 import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaGenerationSettingsChanged, stableEscalaJson } from "./operational-input-policy";
 import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./permissions";
 import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof";
-import type { EscalaAbsenceCommand, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
+import type { EscalaAbsenceCommand, EscalaApprovedCreationMetadata, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
 import { assertNoPublishedAbsenceChanges, assignmentKey, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
 import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, type AdminImportSaveIntent } from "./draft-save-policy";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
 import { isLegacyWorkbookDate } from "./labor-rules";
-import { applyLocalHolidayCalendar } from "./calendar";
-import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyCatalogClocks } from "./monthly-creation.server";
+import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft } from "./monthly-creation.server";
 import { carryMonthlyConfiguration } from "./monthly-creation";
-import { inheritMonthlyPattern } from "./monthly-pattern";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
 import { generateEscalaWith } from "./service-generation";
 import { preservesWorkbookHistory } from "./generation-references";
-import { applyFixedWeekendProfile, fixedWeekendEditIssue, withBranchPlanningDefaults } from "./rest-configuration";
+import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest-configuration";
 import { refreshInformationalCoverage } from "./automatic-coverage";
 
 type WorkspaceRow = {
@@ -139,7 +137,7 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
 }
 
 export async function createEscala(actor: EscalaActor, input: EscalaInput, approvedPolicyVersionId?: string, origin?: EscalaWorkspace,
-  reuseImportedTeam = false, scopedMonth = false): Promise<EscalaWorkspace & { approvedPolicyVersionId: string | null; teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION"; openedExisting?: true }> {
+  reuseImportedTeam = false, scopedMonth = false): Promise<EscalaWorkspace & EscalaApprovedCreationMetadata & { approvedPolicyVersionId: string | null; openedExisting?: true }> {
   if ((input.scheduleWorkbookDates || input.scheduleWorkbookLegacyPrefixOmitted) && !origin) throw new EscalaError(400, "ESCALA_WORKBOOK_PERIOD", "Importe a planilha no rascunho para definir os dias visíveis.");
   if (input.planningCalendarSource && (!origin || input.planningCalendarSource.workspaceId !== origin.id
     || input.planningCalendarSource.revision !== origin.revision))
@@ -157,7 +155,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
   let workforce: EscalaWorkspace["workforce"];
   const row = await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "workspace.create", input.branchCode, tx);
+    const creationContext = await requireEscalaCapability(actor, "workspace.create", input.branchCode, tx);
     if (scopedMonth) {
       await requireEscalaCapability(actor, "workspace.read", input.branchCode, tx);
       const existing = await tx.escalaWorkspace.findFirst({ where: {
@@ -223,12 +221,9 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       tenantId: actor.tenantId, branchCode: input.branchCode, branchName: input.branchName,
       startDate: input.startDate, endDate: input.endDate, ...(projection ? { workforceState: projection.state } : {}),
     } });
-    input = await planningContext(actor, created.id, input, tx);
-    if (prior) input = parseEscalaInput(await inheritMonthlyCatalogClocks(tx, actor, input, prior.input, applicableApproval));
-    if (actor.admin && !approvedPolicyVersionId && !origin) input = withBranchPlanningDefaults(input);
-    if (previous?.pattern && previous.pattern.policy.planningProfile === input.policy.planningProfile)
-      input = parseEscalaInput(inheritMonthlyPattern(applyLocalHolidayCalendar(input), previous.pattern));
-    input = applyFixedWeekendProfile(input);
+    const inherited = await inheritMonthlyDraft(tx, actor, await planningContext(actor, created.id, input, tx), previous,
+      applicableApproval, creationContext, scopedMonth, actor.admin && !approvedPolicyVersionId && !origin);
+    input = parseEscalaInput(inherited.input);
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
       workforce = { needsSync: false, officialFpre136EmployeeIds: confirmedFpre136EmployeeIds(input, base.snapshot),
@@ -239,8 +234,10 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     await tx.auditLog.create({ data: { userId: actor.userId, action: "CREATE", entity: "EscalaWorkspace", entityId: created.id,
       metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision: 1, employeeCount: input.employees.length,
         ...(importedFrom ? { importedTeamOrigin: importedFrom } : {}),
-        ...(derived && prior ? { inheritedConfiguration: { workspaceId: prior.workspaceId, revision: prior.revision, policyId: derived.id } } : {}) } } });
-    return { kind: "created", row: created } as const;
+        ...(derived && prior ? { inheritedConfiguration: { workspaceId: prior.workspaceId, revision: prior.revision, policyId: derived.id } } : {}),
+        ...(inherited.monthlyInheritance && previous?.publishedPattern ? { monthlyInheritance: { ...inherited.monthlyInheritance,
+          workspaceId: previous.publishedPattern.workspaceId, revision: previous.publishedPattern.revision } } : {}) } } });
+    return { kind: "created", row: created, monthlyInheritance: inherited.monthlyInheritance } as const;
   }).catch((error: unknown) => {
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {
       const target = "meta" in error && error.meta && typeof error.meta === "object" && "target" in error.meta ? error.meta.target : null;
@@ -253,6 +250,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
   });
   if (row.kind === "existing") return { ...await getEscalaForRead(actor, row.id), openedExisting: true };
   return { ...view(row.row, input, permission), approvedPolicyVersionId: approvedPolicyVersionId ?? null, ...(workforce ? { workforce } : {}),
+    ...(row.monthlyInheritance ? { monthlyInheritance: row.monthlyInheritance } : {}),
     ...(reuseImportedTeam ? { teamSeed: importedFrom ? "LATEST_IMPORT" : "APPROVED_CONFIGURATION" } : {}) };
 }
 

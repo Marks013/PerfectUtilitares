@@ -1,44 +1,90 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EscalaError, lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./access";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
+import { planWorkforceDraftUpdate } from "./global-workforce-sync-impact";
+import { stableEscalaJson } from "./operational-input-policy";
 import { planningContext } from "./planning-context.server";
 import { getEscalaForRead, parseEscalaInput } from "./service";
 
-const stale = () => new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Reabra a revisão atual para sincronizar a equipe.");
+const previewLifetime = 15 * 60_000;
+const transactionOptions = { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 } as const;
+const stale = () => new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Reabra a revisão atual para conferir a atualização.");
+const stalePreview = () => new EscalaError(409, "ESCALA_WORKFORCE_PREVIEW_STALE",
+  "A base ou o rascunho mudou, ou a conferência expirou. Abra uma nova prévia antes de aplicar.");
 
-export async function syncEscalaWorkforceDraft(actor: EscalaActor, id: string, expectedRevision: number) {
+function workforceProof(expires: number, fingerprint: string): string {
+  const secret = process.env.UNIMED_ACCESS_COOKIE_SECRET?.trim();
+  if (!secret || secret.length < 32) throw new EscalaError(503, "ESCALA_ACCESS_UNAVAILABLE", "A confirmação da atualização está indisponível.");
+  const signature = createHmac("sha256", secret).update(`escala-workforce-sync-v1:${expires}:${fingerprint}`).digest("base64url");
+  return `${expires}.${signature}`;
+}
+
+function verifyWorkforceProof(proof: string, fingerprint: string) {
+  if (!/^\d{13}\.[A-Za-z0-9_-]{43}$/.test(proof)) throw stalePreview();
+  const expires = Number(proof.slice(0, 13));
+  const now = Date.now();
+  if (expires <= now || expires > now + previewLifetime) throw stalePreview();
+  if (!timingSafeEqual(Buffer.from(proof), Buffer.from(workforceProof(expires, fingerprint)))) throw stalePreview();
+}
+
+async function readWorkforceDraft(actor: EscalaActor, id: string, expectedRevision: number) {
   const workspace = await getEscalaForRead(actor, id);
   if (workspace.revision !== expectedRevision) throw stale();
   if (workspace.status !== "DRAFT") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação antes de atualizar a equipe.");
-  const branch = workspace.input.branchCode;
+  return workspace.input.branchCode;
+}
+
+async function collectWorkforcePlan(tx: Prisma.TransactionClient, actor: EscalaActor, id: string, expectedRevision: number, branch: string) {
+  await lockEscalaAccess(tx, actor.tenantId);
+  const context = await requireEscalaCapability(actor, "workspace.save", branch, tx);
+  const session = actor.moduleSessionId ?? actor.accountSessionId;
+  if (!session) throw new EscalaError(401, "ESCALA_ACCESS_REQUIRED", "Entre novamente para conferir a atualização.");
+  const where = { id, tenantId: actor.tenantId, branchCode: branch, revision: expectedRevision, status: "DRAFT" };
+  const row = await tx.escalaWorkspace.findFirst({ where, select: { workforceState: true } });
+  if (!row) throw stale();
+  const source = await tx.escalaRevision.findUnique({
+    where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision } },
+  });
+  if (source?.status !== "DRAFT") throw stale();
+  const input = parseEscalaInput(source.input);
+  const approval = source.approvedPolicyVersionId ? await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, input) : undefined;
+  const base = await readWorkforceForDraft(tx, actor.tenantId, branch);
+  if (!base) throw new EscalaError(409, "ESCALA_WORKFORCE_SYNC_UNAVAILABLE", "A Base Global está indisponível para esta filial.");
+  const contextual = await planningContext(actor, id, input, tx);
+  const projected = projectWorkforceForDraft(contextual, row.workforceState, base, { preserveSavedWorkClocks: true });
+  const refreshed = projected.changed ? parseEscalaInput(await planningContext(actor, id, projected.input, tx)) : contextual;
+  const plan = planWorkforceDraftUpdate(contextual, refreshed);
+  const next = parseEscalaInput(plan.input);
+  if (!actor.admin && approval) assertApprovedWorkforceClocks(input, next, approval.snapshot, base.snapshot);
+  const fingerprint = stableEscalaJson({
+    scope: { ...where, principal: [context.principal?.kind, context.principal?.id], mode: context.mode, admin: actor.admin, session,
+      securityVersion: actor.accountSecurityVersion, approvalId: source.approvedPolicyVersionId },
+    previous: contextual, next, state: projected.state,
+  });
+  return { ...plan, input: next, projected, where, source, fingerprint };
+}
+
+export async function previewEscalaWorkforceDraft(actor: EscalaActor, id: string, expectedRevision: number) {
+  const branch = await readWorkforceDraft(actor, id, expectedRevision);
+  return prisma.$transaction(async tx => {
+    const { impact, fingerprint } = await collectWorkforcePlan(tx, actor, id, expectedRevision, branch);
+    return { ...impact, proof: workforceProof(Date.now() + previewLifetime, fingerprint) };
+  }, transactionOptions);
+}
+
+export async function syncEscalaWorkforceDraft(actor: EscalaActor, id: string, expectedRevision: number, previewProof: string) {
+  const branch = await readWorkforceDraft(actor, id, expectedRevision);
   await prisma.$transaction(async tx => {
-    await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "workspace.save", branch, tx);
-    const row = await tx.escalaWorkspace.findFirst({
-      where: { id, tenantId: actor.tenantId, branchCode: branch, revision: expectedRevision, status: "DRAFT" },
-      select: { workforceState: true },
-    });
-    if (!row) throw stale();
-    const source = await tx.escalaRevision.findUnique({
-      where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision } },
-    });
-    if (source?.status !== "DRAFT") throw stale();
-    const input = parseEscalaInput(source.input);
-    const approval = !actor.admin && source.approvedPolicyVersionId ? await loadEscalaApproval(actor, source.approvedPolicyVersionId, tx, input) : undefined;
-    const base = await readWorkforceForDraft(tx, actor.tenantId, branch);
-    if (!base) return;
-    // Read neighbouring publications first so overlapping days enter the projection protected.
-    const contextual = await planningContext(actor, id, input, tx);
-    const projected = projectWorkforceForDraft(contextual, row.workforceState, base, { preserveSavedWorkClocks: true });
+    const { input: next, projected, fingerprint, source, where, impact } = await collectWorkforcePlan(tx, actor, id, expectedRevision, branch);
+    verifyWorkforceProof(previewProof, fingerprint);
     if (!projected.changed) return;
-    const next = parseEscalaInput(await planningContext(actor, id, projected.input, tx));
-    if (approval) assertApprovedWorkforceClocks(input, next, approval.snapshot, base.snapshot);
     const revision = expectedRevision + 1;
     const updated = await tx.escalaWorkspace.updateMany({
-      where: { id, tenantId: actor.tenantId, branchCode: branch, revision: expectedRevision, status: "DRAFT" },
+      where,
       data: { revision, workforceState: projected.state },
     });
     if (updated.count !== 1) throw stale();
@@ -47,7 +93,7 @@ export async function syncEscalaWorkforceDraft(actor: EscalaActor, id: string, e
       input: JSON.parse(JSON.stringify(next)) as Prisma.InputJsonValue, createdById: actor.userId,
       approvedPolicyVersionId: source.approvedPolicyVersionId, ...access } });
     await tx.auditLog.create({ data: { userId: actor.userId, entity: "EscalaWorkspace", entityId: id, action: "SYNC_WORKFORCE",
-      metadata: { tenantId: actor.tenantId, revision, previousRevision: expectedRevision, workforceRevision: base.revision, ...access } } });
-  }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
+      metadata: { tenantId: actor.tenantId, revision, previousRevision: expectedRevision, workforceRevision: projected.state.baseRevision, impact, ...access } } });
+  }, transactionOptions);
   return getEscalaForRead(actor, id);
 }

@@ -81,6 +81,10 @@ let generation: (body: Record<string, unknown>, sequence: number) => Promise<Rep
 let count: number;
 let pendingSave: Promise<Reply> | null;
 let pendingSync: Promise<Reply> | null;
+const workforcePreview = {
+  proof: "workforce-review-proof", addedEmployees: 1, removedEmployees: 0, updatedEmployees: 2,
+  addedAbsences: 0, removedAbsences: 1, changedDays: 3, pendingDays: 2,
+};
 let createReply: Reply;
 let indexPlans: EscalaWorkspace[] | null;
 let reads: Array<string | null>;
@@ -143,9 +147,15 @@ beforeEach(async () => {
           const saved = { ...previous, revision: previous.revision + 1, input: structuredClone(body.input as EscalaInput) };
           sources.set(saved.id, saved); reply = { status: 200, body: saved };
         }
+      } else if (body.action === "PREVIEW_WORKFORCE_SYNC") {
+        const previous = sources.get(String(body.id));
+        if (!previous || previous.revision !== body.expectedRevision) throw new Error("Unexpected workforce preview target");
+        reply = { status: 200, body: { preview: workforcePreview } };
       } else if (body.action === "SYNC_WORKFORCE") {
         const previous = sources.get(String(body.id));
-        if (!previous || previous.revision !== body.expectedRevision) throw new Error("Unexpected workforce sync target");
+        if (!previous || previous.revision !== body.expectedRevision || body.previewProof !== workforcePreview.proof) {
+          throw new Error("Unexpected workforce sync target or proof");
+        }
         if (pendingSync) reply = await pendingSync;
         else {
           const saved = { ...previous, revision: previous.revision + 1, workforce: { needsSync: false } };
@@ -210,37 +220,46 @@ it("requires the authorized GET to confirm the same period before opening a dupl
   expect(current.problem?.action).toBe("select-plan");
 });
 
-it("keeps the saved January roster open after a failed team sync and retries from the latest revision", async () => {
+it("keeps the saved January roster through a preview conflict and requires a fresh confirmation", async () => {
   const saved = januaryBig();
   saved.workforce = { needsSync: true };
   const rejected = deferred<Reply>();
   pendingSync = rejected.promise;
   await open(saved.id);
   expect(current.workspace).toEqual(saved);
+  expect(calls).toHaveLength(0);
+  expect(current.busy).toBe("");
+  current.previewWorkforceUpdate(); await settle();
+  expect(current.workforcePreview).toMatchObject(workforcePreview);
+  expect(calls.map(call => call.action)).toEqual(["PREVIEW_WORKFORCE_SYNC"]);
+  current.applyWorkforceUpdate(); await settle();
   expect(current.busy).not.toBe("");
 
-  rejected.resolve({ status: 409, body: { error: { code: "ESCALA_STALE_REVISION", message: "Detalhe privado do servidor" } } });
+  rejected.resolve({ status: 409, body: { error: { code: "ESCALA_WORKFORCE_PREVIEW_STALE", message: "Detalhe privado do servidor" } } });
   await settle();
   expect(current.workspace).toEqual(saved);
   expect(current.input?.assignments).toEqual(saved.input.assignments);
   expect(current.busy).toBe("");
   expect(current.error).toBe("");
   expect(current.problem).toMatchObject({ tone: "warning", action: "reload", actionLabel: "Conferir revisão atual",
-    diagnostic: { operation: "Atualizar equipe do rascunho", code: "ESCALA_STALE_REVISION" } });
-  expect(current.problem?.message).toContain("Planejamento aberto.");
+    diagnostic: { operation: "Atualizar somente o necessário", code: "ESCALA_WORKFORCE_PREVIEW_STALE" } });
+  expect(current.workforcePreview).toBeNull();
   expect(current.canEdit).toBe(false);
 
   pendingSync = null;
   sources.set(saved.id, { ...saved, revision: 6 });
   await open(saved.id);
+  current.previewWorkforceUpdate(); await settle();
+  current.applyWorkforceUpdate(); await settle();
   expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
-    ["SYNC_WORKFORCE", saved.id, 5], ["SYNC_WORKFORCE", saved.id, 6],
+    ["PREVIEW_WORKFORCE_SYNC", saved.id, 5], ["SYNC_WORKFORCE", saved.id, 5],
+    ["PREVIEW_WORKFORCE_SYNC", saved.id, 6], ["SYNC_WORKFORCE", saved.id, 6],
   ]);
   expect(current.workspace).toMatchObject({ id: saved.id, revision: 7, workforce: { needsSync: false } });
   expect(current.problem).toBeNull();
 });
 
-it("keeps an existing month opened by a scoped operator if updating its team fails", async () => {
+it("opens an existing month for a scoped operator without updating it until confirmation", async () => {
   const saved = januaryBig();
   saved.workforce = { needsSync: true };
   access = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Filial BIG",
@@ -248,13 +267,20 @@ it("keeps an existing month opened by a scoped operator if updating its team fai
   createReply = { status: 200, body: { ...saved, openedExisting: true } };
   pendingSync = Promise.resolve({ status: 503, body: { error: { code: "ESCALA_INTERNAL_ERROR", message: "Detalhe privado do servidor" } } });
   current.createMonth("06", "2027-01"); await settle();
-  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "SYNC_WORKFORCE"]);
+  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH"]);
+  current.previewWorkforceUpdate(); await settle();
+  current.dismissWorkforceUpdate(); await settle();
+  current.applyWorkforceUpdate(); await settle();
+  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "PREVIEW_WORKFORCE_SYNC"]);
+  current.previewWorkforceUpdate(); await settle();
+  current.applyWorkforceUpdate(); await settle();
+  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "PREVIEW_WORKFORCE_SYNC", "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"]);
   expect(current.workspace).toMatchObject({ id: saved.id, revision: 5, workforce: { needsSync: true } });
   expect(current.problem?.tone).toBe("warning");
   expect(current.error).toBe("");
 });
 
-it("flushes local changes before opening and synchronizing a different draft", async () => {
+it("flushes local changes before opening a different draft and discards an abandoned preview", async () => {
   const destination = sources.get("plan-07");
   if (!destination || !current.input) throw new Error("Expected synthetic drafts");
   destination.workforce = { needsSync: true };
@@ -266,12 +292,15 @@ it("flushes local changes before opening and synchronizing a different draft", a
   expect(current.pendingOpen).toBe(destination.id);
   current.saveAndOpen(destination.id);
   await settle();
-  expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
-    ["SAVE", "plan-08", 2], ["SYNC_WORKFORCE", destination.id, 2],
-  ]);
+  expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([["SAVE", "plan-08", 2]]);
   expect(sources.get("plan-08")?.input.employees[0]?.name).toBe(edited.employees[0]?.name);
-  expect(current.workspace).toMatchObject({ id: destination.id, revision: 3, workforce: { needsSync: false } });
+  expect(current.workspace).toMatchObject({ id: destination.id, revision: 2, workforce: { needsSync: true } });
   expect(current.pendingOpen).toBeNull();
+  current.previewWorkforceUpdate(); await settle();
+  await open();
+  expect(current.workforcePreview).toBeNull();
+  current.applyWorkforceUpdate(); await settle();
+  expect(calls.map(call => call.action)).toEqual(["SAVE", "PREVIEW_WORKFORCE_SYNC"]);
 });
 
 describe("scoped preview and independent application authority", () => {

@@ -54,7 +54,17 @@ export type EscalaOperationalCommand =
   | ({ action: "ADMIN_REBASE"; approvedPolicyVersionId: string } & EscalaVersionTarget)
   | ({ action: "VALIDATE" | "SAVE"; input: EscalaInput } & EscalaVersionTarget);
 export type EscalaWorkspaceAccessMetadata = { approvedPolicyVersionId: string | null; approvedPolicyRevoked?: true };
-export type EscalaApprovedCreationMetadata = { teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION" };
+export type EscalaMonthlyInheritance = {
+  sourceMonth: string;
+  clocks: number;
+  fixedRest: number;
+  restPreferences: number;
+  status?: "READY" | "REVIEW";
+};
+export type EscalaApprovedCreationMetadata = {
+  teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION";
+  monthlyInheritance?: EscalaMonthlyInheritance;
+};
 
 /** UI distinction only; the server independently authorizes definition and assignment. */
 export function escalaCatalogActions(context: EscalaClientAccess, branchCode: string) {

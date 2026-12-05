@@ -18,7 +18,7 @@ export function generationBlockReason(workspace: EscalaWorkspace | null, options
   if (!options.allowed) return "Seu acesso não permite gerar propostas nesta filial.";
   if (options.busy) return "Aguarde a operação atual terminar.";
   if (options.pending) return "Resolva as alterações pendentes antes de gerar.";
-  if (workspace.workforce?.needsSync) return "Atualize a equipe deste rascunho para gerar uma proposta.";
+  if (workspace.workforce?.needsSync) return "Use “Atualizar somente o necessário” neste rascunho antes de gerar uma proposta.";
   return options.unsavableEdit ? "Há alterações locais que seu acesso não permite salvar. Confira a última revisão salva antes de gerar." : null;
 }
 
@@ -114,9 +114,19 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
 }
 
 export function workforceSyncProblem(cause: unknown): EscalaProblem {
-  const problem = toEscalaProblem(cause, "Atualizar equipe do rascunho");
+  const problem = toEscalaProblem(cause, "Atualizar somente o necessário");
   const request = cause instanceof EscalaRequestError ? cause : undefined;
   if (problem.action === "login") return problem;
+  if (request?.code === "ESCALA_WORKFORCE_PREVIEW_STALE") {
+    return {
+      ...problem,
+      tone: "warning",
+      message: "As informações mudaram após a prévia.",
+      explanation: "Confira a revisão atual e abra uma nova prévia. Esta tentativa não alterou a escala salva.",
+      action: "reload",
+      actionLabel: "Conferir revisão atual",
+    };
+  }
   if (request?.code === "ESCALA_CONFIG_REVOKED" || request?.code === "ESCALA_CONFIG_APPROVAL_REQUIRED"
     || problem.action === "reload" || request?.status === 403) {
     return { ...problem, tone: "warning", message: `Planejamento aberto. ${problem.message}` };
@@ -161,7 +171,7 @@ export function workforceSyncProblem(cause: unknown): EscalaProblem {
   return {
     tone: "warning",
     message: "Planejamento aberto. A equipe ainda precisa ser atualizada.",
-    explanation: `A revisão salva está disponível para consulta. ${retry}Use “Atualizar equipe do rascunho” para tentar de novo. Se o aviso continuar, peça ao administrador para conferir a base da filial.`,
+    explanation: `A revisão salva está disponível para consulta. ${retry}Use “Atualizar somente o necessário” para tentar de novo. Se o aviso continuar, peça ao administrador para conferir a base da filial.`,
     diagnostic: problem.diagnostic,
   };
 }

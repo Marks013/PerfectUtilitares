@@ -1,0 +1,96 @@
+import { refreshInformationalCoverage } from "./automatic-coverage";
+import { operationalDates } from "./dates";
+import { isEscalaPlanningParticipant } from "./eligibility";
+import { EscalaError } from "./errors";
+import { effectiveScheduleMode } from "./fpre136-schedule";
+import { generationScenarioBasis, isHoursReferenceOnly } from "./hours-reference";
+import { assignmentKey } from "./manual-absence";
+import { stableEscalaJson } from "./operational-input-policy";
+import { isOperationallyReusable } from "./roster-quality";
+import type { EscalaInput, EscalaIssue } from "./types";
+import { validateSavedEscala } from "./validation";
+import { workforceClock } from "./workforce-clock";
+
+function clockConflict(day?: string) {
+  const affectedDay = day ? ` em ${day.split("-").reverse().join("/")}` : "";
+  return new EscalaError(409, "ESCALA_WORKFORCE_DRAFT_CONFLICT",
+    `O horário novo conflita com um dia de trabalho já preenchido${affectedDay}. Confira o horário da equipe. O rascunho foi preservado.`);
+}
+
+/** A new reference may change a clock, but cannot silently remove a scheduled workday. */
+function restoreWorkDays(before: EscalaInput, projected: EscalaInput): EscalaInput {
+  const people = new Map(projected.employees.map(person => [person.id, person]));
+  const shifts = new Map(projected.shifts.map(shift => [shift.id, shift]));
+  const days = new Map(projected.assignments.map(day => [assignmentKey(day), day]));
+  const visible = new Set(operationalDates(projected));
+  const restored = before.assignments.flatMap(day => {
+    const key = assignmentKey(day);
+    if (day.kind !== "WORK" || days.has(key)) return [];
+    const person = people.get(day.employeeId);
+    if (!person || day.date < person.activeFrom || person.activeUntil && day.date > person.activeUntil) return [];
+    const clock = workforceClock(person, shifts) ?? (person.shiftIds.length === 1 ? shifts.get(person.shiftIds[0]) : undefined);
+    const mode = effectiveScheduleMode(person);
+    if (!visible.has(day.date) || !isEscalaPlanningParticipant(person) || mode === "UNTIMED" || mode === "MISSING"
+      || day.locked !== false || !clock) throw clockConflict(day.date);
+    return [[key, { ...day, shiftId: clock.id }] as const];
+  });
+  if (!restored.length) return projected;
+  for (const [key, day] of restored) days.set(key, day);
+  const assignments = before.assignments.flatMap(day => {
+    const key = assignmentKey(day);
+    const next = days.get(key);
+    days.delete(key);
+    return next ? [next] : [];
+  });
+  return { ...projected, assignments: [...assignments, ...days.values()] };
+}
+
+const issueKey = ({ code, employeeId, date, periodStart, periodEnd, referenceMinutes, message }: EscalaIssue) =>
+  JSON.stringify([code, employeeId, date, periodStart, periodEnd, referenceMinutes, message]);
+
+function pendingKeys(issues: readonly EscalaIssue[]) {
+  return issues.flatMap(({ code, employeeId, date }) =>
+    code === "DAY_PENDING" && employeeId && date ? [JSON.stringify([employeeId, date])] : []);
+}
+
+export function planWorkforceDraftUpdate(before: EscalaInput, projected: EscalaInput) {
+  const input = restoreWorkDays(before, projected);
+  const previousPeople = new Map(before.employees.map(person => [person.id, person]));
+  const currentPeople = new Map(input.employees.map(person => [person.id, person]));
+  const previousDays = new Map(before.assignments.map(day => [assignmentKey(day), day]));
+  const currentDays = new Map(input.assignments.map(day => [assignmentKey(day), day]));
+  let addedEmployees = 0, updatedEmployees = 0, removedEmployees = 0;
+  let addedAbsences = 0, removedAbsences = 0, changedDays = 0;
+  for (const [id, person] of currentPeople) {
+    const old = previousPeople.get(id);
+    if (!old) addedEmployees++;
+    else if (stableEscalaJson(old) !== stableEscalaJson(person)) updatedEmployees++;
+  }
+  for (const id of previousPeople.keys()) if (!currentPeople.has(id)) removedEmployees++;
+  for (const [key, after] of currentDays) {
+    const old = previousDays.get(key);
+    if (stableEscalaJson(old) !== stableEscalaJson(after)) changedDays++;
+    if (after.kind === "ABSENCE" && old?.kind !== "ABSENCE") addedAbsences++;
+  }
+  for (const [key, old] of previousDays) {
+    const after = currentDays.get(key);
+    if (!after) changedDays++;
+    if (old.kind === "ABSENCE" && after?.kind !== "ABSENCE") removedAbsences++;
+  }
+  const beforeValidation = validateSavedEscala(before);
+  const nextValidation = before === input ? beforeValidation : validateSavedEscala(input);
+  const beforeIssues = beforeValidation.issues;
+  const nextIssues = nextValidation.issues;
+  if (input !== projected) {
+    const priorErrors = new Set(beforeIssues.filter(issue => issue.severity === "ERROR").map(issueKey));
+    const error = nextIssues.find(issue => issue.severity === "ERROR" && !priorErrors.has(issueKey(issue)));
+    if (error) throw clockConflict(error.date);
+  }
+  const beforePending = new Set(pendingKeys(beforeIssues));
+  const pendingDays = pendingKeys(nextIssues).filter(key => !beforePending.has(key)).length;
+  const reusable = before !== input && !before.needsRegeneration && !isHoursReferenceOnly(input)
+    && input.assignments.some(day => day.kind === "WORK" || day.kind === "DUTY")
+    && isOperationallyReusable(beforeValidation) && isOperationallyReusable(nextValidation);
+  const next = reusable ? refreshInformationalCoverage({ ...input, needsRegeneration: false, generationBasis: generationScenarioBasis(input) }) : input;
+  return { input: next, impact: { addedEmployees, removedEmployees, updatedEmployees, addedAbsences, removedAbsences, changedDays, pendingDays } };
+}

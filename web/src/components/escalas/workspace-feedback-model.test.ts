@@ -65,12 +65,12 @@ describe("plain language planning recovery", () => {
   it("reports team synchronization separately from opening and respects the next attempt time", () => {
     const problem = workforceSyncProblem(new EscalaRequestError("RATE_LIMITED", 429, "private", 61));
     expect(problem).toMatchObject({ tone: "warning", message: "Planejamento aberto. A equipe ainda precisa ser atualizada.",
-      diagnostic: { operation: "Atualizar equipe do rascunho", code: "RATE_LIMITED", status: 429 } });
+      diagnostic: { operation: "Atualizar somente o necessário", code: "RATE_LIMITED", status: 429 } });
     expect(problem.explanation).toContain("Tente novamente em 1 minuto e 1 segundo.");
     expect(JSON.stringify(problem)).not.toContain("private");
     const conflict = workforceSyncProblem(new EscalaRequestError("ESCALA_WORKFORCE_DRAFT_CONFLICT", 409, "private"));
     expect(conflict).toMatchObject({ tone: "warning", action: "team",
-      diagnostic: { operation: "Atualizar equipe do rascunho", code: "ESCALA_WORKFORCE_DRAFT_CONFLICT", status: 409 } });
+      diagnostic: { operation: "Atualizar somente o necessário", code: "ESCALA_WORKFORCE_DRAFT_CONFLICT", status: 409 } });
     expect(conflict.explanation).toContain("A revisão salva está disponível.");
     expect(JSON.stringify(conflict)).not.toContain("private");
   });
@@ -79,7 +79,7 @@ describe("plain language planning recovery", () => {
     expect(problem).toMatchObject({
       tone: "warning", message: expect.stringContaining("Planejamento aberto."),
       explanation: expect.stringContaining("Peça ao administrador"),
-      diagnostic: { operation: "Atualizar equipe do rascunho", code, status: 409 },
+      diagnostic: { operation: "Atualizar somente o necessário", code, status: 409 },
     });
     expect(problem.action).toBeUndefined();
     expect(problem.explanation).not.toContain("tentar de novo");
@@ -91,7 +91,7 @@ describe("plain language planning recovery", () => {
   ])("explains the next step for %s without prompting a retry", (code, message, guidance) => {
     expect(workforceSyncProblem(new EscalaRequestError(code, 409, "private"))).toMatchObject({
       tone: "warning", message: `Planejamento aberto. ${message}`, explanation: expect.stringContaining(guidance),
-      diagnostic: { operation: "Atualizar equipe do rascunho", code, status: 409 },
+      diagnostic: { operation: "Atualizar somente o necessário", code, status: 409 },
     });
   });
   it("points to the current revision when synchronization finds a concurrent change or a publication", () => {

@@ -6,10 +6,11 @@ import { createEscala, createEscalaApproved, createEscalaMonth, addEscalaEmploye
 import { isDate } from "@/lib/escalas/dates";
 import { validateEscala } from "@/lib/escalas/validation";
 import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
-import { syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
+import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "@/lib/escalas/solve-operations";
 import { escalaFailure, escalaJson } from "./http";
 import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
+import { completeMonthlyDraft } from "@/lib/escalas/monthly-completion.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -39,7 +40,8 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("GENERATION_STATUS"), operationId: z.uuid() }).strict(),
   z.object({ action: z.literal("PUBLISH"), ...version }).strict(),
   z.strictObject({ action: z.literal("REOPEN_PUBLICATION"), ...version }),
-  z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version }),
+  z.strictObject({ action: z.literal("PREVIEW_WORKFORCE_SYNC"), ...version }),
+  z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version, previewProof: z.string().min(1).max(4096) }),
 ]);
 
 export async function GET(request: Request) {
@@ -79,7 +81,7 @@ export async function POST(request: Request) {
       case "CREATE": return escalaJson(await createEscala(actor, parseEscalaInput(defaultNewEscalaWorkBlocks(data.input))), 201);
       case "CREATE_MONTH": {
         const workspace = await createEscalaMonth(actor, data.branchCode, data.month);
-        return escalaJson(workspace, workspace.openedExisting ? 200 : 201);
+        return escalaJson(await completeMonthlyDraft(actor, request, workspace), workspace.openedExisting ? 200 : 201);
       }
       case "UPGRADE_CALENDAR": return escalaJson(await upgradeEscalaCalendar(actor, data.id, data.expectedRevision), 201);
       case "CREATE_APPROVED": return escalaJson(await createEscalaApproved(actor, data.approvedPolicyVersionId), 201);
@@ -110,7 +112,8 @@ export async function POST(request: Request) {
         return escalaJson(await saveEscala(actor, data.id, data.expectedRevision, current.input, true));
       }
       case "REOPEN_PUBLICATION": return escalaJson(await reopenEscalaPublication(actor, data.id, data.expectedRevision));
-      case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision));
+      case "PREVIEW_WORKFORCE_SYNC": return escalaJson({ preview: await previewEscalaWorkforceDraft(actor, data.id, data.expectedRevision) });
+      case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof));
     }
   } catch (error) { return escalaFailure(error); }
 }

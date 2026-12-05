@@ -23,7 +23,7 @@ import { loadEscalaApproval } from "./approved-policy-service";
 import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
 import { preparedShiftSignature } from "./preparation";
 
-import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 const mocks = vi.hoisted(() => ({
   workspace: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   revision: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() }, grants: { findUnique: vi.fn(), findMany: vi.fn() },
@@ -1616,9 +1616,89 @@ describe("Shared operational provenance", () => {
 
     // Existing drafts are reopened, not recreated, even for a blocked new operator creation.
     mocks.workspace.create.mockClear();
+    mocks.revision.create.mockClear();
     useCurrent(target);
     await expect(createEscalaMonth(shared, "02", month)).resolves.toMatchObject({ openedExisting: true, input: { visibleMonth: month } });
     expect(mocks.workspace.create).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
+  function mockPublishedWorkbookWithWorkforce() {
+    const seed = input();
+    const december = scopedMonthDraft("02", "2026-12");
+    december.defaultWeeklyHours = 42;
+    december.policy.weeklyLimit = 42;
+    december.policy.dailyLimitMinutes = 504;
+    december.policy.compensationAuthorized = true;
+    december.policy.collectiveAgreement = { source: "Acordo sintético", validFrom: "2026-12-01", validUntil: "2027-12-01",
+      reviewed: true, reviewedBy: "Responsável sintético" };
+    december.needsRegeneration = false;
+    december.scheduleWorkbookDates = dateRange("2026-12-13", "2026-12-31");
+    const window = { effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31", catalogCode: null };
+    const selection = { ...window, shiftId: "published-42", markings: ["08:00", "12:00", "13:00", "17:24"] as [string, string, string, string] };
+    const clock = manualCatalogShift(selection);
+    const imported = manualCatalogShift({ ...window, shiftId: "imported-44", markings: ["08:00", "12:00", "13:00", "16:20"] });
+    const employee = { ...seed.employees[0], weeklyHours: 44 as const, weeklyHoursMode: "BRANCH" as const, scheduleMode: "TIMED" as const,
+      preferredOffDays: [], shiftIds: [imported.id], fixedImportedShiftId: imported.id, sourceSchedule: {
+        report: "FPRE136" as const, code: "0044", description: "Referência sintética 44h",
+        weekday: "08:00-12:00 / 13:00-16:20", saturday: "08:00-12:00 / 13:00-16:20",
+      } };
+    const fixed = withFixedRestSlots(employee, [{ enabled: true, weekday: 0 }, { enabled: false, weekday: null }]);
+    december.employees = [withManualShiftOverride(fixed, selection)];
+    december.shifts = [imported, clock];
+    december.assignments = december.scheduleWorkbookDates.map(date => {
+      const base = { employeeId: employee.id, date };
+      if (date === "2026-12-25") return { ...base, kind: "HOLIDAY" };
+      if (date === "2026-12-28") return { ...base, kind: "ABSENCE", absenceSource: "MANUAL" };
+      if ([0, 2].includes(dayOfWeek(date))) return { ...base, kind: "OFF" };
+      return { ...base, kind: "WORK", shiftId: clock.id };
+    });
+    const published = materializeManualShiftOverrides(december);
+    const draft: EscalaInput = { ...december, employees: [employee], shifts: [imported],
+      assignments: [{ employeeId: employee.id, date: "2026-12-14", kind: "WORK", shiftId: imported.id }] };
+    mocks.workspace.findFirst.mockResolvedValue(null);
+    mocks.workspace.create.mockResolvedValue(row({ startDate: "2027-01-01", endDate: "2027-01-31" }));
+    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" }, { id: "dec-published", revision: 7, status: "PUBLISHED" }]);
+    mocks.revision.findUnique.mockImplementation(async ({ where }) => ({
+      ...(where.tenantId_workspaceId_revision.workspaceId === "dec-draft" ? version(draft, 8) : version(published, 7, "PUBLISHED")),
+      approvedPolicyVersionId: null,
+    }));
+    mocks.workforce.mockResolvedValue({ revision: 1, snapshot: {
+      version: 1, people: [{ branchCode: "02", dismissedFrom: null, employee: { ...employee, id: "global-e1" } }],
+      catalogs: [{ branchCode: "02", shifts: [imported] }],
+      absences: [{ registration: employee.registration, startDate: "2027-01-12", endDate: "2027-01-12", source: "FPHI105" }],
+    } });
+    return { clock, imported };
+  }
+
+  it("prepares a new January draft from the published partial workbook even when a newer December draft exists", async () => {
+    const { clock } = mockPublishedWorkbookWithWorkforce();
+    const created = await createEscalaMonth(actor, "02", "2027-01");
+    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", clocks: 1, fixedRest: 1, restPreferences: 1 });
+    const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
+    const [person] = saved.employees;
+    expect(person).toMatchObject({ fixedOffDays: [0], preferredOffDays: [2] });
+    expect(saved.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(clock.segments);
+    expect(person.manualShiftOverrides).toBeUndefined();
+    expect(saved.scheduleWorkbookDates).toBeUndefined();
+    expect(saved.assignments.filter(day => day.kind === "ABSENCE")).toEqual([
+      expect.objectContaining({ date: "2027-01-12", employeeId: person.id }),
+    ]);
+    expect(saved.assignments.every(day => day.date.startsWith("2027-01"))).toBe(true);
+    expect(saved.assignments.some(day => day.kind === "WORK")).toBe(false);
+  });
+
+  it("opens a monthly draft without importing protected settings for an operator with only create and read access", async () => {
+    const { imported } = mockPublishedWorkbookWithWorkforce();
+    mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
+      accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
+      operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
+        tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: ["workspace.create", "workspace.read"] }] } });
+    const created = await createEscalaMonth(shared, "02", "2027-01");
+    expect(created.monthlyInheritance).toBeUndefined();
+    const [person] = created.input.employees;
+    expect(person).toMatchObject({ fixedOffDays: [], preferredOffDays: [] });
+    expect(created.input.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(imported.segments);
   });
 
   it("opens January with authenticated draft configuration and uses the valid publication for the inherited Friday rest", async () => {

@@ -1,0 +1,165 @@
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { describe, expect, it, vi } from "vitest";
+import { dateRange, dayOfWeek } from "./dates";
+import { prepareGeneration } from "./generation";
+import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
+import { escalaInputSchema } from "./schema";
+import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "./types";
+
+const payroll: EscalaShift = { id: "payroll", name: "FPRE136", segments: [
+  { start: 480, end: 700, kind: "WORK" }, { start: 700, end: 820, kind: "BREAK" },
+  { start: 820, end: 1040, kind: "WORK" },
+] };
+const observed: EscalaShift = { id: "xlsx", name: "Escala publicada", segments: [
+  { start: 480, end: 732, kind: "WORK" }, { start: 732, end: 852, kind: "BREAK" },
+  { start: 852, end: 1104, kind: "WORK" },
+] };
+const later: EscalaShift = { ...observed, id: "later", segments: observed.segments.map(({ start, end, kind }) =>
+  ({ start: start + 10, end: end + 10, kind })) };
+const sourceSchedule: EscalaEmployee["sourceSchedule"] = {
+  report: "FPRE136", code: "0020", description: "Jornada anterior",
+  weekday: "08:00-11:40 / 13:40-17:20", saturday: "08:00-11:40 / 13:40-17:20",
+};
+
+function setup() {
+  const target = newInput("06", "BIG", "2027-01", 42);
+  target.policy = { ...target.policy, compensationAuthorized: true, calendarMode: "MANUAL",
+    collectiveAgreement: { source: "Acordo sintético", validFrom: "2026-12-16", validUntil: "2027-12-15",
+      reviewed: true, reviewedBy: "Responsável sintético" } };
+  const source = newInput("06", "BIG", "2026-12", 42);
+  source.policy = { ...source.policy, calendarMode: "MANUAL", holidayDates: ["2026-12-25"], closedDates: ["2026-12-25"] };
+  source.scheduleWorkbookDates = dateRange("2026-12-13", "2026-12-31");
+  source.needsRegeneration = false;
+  source.shifts = [observed];
+  target.shifts = [payroll];
+  const person: EscalaEmployee = { ...newEmployee(42, payroll.id), id: "current", registration: "000741", name: "Pessoa", sector: "Caixa",
+    role: "Atendimento", activeFrom: "2020-02-01", sourceSchedule, weeklyHoursMode: "BRANCH", scheduleMode: "TIMED",
+    fixedImportedShiftId: payroll.id };
+  const old: EscalaEmployee = { ...person, id: "previous", shiftIds: [observed.id], fixedImportedShiftId: undefined,
+    offMode: "MIXED", fixedOffDays: [1], manualShiftOverrides: [{ catalogCode: null, shiftId: observed.id,
+      markings: ["08:00", "12:12", "14:12", "18:24"], effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31" }] };
+  source.employees = [old];
+  target.employees = [person];
+  source.assignments = source.scheduleWorkbookDates.map((date): EscalaAssignment => {
+    if (date === "2026-12-25") return { employeeId: old.id, date, kind: "HOLIDAY" };
+    if ([1, 3].includes(dayOfWeek(date))) return { employeeId: old.id, date, kind: "OFF", locked: true };
+    return { employeeId: old.id, date, kind: "WORK", shiftId: observed.id, locked: true };
+  });
+  target.assignments = [{ employeeId: person.id, date: "2027-01-03", kind: "ABSENCE", absenceSource: "MANUAL", locked: true }];
+  return { target, source, person, old };
+}
+
+describe("observed monthly draft inheritance", () => {
+  it("carries the clock and rest evidence from a partial December workbook into January", () => {
+    const { target, source } = setup();
+    const original = structuredClone(target);
+    const { input, inherited } = inheritObservedMonthlySetup(target, source);
+    const person = input.employees[0];
+    expect(inherited).toEqual({ clocks: 1, fixedRest: 1, restPreferences: 1 });
+    expect(person).toMatchObject({ offMode: "MIXED", fixedOffDays: [1], preferredOffDays: [3] });
+    expect(person.originalShiftIds).toEqual([person.fixedImportedShiftId]);
+    expect(person.manualShiftOverrides).toBeUndefined();
+    expect(input.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(observed.segments);
+    expect(input.assignments).toBe(target.assignments);
+    expect(input.assignments).toEqual(original.assignments);
+    expect(target).toEqual(original);
+    expect(escalaInputSchema.safeParse(input).success).toBe(true);
+  });
+
+  it("reuses equivalent clock marks and respects independent clock and rest permissions", () => {
+    const { target, source } = setup();
+    const local = { ...observed, id: "approved-local" };
+    target.shifts.push(local);
+    const allow = vi.fn(() => true);
+    const { input, inherited } = inheritObservedMonthlySetup(target, source, allow, false);
+    expect(inherited).toEqual({ clocks: 1, fixedRest: 0, restPreferences: 0 });
+    expect(allow).toHaveBeenCalledWith(target.employees[0], local);
+    expect(input.shifts).toHaveLength(2);
+    expect(input.employees[0].fixedImportedShiftId).toBe(local.id);
+    const restOnly = inheritObservedMonthlySetup(target, source, () => false);
+    expect(restOnly.inherited).toEqual({ clocks: 0, fixedRest: 1, restPreferences: 1 });
+    expect(restOnly.input.employees[0].fixedImportedShiftId).toBe(payroll.id);
+  });
+
+  it.each(["DAYS_AND_HOURS", "REST_ONLY"] as const)("keeps the inherited clock and rest settings in the %s solver input", mode => {
+    const { target, source } = setup();
+    target.generationMode = mode;
+    const inherited = inheritObservedMonthlySetup(target, source).input;
+    const prepared = prepareGeneration(inherited, { officialFpre136EmployeeIds: ["current"] }).input;
+    const person = prepared.employees[0];
+    expect(person).toMatchObject({ fixedImportedShiftId: inherited.employees[0].fixedImportedShiftId,
+      fixedOffDays: [1], preferredOffDays: [3] });
+    expect(prepared.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(observed.segments);
+    expect(prepared.assignments).toContainEqual(target.assignments[0]);
+  });
+
+  it("performs no inheritance without a current predecessor and unique matching registration", () => {
+    const { target, source } = setup();
+    expect(inheritObservedMonthlySetup(target, { ...source, needsRegeneration: true }).input).toBe(target);
+    expect(inheritObservedMonthlySetup(target, { ...source, branchCode: "11" }).input).toBe(target);
+    expect(inheritObservedMonthlySetup(target, { ...source, planningWeekStartsOn: "MONDAY" }).input).toBe(target);
+    source.employees.push({ ...source.employees[0], id: "duplicate" });
+    expect(inheritObservedMonthlySetup(target, source).input).toBe(target);
+  });
+
+  it("does not fix clocks with two observed geometries or work in just one week", () => {
+    const { target, source } = setup();
+    const oneWeek = { ...source, assignments: source.assignments.filter(day => day.date <= "2026-12-19") };
+    expect(inheritObservedMonthlySetup(target, oneWeek).inherited.clocks).toBe(0);
+    expect(inheritObservedMonthlySetup(target, oneWeek).inherited.restPreferences).toBe(0);
+    source.shifts.push(later);
+    source.assignments = source.assignments.map(day => day.date === "2026-12-28" ? { ...day, shiftId: later.id } : day);
+    expect(inheritObservedMonthlySetup(target, source).inherited.clocks).toBe(0);
+  });
+
+  it("keeps a deliberate target clock, existing rest choices, and protected work", () => {
+    const { target, source, person } = setup();
+    target.employees = [{ ...person, originalShiftIds: [payroll.id], preferredOffDays: [4],
+      fixedRestSlots: [{ enabled: false, weekday: null }, { enabled: false, weekday: null }] }];
+    expect(inheritObservedMonthlySetup(target, source).input).toBe(target);
+    target.employees = [person];
+    target.assignments.push({ employeeId: person.id, date: "2027-01-05", kind: "WORK", shiftId: payroll.id, locked: true });
+    const result = inheritObservedMonthlySetup(target, source);
+    expect(result.inherited).toEqual({ clocks: 0, fixedRest: 0, restPreferences: 1 });
+    expect(result.input.assignments).toBe(target.assignments);
+  });
+
+  it("does not reuse a clock when payroll changed, the store closes earlier, or compensation is invalid", () => {
+    const { target, source, person } = setup();
+    const newPayroll = { ...target, employees: [{ ...person, sourceSchedule: { ...sourceSchedule, code: "changed" } }] };
+    expect(inheritObservedMonthlySetup(newPayroll, source).inherited.clocks).toBe(0);
+    expect(inheritObservedMonthlySetup({ ...target, storeClosingMinutes: 1080 }, source).inherited.clocks).toBe(0);
+    expect(inheritObservedMonthlySetup({ ...target, policy: { ...target.policy, compensationAuthorized: false } }, source).inherited.clocks).toBe(0);
+    expect(inheritObservedMonthlySetup({ ...target, policy: { ...target.policy, validUntil: "2027-01-10" } }, source).inherited.clocks).toBe(0);
+    expect(inheritObservedMonthlySetup({ ...target, mixed42Sectors: [person.sector] }, source).inherited.clocks).toBe(0);
+  });
+
+  it("respects employee continuity and existing catalog limits", () => {
+    const { target, source, person, old } = setup();
+    const interrupted = { ...source, employees: [{ ...old, activeUntil: "2027-01-10" }] };
+    expect(inheritObservedMonthlySetup(target, interrupted).input).toBe(target);
+    const fullCatalog = { ...target, shifts: [payroll, ...Array.from({ length: 119 }, (_, i) => ({ ...payroll, id: "existing-" + i }))] };
+    expect(inheritObservedMonthlySetup(fullCatalog, source).inherited.clocks).toBe(0);
+    const fullEmployee = { ...fullCatalog, shifts: fullCatalog.shifts.slice(0, 12),
+      employees: [{ ...person, shiftIds: fullCatalog.shifts.slice(0, 12).map(shift => shift.id) }] };
+    expect(inheritObservedMonthlySetup(fullEmployee, source).inherited.clocks).toBe(0);
+  });
+
+  it("ignores the old December regime, a closed day, Saturday rest, and source absences", () => {
+    const { target, source, old } = setup();
+    source.scheduleWorkbookDates = dateRange("2026-12-01", "2026-12-31");
+    source.shifts.push(payroll);
+    source.assignments = [
+      { employeeId: old.id, date: "2026-12-04", kind: "WORK", shiftId: payroll.id },
+      ...source.assignments.map(day => {
+        if (dayOfWeek(day.date) === 5) return { employeeId: old.id, date: day.date, kind: "OFF" as const };
+        if (day.date === "2026-12-24") return { employeeId: old.id, date: day.date, kind: "ABSENCE" as const };
+        return day;
+      }),
+    ];
+    const { input, inherited } = inheritObservedMonthlySetup(target, source);
+    expect(inherited.clocks).toBe(1);
+    expect(inherited.restPreferences).toBe(0);
+    expect(input.assignments).toBe(target.assignments);
+  });
+});

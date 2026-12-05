@@ -8,7 +8,7 @@ import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escal
 import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
-import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, solverProblem, toEscalaProblem, workforceSyncProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
@@ -18,6 +18,7 @@ import type { ImportSyncCommand } from "@/lib/escalas/import-sync-contracts";
 import { requestImportReplacement, type ImportReplacementResult } from "./import-replacement-client";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
+import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
 
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
   input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "visibleMonth" | "planningWeekStartsOn">;
@@ -41,6 +42,7 @@ export function useEscalasWorkspace() {
   const [generated, setGenerated] = useState<GeneratedProposal | null>(null);
   const generatedReference = useRef<{ proposal: GeneratedProposal; workspaceId: string; revision: number; input: EscalaInput } | null>(null);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
+  const [workforcePreview, setWorkforcePreview] = useState<BoundWorkforcePreview | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const working = useRef(false);
   const mounted = useRef(true);
@@ -155,6 +157,7 @@ export function useEscalasWorkspace() {
     const next = parseSavedWorkspace(value);
     selectionEpoch.current += 1;
     setConflict(null);
+    setWorkforcePreview(null);
     setProblem(null);
     setError("");
     latestWorkspace.current = next; latestInput.current = next.input; latestDirty.current = false;
@@ -241,25 +244,15 @@ export function useEscalasWorkspace() {
     setProblem(null);
   }, [access, input, saveQueue]);
 
-  async function acceptOpenedWorkspace(result: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) {
+  async function acceptOpenedWorkspace(result: EscalaWorkspace) {
     setPendingOpen(null);
     acceptWorkspace(result);
-    if (result.workforce?.needsSync && result.status === "DRAFT" && result.canEdit && !unresolvedRecovery.current
-      && canDisplayEscalaAction(latestAccess.current, "workspace.save", result.input.branchCode)) {
-      try {
-        const deadline = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
-        const updated = await post<EscalaWorkspace>({ action: "SYNC_WORKFORCE", id: result.id, expectedRevision: result.revision }, deadline);
-        if (isCurrent()) acceptWorkspace(updated);
-      } catch (cause) {
-        if (isCurrent()) setProblem(workforceSyncProblem(cause));
-      }
-    }
   }
 
-  async function openAndSync(id: string, signal: AbortSignal, isCurrent: () => boolean, expectedPeriod?: WorkspacePeriod) {
+  async function openSavedWorkspace(id: string, signal: AbortSignal, isCurrent: () => boolean, expectedPeriod?: WorkspacePeriod) {
     const result = await requestWorkspaceJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(id)}`, { signal });
     if (!isCurrent() || (expectedPeriod && (result.id !== id || !sameWorkspacePeriod(result.input, expectedPeriod)))) return false;
-    await acceptOpenedWorkspace(result, signal, isCurrent);
+    await acceptOpenedWorkspace(result);
     return true;
   }
 
@@ -269,7 +262,7 @@ export function useEscalasWorkspace() {
       return;
     }
     setPendingOpen(null);
-    void run("Carregando escala…", async (signal, isCurrent) => { await openAndSync(id, signal, isCurrent); });
+    void run("Carregando escala…", async (signal, isCurrent) => { await openSavedWorkspace(id, signal, isCurrent); });
   }
 
   function compareLatest() {
@@ -303,13 +296,23 @@ export function useEscalasWorkspace() {
     saveQueue.retry();
     void run("Salvando antes de abrir outro planejamento…", async (signal, isCurrent) => {
       await flushDraft();
-      if (isCurrent()) await openAndSync(id, signal, isCurrent);
+      if (isCurrent()) await openSavedWorkspace(id, signal, isCurrent);
     });
   }
 
   function post<T>(body: Record<string, unknown>, signal: AbortSignal) {
     return postWorkspaceCommand<T>(body, signal, sessionRequests.current.signal);
   }
+
+  const workforceActions = workforceSyncActions({
+    eligibleTarget: () => {
+      const saved = latestWorkspace.current;
+      return saved?.status === "DRAFT" && saved.workforce?.needsSync && saved.canEdit && !latestDirty.current
+        && !unresolvedRecovery.current && !generatedReference.current && !conflict && !pendingOpen && !accessLocked.current
+        && canDisplayEscalaAction(latestAccess.current, "workspace.save", saved.input.branchCode) ? saved : null;
+    },
+    preview: workforcePreview, setPreview: setWorkforcePreview, post, run, acceptWorkspace, setNotice, setProblem,
+  });
 
   async function replaceImport(file: File, command: ImportSyncCommand, externalSignal: AbortSignal): Promise<ImportReplacementResult | null> {
     if (access?.channel !== "ACCOUNT" || !access.administrator || !access.allBranches) throw new Error("Somente o administrador pode importar arquivos.");
@@ -362,7 +365,7 @@ export function useEscalasWorkspace() {
         const plans = await refreshIndex(signal).catch(() => undefined);
         if (!isCurrent()) return;
         const matches = plans?.filter(plan => sameWorkspacePeriod(plan.input, next));
-        if (matches?.length !== 1 || !await openAndSync(matches[0].id, signal, isCurrent, next)) throw cause;
+        if (matches?.length !== 1 || !await openSavedWorkspace(matches[0].id, signal, isCurrent, next)) throw cause;
         if (isCurrent()) setNotice("Planejamento existente aberto na última revisão salva.");
       }
     });
@@ -657,6 +660,8 @@ export function useEscalasWorkspace() {
   });
 
   return {
+    ...workforceActions,
+    workforcePreview: workforcePreview && sameWorkforceTarget(workspace, workforcePreview.target) ? workforcePreview : null,
     saveState,
     conflict,
     compareLatest,

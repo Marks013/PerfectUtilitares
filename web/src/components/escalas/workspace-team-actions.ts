@@ -42,9 +42,15 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
         return;
       }
       acceptWorkspace(saved);
-      setNotice(saved.canEdit
-        ? "Planejamento aberto com configuração válida. Confira as folgas e os horários herdados antes de gerar."
-        : "Planejamento aberto para consulta. Ainda não há configuração válida para gerar ou publicar.");
+      if (!saved.canEdit) {
+        setNotice("Planejamento aberto para consulta. Ainda não há configuração válida para gerar ou publicar.");
+      } else if (saved.monthlyInheritance?.status === "READY") {
+        setNotice("Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho.");
+      } else if (saved.monthlyInheritance) {
+        setNotice("As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento.");
+      } else {
+        setNotice("Planejamento criado. Confira a equipe antes de gerar a escala.");
+      }
     });
   }
 

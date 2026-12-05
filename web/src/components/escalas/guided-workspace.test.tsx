@@ -14,6 +14,7 @@ vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 function state(workspace: EscalaWorkspace | null = null) {
   const action = vi.fn();
   return {
+    workforcePreview: null, previewWorkforceUpdate: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action,
     saveState: "saved" as const, conflict: null, compareLatest: action, useServerRevision: action,
     rebaseDraft: action, closeConflict: action, localBackup: true, saveAndOpen: action,
     isCurrentRevision: () => true, recovery: null, recoverDraft: action, ignoreRecovery: action,
@@ -39,6 +40,32 @@ function plan(): EscalaWorkspace {
 
 describe("guided scheduling workspace", () => {
   beforeEach(() => vi.mocked(useEscalasWorkspace).mockReturnValue(state()));
+
+  it("shows a workforce update confirmation only for a saved draft with an authorized preview", () => {
+    const workspace = plan();
+    workspace.workforce = { needsSync: true };
+    const model = state(workspace);
+    vi.mocked(useEscalasWorkspace).mockReturnValue(model);
+    const before = renderToStaticMarkup(<EscalasWorkspace />);
+    expect(before).toContain("Atualizar somente o necessário");
+    expect(before).not.toContain("Atualizar equipe do rascunho");
+    expect(before).not.toContain("Aplicar atualização");
+    vi.mocked(useEscalasWorkspace).mockReturnValue({ ...model, workforcePreview: {
+      proof: "review-proof", target: { id: workspace.id, revision: workspace.revision },
+      addedEmployees: 1, removedEmployees: 2, updatedEmployees: 3, addedAbsences: 2, removedAbsences: 1, changedDays: 5, pendingDays: 0,
+    } });
+    const review = renderToStaticMarkup(<EscalasWorkspace />);
+    expect(review).toContain("Aplicar atualização");
+    expect(review).toContain("5 mudanças e 0 novas pendências");
+    expect(review).not.toContain("review-proof");
+    const access: EscalaClientAccess = {
+      channel: "USERNAME", roleLabel: "Consulta", administrator: false, allBranches: false,
+      branches: [{ code: workspace.input.branchCode, label: "Filial", capabilities: ["workspace.read"] }],
+    };
+    const readOnly = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    expect(readOnly).not.toContain("Atualizar somente o necessário");
+    expect(readOnly).not.toContain("Aplicar atualização");
+  });
 
   it("explains the active convention and offers an explicit copy only for editable legacy plans", () => {
     const workspace = plan();

@@ -119,6 +119,9 @@ export function EscalasWorkspace() {
   const can = (capability: Parameters<typeof canDisplayEscalaAction>[1]) => canDisplayEscalaAction(access, capability, input?.branchCode);
   const readable = Boolean(input && workspace && can("workspace.read"));
   const needsWorkforceSync = workspace?.status === "DRAFT" && workspace.workforce?.needsSync === true;
+  const workforceReviewHeading = useRef<HTMLHeadingElement>(null);
+  const workforceUpdateButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (model.workforcePreview) workforceReviewHeading.current?.focus(); }, [model.workforcePreview]);
   const manageSettings = can("settings.manage");
   const importTeam = can("import.manage");
   const canConfigureGeneration = manageSettings || can("schedule.generate") && can("workspace.save");
@@ -414,10 +417,30 @@ export function EscalasWorkspace() {
         </div>
         <span role="status" className={styles.saveStatus} data-state={model.saveState}>{SAVE_LABEL[model.saveState]} · {workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"}</span>
       </section>
-      {needsWorkforceSync && <section id="escala-workforce-sync" tabIndex={-1} aria-label="Atualização da equipe do rascunho" className={panelClass}>
-        <p role="status" className={styles.muted}>A equipe da filial mudou na base. Atualize este rascunho antes de calcular, publicar ou gerar arquivos.</p>
-        {canSaveDraft ? <div className={styles.actions}><button type="button" className={buttonClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict)}
-          onClick={() => model.open(workspace.id)}>Atualizar equipe do rascunho</button></div> : <p className={styles.muted}>Peça a alguém autorizado a salvar o rascunho para atualizar a equipe.</p>}
+      {needsWorkforceSync && <section id="escala-workforce-sync" tabIndex={-1} aria-labelledby="escala-workforce-sync-title" className={panelClass}>
+        <h2 id="escala-workforce-sync-title" className={styles.sectionTitle}>Atualização da equipe</h2>
+        {canSaveDraft ? <><p className={styles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
+          <div className={styles.actions}><button ref={workforceUpdateButton} type="button" className={buttonClass}
+            disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview)}
+            onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button></div>
+          {model.workforcePreview && <div className={styles.stackSmall}>
+            <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>Confira antes de aplicar</h3>
+            <p className={styles.muted}>As marcações fora desta atualização serão preservadas.</p>
+            <ul>
+              <li>Equipe · {model.workforcePreview.addedEmployees} inclusões, {model.workforcePreview.removedEmployees} retiradas e {model.workforcePreview.updatedEmployees} atualizações</li>
+              <li>Dias de afastamento · {model.workforcePreview.addedAbsences} inclusões e {model.workforcePreview.removedAbsences} retiradas</li>
+              <li>Marcações · {model.workforcePreview.changedDays} mudanças e {model.workforcePreview.pendingDays} novas pendências</li>
+            </ul>
+            <div className={styles.actions}>
+              <button type="button" className={primaryClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
+                onClick={model.applyWorkforceUpdate}>Aplicar atualização</button>
+              <button type="button" className={buttonClass} onClick={() => {
+                model.dismissWorkforceUpdate();
+                requestAnimationFrame(() => workforceUpdateButton.current?.focus());
+              }}>Voltar</button>
+            </div>
+          </div>}
+        </> : <p className={styles.muted}>Peça a alguém autorizado a salvar o rascunho para conferir as mudanças da equipe.</p>}
       </section>}
       {canUpgradePlanningCalendar(input) && unrestricted && workspace.canEdit && model.canCreate && <section className={panelClass} aria-label={needsCivilMonth ? "Limitar escala ao mês" : "Atualizar semana do planejamento"}>
         <p className={styles.muted}>{needsCivilMonth

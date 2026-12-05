@@ -1,12 +1,18 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
-import { buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
+import type { EscalaMonthlyInheritance } from "./access-contracts";
+import { approvedShiftIdsForEmployee, buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { loadEscalaApproval } from "./approved-policy-service";
+import { applyLocalHolidayCalendar } from "./calendar";
 import { monthBounds, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
 import { carryMonthlyConfiguration, precedingMonth, scheduledMonth } from "./monthly-creation";
+import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
+import { inheritMonthlyPattern } from "./monthly-pattern";
 import { stableEscalaJson } from "./operational-input-policy";
+import { decideEscalaPermission, type EscalaPermissionContext } from "./permissions";
 import { escalaInputSchema } from "./schema";
+import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
@@ -125,9 +131,42 @@ export async function precedingSchedules(db: Prisma.TransactionClient, actor: Es
       configurationPublished ??= source;
       if (usablePattern) patternPublished ??= source;
     }
-    if (patternDraft) break;
+    if (patternDraft && patternPublished) break;
   }
-  return { configuration: configurationDraft ?? configurationPublished, pattern: (patternDraft ?? patternPublished)?.input };
+  return { configuration: configurationDraft ?? configurationPublished, pattern: (patternDraft ?? patternPublished)?.input,
+    publishedPattern: patternPublished };
+}
+
+export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput,
+  previous: Awaited<ReturnType<typeof precedingSchedules>>, approval: MonthlyApproval | undefined,
+  context: EscalaPermissionContext, scopedMonth: boolean, branchDefaults: boolean) {
+  let input = previous?.configuration
+    ? await inheritMonthlyCatalogClocks(db, actor, target, previous.configuration.input, approval) : target;
+  if (branchDefaults) input = withBranchPlanningDefaults(input);
+
+  let monthlyInheritance: EscalaMonthlyInheritance | undefined;
+  const published = scopedMonth ? previous?.publishedPattern?.input : undefined;
+  const sourceMonth = published && scheduledMonth(published);
+  if (published && sourceMonth) {
+    const canAssign = decideEscalaPermission(context, "shift.manage").allowed;
+    const canAdjustRest = decideEscalaPermission(context, "employee.manage").allowed;
+    const approved = new Map(approval?.seed.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
+    const scheduled = new Map(input.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
+    const inherited = inheritObservedMonthlySetup(applyLocalHolidayCalendar(input), published, (person, shift) => {
+      if (!canAssign) return false;
+      if (!approval && actor.admin) return true;
+      const geometry = stableEscalaJson(shift.segments);
+      if (approval) return [...approvedShiftIdsForEmployee(approval, person)].some(id => approved.get(id) === geometry);
+      return person.shiftIds.some(id => scheduled.get(id) === geometry);
+    }, canAdjustRest);
+    input = inherited.input;
+    const evidence = inherited.inherited;
+    if (evidence.clocks || evidence.fixedRest || evidence.restPreferences) monthlyInheritance = { sourceMonth, ...evidence };
+  }
+  const pattern = published ?? previous?.pattern;
+  if (pattern && pattern.policy.planningProfile === input.policy.planningProfile)
+    input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern);
+  return { input: applyFixedWeekendProfile(input), monthlyInheritance };
 }
 
 export async function authorizeMonthlyConfiguration(db: Prisma.TransactionClient, actor: EscalaActor,
