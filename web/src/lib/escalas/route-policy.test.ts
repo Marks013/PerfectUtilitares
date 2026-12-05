@@ -85,6 +85,17 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(hasCapabilities(request, operator(["workspace.create", "workspace.read"]), "02")).toBe(false);
   });
 
+  it.each(["PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"])("requires read and save in the same branch for %s", action => {
+    const request = command(action);
+    const grants = operator(["workspace.read", "workspace.save"]);
+    expect(hasCapabilities(request, grants)).toBe(true);
+    expect(hasCapabilities(request, grants, "02")).toBe(false);
+    expect(hasCapabilities(request, operator(["workspace.save"]))).toBe(false);
+    expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
+    expect(policy(request).requiredChecks).toContain("current-session");
+    expect(policy(request).requiredChecks.includes("preview-hash")).toBe(action === "SYNC_WORKFORCE");
+  });
+
   it("allows generation without prematurely requiring the separate apply capability", () => {
     for (const action of ["GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS"]) {
       expect(hasCapabilities(command(action), operator(["schedule.generate"]))).toBe(true);
@@ -271,7 +282,8 @@ describe("closed inventory of the current route files and literal action schemas
 
   it("classifies every literal action of the two discriminated command schemas", () => {
     const expected = ["CREATE", "CREATE_APPROVED", "CREATE_MONTH", "APPLY_PROPOSAL", "ADD_EMPLOYEE", "REMOVE_EMPLOYEE", "ADD_ABSENCE", "REMOVE_ABSENCE", "ADMIN_REBASE", "UPGRADE_CALENDAR",
-      "UPDATE_ABSENCE", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION", "SYNC_WORKFORCE"].sort();
+      "UPDATE_ABSENCE", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION",
+      "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"].sort();
     expect(actions(source(""))).toEqual(expected);
     expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
     for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {

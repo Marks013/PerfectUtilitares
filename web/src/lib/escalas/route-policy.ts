@@ -81,8 +81,10 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "shift-policy-and-locks"])],
   ["REOPEN_PUBLICATION", resource("workspace.reopen-publication", ["workspace.reopen"], "workspace",
     ["canonical-resource", "current-revision", "authorization-recheck"])],
-  ["SYNC_WORKFORCE", resource("workspace.sync-workforce", ["workspace.save"], "workspace",
-    ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
+  ["PREVIEW_WORKFORCE_SYNC", resource("workspace.preview-workforce-sync", ["workspace.read", "workspace.save"], "workspace",
+    ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
+  ["SYNC_WORKFORCE", resource("workspace.sync-workforce", ["workspace.read", "workspace.save"], "workspace",
+    ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "preview-hash", "authorization-recheck"])],
 ]);
 const shiftCommands = new Map<string, EscalaResourcePolicy>([
   ["CREATE_CATALOG", resource("catalog.create", ["settings.manage"], "global-catalog", ["canonical-resource", "authorization-recheck"])],
