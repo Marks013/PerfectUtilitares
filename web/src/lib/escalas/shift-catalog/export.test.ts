@@ -209,6 +209,51 @@ describe("turn TXT manifest", () => {
     })).rejects.toMatchObject({ code: "TURNO_EMPLOYEE_NOT_FOUND" });
   });
 
+  it("uses the closing competence and both months for a legacy payroll selection", async () => {
+    const source = workspace();
+    delete source.input.visibleMonth;
+    source.input.periodMode = "PAYROLL_21_20";
+    source.input.startDate = "2027-01-21";
+    source.input.endDate = "2027-02-20";
+    source.input.employees[0].activeUntil = "2027-01-31";
+    state.getEscala.mockResolvedValue(source);
+
+    const manifest = await createTurnoExportManifest(actor, { month: 2, year: 2027, selections });
+    expect(manifest.rowCount).toBe(2);
+    const file = await downloadTurnoExport(actor, manifest.manifestId, "TXT1", false);
+    expect(file.periodSuffix).toBe("-21-a-20");
+    expect(new TextDecoder().decode(file.bytes)).toContain("0007,08:00,12:00,14:00,18:24\r\n");
+  });
+
+  it("blocks a repeated selected registration across legacy branch sources before storing a manifest", async () => {
+    const second = workspace();
+    second.id = "w2";
+    second.input.branchCode = "02";
+    state.getEscala.mockImplementation(async (_actor, id) => id === "w2" ? second : workspace());
+    const request = { month: 12, year: 2026, selections: [
+      selections[0],
+      { workspaceId: "w2", revision: 3, employees: [{ employeeId: "e1", localShiftId: "s1" }] },
+    ] };
+
+    await expect(createTurnoExportManifest(actor, request)).rejects.toMatchObject({ status: 409, code: "TURNO_EXPORT_BLOCKED" });
+    expect(state.store).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stored legacy selection with a repeated registration even when omissions are accepted", async () => {
+    const second = workspace();
+    second.id = "w2";
+    second.input.branchCode = "02";
+    state.getEscala.mockImplementation(async (_actor, id) => id === "w2" ? second : workspace());
+    const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
+    const payload = state.payload as { selections: typeof selections };
+    payload.selections.push({ workspaceId: "w2", revision: 3, employees: [{ employeeId: "e1", localShiftId: "s1" }] });
+
+    const response = await GET(new Request(`http://localhost/api/escalas/turnos/export?manifestId=${manifest.manifestId}&format=TXT1&acceptOmissions=true`));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "TURNO_EXPORT_BLOCKED" } });
+    expect(state.admit).not.toHaveBeenCalled();
+  });
+
   it("uses one frozen selection for both byte-exact TXT outputs", async () => {
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: [selections[0]] });
     const txt1 = await downloadTurnoExport(actor, manifest.manifestId, "TXT1", false);

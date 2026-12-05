@@ -6,7 +6,8 @@ import { EscalaError } from "../errors";
 import { canonicalBranchCode } from "../branch-code";
 import { effectiveScheduleMode } from "../fpre136-schedule";
 import { operationalEscalaInput } from "../eligibility";
-import { isPayrollPeriod, planningCompetence } from "../planning-calendar";
+import { operationalDates } from "../dates";
+import { isPayrollPeriod } from "../planning-calendar";
 import type { EscalaActor } from "../access";
 import type { EscalaWorkspace } from "../types";
 import type {
@@ -19,6 +20,7 @@ import { clockMinutes, markingKey, markingsFromShift, renderTurnoTxt, type Turno
 import type { TurnoUnrepresentableReason } from "./domain";
 import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
+import { turnoExportCompetence, turnoExportPeriodInput } from "./export-period";
 import { registeredReducedClockKeys } from "./validator-registered-clocks";
 import { turnoPayrollFileSuffix } from "./flow-contracts";
 
@@ -51,7 +53,7 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
     const workspace = await getEscala(actor, selection.workspaceId);
     if (workspace.revision !== selection.revision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão do planejamento mudou. Atualize a prévia de exportação.");
     const payroll = isPayrollPeriod(workspace.input);
-    const competence = payroll ? planningCompetence(workspace.input) : workspace.input.visibleMonth ?? workspace.input.startDate.slice(0, 7);
+    const competence = turnoExportCompetence(workspace.input);
     if (competence !== `${year}-${String(month).padStart(2, "0")}`) {
       throw new EscalaError(409, "TURNO_MONTH_MISMATCH", "O planejamento selecionado não corresponde ao mês escolhido.");
     }
@@ -111,16 +113,14 @@ async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
 async function buildExportRows(actor: EscalaActor, month: number, year: number, selections: readonly TurnoExportSelection[]) {
   const selected = await selectedWorkspaces(actor, month, year, selections);
   const { codes, registered } = await catalogCodeMap(selected);
-  const { start, end } = monthRange(year, month);
   const rows: TurnoTxtRow[] = [];
   const omissions: TurnoExportOmissionDto[] = [];
   const seenRegistrations = new Set<string>();
 
   for (const { workspace, selection } of selected) {
-    const input = workspace.input;
-    const payroll = isPayrollPeriod(input);
-    const from = payroll ? input.startDate : start, until = payroll ? input.endDate : end;
-    const people = input.employees.filter(person => person.activeFrom <= until && (!person.activeUntil || person.activeUntil >= from))
+    const input = turnoExportPeriodInput(workspace.input);
+    const dates = operationalDates(input);
+    const people = input.employees.filter(person => dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)))
       .sort((a, b) => a.registration.localeCompare(b.registration) || a.id.localeCompare(b.id));
     const choices = new Map(selection.employees.map(choice => [choice.employeeId, choice.localShiftId]));
     const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -135,6 +135,12 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
       if (/[,"\u2028\u2029\p{Cc}]/u.test(person.registration)) {
         throw new EscalaError(422, "TURNO_REGISTRATION_UNSUPPORTED", "A matrícula contém delimitador ou caractere de controle. Corrija o valor na origem antes de gerar o TXT.");
       }
+      if (person.registration) {
+        if (seenRegistrations.has(person.registration)) {
+          throw new EscalaError(409, "TURNO_EXPORT_BLOCKED", "Matrícula repetida. Corrija a origem ou retire explicitamente as pessoas da seleção.");
+        }
+        seenRegistrations.add(person.registration);
+      }
       if (mode === "MISSING") {
         omissions.push(omission(workspace.id, person.id, person.registration, "MISSING"));
         continue;
@@ -144,7 +150,7 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
         continue;
       }
       const shift = shifts.get(localShiftId);
-      if (!shift || !employeeReferenceShiftChoices({ ...input, visibleMonth: `${year}-${String(month).padStart(2, "0")}` }, person).some(choice => choice.shiftId === localShiftId)) {
+      if (!shift || !employeeReferenceShiftChoices(input, person).some(choice => choice.shiftId === localShiftId)) {
         omissions.push(omission(workspace.id, person.id, person.registration, "NO_REFERENCE"));
         continue;
       }
@@ -163,11 +169,6 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
         omissions.push(omission(workspace.id, person.id, person.registration, "CATALOG_REQUIRED"));
         continue;
       }
-      if (seenRegistrations.has(person.registration)) {
-        omissions.push(omission(workspace.id, person.id, person.registration, "DUPLICATE_REGISTRATION"));
-        continue;
-      }
-      seenRegistrations.add(person.registration);
       rows.push({ registration: person.registration, code, markings: markings.markings });
     }
   }

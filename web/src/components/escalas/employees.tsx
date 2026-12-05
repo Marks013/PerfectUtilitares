@@ -16,6 +16,7 @@ import { FixedRestFields, PreferredRestDays } from "./fixed-rest-fields";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { ExcludedEmployees } from "./excluded-employees";
 import { EmployeeClockChoices } from "./employee-clock-choices";
+import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import { HistoryEditor } from "./employee-history-editor";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -435,6 +436,7 @@ export function Employees({
   const employees = useMemo(() => searchEmployees(employeeIndex, search), [employeeIndex, search]);
   const included = employees.filter(isEscalaPlanningParticipant);
   const excluded = employees.filter(employee => !isEscalaPlanningParticipant(employee));
+  const shiftsById = useMemo(() => new Map(input.shifts.map(shift => [shift.id, shift])), [input.shifts]);
   const removingEmployee = showRemoval ? input.employees.find((employee) => employee.id === removing) : undefined;
   const protectedRemoval = removingEmployee && input.assignments.some(day => day.employeeId === removingEmployee.id &&
     (onRemoveEmployee ? day.locked !== false || day.kind === "ABSENCE" || day.kind === "HOLIDAY" : day.locked === true));
@@ -550,10 +552,14 @@ export function Employees({
               </p>
               {employee.planningEnabled === false && employee.planningExclusionReason && <p className="text-xs text-[color:var(--app-muted)]">{employee.planningExclusionReason}</p>}
               {employee.sourceSchedule && <p className="break-words text-xs text-[color:var(--app-muted)]">
-                Referência FPRE136: {employee.sourceSchedule.code} · {employee.sourceSchedule.description}
+                Referência FPRE136 (original importado): {employee.sourceSchedule.code} · {employee.sourceSchedule.description}
                 {" · Dias úteis: "}{employee.sourceSchedule.weekday || "não informado"}
                 {" · Sábado: "}{employee.sourceSchedule.saturday || "não informado"}
               </p>}
+              {Boolean(employee.manualShiftOverrides?.length) && <div className="break-words text-xs">
+                <SavedEmployeeClocks {...savedEmployeeClocks(employee, shiftsById)} />
+                <p className={styles.muted}>O horário salvo vale se houver trabalho na data.</p>
+              </div>}
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={buttonClass} disabled={!canManage} onClick={() => setEditing(employee)}>

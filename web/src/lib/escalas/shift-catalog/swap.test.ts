@@ -99,12 +99,12 @@ it("applies a start-only shift through the current plan without changing attenda
   state.get.mockResolvedValue(plan);
   const startOnly = { ...request, effectiveFrom: "2026-12-04", effectiveUntil: undefined };
   const preview = await previewTurnoSwap(actor, startOnly);
-  expect(preview).toMatchObject({ canApply: true, effectiveFrom: "2026-12-04", effectiveUntil: "2027-01-03", continues: true,
+  expect(preview).toMatchObject({ canApply: true, effectiveFrom: "2026-12-04", effectiveUntil: "2026-12-31", continues: true,
     affected: [{ date: "2026-12-06" }], preserved: [{ date: "2026-12-04", reason: "OFF" }] });
   await applyTurnoSwap(actor, { ...startOnly, previewId: preview.previewId, confirm: true });
   expect(state.save.mock.lastCall?.[3]).toMatchObject({
     assignments: [plan.input.assignments[0], plan.input.assignments[1], { ...plan.input.assignments[2], shiftId: "catalog-1500" }],
-    employees: [{ manualShiftOverrides: [{ effectiveFrom: "2026-12-04", effectiveUntil: "2027-01-03", continues: true }] }],
+    employees: [{ manualShiftOverrides: [{ effectiveFrom: "2026-12-04", effectiveUntil: "2026-12-31", continues: true }] }],
   });
 });
 
@@ -128,12 +128,12 @@ describe("dated swap compatibility", () => {
     ]);
   });
 
-  it("blocks a conflicting locked workday and a weekly-incompatible code", async () => {
+  it("allows a manually selected clock on protected work but blocks a weekly-incompatible code", async () => {
     const source = { report: "FPRE136", code: "A", description: "source", weekday: "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00" };
     state.get.mockResolvedValue(current(source));
     let preview = await previewTurnoSwap(actor, request);
-    expect(preview.canApply).toBe(false);
-    expect(preview.validationIssues.some(i => i.code === "MANUAL_SHIFT_LOCK_CONFLICT")).toBe(true);
+    expect(preview.canApply).toBe(true);
+    expect(preview.affected.map(day => day.date)).toContain("2026-12-02");
     const references = current(source, []);
     state.get.mockResolvedValue({ ...references, input: { ...references.input, generationMode: "HOURS_ONLY" } });
     state.entry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "13:00", "17:24"], name: "Synthetic 42h" });
@@ -167,15 +167,34 @@ describe("employee turn swap", () => {
     expect(state.entry).not.toHaveBeenCalled();
     expect(state.save).not.toHaveBeenCalled();
   });
-  it("preserves ambiguous legacy work instead of globally declaring it automatic", async () => {
+  it("updates legacy work manually without declaring it unprotected for generation", async () => {
     const source = { report: "FPRE136", code: "X", description: "Legacy CSV", weekday: "08:00-12:00 / 13:00-17:00", saturday: "08:00-12:00" };
     const value = current(source, [{ employeeId: "e1", date: "2026-12-07", kind: "WORK", shiftId: "old" }]);
     const before = structuredClone(value); state.get.mockResolvedValue(value);
     const preview = await previewTurnoSwap(actor, request);
-    expect(preview.affected).toEqual([]); expect(preview.canApply).toBe(false);
-    expect(preview.preserved).toContainEqual({ date: "2026-12-07", reason: "MANUAL" });
-    await expect(applyTurnoSwap(actor, { ...request, previewId: preview.previewId, confirm: true })).rejects.toMatchObject({ code: "TURNO_VALIDATION_FAILED" });
-    expect(value).toStrictEqual(before); expect(state.save).not.toHaveBeenCalled();
+    expect(preview.affected.map(day => day.date)).toEqual(["2026-12-07"]);
+    expect(preview.canApply).toBe(true);
+    await applyTurnoSwap(actor, { ...request, previewId: preview.previewId, confirm: true });
+    expect(state.save.mock.lastCall?.[3].assignments).toEqual([{ ...value.input.assignments[0], shiftId: "catalog-1500" }]);
+    expect(value).toStrictEqual(before);
+  });
+  it("starts a manual clock on a rest day while keeping the rest and publication intact", async () => {
+    const off = { employeeId: "e1", date: "2026-12-13", kind: "OFF", locked: true } as const;
+    const work = { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "old", locked: true } as const;
+    const draft = current(undefined, [off, work]);
+    const value = { ...draft, input: { ...draft.input, policy: { ...draft.input.policy, closedDates: ["2026-12-25"] } } };
+    state.get.mockResolvedValue(value);
+    const selection = { ...request, effectiveFrom: off.date };
+    const preview = await previewTurnoSwap(actor, selection);
+    expect(preview).toMatchObject({ canApply: true, effectiveFrom: off.date,
+      affected: [{ date: work.date }], preserved: [{ date: off.date, reason: "OFF" }] });
+    await applyTurnoSwap(actor, { ...selection, previewId: preview.previewId, confirm: true });
+    expect(state.save.mock.lastCall?.[3].assignments).toEqual([off, { ...work, shiftId: "catalog-1500" }]);
+    await expect(previewTurnoSwap(actor, { ...selection, effectiveFrom: "2026-12-25" }))
+      .rejects.toMatchObject({ code: "TURNO_PROTECTED_START" });
+    state.get.mockResolvedValue({ ...value, status: "PUBLISHED" });
+    await expect(previewTurnoSwap(actor, selection)).rejects.toMatchObject({ code: "TURNO_PUBLISHED_IMMUTABLE" });
+    expect(state.save).toHaveBeenCalledTimes(1);
   });
   it.each(["ABSENCE", "HOLIDAY", "OFF"] as const)("preserves %s when the conditional target cannot be worked", async kind => {
     const value = current(undefined, [{ employeeId: "e1", date: "2026-12-07", kind, ...(kind === "OFF" ? { locked: true } : {}) }]);
@@ -250,10 +269,70 @@ describe("employee turn swap", () => {
     value.input.shifts[0].segments = [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }];
     state.get.mockResolvedValue({ ...value, input: { ...value.input, storeClosingMinutes: 1440 } });
     state.entry.mockResolvedValue({ code: 1500, markings: ["14:00", "18:00", "19:00", "23:00"], name: "Synthetic late clock" });
-    const preview = await previewTurnoSwap(actor, { ...request, effectiveFrom: "2026-12-07", effectiveUntil: "2026-12-07" });
+    const selection = { ...request, effectiveFrom: "2026-12-07", effectiveUntil: "2026-12-07" };
+    const preview = await previewTurnoSwap(actor, selection);
     expect(preview.canApply).toBe(false);
-    expect(preview.validationIssues.some(i => i.code === "INTER_SHIFT_REST")).toBe(true);
+    expect(preview.validationIssues).toContainEqual(expect.objectContaining({ code: "INTER_SHIFT_REST", date: "2026-12-08" }));
+    await expect(applyTurnoSwap(actor, { ...selection, previewId: preview.previewId, confirm: true }))
+      .rejects.toMatchObject({ code: "TURNO_VALIDATION_FAILED" });
     expect(state.save).not.toHaveBeenCalled();
+  });
+
+  it("saves an 8h24 clock change in Matriz while another person's existing 42h/40h conflict stays in the plan", async () => {
+    const actual = await vi.importActual<typeof import("../validation")>("../validation");
+    state.validate.mockImplementation(actual.validateEscala);
+    const dates = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
+    const value = current(undefined, ["e1", "e2"].flatMap(employeeId => [
+      ...dates.map(date => ({ employeeId, date, kind: "WORK" as const, shiftId: "old", locked: false })),
+      { employeeId, date: "2026-12-19", kind: "OFF" as const },
+      { employeeId, date: "2026-12-20", kind: "OFF" as const },
+    ]));
+    const input = escalaInputSchema.parse({ ...value.input, defaultWeeklyHours: 42, needsRegeneration: true,
+      policy: { ...value.input.policy, compensationAuthorized: true }, employees: [
+        { ...value.input.employees[0], weeklyHours: 42, weeklyHoursMode: "BRANCH" },
+        { ...value.input.employees[0], id: "e2", registration: "0002", weeklyHours: 40 },
+      ], shifts: [{ id: "old", name: "Anterior", segments: [
+        { start: 456, end: 690, kind: "WORK" }, { start: 690, end: 810, kind: "BREAK" },
+        { start: 810, end: 1080, kind: "WORK" },
+      ] }],
+    });
+    expect(actual.validateEscala(input).issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "WEEKLY_LIMIT", severity: "ERROR", employeeId: "e2" }),
+      expect.objectContaining({ code: "WEEKLY_MINUTES", severity: "ERROR", employeeId: "e2" }),
+      expect.objectContaining({ code: "SCENARIO_OUTDATED", severity: "PENDING" }),
+    ]));
+    state.get.mockResolvedValue({ ...value, input });
+    state.entry.mockResolvedValue({ code: 1500, markings: ["06:36", "11:00", "13:00", "17:00"], name: "Novo horário" });
+    const selection = { ...request, effectiveFrom: dates[0], effectiveUntil: dates[4] };
+    const preview = await previewTurnoSwap(actor, selection);
+    expect(preview).toMatchObject({ canApply: true, hasRemainingPlanErrors: true, validationIssues: [] });
+    expect(preview.affected.map(day => day.date)).toEqual(dates);
+    expect(state.save).not.toHaveBeenCalled();
+    await expect(applyTurnoSwap(actor, { ...selection, previewId: preview.previewId, confirm: true }))
+      .resolves.toMatchObject({ revision: 4, status: "DRAFT" });
+    const saved = state.save.mock.calls[0][3] as EscalaInput;
+    expect(saved.assignments.filter(day => day.employeeId === "e2")).toEqual(input.assignments.filter(day => day.employeeId === "e2"));
+    expect(actual.validateEscala(saved).readyToPublish).toBe(false);
+  });
+
+  it("blocks lost mandatory coverage even when the earlier deficit in the same demand is unchanged", async () => {
+    const actual = await vi.importActual<typeof import("../validation")>("../validation");
+    state.validate.mockImplementation(actual.validateEscala);
+    const date = "2026-12-07";
+    const value = current(undefined, ["e1", "e2"].map(employeeId => ({ employeeId, date, kind: "WORK", shiftId: "old", locked: false })));
+    const input = escalaInputSchema.parse({ ...value.input, branchCode: "07", employees: [
+      value.input.employees[0], { ...value.input.employees[0], id: "e2", registration: "0002" },
+    ], shifts: [{ id: "old", name: "Anterior", segments: [
+      { start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" },
+      { start: 840, end: 1080, kind: "WORK" },
+    ] }], demands: [{ id: "minimo", date, sector: "A", role: "R", start: 480, end: 780, minimum: 2 }] });
+    expect(actual.validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_DEFICIT", message: expect.stringContaining("08:00") }));
+    state.get.mockResolvedValue({ ...value, input });
+    state.entry.mockResolvedValue({ code: 1500, markings: ["09:00", "12:00", "13:00", "18:00"], name: "Novo horário" });
+    const selection = { ...request, effectiveFrom: date, effectiveUntil: date };
+    const preview = await previewTurnoSwap(actor, selection);
+    expect(preview.canApply).toBe(false);
+    expect(preview.validationIssues).toContainEqual({ code: "COVERAGE_DEFICIT", date, message: expect.stringContaining("12:00 às 13:00") });
   });
   it("does not reuse a confirmation after changing only the last effective date", async () => {
     state.get.mockResolvedValue(current(undefined, []));
@@ -286,7 +365,7 @@ describe("employee turn swap", () => {
     expect(preview.validationIssues.map(issue => issue.code)).toEqual(code ? expect.arrayContaining([code]) : []);
     expect(state.save).not.toHaveBeenCalled();
   });
-  it("previews only unlocked work assignments and preserves manual, locked, absence, off and other people", async () => {
+  it("previews work changes and retains the generation lock, absences, rest days and other people", async () => {
     const value = current();
     value.input.shifts.push({ id: "matching", name: "Compatible locked clock", segments: [
       { start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" }, { start: 840, end: 1080, kind: "WORK" },
@@ -295,9 +374,8 @@ describe("employee turn swap", () => {
     value.input.assignments[1].shiftId = "matching";
     state.get.mockResolvedValue(value);
     const preview = await previewTurnoSwap(actor, request);
-    expect(preview.affected.map(day => day.date)).toEqual(["2026-12-01"]);
+    expect(preview.affected.map(day => day.date)).toEqual(["2026-12-01", "2026-12-02"]);
     expect(preview.preserved).toEqual([
-      { date: "2026-12-02", reason: "LOCKED" },
       { date: "2026-12-03", reason: "ABSENCE" },
       { date: "2026-12-04", reason: "OFF" },
     ]);
@@ -400,5 +478,11 @@ describe("employee turn swap", () => {
   it("rejects stale revision before applying the confirmed preview", async () => {
     state.get.mockResolvedValue({ ...current(), revision: 4 });
     await expect(previewTurnoSwap(actor, request)).rejects.toMatchObject({ code: "TURNO_REVISION_CONFLICT" });
+  });
+
+  it("tells the editor to sync the team before offering confirmation", async () => {
+    state.get.mockResolvedValue({ ...current(), workforce: { needsSync: true } });
+    await expect(previewTurnoSwap(actor, request)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_SYNC_REQUIRED" });
+    expect(state.entry).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-cho
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { isDate, operationalDates } from "@/lib/escalas/dates";
+import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import { clock, displayDate } from "../workspace-model";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "../access-context";
@@ -42,14 +43,42 @@ function shiftTimeDetails(markings: TurnoClockMarks) {
     interval: separated && secondStart > firstEnd ? `${markings[1]}–${markings[2]}` : null };
 }
 
+export function ShiftSwapReviewFeedback({ validationIssues, canApply, hasRemainingPlanErrors }: Pick<
+  TurnoSwapPreviewDto, "validationIssues" | "canApply" | "hasRemainingPlanErrors"
+>) {
+  const reasons = new Map<string, Set<string>>();
+  for (const issue of validationIssues) {
+    const dates = reasons.get(issue.message) ?? new Set<string>();
+    if (issue.date) dates.add(issue.date);
+    reasons.set(issue.message, dates);
+  }
+  return <>
+    {!canApply && <div role="alert" className={styles.errorText}>
+      <p><strong>A troca precisa de ajuste antes de salvar.</strong></p>
+      {reasons.size ? <ul>{[...reasons].map(([message, dates]) => <li key={message}>
+        {message}
+        {dates.size === 1 && <> · {displayDate([...dates][0])}</>}
+        {dates.size > 1 && <details>
+          <summary className={styles.disclosureTrigger}>Conferir {dates.size} datas</summary>
+          <p>{[...dates].sort().map(displayDate).join(", ")}</p>
+        </details>}
+      </li>)}</ul> : <p>Confira os dias ou escolha outro horário.</p>}
+    </div>}
+    {hasRemainingPlanErrors && <p className={styles.muted}>O planejamento ainda tem pendências anteriores à troca. Consulte a conferência da escala para ver os detalhes.</p>}
+  </>;
+}
+
 export function ShiftSwap(props: Props) {
   const access = useEscalaClientAccess();
   return <CatalogScope allowed={canDisplayEscalaAction(access, "shift.manage", props.workspace.input.branchCode)}><SwapSession key={`${props.workspace.id}:${props.workspace.revision}:${props.employee.id}:${props.initialDate ?? ""}`} {...props} /></CatalogScope>;
 }
 
 function SwapSession({ workspace, employee, initialDate, disabled, onApplied, onClose }: Props) {
-  const dates = operationalDates(workspace.input).filter(date => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
-  const minDate = dates[0] ?? "", until = dates.at(-1) ?? "";
+  const protectedDates = manualCalendarProtection(workspace.input);
+  const activeDates = operationalDates(workspace.input).filter(date =>
+    (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil));
+  const dates = activeDates.filter(date => !protectedDates.has(date));
+  const minDate = dates[0] ?? "", until = activeDates.at(-1) ?? "";
   const [search, setSearch] = useState(""), [from, setFrom] = useState(() => initialDate && dates.includes(initialDate) ? initialDate : minDate), [retry, setRetry] = useState(0);
   const [page, setPage] = useState<{ key: string; entries: ShiftChoice[]; cursor: string | null; effectiveUntil: string } | null>(null);
   const [selection, setSelection] = useState<string | null>(null), [preview, setPreview] = useState<{ key: string; value: TurnoSwapPreviewDto } | null>(null);
@@ -74,6 +103,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     else if (!issue.path.length) fieldErrors.effectiveFrom ??= "Escolha uma data inicial dentro do vínculo neste planejamento.";
   }
   if (from && (from < minDate || from > until)) fieldErrors.effectiveFrom = "Escolha uma data inicial dentro do vínculo neste planejamento.";
+  else if (from && !dates.includes(from)) fieldErrors.effectiveFrom = "Escolha uma data visível que não seja feriado nem fechamento.";
   const validOptions = optionsValidation.success && !Object.keys(fieldErrors).length;
   function validateFields() {
     const target = fieldErrors.effectiveFrom ? fromRef.current : fieldErrors.search ? searchRef.current : null;
@@ -134,7 +164,9 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       const result = await catalogPost<TurnoSwapPreviewDto>("/api/escalas/turnos", { action: "PREVIEW_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, ...choiceTarget(chosen), effectiveFrom: from }, signal);
       if (!/^[a-f0-9]{64}$/.test(result.previewId) || result.workspaceId !== workspace.id || result.expectedRevision !== workspace.revision || result.employeeId !== employee.id || !validShiftChoice(result.target) || choiceKey(result.target) !== choiceKey(chosen) || JSON.stringify(result.target.markings) !== JSON.stringify(chosen.markings)
         || result.effectiveFrom !== from || result.effectiveUntil !== page?.effectiveUntil || typeof result.continues !== "boolean"
-        || !Array.isArray(result.affected) || !Array.isArray(result.preserved) || !Array.isArray(result.validationIssues) || typeof result.canApply !== "boolean" || !["FULL_SCHEDULE", "NO_SCHEDULE"].includes(result.validationLevel)) throw new Error("A prévia não corresponde à atribuição escolhida. Confira novamente.");
+        || !Array.isArray(result.affected) || !Array.isArray(result.preserved) || !Array.isArray(result.validationIssues)
+        || result.hasRemainingPlanErrors !== undefined && typeof result.hasRemainingPlanErrors !== "boolean"
+        || typeof result.canApply !== "boolean" || !["FULL_SCHEDULE", "NO_SCHEDULE"].includes(result.validationLevel)) throw new Error("A prévia não corresponde à atribuição escolhida. Confira novamente.");
       return result;
     }, value => setPreview({ key: `${queryKey}:${selection}`, value }), { focusOnError: true });
   }
@@ -161,7 +193,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     <p className={styles.muted}><strong>{savedDay ? "Horário salvo na data inicial:" : "Horário de referência na data inicial:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
     <div className={styles.stackSmall} hidden={!enabled || showReview}>
       <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={until} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setFrom(event.target.value); }} />}</Field>
-      <p className={styles.muted}>Escolha no catálogo global. O novo horário permanece até a próxima alteração ou o fim do vínculo. Folgas e dias protegidos são preservados.</p>
+      <p className={styles.muted}>Escolha no catálogo global. Uma folga pode ser a data de início e fica preservada. O novo horário permanece até a próxima alteração ou o fim do vínculo.</p>
       <Field label="Buscar horário pelo código ou pelas horas" error={fieldErrors.search}>{id => <input id={id} ref={searchRef} type="search" maxLength={48} className={controlClass} value={search} disabled={!enabled} onChange={event => { invalidateChoice(); setSearch(event.target.value); }} />}</Field>
       {entries.length > 0 && <fieldset className={local.filterOptions}>
         <legend className={styles.fieldLabel}>Novo turno</legend>
@@ -187,12 +219,11 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       <p><strong>Novo horário:</strong> {shiftTimeLabel(currentPreview.target.markings)}{details?.interval && ` · Intervalo ${details.interval}`}{details && ` · Total do dia ${details.total}`}</p>
       <p><strong>Nesta grade:</strong> {displayDate(from)} a {displayDate(currentPreview.effectiveUntil ?? until)}. {currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}</p>
       <p>{currentPreview.affected.length} {currentPreview.affected.length === 1 ? "dia" : "dias"} com troca · {currentPreview.preserved.length} {currentPreview.preserved.length === 1 ? "dia mantido" : "dias mantidos"}.</p>
+      <ShiftSwapReviewFeedback {...currentPreview} />
       {!currentPreview.affected.length && currentPreview.validationLevel === "FULL_SCHEDULE" && currentPreview.canApply &&
         <p>Nenhum dia trabalhado pode ser alterado nessa vigência. O novo horário ficará como referência para os dias editáveis.</p>}
       {currentPreview.affected.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias afetados</summary><ul>{currentPreview.affected.map(day => <li key={day.date}>{displayDate(day.date)} · {day.previousCatalogCode ?? "Referência local"} → {day.nextCatalogCode ?? "Horário da filial"}</li>)}</ul></details>}
       {currentPreview.preserved.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias preservados</summary><ul>{currentPreview.preserved.map(day => <li key={`${day.date}:${day.reason}`}>{displayDate(day.date)} · {({ LOCKED: "Bloqueado", MANUAL: "Ajuste manual", ABSENCE: "Afastamento", OFF: "Folga", HOLIDAY: "Feriado", NO_SHIFT: "Sem turno" } as const)[day.reason]}</li>)}</ul></details>}
-      {currentPreview.validationIssues.map(issue => <p className={styles.errorText} key={JSON.stringify(issue)}>{issue.message}</p>)}
-      {!currentPreview.canApply && !currentPreview.validationIssues.length && <p className={styles.errorText}>A troca não pode ser salva. Confira os dias ou escolha outro turno.</p>}
       <div className={styles.actions}>
         <button type="button" className={primaryClass} disabled={Boolean(task.busy) || !currentPreview.canApply} onClick={() => void apply()}>Salvar troca de turno</button>
         <button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => {

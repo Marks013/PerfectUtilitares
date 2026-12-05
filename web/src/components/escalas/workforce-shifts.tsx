@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
+import { workforceShiftLoadCheck } from "@/lib/escalas/global-workforce-shift-load";
 import { dailyMinuteCeiling, legalWeeklyHours, maximumMealMinutes } from "@/lib/escalas/labor-rules";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import { clockMinutes, fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "@/lib/escalas/shift-catalog/domain";
@@ -80,7 +81,11 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
   const entries = page?.entries.filter(shift => !shift.archived) ?? [];
   const options = registeredClock && !entries.some(entry => entry.code === registeredClock.code)
     ? [registeredClock, ...entries] : entries;
-  const optionRestriction = new Map(options.map(shift => [shift.code, shiftRestriction(shift.markings, today)]));
+  const checkLoad = workforceShiftLoadCheck(employee, shifts, today);
+  const optionRestriction = new Map(options.map(shift => {
+    const [before, after] = turnoClockWorkMinutes(shift.markings);
+    return [shift.code, shiftRestriction(shift.markings, today) ?? checkLoad(before + after)?.message];
+  }));
   const chosen = options.find(shift => String(shift.code) === code && !optionRestriction.get(shift.code));
   const fixed = employee.fixedImportedShiftId ? byId.get(employee.fixedImportedShiftId) : undefined;
   const references = [...new Set([...employee.shiftIds ?? [], ...employee.originalShiftIds ?? []])]

@@ -107,6 +107,20 @@ describe("horário padrão da base global", () => {
     expect(mutate).not.toHaveBeenCalled();
   });
 
+  it("desabilita no seletor um horário que ampliaria a jornada reduzida importada", () => {
+    const person = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee, weeklyHours: 42 as const,
+      sourceSchedule: { report: "FPRE136" as const, code: "004", description: "Jornada reduzida",
+        weekday: "07:00-11:00", saturday: "" },
+    } };
+    const clock: NonNullable<WorkforceMutation["catalogEntry"]> = {
+      code: 1510, name: "Horário de 8h", markings: ["08:00", "12:00", "13:00", "17:00"],
+    };
+    const html = renderToStaticMarkup(render(true, person, clock));
+    expect(html).toContain("O novo horário precisa manter a duração da jornada reduzida já cadastrada.");
+    expect(html).toMatch(/<option[^>]*value="1510"[^>]*disabled=""/);
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   it("mantém a seleção ao carregar outros horários e disponibiliza o código recém-conferido sem substituir a escolha", async () => {
     const entry = (code: number) => ({ code, name: String(code), markings: ["08:00", "12:00", "14:00", "18:24"] as [string, string, string, string] });
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ entries: [entry(1510)], pageSize: 20, nextCursor: "1510" }))

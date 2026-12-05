@@ -80,6 +80,7 @@ export type TurnoSwapPreviewDto = {
   affected: TurnoSwapAffectedDayDto[];
   preserved: TurnoSwapPreservedDayDto[];
   validationIssues: { code: string; message: string; date?: string }[];
+  hasRemainingPlanErrors?: boolean;
   validationLevel: "FULL_SCHEDULE" | "NO_SCHEDULE";
   canApply: boolean;
 };

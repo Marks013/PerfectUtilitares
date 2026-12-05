@@ -1,5 +1,6 @@
 import { applyLocalHolidayCalendar, closedHolidayDates } from "./calendar";
 import { EscalaError } from "./errors";
+import { manualRosterKey } from "./manual-roster-edit";
 import type { EscalaCapability } from "./permissions";
 import { planningWeeklyHours } from "./preparation";
 import type { EscalaInput } from "./types";
@@ -19,11 +20,11 @@ export function escalaGenerationSettingsChanged(previous: EscalaInput, next: Esc
   return generationFields.some(field => !same(previous[field], next[field]));
 }
 
-function onlyUpdatesUnlockedWorkShifts(previous: EscalaInput["assignments"], next: EscalaInput["assignments"]) {
+function onlyUpdatesWorkShifts(previous: EscalaInput["assignments"], next: EscalaInput["assignments"], manualEdits?: ReadonlySet<string>) {
   return previous.length === next.length && previous.every((old, index) => {
     const updated = next[index];
     return same(old, updated) || (
-      old.kind === "WORK" && old.locked === false && Boolean(old.shiftId && updated.shiftId)
+      old.kind === "WORK" && (old.locked === false || manualEdits?.has(manualRosterKey(old))) && Boolean(old.shiftId && updated.shiftId)
       && same({ ...old, shiftId: updated.shiftId }, updated)
     );
   });
@@ -31,8 +32,8 @@ function onlyUpdatesUnlockedWorkShifts(previous: EscalaInput["assignments"], nex
 
 /** Preservation check independent of permission to apply; generation previews must also preserve these records. */
 export function assertEscalaProtectedAssignments(previous: EscalaInput, next: EscalaInput,
-  trustedProposal = false, allowExplicitUnlock = false) {
-  const key = (entry: { employeeId: string; date: string }) => `${entry.employeeId}\0${entry.date}`;
+  trustedProposal = false, allowExplicitUnlock = false, manualEdits?: ReadonlySet<string>) {
+  const key = manualRosterKey;
   const previousAssignments = new Map(previous.assignments.map(entry => [key(entry), entry]));
   const nextAssignments = new Map(next.assignments.map(entry => [key(entry), entry]));
   const unlock = (old: EscalaInput["assignments"][number] | undefined, entry: EscalaInput["assignments"][number] | undefined) =>
@@ -40,7 +41,7 @@ export function assertEscalaProtectedAssignments(previous: EscalaInput, next: Es
       && old.kind !== "ABSENCE" && old.kind !== "HOLIDAY" && same({ ...old, locked: false }, entry);
   for (const entry of previous.assignments) {
     if (entry.locked !== false || entry.kind === "ABSENCE" || entry.kind === "HOLIDAY") {
-      if (!same(entry, nextAssignments.get(key(entry))) && !unlock(entry, nextAssignments.get(key(entry)))) forbidden();
+      if (!same(entry, nextAssignments.get(key(entry))) && !unlock(entry, nextAssignments.get(key(entry))) && !manualEdits?.has(key(entry))) forbidden();
     }
   }
   let trustedHolidays: Set<string> | undefined;
@@ -59,13 +60,14 @@ export function assertEscalaProtectedAssignments(previous: EscalaInput, next: Es
 
 /** Compare parsed raw input. Returns whether personal rest edits require a transactional grant check. */
 export function assertEscalaOperationalInput(previous: EscalaInput, next: EscalaInput,
-  capabilities: readonly EscalaCapability[], trustedProposal = false, catalogIntent = false, allowExplicitUnlock = false) {
+  capabilities: readonly EscalaCapability[], trustedProposal = false, catalogIntent = false, allowExplicitUnlock = false,
+  manualEdits?: ReadonlySet<string>) {
   const has = (capability: EscalaCapability) => capabilities.includes(capability);
-  assertEscalaProtectedAssignments(previous, next, trustedProposal, allowExplicitUnlock);
+  assertEscalaProtectedAssignments(previous, next, trustedProposal, allowExplicitUnlock, manualEdits);
   if (!same(previous.assignments, next.assignments) && !has("schedule.apply")) {
     // The catalog service computes the dated swap after checking the approved clock and preview.
     if (!catalogIntent || !has("shift.manage") || !has("workspace.save")
-      || !onlyUpdatesUnlockedWorkShifts(previous.assignments, next.assignments)) forbidden();
+      || !onlyUpdatesWorkShifts(previous.assignments, next.assignments, manualEdits)) forbidden();
   }
   if (trustedProposal) return false;
   const rootExceptions = new Set(["employees", "assignments", ...(catalogIntent ? ["shifts"] : [])]);
@@ -113,7 +115,8 @@ export function assertEscalaOperationalInput(previous: EscalaInput, next: Escala
     if (assignment.kind !== "WORK") continue;
     const person = people.get(assignment.employeeId);
     // The preservation check above already requires a locked assignment to be identical.
-    if (person && assignment.locked === true && previous.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY") continue;
+    if (person && assignment.locked === true && previous.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
+      && !manualEdits?.has(manualRosterKey(assignment))) continue;
     if (!person || !(person.shiftIds.includes(assignment.shiftId ?? "")
       || person.manualShiftByDate?.[assignment.date] === assignment.shiftId)) forbidden();
   }

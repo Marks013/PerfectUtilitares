@@ -76,8 +76,8 @@ describe("monthly roster editing and operational feedback", () => {
       { employeeId: person.id, date: "2026-11-11", kind: "OFF", locked: false },
     );
     const before = structuredClone(input);
-    expect(rosterFixedRestOption(input, person, "2026-11-03", true)?.replacements?.map(day => day.date)).toEqual(["2026-11-04"]);
-    for (const replacement of [undefined, "2026-11-05", "2026-11-11"]) {
+    expect(rosterFixedRestOption(input, person, "2026-11-03", true)?.replacements?.map(day => day.date)).toEqual(["2026-11-04", "2026-11-05"]);
+    for (const replacement of [undefined, "2026-11-11"]) {
       expect(() => applyRosterFixedRest(input, person.id, "2026-11-03", replacement, true)).toThrow(/folga móvel desta semana/);
     }
     const saved = applyRosterFixedRest(input, person.id, "2026-11-03", "2026-11-04", true);
@@ -87,6 +87,9 @@ describe("monthly roster editing and operational feedback", () => {
       { employeeId: person.id, date: "2026-11-04", kind: "WORK", locked: false, shiftId: person.shiftIds[0] },
       ...before.assignments.filter(day => day.date !== "2026-11-03" && day.date !== "2026-11-04"),
     ]));
+    expect(applyRosterFixedRest(input, person.id, "2026-11-03", "2026-11-05", true).assignments).toContainEqual({
+      employeeId: person.id, date: "2026-11-05", kind: "WORK", locked: true, shiftId: person.shiftIds[0],
+    });
     expect(input).toEqual(before);
   });
 
@@ -145,10 +148,11 @@ describe("monthly roster editing and operational feedback", () => {
     expect(input.assignments[1].kind).toBe("OFF");
   });
 
-  it("refuses locked or incompatible swaps instead of silently overriding a decision", () => {
+  it("preserves solver protection after a manual swap and rejects an incompatible clock", () => {
     const input = sample();
     input.assignments[0].locked = true;
-    expect(() => swapRosterDays(input, { employeeId: "0", date: "2026-11-03" }, { employeeId: "1", date: "2026-11-03" })).toThrow("bloqueada");
+    expect(swapRosterDays(input, { employeeId: "0", date: "2026-11-03" }, { employeeId: "1", date: "2026-11-03" }).assignments)
+      .toContainEqual({ employeeId: "0", date: "2026-11-03", kind: "OFF", locked: true });
     input.assignments[0].locked = false;
     input.employees[1].shiftIds = [];
     expect(() => swapRosterDays(input, { employeeId: "0", date: "2026-11-03" }, { employeeId: "1", date: "2026-11-03" })).toThrow("horário permitido");

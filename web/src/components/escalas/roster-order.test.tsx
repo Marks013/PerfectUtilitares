@@ -128,7 +128,7 @@ describe("monthly roster presentation order", () => {
     expect(html).toContain("folgas fixas aos sábados e domingos");
     expect(html).toContain("Alterar horário a partir deste dia");
     expect(html).not.toContain("Marcar folga");
-    expect(html).not.toContain("Marcar trabalho");
+    expect(html).toContain("Marcar trabalho");
     expect(onApply).not.toHaveBeenCalled();
     expect(assignment.kind).toBe("WORK");
   });
@@ -236,7 +236,8 @@ describe("monthly roster presentation order", () => {
     expect(editor(true, absence)).toContain("use a área de equipe e afastamentos da filial");
     expect(editor(true, absence)).toContain("Fechar consulta");
     expect(editor(true, absence)).not.toContain("Conferir alteração");
-    expect(editor(false, undefined, true)).not.toMatch(/Marcar folga|Conferir alteração|Alterar horário/);
+    expect(editor(false, undefined, true)).not.toMatch(/Marcar folga|Conferir alteração/);
+    expect(editor(false, undefined, true)).toContain("Alterar horário a partir deste dia");
   });
 
   it("exibe somente as datas do arquivo, tanto nas folgas como na seleção de horários", () => {

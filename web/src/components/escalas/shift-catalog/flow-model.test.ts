@@ -72,6 +72,20 @@ describe("materialized turn selection", () => {
     expect(chosenReference(person, { [person.key]: "s1" }, filters)).toBe("s1");
     expect(chosenReference(person, { [person.key]: "s2" }, filters)).toBeNull();
   });
+
+  it("offers only references within the export month of a legacy week", () => {
+    const plan = workspace();
+    delete plan.input.visibleMonth;
+    plan.input.startDate = "2026-12-28";
+    plan.input.endDate = "2027-01-03";
+    plan.input.employees[0].shiftIds = ["s1", "s2"];
+    plan.input.assignments = [
+      { employeeId: "alice", date: "2026-12-29", kind: "WORK", shiftId: "s1" },
+      { employeeId: "alice", date: "2027-01-02", kind: "WORK", shiftId: "s2" },
+    ];
+    const people = flowPeople([plan], entries);
+    expect(people.find(person => person.employeeId === "alice")?.references.map(ref => ref.shiftId)).toEqual(["s1"]);
+  });
   it("retains real excluded references, missing data and overnight limitations without inventing marks", () => {
     const plan = workspace(); plan.input.employees[0].planningEnabled = false;
     plan.input.employees[1].scheduleMode = "MISSING";

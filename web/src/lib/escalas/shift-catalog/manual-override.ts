@@ -1,4 +1,4 @@
-import { addDays, dateRange, escalaDuration, isDate, weekStart, workbookHistoryDates } from "../dates";
+import { addDays, dateRange, escalaDuration, isDate, operationalDates, weekStart, workbookHistoryDates } from "../dates";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
 import { effectiveWeeklyHours, usesMixed42Week } from "../labor-rules";
@@ -6,6 +6,7 @@ import { referenceNotices } from "../reference-notices";
 import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
 import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
 import { validateJourney, workJourney } from "../validation-time";
+import { manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { clockMinutes } from "./domain";
 
@@ -30,6 +31,14 @@ export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | 
   }
   return { effectiveFrom, effectiveUntil,
     ...(requestedUntil === undefined && !next && (!person.activeUntil || person.activeUntil > end) ? { continues: true } as const : {}) };
+}
+
+export function resolveCatalogShiftWindow(input: EscalaInput, person: EscalaEmployee, from: string, until?: string) {
+  const dates = operationalDates(input);
+  if (manualCalendarProtection(input).has(from)) {
+    throw new EscalaError(422, "TURNO_PROTECTED_START", "Escolha uma data de início que não seja feriado nem fechamento.");
+  }
+  return resolveManualShiftWindow({ ...input, scheduleWorkbookDates: dates }, person, from, until);
 }
 
 export function manualCatalogShift(selection: EscalaManualShiftOverride): EscalaShift {
@@ -197,9 +206,11 @@ export function manualAssignmentIssues(input: EscalaInput, previous: readonly Es
   return issues;
 }
 
-export function newWorkbookManualShiftIssues(before: EscalaInput, after: EscalaInput): EscalaIssue[] {
+export function newDraftManualShiftIssues(before: EscalaInput, after: EscalaInput, manualEdits?: ReadonlySet<string>): EscalaIssue[] {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
   const issues = (input: EscalaInput) => [...manualShiftIssues(input), ...manualAssignmentIssues(input, before.assignments)];
   const baseline = new Set(issues({ ...before, scheduleWorkbookDates: after.scheduleWorkbookDates }).map(key));
-  return issues(after).filter(issue => !baseline.has(key(issue)));
+  return issues(after).filter(issue => !baseline.has(key(issue))
+    && !(issue.code === "MANUAL_SHIFT_LOCK_CREATED" && issue.employeeId && issue.date
+      && manualEdits?.has(manualRosterKey({ employeeId: issue.employeeId, date: issue.date }))));
 }

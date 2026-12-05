@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaInput } from "../types";
-import type { TurnoSelectionManifestRequest } from "./flow-contracts";
+import type { TurnoEmployeeExportLine, TurnoSelectionManifestRequest } from "./flow-contracts";
 import { createTurnoSelectionManifest, downloadTurnoSelection } from "./selection-export";
 import { POST } from "../../../app/api/escalas/turnos/export/manifest/route";
 import { GET } from "../../../app/api/escalas/turnos/export/route";
@@ -228,6 +228,12 @@ describe("exact shift selections and HTTP files", () => {
     expect(response.status).toBe(201);
     const manifest = await response.json();
     expect(manifest.formats).toEqual(["TXT1", "TXT2", "CADASTRO", "VINCULOS"]);
+    expect(manifest.rows.map((row: TurnoEmployeeExportLine) => [row.branchCode, row.registration])).toEqual([
+      ["01", "0007"], ["01", "7"], ["02", "003"],
+    ]);
+    const first = await download(manifest.manifestId, "TXT1");
+    expect(first.status).toBe(200);
+    expect(await first.text()).toBe("0007,08:00,12:00,13:00,17:00\r\n7,08:00,12:00,13:00,17:00\r\n003,07:00,11:00,00:00,00:00\r\n");
     const definitions = await download(manifest.manifestId, "CADASTRO");
     expect(definitions.status).toBe(200);
     expect(definitions.headers.get("content-disposition")).toContain("-CADASTRO.txt");
@@ -235,7 +241,7 @@ describe("exact shift selections and HTTP files", () => {
     const links = await download(manifest.manifestId, "VINCULOS");
     expect(links.status).toBe(200);
     expect(links.headers.get("content-disposition")).toContain("-VINCULOS.txt");
-    expect(await links.text()).toBe("0007;1500\r\n003;1501\r\n7;1500\r\n");
+    expect(await links.text()).toBe("0007;1500\r\n7;1500\r\n003;1501\r\n");
     expect(state.create).toHaveBeenCalledTimes(1);
     state.user.mockResolvedValue({ id: "admin", tenantId: "t", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
     for (const format of ["CADASTRO", "VINCULOS"]) {
@@ -430,6 +436,38 @@ describe("exact shift selections and HTTP files", () => {
     const manifest = await response.json();
     expect(manifest.rows).toMatchObject([{ employeeId: "e1", code: 1500 }]);
     expect(manifest.omissions).toEqual([]);
+  });
+
+  it("uses the inferred civil month of an older source that starts in November", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    delete source.visibleMonth;
+
+    const response = await POST(http(request()));
+    expect(response.status).toBe(201);
+    const manifest = await response.json();
+    expect(manifest.rows).toHaveLength(2);
+    expect((await download(manifest.manifestId, "VINCULOS")).status).toBe(200);
+  });
+
+  it("keeps only the chosen month's days in a weekly source that crosses into January", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    delete source.visibleMonth;
+    source.startDate = "2026-12-28";
+    source.employees[0].shiftIds = ["s1", "s2"];
+    source.assignments = [
+      { employeeId: "e1", date: "2026-12-29", kind: "WORK", shiftId: "s1" },
+      { employeeId: "e1", date: "2027-01-02", kind: "WORK", shiftId: "s2" },
+    ];
+    const value = request();
+    value.members = [value.members[0]];
+
+    const response = await POST(http(value));
+    expect(response.status).toBe(201);
+    const manifest = await response.json();
+    expect(manifest.rows).toMatchObject([{ employeeId: "e1", code: 1500 }]);
+    expect(await (await download(manifest.manifestId, "VINCULOS")).text()).toBe("0007;1500\r\n");
+    value.members[0].localShiftId = "s2";
+    expect((await POST(http(value))).status).toBe(400);
   });
   it("keeps registration filters textual, diagnoses missing code, and invalidates the accepted omission after SYNC", async () => {
     const value = request(); value.members = [value.members[0]]; value.filters.registrations = ["7"];

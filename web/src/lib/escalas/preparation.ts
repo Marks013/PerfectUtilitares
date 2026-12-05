@@ -4,6 +4,7 @@ import { effectiveWeeklyHours, isMixed42LongShift, maximumMealMinutes, minimumMe
 import { fitProposalToClosing, fitsStoreClosing, storeClosingMinutes } from "./store-hours";
 import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
+import { effectiveScheduleMode } from "./fpre136-schedule";
 import { FIXED_WEEKEND_STANDARD_MARKS, usesFixedWeekendProfile, usesFixedWeekendStandardClock } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./types";
 
@@ -395,8 +396,10 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
     shifts.set(shift.id, shift);
   };
   const monthlyChoices: MonthlyClockChoice[] = [];
-  let employees = input.employees.map((person): EscalaEmployee => {
-    if (administrativeIds.has(person.id)) return person;
+  let employees = input.employees.map((original): EscalaEmployee => {
+    if (administrativeIds.has(original.id)) return original;
+    const scheduleMode = effectiveScheduleMode(original);
+    const person = scheduleMode === original.scheduleMode ? original : { ...original, scheduleMode };
     const eligible = applyRestEligibility(person);
     if (eligible.planningEnabled === false) return eligible;
     if (matchingEmployeeIds.has(person.id)) return { ...eligible, ...planningWeeklyHours(person, input.defaultWeeklyHours, hours) };

@@ -267,7 +267,7 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(withoutExcluded).not.toContain("Não incluídos no planejamento (");
   });
 
-  it.each([undefined, false, true])("requires explicit unlocked state for a recorded branch day (%s)", (locked) => {
+  it.each([undefined, false, true])("lets the branch edit a rest manually regardless of solver protection (%s)", (locked) => {
     const { input } = sample();
     const employee = input.employees[0];
     const assignment = { employeeId: employee.id, date: input.startDate, kind: "OFF" as const, ...(locked === undefined ? {} : { locked }) };
@@ -275,15 +275,9 @@ describe("Escalas practical accessibility and publication states", () => {
       <CellEditor employee={employee} date={input.startDate} assignment={assignment} input={input}
         canUnlock={false} onApply={vi.fn()} onCancel={vi.fn()} />
     </EscalaAccessProvider>);
-    expect(canEditBranchRosterDay(assignment)).toBe(locked === false);
-    if (locked === false) {
-      expect(html).toContain("Marcar folga");
-      expect(html).toContain("Marcar trabalho");
-    } else {
-      expect(html).toContain("Fechar consulta");
-      expect(html).not.toContain("Marcar folga");
-      expect(html).not.toContain("Marcar trabalho");
-    }
+    expect(canEditBranchRosterDay(assignment)).toBe(true);
+    expect(html).toContain("Marcar folga");
+    expect(html).toContain("Marcar trabalho");
   });
 
   it("uses the effective manual shift in the editor and validates both swap destinations", () => {
@@ -326,9 +320,11 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(() => assertEscalaOperationalInput(input, swapped, ["schedule.apply"])).not.toThrow();
 
     input.assignments = [work, { employeeId: off.employeeId, date: off.date, kind: "OFF" }];
-    expect(() => swapRosterDays(input, source, destination, { branchScoped: true })).toThrow("dois dias registrados e liberados");
+    expect(swapRosterDays(input, source, destination, { branchScoped: true }).assignments)
+      .toContainEqual({ ...work, employeeId: second.id, locked: undefined });
     input.assignments = [{ ...work, locked: true }, off];
-    expect(() => swapRosterDays(input, source, destination, { branchScoped: true })).toThrow("decisões está bloqueada");
+    expect(swapRosterDays(input, source, destination, { branchScoped: true }).assignments)
+      .toContainEqual({ ...source, kind: "OFF", locked: true, shiftId: undefined });
     input.assignments = [work, off];
     second.manualShiftByDate = { [end]: "manual" };
     expect(swapRosterDays(input, source, destination, { branchScoped: true }).assignments)

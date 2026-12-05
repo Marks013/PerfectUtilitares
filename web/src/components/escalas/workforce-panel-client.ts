@@ -15,6 +15,7 @@ const personSchema = z.object({
     shiftIds: z.array(z.string().min(1)).optional(),
     originalShiftIds: z.array(z.string().min(1)).optional(),
     fixedImportedShiftId: z.string().min(1).optional(),
+    weeklyHours: z.union([z.literal(40), z.literal(42), z.literal(44)]).optional(),
     planningEnabled: z.boolean().optional(),
     scheduleMode: z.enum(["TIMED", "MISSING", "UNTIMED"]).optional(),
     sourceSchedule: z.object({ report: z.literal("FPRE136"), code: z.string(), description: z.string(), weekday: z.string(), saturday: z.string() }).optional(),

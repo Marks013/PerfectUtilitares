@@ -2803,6 +2803,43 @@ describe("approved operational write boundary", () => {
     await expect(generateEscala(scoped, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
   });
+  it.each([undefined, true])("saves a nominal manual rest edit while retaining earlier solver protection (%s)", async locked => {
+    const { scoped, baseline, session } = scopedSavedFixture();
+    const original = baseline.assignments.find(day => day.kind === "WORK");
+    if (!original) throw new Error("The draft needs an existing workday");
+    original.locked = locked;
+    baseline.scheduleWorkbookDates = baseline.assignments.map(day => day.date);
+    const change = { ...baseline, assignments: baseline.assignments.map(day => day === original
+      ? { ...day, kind: "OFF" as const, shiftId: undefined } : day) };
+    const grant = session.operator.branchGrants[0];
+    grant.branchCode = "08";
+    await expect(saveEscala(scoped, "w1", 1, change)).rejects.toMatchObject({ status: 403 });
+    grant.branchCode = baseline.branchCode;
+    mocks.advisory.mockImplementationOnce(async () => {
+      grant.capabilities = grant.capabilities.filter(capability => capability !== "schedule.apply");
+      return 1;
+    });
+    await expect(saveEscala(scoped, "w1", 1, change)).rejects.toMatchObject({ status: 403 });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+    grant.capabilities.push("schedule.apply");
+    const saved = await saveEscala(scoped, "w1", 1, change);
+    expect(saved).toMatchObject({ revision: 2, status: "DRAFT", approvedPolicyVersionId: "approval" });
+    expect(saved.input.assignments).toEqual(change.assignments);
+  });
+
+  it("protects holiday markings and published plans from direct manual saves", async () => {
+    const baseline = input();
+    const original = baseline.assignments.find(day => day.kind === "WORK");
+    if (!original) throw new Error("The draft needs an existing workday");
+    baseline.policy.holidayDates = [original.date];
+    const change = { ...baseline, assignments: baseline.assignments.map(day => day === original
+      ? { ...day, kind: "OFF" as const, shiftId: undefined } : day) };
+    useCurrent(baseline);
+    await expect(saveEscala(actor, "w1", 1, change)).rejects.toMatchObject({ code: "ESCALA_MANUAL_HOLIDAY" });
+    useCurrent(baseline, "PUBLISHED");
+    await expect(saveEscala(actor, "w1", 1, change)).rejects.toMatchObject({ code: "ESCALA_REOPEN_REQUIRED" });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
   it("rejects a direct save that changes days hidden by the imported workbook", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     baseline.scheduleWorkbookDates = [baseline.assignments[1].date];

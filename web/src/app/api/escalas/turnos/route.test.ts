@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { EscalaError } from "@/lib/escalas/access";
+import { escalaInputSchema } from "@/lib/escalas/schema";
+import type { EscalaInput } from "@/lib/escalas/types";
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   archive: vi.fn(),
   preview: vi.fn(),
   apply: vi.fn(),
+  current: vi.fn(),
+  saveDraft: vi.fn(),
+  activeClock: vi.fn(),
   previewMaintenance: vi.fn(),
   applyMaintenance: vi.fn(),
   seal: vi.fn(),
@@ -27,6 +33,10 @@ vi.mock("@/lib/api/security", async original => ({ ...await original<typeof impo
 vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
   listTurnoCatalog: mocks.list, syncTurnoCatalog: mocks.sync,
   createTurnoCatalogEntry: mocks.create, setTurnoCatalogArchived: mocks.archive,
+  getActiveTurnoCatalogEntry: mocks.activeClock, findTurnoCatalogCode: async () => null,
+}));
+vi.mock("@/lib/escalas/service", () => ({
+  getEscala: mocks.current, parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input), saveEscala: mocks.saveDraft,
 }));
 vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.preview, applyTurnoSwap: mocks.apply }));
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
@@ -137,6 +147,40 @@ describe("/api/escalas/turnos", () => {
     expect(applied.status).toBe(200);
     expect(await applied.json()).toMatchObject({ revision: 4 });
     expect(mocks.apply).toHaveBeenCalledWith(actor, expect.objectContaining({ previewId: "a".repeat(64), confirm: true }));
+  });
+
+  it("confirms a dated clock through the real swap without returning earlier planning warnings", async () => {
+    const swap = await vi.importActual<typeof import("@/lib/escalas/shift-catalog/swap")>("@/lib/escalas/shift-catalog/swap");
+    mocks.preview.mockImplementationOnce(swap.previewTurnoSwap);
+    mocks.apply.mockImplementationOnce(swap.applyTurnoSwap);
+    const input = newInput("07", "Filial sintética", "2026-12", 42);
+    const oldShift = input.shifts[0];
+    input.employees = [{ ...newEmployee(42, oldShift.id), id: "e1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: "2026-12-01" }];
+    input.assignments = [
+      { employeeId: "e1", date: "2026-12-14", kind: "WORK", locked: false, shiftId: oldShift.id },
+      { employeeId: "e1", date: "2026-12-15", kind: "OFF", locked: true },
+    ];
+    input.needsRegeneration = true;
+    const workspace = { id: "w1", canEdit: true, revision: 3, input, status: "DRAFT" };
+    mocks.current.mockResolvedValue(workspace);
+    mocks.activeClock.mockResolvedValue({ code: 1500, name: "Novo horário", markings: ["06:36", "11:00", "13:00", "17:00"] });
+    mocks.saveDraft.mockImplementationOnce(async (_actor, _id, _revision, next) => ({ ...workspace, revision: 4, input: next }));
+    const base = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", catalogCode: 1500,
+      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-15" };
+
+    const response = await POST(post({ action: "PREVIEW_SWAP", ...base }));
+    expect(response.status).toBe(200);
+    const preview = await response.json();
+    expect(preview).toMatchObject({ canApply: true, affected: [{ date: "2026-12-14" }],
+      preserved: [{ date: "2026-12-15", reason: "OFF" }], validationIssues: [] });
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
+    const applied = await POST(post({ action: "APPLY_SWAP", ...base, previewId: preview.previewId, confirm: true }));
+    expect(applied.status).toBe(200);
+    expect(await applied.json()).toMatchObject({ revision: 4, input: { assignments: [
+      { ...input.assignments[0], shiftId: "catalog-1500" }, input.assignments[1],
+    ] } });
+    expect(mocks.saveDraft).toHaveBeenCalledTimes(1);
   });
 
   it.each(["KEEP_ORDER", "BY_TIME", "DELETE_UNUSED"])("previews and applies confirmed provisional maintenance: %s", async operation => {

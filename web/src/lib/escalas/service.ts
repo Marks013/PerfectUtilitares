@@ -24,7 +24,7 @@ import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workfo
 import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "./employee-removal";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "./types";
 import { storeClosingLabel, storeClosingMinutes, workAfterStoreClosing } from "./store-hours";
-import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, newWorkbookManualShiftIssues } from "./shift-catalog/manual-override";
+import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { lockEscalaAccess, requireEscalaCapability } from "./access";
 import { loadEscalaApproval, inputFromEscalaApproval, hasCarriedApproval } from "./approved-policy-service";
 import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
@@ -35,6 +35,7 @@ import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof
 import type { EscalaAbsenceCommand, EscalaApprovedCreationMetadata, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
 import { assertNoPublishedAbsenceChanges, assignmentKey, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
 import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, type AdminImportSaveIntent } from "./draft-save-policy";
+import { draftManualRosterEdits } from "./manual-roster-edit";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
 import { isLegacyWorkbookDate } from "./labor-rules";
@@ -495,6 +496,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   let approvalId = options.rebaseId ?? current.approvedPolicyVersionId;
   if (options.adminImport?.invalidatesApproval) approvalId = null;
   const rawInput = structuredClone(input);
+  const directRosterEdit = !publish && (options.catalogIntent || !Object.keys(options).length);
+  const manualEdits = directRosterEdit ? draftManualRosterEdits(current.input, rawInput) : undefined;
+  const directAssignmentsChanged = directRosterEdit && stableEscalaJson(current.input.assignments) !== stableEscalaJson(rawInput.assignments);
   const operatorChangedGeneration = !actor.admin && !workbook && !options.proposalProof && escalaGenerationSettingsChanged(current.input, rawInput);
   const lockedKeys = new Set(current.input.assignments.filter(day => day.locked === true).map(assignmentKey));
   const requiresUnlockAuthority = !publish && !options.proposalProof
@@ -507,14 +511,14 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     if (workbook) assertEscalaProtectedAssignments(current.input, input);
     else if (!options.serverEnrollment && !removal && !absence) fixedRestChanged = assertEscalaOperationalInput(current.input, input,
       ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission(context, capability).allowed), Boolean(options.proposalProof), options.catalogIntent,
-      canUnlock);
+      canUnlock, manualEdits);
   } else if (options.proposalProof) verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current), input);
   else if (approvalId && !options.rebaseId && !options.serverEnrollment && !removal && !absence) {
     // An administrator may edit rules/data, but an old approval must not certify the new regime.
     const audit = options.adminImport?.audit;
     const approvalInput = audit?.purpose === "ABSENCES" ? importAbsenceApprovalView(current.input, input, audit.startDate, audit.endDate) : input;
     try { if (!workbook) assertEscalaOperationalInput(withoutEstimatedCoverage(current.input), withoutEstimatedCoverage(approvalInput),
-      ESCALA_CAPABILITIES, false, Boolean(options.catalogIntent), canUnlock); }
+      ESCALA_CAPABILITIES, false, Boolean(options.catalogIntent), canUnlock, manualEdits); }
     catch (error) {
       if (!(error instanceof EscalaError) || error.code !== "ESCALA_PROTECTED_INPUT") throw error;
       approvalId = null;
@@ -541,10 +545,10 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     const { assertLocalShiftCatalogIntegrity } = await import("./shift-catalog/local-integrity");
     assertLocalShiftCatalogIntegrity(current.input, input);
   }
-  const manualIssue = workbook ? newWorkbookManualShiftIssues(current.input, input)[0]
+  const manualIssue = workbook || directRosterEdit ? newDraftManualShiftIssues(current.input, input, manualEdits)[0]
     : manualShiftIssues(input)[0] ?? manualAssignmentIssues(input)[0];
   if (manualIssue) throw new EscalaError(422, manualIssue.code, manualIssue.message);
-  preserveLockedAssignments(excludeConfirmedImportAbsences(current.input, input, options.adminImport), input, canUnlock);
+  preserveLockedAssignments(excludeConfirmedImportAbsences(current.input, input, options.adminImport), input, canUnlock, manualEdits);
   const scenarioChanged = generationScenarioBasis(current.input) !== generationScenarioBasis(input);
   const preparedProposal = !input.needsRegeneration && matchesGenerationScenarioBasis(input);
   if (removal) input = { ...input, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined };
@@ -588,6 +592,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
+    if (directAssignmentsChanged && !options.catalogIntent) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode, tx);
     if (operatorChangedGeneration) {
       await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, tx);
       await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode, tx);

@@ -363,8 +363,11 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (row.paidBreakDates?.has(date)) throw paidBreakError(row.line, date);
       const marks = row.clocks.get(date);
       if (!marks) continue;
+      const key = markingKey(marks), dated = manualAt(date);
+      // A saved exception does not introduce another ordinary weekly clock.
+      if (dated && markingKey(dated.markings) === key) continue;
       const start = weekStart(date, input), kinds = weeks.get(start) ?? new Set<string>();
-      kinds.add(markingKey(marks)); weeks.set(start, kinds);
+      kinds.add(key); weeks.set(start, kinds);
     }
     const variableWeeks = new Set([...weeks].filter(([, kinds]) => kinds.size > 1).map(([start]) => start));
     if (reduced === undefined && activeDates.some(date => variableWeeks.has(weekStart(date, input)) && !usesMixed42Week(input, original, date))) {
@@ -431,19 +434,21 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     for (const date of activeDates) {
       const id = assignmentKey({ employeeId: person.id, date });
       const old = saved.get(id), marks = row.clocks.get(date), schedule = marks && schedules.get(markingKey(marks));
-      if (schedule && reduced === undefined && variableWeeks.has(weekStart(date, input))) {
+      const datedShift = manualAt(date)?.shiftId;
+      if (schedule && datedShift !== schedule.shiftId && reduced === undefined && variableWeeks.has(weekStart(date, input))) {
         flush();
         if (partial && !(person.manualShiftBaseIds ?? person.shiftIds).includes(schedule.shiftId)) {
           throw rowError(row.line, "Use um dos horários já autorizados para essa jornada mista.", schedule.marks);
         }
-        if (manualShiftAt(original, date) && manualShiftAt(original, date) !== schedule.shiftId) {
+        if (datedShift) {
           throw rowError(row.line, `${label(date)} já tem um horário escolhido manualmente. Mantenha o horário do rascunho para esse dia.`, schedule.marks);
         }
         const option = manualCatalogShift({ catalogCode: schedule.code, shiftId: schedule.shiftId, markings: schedule.marks, effectiveFrom: date, effectiveUntil: date });
         if (!input.shifts.some(shift => shift.id === option.id)) additionalShifts.set(option.id, option);
         const allowed = [...new Set([...person.shiftIds, schedule.shiftId])];
         person = { ...person, shiftIds: allowed, manualShiftBaseIds: person.manualShiftBaseIds ? [...new Set([...person.manualShiftBaseIds, schedule.shiftId])] : undefined };
-      } else if (schedule && (manualShiftAt(original, date) !== schedule.shiftId || old?.kind === "WORK" && old.shiftId !== schedule.shiftId)) {
+      } else if (schedule && ((datedShift ?? original.fixedImportedShiftId) !== schedule.shiftId
+        || old?.kind === "WORK" && old.shiftId !== schedule.shiftId)) {
         if (reuse?.schedule !== schedule || addDays(reuse.until, 1) !== date) flush();
         if (!reuse) reuse = { schedule, from: date, until: date };
         else reuse.until = date;

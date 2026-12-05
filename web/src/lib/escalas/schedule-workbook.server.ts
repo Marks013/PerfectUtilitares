@@ -5,7 +5,7 @@ import { EscalaError } from "./errors";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
-import { newWorkbookManualShiftIssues } from "./shift-catalog/manual-override";
+import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys } from "./schedule-workbook";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
@@ -30,7 +30,7 @@ function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<R
     scheduleWorkbookLegacyPrefixOmitted: after.scheduleWorkbookLegacyPrefixOmitted };
   const validationOptions = { workbookReview: true };
   const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
-  const errors = new Map([...newWorkbookManualShiftIssues(before, after), ...validateEscala(after, validationOptions).issues]
+  const errors = new Map([...newDraftManualShiftIssues(before, after), ...validateEscala(after, validationOptions).issues]
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;

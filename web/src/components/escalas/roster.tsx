@@ -21,6 +21,7 @@ import type { EscalaRecoveryRequest } from "./recovery-navigation";
 import { ShiftSummary } from "./shift-summary";
 import { RosterCellAbsence } from "./roster-cell-absence";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
+import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
 import { VacationAdvisor } from "./vacation-advisor";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
@@ -29,9 +30,9 @@ import type { AbsenceCommand } from "./workspace-team-actions";
 
 export { CellEditor } from "./roster-editor";
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
-  canSetFixedRest?: boolean; managedTeam?: boolean; published?: boolean;
+  canSetFixedRest?: boolean; managedTeam?: boolean; published?: boolean; workforceSyncRequired?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
   order?: EscalaDisplayOrder;
   onOrderChange?: (order: EscalaDisplayOrder) => void;
@@ -50,14 +51,21 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const dedicatedAbsences = Boolean(changeAbsence || onGlobalAbsenceChanged);
   const editAbsence = active && dedicatedAbsences && !absenceEditDisabled;
-  const canAssignShift = canDisplayEscalaAction(access, "shift.manage", input.branchCode)
+  const canAssignShift = !published && canDisplayEscalaAction(access, "shift.manage", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
   const fixedWeekend = usesFixedWeekendProfile(input);
-  const canEditRosterDays = !disabled && !hoursOnly && canDisplayEscalaAction(access, "schedule.apply", input.branchCode)
+  const canEditAttendance = canDisplayEscalaAction(access, "schedule.apply", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
-  const canEditDay = (day: EscalaAssignment | undefined) => canEditRosterDays
-    && canChangeRosterDay(day, administrative, canUnlock, managedTeam) && (!fixedWeekend || day?.locked === true);
+  const canEditRosterDays = !disabled && !published && !workforceSyncRequired && !hoursOnly && canEditAttendance;
+  const dayEditReason = published ? "Esta escala está publicada. Reabra um rascunho para mudar horários ou folgas."
+    : workforceSyncRequired ? "Use “Atualizar somente o necessário” para liberar a edição das marcações."
+    : !canEditAttendance ? "Sua conta não tem permissão para editar as marcações desta filial."
+    : hoursOnly ? "Este rascunho é só de horários. Para marcar folgas, use um planejamento que inclua folgas."
+    : disabled ? "A edição das marcações está indisponível nesta revisão. Confira o aviso do planejamento." : undefined;
+  const protectedDates = useMemo(() => manualCalendarProtection(input), [input]);
+  const canEditDay = (day: EscalaAssignment | undefined, date?: string) => canEditRosterDays
+    && !protectedDates.has(date ?? day?.date ?? "") && canChangeRosterDay(day, administrative, managedTeam);
   const [localMode, setLocalMode] = useState<EscalaExportMode>(() => hoursOnly ? "hours" : input.generationMode === "REST_ONLY" ? "rest" : "both");
   const view = mode ?? (hoursOnly ? "hours" : localMode);
   const [localHoursDate, setLocalHoursDate] = useState("");
@@ -156,7 +164,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     ? restByEmployee.get(selected.employeeId) ?? input.employees.find((person) => person.id === selected.employeeId)
     : undefined;
   const selectedAssignment = selected ? assignments.get(`${selected.employeeId}:${selected.date}`) : undefined;
-  const canSwapSelected = !fixedWeekend && selectedAssignment !== undefined && selectedAssignment.locked !== true
+  const canSwapSelected = !fixedWeekend && selectedAssignment !== undefined
     && (selectedAssignment.kind === "OFF" || selectedAssignment.kind === "WORK" || selectedAssignment.kind === "DUTY")
     && canEditDay(selectedAssignment);
   const canUndo = useMemo(() => Boolean(undo && isCurrentRosterChange(undo.applied, input)), [undo, input]);
@@ -168,7 +176,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   function scheduleStart(employee: EscalaEmployee, preferred?: string) {
     if (!onSwap || !canAssignShift || !canAssignCatalogShift(employee)) return;
-    const activeOn = (date: string) => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil);
+    const activeOn = (date: string) => !protectedDates.has(date) && (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil);
     return preferred && dates.includes(preferred) && activeOn(preferred) ? preferred : dates.find(activeOn);
   }
   function openSchedule(employee: EscalaEmployee, date: string) {
@@ -326,7 +334,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const description = mixedHours ? `${label.description}, ${mixedHours} horas de trabalho` : label.description;
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const gap = coverageIndex.bySectorAndDate.has(`${date}:${employee.sector}`);
-                const action = canEditDay(assignment) ? "Editar dia" : "Consultar dia";
+                const action = canEditDay(assignment, date) ? "Editar dia" : "Consultar dia";
                 return <td key={date} className={styles.dayCell}>
                   {employee.planningEnabled === false || inactive || assignment?.kind === "HOLIDAY" ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
                     : <button type="button" onClick={event => openEditor({ employeeId: employee.id, date }, event.currentTarget)}
@@ -356,7 +364,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const heading = employee.sector !== lastHoursSector; lastHoursSector = employee.sector;
           const cell = scheduleByEmployee.get(employee.id)?.cells[dateIndexes.get(currentDate) ?? -1];
           const unavailable = cell?.code === "FV" || cell?.code === "FE" || cell?.code === "FE*";
-          const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`)) ? "Editar dia" : "Consultar dia";
+          const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`), currentDate) ? "Editar dia" : "Consultar dia";
             return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span><div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
               {!unavailable && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
@@ -372,8 +380,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     {selected && selectedEmployee && <div className={styles.stackSmall}>
       <CellEditor key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`} employee={selectedEmployee} date={selected.date}
         assignment={selectedAssignment} input={input} canUnlock={canUnlock} canSetFixedRest={canSetFixedRest} managedTeam={managedTeam}
-        readOnly={!canEditRosterDays} editScheduleDisabled={swapDisabled} dedicatedAbsences={dedicatedAbsences}
-        onEditSchedule={selectedScheduleStart ? () => openSchedule(selectedEmployee, selectedScheduleStart) : undefined}
+        readOnly={!canEditRosterDays} dayEditReason={dayEditReason} editScheduleDisabled={swapDisabled} dedicatedAbsences={dedicatedAbsences}
+        onEditSchedule={selectedScheduleStart === selected.date ? () => openSchedule(selectedEmployee, selected.date) : undefined}
         onCancel={closeEditor} onApply={apply} />
       {editAbsence && <RosterCellAbsence key={`${input.branchCode}:${selected.employeeId}:${selected.date}`}
         input={input} person={selectedEmployee} date={selected.date} assignment={selectedAssignment} administrator={administrative}

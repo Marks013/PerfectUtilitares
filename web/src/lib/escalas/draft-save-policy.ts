@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
 import { EscalaError } from "./errors";
 import { assignmentKey } from "./manual-absence";
+import { manualRosterKey } from "./manual-roster-edit";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
 /** Server-created intent only; no HTTP SAVE command accepts this object or its callback. */
@@ -43,7 +44,7 @@ export async function assertManualCatalogSelections(actor: EscalaActor, input: E
   }
 }
 
-export function preserveLockedAssignments(previous: EscalaInput, next: EscalaInput, canUnlock = false) {
+export function preserveLockedAssignments(previous: EscalaInput, next: EscalaInput, canUnlock = false, manualEdits?: ReadonlySet<string>) {
   const assignments = new Map(next.assignments.map(item => [assignmentKey(item), item]));
   const previousShifts = new Map(previous.shifts.map(shift => [shift.id, shift]));
   const nextShifts = new Map(next.shifts.map(shift => [shift.id, shift]));
@@ -51,7 +52,8 @@ export function preserveLockedAssignments(previous: EscalaInput, next: EscalaInp
     const proposed = assignments.get(assignmentKey(item));
     const sameAssignment = proposed?.kind === item.kind && proposed.shiftId === item.shiftId && Boolean(proposed.locked) === Boolean(item.locked);
     const explicitUnlock = canUnlock && proposed?.locked === false && proposed.kind === item.kind && proposed.shiftId === item.shiftId;
-    if ((!sameAssignment && !explicitUnlock) || (item.shiftId && JSON.stringify(previousShifts.get(item.shiftId)) !== JSON.stringify(nextShifts.get(item.shiftId)))) {
+    if ((!sameAssignment && !explicitUnlock && !manualEdits?.has(manualRosterKey(item))) ||
+      (item.shiftId && JSON.stringify(previousShifts.get(item.shiftId)) !== JSON.stringify(nextShifts.get(item.shiftId)))) {
       throw new EscalaError(409, "ESCALA_LOCKED_ASSIGNMENT", "A proposta altera um dia bloqueado ou seu horário. Um aprovador pode desmarcar o bloqueio e salvar, preservando a atribuição; depois poderá editá-la.");
     }
   }

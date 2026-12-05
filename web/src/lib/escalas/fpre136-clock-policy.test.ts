@@ -52,6 +52,26 @@ describe("proteção de horários oficiais do FPRE136", () => {
     expect(policy([person("001")], 44).preserveAll).toBe(false);
   });
 
+  it.each(["REST_ONLY", "DAYS_AND_HOURS"] as const)("usa a referência reduzida escolhida na equipe em %s", generationMode => {
+    const input = newInput("06", "Filial sintética", "2027-01", 42);
+    input.generationMode = generationMode;
+    const configured = { id: "global-clock-reduzido", name: "Horário escolhido", segments: [
+      { start: 540, end: 780, kind: "WORK" as const }, { start: 780, end: 795, kind: "BREAK" as const },
+      { start: 795, end: 915, kind: "WORK" as const },
+    ] };
+    input.shifts = [configured];
+    input.employees = [person("001", {
+      shiftIds: [configured.id], originalShiftIds: [configured.id], fixedImportedShiftId: configured.id,
+    })];
+
+    const { input: prepared } = prepareGeneration(input, { officialFpre136EmployeeIds: ["001"] });
+
+    expect(prepared.employees[0]).toMatchObject({ shiftIds: [configured.id], fixedImportedShiftId: configured.id,
+      simulationDailyMinutes: 360, weeklyHours: 42, sourceSchedule: source });
+    expect(prepared.shifts).toEqual([configured]);
+    expect(fpre136ClockPolicy(input, ["001"])).toEqual({ matchingEmployeeIds: new Set(), preserveAll: false });
+  });
+
   it("calcula a carga pelas marcações do relatório, inclusive sábado pago", () => {
     const timetable = { ...source, weekday: "08:00-12:00 / 13:00-17:00" };
     const old = person("44", { sourceSchedule: { ...timetable, saturday: "08:00-12:00 / 00:00-00:00" } });
