@@ -55,7 +55,11 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
   const selected = monthDays.includes(selectedDate) && byDate.has(selectedDate) ? selectedDate
     : monthDays.find(date => byDate.get(date)?.status === "suggested") ?? monthDays.find(date => byDate.has(date));
   const selectedAdvice = selected ? byDate.get(selected) : undefined;
-  const suggestions = monthDays.filter(date => byDate.get(date)?.status === "suggested").length;
+  const count = { suggested: 0, avoid: 0, unknown: 0 };
+  for (const date of monthDays) {
+    const day = byDate.get(date);
+    if (day) count[day.status]++;
+  }
 
   useEffect(() => {
     if (dialog.current && !dialog.current.open) {
@@ -84,7 +88,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
       </div>
       <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>Fechar</button>
     </header>
-    <p id={`${id}-description`} className={styles.help}>A consulta é orientativa e usa as folgas e os feriados da escala. Selecione uma data para ver os motivos.</p>
+    <p id={`${id}-description`} className={styles.help}>A consulta confere a data de início e os dois dias seguintes na escala. Selecione uma data para ver os motivos. A consulta não avalia a cobertura da equipe nem aprova férias.</p>
 
     <section className={styles.results} aria-labelledby={`${id}-calendar`}>
       <div className={styles.monthNav}>
@@ -95,6 +99,11 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
         <button type="button" className={buttonClass} disabled={monthIndex + 1 >= months.length} aria-label="Próximo mês" onClick={() => setMonth(months[monthIndex + 1])}>›</button>
       </div>
       {advice.length === 0 ? <p className={styles.help} role="status">Abra um período com folgas e dias de trabalho para consultar as datas.</p> : <>
+        <dl className={styles.monthSummary} aria-label="Resumo de datas no mês">
+          {Object.entries(statuses).map(([status, item]) => <div key={status}>
+            <dt>{item.label}</dt><dd>{count[status as keyof typeof statuses]}</dd>
+          </div>)}
+        </dl>
         <ul className={styles.legend} aria-label="Legenda do calendário">
           {Object.entries(statuses).map(([status, item]) => <li key={status} data-advice={status}>
             <span aria-hidden="true">{item.mark}</span> {item.label}
@@ -120,12 +129,13 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
             </button></li>;
           })}
         </ul>
-        {suggestions === 0 && <p className={styles.help}>Nenhum início sugerido neste mês com os dados da escala atual.</p>}
+        {count.suggested === 0 && <p className={styles.help}>Nenhum início sugerido neste mês com os dados da escala atual.</p>}
         {selectedAdvice && <div className={styles.detail} role="status" aria-live="polite" aria-atomic="true">
           <p><strong>{displayDate(selectedAdvice.date)} · {statuses[selectedAdvice.status].label}</strong></p>
           {selectedAdvice.reasons.length > 0 && <ul>
             {selectedAdvice.reasons.map(reason => <li key={`${reason.type}-${reason.date}`}>{reasonLabel(reason, selectedAdvice.date)}</li>)}
           </ul>}
+          {selectedAdvice.status === "suggested" && <p>Nenhum impedimento identificado na data e nos dois dias seguintes da escala.</p>}
         </div>}
       </>}
     </section>

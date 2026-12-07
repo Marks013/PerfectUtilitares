@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { EscalaAccessProvider } from "./access-context";
-import { ImportDiagnostics, ImportReplacement, replacementDateErrors } from "./import-replacement";
+import { ImportDiagnostics } from "./import-diagnostics";
+import { ImportReplacement, replacementDateErrors } from "./import-replacement";
 
 const workspace = { id: "plan", revision: 3, input: { branchCode: "07", branchName: "Centro", startDate: "2026-11-30", endDate: "2027-01-03", employees: [] } } as unknown as EscalaWorkspace;
 const administrator: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
@@ -20,6 +21,17 @@ describe("administrative replacement presentation", () => {
     expect(html).toContain("Linha 7");
     expect(html).toContain("<strong>Linha 9: </strong>Preencha: setor.");
     expect(html).toContain("2 problemas encontrados");
+    expect(html).toContain('data-import-blockers=""');
+    expect(html).toContain("a partir da linha 3");
+  });
+  it("shows informational warnings separately without announcing or focusing them as blockers", () => {
+    const html = renderToStaticMarkup(<ImportDiagnostics diagnostics={[
+      { branchCode: "02", line: 4, message: "Confira a matrícula se esperava atualizar o cadastro." },
+    ]} />);
+    expect(html).toContain("Avisos que não bloqueiam");
+    expect(html).toContain("Filial 02 · Linha 4");
+    expect(html).not.toContain('role="alert"');
+    expect(html).not.toContain("data-import-blockers");
   });
   it.each([
     ["2026-11-30", "", "end"],

@@ -63,6 +63,8 @@ describe("vacation consultation", () => {
     const html = renderToStaticMarkup(prepare()());
     expect(html).toContain('data-date="2026-12-11"');
     expect(html).toContain("Início sugerido");
+    expect(html).toContain('aria-label="Resumo de datas no mês"');
+    expect(html).toContain("A consulta não avalia a cobertura da equipe nem aprova férias.");
     expect(html).not.toMatch(/<input|<form|Dias corridos de férias|Último dia da simulação|Baixar PDF da equipe/);
   });
 
@@ -118,7 +120,8 @@ describe("download direto das sugestões de férias", () => {
     const html = renderToStaticMarkup(tree);
     expect(html).toContain("Possíveis datas para iniciar férias");
     expect(html).not.toMatch(/<input|<form|Dias corridos de férias/);
-    expect(html).toContain("período da revisão salva 4");
+    expect(html).toContain("na revisão salva 4");
+    expect(html).toContain("resume restrições e pendências");
 
     const anchor = { href: "", download: "", click: vi.fn() };
     vi.stubGlobal("document", { createElement: vi.fn(() => anchor) });

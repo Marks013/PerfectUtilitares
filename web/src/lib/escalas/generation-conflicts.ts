@@ -1,14 +1,38 @@
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
-import { addDays, dateRange, dayOfWeek, weekStart, workbookHistoryDates } from "./dates";
-import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
+import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
+import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, minimumMealMinutes, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
 import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
+import { isPreservedImportedPartialClock } from "./reduced-clock";
 import type { EscalaGenerationConflict, EscalaInput } from "./types";
 type EscalaDemand = EscalaInput["demands"][number];
 
 type Budget = { sector: string; role?: string; week: string; demands: EscalaDemand[] };
 const duration = (minutes: number) => Math.floor(minutes / 60) + "h" + String(minutes % 60).padStart(2, "0");
 const displayDate = (date: string) => date.split("-").reverse().join("/");
+
+function requiredPartialMealConflicts(input: EscalaInput): EscalaGenerationConflict[] {
+  if (input.generationMode !== "REST_ONLY" || input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY"
+    || minimumMealMinutes(input.policy, 360, input.simulation) === 0) return [];
+  const unavailable = new Set([...input.policy.closedDates, ...input.policy.holidayDates, ...(input.policy.paidHolidayDates ?? [])]);
+  const saved = new Map(input.assignments.map(day => [assignmentKey(day), day]));
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const weekdays = operationalDates(input).filter(day => dayOfWeek(day) < 5 && !unavailable.has(day));
+  return input.employees.flatMap(person => {
+    if (!isEscalaPlanningParticipant(person)) return [];
+    const fixed = shifts.get(person.fixedImportedShiftId ?? "");
+    const date = weekdays.find(date => {
+      if (date < person.activeFrom || person.activeUntil && date > person.activeUntil) return false;
+      const day = saved.get(`${person.id}\0${date}`);
+      if (day?.kind === "ABSENCE" || day?.kind === "HOLIDAY" || day?.locked && day.kind !== "WORK") return false;
+      const chosen = shifts.get(person.manualShiftByDate?.[date] ?? (day?.locked ? day.shiftId : undefined) ?? fixed?.id ?? "");
+      return chosen && isPreservedImportedPartialClock(person, chosen, fixed, date);
+    });
+    if (!date) return [];
+    return [{ code: "IMPORTED_PARTIAL_MEAL_REQUIRED", target: "rules" as const, employeeId: person.id, date,
+      message: `Matrícula ${person.registration}: o horário parcial importado não registra pausa em ${displayDate(date)}. Confira o intervalo real; para uma prévia sem pausa, use “Intervalos de jornadas curtas” somente na simulação. O horário importado não foi alterado.` }];
+  });
+}
 
 /** A fixed OFF and a rule forbidding OFF on the same active date cannot both hold. */
 export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerationConflict[] {
@@ -51,7 +75,7 @@ function requiredMinutes(demands: EscalaDemand[]): number {
 /** Necessary-condition proof only. It never changes settings or claims to identify every possible conflict. */
 export function findGenerationConflicts(rawInput: EscalaInput): EscalaGenerationConflict[] {
   const input = operationalEscalaInput(rawInput);
-  const individual: EscalaGenerationConflict[] = [];
+  const individual: EscalaGenerationConflict[] = requiredPartialMealConflicts(input);
   const employees = new Map(input.employees.map((person) => [person.id, person]));
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   for (const assignment of input.assignments) {

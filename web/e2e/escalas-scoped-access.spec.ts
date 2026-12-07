@@ -819,6 +819,18 @@ test("nominal clock search finds new company codes, refuses an incompatible work
     await nominalEntry(page, operator.username);
     await selectEscalasWorkspace(page, saved);
     await openEscalasArea(page, "team");
+    const record = page.getByRole("button", { name: "Editar cadastro de Pessoa relógio nominal", exact: true });
+    await revealEscalasControl(record);
+    await record.click();
+    const personnel = page.locator("#escala-workforce");
+    const name = "Ficha de Pessoa relógio nominal";
+    const file = personnel.getByRole("region", { name, exact: true });
+    await expect(file.getByRole("heading", { name, exact: true })).toBeFocused();
+    await expect(file.getByLabel("Matrícula", { exact: true })).toHaveValue(registration);
+    await expect(file.getByLabel("Nome", { exact: true })).toBeEditable();
+    await expect(file.getByLabel("Sexo cadastral", { exact: true })).toBeDisabled();
+    await expect(file.getByRole("button", { name: "Salvar dados do colaborador", exact: true })).toBeEnabled();
+    await personnel.locator(":scope > summary").click();
     const editor = page.locator("#escala-team-restrictions").getByRole("button", { name: "Alterar horário de Pessoa relógio nominal", exact: true, includeHidden: true });
     await revealEscalasControl(editor); await editor.click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa relógio nominal", exact: true });

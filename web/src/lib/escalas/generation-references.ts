@@ -6,7 +6,7 @@ import { assignmentKey } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
 import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
-import { paidMinutes, reducedClockMinutes } from "./reduced-clock";
+import { isPreservedImportedPartialClock, paidMinutes, reducedClockMinutes } from "./reduced-clock";
 import type { EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 export { paidMinutes } from "./reduced-clock";
 
@@ -110,7 +110,8 @@ export function matchesRestOnlyReferences(input: EscalaInput, assignments: Escal
     const fixed = fixedReference(person);
     for (const id of fixed ? [fixed] : person.shiftIds) {
       const shift = shifts.get(id);
-      if (shift && !exceedsShiftWorkBlock(shift) && !byDuration.has(paidMinutes(shift))) byDuration.set(paidMinutes(shift), id);
+      if (shift && (!exceedsShiftWorkBlock(shift) || isPreservedImportedPartialClock(person, shift, shift))
+        && !byDuration.has(paidMinutes(shift))) byDuration.set(paidMinutes(shift), id);
     }
     return [person.id, byDuration];
   }));

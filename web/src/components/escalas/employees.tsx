@@ -385,6 +385,7 @@ export function Employees({
   disabled,
   onChange,
   review,
+  onEditManagedEmployee,
   onSwap,
   onRemoveEmployee,
   managedTeam = false,
@@ -394,6 +395,7 @@ export function Employees({
   disabled: boolean;
   onChange: (input: EscalaInput) => void;
   review?: EscalaRecoveryRequest;
+  onEditManagedEmployee?: (employee: EscalaEmployee) => void;
   onSwap?: (employee: EscalaEmployee) => void;
   onRemoveEmployee?: (employeeId: string) => Promise<boolean>;
   managedTeam?: boolean;
@@ -442,6 +444,10 @@ export function Employees({
   const protectedRemoval = removingEmployee && input.assignments.some(day => day.employeeId === removingEmployee.id &&
     (onRemoveEmployee ? day.locked !== false || day.kind === "ABSENCE" || day.kind === "HOLIDAY" : day.locked === true));
   const removalPending = removalStatus === "saving";
+  const openManagedEmployee = onEditManagedEmployee ? (employee: EscalaEmployee) => {
+    setEditing(null);
+    onEditManagedEmployee(employee);
+  } : undefined;
 
   function startRemoval(employee: EscalaEmployee) {
     if (!canManage || !showRemoval || removalInFlight.current) return;
@@ -563,9 +569,12 @@ export function Employees({
               </div>}
             </div>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={buttonClass} disabled={!canManage} onClick={() => setEditing(employee)}>
-                {managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : "Editar"}<span className="sr-only"> {employee.name}</span>
-              </button>
+              {openManagedEmployee && <button type="button" className={buttonClass} aria-controls="escala-workforce" disabled={!canManage} onClick={() => openManagedEmployee(employee)}>
+                Editar cadastro<span className="sr-only"> de {employee.name}</span>
+              </button>}
+              {(!managedReadOnly || !openManagedEmployee) && <button type="button" className={buttonClass} disabled={!canManage} onClick={() => setEditing(employee)}>
+                {managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : openManagedEmployee ? "Ajustar no rascunho" : "Editar"}<span className="sr-only"> {employee.name}</span>
+              </button>}
               {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
                 Alterar horário<span className="sr-only"> de {employee.name}</span>
               </button>}
@@ -587,7 +596,8 @@ export function Employees({
         ))}
       </section>
       {!included.length && input.employees.length > 0 && <p className="text-sm">Nenhum colaborador incluído corresponde à busca. Confira a relação de não incluídos abaixo.</p>}
-      <ExcludedEmployees employees={excluded} disabled={!canManage || removalPending} onEdit={setEditing} onRemove={showRemoval ? startRemoval : undefined} />
+      <ExcludedEmployees employees={excluded} disabled={!canManage || removalPending} onEdit={!managedReadOnly || !openManagedEmployee ? setEditing : undefined}
+        onEditManaged={openManagedEmployee} onRemove={showRemoval ? startRemoval : undefined} />
       {removingEmployee && <section className={styles.feedback} aria-labelledby={removalTitle}>
         <h3 ref={removalHeading} id={removalTitle} tabIndex={-1} className={styles.sectionTitle}>Remover {removingEmployee.name} da proposta?</h3>
         <p>As atribuições editáveis da proposta atual serão removidas. As revisões anteriores ficam no histórico. A próxima importação completa da equipe pode incluir o colaborador novamente.</p>

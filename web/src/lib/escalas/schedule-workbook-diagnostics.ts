@@ -34,6 +34,10 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
 };
 
 const dateLabel = (date: string) => date.split("-").reverse().join("/");
+const clockColumns = new Set(["STORE_CLOSING_EXCEEDED", "DAILY_LIMIT", "DISTRIBUTION_DAILY_LIMIT", "MANUAL_SHIFT_WEEKLY_HOURS",
+  "MEAL_INTERVAL", "MEAL_INTERVAL_EXCESSIVE", "INTER_SHIFT_REST", "WEEKLY_REST", "OFF_OCCUPIED", "ABSENCE_OCCUPIED", "HOLIDAY_OCCUPIED"]);
+const calendarColumns = new Set(["FIVE_BY_TWO", "WORK_STREAK", "CONSECUTIVE_REST_LIMIT", "CONSECUTIVE_OFF", "SUNDAY_ROTATION",
+  "FIXED_OFF", "HOLIDAY_REST", "HOLIDAY_CLOSURE", "CLOSED_DATE", "DAY_PENDING", "VARIABLE_REST_PATTERN_FIXED"]);
 
 function compactConflicts(issues: EscalaIssue[]): EscalaIssue[] {
   const key = (issue: EscalaIssue, code = issue.code) => JSON.stringify([issue.employeeId, issue.date, code]);
@@ -101,12 +105,14 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
     if (historyDate) message += ` A conferência usa a marcação de ${dateLabel(historyDate)} que já está salva, fora das datas importadas.`;
     const check: ScheduleWorkbookConflict = {
       ...remedy, message,
+      ...(line !== undefined && !historyDate && (clockColumns.has(issue.code) || calendarColumns.has(issue.code))
+        ? { column: clockColumns.has(issue.code) ? "Horário proposto" : "Dias da escala" } : {}),
       ...(retained.length ? { source: "DRAFT" as const, action: "Preencha as células indicadas com a marcação pretendida e confira as folgas e os dias de trabalho na semana." } : {}),
       ...(historyDate ? { source: "HISTORY", action: "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
       ...(dates ? { dates } : {}),
     };
     const group = byLine.get(line) ?? new Map<string, ScheduleWorkbookConflict>();
-    const key = JSON.stringify([check.source, check.title, check.message, check.action]);
+    const key = JSON.stringify([check.source, check.title, check.message, check.action, check.column]);
     const previous = group.get(key);
     if (previous && dates) previous.dates = [...new Set([...(previous.dates ?? []), ...dates])].sort();
     else if (!previous) group.set(key, check);

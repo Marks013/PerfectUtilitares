@@ -1,5 +1,6 @@
 """Bounded production scheduling with separate Sunday rotation and preserved hard rules."""
 import hashlib
+import re
 import time
 from unicodedata import normalize
 from functools import lru_cache
@@ -317,8 +318,39 @@ def exceeds_work_block_limit(shift):
     return False
 
 
-def admissible(shift, policy, day, mixed_42=False):
-    if exceeds_work_block_limit(shift):
+def _single_work_period(shift):
+    segments = shift["segments"] if shift else ()
+    if len(segments) == 1 and segments[0]["kind"] == "WORK":
+        return segments[0]["start"], segments[0]["end"]
+    return None
+
+
+_FPRE136_CLOCK_PAIR = re.compile(
+    r"((?:[01][0-9]|2[0-3]):[0-5][0-9])\s*-\s*((?:[01][0-9]|2[0-3]):[0-5][0-9])")
+
+
+def _preserved_fpre136_work_period(person, fixed_shift):
+    """A prepared reduced clock may keep its exact official one-period marks."""
+    source = person.get("sourceSchedule")
+    if (not _has_reduced_clock(person) or not isinstance(source, dict) or source.get("report") != "FPRE136"
+            or not isinstance(source.get("weekday"), str)):
+        return None
+    pairs = [_FPRE136_CLOCK_PAIR.fullmatch(part.strip()) for part in source["weekday"].split("/")]
+    if len(pairs) > 2 or any(pair is None for pair in pairs):
+        return None
+    periods = [pair.groups() for pair in pairs if pair.groups() != ("00:00", "00:00")]
+    if len(periods) != 1:
+        return None
+    start, end = (int(clock[:2]) * 60 + int(clock[3:]) for clock in periods[0])
+    duration = end - start
+    if (REFERENCE["workBlockMaximumMinutes"] < duration == person["simulationDailyMinutes"]
+            and _single_work_period(fixed_shift) == (start, end)):
+        return start, end
+    return None
+
+
+def admissible(shift, policy, day, mixed_42=False, preserved_fpre136_block=False):
+    if not preserved_fpre136_block and exceeds_work_block_limit(shift):
         return False
     paid, _start, _end = shift_metrics(shift)
     stage = "second" if day >= TRANSITION_40_DATE else "first" if day >= TRANSITION_42_DATE else "before"
@@ -479,13 +511,13 @@ def _solve(data, control=None, started=None):
     fixed_weekend = fixed_weekend_profile(policy)
 
     @lru_cache(maxsize=None)
-    def shift_calendar(sid, day, mixed_42=False):
+    def shift_calendar(sid, day, mixed_42=False, preserved_fpre136_block=False):
         # Shift legality and calendar closures are shared within a profile.
         # Keep the cache per solve; absence and locked choices stay person-specific.
         shift = shifts[sid]
         if day in workbook_history:
             return occupied_dates(day, shift), False
-        if sid in beyond_closing or not admissible(shift, policy, day, mixed_42):
+        if sid in beyond_closing or not admissible(shift, policy, day, mixed_42, preserved_fpre136_block):
             return None
         occupied = occupied_dates(day, shift)
         return occupied, not closed_dates.isdisjoint(occupied)
@@ -521,6 +553,15 @@ def _solve(data, control=None, started=None):
         changed = []
         reference_shifts = person["shiftIds"]
         fixed_import = person.get("fixedImportedShiftId")
+        manual_by_date = person.get("manualShiftByDate", {})
+        preserved_period = _preserved_fpre136_work_period(person, shifts.get(fixed_import)) if fixed_import in reference_shifts else None
+
+        def person_shift_calendar(sid, day):
+            # Cache on admission, not only shift/date: sharing a clock ID does not share provenance.
+            preserve_block = preserved_period is not None and (
+                sid == fixed_import or manual_by_date.get(day) == sid and _single_work_period(shifts[sid]) == preserved_period)
+            return shift_calendar(sid, day, day in mixed_days, preserve_block)
+
         if fixed_import in reference_shifts:
             reference_shifts = [fixed_import]
         elif data.get("generationMode") == "REST_ONLY":
@@ -552,7 +593,7 @@ def _solve(data, control=None, started=None):
             work[key] = model.new_bool_var(f"w:{pid}:{day}")
             current = {}
             closed = day in closed_dates
-            manual = person.get('manualShiftByDate', {}).get(day) if not historical else None
+            manual = manual_by_date.get(day) if not historical else None
             # Restrict actual model choices before hours, rest, coverage and hints.
             # A dated preference does not force WORK or create a lock.
             allowed = ([old["shiftId"]] if old["kind"] == "WORK" else []) if historical or fixed_reduced_hours else (
@@ -563,7 +604,7 @@ def _solve(data, control=None, started=None):
                 # including targets outside the normal base. It never widens other days.
                 allowed = [*allowed, old["shiftId"]]
             for sid in ([] if untimed else allowed):
-                calendar = shift_calendar(sid, day, day in mixed_days)
+                calendar = person_shift_calendar(sid, day)
                 if calendar is None:
                     # An inadmissible dated target leaves no WORK option. Do not
                     # substitute a normal shift or reject legitimate non-work;
@@ -688,7 +729,7 @@ def _solve(data, control=None, started=None):
         _streaks(model, person, dates, work, off, boundary, active[pid], policy, baseline=baseline)
         _rest(model, person, dates, active[pid], choices, off, boundary, metrics, policy)
         civil_weekends = _civil_rest(model, person, dates, active[pid], choices, work, off, boundary, shifts,
-                                     lambda sid, day: shift_calendar(sid, day, day in mixed_days), workbook_history)
+                                     person_shift_calendar, workbook_history)
         conflicts.track_range(model, rest_start, "REST")
         for day in active[pid]:
             if control is not None:

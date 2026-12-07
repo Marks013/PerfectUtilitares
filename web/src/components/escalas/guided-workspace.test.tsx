@@ -41,6 +41,32 @@ function plan(): EscalaWorkspace {
 describe("guided scheduling workspace", () => {
   beforeEach(() => vi.mocked(useEscalasWorkspace).mockReturnValue(state()));
 
+  it("offers a direct personnel record from Team only inside an editable branch with both grants", () => {
+    const workspace = plan();
+    workspace.workforce = { needsSync: false };
+    workspace.input.employees = [{
+      ...newEmployee(42, workspace.input.shifts[0].id), id: "team-person", registration: "0007", name: "Pessoa da Equipe",
+    }];
+    const access: EscalaClientAccess = {
+      channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save", "employee.manage"] }],
+    };
+    const render = (value: EscalaClientAccess) => renderMarkup(<EscalaAccessProvider value={value}><EscalasWorkspace /></EscalaAccessProvider>);
+    const button = /<button(?![^>]*disabled)[^>]*aria-controls="escala-workforce"[^>]*>Editar cadastro<span[^>]*> de Pessoa da Equipe/;
+    vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
+    expect(renderToStaticMarkup(<EscalasWorkspace />)).toMatch(button);
+    expect(render(access)).toMatch(button);
+    const denied: EscalaClientAccess["branches"] = [
+      { ...access.branches[0], capabilities: ["workspace.read", "workspace.save"] },
+      { ...access.branches[0], capabilities: ["workspace.read", "employee.manage"] },
+      { ...access.branches[0], code: "08" },
+    ];
+    for (const grant of denied) expect(render({ ...access, branches: [grant] })).not.toMatch(button);
+
+    vi.mocked(useEscalasWorkspace).mockReturnValue(state({ ...workspace, status: "PUBLISHED", canEdit: false }));
+    expect(render(access)).not.toMatch(button);
+  });
+
   it("shows a workforce update confirmation only for a saved draft with an authorized preview", () => {
     const workspace = plan();
     workspace.workforce = { needsSync: true };

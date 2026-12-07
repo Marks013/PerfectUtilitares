@@ -79,8 +79,8 @@ describe("/api/escalas/export references without a roster", () => {
       expect(workbook).toContain('name="Horarios"');
       for (const sheet of ["Escala", "Capacidade", "Desfalques"]) expect(workbook).not.toContain(`name="${sheet}"`);
       const rows = await readSheet(Buffer.from(bytes), "Horarios");
-      expect(rows[1][0]).toContain("Referências de horários");
-      expect(rows[2][0]).toContain("sem grade diária");
+      expect(rows[1][0]).toContain("Horários sem escala diária");
+      expect(rows[2][0]).toContain("Nenhum dia de trabalho ou folga foi atribuído");
       expect(rows.slice(4).some(row => row[5] === "08:00-12:00 / 13:00-17:24" && exportedDurationMinutes(row[7]) === 504)).toBe(true);
     } else {
       expect(response.headers.get("content-type")).toBe("application/pdf");
@@ -94,8 +94,8 @@ describe("/api/escalas/export references without a roster", () => {
           pages.push(content.items.filter(item => "str" in item).map(item => item.str).join(" "));
         }
         const text = pages.join(" ");
-        expect(text).toContain("Referências de horários");
-        expect(text).toContain("sem grade diária");
+        expect(text).toContain("Horários sem escala diária");
+        expect(text).toContain("Nenhum dia de trabalho ou folga foi atribuído");
         expect(text).toContain("08:00-12:00 / 13:00-17:24");
         for (const forbidden of ["Capacidade nominal", "Desfalques de cobertura", "Escala de folgas", "Calendário:", "5x2", "F = Folga"]) expect(text).not.toContain(forbidden);
       } finally { await loading.destroy(); }

@@ -35,7 +35,7 @@ describe("workspace mode composition", () => {
     else expect(html).toContain('>Pessoas por horário</button>');
     const files = renderToStaticMarkup(<Publication workspace={workspace} validation={validation} dirty={false} busy={false} onPublish={vi.fn()} />);
     if (mode === "HOURS_ONLY") {
-      expect(files).toContain('<option value="hours" selected="">Referências de horários</option>');
+      expect(files).toContain('<option value="hours" selected="">Horários sem escala diária</option>');
       expect(files).not.toContain('value="rest"');
       expect(files).not.toContain('value="both"');
       expect(files).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);

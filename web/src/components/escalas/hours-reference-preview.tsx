@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
 import { sortEmployees } from "@/lib/escalas/order";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { panelClass } from "./controls";
@@ -40,12 +41,12 @@ function savedClockGroups(input: EscalaInput) {
 export function HoursReferencePreview({ input }: { input: EscalaInput }) {
   const groups = useMemo(() => savedClockGroups(input), [input]);
   return <section className={panelClass} aria-labelledby="escala-hour-references-title">
-    <h2 id="escala-hour-references-title" className={styles.sectionTitle}>Referências de horários</h2>
+    <h2 id="escala-hour-references-title" className={styles.sectionTitle}>{HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}</h2>
     <p className={styles.muted}>Nas datas de vigência, o horário salvo vale se houver trabalho. Nenhum dia de trabalho ou folga foi criado. A cobertura diária depende da grade.</p>
     <ul className="space-y-3">
       {groups.map(group => <li key={group.key} className="min-w-0 break-words border-t border-[color:var(--app-border)] pt-3 text-sm">
         <h3 className="font-semibold">{group.sector || "Setor não informado"} · {group.role || "Cargo não informado"}</h3>
-        {group.imported && <p><strong>Original importado (FPRE136):</strong> {group.imported}</p>}
+        {group.imported && <p><strong>Horário original do cadastro:</strong> {group.imported}</p>}
         {group.status && <p>{group.status}</p>}
         <SavedEmployeeClocks {...group.clocks} />
         <details><summary className={styles.disclosureTrigger}>{group.people.length} colaborador(es)</summary><ul>{group.people.map(person => <li key={person.id}>{person.name} · {person.registration}</li>)}</ul></details>

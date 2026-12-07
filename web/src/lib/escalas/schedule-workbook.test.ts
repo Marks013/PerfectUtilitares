@@ -393,21 +393,28 @@ describe("round trip do XLSX de planejamento", () => {
     expect(prepared.employees[0]).toMatchObject({ simulationDailyMinutes: 240 });
     expect(manualShiftAt(prepared.employees[0], date)).toBe(importedClock);
   });
-  it("ignora só o apêndice de horários íntegro e recusa marcações deslocadas para lá", async () => {
+  it.each([SCHEDULE_WORKBOOK_HOURS_APPENDIX, "Horários complementares (somente consulta)", "Horários considerados (somente consulta)"])("só ignora uma seção de consulta íntegra: %s", async title => {
     const source = fixture(), person = source.input.employees[0];
     source.input.employees.push({ ...person, id: "learner", registration: "0002", role: "AUX. DE SERVIÇOS EM SUPER" });
     source.input.assignments.push({ employeeId: "learner", date: "2026-12-15", kind: "WORK", shiftId: person.shiftIds[0] });
-    const book = exportEscalaXlsx(source, "both");
+    const book = changeGrid(exportEscalaXlsx(source, "both"), xml => xml.replace(SCHEDULE_WORKBOOK_HOURS_APPENDIX, title));
     const parsed = await readScheduleWorkbook(Buffer.from(book), source.input);
     expect(parsed.map(row => row.registration)).toEqual(["0001"]);
     const altered = changeGrid(book, xml => {
-      expect(xml).toContain(SCHEDULE_WORKBOOK_HOURS_APPENDIX);
+      expect(xml).toContain(title);
       const gridRow = xml.match(/<row r="5"[\s\S]*?<\/row>/)?.[0];
       if (!gridRow) throw new Error("Fixture sem registros na grade da Escala");
       const moved = gridRow.replace(/r="([A-Z]*)5"/g, (_, column) => 'r="' + column + '9"');
       return xml.replace(gridRow, "").replace("</sheetData>", moved + "</sheetData>");
     });
-    await expect(readScheduleWorkbook(altered, source.input)).rejects.toThrow(/Horários complementares/);
+    await expect(readScheduleWorkbook(altered, source.input)).rejects.toThrow(/horários somente para consulta/);
+  });
+
+  it("mostra as duas linhas de uma matrícula repetida sem aceitar a duplicata", async () => {
+    const source = fixture(), employee = source.input.employees[0];
+    source.input.employees.push({ ...employee, id: "duplicado" });
+    const bytes = Buffer.from(exportEscalaXlsx(source, "both"));
+    await expect(readScheduleWorkbook(bytes, source.input)).rejects.toThrow(/Linha 6: Matrícula repetida na linha 5/);
   });
 
   it("inclui referências não aplicadas no XLSX combinado sem criar dias de trabalho na importação", async () => {
@@ -426,7 +433,7 @@ describe("round trip do XLSX de planejamento", () => {
     expect(sheet[4].slice(5)).toEqual(["NP", "NP", "NP", "NP"]);
     const references = sheet.slice(appendix + 2);
     expect(references.map(row => row[1])).toEqual(["0001", "0001"]);
-    expect(references.every(row => String(row[4]).startsWith("Referência: "))).toBe(true);
+    expect(references.every(row => String(row[4]).includes("Desconsiderado no planejamento"))).toBe(true);
     expect(references.map(row => row[4])).toEqual([
       expect.stringContaining("08:00-12:00 / 13:00-17:00"),
       expect.stringContaining("09:00-13:00 / 14:00-18:00"),
@@ -460,6 +467,7 @@ describe("round trip do XLSX de planejamento", () => {
       ["Caixa", "0001", "Pessoa sintética", "Operador",
         expect.stringMatching(/08:00-12:00\nIntervalo: 12:00-12:15 \(pausa remunerada\)\nJornada: 04:15\nDatas: 15\/12\/2026/), null, null, null],
     ]);
+    expect(String(sheet[7][4])).not.toMatch(/desconsiderado|sem aplicação/i);
     const rows = await readScheduleWorkbook(bytes, input);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ rests: new Set([rest]), works: new Set([ordinaryDay]), paidBreakDates: new Set([paidDay]) });

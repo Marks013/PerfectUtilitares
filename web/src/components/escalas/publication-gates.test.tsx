@@ -102,7 +102,7 @@ describe("internal publication UI preserves permissions and explicit review", ()
     const html = render({ workspace });
     expect(html).toContain("Não representa presença diária nem cobertura garantida");
     expect(approval(html)).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
-    expect(html).toContain("Referências de horários");
+    expect(html).toContain("Horários sem escala diária");
   });
 });
 
@@ -198,7 +198,7 @@ describe("publication accessibility guidance", () => {
     reference.input.generationMode = "HOURS_ONLY";
     reference.input.assignments = [];
     const area = approval(render({ workspace: reference }));
-    expect(area).toContain("Referências de horários não representam uma escala diária");
+    expect(area).toContain("Os horários foram salvos, mas ainda não há uma escala diária para publicar.");
     expect(area).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
   });
 

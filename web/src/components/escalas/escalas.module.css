@@ -138,6 +138,9 @@
 .workbookChecks > li, .workbookIssueDetails { display: grid; gap: .25rem; min-inline-size: 0; line-height: 1.5; }
 .workbookErrorSummary, .workbookChecks > li, .workbookIssueDetails { overflow-wrap: anywhere; }
 .workbookErrorSummary { font-weight: 650; }
+.workbookErrorCategory { min-inline-size: 0; border: 1px solid var(--app-border); border-radius: .5rem; background: var(--app-surface); }
+.workbookErrorCategory > summary { padding-inline: .75rem; overflow-wrap: anywhere; }
+.workbookErrorCategory > div { display: grid; gap: .5rem; min-inline-size: 0; padding: 0 .75rem .75rem; }
 .workbookFooter { align-items: center; padding-block-start: .75rem; border-block-start: 1px solid var(--app-border); }
 @media (min-width: 40rem) {
   .workbookBody { padding: 1rem 1.25rem 1.25rem; }

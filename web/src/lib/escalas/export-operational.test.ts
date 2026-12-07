@@ -202,7 +202,7 @@ describe("lean operational files", () => {
     const rest = await readSheet(Buffer.from(exportEscalaXlsx(source, "rest")), "Escala");
     const combinedBytes = Buffer.from(exportEscalaXlsx(source, "both"));
     const combined = await readSheet(combinedBytes, "Escala");
-    const title = combined.findIndex(row => row[0] === "Horários complementares (somente consulta)");
+    const title = combined.findIndex(row => row[0] === "Detalhes de horários (somente consulta)");
     expect(title).toBeGreaterThan(4);
     expect(combined.slice(4, title).some(row => row[1] === "99")).toBe(false);
     const appendix = combined.slice(title + 2).find(row => row[1] === "99");

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { workbookHistoryDates } from "@/lib/escalas/dates";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
 import type { EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
@@ -129,7 +130,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const approvalGuidance = published
     ? canReopen ? "Esta revisão publicada permanece congelada. A reabertura cria um rascunho separado; as mudanças só valem após nova publicação." : "Esta é a revisão publicada da filial."
     : needsSync ? "Use “Atualizar somente o necessário” antes de confirmar a revisão."
-    : referencesOnly ? "Referências de horários não representam uma escala diária pronta para publicação."
+    : referencesOnly ? "Os horários foram salvos, mas ainda não há uma escala diária para publicar."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
     : busy || Boolean(exporting) ? "Conclua a operação em andamento antes de confirmar esta revisão."
@@ -201,7 +202,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       {canApplyCandidate && <button type="button" className={primaryClass} disabled={busy || Boolean(exporting)} onClick={onUseCandidate}>Usar proposta na grade</button>}
     </section>}
     {allowedFormats.length > 0 && <>
-      <Field label="Conteúdo do PDF e XLSX">{id => <select id={id} className={controlClass} disabled={Boolean(exporting) || hoursOnly} value={selectedMode} onChange={event => { const value = event.target.value as EscalaExportMode; if (onModeChange) onModeChange(value); else setLocalMode(value); }}>{!hoursOnly && <option value="rest">Somente escala de folgas</option>}<option value="hours">{referencesOnly ? "Referências de horários" : "Somente escala de horários"}</option>{!hoursOnly && <option value="both">Folgas e horários</option>}</select>}</Field>
+      <Field label="Conteúdo do PDF e XLSX">{id => <select id={id} className={controlClass} disabled={Boolean(exporting) || hoursOnly} value={selectedMode} onChange={event => { const value = event.target.value as EscalaExportMode; if (onModeChange) onModeChange(value); else setLocalMode(value); }}>{!hoursOnly && <option value="rest">Somente escala de folgas</option>}<option value="hours">{referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : "Somente escala de horários"}</option>{!hoursOnly && <option value="both">Folgas e horários</option>}</select>}</Field>
       {referencesOnly && <p className={styles.muted}>Arquivo de referências: ainda não há distribuição completa dos dias. Não representa presença diária nem cobertura garantida.</p>}
       <div className={styles.fileGrid}>{allowedFormats.map(format => {
         const file = files[format];

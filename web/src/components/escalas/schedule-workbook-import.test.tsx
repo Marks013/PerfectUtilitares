@@ -85,6 +85,23 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
   beforeEach(() => { ui.state.length = 0; ui.refs.length = 0; });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("orienta como trocar um arquivo incompatível e associa a mensagem ao campo", () => {
+    const onApplied = vi.fn();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("folgas.csv");
+    const html = render(onApplied);
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toContain('aria-describedby="workbook-test-help workbook-test-error"');
+    expect(html).toContain("Selecione a planilha baixada em Escalas.");
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+    selectFile("folgas.xlsx");
+    expect(render(onApplied)).not.toContain('aria-invalid="true"');
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
+  });
+
   it("reconfere os dados editados e aplica apenas o último conjunto confirmado", async () => {
     const onApplied = vi.fn();
     const commands: unknown[] = [];
@@ -190,10 +207,47 @@ describe("diagnósticos da importação de escala", () => {
       issues: Array.from({ length: 5 }, (_, index) => ({ line: index + 7, message: "Preencha o horário proposto." })),
     });
     const html = renderToStaticMarkup(<WorkbookError message="5 linhas precisam de ajuste antes de importar." diagnostics={diagnostics} />);
-    expect(html).toMatch(/<details[^>]*><summary[^>]*>Ver correções em 5 linhas/);
-    expect(html).toContain("Linha 7");
-    expect(html).toContain("Linha 11");
-    expect(html.match(/Preencha o horário proposto/g)).toHaveLength(5);
+    expect(html).toMatch(/<details[^>]*open=""[^>]*><summary[^>]*>Dados da planilha · 5 linhas/);
+    expect(html).toContain("Linhas 7 a 11");
+    expect(html.match(/Preencha o horário proposto/g)).toHaveLength(1);
+  });
+
+  it("recolhe ocorrências individuais longas sem ocultar a categoria e sua contagem", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: Array.from({ length: 6 }, (_, index) => ({ line: index + 7, message: `Ajuste o horário ${index + 1}.` })),
+    });
+    const html = renderToStaticMarkup(<WorkbookError message="Confira a planilha." diagnostics={diagnostics} />);
+    expect(html).toMatch(/<details[^>]*open=""[^>]*><summary[^>]*>Dados da planilha · 6 linhas/);
+    expect(html).toMatch(/<details class="[^"]+"><summary[^>]*>Ver 6 linhas com ocorrências individuais/);
+    expect(html).toContain("Ajuste o horário 6.");
+  });
+
+  it("mostra uma orientação por problema sem misturar as datas de linhas diferentes", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: [[7, "2026-12-15"], [9, "2026-12-16"]].map(([line, date]) => ({
+        line,
+        message: "Marcação não reconhecida.",
+        checks: [{ source: "FILE", title: "Marcação não reconhecida", message: "Use uma marcação válida.", action: "Confira a legenda.", column: "Calendário", dates: [date] }],
+      })),
+    });
+    const html = renderToStaticMarkup(<WorkbookError message="A planilha precisa de correção." diagnostics={diagnostics} />);
+    expect(html).toContain("<strong>Linha 7</strong> · 15/12/2026");
+    expect(html).toContain("<strong>Linha 9</strong> · 16/12/2026");
+    expect(html).toContain("Coluna: Calendário");
+    expect(html.match(/Confira a legenda\./g)).toHaveLength(1);
+  });
+
+  it("agrupa duas ocorrências da mesma correção em uma linha", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: ["2026-12-15", "2026-12-19"].map(date => ({
+        line: 7,
+        message: "Marcação não reconhecida.",
+        checks: [{ source: "FILE", title: "Marcação não reconhecida", message: "Use uma marcação válida.", dates: [date] }],
+      })),
+    });
+    const html = renderToStaticMarkup(<WorkbookError message="Confira a linha 7." diagnostics={diagnostics} />);
+    expect(html).toContain("<strong>Linha 7</strong> · 15/12/2026, 19/12/2026");
+    expect(html.match(/Use uma marcação válida\./g)).toHaveLength(1);
   });
 
   it("mostra linha sem marcação como aviso de conferência", () => {
@@ -241,7 +295,7 @@ describe("diagnósticos da importação de escala", () => {
     expect(html).not.toContain('role="alert"');
   });
 
-  it("conserva o alerta do servidor e mostra todos os motivos junto à linha com origem, datas e ação", () => {
+  it("conserva o alerta do servidor e separa as causas com origem, datas e ação", () => {
     const message = "Confira uma linha e a cobertura da filial.";
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
       general: [{ source: "RULE", title: "Cobertura", message: "Falta um caixa na abertura.", action: "Confira a equipe da manhã." }],
@@ -259,7 +313,9 @@ describe("diagnósticos da importação de escala", () => {
     const html = renderToStaticMarkup(<WorkbookError message={message} diagnostics={diagnostics} />);
 
     expect(html).toMatch(/role="alert" tabindex="-1">Confira uma linha e a cobertura da filial/);
-    expect(html.match(/Linha 26/g)).toHaveLength(1);
+    expect(html.match(/Linha 26/g)).toHaveLength(3);
+    expect(html.match(/<details\b[^>]* open=""/g)).toHaveLength(1);
+    expect(html).toMatch(/Dados da planilha · 1 linha[\s\S]*Regras da escala · 1 linha[\s\S]*Marcações já salvas · 1 linha/);
     expect(html).toContain("Histórico do rascunho · 06/12/2026, 13/12/2026");
     expect(html).toContain("Regra da escala");
     expect(html).toContain("Planilha");
@@ -289,7 +345,7 @@ describe("diagnósticos da importação de escala", () => {
     }
   });
 
-  it("mostra erros de etapas diferentes juntos e na ordem das linhas da planilha", () => {
+  it("separa origens diferentes mesmo quando elas apontam para a mesma linha", () => {
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [
       { line: 19, message: "O horário não cabe na jornada.", source: "RULE" },
       { line: 8, message: "Use T ou F nesta célula.", source: "FILE", checks: [{
@@ -300,6 +356,6 @@ describe("diagnósticos da importação de escala", () => {
     const html = renderToStaticMarkup(<WorkbookError message="Confira as linhas abaixo." diagnostics={diagnostics} />);
 
     expect(html).toMatch(/Linha 8[\s\S]*15\/12\/2026[\s\S]*Linha 19[\s\S]*O horário não cabe[\s\S]*Confira a folga fixa/);
-    expect(html.match(/Linha 19/g)).toHaveLength(1);
+    expect(html.match(/Linha 19/g)).toHaveLength(2);
   });
 });

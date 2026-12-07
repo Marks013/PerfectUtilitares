@@ -187,7 +187,8 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
           issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek || alternate !== undefined ? undefined : required);
         }
         try {
-          const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, mixedWeek);
+          const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, mixedWeek,
+            { person, fixedClock: shifts.get(person.fixedImportedShiftId ?? "") });
           issues.push(...referenceNotices(checks).filter(entry => entry.severity === "ERROR" && !["CLOSED_DATE", "HOLIDAY_WORK", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE"].includes(entry.code)));
         } catch { issue("CIVIL_TIME_INVALID", "O turno manual não pôde ser conferido no fuso desta data.", date); }
       }

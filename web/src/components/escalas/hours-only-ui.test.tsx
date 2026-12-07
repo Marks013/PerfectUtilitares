@@ -59,7 +59,7 @@ describe("hours-only scope and relevant controls", () => {
     const input = fixture();
     const workspace: EscalaWorkspace = { id: "plan", revision: 1, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-11-12", input, validation };
     const html = renderToStaticMarkup(<Publication workspace={workspace} validation={validation} dirty={false} busy={false} mode="both" onPublish={vi.fn()} />);
-    expect(html).toContain('<option value="hours" selected="">Referências de horários</option>');
+    expect(html).toContain('<option value="hours" selected="">Horários sem escala diária</option>');
     expect(html).not.toContain('value="rest"'); expect(html).not.toContain('value="both"');
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
@@ -83,7 +83,7 @@ describe("hours-only scope and relevant controls", () => {
     const roster = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock={false} mode="both" onChange={vi.fn()} />);
     expect(roster).not.toContain('value="rest"'); expect(roster).not.toContain('value="both"');
     const references = renderToStaticMarkup(<HoursReferencePreview input={input} />);
-    expect(references).toContain("Referências de horários"); expect(references).not.toContain("Revisar dia");
+    expect(references).toContain("Horários sem escala diária"); expect(references).not.toContain("Revisar dia");
     expect(references).toContain("Nenhum dia de trabalho ou folga foi criado");
   });
   it("shows the imported, standard and dated saved clocks independently to operators and administrators", () => {
@@ -104,7 +104,7 @@ describe("hours-only scope and relevant controls", () => {
       branches: [{ code: "11", label: "Loja", capabilities: ["workspace.read"] }] } as const;
     for (const view of [preview, team]) {
       for (const html of [renderToStaticMarkup(view), renderMarkup(<EscalaAccessProvider value={operator}>{view}</EscalaAccessProvider>)]) {
-        expect(html).toMatch(/(?:Original importado \(FPRE136\)|Referência FPRE136 \(original importado\)):.*07:00 11:00 12:00 16:00/);
+        expect(html).toMatch(/(?:Horário original do cadastro|Referência FPRE136 \(original importado\)):.*07:00 11:00 12:00 16:00/);
         expect(html).toMatch(/Horário padrão:<\/strong> 08:00–12:00/);
         expect(html).toContain("Alterações de horário salvas");
         expect(html).toMatch(/<time dateTime="2026-11-12">12\/11\/2026<\/time> a <time dateTime="2026-11-15">15\/11\/2026<\/time> · 10:00–14:00/);

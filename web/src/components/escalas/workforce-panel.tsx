@@ -6,14 +6,16 @@ import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import { ImportDiagnostics } from "./import-diagnostics";
 import {
-  applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce,
+  applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, WorkforceRequestFeedbackError,
   type WorkforceAbsence, type WorkforceChange, type WorkforceImportPreview, type WorkforceImportPurpose,
   type WorkforceEmployeeDetails, type WorkforceEmployeeSex, type WorkforceMutation, type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
 } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 
-type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; onChanged?: () => void | Promise<void> };
+type FocusRequest = { registration?: string };
+type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; focusRequest?: FocusRequest; onChanged?: () => void | Promise<void> };
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
@@ -30,14 +32,16 @@ function EmployeeSexOptions() {
 export function EscalaWorkforcePanel(props: PanelProps) {
   const access = useEscalaClientAccess();
   const branchCode = canonicalBranchCode(props.branchCode);
-  const canChangeShift = canDisplayEscalaAction(access, "employee.manage", branchCode) && canDisplayEscalaAction(access, "shift.manage", branchCode);
+  const canEditPeople = canDisplayEscalaAction(access, "employee.manage", branchCode);
+  const canChangeShift = canEditPeople && canDisplayEscalaAction(access, "shift.manage", branchCode);
   const canAddBranchShifts = Boolean(props.canAddBranchShifts && isEscalaAdministrator(access));
   const canEditSex = isEscalaAdministrator(access) && canDisplayEscalaAction(access, "settings.manage", branchCode);
   return branchCode ? <BranchWorkforcePanel key={`${branchCode}:${canChangeShift}:${canAddBranchShifts}:${canEditSex}`}
-    {...props} branchCode={branchCode} canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} canEditSex={canEditSex} /> : null;
+    {...props} branchCode={branchCode} focusRequest={canEditPeople ? props.focusRequest : undefined}
+    canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} canEditSex={canEditSex} /> : null;
 }
 
-function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex }:
+function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex, focusRequest }:
   PanelProps & { canChangeShift: boolean; canEditSex: boolean }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loading, setLoading] = useState(true);
@@ -50,6 +54,9 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   const reader = useRef<AbortController | null>(null);
   const writer = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const panel = useRef<HTMLDetailsElement>(null);
+  const picker = useRef<HTMLSelectElement>(null);
+  const handledFocus = useRef<FocusRequest | null>(null);
   const createSection = useRef<HTMLDetailsElement>(null);
   const personHeading = useRef<HTMLHeadingElement>(null);
   const focusRegistration = useRef<string | null>(null);
@@ -146,6 +153,28 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
   const operationsKey = JSON.stringify([registration, person?.dismissedFrom, absences.map(({ startDate, endDate, source }) => [startDate, endDate, source])]);
   const branchShifts = snapshot?.catalogs.find(item => item.branchCode === branchCode)?.shifts ?? [];
   useEffect(() => {
+    if (focusRequest && panel.current) panel.current.open = true;
+  }, [focusRequest]);
+  useEffect(() => {
+    if (!focusRequest || handledFocus.current === focusRequest || disabled || !snapshot) return;
+    handledFocus.current = focusRequest;
+    const requested = focusRequest.registration;
+    if (requested && snapshot.people.some(item => item.employee.registration === requested)) {
+      if (registration === requested) personHeading.current?.focus();
+      else {
+        focusRegistration.current = requested;
+        setRegistration(requested);
+      }
+    } else {
+      if (requested) {
+        setRegistration("");
+        setNotice("Este cadastro não está na Base de pessoal desta filial. Confira a lista de colaboradores.");
+      }
+      if (snapshot.people.length) picker.current?.focus();
+      else panel.current?.querySelector("summary")?.focus();
+    }
+  }, [disabled, focusRequest, registration, snapshot]);
+  useEffect(() => {
     if (person?.employee.registration !== focusRegistration.current) return;
     personHeading.current?.focus();
     focusRegistration.current = null;
@@ -157,7 +186,7 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
     setRegistration(registration);
   }
 
-  return <details className={panelClass} aria-busy={busy || loading}>
+  return <details ref={panel} className={panelClass} aria-busy={busy || loading}>
     <summary className={styles.disclosureTrigger}>Base de pessoal · filial {branchCode}</summary>
     <div className={styles.stackSmall}>
       <p className={styles.muted}>Colaboradores e afastamentos da filial são usados nos rascunhos em todos os meses. Alterações não modificam publicações anteriores.</p>
@@ -168,7 +197,7 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
       <div className={styles.actions}><button type="button" className={buttonClass} disabled={loading || busy} onClick={() => void refresh()}>Atualizar base da filial</button></div>
       {snapshot && <>
         <Field label="Colaborador da filial">
-          {id => <select id={id} className={controlClass} value={registration} disabled={disabled || !people.length} onChange={event => setRegistration(event.target.value)}>
+          {id => <select ref={picker} id={id} className={controlClass} value={registration} disabled={disabled || !people.length} onChange={event => setRegistration(event.target.value)}>
             <option value="">{people.length ? "Selecione para abrir a ficha" : "Nenhum colaborador cadastrado"}</option>
             {people.map(item => <option key={item.employee.registration} value={item.employee.registration}>
               {item.employee.name} · {item.employee.registration}{item.dismissedFrom ? " · Desligado" : item.listed === false ? " · Fora da lista atual" : ""}
@@ -363,24 +392,26 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const [needsReview, setNeedsReview] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error>();
   const requestRef = useRef<AbortController | null>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const fileId = useId();
   const disabled = Boolean(busy);
   useEffect(() => () => requestRef.current?.abort(), []);
-  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
-  const run = async <T,>(label: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> => {
+  useEffect(() => {
+    if (error) (errorRef.current?.querySelector<HTMLElement>("[data-import-blockers]") ?? errorRef.current)?.focus();
+  }, [error]);
+  const run = async <T,>(label: string, fallback: string, operation: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> => {
     if (requestRef.current) return undefined;
     const request = new AbortController();
     requestRef.current = request;
-    setBusy(label); setNotice(""); setError("");
+    setBusy(label); setNotice(""); setError(undefined);
     try {
       const result = await operation(request.signal);
       return request.signal.aborted ? undefined : result;
     } catch (cause) {
-      if (!request.signal.aborted) setError(describeError(cause));
+      if (!request.signal.aborted) setError(cause instanceof WorkforceRequestFeedbackError ? cause : new Error(fallback));
     } finally {
       if (requestRef.current === request && !request.signal.aborted) {
         requestRef.current = null;
@@ -399,16 +430,19 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const missingDetails = matchedReview?.preview.missingEmployeeDetails ?? [];
   const detailsForReview = matchedReview ? detailRows : [];
   const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
+  const demographicsWithoutMatch = review?.purpose === "DEMOGRAPHICS" && review.preview.matchedCount === 0;
   const requiresRemovals = Boolean(currentReview?.preview.requiresRemovalConfirmation);
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
   const missingRegistrations = Boolean(currentReview?.preview.missingRegistrations?.some(row => !row.resolved));
   const canApply = Boolean(currentReview?.preview.canApply && currentReview.preview.changed
     && hasRemovalImpact && !missingDetails.length && !missingRegistrations);
-  useEffect(() => { if (review) previewRef.current?.focus(); }, [review]);
+  useEffect(() => {
+    if (review) (previewRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-import-blockers]") ?? previewRef.current)?.focus();
+  }, [review]);
 
   function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
   function resetDetails() { setEmployeeDetails({}); setDetailRows([]); }
-  function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); }
+  function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); setError(undefined); setNotice(""); }
   function updateDetails(row: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">,
     change: Pick<WorkforceEmployeeDetails, "activeFrom" | "sex">) {
     const { branchCode, registration } = row;
@@ -422,7 +456,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     if (disabled || !file) return;
     resetConfirmations();
     setNeedsReview(true);
-    const result = await run("Conferindo arquivo da empresa…", signal => previewWorkforceImport(file, purpose, submitted, signal,
+    const result = await run("Conferindo arquivo da empresa…", "Não foi possível conferir o arquivo. Tente novamente. Nenhuma alteração foi solicitada.", signal => previewWorkforceImport(file, purpose, submitted, signal,
       { sourceCompanyCode, employeeDetails: submittedDetails }));
     if (result) {
       setReview({ file, purpose, corrections: submitted, employeeDetails: submittedDetails, sourceCompanyCode, preview: result });
@@ -439,7 +473,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     const { file, purpose, corrections, preview, sourceCompanyCode, employeeDetails } = currentReview;
     resetConfirmations();
     setReview(undefined);
-    const result = await run("Aplicando importação da empresa…", signal => applyWorkforceImport(file, purpose, corrections, preview, signal,
+    const result = await run("Aplicando importação da empresa…", "Não foi possível confirmar se a importação foi salva. Atualize a base para conferir antes de tentar novamente.", signal => applyWorkforceImport(file, purpose, corrections, preview, signal,
       { sourceCompanyCode, employeeDetails, confirmRemovals: confirmedRemovals }));
     if (!result) return;
     resetDetails();
@@ -454,7 +488,11 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     <div className={styles.stackSmall}>
     <p className={styles.muted}>Envie um relatório da empresa vinculada, com uma ou várias filiais, independentemente da filial aberta. Confira as filiais na prévia antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
     {busy && <p role="status">{busy}</p>}
-    {error && <p ref={errorRef} tabIndex={-1} role="alert" className={styles.errorText}>{error}</p>}
+    {error && <div ref={errorRef} tabIndex={-1} className={styles.feedbackFocus}>
+      {error instanceof WorkforceImportFeedbackError
+        ? <ImportDiagnostics diagnostics={error.issues} blocking />
+        : <p role="alert" className={styles.errorText}>{error.message}</p>}
+    </div>}
     {notice && <p role="status" className={styles.muted}>{notice}</p>}
     <form className={styles.stackSmall} onSubmit={preview}>
       <div className={styles.formGrid}>
@@ -471,14 +509,20 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         }} />}</Field>
         {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>
           <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={typedCompanyCode} disabled={disabled} onChange={event => {
-            setTypedCompanyCode(event.target.value); resetDetails(); resetConfirmations(); setNeedsReview(true);
+            setTypedCompanyCode(event.target.value); resetDetails(); resetConfirmations(); setNeedsReview(true); setError(undefined);
           }} />}
         </Field>}
       </div>
       {review && <div ref={previewRef} tabIndex={-1} className={styles.feedback}>
         <h3 className={styles.sectionTitle}>Prévia da importação</h3>
-        <p>Revisão {review.preview.revision} · {review.preview.rowCount} registro(s){review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.</p>
-        {ignoredAttendanceRows > 0 && <p>{ignoredAttendanceRows} {ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações.</p>}
+        <p>Revisão {review.preview.revision} · {review.preview.rowCount} {review.preview.rowCount === 1 ? "registro" : "registros"}{review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.</p>
+        {demographicsWithoutMatch && <ImportDiagnostics blocking diagnostics={[
+          { message: "Nenhuma matrícula do relatório foi encontrada na mesma filial. Confira as filiais e matrículas na base de pessoal e exporte o FPRE129 novamente." },
+        ]} />}
+        <ImportDiagnostics diagnostics={[
+          ...(ignoredAttendanceRows ? [{ message: `${ignoredAttendanceRows} ${ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não indica afastamento de dia inteiro nessas linhas.` }] : []),
+          ...(review.purpose === "DEMOGRAPHICS" && !demographicsWithoutMatch && review.preview.unmatchedCount ? [{ message: `${review.preview.unmatchedCount} ${review.preview.unmatchedCount === 1 ? "registro não encontrou" : "registros não encontraram"} matrícula na mesma filial. Confira o cadastro se esperava atualizar essas pessoas.` }] : []),
+        ]} />
         {review.preview.branchCodes?.length ? <p>Filiais no arquivo: {review.preview.branchCodes.join(", ")}.</p> : null}
         {review.purpose === "DEMOGRAPHICS" && review.preview.matchedCount !== undefined &&
           <p>{review.preview.matchedCount} encontrados na base · {review.preview.updatedCount ?? 0} a atualizar · {review.preview.unmatchedCount ?? 0} sem correspondência.</p>}
@@ -495,8 +539,9 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           </li>)}
         </ul> : null}
         {review.preview.missingRegistrations?.length ? <div className={styles.formGrid}>{review.preview.missingRegistrations.map(row =>
-          <Field key={row.line} label={`Matrícula da linha ${row.line}${row.name ? ` · ${row.name}` : ""}`} hint={row.branchCode ? `Filial ${row.branchCode}.` : undefined}>
-            {id => <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={corrections[row.line] ?? ""} disabled={disabled} onChange={event => {
+          <Field key={row.line} label={`Matrícula da linha ${row.line}${row.name ? ` · ${row.name}` : ""}`} hint={row.branchCode ? `Filial ${row.branchCode}.` : undefined}
+            error={!row.resolved && !corrections[row.line]?.trim() ? "Informe a matrícula oficial, incluindo os zeros à esquerda." : undefined}>
+            {(id, a11y) => <input {...a11y} id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={corrections[row.line] ?? ""} disabled={disabled} onChange={event => {
               const registration = event.target.value;
               setCorrections(previous => ({ ...previous, [row.line]: registration })); resetDetails(); resetConfirmations();
             }} />}
@@ -510,12 +555,12 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
             const detail = employeeDetails[key];
             return <fieldset key={key} className={styles.formGrid} disabled={disabled}>
               <legend>{row.name} · Filial {row.branchCode} · Matrícula {row.registration}</legend>
-              {row.needsSex && <Field label="Sexo cadastral">
-                {id => <select id={id} className={controlClass} required value={detail?.sex ?? ""}
+              {row.needsSex && <Field label="Sexo cadastral" error={!detail?.sex ? "Informe o sexo cadastral registrado no RH." : undefined}>
+                {(id, a11y) => <select {...a11y} id={id} className={controlClass} required value={detail?.sex ?? ""}
                   onChange={event => updateDetails(row, { sex: parseSex(event.target.value) })}><EmployeeSexOptions /></select>}
               </Field>}
-              {row.needsAdmission && <Field label="Data de admissão">
-                {id => <input id={id} className={controlClass} type="date" min="1900-01-01" max="2099-12-31" required
+              {row.needsAdmission && <Field label="Data de admissão" error={!detail?.activeFrom ? "Informe a data de admissão registrada no RH." : undefined}>
+                {(id, a11y) => <input {...a11y} id={id} className={controlClass} type="date" min="1900-01-01" max="2099-12-31" required
                   value={detail?.activeFrom ?? ""} onChange={event => updateDetails(row, { activeFrom: event.target.value || undefined })} />}
               </Field>}
             </fieldset>;
@@ -523,7 +568,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         </div>}
         {!currentReview && <p role="status">Os dados mudaram. Clique em Conferir arquivo para atualizar a prévia.</p>}
         {currentReview && missingRegistrations && <p role="status">Preencha as matrículas oficiais nas linhas indicadas, incluindo os zeros à esquerda, e confira novamente.</p>}
-        {currentReview && !review.preview.changed && !missingDetails.length && !missingRegistrations && <p>Nenhuma alteração encontrada.</p>}
+        {currentReview && !review.preview.changed && !demographicsWithoutMatch && !missingDetails.length && !missingRegistrations && <p>Nenhuma alteração encontrada.</p>}
         {!hasRemovalImpact && <p role="alert">Não foi possível listar quem sairia da equipe em cada filial. Confira novamente antes de confirmar.</p>}
       </div>}
       <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>

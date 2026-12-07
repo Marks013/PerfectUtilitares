@@ -3,6 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EscalaError } from "./errors";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 import { dayOfWeek } from "./dates";
 import { rosterPdfColor } from "./roster-colors";
 import { escalaDateLabel, escalaDuration } from "./presentation";
@@ -315,7 +316,7 @@ export async function exportOperationalReportPdf(model: OperationalReportModel):
       title = section === "variants" ? "Horários por setor e cargo" : OPERATIONAL_REPORT_SECTION_LABELS[section];
       if (section === "presence") title += " | " + civilDate(model.options.date ?? "");
       newPage();
-      if (model.referencesOnly) paragraph("Referências de horários, sem grade diária.");
+      if (model.referencesOnly) paragraph(`${HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}. Nenhum dia de trabalho ou folga foi atribuído.`);
       if (section === "summary") {
         paragraph("Cada colaborador é contado uma vez por dia, conforme sua situação na escala. Plantões e jornadas sem horário definido não entram no cálculo de presença por horário.");
         const days = model.operations.days;

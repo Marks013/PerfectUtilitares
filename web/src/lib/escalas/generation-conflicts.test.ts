@@ -67,6 +67,22 @@ function lockedLongTurn(month = "2027-01"): EscalaInput {
 }
 
 describe("necessary generation conflicts", () => {
+  it("points to the separate meal rule for a preserved FPRE136 partial clock", () => {
+    const input = fixture();
+    input.demands = [];
+    input.generationMode = "REST_ONLY";
+    input.simulation = true;
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    input.shifts = [{ id: "short", name: "6h", segments: [{ kind: "WORK", start: 420, end: 780 }] }];
+    input.employees[0] = { ...input.employees[0], shiftIds: ["short"], fixedImportedShiftId: "short", simulationDailyMinutes: 360,
+      sourceSchedule: { report: "FPRE136", code: "1", description: "Original", weekday: "00:00-00:00 / 07:00-13:00", saturday: "00:00-00:00" } };
+    expect(findGenerationConflicts(input)).toEqual([expect.objectContaining({
+      code: "IMPORTED_PARTIAL_MEAL_REQUIRED", target: "rules", employeeId: "p1", message: expect.stringContaining("Intervalos de jornadas curtas"),
+    })]);
+    input.policy.allowShortMealSimulation = true;
+    expect(findGenerationConflicts(input)).toEqual([]);
+  });
+
   it("proves required coverage above the available weekly hours without blaming locks", () => {
     const input = fixture(), before = JSON.stringify(input);
     expect(findGenerationConflicts(input)).toEqual([expect.objectContaining({ code: "COVERAGE_WEEKLY_CAPACITY", target: "coverage", sector: "Loja", role: "Repositor", message: expect.stringContaining("56h00") })]);

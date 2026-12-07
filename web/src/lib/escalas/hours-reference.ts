@@ -180,7 +180,8 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
         if (manualShiftAt(person, date) && manualShiftAt(person, date) !== id) continue;
         try {
           const journey = workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: id }, shift);
-          issues.push(...validateJourney(input, journey, undefined, usesMixed42Week(input, person, date)).filter(issue => !calendarCodes.has(issue.code)));
+          issues.push(...validateJourney(input, journey, undefined, usesMixed42Week(input, person, date),
+            { person, fixedClock: shifts.get(person.fixedImportedShiftId ?? "") }).filter(issue => !calendarCodes.has(issue.code)));
         } catch {
           issues.push({ code: "CIVIL_TIME_INVALID", severity: "ERROR", employeeId: person.id, message: "O horário de referência não pôde ser conferido. Revise entrada, intervalo e saída." });
         }

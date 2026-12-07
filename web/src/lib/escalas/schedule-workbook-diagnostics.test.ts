@@ -18,7 +18,7 @@ describe("diagnóstico da importação de Escalas", () => {
     const result = scheduleWorkbookDiagnosticsSchema.parse(scheduleWorkbookConflictDetails(input, issues, line));
     expect(result.issues).toHaveLength(1);
     expect(result.issues[0].checks).toEqual([{ source: "RULE", title: "Saída depois do fechamento", message,
-      action: expect.stringContaining("Horário proposto"), dates }]);
+      action: expect.stringContaining("Horário proposto"), column: "Horário proposto", dates }]);
   });
 
   it("mantém a ocorrência mais longa e mostra quando a sequência começa no histórico", () => {

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { escalaInputSchema } from "./schema";
 import { generationScenarioBasis, validateHoursReferences } from "./hours-reference";
+import { matchesRestOnlyReferences } from "./generation-references";
+import { validateJourney, workJourney } from "./validation-time";
+import { validateEscalaProposal } from "./validation";
 
 function fixture() {
   const input = newInput("08", "Filial sintética", "2027-01", 42);
@@ -20,6 +23,39 @@ function fixture() {
 }
 
 describe("clock validation hardening", () => {
+  it("preserves only the exact recorded partial FPRE136 clock without relaxing pause or publication rules", () => {
+    const input = fixture();
+    input.branchCode = "01";
+    input.generationMode = "REST_ONLY";
+    input.simulation = true;
+    const shift = { ...input.shifts[0], segments: [{ kind: "WORK" as const, start: 420, end: 780 }] };
+    input.shifts = [shift];
+    const person = { ...input.employees[0], simulationDailyMinutes: 360, fixedImportedShiftId: shift.id, sourceSchedule: {
+      report: "FPRE136" as const, code: "01", description: "Horário parcial original",
+      weekday: "07:00-13:00 / 00:00-00:00", saturday: "00:00-00:00 / 00:00-00:00",
+    } };
+    input.employees = [person];
+    const day = { employeeId: person.id, date: "2027-01-12", kind: "WORK" as const, shiftId: shift.id };
+    const checks = (worker: typeof person, clock = shift) => validateJourney(input, workJourney(day, clock), undefined, false,
+      { person: worker, fixedClock: shift });
+    expect(checks(person).map(issue => issue.code)).toEqual(["MEAL_INTERVAL"]);
+    input.policy.allowShortMealSimulation = true;
+    expect(checks(person)).toEqual([expect.objectContaining({ code: "SIMULATION_SHORT_MEAL_FLEX", severity: "PENDING" })]);
+    expect(validateEscalaProposal({ ...input, assignments: [day] }).issues.some(issue => issue.code === "TURNO_WORK_BLOCK_LIMIT")).toBe(false);
+    expect(matchesRestOnlyReferences(input, [day])).toBe(true);
+    const other = { ...shift, id: "other" };
+    expect(checks(person, other).map(issue => issue.code)).toContain("TURNO_WORK_BLOCK_LIMIT");
+    expect(checks({ ...person, manualShiftByDate: { [day.date]: other.id } } as typeof person, other).map(issue => issue.code))
+      .not.toContain("TURNO_WORK_BLOCK_LIMIT");
+    const moved = { ...other, segments: [{ kind: "WORK" as const, start: 421, end: 781 }] };
+    expect(checks({ ...person, manualShiftByDate: { [day.date]: moved.id } } as typeof person, moved).map(issue => issue.code))
+      .toContain("TURNO_WORK_BLOCK_LIMIT");
+    expect(checks({ ...person, sourceSchedule: { ...person.sourceSchedule, weekday: "07:00-13:00 / 14:00-16:24" } })
+      .map(issue => issue.code)).toContain("TURNO_WORK_BLOCK_LIMIT");
+    input.simulation = false;
+    expect(checks(person).map(issue => issue.code)).toEqual(["MEAL_INTERVAL"]);
+  });
+
   it("requires explicit classification for the entire span between work segments", () => {
     const input = fixture();
     expect(escalaInputSchema.safeParse(input).success).toBe(true);

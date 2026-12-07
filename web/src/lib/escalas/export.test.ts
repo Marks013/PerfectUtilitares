@@ -127,15 +127,15 @@ describe("hours references without daily attendance", () => {
     expect(workbook).toContain('name="Horarios"');
     for (const name of ["Escala", "Capacidade", "Desfalques"]) expect(workbook).not.toContain(`name="${name}"`);
     const rows = await readSheet(bytes, "Horarios");
-    expect(rows[1][0]).toContain("Referências de horários");
-    expect(rows[2][0]).toContain("sem grade diária");
+    expect(rows[1][0]).toContain("Horários sem escala diária");
+    expect(rows[2][0]).toContain("Nenhum dia de trabalho ou folga foi atribuído");
     expect(rows.slice(4).map(row => exportedDurationMinutes(row[7]))).toEqual([480, 480, 540]);
     expect(rows.slice(4).map(row => row[6])).toEqual(["11:00-12:00", "12:00-13:00", "12:00-15:00"]);
     expect(rows.slice(4).map(row => row[5])).toEqual(["07:00-11:00 / 12:00-16:00", "08:00-12:00 / 13:00-17:00", "08:00-12:00 / 15:00-20:00"]);
     const pages = await pdfContent(await exportEscalaPdf(workspace));
     const text = pages.flat().map(item => item.str).join(" ");
-    expect(text).toContain("Referências de horários");
-    expect(text).toContain("sem grade diária");
+    expect(text).toContain("Horários sem escala diária");
+    expect(text).toContain("Nenhum dia de trabalho ou folga foi atribuído");
     expect(text).toContain("08:00-12:00 / 15:00-20:00");
     for (const forbidden of ["Capacidade nominal", "Desfalques de cobertura", "Escala de folgas", "Calendário:", "5x2", "F = Folga", "Aplicação nas semanas"]) expect(text).not.toContain(forbidden);
     expect(JSON.stringify(workspace.input)).toBe(original);
@@ -686,7 +686,7 @@ describe("separate rest and hourly exports", () => {
     if (mode === "hours") {
       const rows = await readSheet(Buffer.from(bytes), "Horarios");
       const excludedReference = rows.find(row => row[1] === "0003");
-      expect(excludedReference?.slice(5, 7)).toEqual(["08:00-12:00 / 13:00-17:00 — Referência importada (FPRE136)", "12:00-13:00"]);
+      expect(excludedReference?.slice(5, 7)).toEqual(["08:00-12:00 / 13:00-17:00 — Horário original desconsiderado no planejamento", "12:00-13:00"]);
       expect(exportedDurationMinutes(excludedReference?.[7])).toBe(480);
       expect(workspace.input.assignments.filter(row => row.employeeId === "excluded")).toEqual([]);
       const work = rows.find((row) => row[1] === "0001" && row[4] === "T02");

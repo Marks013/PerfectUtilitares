@@ -77,7 +77,7 @@ export function VacationReportDownload(report: VacationReportContext) {
 
   return <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby={heading}>
     <h3 id={heading} className={styles.sectionTitle}>Possíveis datas para iniciar férias</h3>
-    <p className={styles.muted}>O PDF reúne as datas sugeridas por colaborador e setor para o período da revisão salva {report.workspace.revision}.</p>
+    <p className={styles.muted}>O PDF lista datas sugeridas e resume restrições e pendências por colaborador e setor, na revisão salva {report.workspace.revision}. A consulta não avalia a cobertura da equipe.</p>
     <div className={styles.inlineActions}>
       <button type="button" className={primaryClass} disabled={disabled} onClick={() => { if (!disabled) void download(); }}>
         {exporting ? "Preparando PDF da equipe…" : "Baixar PDF da equipe"}

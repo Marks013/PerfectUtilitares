@@ -72,6 +72,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
     message: storeClosingIssueMessage(input, shifts.get(day.shiftId ?? "")),
   });
   const mixedPeople = new Map(input.employees.filter(person => usesMixed42(input, person)).map(person => [person.id, person]));
+  const peopleById = new Map(input.employees.map(person => [person.id, person]));
   if (input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length) issues.push({
     code: "MIXED_42_SIMULATION", severity: "PENDING",
     message: "Jornada mista para negociação: 3 dias de 8h e 2 de 9h com intervalo de 3h nos dias longos. Use como rascunho; esta opção não confirma o acordo nem libera a publicação.",
@@ -118,7 +119,9 @@ export function validateEscala(rawInput: EscalaInput, options: {
       addEmployeeEntry(journeysByEmployee, assignment.employeeId, journey);
       if (assignment.date >= input.startDate && assignment.date <= input.endDate && !excludedByWorkbook(assignment.date)) {
         const mixed = mixedPeople.get(assignment.employeeId);
-        issues.push(...validateJourney(input, journey, toAbsoluteMinute, Boolean(mixed && usesMixed42Week(input, mixed, assignment.date))));
+        const person = peopleById.get(assignment.employeeId);
+        issues.push(...validateJourney(input, journey, toAbsoluteMinute, Boolean(mixed && usesMixed42Week(input, mixed, assignment.date)),
+          { person, fixedClock: shifts.get(person?.fixedImportedShiftId ?? "") }));
       }
       else if ((assignment.date < input.startDate || excludedByWorkbook(assignment.date))
         && journey.occupiedDates.some(day => day >= input.startDate && day <= input.endDate && !excludedByWorkbook(day))) {

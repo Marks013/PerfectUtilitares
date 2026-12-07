@@ -2,6 +2,7 @@ import { readMultipartBody } from "@/lib/api/multipart";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireEscalaCapability } from "@/lib/escalas/access";
 import { requireEscalaAccess } from "@/lib/escalas/access.server";
+import { CsvImportDiagnosticsError } from "@/lib/escalas/csv-import-diagnostics";
 import { editEscalaWorkforce, importEscalaWorkforce, readEscalaWorkforceBranch } from "@/lib/escalas/global-workforce-service";
 import { isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
 import { escalaFailure, escalaJson } from "../http";
@@ -67,6 +68,9 @@ export async function POST(request: Request) {
     const body = await readImport(request);
     return body.ok ? escalaJson(await importEscalaWorkforce(guard.actor, body.data.metadata, body.data.buffer)) : body.response;
   } catch (error) {
+    if (error instanceof CsvImportDiagnosticsError) {
+      return jsonError(error.status, error.code, error.message, { issues: error.issues });
+    }
     if (error && typeof error === "object" && "code" in error && String(error.code).startsWith("CSV_")) {
       return jsonError(400, "ESCALA_IMPORT_CONTENT", "Não foi possível ler o CSV. Exporte de novo sem alterar as colunas.");
     }

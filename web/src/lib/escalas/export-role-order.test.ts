@@ -57,7 +57,9 @@ describe("role order in real operational exports", () => {
     const before = structuredClone(workspace);
     const bytes = Buffer.from(exportEscalaXlsx(workspace, "both")), rows = await readSheet(bytes, "Escala");
     expect(rows[4].slice(4, 6)).toEqual(["Sem trabalho com horário neste período", "F"]);
-    expect(rows[7][4]).toBe("07:18-11:18 / 12:18-15:48 — Referência importada (FPRE136)\nIntervalo: 11:18-12:18\nJornada: 07:30");
+    expect(rows[5][0]).toBe("Detalhes de horários (somente consulta)");
+    expect(rows[7][4]).toBe("07:18-11:18 / 12:18-15:48 — Horário original desconsiderado no planejamento\nIntervalo: 11:18-12:18\nJornada: 07:30");
+    expect(rows.flat().join(" ")).not.toContain("FPRE136");
     const reimported = await readScheduleWorkbook(bytes, input);
     expect(reimported).toHaveLength(1);
     expect(reimported[0].clocks.size).toBe(0);
@@ -67,9 +69,10 @@ describe("role order in real operational exports", () => {
     try {
       const document = await task.promise, page = await document.getPage(1), content = await page.getTextContent();
       const text = content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
-      expect(text).toContain("Horários de referência sem aplicação na grade");
-      expect(text).toContain("07:18-11:18 / 12:18-15:48 — Referência importada (FPRE136)");
+      expect(text).toContain("Horários desconsiderados no planejamento (somente consulta)");
+      expect(text).toContain("07:18-11:18 / 12:18-15:48 — Horário original desconsiderado no planejamento");
       expect(text).toContain("07:30");
+      expect(text).not.toContain("FPRE136");
       expect(text).not.toContain("09:00-13:00 / 14:00-18:00");
     } finally { await task.destroy(); }
     expect(workspace).toEqual(before);
@@ -227,9 +230,9 @@ describe("role order in real operational exports", () => {
           pages.push(content.items.filter(item => "str" in item).map(item => item.str).join(" "));
         }
         const text = pages.join(" ").replace(/\s+/g, " ");
-        const heading = "Padaria · Horários de referência sem aplicação na grade";
+        const heading = "Padaria · Horários desconsiderados no planejamento (somente consulta)";
         expect(text).toContain(heading);
-        expect(text).not.toContain("Açougue · Horários de referência");
+        expect(text).not.toContain("Açougue · Horários desconsiderados no planejamento");
         const identities = [...text.matchAll(/\b(0[1-9]|10) - (?:Zélia|Álvaro|Bia|Caio|Ana|Aline)\b/g)].map(match => match[1]);
         const groupedRest = [...restOrder.filter(id => !references.includes(id)), ...references];
         const groupedHours = [...hoursOrder.filter(id => !references.includes(id)), ...references];

@@ -3,10 +3,11 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPurpose } from "@/lib/escalas/import-sync-contracts";
 import { importSyncCommandSchema, isImportSyncFileSizeAllowed } from "@/lib/escalas/import-sync-contracts";
-import { addDays, isDate } from "@/lib/escalas/dates";
+import { isDate } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
+import { ImportDiagnostics } from "./import-diagnostics";
 import { importReplacementFileSizeMessage, type ReplaceImport } from "./import-replacement-client";
 import styles from "./escalas.module.css";
 import local from "./import-replacement.module.css";
@@ -18,68 +19,11 @@ const quantity = (value: number, singular: string, plural: string) => `${value} 
 const kindLabels = { WORK: "Trabalho", DUTY: "Presença", OFF: "Folga", ABSENCE: "Afastamento", HOLIDAY: "Feriado" };
 const fieldLabels: Record<string, string> = { name: "nome", sector: "setor", role: "cargo", registration: "matrícula", shiftIds: "referências de horário", activeFrom: "data de admissão", sex: "sexo cadastral", activeUntil: "fim do vínculo", weeklyHours: "carga semanal", maxConsecutiveSundays: "regra de domingos", sourceSchedule: "horário informado no relatório", scheduleMode: "tipo de horário", weeklyHoursMode: "origem da carga semanal" };
 
-type Diagnostic = ImportSyncPreview["blockers"][number] | ImportSyncPreview["warnings"][number];
-type DiagnosticLocation = { employeeId?: string; line?: number; dates: Set<string> };
 type RegistrationRows = NonNullable<ImportSyncPreview["missingRegistrations"]>;
 type RegistrationCorrections = NonNullable<ImportSyncCommand["registrationCorrections"]>;
 type EmployeeDetailRows = NonNullable<ImportSyncPreview["missingEmployeeDetails"]>;
 type EmployeeDetails = NonNullable<ImportSyncCommand["employeeDetails"]>;
 type DetailFields = Omit<EmployeeDetails[number], "registration">;
-
-function diagnosticGroups(diagnostics: Diagnostic[]) {
-  const groups = new Map<string, { message: string; locations: Map<string, DiagnosticLocation> }>();
-  for (const diagnostic of diagnostics) {
-    const { code, message, employeeId, line } = diagnostic;
-    const date = "date" in diagnostic ? diagnostic.date : undefined;
-    const reason = JSON.stringify([code, message]);
-    const group = groups.get(reason) ?? { message, locations: new Map() };
-    groups.set(reason, group);
-    if (line === undefined && !employeeId && !date) continue;
-    const key = JSON.stringify([employeeId, line]);
-    const location = group.locations.get(key) ?? { employeeId, line, dates: new Set<string>() };
-    if (date) location.dates.add(date);
-    group.locations.set(key, location);
-  }
-  return groups;
-}
-
-function dateRanges(dates: Set<string>) {
-  const ranges: { start: string; end: string }[] = [];
-  for (const date of [...dates].sort()) {
-    const last = ranges.at(-1);
-    if (last && addDays(last.end, 1) === date) last.end = date;
-    else ranges.push({ start: date, end: date });
-  }
-  return ranges.map(({ start, end }) => start === end ? dateLabel(start) : `${dateLabel(start)} a ${dateLabel(end)}`).join(", ");
-}
-
-export function ImportDiagnostics({ diagnostics, blocking = false, personLabel }: { diagnostics: Diagnostic[]; blocking?: boolean; personLabel: (id: string) => string }) {
-  if (!diagnostics.length) return null;
-  const groups = diagnosticGroups(diagnostics);
-  return <div className={local.diagnostics} data-tone={blocking ? "error" : "warning"}>
-    <div role={blocking ? "alert" : undefined}>
-      <h4>{blocking ? "Resolva antes de substituir" : "Avisos que não bloqueiam"}</h4>
-      <p>{blocking
-        ? `${quantity(groups.size, "problema encontrado", "problemas encontrados")}. Corrija os itens abaixo e confira o arquivo novamente.`
-        : `${quantity(groups.size, "tipo de aviso", "tipos de aviso")}. Estes avisos não impedem a importação.`}</p>
-    </div>
-    <ul className={local.reasons} aria-label={blocking ? "Motivos do bloqueio" : "Avisos da conferência"}>
-      {[...groups].map(([key, group]) => {
-        const locations = [...group.locations];
-        const total = locations.reduce((count, [, location]) => count + Math.max(1, location.dates.size), 0);
-        const locationLabel = ({ employeeId, line, dates }: DiagnosticLocation) =>
-          [line !== undefined && `Linha ${line}`, employeeId && personLabel(employeeId), dates.size > 0 && dateRanges(dates)].filter(Boolean).join(" · ");
-        return <li key={key}>
-          <p>{total === 1 && <strong>{locationLabel(locations[0][1])}: </strong>}{group.message}</p>
-          {total > 1 && <details>
-            <summary className={styles.disclosureTrigger}>Ver detalhes ({quantity(total, "ocorrência", "ocorrências")})</summary>
-            <ul>{locations.map(([locationKey, location]) => <li key={locationKey}>{locationLabel(location)}</li>)}</ul>
-          </details>}
-        </li>;
-      })}
-    </ul>
-  </div>;
-}
 
 export function replacementDateErrors(start: string, end: string, bounds: { startDate: string; endDate: string }) {
   const check = (date: string, label: string) => !date ? `Informe a data ${label}.`
@@ -147,7 +91,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       : preview.missingEmployeeDetails?.length
         ? detailsRef.current?.querySelector<HTMLElement>("[aria-invalid='true']")
         : undefined;
-    const target = field ?? previewRef.current;
+    const target = field ?? previewRef.current?.querySelector<HTMLElement>("[data-import-blockers]") ?? previewRef.current;
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: "center" });
   }, [preview, busy, context]);

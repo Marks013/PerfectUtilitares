@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 
 export const OPERATIONAL_REPORT_PATH = "/api/escalas/operational-report";
 export const OPERATIONAL_REPORT_METHOD = "GET";
@@ -16,7 +17,7 @@ export const OPERATIONAL_REPORT_PRESETS = {
   map: { label: "Mapa de cobertura e turnos", sections: ["coverage-map"] },
   monthly: { label: "Planejamento mensal", sections: ["summary", "calendar", "journeys"] },
   day: { label: "Conferir um dia", sections: ["presence", "coverage"] },
-  references: { label: "Referências de horários", sections: ["journeys", "variants"] },
+  references: { label: HOURS_WITHOUT_DAILY_SCHEDULE_LABEL, sections: ["journeys", "variants"] },
 } as const satisfies Record<string, { label: string; sections: readonly OperationalReportSection[] }>;
 
 export function reportDateRequired(sections: readonly OperationalReportSection[]) {

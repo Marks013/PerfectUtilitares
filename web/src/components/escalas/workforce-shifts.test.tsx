@@ -43,7 +43,7 @@ const render = (canEdit = true, person = snapshot.people[0], registeredClock?: W
   return WorkforceShifts({ branchCode: "07", canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate, registeredClock });
 };
 type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
-  onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean };
+  onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean; focusRequest?: { registration?: string } };
 function nodes(node: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
   if (!isValidElement<Props>(node)) return [];
@@ -54,6 +54,18 @@ beforeEach(() => { state.slots = []; state.cursor = 0; state.scope = null; mutat
 afterEach(() => vi.unstubAllGlobals());
 
 describe("horário padrão da base global", () => {
+  it("recebe o atalho de cadastro apenas com permissão sobre a filial requisitada", () => {
+    const focusRequest = { registration: "042" };
+    const requested = (access: EscalaClientAccess, branchCode: string) => {
+      state.scope = access;
+      return nodes(EscalaWorkforcePanel({ branchCode, focusRequest }))[0].props.focusRequest;
+    };
+    expect(requested(admin, "08")).toBe(focusRequest);
+    expect(requested(operator, "07")).toBe(focusRequest);
+    expect(requested(operator, "08")).toBeUndefined();
+    expect(requested({ ...operator, branches: [{ ...operator.branches[0], capabilities: ["shift.manage"] }] }, "07")).toBeUndefined();
+  });
+
   it("autoriza edição a administrador ou a operador com os dois privilégios na filial selecionada", () => {
     function mayEdit(access: EscalaClientAccess, branchCode: string) {
       state.scope = access;

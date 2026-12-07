@@ -46,7 +46,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
   let missingRegistrations: ImportSyncPreview["missingRegistrations"];
   let layout: ImportSyncPreview["layout"] = "UNRECOGNIZED", sourcePeriod: ImportSyncPreview["coverage"]["sourcePeriod"] = null;
   if (!command.completeScopeConfirmed) block("COVERAGE_UNCONFIRMED", "Confirme que o arquivo cobre integralmente a filial e o intervalo informado.");
-  if (command.startDate < input.startDate || command.endDate > input.endDate || (command.purpose === "EMPLOYEES" && (command.startDate !== input.startDate || command.endDate !== input.endDate))) block("SCOPE_MISMATCH", "O intervalo não corresponde ao universo substituível desta proposta.");
+  if (command.startDate < input.startDate || command.endDate > input.endDate || (command.purpose === "EMPLOYEES" && (command.startDate !== input.startDate || command.endDate !== input.endDate))) block("SCOPE_MISMATCH", "O período selecionado não corresponde ao rascunho. Para substituir a equipe, confira o período inteiro; para afastamentos, escolha datas dentro do rascunho.");
   let approvalState: unknown = null;
   if (current.approvedPolicyVersionId) {
     try {
@@ -54,7 +54,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       approvalState = { id: approved.row.id, hash: approved.row.snapshotHash, version: approved.row.version };
     } catch (error) {
       if (!(error instanceof EscalaError)) throw error;
-      block("APPROVAL_UNAVAILABLE", "A aprovação atual não pôde ser conferida. Resolva a referência administrativa.");
+      block("APPROVAL_UNAVAILABLE", "Não foi possível conferir a aprovação deste rascunho. Peça à administração que revise a configuração da filial e confira o arquivo novamente.");
     }
   }
   if (command.purpose === "EMPLOYEES") {
@@ -84,8 +84,8 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       if (!source.replacement || source.replacement.rejectedRows > rejected.length)
         block("SOURCE_PARTIAL", "Há trechos não reconhecidos. Exporte novamente o arquivo completo.");
       for (const issue of source.replacement?.paginationIssues ?? []) block("SOURCE_PARTIAL", issue.message, { line: issue.line });
-      if (source.replacement?.invalidIdentityRows) block("SOURCE_IDENTITY", "A matrícula deve estar preservada como texto na origem.");
-      if (!source.employees.length && !unresolvedIdentity) block("EMPTY_SOURCE", "Nenhum colaborador válido: a equipe não será apagada.");
+      if (source.replacement?.invalidIdentityRows) block("SOURCE_IDENTITY", "Há matrículas em formato numérico. Exporte a coluna como texto para preservar os zeros à esquerda.");
+      if (!source.employees.length && !unresolvedIdentity) block("EMPTY_SOURCE", "Não foi encontrada uma equipe válida para a filial. Exporte a equipe completa. Nenhum colaborador será removido.");
       for (const issue of source.issues) {
         if (issue.rejected) block("SOURCE_PARTIAL", issue.message, { line: issue.line });
         else warnings.push({ code: "SOURCE_WARNING", message: issue.message, line: issue.line });
@@ -104,27 +104,27 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           block("SOURCE_IDENTITY", "Há uma matrícula com zeros à esquerda diferente da informada. Use a matrícula completa, exatamente como consta no cadastro oficial.", { line: correctedLine });
           continue;
         }
-        if (seen.has(row.registration)) { block("DUPLICATE_REGISTRATION", "Há matrícula repetida no arquivo."); continue; }
+        if (seen.has(row.registration)) { block("DUPLICATE_REGISTRATION", "Há matrícula repetida no arquivo. Confira no cadastro de origem e exporte novamente."); continue; }
         seen.add(row.registration);
         if (!eligible(row, command.startDate, command.endDate)) {
           const inScope = input.employees.find(person => person.registration === row.registration && eligible(person, command.startDate, command.endDate));
           if (correctedLine !== undefined) {
             unresolvedIdentity = true;
             block("OUTSIDE_BINDING", "O vínculo da linha com matrícula informada está fora do período. Confira os dados da fonte.", { line: correctedLine });
-          } else if (inScope) block("OUTSIDE_BINDING", "O vínculo da fonte diverge do vínculo atual.", { employeeId: inScope.id });
+          } else if (inScope) block("OUTSIDE_BINDING", "As datas de vínculo do arquivo diferem das do cadastro atual. Confira a admissão e o fim do vínculo na origem.", { employeeId: inScope.id });
           else warnings.push({ code: "OUTSIDE_SCOPE", message: "Um vínculo da fonte está fora do intervalo informado." });
           continue;
         }
         const matches = input.employees.filter(person => person.registration === row.registration && eligible(person, command.startDate, command.endDate));
         if (matches.length > 1) {
           if (correctedLine !== undefined) unresolvedIdentity = true;
-          block("AMBIGUOUS_REGISTRATION", "Há mais de um vínculo possível para a matrícula.", { line: correctedLine });
+          block("AMBIGUOUS_REGISTRATION", "Mais de um cadastro corresponde à matrícula. Confira a matrícula completa e as datas de vínculo na origem.", { line: correctedLine });
           continue;
         }
         const old = matches[0];
         if (!old && outside.some(person => person.registration === row.registration)) {
           if (correctedLine !== undefined) unresolvedIdentity = true;
-          block("AMBIGUOUS_REGISTRATION", "O arquivo não permite confirmar um novo vínculo para a matrícula.", { line: correctedLine });
+          block("AMBIGUOUS_REGISTRATION", "O arquivo não confirma o novo vínculo. Confira a matrícula e a admissão no cadastro de origem.", { line: correctedLine });
           continue;
         }
         if (correctedLine !== undefined && old && identityName(old.name) !== identityName(row.name)) {
@@ -142,7 +142,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
           if (supplied.sex) row.sex = supplied.sex;
           if (supplied.activeFrom) row.activeFrom = supplied.activeFrom;
           if (!eligible(row, command.startDate, command.endDate)) {
-            block("OUTSIDE_BINDING", "A admissão informada está fora do período deste rascunho.");
+            block("OUTSIDE_BINDING", "A admissão fica fora do período do rascunho. Confira a data no cadastro; se estiver correta, use o planejamento que inclua essa admissão.");
             continue;
           }
         }
@@ -186,7 +186,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       if (missingEmployeeDetails.length) block("EMPLOYEE_DETAILS", "Preencha o sexo cadastral e a data de admissão que faltam nos novos cadastros e confira o arquivo novamente.");
       if (usedDetails.size !== submittedDetails.size) block("EMPLOYEE_DETAILS", "Os dados complementares devem corresponder a novos colaboradores deste arquivo.");
       if (unknownAdmissions) warnings.push({ code: "UNKNOWN_BINDING", message: `O FPRE136 não informa admissão. Vínculos sem data no cadastro: ${unknownAdmissions}. As admissões já cadastradas são preservadas.` });
-      if (!replacements.length && !unresolvedIdentity) block("EMPTY_SOURCE", "Não há vínculos aplicáveis; nenhuma remoção será confirmada.");
+      if (!replacements.length && !unresolvedIdentity) block("EMPTY_SOURCE", "O arquivo não tem vínculos válidos para o período. Confira a filial e as datas na origem. Ninguém será removido.");
       const removed = unresolvedIdentity ? [] : input.employees.filter(person => eligible(person, command.startDate, command.endDate) && !matched.has(person.id));
       const retained = unresolvedIdentity ? input.employees.filter(person => !matched.has(person.id)) : outside;
       impact.people.removed = removed.map(person => personChange(person));
@@ -232,12 +232,12 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       let skippedCalendarDays = 0;
       for (const day of source.assignments) {
         const person = employees.get(day.employeeId);
-        if (!person || !eligible(person, day.date, day.date)) block("OUTSIDE_BINDING", "O afastamento está fora do vínculo canônico.", { employeeId: day.employeeId, date: day.date });
+        if (!person || !eligible(person, day.date, day.date)) block("OUTSIDE_BINDING", "O dia de afastamento está fora do vínculo do colaborador. Confira as datas do afastamento e do cadastro.", { employeeId: day.employeeId, date: day.date });
         const old = existing.get(key(day));
         if (old?.kind !== "ABSENCE") {
           const officialHoliday = old?.kind === "HOLIDAY" && (holidayDates.has(day.date) || closedDates.has(day.date));
           if ((person && manualShiftAt(person, day.date)) || (!officialHoliday && (old?.locked === true || old?.kind === "HOLIDAY"))) {
-            block("PROTECTED_ASSIGNMENT", "O afastamento conflita com um bloqueio, ajuste manual ou feriado fora do calendário.", { employeeId: day.employeeId, date: day.date });
+            block("PROTECTED_ASSIGNMENT", "O dia está protegido por um bloqueio, ajuste manual ou feriado fora do calendário. Confira a marcação no rascunho antes de tentar novamente.", { employeeId: day.employeeId, date: day.date });
           } else if (closedDates.has(day.date) || officialHoliday) {
             skippedCalendarDays++;
             continue;
@@ -247,7 +247,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       }
       if (skippedCalendarDays) warnings.push({ code: "SOURCE_WARNING", message: `Foram preservados ${skippedCalendarDays} dia(s) de feriado ou fechamento. O afastamento considera os demais dias do intervalo.` });
       if (!incoming.size) {
-        block("EMPTY_SOURCE", "Nenhum dia de afastamento aplicável. Nenhum registro será removido.");
+        block("EMPTY_SOURCE", "Nenhum afastamento do arquivo se aplica à filial e ao período. Confira o relatório. Nenhum registro será removido.");
       } else {
         candidate.assignments = input.assignments.filter(day => !(day.kind === "ABSENCE" && day.date >= command.startDate && day.date <= command.endDate) && !incoming.has(key(day)));
         for (const [id, day] of incoming) {
@@ -306,7 +306,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
     }
   } catch (error) {
     if (error instanceof EscalaError && error.code === "ESCALA_CALENDAR_BOUNDARY_CONFLICT") block("PROTECTED_ASSIGNMENT", error.message);
-    else block("INVALID_CANDIDATE", "O resultado da substituição não passou pela validação da proposta.");
+    else block("INVALID_CANDIDATE", "A substituição deixaria a escala inconsistente. Confira os dados do arquivo e as marcações protegidas do rascunho. Nada foi salvo.");
   }
   const noChanges = command.purpose === "EMPLOYEES" && blockers.length === 0
     && impact.people.added.length + impact.people.updated.length + impact.people.removed.length + impact.assignments.length + impact.references.length === 0

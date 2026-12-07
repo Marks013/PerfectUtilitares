@@ -327,7 +327,7 @@ describe("GET optional operational PDF", () => {
       for (let i = 1; i <= document.numPages; i++) { const content = await (await document.getPage(i)).getTextContent(); parts.push(content.items.filter(item => "str" in item).map(item => item.str).join(" ")); }
       const text = parts.join(" ").replace(/\s+/g, " ");
       expect(text).toContain("Pessoa sintética"); expect(text).toContain("08:00-12:00"); expect(text).toContain("13:00-17:24");
-      expect(text).toContain("sem grade diária"); expect(text).not.toMatch(/Calendário mensal|Mapa diário|Pessoas-dia/);
+      expect(text).toContain("Nenhum dia de trabalho ou folga foi atribuído"); expect(text).not.toMatch(/Calendário mensal|Mapa diário|Pessoas-dia/);
     } finally { await task.destroy(); }
     expect(current).toEqual(before); expect(current.input.needsRegeneration).toBe(true); expect(current.validation.valid).toBe(false);
   });
@@ -366,7 +366,7 @@ describe("GET optional operational PDF", () => {
       const content = await (await document.getPage(1)).getTextContent();
       const text = content.items.filter(item => "str" in item).map(item => item.str).join(" ");
       expect(text).toContain("Pessoa sintética");
-      expect(text).toContain("sem grade diária");
+      expect(text).toContain("Nenhum dia de trabalho ou folga foi atribuído");
       expect(text).not.toContain("Cadastro administrativo");
     } finally { await task.destroy(); }
     expect(current).toEqual(before);

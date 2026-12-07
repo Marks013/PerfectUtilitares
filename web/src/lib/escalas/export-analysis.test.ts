@@ -104,7 +104,7 @@ describe("central coverage analysis in real operational files", () => {
     expect(text).toMatch(exportedPdfRowPattern(["Setor A", "Confirmada", "02/11/2026", "09:00-10:00", 2, 3, 2, "01:00", 1, escalaDuration(confirmedDeficit)]));
     expect(text).toMatch(exportedPdfRowPattern(["Setor A", "Estimada", "02/11/2026", "12:00-13:00", 2, 10, 8, "01:00", 1, escalaDuration(estimatedDeficit)]));
     expect(text).toContain("Limite por função");
-    expect(text).toContain("Nominal semanal: 88h; 2 com origem. FPRE136: 44h (2). 42h: 84h; 40h: 80h.");
+    expect(text).toContain("Nominal semanal: 88h; 2 com origem. Cadastro importado: 44h (2). 42h: 84h; 40h: 80h.");
     expect(text).toContain("WORK conhecido no período: 32:00");
     expect(text).not.toMatch(/Setor A\s+Total/);
     expect(text).toContain("Maior falta simultânea (pessoas)");

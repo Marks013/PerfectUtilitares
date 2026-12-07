@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "./access";
 import { canonicalBranchCode } from "./branch-code";
+import { CsvImportDiagnosticsError } from "./csv-import-diagnostics";
 import { isDate } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -416,9 +417,9 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const companies = report.companyCodes;
   if (!report.records.length || report.issues.length || report.invalidRows || report.unrecognizedRows) {
     const first = report.issues[0];
-    throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", first
-      ? `Linha ${first.line}: ${first.message}`
-      : report.ignoredAttendanceRows && !report.invalidRows && !report.unrecognizedRows
+    if (first) throw new CsvImportDiagnosticsError("ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
+      `Linha ${first.line}: ${first.message}`, report.issues);
+    throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", report.ignoredAttendanceRows && !report.invalidRows && !report.unrecognizedRows
         ? "O arquivo tem somente faltas do ponto ou da folha. Exporte um relatório com afastamentos."
       : "O arquivo está incompleto ou tem linhas não reconhecidas. Exporte o FPHI105 completo em CSV.");
   }

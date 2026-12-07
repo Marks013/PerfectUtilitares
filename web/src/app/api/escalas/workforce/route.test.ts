@@ -106,14 +106,20 @@ describe("base global de Escalas por HTTP", () => {
     expect(calls.update).not.toHaveBeenCalled();
   });
 
-  it("mostra a linha e o motivo do erro de equipe na Base Global", async () => {
-    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails: employeeDetails.slice(1) };
-    const response = await POST(upload(command, fpre().replace('"Pessoa A","Operador"', '"Pessoa A",""')));
+  it("lista todos os problemas de equipe por linha e filial sem expor o conteúdo das linhas", async () => {
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001" };
+    const response = await POST(upload(command, fpre().replaceAll(/"(Pessoa [AB])","Operador"/g, '"$1",""')));
     expect(response.status).toBe(422);
-    expect((await response.json()).error).toMatchObject({
+    const body = await response.json();
+    expect(body.error).toMatchObject({
       code: "ESCALA_WORKFORCE_INCOMPLETE_TEAM",
       message: expect.stringMatching(/^Linha 6: .*cargo/i),
+      details: { issues: [
+        { line: 6, branchCode: "02", message: expect.stringContaining("Cargo em branco") },
+        { line: 10, branchCode: "03", message: expect.stringContaining("Cargo em branco") },
+      ] },
     });
+    expect(JSON.stringify(body)).not.toMatch(/Pessoa [AB]/);
     expect(calls.create).not.toHaveBeenCalled();
     expect(calls.update).not.toHaveBeenCalled();
   });
@@ -385,6 +391,16 @@ describe("base global de Escalas por HTTP", () => {
     const team = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(team))).json();
     expect((await POST(upload({ ...team, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
+    const invalidRow = absenceCsv.split("\r\n").at(-1)?.replace("09/12/2026", "99/12/2026").replace("Pessoa A", "Nome privado");
+    const refused = await POST(upload(absence, [absenceCsv, invalidRow, invalidRow].join("\r\n")));
+    expect(refused.status).toBe(422);
+    const problem = await refused.json();
+    expect(problem.error).toMatchObject({ code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", details: { issues: [
+      { line: 6, message: expect.stringContaining("Data de início inválida") },
+      { line: 7, message: expect.stringContaining("Data de início inválida") },
+    ] } });
+    expect(JSON.stringify(problem)).not.toContain("Nome privado");
+    expect(calls.update).not.toHaveBeenCalled();
     const reportPreview = await POST(upload(absence, absenceCsv));
     expect(reportPreview.status).toBe(200);
     const { preview: events } = await reportPreview.json();

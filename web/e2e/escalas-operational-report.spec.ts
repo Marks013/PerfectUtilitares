@@ -63,7 +63,7 @@ async function expectReferencePdfBytes(source: Uint8Array) {
     const text = parts.join(" ").replace(/\s+/g, " ");
     expect(text).toContain("Жanna de teste");
     expect(text).toContain("08:00-12:00"); expect(text).toContain("13:00-17:00");
-    expect(text).toContain("sem grade diária");
+    expect(text).toContain("Nenhum dia de trabalho ou folga foi atribuído");
     expect(text).not.toMatch(/Calendário mensal|Mapa diário|Pessoas-dia/);
     return text;
   } finally { await task.destroy(); }

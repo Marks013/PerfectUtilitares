@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EscalaAccessProvider } from "./access-context";
 import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
-import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, type WorkforceImportPreview } from "./workforce-panel-client";
+import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, type WorkforceImportPreview } from "./workforce-panel-client";
 
 const signal = new AbortController().signal;
 const employee = { registration: "0007", name: "Pessoa A", sector: "Caixa", role: "Operador", activeFrom: "2026-12-01" };
@@ -45,6 +45,16 @@ describe("workforce panel", () => {
     const recordsByBranch = [{ branchCode: "02", rowCount: 1, openRowCount: 1 }, { branchCode: "03", rowCount: 1, openRowCount: 0 }];
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, recordsByBranch, ignoredAttendanceRows: 3 } })));
     await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ rowCount: 2, recordsByBranch, ignoredAttendanceRows: 3 });
+  });
+
+  it("recebe as linhas e causas de um CSV recusado, descartando dados não usados pela interface", async () => {
+    const issues = [{ line: 4, branchCode: "03", message: "Confira a data de início na origem." }, { line: 8, message: "Confira o término." }];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: { message: "Relatório recusado.", details: {
+      issues: issues.map(issue => ({ ...issue, raw: "conteúdo privado" })),
+    } } }, { status: 422 })));
+    await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).rejects.toMatchObject({
+      name: WorkforceImportFeedbackError.name, message: "Relatório recusado.", issues,
+    });
   });
 
   it("reads only the selected branch and discards free-text reasons", async () => {

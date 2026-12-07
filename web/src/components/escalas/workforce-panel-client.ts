@@ -83,8 +83,20 @@ const previewSchema = z.object({
 });
 const serverError = z.object({
   message: z.string().optional(),
-  error: z.union([z.string(), z.object({ message: z.string().optional() })]).optional(),
+  error: z.union([z.string(), z.object({ message: z.string().optional(), details: z.unknown().optional() })]).optional(),
 });
+const importIssues = z.object({ issues: z.array(z.object({
+  line: z.number().int().positive(), message: z.string().min(1), branchCode: z.string().min(1).optional(),
+})).min(1) });
+
+export class WorkforceRequestFeedbackError extends Error {}
+
+export class WorkforceImportFeedbackError extends WorkforceRequestFeedbackError {
+  constructor(message: string, readonly issues: z.infer<typeof importIssues>["issues"]) {
+    super(message);
+    this.name = "WorkforceImportFeedbackError";
+  }
+}
 
 export type WorkforceSnapshot = z.infer<typeof snapshotSchema>;
 export type WorkforcePerson = z.infer<typeof personSchema>;
@@ -120,9 +132,14 @@ async function request<T>(schema: z.ZodType<T>, url: string, signal: AbortSignal
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const problem = serverError.safeParse(payload);
-    const detail = problem.success ? typeof problem.data.error === "string"
-      ? problem.data.error : problem.data.error?.message ?? problem.data.message : undefined;
-    throw new Error(detail || (response.status === 409
+    const error = problem.success ? problem.data.error : undefined;
+    const detail = typeof error === "string" ? error : error?.message ?? (problem.success ? problem.data.message : undefined);
+    const content = typeof error === "object" ? importIssues.safeParse(error.details) : undefined;
+    if (response.status === 422 && detail && content?.success) {
+      throw new WorkforceImportFeedbackError(detail, content.data.issues);
+    }
+    if (response.status >= 500) throw new Error("A base de pessoal está temporariamente indisponível.");
+    throw new WorkforceRequestFeedbackError(detail || (response.status === 409
       ? "A base mudou. Atualize a filial e confira novamente antes de salvar."
       : "Não foi possível concluir a ação na base de pessoal."));
   }

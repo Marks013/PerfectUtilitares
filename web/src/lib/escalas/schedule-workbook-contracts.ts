@@ -6,7 +6,10 @@ import { escalaAbsenceReasons } from "./types";
 export const WORKBOOK_PAID_BREAK_MARKER = " [pausa remunerada]";
 export const SCHEDULE_WORKBOOK_FORMAT = "Formato Escalas 2";
 export const SCHEDULE_WORKBOOK_CLOCK_METADATA = "ESCALAS_CLOCK_V1:";
-export const SCHEDULE_WORKBOOK_HOURS_APPENDIX = "Horários complementares (somente consulta)";
+export const SCHEDULE_WORKBOOK_HOURS_APPENDIX = "Detalhes de horários (somente consulta)";
+export const SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES = new Set([
+  SCHEDULE_WORKBOOK_HOURS_APPENDIX, "Horários complementares (somente consulta)", "Horários considerados (somente consulta)",
+]);
 export const SCHEDULE_WORKBOOK_HOURS_HEADERS = ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário e código"] as const;
 
 const target = {
@@ -43,6 +46,7 @@ const workbookConflict = z.object({
   title: z.string(),
   message: z.string(),
   action: z.string().optional(),
+  column: z.string().optional(),
   dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
 });
 export const scheduleWorkbookDiagnosticsSchema = z.object({

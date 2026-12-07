@@ -15,7 +15,7 @@ import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar } from "./rest-configuration";
 import { changesProtectedSchedule, clearImportedLegacyPrefix, observedFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout } from "./schedule-workbook-columns";
-import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
+import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
@@ -67,9 +67,9 @@ export function workbookIssuesError(details: ScheduleWorkbookDiagnostics) {
       : `Há ${lines.length} linhas com mais de ${limit} no mesmo período: ${listed}${lines.length > 10 ? ` e mais ${lines.length - 10}` : ""}. Corrija o “Horário proposto” conforme a jornada do rascunho.`
     : issues.length === 1 && !issues[0].checks && !details.general
       ? `Linha ${issues[0].line}: ${issues[0].message}`
-      : lines.length > 1 ? `A importação encontrou divergências em ${lines.length} linhas.`
-        : lines.length === 1 ? "A importação encontrou divergências em uma linha."
-          : "A importação encontrou conflitos com o planejamento.";
+      : lines.length > 1 ? `Importação não concluída. Corrija ${lines.length} linhas da planilha e confira de novo.`
+        : lines.length === 1 ? `Importação não concluída. Confira a linha ${listed} da planilha.`
+          : "Importação não concluída. Confira os ajustes do planejamento abaixo.";
   return new ScheduleWorkbookContentError(message, { ...details, issues: [...issues].sort((a, b) => a.line - b.line) });
 }
 
@@ -250,7 +250,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
   }
   const visibleColumns = columns.filter(({ index }) => !hidden.some(range => index + 1 >= range.from && index + 1 <= range.to));
   const decemberTransition = isDecember2026Cutover(input);
-  const appendixTitle = (row: unknown[]) => text(row[0]) === SCHEDULE_WORKBOOK_HOURS_APPENDIX && !row.slice(1).some(text);
+  const appendixTitle = (row: unknown[]) => SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES.has(text(row[0]))
+    && !row.slice(1).some(text);
   const appendix = modern ? source.findIndex((row, index) => index >= 4 && appendixTitle(row)) : -1;
   if (appendix >= 0) {
     const header = source[appendix + 1];
@@ -260,7 +261,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       || source.slice(appendix + 2).some(row => row.some(text) && (
         appendixTitle(row) || row.slice(width).some(text) || !text(row[4]).includes("\nIntervalo: ") || !text(row[4]).includes("\nJornada: ")
       ))) {
-      throw workbookError("A seção Horários complementares foi alterada ou contém linhas da escala. Baixe outra planilha e mantenha as marcações acima dessa seção.");
+      throw workbookError("A seção de horários somente para consulta foi alterada. Baixe outra planilha e preencha as folgas e os horários na tabela acima dessa seção.");
     }
   }
   const data = source.slice(4, appendix < 0 ? undefined : appendix);
@@ -291,7 +292,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     : "Não há nenhum dia visível na aba Escala. Mostre os dias que deseja importar.");
   const matchesPeriod = (range: string[]) => range.length && metadata.includes(`${label(range[0])} a ${label(range[range.length - 1])}`);
   if (!matchesPeriod(dates) && !matchesPeriod(columns.map(day => day.date))) throw workbookError("As datas não correspondem ao rascunho. Use a planilha do mês correto.");
-  const found = new Set<string>();
+  const found = new Map<string, number>();
   const repeated = new Set<string>();
   const untimedPeople = new Set(input.employees.filter(person => effectiveScheduleMode(person) === "UNTIMED").map(person => person.registration));
   const rows: WorkbookRow[] = [];
@@ -302,14 +303,14 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const formulaDate = sourceDays.find(({ index }) => calculated?.has(index))?.date;
     if (calculated?.has(1) || calculated?.has(4) || formulaDate) throw rowError(line, `Cole como valor, sem fórmula: ${calculated?.has(1)
       ? "Matrícula" : calculated?.has(4) ? "Horário proposto" : label(formulaDate ?? "")}.`);
-    if (row[1] != null && typeof row[1] !== "string") throw rowError(line, "Preencha a matrícula como texto, com todos os zeros do cadastro.");
+    if (row[1] != null && typeof row[1] !== "string") throw rowError(line, "A matrícula não está como texto. Na coluna “Matrícula”, formate a célula como Texto e digite a matrícula com os zeros do cadastro.");
     const registration = text(row[1]);
     if (!registration || registration.length > 60) throw rowError(line, "Preencha a coluna “Matrícula” com o valor do cadastro.");
     if (found.has(registration)) {
       repeated.add(registration);
-      throw rowError(line, "Matrícula repetida. Mantenha uma linha por pessoa.");
+      throw rowError(line, `Matrícula repetida na linha ${found.get(registration)}. Confira as duas linhas e deixe apenas uma por pessoa.`);
     }
-    found.add(registration);
+    found.set(registration, line);
     const entered = text(row[4]);
     const savedReference = references?.get(registration);
     const reference = savedReference?.display === entered ? savedReference.reference : entered;
@@ -340,7 +341,11 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
         if (value === "T" && untimedPeople.has(registration)) duties.add(date);
         else if (modern) compactWork.set(date, value);
       }
-      else issues.push({ line, message: `Marcação não reconhecida em ${label(date)}. Use F para folga, T para trabalho ou mantenha a marcação original.` });
+      else issues.push({
+        line, message: `Marcação não reconhecida em ${label(date)}. Use F para folga, T para trabalho ou mantenha a marcação original.`,
+        checks: [{ source: "FILE", title: "Marcação de dia não reconhecida", column: "Dias da escala", dates: [date],
+          message: "A célula tem uma marcação que a planilha não aceita.", action: "Use F para folga, T para trabalho ou copie a marcação original. Não altere feriados e afastamentos salvos." }],
+      });
     }
     const unmarkedCalendar = sourceDays.every(({ index }) => !text(row[index]));
     const { clocks, paidBreakDates } = unmarkedCalendar
@@ -609,7 +614,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       schedules.set(key, { shiftId, marks, code: real?.code ?? null });
     }
     if (issues.length > issueStart) return;
-    if (schedules.size && effectiveScheduleMode(person) === "UNTIMED") throw rowError(row.line, "Essa pessoa não tem controle de horário. Alterne somente as folgas.");
+    if (schedules.size && effectiveScheduleMode(person) === "UNTIMED") throw rowError(row.line, "Esta pessoa está cadastrada sem horário fixo. Retire o horário da coluna “Horário proposto” e altere somente as folgas.");
     if (schedules.size && effectiveScheduleMode(person) === "MISSING") {
       if (partial) throw rowError(row.line, "Cadastre primeiro o horário desta pessoa, sem alterar os dias fora da planilha.");
       // The workbook is an explicit choice of a known clock, not inferred attendance.

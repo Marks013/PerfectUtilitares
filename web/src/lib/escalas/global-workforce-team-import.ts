@@ -1,4 +1,5 @@
 import { canonicalBranchCode } from "./branch-code";
+import { CsvImportDiagnosticsError } from "./csv-import-diagnostics";
 import { EscalaError } from "./errors";
 import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
@@ -31,8 +32,19 @@ function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchC
       preview.totalRows !== preview.employees.length ||
       new Set(preview.shifts.map(shift => shift.id)).size !== preview.shifts.length ||
       sourceEmployees !== report.sourceEmployees || report.otherBranchesExcluded !== report.sourceEmployees - preview.totalRows) {
-      const issue = coverage?.paginationIssues?.[0] ?? preview.issues.find(item => item.rejected);
-      if (issue && confirmed.has(branchCode)) reject(`Linha ${issue.line}: ${issue.message}`);
+      if (confirmed.has(branchCode) && (coverage?.paginationIssues?.length || preview.issues.some(item => item.rejected))) {
+        const issues = previews.flatMap(candidate => {
+          const branch = canonicalBranchCode(candidate.report?.branchCode ?? "");
+          if (!confirmed.has(branch)) return [];
+          return [
+            ...(candidate.replacement?.paginationIssues ?? []).map(({ line, message }) => ({ line, message })),
+            ...candidate.issues.filter(item => item.rejected).map(({ line, message }) => ({ line, message, branchCode: branch })),
+          ];
+        });
+        const issue = issues[0];
+        throw new CsvImportDiagnosticsError("ESCALA_WORKFORCE_INCOMPLETE_TEAM",
+          `Linha ${issue.line}: ${issue.message}`, issues);
+      }
       reject("A prévia ainda não está pronta para importar. Corrija as pendências ou envie o FPRE136 completo e confira novamente.");
     }
     for (const source of preview.employees) {

@@ -1,8 +1,9 @@
 export { validateCoverage } from "./validation-coverage";
 import { absoluteMinute, addDays, dateRange, dayOfWeek, escalaDuration } from "./dates";
-import type { EscalaAssignment, EscalaInput, EscalaIssue, EscalaShift } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift } from "./types";
 import { certificateAuthorizes, collectiveExtensionAuthorized, dailyMinuteCeiling, isMixed42LongShift, maximumMealMinutes, minimumMealMinutes, SUPERMARKET_CCT, TRANSITION_42_DATE, TRANSITION_40_DATE } from "./labor-rules";
 import { exceedsShiftWorkBlock, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "./shift-catalog/domain";
+import { isPreservedImportedPartialClock } from "./reduced-clock";
 
 export type WorkJourney = {
   assignment: EscalaAssignment;
@@ -42,13 +43,16 @@ function isNightShift(shift: EscalaShift): boolean {
   ));
 }
 
-export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbsoluteMinute = absoluteMinute, mixed42 = false): EscalaIssue[] {
+export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbsoluteMinute = absoluteMinute, mixed42 = false,
+  reference?: { person?: EscalaEmployee; fixedClock?: EscalaShift }): EscalaIssue[] {
   const { assignment, shift, minutes } = journey;
   const issues: EscalaIssue[] = [];
   const issue = (code: string, message: string, severity: EscalaIssue["severity"] = "ERROR", date = assignment.date, referenceMinutes?: number) =>
     issues.push({ code, message, severity, employeeId: assignment.employeeId, date, ...(referenceMinutes === undefined ? {} : { referenceMinutes }) });
   const longMixed = mixed42 && isMixed42LongShift(shift);
-  if (exceedsShiftWorkBlock(shift)) issue("TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
+  if (exceedsShiftWorkBlock(shift) && !isPreservedImportedPartialClock(reference?.person, shift, reference?.fixedClock, assignment.date)) {
+    issue("TURNO_WORK_BLOCK_LIMIT", `Cada período de trabalho pode ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK}.`);
+  }
   if (mixed42 && minutes !== 480 && !longMixed) issue("MIXED_42_SHIFT", "No cenário misto, use 8h ou 9h de trabalho; o dia de 9h tem dois blocos de 4h30 e intervalo de 3h.");
   // The mixed scenario has its own publication pending; avoid one duplicate per long day.
   if (!longMixed && minutes > input.policy.dailyLimitMinutes) issue("DAILY_LIMIT", `O horário soma ${escalaDuration(minutes)} de trabalho. O limite diário aprovado é ${escalaDuration(input.policy.dailyLimitMinutes)}.`, "ERROR", assignment.date, input.policy.dailyLimitMinutes);

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { dateRange } from "@/lib/escalas/dates";
+import { dateRange, dayOfWeek } from "@/lib/escalas/dates";
 import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { buildVacationAdvice } from "@/lib/escalas/vacation-advice";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
@@ -82,12 +82,13 @@ describe("vacation advisory PDF", () => {
     expect(text).not.toMatch(/dias de férias|término|ultrapassarem/);
     expect(text).toContain("Rascunho salvo");
     expect(text).toContain("Consulta orientativa");
+    expect(text).toContain("Não avalia a cobertura da equipe nem aprova férias.");
+    expect(text).toMatch(/1 Com data sugerida 2 Sem sugestão, a conferir 0 Só datas a evitar/);
     const names = ["Caixa", "0007 - Ágata Sintética", "0020 - Zilda Sintética", "Depósito", "0030 - Bianca Sintética"];
     const positions = names.map(name => text.indexOf(name));
     expect(positions.every(position => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(text).not.toMatch(/Omitida Sintética|Administrativo Sintético/);
-    expect(text).toContain("Sem datas sugeridas neste período.");
     const selectedPerson = workspace.input.employees.find(person => person.id === "a");
     expect(selectedPerson).toBeDefined();
     if (!selectedPerson) throw new Error("Pessoa sintética ausente");
@@ -95,7 +96,15 @@ describe("vacation advisory PDF", () => {
       .map(day => `${day.date.slice(8)}/${day.date.slice(5, 7)}`);
     expect(expectedDates).toEqual(expect.arrayContaining(["21/01", "01/02"]));
     expect(expectedDates).not.toEqual(expect.arrayContaining(["22/01"]));
-    expect(text.slice(positions[1] + names[1].length, positions[2]).trim()).toBe(expectedDates.join(", "));
+    const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+    const expectedLabeledDates = buildVacationAdvice(workspace.input, selectedPerson).filter(day => day.status === "suggested")
+      .map(day => `${day.date.slice(8)}/${day.date.slice(5, 7)} (${weekdays[dayOfWeek(day.date)]})`);
+    const suggestedRow = text.slice(positions[1] + names[1].length, positions[2]);
+    expect(suggestedRow).toContain("Supervisora Início sugerido");
+    expect(suggestedRow).toContain(expectedLabeledDates.join(", "));
+    expect(suggestedRow).toMatch(/Evite iniciar em \d+ datas: folga\./);
+    expect(text.slice(positions[2] + names[2].length, positions[3])).toMatch(/A conferir \d+ datas a conferir: faltam marcações ou confirmação do vínculo\./);
+    expect(text).toContain("faltam marcações ou confirmação do vínculo");
     expect(workspace).toEqual(original);
   });
 
@@ -159,7 +168,7 @@ describe("vacation advisory PDF", () => {
     expect(normal.status).toBe(200);
     expect(legacy.status).toBe(200);
     const text = await extractPdfText(normal);
-    expect(text).toContain("Ágata Sintética 21/01");
+    expect(text).toMatch(/Ágata Sintética Supervisora Início sugerido 21\/01 \(qui\)/);
     expect(await extractPdfText(legacy)).toBe(text);
   });
 

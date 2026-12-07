@@ -50,7 +50,7 @@ describe("seletor do PDF operacional", () => {
     const workspace = fixture();
     workspace.input.assignments = [{ employeeId: "person", date: "2026-12-14", kind: "ABSENCE" }];
     const html = renderToStaticMarkup(<OperationalReports workspace={workspace} disabled={false} />);
-    expect(html).toMatch(/<h3[^>]*>Referências de horários<\/h3>/);
+    expect(html).toMatch(/<h3[^>]*>Horários sem escala diária<\/h3>/);
     expect(html).toContain("Sem grade calculada");
     expect(html).not.toContain("Dia do mapa de cobertura");
     expect(html).not.toContain("Mapa de cobertura e turnos");

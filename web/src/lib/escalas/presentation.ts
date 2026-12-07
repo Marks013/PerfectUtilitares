@@ -1,5 +1,6 @@
 import { escalaDuration, operationalDates } from "./dates";
 import { effectiveScheduleMode, fpre136WeekdayMinutes } from "./fpre136-schedule";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortRestEntries } from "./order";
 import { applyRestEligibility, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput } from "./eligibility";
@@ -74,7 +75,7 @@ function consultativeFpre136(employee: EscalaEmployee, dates: readonly string[])
     && !employee.manualShiftOverrides?.some(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil))) return;
   const shift = importedShiftReference(employee);
   if (!shift) return;
-  return { shiftId: `fpre136-reference:${shift.id}`, code: "—", schedule: `${scheduleText(shift, false)} — Referência importada (FPRE136)`,
+  return { shiftId: `fpre136-reference:${shift.id}`, code: "—", schedule: `${scheduleText(shift, false)} — Horário original desconsiderado no planejamento`,
     interval: scheduleText(shift, true) || "Sem intervalo informado", daily: escalaDuration(minutes), dates: [], importedReference: true };
 }
 
@@ -161,7 +162,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
     && !isRestPlanningExcludedRole(person.employee.role)));
   const hasCarriedHolidayRest = restPeople.some(person => person.cells.some(cell => cell.code === "FE*" || cell.code === "F*"));
   const hasMixedWork = restPeople.some(person => person.cells.some(cell => cell.restCode === "T8h" || cell.restCode === "T9h"));
-  const legend = referencesOnly ? "Referências de horários, sem grade diária."
+  const legend = referencesOnly ? `${HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}. Nenhum dia de trabalho ou folga foi atribuído.`
     : [ESCALA_LEGEND, hasMixedWork && "T8h = Trabalho de 8h | T9h = Trabalho de 9h",
       hasCarriedHolidayRest && CARRIED_HOLIDAY_REST_LEGEND].filter(Boolean).join(" | ");
   return { dates, codes, people, hoursPeople, restPeople, excluded, legend, calendarLabel, holidayNotes };

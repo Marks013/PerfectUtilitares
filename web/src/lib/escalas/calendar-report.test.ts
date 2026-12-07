@@ -130,7 +130,7 @@ describe("concise holiday identification in real reports", () => {
     expect(capacity.knownWorkPersonMinutes).toBe(0);
     const pdf = (await readPdf(await exportEscalaPdf(workspace, "hours"))).join(" ").replace(/\s+/g, " ");
     expect(pdf).toContain("Nominal semanal: 440h; 10 com origem.");
-    expect(pdf).toContain("FPRE136: 44h (10)");
+    expect(pdf).toContain("Cadastro importado: 44h (10)");
     expect(pdf).toContain("42h: 420h; 40h: 400h");
     const current = minimum === maximum ? minimum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : number(minimum) + "–" + number(maximum);
     expect(pdf).toContain("Atual: " + current + " h/sem.");

@@ -78,14 +78,14 @@ describe("exact schedule and separate exclusions", () => {
     const before = structuredClone(source);
     const row = () => buildEscalaSchedule(source).people[0];
     expect(row()).toMatchObject({ baseReferenceOnly: true, workbookProposedSchedule: "Sem trabalho com horário neste período",
-      proposedVariants: [{ schedule: "08:00-12:00 / 13:00-17:00 — Referência importada (FPRE136)", daily: "08:00", interval: "12:00-13:00",
+      proposedVariants: [{ schedule: "08:00-12:00 / 13:00-17:00 — Horário original desconsiderado no planejamento", daily: "08:00", interval: "12:00-13:00",
         dates: [], code: "—", importedReference: true }] });
     expect(row().cells.map(cell => [cell.code, cell.shiftId])).toEqual([["F", undefined], ["AF", undefined]]);
     expect(source).toEqual(before);
     employee.manualShiftOverrides = [{ shiftId: "b", catalogCode: 1500, markings: ["09:36", "14:00", "16:00", "20:00"],
       effectiveFrom: source.startDate, effectiveUntil: source.startDate }];
     expect(row().proposedVariants.map(variant => variant.schedule)).toEqual([
-      "08:00-12:00 / 13:00-17:00 — Referência importada (FPRE136)", "09:36-14:00 / 16:00-20:00 — Referência manual: 02/11/2026",
+      "08:00-12:00 / 13:00-17:00 — Horário original desconsiderado no planejamento", "09:36-14:00 / 16:00-20:00 — Referência manual: 02/11/2026",
     ]);
     source.assignments[0] = { employeeId: "a", date: source.startDate, kind: "WORK", shiftId: "b" };
     expect(row().proposedVariants).toEqual([expect.objectContaining({ shiftId: "b", daily: "08:24", dates: [source.startDate] })]);
