@@ -40,8 +40,8 @@ describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
     const rows = await readScheduleWorkbook(Buffer.from(bytes), input);
     expect(rows.map(row => row.registration)).toEqual(["0017", "17"]);
     const changed = withGrid(bytes, xml => setCell(xml, "B5", "<v>17</v>", "n"));
-    await expect(readScheduleWorkbook(changed, input)).rejects.toMatchObject({ details: { issues: [
-      expect.objectContaining({ line: 5, message: expect.stringContaining("texto, com todos os zeros") }),
+    await expect(readScheduleWorkbook(changed, input)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", details: { issues: [
+      expect.objectContaining({ line: 5, message: expect.stringMatching(/Matrícula.+formate a célula como Texto.+zeros do cadastro/) }),
     ] } });
   });
 
