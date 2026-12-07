@@ -5,6 +5,7 @@ import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";
 import { hasLegacyReducedExclusion } from "./eligibility";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
+import { escalaAbsenceReasons } from "./types";
 
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 const identifier = z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u, "Identificador inválido");
@@ -17,6 +18,7 @@ const days = z.array(z.number().int().min(0).max(6)).max(7).refine((value) => ne
 const assignment = z.strictObject({
   employeeId: identifier, date, kind: z.enum(["WORK", "DUTY", "OFF", "ABSENCE", "HOLIDAY"]),
   shiftId: identifier.optional(), locked: z.boolean().optional(), absenceSource: z.literal("MANUAL").optional(),
+  absenceReason: z.enum(escalaAbsenceReasons).optional(),
   monthlyCarry: z.literal(true).optional(), carriedHolidayRest: z.literal(true).optional(),
 }).superRefine((value, context) => {
   if ((value.kind === "WORK") !== (value.shiftId !== undefined)) {
@@ -24,6 +26,9 @@ const assignment = z.strictObject({
   }
   if (value.absenceSource && value.kind !== "ABSENCE") {
     context.addIssue({ code: "custom", path: ["absenceSource"], message: "A origem manual exige afastamento" });
+  }
+  if (value.absenceReason && value.kind !== "ABSENCE") {
+    context.addIssue({ code: "custom", path: ["absenceReason"], message: "O motivo exige uma marcação de afastamento" });
   }
   if (value.carriedHolidayRest && (value.kind !== "OFF" && value.kind !== "HOLIDAY" || !value.monthlyCarry)) {
     context.addIssue({ code: "custom", path: ["carriedHolidayRest"], message: "A coincidência com feriado exige uma folga herdada" });

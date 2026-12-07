@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
+import { prisma } from "@/lib/prisma";
 import { requireEscalaCapability, type EscalaActor } from "./access";
-import { addDays } from "./dates";
+import { addDays, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
+import { assertWorkbookAbsenceScope } from "./global-workforce-binding";
+import { readWorkforceForDraft } from "./global-workforce-draft";
+import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
@@ -39,9 +43,9 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
   if (!errors.size) return;
   const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines);
   const count = details.issues.length;
-  const message = count === 0 ? "A importação encontrou conflitos com o planejamento."
-    : count === 1 ? "A importação encontrou conflitos em uma linha."
-    : `A importação encontrou conflitos em ${count} linhas.`;
+  const message = count === 0 ? "A planilha entra em conflito com o rascunho. Confira os ajustes abaixo."
+    : count === 1 ? "Uma linha precisa de ajuste antes de importar."
+    : `${count} linhas precisam de ajuste antes de importar.`;
   return new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
 }
 
@@ -61,14 +65,15 @@ function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType
   };
 }
 
-function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>): ScheduleWorkbookPreview["markingWarnings"] {
+function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>,
+  preserved: ScheduleWorkbookDiagnostics["issues"]): ScheduleWorkbookPreview["markingWarnings"] {
   const unmarked = rows.filter(row => row.unmarkedCalendar);
-  if (!unmarked.length) return;
+  if (!unmarked.length && !preserved.length) return;
   const names = new Map(input.employees.map(person => [person.registration, person.name]));
-  return { issues: unmarked.map(({ line, registration }) => ({
+  return { issues: [...preserved, ...unmarked.map(({ line, registration }) => ({
     line, source: "FILE",
     message: `${names.get(registration) ?? "Colaborador"} (matrícula ${registration}) está sem marcações nos dias importados. Nesses dias, as marcações já salvas no rascunho serão mantidas.`,
-  })) };
+  } as const))].sort((first, second) => first.line - second.line) };
 }
 
 export async function processScheduleWorkbook(actor: EscalaActor, command: ScheduleWorkbookCommand, bytes: Buffer) {
@@ -105,18 +110,26 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
-  const proof = createHash("sha256").update(bytes)
-    .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates,
-      [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]), rows.map(row => [...row.duties])]));
-  if (plan.stats.legacyPrefix) proof.update(JSON.stringify(plan.stats.legacyPrefix));
-  const previewId = proof.digest("hex");
+  if (current.workforce && current.input.scheduleWorkbookDates) {
+    const previousDates = new Set(current.input.scheduleWorkbookDates);
+    if (operationalDates(next).some(date => !previousDates.has(date))) {
+      const base = await readWorkforceForDraft(prisma, actor.tenantId, branch);
+      if (base) assertWorkbookAbsenceScope(current.input, next, base.snapshot);
+    }
+  }
+  const markingWarnings = workbookMarkingWarnings(next, plan.acceptedRows, plan.markingWarnings);
+  const ignoredHiddenRows = rows[0].ignoredHiddenRows;
+  const previewId = createHash("sha256").update(bytes)
+    .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
+      current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
+      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows])).digest("hex");
   if (command.action === "PREVIEW") {
     const holidayRestWarnings: ScheduleWorkbookDiagnostics["issues"] = plan.preservedHolidayRests.map(({ line, holiday, rest }) => ({
       line, source: "DRAFT",
       message: `A folga de ${rest.split("-").reverse().join("/")} será mantida. A marcação de ${holiday.split("-").reverse().join("/")} permanece como feriado da filial.`,
     }));
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
-      markingWarnings: workbookMarkingWarnings(next, rows),
+      markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
       ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
       ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),
     };
@@ -146,7 +159,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
             throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "Não foi possível confirmar todos os horários. Confira a planilha novamente.");
           }
         }
-        return bindWorkbookCatalog(candidate, codes);
+        return bindWorkbookCatalog(candidate, codes, current.input);
       },
       audit: { people: plan.stats.people, restChanges: plan.stats.restChanges, clockChanges: plan.stats.clockChanges,
         ...(plan.stats.legacyPrefix ? { legacyPrefix: plan.stats.legacyPrefix } : {}) },

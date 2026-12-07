@@ -1,7 +1,7 @@
 import { addDays, operationalDates } from "../dates";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
 import { effectiveScheduleMode } from "../fpre136-schedule";
-import type { EscalaEmployee, EscalaInput, EscalaShift } from "../types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "../types";
 
 /** Saved allowed shifts identify a controlled clock for legacy records without a mode. */
 export function canAssignCatalogShift(person: EscalaEmployee): boolean {
@@ -30,13 +30,52 @@ function clocks(shift: EscalaShift): string {
 
 /** Effective clock references only. Dates in labels never create daily attendance. */
 export function employeeReferenceShiftChoices(input: EscalaInput, employee: EscalaEmployee): EmployeeReferenceShiftChoice[] {
-  if (isAdministrativeEscalaSector(employee.sector) || employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING") return [];
-  const dates = operationalDates(input).filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
-  const visible = new Set(dates), shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  if (!hasReferenceClocks(employee)) return [];
+  const dates = activeReferenceDates(operationalDates(input), employee);
+  const visible = new Set(dates);
   const work = input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && visible.has(day.date));
+  return effectiveReferenceChoices(employee, dates, work, new Map(input.shifts.map(shift => [shift.id, shift])));
+}
+
+function activeReferenceDates(dates: readonly string[], employee: EscalaEmployee) {
+  return dates.filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
+}
+
+function hasReferenceClocks(employee: EscalaEmployee) {
+  return !isAdministrativeEscalaSector(employee.sector) && employee.scheduleMode !== "UNTIMED" && employee.scheduleMode !== "MISSING";
+}
+
+/** Index a single revision once when resolving clocks for many employees. */
+export function indexEmployeeReferenceShifts(input: EscalaInput) {
+  const dates = operationalDates(input);
+  const visible = new Set(dates);
+  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const workByEmployee = new Map<string, EscalaAssignment[]>();
+  for (const day of input.assignments) {
+    if (day.kind !== "WORK" || !visible.has(day.date)) continue;
+    const known = workByEmployee.get(day.employeeId);
+    if (known) known.push(day);
+    else workByEmployee.set(day.employeeId, [day]);
+  }
+  return {
+    shifts, dates,
+    work(employee: EscalaEmployee) {
+      return (workByEmployee.get(employee.id) ?? []).filter(day =>
+        day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil));
+    },
+  };
+}
+
+export function effectiveReferenceChoices(employee: EscalaEmployee, dates: string[], work: EscalaAssignment[],
+  shifts: ReadonlyMap<string, EscalaShift>): EmployeeReferenceShiftChoice[] {
+  if (!hasReferenceClocks(employee)) return [];
   if (work.length) {
     const applied = new Map<string, string[]>();
-    for (const day of work) if (day.shiftId && shifts.has(day.shiftId)) applied.set(day.shiftId, [...(applied.get(day.shiftId) ?? []), day.date]);
+    for (const day of work) if (day.shiftId && shifts.has(day.shiftId)) {
+      const known = applied.get(day.shiftId);
+      if (known) known.push(day.date);
+      else applied.set(day.shiftId, [day.date]);
+    }
     return [...applied].map(([shiftId, days]) => ({ shiftId, source: "WORK" as const,
       label: `${clocks((shifts.get(shiftId) as NonNullable<ReturnType<typeof shifts.get>>))} — Aplicado: ${periods(days)}${days.some(date => employee.manualShiftOverrides?.some(choice => choice.shiftId === shiftId && date >= choice.effectiveFrom && date <= choice.effectiveUntil)) ? " (escolha manual)" : ""}` })).sort((a, b) => a.label.localeCompare(b.label) || a.shiftId.localeCompare(b.shiftId));
   }

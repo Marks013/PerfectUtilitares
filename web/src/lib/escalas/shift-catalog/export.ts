@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
-import { employeeReferenceShiftChoices } from "./reference-choices";
+import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./reference-choices";
 import { prisma } from "@/lib/prisma";
 import { getEscala } from "../service";
 import { EscalaError } from "../errors";
 import { canonicalBranchCode } from "../branch-code";
 import { effectiveScheduleMode } from "../fpre136-schedule";
 import { operationalEscalaInput } from "../eligibility";
-import { operationalDates } from "../dates";
 import { isPayrollPeriod } from "../planning-calendar";
 import type { EscalaActor } from "../access";
 import type { EscalaWorkspace } from "../types";
@@ -127,11 +126,11 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
 
   for (const { workspace, selection, absentIds } of selected) {
     const input = turnoExportPeriodInput(workspace.input);
-    const dates = operationalDates(input);
+    const references = indexEmployeeReferenceShifts(input);
+    const { dates, shifts } = references;
     const people = input.employees.filter(person => dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)))
       .sort((a, b) => a.registration.localeCompare(b.registration) || a.id.localeCompare(b.id));
     const choices = new Map(selection.employees.map(choice => [choice.employeeId, choice.localShiftId]));
-    const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
 
     for (const person of people) {
       if (absentIds.has(person.id)) {
@@ -162,7 +161,8 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
         continue;
       }
       const shift = shifts.get(localShiftId);
-      if (!shift || !employeeReferenceShiftChoices(input, person).some(choice => choice.shiftId === localShiftId)) {
+      const activeDates = dates.filter(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil));
+      if (!shift || !effectiveReferenceChoices(person, activeDates, references.work(person), shifts).some(choice => choice.shiftId === localShiftId)) {
         omissions.push(omission(workspace.id, person.id, person.registration, "NO_REFERENCE"));
         continue;
       }

@@ -32,7 +32,7 @@ function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string
     case "CLOSURE": return reason.date === start ? "O início coincide com o fechamento da filial." : `A filial fecha em ${date}, um dos dois dias após o início.`;
     case "HOLIDAY": return reason.date === start ? "O início coincide com um feriado." : `Há feriado em ${date}, um dos dois dias após o início.`;
     case "ABSENCE": return "Já existe um afastamento no dia de início.";
-    case "UNKNOWN": return reason.date === start ? "O dia de início ainda precisa ser conferido na escala." : `A escala de ${date} ainda precisa ser conferida.`;
+    case "UNKNOWN": return reason.date === start ? "O dia de início está sem marcação na escala." : `A escala de ${date} ainda precisa ser conferida.`;
   }
 }
 

@@ -7,12 +7,11 @@ import { canonicalBranchCode } from "../branch-code";
 import { effectiveScheduleMode } from "../fpre136-schedule";
 import { isAdministrativeEscalaSector } from "../eligibility";
 import { stableEscalaJson } from "../operational-input-policy";
-import type { EscalaEmployee, EscalaInput } from "../types";
-import { operationalDates } from "../dates";
+import type { EscalaEmployee } from "../types";
 import { isPayrollPeriod } from "../planning-calendar";
 import { turnoExportCompetence, turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "./export-period";
 import { currentTurnoWorkforceAbsences } from "./export-workforce";
-import { employeeReferenceShiftChoices } from "./reference-choices";
+import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./reference-choices";
 import { registeredReducedClockKeys } from "./validator-registered-clocks";
 import { clockMinutes, compareTurnoEmployeeRows, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
@@ -43,14 +42,13 @@ function normalize(value: TurnoSelectionManifestRequest): TurnoSelectionManifest
   return request;
 }
 
-function referenceChoices(input: EscalaInput, employee: EscalaEmployee): Reference[] {
-  const dates = new Set(operationalDates(input).filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil)));
-  const work = input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && dates.has(day.date));
-  const choices = employeeReferenceShiftChoices(input, employee);
+function referenceChoices(index: ReturnType<typeof indexEmployeeReferenceShifts>, employee: EscalaEmployee, dates: string[]): Reference[] {
+  const { shifts } = index;
+  const work = index.work(employee);
+  const choices = effectiveReferenceChoices(employee, dates, work, shifts);
   // Missing WORK IDs remain diagnostics; never fall back to a base reference when WORK exists.
   const associated = work.length ? work.flatMap(day => day.shiftId ? [day.shiftId] : [])
-    : [...employee.shiftIds, ...(employee.manualShiftOverrides ?? []).filter(entry => [...dates].some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)).map(entry => entry.shiftId)];
-  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+    : [...employee.shiftIds, ...(employee.manualShiftOverrides ?? []).filter(entry => dates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)).map(entry => entry.shiftId)];
   const references: Reference[] = choices.map(choice => {
     const shift = shifts.get(choice.shiftId), result = shift && markingsFromShift(shift);
     return { id: choice.shiftId, source: choice.source, label: choice.label,
@@ -79,7 +77,8 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
     branches.add(branchCode);
     payrollSources.push(payroll);
     const input = turnoExportPeriodInput(saved);
-    const dates = operationalDates(input);
+    const index = indexEmployeeReferenceShifts(input);
+    const dates = index.dates;
     const rosterAbsences = turnoExportRosterAbsenceIds(input, today);
     officialAbsences ??= await currentTurnoWorkforceAbsences(actor, today);
     for (const employee of input.employees) {
@@ -95,7 +94,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
         manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => activeDates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)) };
       const absent = rosterAbsences.has(employee.id) || officialAbsences.has(employee.registration);
       people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, branchCode, absent,
-        references: absent ? [] : referenceChoices(input, projectedEmployee) });
+        references: absent ? [] : referenceChoices(index, projectedEmployee, activeDates) });
     }
   }
   return { people, rawEmployeeKeys, administrativeKeys, periodSuffix: turnoPayrollFileSuffix(payrollSources) };
@@ -171,9 +170,9 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   }
   request.filters = { ...request.filters, employeeKeys: operationalEmployeeKeys, sectors: operationalSectors };
   const entries = await catalogEntries(people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
-  const selectedPeople = new Set(request.mode === "EMPLOYEES" ? request.members.map(key) : []);
+  const selectedMemberKeys = new Set(request.mode === "EMPLOYEES" ? request.members.map(key) : []);
   const filtered = people.filter(person => matchesPerson(person, request)
-    && (person.absent ? selectedPeople.has(key(person))
+    && (person.absent ? selectedMemberKeys.has(key(person))
       : !request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
   const byKey = new Map(filtered.map(person => [key(person), person]));
   const selectedMarks = request.mode === "CATALOG"
@@ -254,9 +253,11 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   const counts = { found, selected: request.mode === "CATALOG" ? request.codes.length : request.members.length,
     includedEmployees: employeeRows.length, includedCodes, txt1Lines: employeeRows.length, txt2Lines: includedCodes,
     omitted: omissions.length + omittedCatalogCodes.length, blockers: blockers.length };
+  const selectedPeople = request.mode === "CATALOG" && request.scope === "USED" ? filtered
+    : request.mode === "EMPLOYEES" ? people.filter(person => selectedMemberKeys.has(key(person))) : [];
   const snapshot = { request, rows, omissions, blockers, counts,
     ...(omittedCatalogCodes.length ? { omittedCatalogCodes } : {}),
-    references: people.filter(person => request.mode === "CATALOG" ? request.scope === "USED" && filtered.includes(person) : request.members.some(member => key(member) === key(person)))
+    references: selectedPeople
       .map(person => ({ workspaceId: person.workspaceId, employeeId: person.employeeId, references: person.references })) };
   // Found is a navigation count, not part of the selected file. An unrelated catalog
   // addition must not invalidate an otherwise identical, explicit ALL selection.

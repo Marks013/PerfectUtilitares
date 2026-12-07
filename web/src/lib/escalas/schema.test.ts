@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newEmployee } from "@/components/escalas/workspace-model";
 import { absoluteMinute, addDays, dateRange, dayOfWeek, isDate, weekStart } from "./dates";
 import { compareBranches, sortEmployees } from "./order";
 import { escalaInputSchema } from "./schema";
@@ -10,6 +11,16 @@ const empty = () => ({
 });
 
 describe("Escalas boundary schema", () => {
+  it("reabre revisões antigas e com motivo de afastamento sem aceitar o campo numa folga", () => {
+    const person = { ...newEmployee(42), id: "p1", name: "Pessoa sintética", registration: "0001", activeFrom: "2026-10-26" };
+    const input = { ...empty(), employees: [person] };
+    const day = { employeeId: person.id, date: "2026-10-26", kind: "ABSENCE" };
+    expect(escalaInputSchema.parse({ ...input, assignments: [day] }).assignments).toEqual([day]);
+    const withReason = { ...day, absenceReason: "VACATION" };
+    expect(escalaInputSchema.parse({ ...input, assignments: [withReason] }).assignments).toEqual([withReason]);
+    expect(escalaInputSchema.safeParse({ ...input, assignments: [{ ...withReason, kind: "OFF" }] }).success).toBe(false);
+  });
+
   it("accepts drafts and rejects unknown keys", () => {
     expect(escalaInputSchema.safeParse(empty()).success).toBe(true);
     expect(escalaInputSchema.safeParse({ ...empty(), tenantId: "other-company" }).success).toBe(false);

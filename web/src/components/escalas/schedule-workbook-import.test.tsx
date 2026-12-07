@@ -7,10 +7,12 @@ describe("período na prévia da importação de escala", () => {
   const dateRanges = [{ from: "2026-12-13", to: "2026-12-31" }];
 
   it("avisa sobre a limpeza e mostra os totais antes de aplicar o recorte de dezembro", () => {
-    const html = renderToStaticMarkup(<WorkbookPreviewPeriod dateRanges={dateRanges} legacyPrefix={{ cleared: 3, protected: 4 }} />);
+    const html = renderToStaticMarkup(<WorkbookPreviewPeriod dateRanges={dateRanges} legacyPrefix={{ cleared: 3, protected: 4, untouched: 2 }} />);
     expect(html).toContain("13/12/2026 a 31/12/2026");
-    expect(html).toContain("Ao aplicar, serão retiradas do rascunho as marcações editáveis entre 01/12/2026 e 12/12/2026.");
+    expect(html).toContain("A grade e os arquivos da filial mostrarão este recorte.");
+    expect(html).toContain("somente das pessoas importadas. Quem não está na planilha mantém suas marcações.");
     expect(html).toContain("Marcações a retirar <strong>3</strong>. Registros protegidos a manter <strong>4</strong>.");
+    expect(html).toContain("Marcações de pessoas fora da planilha a manter <strong>2</strong>.");
     expect(html).not.toContain("Os demais dias ficam no histórico.");
   });
 
@@ -22,6 +24,26 @@ describe("período na prévia da importação de escala", () => {
 });
 
 describe("diagnósticos da importação de escala", () => {
+  it("mostra um erro de linha uma única vez e mantém o alerta acessível", () => {
+    const message = "Matrícula repetida. Mantenha uma linha por pessoa.";
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [{ line: 7, message }] });
+    const html = renderToStaticMarkup(<WorkbookError message={`Linha 7: ${message}`} diagnostics={diagnostics} />);
+    expect(html).toContain(`role="alert" tabindex="-1">Linha 7: ${message}`);
+    expect(html.match(/Matrícula repetida/g)).toHaveLength(1);
+    expect(html).not.toContain("Linhas para conferir");
+  });
+
+  it("agrupa lista longa sem perder o número e a orientação de cada linha", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
+      issues: Array.from({ length: 5 }, (_, index) => ({ line: index + 7, message: "Preencha o horário proposto." })),
+    });
+    const html = renderToStaticMarkup(<WorkbookError message="5 linhas precisam de ajuste antes de importar." diagnostics={diagnostics} />);
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>Ver correções em 5 linhas/);
+    expect(html).toContain("Linha 7");
+    expect(html).toContain("Linha 11");
+    expect(html.match(/Preencha o horário proposto/g)).toHaveLength(5);
+  });
+
   it("mostra linha sem marcação como aviso de conferência", () => {
     const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [
       { line: 5, source: "FILE", message: "Aline (matrícula 0001) está sem marcações. As marcações do rascunho serão mantidas." },

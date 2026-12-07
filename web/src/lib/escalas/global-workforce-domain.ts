@@ -3,6 +3,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { addDays, dateRange, isDate } from "./dates";
 import { EscalaError } from "./errors";
 import { escalaEmployeeSchema, escalaInputSchema } from "./schema";
+import { escalaAbsenceReasons } from "./types";
 
 const date = z.string().refine(isDate, "Informe uma data real no formato AAAA-MM-DD");
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
@@ -33,6 +34,7 @@ const absenceSchema = z.strictObject({
   startDate: date,
   endDate: date.nullable(),
   source: z.enum(["MANUAL", "FPHI105"]),
+  reason: z.enum(escalaAbsenceReasons).optional(),
 }).refine(item => item.endDate === null || item.endDate >= item.startDate, {
   path: ["endDate"], message: "Término anterior ao início do afastamento",
 });
@@ -162,7 +164,7 @@ export function applyEscalaWorkforceFphi105(
   for (const [key, item] of incoming) {
     const previous = absences.get(key);
     if (previous && (item.endDate === null || item.endDate === previous.endDate)) continue;
-    absences.set(key, item);
+    absences.set(key, previous?.reason && !item.reason ? { ...item, reason: previous.reason } : item);
     changed = true;
   }
   return changed ? escalaWorkforceSnapshotSchema.parse({ ...snapshot, absences: [...absences.values()] }) : snapshot;

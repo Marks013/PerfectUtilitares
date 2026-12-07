@@ -9,6 +9,7 @@ import { ImportEmployees } from "./coverage-import";
 import { Field } from "./controls";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { requestImportReplacement, type ImportReplacementResult, type ReplaceImport } from "./import-replacement-client";
+import { ScheduleWorkbookImport } from "./schedule-workbook-import";
 import { newEmployee, newInput } from "./workspace-model";
 
 // Exercise the real component handlers with stateful hooks; browser coverage remains in E2E.
@@ -138,6 +139,50 @@ async function click(action: ControlProps | undefined) {
   action.onClick();
   await settle();
 }
+
+it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
+  const state = createHooks();
+  const input = newInput("07", "Filial sintética", "2026-12", 42);
+  const workspace: EscalaWorkspace = {
+    id: "sintetico", revision: 2, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2026-12-01",
+    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+  };
+  const previewResponse = () => Response.json({ preview: {
+    previewId: "a".repeat(64), dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }], newShifts: [],
+    fixed: [], people: 1, restChanges: 1, clockChanges: 0, preserved: 0,
+  } });
+  const fetcher = vi.fn().mockImplementationOnce(previewResponse)
+    .mockResolvedValueOnce(Response.json({ error: { message: "O turno foi retirado do catálogo." } }, { status: 422 }))
+    .mockImplementationOnce(previewResponse);
+  const onApplied = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const paint = () => {
+    hooks = state;
+    state.cursor = 0;
+    tree = ScheduleWorkbookImport({ workspace, disabled: false, onApplied });
+    for (const effect of state.effects.splice(0)) effect();
+    changed = false;
+  };
+  const settleWorkbook = async () => {
+    for (let i = 0; i < 30; i++) { if (changed) paint(); await Promise.resolve(); }
+    if (changed) paint();
+  };
+  paint();
+  control("file")({ target: { files: [new File(["sintético"], "escala.xlsx")] } });
+  await settleWorkbook();
+  button("Conferir mudanças")?.onClick?.();
+  await settleWorkbook();
+  expect(button("Aplicar ao rascunho")).toBeDefined();
+  button("Aplicar ao rascunho")?.onClick?.();
+  await settleWorkbook();
+  expect(button("Aplicar ao rascunho")).toBeUndefined();
+  expect(button("Conferir mudanças")?.disabled).toBe(false);
+  expect(onApplied).not.toHaveBeenCalled();
+  button("Conferir mudanças")?.onClick?.();
+  await settleWorkbook();
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(button("Aplicar ao rascunho")).toBeDefined();
+});
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(done => { resolve = done; });
@@ -435,7 +480,7 @@ describe("replacement request feedback", () => {
     await click(checkPreview());
     const html = renderToStaticMarkup(tree);
     expect(html.match(/Afastamento em atribuição protegida\./g)).toHaveLength(1);
-    expect(html).toContain("1 motivo bloqueante");
+    expect(html).toContain("1 problema encontrado");
     expect(html).toContain("03/12/2026 a 04/12/2026");
     expect(html).toContain("Avisos que não bloqueiam");
     expect(html).toContain("2 tipos de aviso");

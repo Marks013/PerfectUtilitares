@@ -255,18 +255,23 @@ class ModelRuleTests(unittest.TestCase):
 
     def test_short_pause_opt_in_is_simulation_only_and_not_a_daily_cap(self):
         policy = fixture()["policy"]
-        shift = {"id": "short", "name": "Curto", "segments": [{"start": 480, "end": 780, "kind": "WORK"}]}
+        shift = {"id": "short", "name": "Curto", "segments": [
+            {"start": 480, "end": 750, "kind": "WORK"},
+            {"start": 750, "end": 760, "kind": "BREAK"},
+            {"start": 760, "end": 790, "kind": "WORK"},
+        ]}
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["allowShortMealSimulation"] = True
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["_simulation"] = True
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
-        shift["segments"][0]["end"] = 781
-        self.assertFalse(admissible(shift, policy, "2026-11-02"))
+        too_long = {"id": "unsplit", "name": "Sem intervalo",
+                    "segments": [{"start": 480, "end": 751, "kind": "WORK"}]}
+        self.assertFalse(admissible(too_long, policy, "2026-11-02"))
         # Six work hours remain eligible for simulation with two blocks and an unpaid gap.
-        shift["segments"] = [{"start": 480, "end": 780, "kind": "WORK"},
-                             {"start": 780, "end": 790, "kind": "BREAK"},
-                             {"start": 790, "end": 850, "kind": "WORK"}]
+        shift["segments"] = [{"start": 480, "end": 750, "kind": "WORK"},
+                             {"start": 750, "end": 760, "kind": "BREAK"},
+                             {"start": 760, "end": 850, "kind": "WORK"}]
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
         shift["segments"][-1]["end"] = 851
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
@@ -276,7 +281,7 @@ class ModelRuleTests(unittest.TestCase):
 
     def test_block_limit_with_real_meal_and_adjacent_paid_segments(self):
         policy = fixture()["policy"]
-        for length, allowed in ((300, True), (301, False)):
+        for length, allowed in ((270, True), (271, False)):
             with self.subTest(length=length):
                 end = 480 + length
                 parts = [{"start": 480, "end": 720, "kind": "WORK"},
@@ -290,7 +295,11 @@ class ModelRuleTests(unittest.TestCase):
         data = fixture(42)
         data["simulation"] = True
         data["employees"][0]["simulationDailyMinutes"] = 300
-        data["shifts"][0]["segments"] = [{"start": 480, "end": 780, "kind": "WORK"}]
+        data["shifts"][0]["segments"] = [
+            {"start": 480, "end": 750, "kind": "WORK"},
+            {"start": 750, "end": 760, "kind": "BREAK"},
+            {"start": 760, "end": 790, "kind": "WORK"},
+        ]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
         data["policy"]["allowShortMealSimulation"] = True
         result = solve(data)

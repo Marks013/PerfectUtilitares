@@ -483,8 +483,8 @@ describe("legacy automatic meal repair and excluded-record retention", () => {
   it("keeps manual clocks and refuses to change an invalid locked automatic clock", () => {
     const manual = legacyContinuousReference(42, false);
     manual.shifts[1].id = "manual-clock"; manual.employees[0].shiftIds = ["manual-clock"];
-    manual.shifts[1].segments = [{ start: 420, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
-      { start: 780, end: 984, kind: "WORK" }];
+    manual.shifts[1].segments = [{ start: 420, end: 690, kind: "WORK" }, { start: 690, end: 750, kind: "BREAK" },
+      { start: 750, end: 984, kind: "WORK" }];
     const prepared = prepareGeneration(manual).input;
     expect(prepared.employees[0].shiftIds).toEqual(["manual-clock"]);
     expect(prepared.shifts.find(s => s.id === "manual-clock")).toEqual(manual.shifts[1]);
@@ -718,7 +718,7 @@ describe("whole-branch generation preparation", () => {
     const value = input();
     const reference = value.employees[0].sourceSchedule;
     if (!reference) throw new Error("Referência ausente");
-    reference.weekday = "07:00-11:55 / 14:00-16:20";
+    reference.weekday = "07:00-11:20 / 14:00-16:20";
     value.policy.limitContinuousWorkBlocks = false;
     const selected = prepareRoster(value, 42, "EXCLUDE", "PRESERVE_START");
     selected.shifts[0].segments[0].end += 5;
@@ -745,7 +745,7 @@ describe("whole-branch generation preparation", () => {
     if (!shift) throw new Error("Proposta equilibrada ausente");
     expect(shift.segments[0].start).toBe(sourceShift.segments[0].start);
     expect(shift.segments.at(-1)?.end).toBe(sourceShift.segments.at(-1)?.end);
-    expect(Math.max(...shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(300);
+    expect(Math.max(...shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(270);
     balanced.input.policy.limitContinuousWorkBlocks = false;
     const restored = prepareGeneration(balanced.input);
     expect(restored.input.shifts.find(item => item.id === restored.input.employees[0].shiftIds[0])).toEqual(sourceShift);
@@ -776,7 +776,7 @@ describe("whole-branch generation preparation", () => {
     const normalShift = prepared.input.shifts.find(shift => shift.id === prepared.input.employees[0].fixedImportedShiftId);
     if (!normalShift) throw new Error("Referência normal equilibrada ausente");
     expect(normalShift?.id).not.toBe(oldShift.id);
-    expect(Math.max(...(normalShift?.segments ?? []).filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(300);
+    expect(Math.max(...(normalShift?.segments ?? []).filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(270);
   });
 
   it("excludes company-confirmed apprentices without deleting protected absence or locked records", () => {
@@ -870,7 +870,7 @@ describe("whole-branch generation preparation", () => {
     const original = structuredClone(value);
     const prepared = prepareGeneration(value).input;
     const selected = prepared.shifts.find(shift => shift.id === prepared.employees[0].shiftIds[0]);
-    expect(selected?.segments).toEqual([{ start: 706, end: 925, kind: "WORK" }, { start: 925, end: 1045, kind: "BREAK" }, { start: 1045, end: 1330, kind: "WORK" }]);
+    expect(selected?.segments).toEqual([{ start: 706, end: 940, kind: "WORK" }, { start: 940, end: 1060, kind: "BREAK" }, { start: 1060, end: 1330, kind: "WORK" }]);
     expect(minutes(prepared, selected?.id ?? "")).toBe(504);
     expect(prepared.assignments).toEqual(original.assignments);
     expect(prepared.shifts.find(shift => shift.id === "source")).toEqual(original.shifts[0]);
@@ -915,8 +915,8 @@ describe("whole-branch generation preparation", () => {
     if (!source) throw new Error("Referência de teste ausente");
     source.weekday = "12:50-16:30 / 18:30-22:10";
     value.shifts = [
-      { id: "manual-late", name: "Horário manual", segments: [{ start: 770, end: 990, kind: "WORK" }, { start: 990, end: 1110, kind: "BREAK" }, { start: 1110, end: 1394, kind: "WORK" }] },
-      { id: "manual-early", name: "Alternativa manual", segments: [{ start: 706, end: 990, kind: "WORK" }, { start: 990, end: 1110, kind: "BREAK" }, { start: 1110, end: 1330, kind: "WORK" }] },
+      { id: "manual-late", name: "Horário manual", segments: [{ start: 770, end: 1024, kind: "WORK" }, { start: 1024, end: 1144, kind: "BREAK" }, { start: 1144, end: 1394, kind: "WORK" }] },
+      { id: "manual-early", name: "Alternativa manual", segments: [{ start: 706, end: 960, kind: "WORK" }, { start: 960, end: 1080, kind: "BREAK" }, { start: 1080, end: 1330, kind: "WORK" }] },
     ];
     value.employees[0].shiftIds = value.shifts.map(shift => shift.id);
     const original = structuredClone(value);

@@ -12,8 +12,8 @@ const label = (value: string) =>
   value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/[.:\s]+$/, "").replace(/\s+/g, " ");
 const numericIdentity = (value: string) => value.replace(/^0+(?=\d)/, "");
 
-function invalid(line: number, reason: string): never {
-  throw new EscalaError(422, "ESCALA_FPRE129_INVALID", `FPRE129, linha ${line}. ${reason}`);
+function invalid(line: number, reason: string, action = "Exporte de novo o FPRE129 completo, sem editar o CSV."): never {
+  throw new EscalaError(422, "ESCALA_FPRE129_INVALID", `Linha ${line}: ${reason} ${action}`);
 }
 
 function readTotal(fields: string[], line: number): number {
@@ -32,7 +32,7 @@ export function parseFpre129Report(text: string): Report {
     rows = parse(text, { delimiter: ",", bom: true, info: true, relax_column_count: true, max_record_size: 8192 }) as unknown as CsvRow[];
   } catch (error) {
     const line = error instanceof CsvError && typeof error.lines === "number" ? error.lines : 1;
-    invalid(line, "CSV inválido. Exporte novamente o relatório completo.");
+    invalid(line, "Não foi possível ler o CSV.");
   }
 
   const records: Report["records"] = [];
@@ -63,7 +63,7 @@ export function parseFpre129Report(text: string): Report {
       }
       if (page && !page.closed) invalid(line, "Falta a identificação FPRE129 na página anterior.");
       const currentCompany = numericIdentity(fields[0]);
-      if (companyCode !== undefined && companyCode !== currentCompany) invalid(line, "O relatório reúne mais de uma empresa.");
+      if (companyCode !== undefined && companyCode !== currentCompany) invalid(line, "O relatório reúne mais de uma empresa.", "Exporte uma empresa por vez.");
       companyCode = currentCompany;
       page = { number, titled: false, columns: false, closed: false };
       continue;
@@ -140,7 +140,7 @@ export function parseFpre129Report(text: string): Report {
   }
 
   if (!finished || !page?.closed || companyCode === undefined || !records.length) {
-    invalid(rows.at(-1)?.info.lines ?? 1, "Relatório incompleto ou sem colaboradores. Exporte o FPRE129 completo.");
+    invalid(rows.at(-1)?.info.lines ?? 1, "Relatório incompleto ou sem colaboradores.");
   }
   return { companyCode, records };
 }

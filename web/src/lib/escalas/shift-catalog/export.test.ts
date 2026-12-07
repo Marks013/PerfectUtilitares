@@ -85,6 +85,30 @@ describe("turn TXT manifest", () => {
     const returned = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
     expect(returned).toMatchObject({ rowCount: 2, omissions: [] });
   });
+
+  it("uses the full 21–20 competence in a legacy manifest and in the actual TXT download", async () => {
+    const source = workspace();
+    source.input = { ...source.input, visibleMonth: undefined, periodMode: "PAYROLL_21_20",
+      startDate: "2026-11-21", endDate: "2026-12-20" };
+    source.input.shifts.push({ id: "prior-clock", name: "Previous month", segments: [
+      { start: 420, end: 660, kind: "WORK" },
+      { start: 660, end: 720, kind: "BREAK" },
+      { start: 720, end: 960, kind: "WORK" },
+    ] });
+    source.input.assignments.push({ employeeId: "e1", date: "2026-11-23", kind: "WORK", shiftId: "prior-clock" });
+    state.getEscala.mockResolvedValue(source);
+    state.catalogFind.mockResolvedValue([
+      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 },
+      { code: 1501, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960 },
+    ]);
+    const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: [{
+      ...selections[0], employees: [{ employeeId: "e1", localShiftId: "prior-clock" }, selections[0].employees[1]],
+    }] });
+    expect(manifest).toMatchObject({ rowCount: 2, omissions: [] });
+    const result = await downloadTurnoExport(actor, manifest.manifestId, "TXT1", false);
+    expect(result.periodSuffix).toBe("-21-a-20");
+    expect(new TextDecoder().decode(result.bytes)).toBe("0007,07:00,11:00,12:00,16:00\r\n0008,08:00,12:00,14:00,18:24\r\n");
+  });
   it("omits an already registered 05:50 clock from older manifests and invalidates its download if eligibility changes", async () => {
     const source = workspace();
     source.input.shifts.push({ id: "s2", name: "05:50", segments: [

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EscalaAccessProvider } from "./access-context";
 import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
-import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce } from "./workforce-panel-client";
+import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, type WorkforceImportPreview } from "./workforce-panel-client";
 
 const signal = new AbortController().signal;
 const employee = { registration: "0007", name: "Pessoa A", sector: "Caixa", role: "Operador", activeFrom: "2026-12-01" };
@@ -115,14 +115,14 @@ describe("workforce panel", () => {
   });
 
   it.each([
-    { ...preview, canApply: false },
-    { ...preview, changed: false },
-    { ...preview, missingRegistrations: [{ line: 10, resolved: false }] },
-    { ...preview, missingEmployeeDetails: [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }] },
-  ])("does not send a blocked, unchanged or incomplete import", blocked => {
+    [{ ...preview, canApply: false }, "A prévia ainda não permite importar"],
+    [{ ...preview, changed: false }, "O arquivo não traz mudanças"],
+    [{ ...preview, missingRegistrations: [{ line: 10, resolved: false }] }, "Preencha as matrículas indicadas"],
+    [{ ...preview, missingEmployeeDetails: [{ branchCode: "02", registration: "0007", name: "Pessoa A", needsSex: true, needsAdmission: true }] }, "Preencha os dados pendentes"],
+  ] satisfies [WorkforceImportPreview, string][])("does not send a blocked, unchanged or incomplete import", (blocked, message) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], blocked, signal)).toThrow("Confira o arquivo");
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], blocked, signal)).toThrow(message);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -176,8 +176,8 @@ describe("workforce panel", () => {
     vi.stubGlobal("fetch", fetch);
     const approved = await previewWorkforceImport(file, "EMPLOYEES", [], signal, { sourceCompanyCode: "0007" });
     expect(approved.impactByBranch).toEqual(impact.impactByBranch);
-    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, { sourceCompanyCode: "0007" })).toThrow("confirme separadamente");
-    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...approved, impactByBranch: [] }, signal, { confirmRemovals: true })).toThrow("confirme separadamente");
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, { sourceCompanyCode: "0007" })).toThrow("marque a confirmação das saídas");
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...approved, impactByBranch: [] }, signal, { confirmRemovals: true })).toThrow("A prévia não listou as saídas por filial");
     expect(fetch).toHaveBeenCalledTimes(1);
     await applyWorkforceImport(file, "EMPLOYEES", [], approved, signal, { sourceCompanyCode: "0007", confirmRemovals: true });
     const first = fetch.mock.calls[0][1].body as FormData;

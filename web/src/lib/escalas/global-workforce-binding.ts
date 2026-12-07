@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaAbsenceCommand } from "./access-contracts";
 import { canonicalBranchCode } from "./branch-code";
+import { applyLocalHolidayCalendar } from "./calendar";
 import { operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
@@ -83,6 +84,29 @@ export function carryWorkforceState(input: EscalaInput, stored: unknown) {
   };
 }
 
+/** A narrower workbook keeps outside days as history, not as an up-to-date projection. */
+export function assertWorkbookAbsenceScope(before: EscalaInput, next: EscalaInput, snapshot: EscalaWorkforceSnapshot) {
+  if (!before.scheduleWorkbookDates || !snapshot.absences.length) return;
+  const visibleBefore = new Set(before.scheduleWorkbookDates);
+  const added = operationalDates(next).filter(date => !visibleBefore.has(date));
+  if (!added.length) return;
+  const policy = applyLocalHolidayCalendar(next).policy;
+  const closed = new Set(policy.closedDates), holidays = new Set(policy.holidayDates);
+  const marks = new Map(next.assignments.map(day => [`${day.employeeId}\0${day.date}`, day.kind]));
+  const { absenceDates } = projectEscalaWorkforceDraft(snapshot, next.branchCode, next.startDate, next.endDate);
+  for (const person of next.employees) {
+    const official = absenceDates.get(person.registration);
+    if (!official) continue;
+    for (const date of added) {
+      if (!official.has(date) || closed.has(date) || date < person.activeFrom || person.activeUntil && date > person.activeUntil) continue;
+      const mark = marks.get(`${person.id}\0${date}`);
+      if (mark === "ABSENCE" || mark === "HOLIDAY" && holidays.has(date)) continue;
+      throw new EscalaError(409, "ESCALA_WORKBOOK_ABSENCE_SCOPE",
+        `A Base Global tem um afastamento em ${date.split("-").reverse().join("/")} ainda não refletido no rascunho. Mantenha o recorte anterior ou abra um novo planejamento com a Base Global atualizada.`);
+    }
+  }
+}
+
 export async function checkWorkforceWrite(tx: Prisma.TransactionClient, tenantId: string,
   workspace: Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">, next?: EscalaInput,
   options: { legacyTeamWrite?: boolean; absenceCommand?: EscalaAbsenceCommand } = {}) {
@@ -109,5 +133,6 @@ export async function checkWorkforceWrite(tx: Prisma.TransactionClient, tenantId
     stableEscalaJson(expected) !== stableEscalaJson(absence(next))) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_MANAGED", "Atualize cadastros, admissões e afastamentos na base global da filial.");
   }
+  assertWorkbookAbsenceScope(workspace.input, next, base.snapshot);
   return base;
 }

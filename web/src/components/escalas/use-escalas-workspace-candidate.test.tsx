@@ -292,6 +292,19 @@ it("opens an existing month for a scoped operator without updating it until conf
   expect(current.error).toBe("");
 });
 
+it("accepts the same revision when the base is already up to date", async () => {
+  const saved = januaryBig();
+  saved.workforce = { needsSync: true };
+  await open(saved.id);
+  current.previewWorkforceUpdate(); await settle();
+  pendingSync = Promise.resolve({ status: 200, body: { ...saved, workforce: { needsSync: false } } });
+  current.applyWorkforceUpdate(); await settle();
+  expect(current.workspace).toMatchObject({ id: saved.id, revision: saved.revision, workforce: { needsSync: false } });
+  expect(current.input?.assignments).toEqual(saved.input.assignments);
+  expect(current.problem).toBeNull();
+  expect(current.notice).toContain("já está atualizada");
+});
+
 it("flushes local changes before opening a different draft and discards an abandoned preview", async () => {
   const destination = sources.get("plan-07");
   if (!destination || !current.input) throw new Error("Expected synthetic drafts");

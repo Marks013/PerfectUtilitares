@@ -59,8 +59,9 @@ export type ScheduleWorkbookPreview = {
   restChanges: number;
   clockChanges: number;
   preserved: number;
+  ignoredHiddenRows?: number;
   fixed: { registration: string; days: string[] }[];
-  legacyPrefix?: { cleared: number; protected: number };
+  legacyPrefix?: { cleared: number; protected: number; untouched?: number };
   publicationIssues?: ScheduleWorkbookDiagnostics;
   coverageWarnings?: ScheduleWorkbookDiagnostics;
   markingWarnings?: ScheduleWorkbookDiagnostics;

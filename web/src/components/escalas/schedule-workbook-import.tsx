@@ -46,7 +46,7 @@ function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: Sc
   </ul>;
 }
 
-function WorkbookIssueDetails({ issue, actionLabel }: { issue: WorkbookIssue; actionLabel?: string }) {
+function WorkbookIssueDetails({ issue, actionLabel, hideMessage }: { issue: WorkbookIssue; actionLabel?: string; hideMessage?: boolean }) {
   if (issue.checks?.length) return <WorkbookChecks checks={issue.checks} actionLabel={actionLabel} />;
   return <div className={styles.workbookIssueDetails}>
     <p className={styles.muted}>{sourceLabel[issue.source ?? "FILE"]}</p>
@@ -54,11 +54,11 @@ function WorkbookIssueDetails({ issue, actionLabel }: { issue: WorkbookIssue; ac
       Horário informado <strong>{markingLabel(issue.clock)}</strong>
       {issue.workMinutes !== undefined && <> · Total de trabalho <strong>{clock(issue.workMinutes)}</strong></>}
     </p>}
-    <p>{issue.message}</p>
+    {!hideMessage && <p>{issue.message}</p>}
     {issue.periods?.length ? <ul className={styles.workbookList}>
       {issue.periods.map(period => <li key={period.period}>
-        <strong>{periodLabel[period.period]}</strong> ({period.start}–{period.end}).
-        {" "}Duração <strong>{clock(period.minutes)}</strong>, com limite de <strong>{clock(period.maxMinutes)}</strong>.
+        <strong>{periodLabel[period.period]}</strong> ({period.start}–{period.end}):{" "}
+        <strong>{clock(period.minutes)}</strong> de trabalho, limite de <strong>{clock(period.maxMinutes)}</strong>.
         {" "}Mantendo o início, o trecho deve terminar até <strong>{clock(parseClock(period.start) + period.maxMinutes)}</strong>.
       </li>)}
     </ul> : null}
@@ -86,10 +86,33 @@ function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics:
 export function WorkbookError({ message, diagnostics }: ImportError) {
   const alert = useRef<HTMLParagraphElement>(null);
   useEffect(() => { alert.current?.focus(); }, []);
+  const first = diagnostics?.issues[0];
+  const summarized = diagnostics?.issues.length === 1 && !diagnostics.general?.length
+    && first && !first.checks?.length && message === `Linha ${first.line}: ${first.message}` ? first : undefined;
+  const moreDetails = diagnostics && (summarized
+    ? summarized.clock && <WorkbookIssueDetails issue={summarized} hideMessage />
+    : <WorkbookDiagnosticsDetails diagnostics={diagnostics} />);
+  const lines = new Set(diagnostics?.issues.map(issue => issue.line)).size;
+  const checkCount = (diagnostics?.general?.length ?? 0)
+    + (diagnostics?.issues.reduce((count, issue) => count + (issue.checks?.length || 1), 0) ?? 0);
   return <div className={`${styles.feedback} ${styles.feedbackError}`}>
     <p ref={alert} className={styles.workbookErrorSummary} role="alert" tabIndex={-1}>{message}</p>
-    {diagnostics && <WorkbookDiagnosticsDetails diagnostics={diagnostics} />}
+    {checkCount > 4 && moreDetails ? <details className={styles.disclosure}>
+      <summary className={styles.disclosureTrigger}>{lines > 1 ? `Ver correções em ${lines} linhas` : "Ver o que precisa ser corrigido"}</summary>
+      {moreDetails}
+    </details> : moreDetails}
   </div>;
+}
+
+function workbookFailureMessage(action: "PREVIEW" | "APPLY", status?: number): string {
+  if (status === 401) return "Entre novamente para continuar.";
+  if (status === 403) return "Você não pode importar neste rascunho. Peça acesso à administração.";
+  if (status === 409) return "Reabra o rascunho e confira a planilha novamente.";
+  if (status === 413) return "A planilha é grande demais. Envie um arquivo menor.";
+  if (status === 429) return "Aguarde um minuto e tente novamente.";
+  return action === "APPLY"
+    ? "Não foi possível confirmar a importação. Reabra o rascunho e confira se as mudanças foram salvas."
+    : "Não foi possível conferir a planilha. Tente novamente.";
 }
 
 export function WorkbookPublicationNotice({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
@@ -158,31 +181,43 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       if (controller.signal.aborted) return;
       if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
       if (!response.ok) {
-        if (response.status === 409) { setPreview(undefined); setConfirmed(false); }
+        // Even a 422 can mean the catalogue or the inputs changed since the preview.
+        if (action === "APPLY" && response.status !== 429) { setPreview(undefined); setConfirmed(false); }
         const diagnostics = scheduleWorkbookDiagnosticsSchema.safeParse(result?.error?.details);
         setError({
-          message: typeof result?.error?.message === "string" ? result.error.message : "Não foi possível ler a planilha. Confira o arquivo e tente novamente.",
+          message: typeof result?.error?.message === "string" && result.error.message.trim() && response.status < 500
+            ? result.error.message : workbookFailureMessage(action, response.status),
           diagnostics: diagnostics.success ? diagnostics.data : undefined,
         });
         return;
       }
       if (action === "PREVIEW") {
         if (!result?.preview?.previewId || !Array.isArray(result.preview.newShifts) || !Array.isArray(result.preview.fixed)
-          || !Array.isArray(result.preview.dateRanges) || !result.preview.dateRanges.length) throw new Error("Não foi possível conferir as mudanças.");
+          || !Array.isArray(result.preview.dateRanges) || !result.preview.dateRanges.length) {
+          setError({ message: workbookFailureMessage(action) });
+          return;
+        }
         const issues = optionalDiagnostics.safeParse(result.preview.publicationIssues);
         const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
         const markings = optionalDiagnostics.safeParse(result.preview.markingWarnings);
         const holidayRests = optionalDiagnostics.safeParse(result.preview.holidayRestWarnings);
         if (!issues.success || !coverage.success || !markings.success || !holidayRests.success) {
-          throw new Error("Não foi possível exibir os avisos da planilha. Clique em “Conferir mudanças” para atualizar a prévia.");
+          setError({ message: "Não foi possível mostrar os avisos. Clique em “Conferir mudanças” para tentar novamente." });
+          return;
         }
         setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data,
           markingWarnings: markings.data, holidayRestWarnings: holidayRests.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); onApplied();
-      } else throw new Error("Não foi possível confirmar o resultado. Reabra a escala antes de tentar outra vez.");
-    } catch (failure) {
-      if (!controller.signal.aborted) setError({ message: failure instanceof Error ? failure.message : "A importação não foi concluída." });
+      } else {
+        setPreview(undefined); setConfirmed(false);
+        setError({ message: workbookFailureMessage(action) });
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        if (action === "APPLY") { setPreview(undefined); setConfirmed(false); }
+        setError({ message: workbookFailureMessage(action) });
+      }
     } finally {
       if (request.current === controller) request.current = null;
       if (!controller.signal.aborted) setPending(undefined);
@@ -196,7 +231,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       <ChevronDown size={18} aria-hidden="true" className={styles.workbookChevron} />
     </summary>
     <div className={styles.workbookBody}>
-      <p className={styles.muted} id={helpId}>Use o XLSX de folgas baixado em Escalas e preencha a coluna “Horário proposto”. Confira na prévia as datas que serão importadas.</p>
+      <p className={styles.muted} id={helpId}>Use o XLSX de folgas baixado em Escalas. Mantenha a matrícula como texto, inclusive os zeros à esquerda. Preencha “Horário proposto” para indicar trabalho com horário.</p>
       <div className={styles.workbookFileRow}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={fileId}>Planilha de folgas (.xlsx)</label>
@@ -229,6 +264,9 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
           <div><dt>Mudanças de folga</dt><dd>{preview.restChanges}</dd></div>
           <div><dt>Dias com horário alterado</dt><dd>{preview.clockChanges}</dd></div>
         </dl>
+        {preview.ignoredHiddenRows ? <p role="status" className={styles.muted}>
+          {preview.ignoredHiddenRows === 1 ? "1 linha oculta ficou fora da importação." : `${preview.ignoredHiddenRows} linhas ocultas ficaram fora da importação.`}
+        </p> : null}
         {preview.preserved > 0 && <p className={styles.muted}>Datas protegidas preservadas: {preview.preserved}.</p>}
         {preview.fixed.length > 0 && <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Folgas fixas identificadas ({preview.fixed.length})</summary>
@@ -259,13 +297,14 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
 export function WorkbookPreviewPeriod({ dateRanges, legacyPrefix }: Pick<ScheduleWorkbookPreview, "dateRanges" | "legacyPrefix">) {
   return <div role="status">
     <p className={styles.muted}>
-      <strong>Dias da importação:</strong> {dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join(", ")}. A grade e os arquivos mostrarão este recorte.
+      <strong>Dias da importação:</strong> {dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join(", ")}. A grade e os arquivos da filial mostrarão este recorte.
       {!legacyPrefix && " Os demais dias ficam no histórico."}
     </p>
     {legacyPrefix && <p className={styles.muted}>
       <strong>Transição de dezembro</strong><br />
-      Ao aplicar, serão retiradas do rascunho as marcações editáveis entre 01/12/2026 e 12/12/2026.
+      Ao aplicar, serão retiradas as marcações editáveis de 01/12/2026 a 12/12/2026 somente das pessoas importadas. Quem não está na planilha mantém suas marcações.
       {" "}Marcações a retirar <strong>{legacyPrefix.cleared}</strong>. Registros protegidos a manter <strong>{legacyPrefix.protected}</strong>.
+      {legacyPrefix.untouched ? <> Marcações de pessoas fora da planilha a manter <strong>{legacyPrefix.untouched}</strong>.</> : null}
     </p>}
   </div>;
 }

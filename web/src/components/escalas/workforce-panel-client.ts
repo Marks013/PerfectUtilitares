@@ -169,11 +169,13 @@ export async function previewWorkforceImport(file: File, purpose: WorkforceImpor
 
 export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose, registrationCorrections: WorkforceRegistrationCorrection[], preview: WorkforceImportPreview,
   signal: AbortSignal, selection: EmployeeImportSelection & { confirmRemovals?: boolean } = {}) {
-  if (!preview.changed || !preview.canApply || preview.missingRegistrations?.some(row => !row.resolved) || preview.missingEmployeeDetails?.length) {
-    throw new Error("Confira o arquivo e os dados pendentes antes de confirmar a importação.");
-  }
-  if (preview.requiresRemovalConfirmation && (!preview.impactByBranch?.length || !selection.confirmRemovals)) {
-    throw new Error("Confira e confirme separadamente as saídas da equipe antes de importar.");
+  if (preview.missingRegistrations?.some(row => !row.resolved)) throw new Error("Preencha as matrículas indicadas e confira o arquivo novamente.");
+  if (preview.missingEmployeeDetails?.length) throw new Error("Preencha os dados pendentes e confira o arquivo novamente.");
+  if (!preview.canApply) throw new Error("A prévia ainda não permite importar. Confira os avisos e envie o arquivo novamente.");
+  if (!preview.changed) throw new Error("O arquivo não traz mudanças para importar.");
+  if (preview.requiresRemovalConfirmation) {
+    if (!preview.impactByBranch?.length) throw new Error("A prévia não listou as saídas por filial. Confira o arquivo novamente.");
+    if (!selection.confirmRemovals) throw new Error("Confira a lista de saídas por filial e marque a confirmação das saídas antes de importar.");
   }
   return request(mutationSchema, endpoint, signal, importOptions(file, {
     action: "IMPORT_APPLY", purpose, expectedRevision: preview.revision, impactHash: preview.impactHash,

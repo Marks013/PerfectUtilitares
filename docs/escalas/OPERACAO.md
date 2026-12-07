@@ -23,6 +23,14 @@ As sugestões são propostas completas para a filial. Aplicar uma substitui as a
 
 Em um recálculo, domingos abertos com referência positiva e sem presença horária têm prioridade de recuperação. Uma troca pontual só usa um dia da mesma semana sem criar falta no dia de origem, mantendo o turno, os descansos, as folgas fixas e os bloqueios. Domingos fechados e pessoas sem relógio não são usados para simular atendimento. Se o prazo acabar sem uma alternativa superior e verificável, a conferência não deve apresentar o resultado como ótimo nem como garantia de cobertura.
 
+## Reimportar uma escala XLSX
+
+Em **Arquivos**, escolha **Importar escala do Excel** e use a planilha baixada em Escalas. Mantenha as matrículas como texto, inclusive os zeros à esquerda. Nas células que serão importadas, use texto ou valores já calculados, não fórmulas. Linhas de colaboradores e colunas de data ocultas ficam fora da importação.
+
+Use **F** para folga e **T** para trabalho com o **Horário proposto**. Um código diário como T01 não escolhe o horário por si só. ENC não cria trabalho com horário. AF, FE e FV não substituem afastamento, feriado e vigência do rascunho: se estiverem diferentes, confira o aviso e corrija na origem. Registre novos afastamentos no lançamento próprio, não preenchendo apenas AF no Excel.
+
+Confira as datas, os avisos e os novos horários antes de aplicar. O recorte vale para a grade e os arquivos de toda a filial. Na transição de dezembro de 2026, a retirada de marcações editáveis de 01 a 12/12 atinge apenas as pessoas importadas. Marcações de outras pessoas, afastamentos, feriados e bloqueios permanecem. Se um afastamento da Base Global ainda não apareceu num dia de histórico, ampliar o recorte não pode voltar a mostrar trabalho naquele dia.
+
 ## Cálculo e conferência
 
 Tempos controlados são minutos inteiros: 40h = 2.400, 42h = 2.520 e 44h = 2.640. Distribuídos em cinco dias, correspondem a 8h00, 8h24 e 8h48 computáveis. Refeição não é trabalho; pausa remunerada conta para carga, mas não para atendimento. A EC 141/2026 limita a jornada semanal a 42h a partir de 16/12/2026 e a 40h a partir de 16/12/2027. Neste regime, o limite diário da distribuição passa a 8h24 e depois 8h00. A ampliação acima de oito horas na transição exige instrumento coletivo conferido e vigente, além da autorização de compensação. Cargas menores existentes não são elevadas. Semanas que atravessam as transições usam a carga menor para a semana completa; a revisão da aplicação permanece pendente, sem bloquear o cálculo do rascunho e sem rateio diário presumido. Esses requisitos de conferência não são autorizações criadas pelo algoritmo.

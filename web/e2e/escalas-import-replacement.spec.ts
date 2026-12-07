@@ -4,6 +4,8 @@ import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import { applyLocalHolidayCalendar, closedHolidayDates } from "../src/lib/escalas/calendar";
 import { addDays } from "../src/lib/escalas/dates";
+import { exportEscalaXlsx } from "../src/lib/escalas/export";
+import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "../src/lib/escalas/schedule-workbook-contracts";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { absenceCsv, applyReplacement, employeeCsv, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
@@ -46,6 +48,51 @@ async function createAB(page: Page, period?: Pick<EscalaInput, "startDate" | "en
   await page.goto("/escala"); await selectEscalasWorkspace(page, created);
   return created;
 }
+
+test("XLSX creates a new revision once, only after catalogue confirmation", async ({ page }) => {
+  const target = await createAB(page, { startDate: "2026-12-01", endDate: "2026-12-31" });
+  try {
+    const source = structuredClone(target);
+    const date = "2026-12-15";
+    source.input.shifts[0].segments = [
+      { start: 415, end: 655, kind: "WORK" },
+      { start: 655, end: 715, kind: "BREAK" },
+      { start: 715, end: 955, kind: "WORK" },
+    ];
+    source.input.assignments = [{ date, employeeId: "A", kind: "WORK", shiftId: "day", locked: false }];
+    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const targetRevision = { workspaceId: target.id, expectedRevision: target.revision };
+    const send = (command: ScheduleWorkbookCommand) => page.request.post("/api/escalas/import", {
+      headers: { origin: new URL(page.url()).origin },
+      multipart: { purpose: "SCHEDULE_XLSX", command: JSON.stringify(command),
+        file: { name: "escala-sintetica.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: bytes } },
+    });
+    const reviewed = await send({ ...targetRevision, action: "PREVIEW" });
+    expect(reviewed.status()).toBe(200);
+    const { preview } = await reviewed.json() as { preview: ScheduleWorkbookPreview };
+    expect(preview.newShifts).toEqual([["06:55", "10:55", "11:55", "15:55"]]);
+    expect((await readWorkspace(page, target.id)).input).toEqual(target.input);
+
+    const apply = { ...targetRevision, action: "APPLY" as const, previewId: preview.previewId, confirmNewShifts: true };
+    const unconfirmed = await send({ ...apply, confirmNewShifts: false });
+    expect(unconfirmed.status()).toBe(409);
+    expect((await unconfirmed.json()).error.code).toBe("ESCALA_WORKBOOK_NEW_SHIFTS");
+    expect((await readWorkspace(page, target.id)).revision).toBe(target.revision);
+
+    const applied = await send(apply);
+    expect(applied.status()).toBe(200);
+    const { workspace } = await applied.json() as { workspace: EscalaWorkspace };
+    expect(workspace).toMatchObject({ revision: target.revision + 1, status: "DRAFT" });
+    const canonical = await readWorkspace(page, target.id);
+    expect(canonical.input).toEqual(workspace.input);
+    expect(canonical.input.assignments).toContainEqual(expect.objectContaining({ date, employeeId: "A", kind: "WORK" }));
+    expect(canonical.input.employees[0].manualShiftOverrides).toContainEqual(expect.objectContaining({
+      catalogCode: expect.any(Number), markings: preview.newShifts[0],
+    }));
+    expect((await send(apply)).status()).toBe(409);
+    expect((await readWorkspace(page, target.id)).revision).toBe(target.revision + 1);
+  } finally { await removeOwnedWorkspace(page, target); }
+});
 
 test("PREVIEW leaves A/B intact; visible removals and one explicit APPLY adopt canonical B/C", async ({ page }) => {
   const created = await createAB(page);
@@ -107,9 +154,12 @@ test("requests a missing registration before showing departures and skips an ide
 test("partial absence file is blocked; scoped replacement preserves technical borders and leaves removed days empty", async ({ page }) => {
   let owned = await createAB(page, legacyDecemberPeriod);
   const origin = new URL(page.url()).origin;
+  const leadingBorder = { employeeId: "A", date: "2026-11-30", kind: "ABSENCE", locked: true } as const;
+  // January 1 is a protected holiday; use the final technical day outside the CSV instead.
+  const trailingBorder = { employeeId: "B", date: legacyDecemberPeriod.endDate, kind: "ABSENCE", locked: true } as const;
   try {
     owned = await responseWorkspace(await page.request.post("/api/escalas", { headers: { origin }, data: { action: "SAVE", id: owned.id, expectedRevision: owned.revision,
-      input: { ...owned.input, assignments: [{ employeeId: "A", date: "2026-11-30", kind: "ABSENCE", locked: true }, { employeeId: "A", date: "2026-12-02", kind: "ABSENCE", locked: true }, { employeeId: "B", date: "2027-01-01", kind: "ABSENCE", locked: true }] } } }));
+      input: { ...owned.input, assignments: [leadingBorder, { employeeId: "A", date: "2026-12-02", kind: "ABSENCE", locked: true }, trailingBorder] } } }));
     await page.reload(); await selectEscalasWorkspace(page, owned);
     const scope = { startDate: "2026-12-01", endDate: "2026-12-31" };
     const csv = absenceCsv([{ registration: "0002", start: "03/12/2026", end: "03/12/2026" }]);
@@ -120,11 +170,14 @@ test("partial absence file is blocked; scoped replacement preserves technical bo
     const reviewed = await previewReplacement(page, "ABSENCES", { name: "afastamentos.csv", mimeType: "text/csv", buffer: csv }, scope);
     expect(reviewed.preview.canApply).toBe(true); expect(reviewed.preview.blockers).toEqual([]);
     expect(reviewed.preview.impact.absences.removed).toContainEqual({ employeeId: "A", registration: "0001", date: "2026-12-02" });
-    expect(reviewed.preview.impact.absences.unchanged).toEqual(expect.arrayContaining([{ employeeId: "A", registration: "0001", date: "2026-11-30" }, { employeeId: "B", registration: "0002", date: "2027-01-01" }]));
+    expect(reviewed.preview.impact.absences.unchanged).toEqual(expect.arrayContaining([
+      { employeeId: leadingBorder.employeeId, registration: "0001", date: leadingBorder.date },
+      { employeeId: trailingBorder.employeeId, registration: "0002", date: trailingBorder.date },
+    ]));
     const result = await applyReplacement(page, reviewed.panel, "ABSENCES");
     expect(result.workspace.revision).toBe(owned.revision + 1);
     expect(result.workspace.input.employees).toEqual(owned.input.employees);
-    expect(result.workspace.input.assignments).toEqual(expect.arrayContaining([owned.input.assignments[0], owned.input.assignments[2], { employeeId: "B", date: "2026-12-03", kind: "ABSENCE" }]));
+    expect(result.workspace.input.assignments).toEqual(expect.arrayContaining([leadingBorder, trailingBorder, { employeeId: "B", date: "2026-12-03", kind: "ABSENCE" }]));
     expect(result.workspace.input.assignments.some(day => day.employeeId === "A" && day.date === "2026-12-02")).toBe(false);
     expect(JSON.stringify(result)).not.toMatch(/SYNTHETIC-MEDICAL|SYNTHETIC-PRIVATE/);
   } finally { await removeOwnedWorkspace(page, owned); }

@@ -25,6 +25,7 @@ const branchSection = /^(\d{2})\.\d+\s*,\s*[^,]+,\s*.+$/;
 const pageLabel = /^pag\.:?$/;
 const reportPeriodLabel = /^periodo\s*:?$/;
 const footerLabel = /^fphi105\.col\s*-/;
+const reexportAbsences = "Exporte de novo o relatório completo de afastamentos (FPHI105) em CSV.";
 
 type Fphi105Record = {
   line: number; companyCode: string; employmentType: string; branchCode?: string;
@@ -64,19 +65,20 @@ function isAbsenceSituation(code: string, label: string) {
 
 /** Parse source intervals without projecting a planning horizon or retaining sensitive columns. */
 export function parseFphi105Report(buffer: Buffer): Fphi105Report {
-  if (!buffer.length || buffer.length > 512 * 1024) throw new EscalaError(400, "ESCALA_IMPORT_FILE", "Envie um CSV FPHI105 de até 512 KB.");
+  if (!buffer.length || buffer.length > 512 * 1024) throw new EscalaError(400, "ESCALA_IMPORT_FILE", buffer.length
+    ? "O arquivo passa de 512 KB. Exporte um arquivo menor." : "O arquivo está vazio. Exporte o relatório de novo.");
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
   catch { text = new TextDecoder("windows-1252").decode(buffer); }
-  if (text.includes("\0")) throw new EscalaError(400, "ESCALA_IMPORT_CONTENT", "O arquivo não contém um CSV FPHI105 válido.");
+  if (text.includes("\0")) throw new EscalaError(400, "ESCALA_IMPORT_CONTENT", `Não foi possível ler o arquivo. ${reexportAbsences}`);
   let rows: string[][];
   try {
     rows = parse(text, { delimiter: ",", bom: true, max_record_size: 8192, relax_column_count: true }) as string[][];
   } catch {
-    throw new EscalaError(400, "ESCALA_IMPORT_CONTENT", "O arquivo não contém um CSV FPHI105 válido.");
+    throw new EscalaError(400, "ESCALA_IMPORT_CONTENT", `Não foi possível ler o arquivo. ${reexportAbsences}`);
   }
-  if (rows.length > 5000) throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "O relatório excede o limite de 5.000 linhas.");
-  if (!rows.some(isHeader)) throw new EscalaError(400, "ESCALA_ABSENCE_LAYOUT", "Envie o relatório FPHI105 em CSV, com as colunas de início e término dos afastamentos.");
+  if (rows.length > 5000) throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "O relatório passa de 5.000 linhas. Exporte um arquivo menor.");
+  if (!rows.some(isHeader)) throw new EscalaError(400, "ESCALA_ABSENCE_LAYOUT", `Faltam colunas do relatório. ${reexportAbsences}`);
   const companyCodes = new Set<string>();
   const result: Fphi105Report = { records: [], issues: [], invalidRows: 0, unrecognizedRows: 0, totalRows: 0,
     hasBranchSections: rows.some(row => row.length === 1 && branchSection.test(row[0].trim())), ignoredAttendanceRows: 0, companyCodes };
@@ -89,7 +91,7 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
   let headerSeen = false, pageHasHeader = false, pageClosed = false, openedSectionWithoutRows = false;
   const checkPage = () => {
     if (pageLine && (!pageHasHeader || hasFooters && !pageClosed)) {
-      invalidStructure(pageLine, "INVALID_REPORT_PAGE", "Há página incompleta no relatório. Exporte novamente o FPHI105 completo.");
+      invalidStructure(pageLine, "INVALID_REPORT_PAGE", `Esta página está incompleta. ${reexportAbsences}`);
     }
   };
   let nextLine = 1;
@@ -109,27 +111,27 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
       pageLine = line; pageCompany = nextCompany; branchCode = continuation; headerSeen = continuation !== undefined;
       pageHasHeader = false; pageClosed = false; openedSectionWithoutRows = false;
       if (!sequential) {
-        invalidStructure(line, "INVALID_REPORT_PAGE", "Há recorte, lacuna ou repetição de páginas. Exporte novamente o FPHI105 completo.");
+        invalidStructure(line, "INVALID_REPORT_PAGE", `Há páginas ausentes ou repetidas. ${reexportAbsences}`);
       }
       if (pageCompany && /^\d{1,9}$/.test(number)) pageNumbers.set(pageCompany, Number(number));
       continue;
     }
     if (row.length === 1 && footerLabel.test(normalized(row[0]))) {
-      if (!pageLine || pageClosed) invalidStructure(line, "INVALID_REPORT_PAGE", "O rodapé do FPHI105 não corresponde à página.");
+      if (!pageLine || pageClosed) invalidStructure(line, "INVALID_REPORT_PAGE", `O fim da página está fora de ordem. ${reexportAbsences}`);
       pageClosed = true;
       continue;
     }
     if (hasPages && (!pageLine || pageClosed)) {
-      invalidStructure(line, "INVALID_REPORT_CONTEXT", "Há conteúdo fora de uma página do FPHI105.");
+      invalidStructure(line, "INVALID_REPORT_CONTEXT", `Esta linha está fora da página. ${reexportAbsences}`);
       continue;
     }
     if (reportPeriodLabel.test(normalized(row[0]))) {
       const startDate = reportDate(row[1]), endDate = reportDate(row[3]);
       if (!startDate || !endDate || startDate > endDate || normalized(row[2]) !== "a") {
-        invalidStructure(line, "REPORT_PERIOD_CONFLICT", "O período declarado no FPHI105 é inválido.");
+        invalidStructure(line, "REPORT_PERIOD_CONFLICT", "O período do relatório é inválido. Confira as datas ao exportar de novo.");
       } else if (!result.reportPeriod) result.reportPeriod = { startDate, endDate };
       else if (startDate !== result.reportPeriod.startDate || endDate !== result.reportPeriod.endDate) {
-        invalidStructure(line, "REPORT_PERIOD_CONFLICT", "O arquivo contém períodos diferentes. Confira as datas antes de aplicar.");
+        invalidStructure(line, "REPORT_PERIOD_CONFLICT", "As páginas têm períodos diferentes. Exporte o mesmo período para todas.");
       }
       continue;
     }
@@ -146,12 +148,12 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
     openedSectionWithoutRows = false;
     if (row.length !== 13) {
       result.invalidRows++;
-      issue(line, "INVALID_COLUMNS", "Linha incompleta: exporte novamente o relatório FPHI105 em CSV.");
+      issue(line, "INVALID_COLUMNS", `Faltam colunas nesta linha. ${reexportAbsences}`);
       continue;
     }
     const companyCode = row[0].trim(), employmentType = row[1].trim(), registration = row[2].trim();
     if (result.hasBranchSections && (!branchCode || !headerSeen) || hasPages && (numericRegistration(companyCode) !== pageCompany || !headerSeen)) {
-      invalidStructure(line, "INVALID_REPORT_CONTEXT", "Não foi possível vincular a linha a uma empresa e seção do FPHI105.");
+      invalidStructure(line, "INVALID_REPORT_CONTEXT", `Não deu para identificar a empresa e a seção desta linha. ${reexportAbsences}`);
       continue;
     }
     pageHasHeader = true;
@@ -161,7 +163,10 @@ export function parseFphi105Report(buffer: Buffer): Fphi105Report {
     const attendance = numericRegistration(row[9].trim()) === "15" && normalized(row[10]) === "faltas";
     if (!startDate || (!openEnded && (!endDate || startDate > endDate)) || !attendance && !isAbsenceSituation(row[9].trim(), row[10])) {
       result.invalidRows++;
-      issue(line, "INVALID_ABSENCE", "Confira o início, o término e se a situação representa um afastamento. A linha não será aplicada.");
+      issue(line, "INVALID_ABSENCE", !startDate ? "Data de início inválida. Use DD/MM/AAAA na coluna Afastamento."
+        : !openEnded && !endDate ? "Data de término inválida. Use DD/MM/AAAA ou deixe em branco se não houver previsão."
+        : endDate && startDate > endDate ? "O término vem antes do início. Confira as duas datas."
+        : "A situação não indica um afastamento. Confira a coluna Situação.");
       continue;
     }
     // Type 15 is a payroll/timekeeping event and the report does not identify part-day hours.
@@ -217,14 +222,14 @@ export function previewFphi105Import(buffer: Buffer, options: AbsenceImportOptio
     const numeric = numericRegistration(registration);
     const matches = byExact.get(registration) ?? byNumeric.get(numeric) ?? [];
     if (matches.length > 1 || (identities.get(numeric)?.size ?? 0) > 1) {
-      result.counts.ambiguousRows++; issue(line, "AMBIGUOUS_REGISTRATION", "A matrícula corresponde a mais de um vínculo. Confira a equipe e o relatório."); continue;
+      result.counts.ambiguousRows++; issue(line, "AMBIGUOUS_REGISTRATION", "A matrícula combina com mais de um cadastro. Confira qual é o correto."); continue;
     }
     if (!matches.length) {
-      result.counts.unmatchedRows++; issue(line, "UNMATCHED_REGISTRATION", "A matrícula não corresponde a um colaborador da equipe selecionada."); continue;
+      result.counts.unmatchedRows++; issue(line, "UNMATCHED_REGISTRATION", "Matrícula não encontrada na equipe. Confira o cadastro ou a filial selecionada."); continue;
     }
     result.counts.matchedRows++;
     if (!byExact.has(registration) && result.replacement) result.replacement.numericMatches.push({ line, employeeId: matches[0].id });
-    if (endDate === null) { result.counts.openEndedRows++; issue(line, "OPEN_ENDED_ABSENCE", "Sem data de retorno: a prévia mostra os dias deste planejamento sem definir o fim do afastamento."); }
+    if (endDate === null) { result.counts.openEndedRows++; issue(line, "OPEN_ENDED_ABSENCE", "Sem previsão de retorno. A prévia mostra apenas os dias deste planejamento."); }
     const first = start < options.startDate ? options.startDate : start, last = end > options.endDate ? options.endDate : end;
     for (let value = Date.parse(first); value <= Date.parse(last); value += DAY) {
       const date = new Date(value).toISOString().slice(0, 10), employeeId = matches[0].id;

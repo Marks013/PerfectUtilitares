@@ -27,12 +27,12 @@ describe("local shift catalog integrity", () => {
   });
 
   it("rejects a new overlong or continuous block but leaves existing work and history unchanged", () => {
-    const legacy: EscalaShift = { id: "legacy", name: "Legado", segments: [{ kind: "WORK", start: 480, end: 781 }] };
+    const legacy: EscalaShift = { id: "legacy", name: "Legado", segments: [{ kind: "WORK", start: 480, end: 751 }] };
     const adjacent: EscalaShift = { ...baseShift, segments: [
       { kind: "WORK", start: 480, end: 720 }, { kind: "WORK", start: 720, end: 960 },
     ] };
-    expect(() => assertLocalShiftCatalogIntegrity(input([]), input([legacy]))).toThrow(/05:00/);
-    expect(() => assertLocalShiftCatalogIntegrity(input([]), input([adjacent]))).toThrow(/05:00/);
+    expect(() => assertLocalShiftCatalogIntegrity(input([]), input([legacy]))).toThrow(/04:30/);
+    expect(() => assertLocalShiftCatalogIntegrity(input([]), input([adjacent]))).toThrow(/04:30/);
     expect(() => assertLocalShiftCatalogIntegrity(input([legacy]), input([{ ...legacy, name: "Legado existente" }, baseShift]))).not.toThrow();
   });
 

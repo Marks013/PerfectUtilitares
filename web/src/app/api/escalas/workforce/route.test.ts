@@ -92,6 +92,32 @@ describe("base global de Escalas por HTTP", () => {
     expect(calls.update).not.toHaveBeenCalled();
   });
 
+  it("explica como corrigir um relatório vazio e aceita o CSV de equipe em seguida", async () => {
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
+    const empty = await POST(upload(command, ""));
+    expect(empty.status).toBe(400);
+    expect((await empty.json()).error).toMatchObject({
+      code: "ESCALA_IMPORT_FILE", message: "O arquivo está vazio. Exporte de novo e selecione o novo arquivo.",
+    });
+    const correct = await POST(upload(command));
+    expect(correct.status).toBe(200);
+    expect(await correct.json()).toMatchObject({ preview: { impactHash: expect.any(String) } });
+    expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.update).not.toHaveBeenCalled();
+  });
+
+  it("mostra a linha e o motivo do erro de equipe na Base Global", async () => {
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails: employeeDetails.slice(1) };
+    const response = await POST(upload(command, fpre().replace('"Pessoa A","Operador"', '"Pessoa A",""')));
+    expect(response.status).toBe(422);
+    expect((await response.json()).error).toMatchObject({
+      code: "ESCALA_WORKFORCE_INCOMPLETE_TEAM",
+      message: expect.stringMatching(/^Linha 6: .*cargo/i),
+    });
+    expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.update).not.toHaveBeenCalled();
+  });
+
   it("não permite cadastro de horário pelo operador e registra novo código permanente pelo administrador", async () => {
     const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(importCommand))).json();

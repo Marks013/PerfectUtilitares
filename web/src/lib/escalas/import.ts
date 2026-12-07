@@ -21,9 +21,10 @@ export type EscalaImportPreview = { employees: EscalaEmployee[]; shifts: EscalaS
   report?: { format: "FPRE136"; branchCode: string; branchName: string; sourceEmployees: number; otherBranchesExcluded: number; missingSchedule: number } };
 
 function normalized(value: unknown) { return String(value ?? "").trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/\s/g, ""); }
-function bounded(value: unknown, max: number) {
+function bounded(value: unknown, max: number, field: string) {
   const text = String(value ?? "").trim();
-  if (text.length > max || [...text].some((character) => character.charCodeAt(0) < 32 && ![9, 10, 13].includes(character.charCodeAt(0)))) throw new Error("Há um texto inválido ou excessivamente longo.");
+  if (text.length > max) throw new Error(`${field}: use até ${max} caracteres.`);
+  if ([...text].some((character) => character.charCodeAt(0) < 32 && ![9, 10, 13].includes(character.charCodeAt(0)))) throw new Error(`${field}: remova os caracteres invisíveis ou digite o valor novamente.`);
   return text;
 }
 
@@ -59,10 +60,10 @@ export function previewEscalaRows(rows: unknown[][], options: ImportOptions): Es
   const columns = rows[0]?.map(normalized) ?? [];
   const admissionColumn = columns.indexOf("admissao");
   if (headers.some((header, index) => columns[index] !== header) || (!options.allowMissingEmployeeDetails && admissionColumn < 0)) {
-    throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "Use o modelo de Escalas com as colunas Matricula, Nome, Setor, Cargo, CargaSemanal, Horarios e Admissao. Relatórios de folha não contêm todos os dados necessários.");
+    throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "As colunas não correspondem ao modelo de equipe. Baixe o modelo de Escalas ou exporte o relatório completo FPRE136 em CSV.");
   }
   options.onLayoutRecognized?.("ESCALA_TEMPLATE");
-  if (rows.length < 2) throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "O modelo contém apenas o cabeçalho, sem colaboradores.");
+  if (rows.length < 2) throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "A planilha só tem os títulos das colunas. Preencha os colaboradores abaixo e envie novamente.");
   const result: EscalaImportPreview = { employees: [], shifts: [], issues: [], totalRows: rows.length - 1,
     replacement: { rejectedRows: 0, invalidIdentityRows: 0, fieldsById: {} } };
   const missingRegistrations: ImportSyncMissingRegistration[] = [];
@@ -83,30 +84,31 @@ export function previewEscalaRows(rows: unknown[][], options: ImportOptions): Es
     if (row.every((cell) => cell === null || cell === undefined || String(cell).trim() === "")) return;
     const line = lineAt(index + 1);
     try {
-      const name = bounded(row[1], 160), sector = bounded(row[2], 120), role = bounded(row[3], 120);
-      const sourceRegistration = bounded(row[0], 60);
+      const name = bounded(row[1], 160, "Nome"), sector = bounded(row[2], 120, "Setor"), role = bounded(row[3], 120, "Cargo");
+      const sourceRegistration = bounded(row[0], 60, "Matrícula");
       const supplied = !sourceRegistration && options.registrationCorrections && name && sector && role;
-      const registration = bounded(registrationAt(row, line), 60);
+      const registration = bounded(registrationAt(row, line), 60, "Matrícula");
       if (supplied) {
         missingRegistrations.push({ line, name, sector, role, resolved: Boolean(registration) });
         if (!registration) return;
       } else if (typeof row[0] !== "string" && result.replacement) result.replacement.invalidIdentityRows++;
-      if (!registration || !name || !sector || !role) throw new Error("Matrícula, nome, setor e cargo são obrigatórios; nenhuma classificação será inferida.");
-      if ((registrationCounts.get(registration) ?? 0) > 1) throw new Error("Matrícula duplicada nesta prévia. Registros não foram unidos pelo nome.");
-      const hoursText = bounded(row[4], 10);
+      const missing = [!registration && "matrícula", !name && "nome", !sector && "setor", !role && "cargo"].filter(Boolean);
+      if (missing.length) throw new Error(`Preencha: ${missing.join(", ")}.`);
+      if ((registrationCounts.get(registration) ?? 0) > 1) throw new Error("Matrícula duplicada. Confira a matrícula oficial e deixe uma linha por pessoa.");
+      const hoursText = bounded(row[4], 10, "Carga semanal");
       const weeklyHours = hoursText === "" ? options.defaultWeeklyHours : Number(hoursText);
       if (![40, 42, 44].includes(weeklyHours)) throw new Error("Carga semanal deve ser 40, 42 ou 44 horas.");
-      const shift = parseShift(bounded(row[5], 180));
+      const shift = parseShift(bounded(row[5], 180, "Horários"));
       const admissionValue = row[admissionColumn];
-      const admission = admissionValue instanceof Date ? admissionValue.toISOString().slice(0, 10) : bounded(admissionValue, 10);
+      const admission = admissionValue instanceof Date ? admissionValue.toISOString().slice(0, 10) : bounded(admissionValue, 10, "Admissão");
       const parsedAdmission = new Date(`${admission}T00:00:00Z`);
       if ((admission || !options.allowMissingEmployeeDetails) && (!/^(19|20)\d{2}-\d{2}-\d{2}$/.test(admission) || Number.isNaN(parsedAdmission.valueOf()) || parsedAdmission.toISOString().slice(0, 10) !== admission)) {
-        throw new Error("Informe a data real de admissão no formato AAAA-MM-DD. O início da escala não será tratado como contratação.");
+        throw new Error("Informe a data real de admissão, como 2020-01-31 (ano-mês-dia).");
       }
-      const sex = sexColumn >= 0 ? bounded(row[sexColumn], 1).toUpperCase() : "";
+      const sex = sexColumn >= 0 ? bounded(row[sexColumn], 1, "Sexo").toUpperCase() : "";
       if (sex && sex !== "M" && sex !== "F") throw new Error("Informe M ou F na coluna Sexo.");
       const id = `imp-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`;
-      const sundayRule = sundayRuleColumn >= 0 ? bounded(row[sundayRuleColumn], 30).toUpperCase() : "";
+      const sundayRule = sundayRuleColumn >= 0 ? bounded(row[sundayRuleColumn], 30, "Regra de domingos").toUpperCase() : "";
       if (sundayRule && !["UNREVIEWED", "CLT_386", "COMMERCE"].includes(sundayRule)) throw new Error("RegraDomingos deve ser CLT_386 (quinzenal), COMMERCE (três semanas) ou UNREVIEWED. O enquadramento não será inferido pelo nome.");
       result.employees.push({ id, registration, name, sector, role, weeklyHours: weeklyHours as WeeklyHours, weeklyHoursMode: hoursText === "" ? "BRANCH" : "INDIVIDUAL", shiftIds: [shift.id],
         activeFrom: admission, ...(sex === "M" || sex === "F" ? { sex } : {}), offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: sundayRule === "COMMERCE" ? 2 : 1,
@@ -151,7 +153,7 @@ export async function previewEscalaImport(buffer: Buffer, extension: "csv" | "xl
   if (extension === "xlsx") {
     validateXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
     try { rows = await readSheet(buffer); }
-    catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler este XLSX. Exporte o relatório FPRE136 como CSV e envie o arquivo completo."); }
+    catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler a planilha. Abra o arquivo, salve uma nova cópia em XLSX e envie novamente."); }
   } else {
     let text: string;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }

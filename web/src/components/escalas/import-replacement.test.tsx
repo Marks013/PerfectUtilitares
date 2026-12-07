@@ -3,12 +3,24 @@ import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { EscalaAccessProvider } from "./access-context";
-import { ImportReplacement, replacementDateErrors } from "./import-replacement";
+import { ImportDiagnostics, ImportReplacement, replacementDateErrors } from "./import-replacement";
 
 const workspace = { id: "plan", revision: 3, input: { branchCode: "07", branchName: "Centro", startDate: "2026-11-30", endDate: "2027-01-03", employees: [] } } as unknown as EscalaWorkspace;
 const administrator: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
 const render = (access: EscalaClientAccess | null, pendingSave = false) => renderToStaticMarkup(<EscalaAccessProvider value={access}><ImportReplacement workspace={workspace} purpose="EMPLOYEES" disabled={false} pendingSave={pendingSave} replaceImport={vi.fn()} onSave={vi.fn()} /></EscalaAccessProvider>);
 describe("administrative replacement presentation", () => {
+  it("shows a single source line inline and groups only matching reasons", () => {
+    const duplicate = { code: "SOURCE_IDENTITY" as const, message: "Matrícula duplicada.", line: 3 };
+    const single = { code: "SOURCE_PARTIAL" as const, message: "Preencha: setor.", line: 9 };
+    const html = renderToStaticMarkup(<ImportDiagnostics blocking personLabel={() => "Pessoa"}
+      diagnostics={[duplicate, duplicate, { ...duplicate, line: 7 }, single]} />);
+    expect(html.match(/Matrícula duplicada\./g)).toHaveLength(1);
+    expect(html).toContain("Ver detalhes (2 ocorrências)");
+    expect(html).toContain("Linha 3");
+    expect(html).toContain("Linha 7");
+    expect(html).toContain("<strong>Linha 9: </strong>Preencha: setor.");
+    expect(html).toContain("2 problemas encontrados");
+  });
   it.each([
     ["2026-11-30", "", "end"],
     ["2026-11-30", "2027-01-04", "end"],

@@ -61,9 +61,11 @@ export function discoverFpre136Branches(file: Buffer) {
   return { companyCode, branchCodes: [...branches].sort() };
 }
 
-function required(value: unknown, max: number) {
+function required(value: unknown, max: number, field: string) {
   const text = cell(value);
-  if (!text || text.length > max || [...text].some((character) => character.charCodeAt(0) < 32)) throw new Error("Campo obrigatório inválido no FPRE136.");
+  if (!text) throw new Error(`${field} em branco. Preencha o campo na origem e exporte o relatório novamente.`);
+  if (text.length > max) throw new Error(`${field}: use até ${max} caracteres na origem e exporte novamente.`);
+  if ([...text].some((character) => character.charCodeAt(0) < 32)) throw new Error(`${field}: digite o valor novamente na origem e reexporte o relatório.`);
   return text;
 }
 
@@ -85,10 +87,10 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, pa
       const company = cell(row[0]), pageText = cell(row[4]), page = Number(pageText);
       pageCompany = /^\d{1,60}$/.test(company) ? company.replace(/^0+(?=\d)/, "") : undefined;
       if (!pageCompany || !/^\d{1,9}$/.test(pageText) || page < 1 || row.slice(5).some(value => cell(value))) {
-        paginationIssues.push({ line, code: "PAGE_HEADER", message: "Cabeçalho de página sem empresa ou número válido. Exporte o relatório completo." });
+        paginationIssues.push({ line, code: "PAGE_HEADER", message: "Falta o código da empresa ou o número da página não é válido. Exporte o relatório completo sem editar o cabeçalho." });
       } else {
         const expected = (pageByCompany.get(pageCompany) ?? 0) + 1;
-        if (page !== expected) paginationIssues.push({ line, code: "PAGE_SEQUENCE", message: "Há recorte, lacuna ou repetição na sequência de páginas da empresa. Exporte o relatório completo." });
+        if (page !== expected) paginationIssues.push({ line, code: "PAGE_SEQUENCE", message: "Há páginas faltando, fora de ordem ou repetidas. Exporte todas as páginas a partir da primeira." });
         pageByCompany.set(pageCompany, page);
       }
     } else if (sector) {
@@ -103,9 +105,9 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, pa
         explicitSection = true;
       }
     } else if (row.length === 10 && cell(row[1]) === "-" && (/^\d+$/.test(cell(row[0])) || (!cell(row[0]) && options.registrationCorrections))) {
-      if (!pageCompany || sectorCompany !== pageCompany || scheduleCompany !== pageCompany) paginationIssues.push({ line, code: "PAGE_CONTEXT", message: "Não foi possível vincular filial e horário à empresa da página. Exporte o relatório completo." });
+      if (!pageCompany || sectorCompany !== pageCompany || scheduleCompany !== pageCompany) paginationIssues.push({ line, code: "PAGE_CONTEXT", message: "Não foi possível identificar a filial ou o horário nesta página. Exporte o relatório completo sem recortar as páginas." });
       sourceEmployees++;
-      if (!context) throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "Funcionário sem contexto de filial e setor no FPRE136.");
+      if (!context) throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", `Linha ${line}: não foi possível identificar a filial e o setor. Exporte o relatório completo sem recortar as páginas.`);
       if (context.branchCode !== branchCode) continue;
       selected.push({ row, line, sector: context.sector, code, description,
         saturday: cell(rows[index + 1]?.[0]) === "Sábado:" ? rows[index + 1] : undefined });
@@ -117,7 +119,7 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, pa
   }
   const workforceLimit = options.fpre136WorkforceEmployeeLimit;
   if (!branchName || !selected.length && !(workforceLimit !== undefined && explicitSection)) {
-    throw new EscalaError(400, "ESCALA_IMPORT_BRANCH", "A filial selecionada não contém colaboradores nem seção verificável neste FPRE136.");
+    throw new EscalaError(400, "ESCALA_IMPORT_BRANCH", "A filial selecionada não tem uma equipe identificável neste arquivo. Confira a filial e exporte o relatório completo.");
   }
   if (workforceLimit !== undefined && sourceEmployees > workforceLimit) {
     throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "O relatório excede o total de colaboradores aceito pela Base Global.");
@@ -145,26 +147,26 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, pa
   for (const record of selected) {
     try {
       const { row } = record;
-      const name = required(row[2], 160), role = required(row[3], 120);
-      const sector = required(record.sector, 120);
+      const name = required(row[2], 160, "Nome"), role = required(row[3], 120, "Cargo");
+      const sector = required(record.sector, 120, "Setor");
       const registration = registrationAt(record);
       if (!cell(row[0])) {
         missingRegistrations.push({ line: record.line, name, sector, role, resolved: Boolean(registration) });
         if (!registration) continue;
       } else if (typeof row[0] !== "string" && result.replacement) result.replacement.invalidIdentityRows++;
-      required(registration, 60);
-      if ((registrationCounts.get(registration) ?? 0) > 1) throw new Error("Matrícula duplicada nesta prévia. Registros não foram unidos pelo nome.");
-      if (!record.saturday) throw new Error("Linha de sábado ausente no FPRE136.");
+      required(registration, 60, "Matrícula");
+      if ((registrationCounts.get(registration) ?? 0) > 1) throw new Error("Matrícula duplicada. Confira no cadastro de origem e exporte novamente.");
+      if (!record.saturday) throw new Error("Horário de sábado ausente. Exporte o relatório completo, mesmo quando não houver trabalho no sábado.");
       const classified = classifyFpre136Schedule({ report: "FPRE136", weekday: [row[4], row[6], row[7], row[9]],
         saturday: [record.saturday[1], record.saturday[3], record.saturday[4], record.saturday[6]] });
       const shift = classified.mode === "TIMED" ? parseShift(classified.paidPeriods.join(" / ")) : undefined;
-      if (shift && shift.segments.filter((segment) => segment.kind === "WORK").reduce((total, segment) => total + segment.end - segment.start, 0) > 600) throw new Error("Jornada FPRE136 excede 600 minutos de trabalho.");
-      if (shift && !shifts.has(shift.id) && shifts.size >= 120) throw new Error("A proposta aceita até 120 horários distintos.");
+      if (shift && shift.segments.filter((segment) => segment.kind === "WORK").reduce((total, segment) => total + segment.end - segment.start, 0) > 600) throw new Error("O horário soma mais de 10 horas de trabalho no dia. Confira as entradas e saídas na origem.");
+      if (shift && !shifts.has(shift.id) && shifts.size >= 120) throw new Error("Mais de 120 horários diferentes na filial. Confira os horários no cadastro de origem.");
       const id = `imp-${createHash("sha256").update(`${branchCode}:${registration}`).digest("hex").slice(0, 24)}`;
       const employee: EscalaEmployee = { id, registration, name, sector, role, weeklyHours: options.defaultWeeklyHours, weeklyHoursMode: "BRANCH",
         leadership: inferLeadership({ role, sector }),
         shiftIds: shift ? [shift.id] : [], activeFrom: "", planningEnabled: true, scheduleMode: classified.mode,
-        sourceSchedule: { report: "FPRE136", code: required(record.code, 40), description: required(record.description, 180), weekday: classified.weekday, saturday: classified.saturday },
+        sourceSchedule: { report: "FPRE136", code: required(record.code, 40, "Código do horário"), description: required(record.description, 180, "Descrição do horário"), weekday: classified.weekday, saturday: classified.saturday },
         offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, sundayRestRule: "PROTECTIVE",
         preferredOffDays: [], historyKnown: false, history: [] };
       result.employees.push(withFpre136FortyHourWeek(employee));

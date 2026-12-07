@@ -12,6 +12,8 @@ from weekend_balance import weekend_objectives
 def fixture(hours=42, people=1, weeks=1, start_date="2026-11-02", shift_hours=None):
     start = date.fromisoformat(start_date)
     minutes = (shift_hours if shift_hours is not None else hours) * 12
+    first_end = 480 + max(240, minutes - 270)
+    second_start = first_end + 60
     data = {
         "schemaVersion": 1, "branchCode": "01", "branchName": "Filial de teste",
         "startDate": start.isoformat(), "endDate": (start + timedelta(days=weeks * 7 - 1)).isoformat(),
@@ -23,9 +25,9 @@ def fixture(hours=42, people=1, weeks=1, start_date="2026-11-02", shift_hours=No
                    "maxConsecutiveWorkDays": 6, "closedDates": [], "holidayDates": [],
                    "authorizedHolidayDates": [], "holidayRestAllowed": False, "nightWorkReviewed": False},
         "shifts": [{"id": "day", "name": "Diurno", "segments": [
-            {"start": 480, "end": 720, "kind": "WORK"},
-            {"start": 720, "end": 780, "kind": "BREAK"},
-            {"start": 780, "end": 780 + minutes - 240, "kind": "WORK"}]}],
+            {"start": 480, "end": first_end, "kind": "WORK"},
+            {"start": first_end, "end": second_start, "kind": "BREAK"},
+            {"start": second_start, "end": 540 + minutes, "kind": "WORK"}]}],
         "employees": [], "demands": [], "assignments": [],
     }
     for index in range(people):

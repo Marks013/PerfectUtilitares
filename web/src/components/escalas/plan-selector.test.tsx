@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import * as dates from "@/lib/escalas/dates";
 import { EscalaAccessProvider } from "./access-context";
 import { PlanSelector, planPeriod, planSelection } from "./plan-selector";
 import type { WorkspaceSummary } from "./use-escalas-workspace";
@@ -31,6 +32,18 @@ function renderSelector(props: ComponentProps<typeof PlanSelector>, access = adm
 }
 
 describe("hierarchical planning selection", () => {
+  it("projects each planning period only once when filtering and sorting versions", () => {
+    const input = Array.from({ length: 40 }, (_, index) => plan(`revision-${index}`, "08", "2027-02", index + 1));
+    const dateProjection = vi.spyOn(dates, "visibleDates");
+    try {
+      const selection = planSelection(input, input[0].id);
+      expect(selection.matching.map(entry => entry.revision)).toEqual(input.map(entry => entry.revision).reverse());
+      expect(dateProjection).toHaveBeenCalledTimes(input.length);
+    } finally {
+      dateProjection.mockRestore();
+    }
+  });
+
   it("keeps the civil and payroll drafts separately selectable by closing month", () => {
     const civil = plan("civil", "08", "2027-02");
     const payroll = plan("payroll", "08", "2027-02");

@@ -424,8 +424,8 @@ describe("employee turn swap", () => {
     expect(preview.validationIssues.some(i => i.code === (reason === "closing" ? "STORE_CLOSING_EXCEEDED" : "MEAL_INTERVAL"))).toBe(true);
   });
   it.each([
-    { markings: ["08:00", "13:00", "14:00", "17:00"], minutes: 480 },
-    { markings: ["08:00", "13:01", "14:01", "17:00"], minutes: 480, code: "TURNO_WORK_BLOCK_LIMIT" },
+    { markings: ["08:00", "12:30", "13:30", "17:00"], minutes: 480 },
+    { markings: ["08:00", "12:31", "13:31", "17:00"], minutes: 480, code: "TURNO_WORK_BLOCK_LIMIT" },
     { markings: ["08:00", "12:00", "12:59", "16:59"], minutes: 480, code: "MEAL_INTERVAL" },
     { markings: ["08:00", "12:00", "00:00", "00:00"], minutes: 240 },
     { markings: ["08:00", "12:30", "12:45", "14:05"], minutes: 350 },

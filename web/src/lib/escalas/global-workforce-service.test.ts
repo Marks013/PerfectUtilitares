@@ -81,7 +81,7 @@ function shiftFixture() {
     ],
   });
   value.catalogs[0].shifts.push(
-    shift("day", 480, 240, 60, 240), shift("new", 540, 300, 60, 180), shift("long-block", 480, 301, 60, 179),
+    shift("day", 480, 240, 60, 240), shift("new", 540, 270, 60, 210), shift("long-block", 480, 271, 60, 209),
     shift("short-meal", 480, 240, 30, 240), shift("long-meal", 480, 240, 125, 240), shift("load", 480, 242, 60, 242),
     shift("short", 480, 180, 15, 180), shift("night", 240, 240, 60, 240),
     shift("midnight", 1200, 240, 60, 240),
@@ -305,9 +305,10 @@ describe("serviço interno da base global de Escalas", () => {
     db.catalogFind.mockResolvedValueOnce(null);
     await expect(editEscalaWorkforce(admin, legacy)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_CATALOG_REQUIRED" });
     expect(db.update).not.toHaveBeenCalled();
+    db.catalogFind.mockResolvedValueOnce({ ...clockRow, firstOut: 810, secondIn: 870 });
     await expect(editEscalaWorkforce(admin, legacy)).resolves.toMatchObject({ changed: true });
     expect(db.catalogFind.mock.lastCall?.[0].where).toEqual({ firstIn_firstOut_secondIn_secondOut: {
-      firstIn: 540, firstOut: 840, secondIn: 900, secondOut: 1080,
+      firstIn: 540, firstOut: 810, secondIn: 870, secondOut: 1080,
     } });
     expect(db.catalogCreate).not.toHaveBeenCalled();
   });
@@ -564,7 +565,7 @@ describe("serviço interno da base global de Escalas", () => {
     const file = Buffer.from(`${report().toString()}\r\n${otherCompany}`);
     await expect(previewEscalaWorkforceFphi105(admin, file)).rejects.toMatchObject({
       code: "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES", status: 422,
-      message: expect.stringContaining("todas as filiais dessa empresa"),
+      message: expect.stringContaining("Exporte só a empresa desta base"),
     });
     expect(db.update).not.toHaveBeenCalled();
   });

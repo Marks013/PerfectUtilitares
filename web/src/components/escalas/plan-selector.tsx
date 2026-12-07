@@ -32,11 +32,6 @@ export function planPeriod(plan: WorkspaceSummary) {
     label };
 }
 
-function newest(plans: readonly WorkspaceSummary[]) {
-  return [...plans].sort((a, b) => planPeriod(b).key.localeCompare(planPeriod(a).key)
-    || b.updatedAt.localeCompare(a.updatedAt) || b.revision - a.revision || a.id.localeCompare(b.id));
-}
-
 type PlanFilters = { branch?: string; year?: string; month?: string; planId?: string };
 
 export function planSelection(plans: readonly WorkspaceSummary[], selectedId?: string, fixedBranch?: string, filters: PlanFilters = {}) {
@@ -48,15 +43,17 @@ export function planSelection(plans: readonly WorkspaceSummary[], selectedId?: s
   }
   const requestedBranch = filters.branch ?? period?.branch;
   const branch = fixedBranch ?? (requestedBranch && branches.has(requestedBranch) ? requestedBranch : undefined);
-  const branchPlans = branch ? plans.filter(plan => planPeriod(plan).branch === branch) : [];
-  const years = [...new Set(branchPlans.map(plan => planPeriod(plan).year))].sort().reverse();
+  const branchPlans = branch ? plans.filter(plan => canonicalBranchCode(plan.input.branchCode) === branch)
+    .map(plan => ({ plan, period: plan === active && period ? period : planPeriod(plan) })) : [];
+  const years = [...new Set(branchPlans.map(entry => entry.period.year))].sort().reverse();
   const requestedYear = filters.year ?? (branch === period?.branch ? period?.year : undefined);
   const year = years.find(value => value === requestedYear);
-  const yearPlans = branchPlans.filter(plan => planPeriod(plan).year === year);
-  const months = [...new Set(yearPlans.map(plan => planPeriod(plan).month))].sort();
+  const yearPlans = branchPlans.filter(entry => entry.period.year === year);
+  const months = [...new Set(yearPlans.map(entry => entry.period.month))].sort();
   const requestedMonth = filters.month ?? (branch === period?.branch && year === period?.year ? period?.month : undefined);
   const month = months.find(value => value === requestedMonth);
-  const matching = month ? newest(yearPlans.filter(plan => planPeriod(plan).month === month)) : [];
+  const matching = month ? yearPlans.filter(entry => entry.period.month === month).map(entry => entry.plan)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.revision - a.revision || a.id.localeCompare(b.id)) : [];
   const chosen = matching.length === 1 ? matching[0] : matching.find(plan => plan.id === (filters.planId ?? selectedId));
   return { active, period, branches: [...branches.values()].sort(compareBranches),
     branch, years, year, months, month, matching, chosen };

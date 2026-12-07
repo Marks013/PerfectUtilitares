@@ -80,7 +80,7 @@ function changeDraftAbsence(input: EscalaInput, command: Exclude<EscalaAbsenceCo
 
 /** Only the server-calculated mutation and the confirmed import may change manually recorded days. */
 export function preserveManualAbsences(previous: EscalaInput, next: EscalaInput) {
-  const manual = (input: EscalaInput) => input.assignments.filter(day => day.absenceSource === "MANUAL")
+  const manual = (input: EscalaInput) => input.assignments.filter(day => day.absenceSource === "MANUAL" || day.absenceReason !== undefined)
     .sort((a, b) => assignmentKey(a).localeCompare(assignmentKey(b)));
   if (stableEscalaJson(manual(previous)) !== stableEscalaJson(manual(next))) {
     throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "Use o lançamento dedicado para alterar os afastamentos manuais.");

@@ -117,17 +117,17 @@ describe("stable automatic clock reference boundaries", () => {
       expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
-  it("keeps short references and every optional continuous work block within 05:00", () => {
+  it("keeps short references and every optional continuous work block within 04:30", () => {
     const raw = fixture(); raw.policy.limitContinuousWorkBlocks = true;
     const balanced = options(prepareGeneration(raw).input);
     expect(balanced).toHaveLength(1);
-    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300))).toBe(true);
+    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270))).toBe(true);
     const source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Fixture reference missing");
-    source.weekday = "07:00-12:00";
-    raw.shifts[0].segments = [{ start: 420, end: 720, kind: "WORK" }];
+    source.weekday = "07:00-11:30";
+    raw.shifts[0].segments = [{ start: 420, end: 690, kind: "WORK" }];
     const short = prepareGeneration(raw).input;
-    expect(short.employees[0]).toMatchObject({ simulationDailyMinutes: 300, fixedImportedShiftId: "source" });
+    expect(short.employees[0]).toMatchObject({ simulationDailyMinutes: 270, fixedImportedShiftId: "source" });
     expect(short.shifts).toEqual(raw.shifts);
   });
 

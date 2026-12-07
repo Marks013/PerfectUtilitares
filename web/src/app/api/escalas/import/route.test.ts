@@ -85,6 +85,54 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
+  it("avisa na prévia quando AF não corresponde ao rascunho e mantém o dia salvo", async () => {
+    const current = scheduleFixture("07");
+    const date = "2026-12-16", shiftId = current.input.shifts[0].id;
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      activeFrom: "2026-12-01", scheduleMode: "TIMED", sector: "Caixa" }];
+    const day: EscalaAssignment = { employeeId: "p1", date, kind: "WORK", shiftId, locked: false };
+    current.input.assignments = [day];
+    const input = { ...current.input, assignments: [{ employeeId: "p1", date, kind: "ABSENCE" as const }], scheduleWorkbookDates: [date] };
+    const file = Uint8Array.from(exportEscalaXlsx({ ...current, input }, "rest"));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
+    const reviewed = await POST(scheduleUpload(file, command));
+    expect(reviewed.status).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview.newShifts).toEqual([]);
+    expect(preview.markingWarnings.issues).toContainEqual({ line: 5, source: "FILE", message: expect.stringContaining("AF não lança afastamento") });
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status).toBe(200);
+    expect((await applied.json()).workspace.input.assignments).toEqual([day]);
+  });
+
+  it("recusa ampliar o recorte quando a Base Global registra afastamento num dia histórico com trabalho", async () => {
+    const current = scheduleFixture("07");
+    const shiftId = current.input.shifts[0].id, date = "2026-12-17";
+    const employee = { ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      activeFrom: "2026-12-01", scheduleMode: "TIMED" as const, sector: "Caixa" };
+    current.input.employees = [employee];
+    current.input.scheduleWorkbookDates = ["2026-12-16"];
+    current.input.assignments = [{ employeeId: "p1", date, kind: "WORK", shiftId, locked: false }];
+    current.workforce = { needsSync: false };
+    mocks.workspace.mockResolvedValue(current);
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 2, snapshot: {
+      version: 1, people: [{ branchCode: "07", employee, dismissedFrom: null }],
+      catalogs: [{ branchCode: "07", shifts: current.input.shifts }],
+      absences: [{ registration: employee.registration, startDate: date, endDate: date, source: "MANUAL" }],
+    } });
+    const source: EscalaWorkspace = { ...current, input: { ...current.input, scheduleWorkbookDates: ["2026-12-16", date] } };
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "rest")), command));
+    expect(response.status, await response.clone().text()).toBe(409);
+    expect((await response.json()).error).toMatchObject({
+      code: "ESCALA_WORKBOOK_ABSENCE_SCOPE",
+      message: expect.stringContaining("17/12/2026"),
+    });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it.each([
     { markedRest: true, ambiguous: false, expected: 200 },
     { markedRest: false, ambiguous: false, expected: 422 },
@@ -452,13 +500,14 @@ describe("multipart SCHEDULE_XLSX", () => {
     const response = await POST(scheduleUpload(file, command));
     expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
     const { preview } = await response.json();
-    expect(preview).toMatchObject({ dateRanges: [{ from: dates[0], to: dates.at(-1) }], legacyPrefix: { cleared: 3, protected: 3 } });
+    expect(preview).toMatchObject({ dateRanges: [{ from: dates[0], to: dates.at(-1) }], legacyPrefix: { cleared: 2, protected: 3, untouched: 1 } });
     expect(mocks.save).not.toHaveBeenCalled();
     expect(current.input.assignments).toHaveLength(7);
 
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
     expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
-    const input = { assignments: [...protectedDays, imported], scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true };
+    const input = { assignments: [current.input.assignments[0], ...protectedDays, imported],
+      scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true };
     expect((await applied.json()).workspace).toMatchObject({ revision: 5, input });
     expect(mocks.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ tenantId: "t1", admin: true }), "workbook-jornada", 4,
       expect.objectContaining(input), false, expect.any(Object));
@@ -617,10 +666,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     }));
     const source = structuredClone(current);
     source.input.shifts = [
-      { ...original, id: "s1", segments: [{ kind: "WORK", start: 480, end: 781 },
-        { kind: "BREAK", start: 781, end: 841 }, { kind: "WORK", start: 841, end: 1044 }] },
-      { ...original, id: "s2", segments: [{ kind: "WORK", start: 480, end: 675 },
-        { kind: "BREAK", start: 675, end: 735 }, { kind: "WORK", start: 735, end: 1044 }] },
+      { ...original, id: "s1", segments: [{ kind: "WORK", start: 480, end: 751 },
+        { kind: "BREAK", start: 751, end: 811 }, { kind: "WORK", start: 811, end: 1044 }] },
+      { ...original, id: "s2", segments: [{ kind: "WORK", start: 480, end: 713 },
+        { kind: "BREAK", start: 713, end: 773 }, { kind: "WORK", start: 773, end: 1044 }] },
     ];
     source.input.assignments.forEach((assignment, index) => { assignment.shiftId = source.input.shifts[index].id; });
     mocks.workspace.mockResolvedValue(current);
@@ -635,10 +684,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("2 linhas") });
     const { issues } = scheduleWorkbookDiagnosticsSchema.parse(error.details);
     expect(issues.map(({ line, clock, periods, workMinutes }) => ({ line, clock, periods, workMinutes }))).toEqual([
-      { line: 5, clock: ["08:00", "13:01", "14:01", "17:24"], workMinutes: 504,
-        periods: [{ period: "BEFORE", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 }] },
-      { line: 6, clock: ["08:00", "11:15", "12:15", "17:24"], workMinutes: 504,
-        periods: [{ period: "AFTER", start: "12:15", end: "17:24", minutes: 309, maxMinutes: 300 }] },
+      { line: 5, clock: ["08:00", "12:31", "13:31", "17:24"], workMinutes: 504,
+        periods: [{ period: "BEFORE", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 }] },
+      { line: 6, clock: ["08:00", "11:53", "12:53", "17:24"], workMinutes: 504,
+        periods: [{ period: "AFTER", start: "12:53", end: "17:24", minutes: 271, maxMinutes: 270 }] },
     ]);
     expect(JSON.stringify(error)).not.toMatch(/0017|0061|"(?:17|61)"|(?:matrícula|cadastro)\W*(?:17|61)\b|Pessoa sintética/i);
     expect(mocks.save).not.toHaveBeenCalled();
@@ -652,7 +701,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     const mixedError = (await mixed.json()).error;
     const mixedIssues = scheduleWorkbookDiagnosticsSchema.parse(mixedError.details).issues;
     expect(mixedIssues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ line: 5, message: expect.stringContaining("marcação desconhecida") }),
+      expect.objectContaining({ line: 5, message: expect.stringContaining("Marcação não reconhecida") }),
       expect.objectContaining({ line: 6, periods: expect.arrayContaining([expect.objectContaining({ period: "AFTER" })]) }),
     ]));
     expect(mocks.save).not.toHaveBeenCalled();
@@ -772,7 +821,11 @@ describe("/api/escalas/import", () => {
     for (const fields of [{ ...absenceFields, endDate: "2026-12-07" }, { ...absenceFields, endDate: "2026-02-30" }, { ...absenceFields, employees: "{}" }, { ...absenceFields, employees: "[" }, { ...absenceFields, employees: JSON.stringify([{ id: "p1", registration: "1", name: "unneeded" }]) }, { ...absenceFields, purpose: "OTHER" }]) {
       expect((await POST(upload(absenceReport, "FPHI105.CSV", "text/csv", fields))).status).toBe(400);
     }
-    expect((await POST(upload(absenceReport, "FPHI105.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", absenceFields))).status).toBe(415);
+    const wrongFormat = await POST(upload(absenceReport, "FPHI105.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", absenceFields));
+    expect(wrongFormat.status).toBe(415);
+    expect((await wrongFormat.json()).error).toMatchObject({
+      code: "ESCALA_IMPORT_TYPE", message: "Envie o relatório de afastamentos (FPHI105) em CSV.",
+    });
     expect((await POST(upload("unknown", "FPHI105.CSV", "text/csv", absenceFields))).status).toBe(400);
   });
   it("previews one complete FPRE136 CSV with only the authorized branch and retains employees without schedules", async () => {
@@ -828,8 +881,18 @@ describe("/api/escalas/import", () => {
   it("rejects spreadsheet impostors and unsupported file types", async () => {
     const impostor = await POST(upload("not-a-zip", "base.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
     expect(impostor.status).toBe(400);
-    expect((await impostor.json()).error.code).toBe("XLSX_UNSAFE");
+    expect((await impostor.json()).error).toMatchObject({
+      code: "XLSX_UNSAFE", message: "Não foi possível ler a planilha. Exporte de novo ou use o modelo de equipe.",
+    });
     expect((await POST(upload("data", "base.xls", "application/vnd.ms-excel"))).status).toBe(415);
+  });
+  it.each([
+    ["", "O arquivo está vazio. Exporte de novo e selecione o novo arquivo."],
+    ["x".repeat(513 * 1024), "O arquivo passa de 512 KB. Exporte um arquivo menor."],
+  ])("tells the reader how to fix an invalid file size (case %#)", async (contents, message) => {
+    const response = await POST(upload(contents));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatchObject({ code: "ESCALA_IMPORT_FILE", message });
   });
   it("rejects invalid options, unknown layouts, oversized uploads and missing sessions", async () => {
     expect((await POST(upload(ESCALA_IMPORT_TEMPLATE, "base.csv", "text/csv", { branchCode: "2", startDate: "2026-02-30", defaultWeeklyHours: "42" }))).status).toBe(400);

@@ -195,7 +195,13 @@ export async function nominalEntry(page: Page, username: string, { reuseOpenForm
 }
 
 export async function responseWorkspace(response: Pick<APIResponse, "status" | "json">, status = 200): Promise<EscalaWorkspace> {
-  expect(response.status()).toBe(status);
+  const received = response.status();
+  if (received !== status) {
+    const payload = await response.json().catch(() => null) as { error?: { code?: unknown } } | null;
+    const reported = payload?.error?.code;
+    const code = typeof reported === "string" && /^(?:ESCALA|API)_[A-Z0-9_]{1,63}$/.test(reported) ? reported : "NO_SAFE_CODE";
+    expect(received, `Resposta de Escalas: HTTP ${received} (${code}).`).toBe(status);
+  }
   return response.json();
 }
 
@@ -264,11 +270,13 @@ export async function applyReplacement(page: Page, panel: Locator, purpose: Impo
 /** Capture the actual export before relaying it; Chromium can expose an empty observer body for binary fetches. */
 export async function prepareBasicExport(
   page: Page, workspace: Pick<EscalaWorkspace, "id" | "revision">, format: "PDF" | "XLSX",
+  { draftForReview = false } = {},
 ): Promise<Buffer> {
   await openEscalasArea(page, "files");
   const matches = ({ pathname, searchParams }: URL) => pathname === "/api/escalas/export"
     && searchParams.get("id") === workspace.id && searchParams.get("revision") === String(workspace.revision)
     && searchParams.get("format") === format.toLowerCase() && searchParams.get("mode") === "both"
+    && (searchParams.get("draft") === "true") === draftForReview
     && searchParams.get("projection") === "BASIC_SCHEDULE";
   const capture: { bytes?: Buffer } = {};
   const relay = async (route: Route) => {
@@ -283,9 +291,10 @@ export async function prepareBasicExport(
   try {
     const [response] = await Promise.all([
       page.waitForResponse(response => response.request().method() === "GET" && matches(new URL(response.url()))),
-      page.getByRole("button", { name: "Gerar " + format, exact: true }).click(),
+      page.getByRole("button", { name: "Gerar " + format + (draftForReview ? " do rascunho" : ""), exact: true }).click(),
     ]);
     expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toContain(format === "PDF" ? "application/pdf" : "spreadsheetml");
     const bytes = capture.bytes;
     if (!bytes?.length) throw new Error("A resposta real de " + format + " voltou vazia.");
     return bytes;

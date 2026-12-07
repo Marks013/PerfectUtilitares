@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { isDecember2026Cutover, planningMonthPeriod, planningWeekEnd, planningWeekStart, planningWeeks, planningWeekStartsOn }
+import { isDecember2026Cutover, planningMonthPeriod, planningPeriodForMonth, planningWeekEnd, planningWeekStart, planningWeeks, planningWeekStartsOn }
   from '../../src/lib/escalas/planning-calendar.ts';
 
 const sunday = { planningWeekStartsOn: 'SUNDAY' };
+
+function pythonCalendar(script, inputs) {
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  return JSON.parse(execFileSync(python, ['-c', script], {
+    cwd: fileURLToPath(new URL('../../ops/escalas/', import.meta.url)),
+    input: JSON.stringify(inputs), encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024,
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+  }));
+}
 
 test('legacy metadata, strict values and Sunday ownership', () => {
   assert.equal(planningWeekStartsOn(), 'MONDAY');
@@ -168,13 +177,48 @@ for item in json.load(sys.stdin):
         out.append(None)
 print(json.dumps(out))
 `;
-  const python = process.platform === 'win32' ? 'python' : 'python3';
-  const actual = JSON.parse(execFileSync(python, ['-c', script], {
-    cwd: fileURLToPath(new URL('../../ops/escalas/', import.meta.url)),
-    input: JSON.stringify(inputs), encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024,
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-  }));
+  const actual = pythonCalendar(script, inputs);
   assert.equal(inputs.length, 2400);
   assert.equal(expected.filter(Boolean).length, 2396);
   assert.deepEqual(actual, expected);
+});
+
+test('Python and TypeScript agree on payroll boundaries, the December distinction and invalid metadata', () => {
+  const payrollMode = 'PAYROLL_21_20';
+  const valid = [
+    ['2026-12', '2026-11-21', '2026-12-20', [1, 7, 7, 7, 7, 1]],
+    ['2027-01', '2026-12-21', '2027-01-20', [6, 7, 7, 7, 4]],
+    ['2028-03', '2028-02-21', '2028-03-20', [6, 7, 7, 7, 2]],
+  ].map(([month, startDate, endDate, weekLengths]) => {
+    const period = { ...planningPeriodForMonth(month, payrollMode), ...sunday };
+    assert.deepEqual(period, { startDate, endDate, periodMode: payrollMode, ...sunday });
+    assert.deepEqual(planningWeeks(period).map(week => week.dates.length), weekLengths);
+    return period;
+  });
+  valid.push({ ...valid[1], planningWeekStartsOn: 'MONDAY' });
+  const civilDecember = { ...planningPeriodForMonth('2026-12'), ...sunday };
+  const invalid = [
+    { ...valid[1], startDate: '2026-12-22' },
+    { ...valid[1], endDate: '2027-01-21' },
+    { ...valid[1], startDate: '2027-01-21' },
+    { ...valid[1], periodMode: 'CALENDAR_MONTH' },
+    { ...valid[1], planningWeekStartsOn: 'SATURDAY' },
+    { ...civilDecember, periodMode: payrollMode },
+    { ...valid[1], startDate: '1999-12-21', endDate: '2000-01-20' },
+  ];
+  for (const period of invalid) assert.throws(() => planningWeeks(period), JSON.stringify(period));
+  const accepted = [...valid, civilDecember];
+  const expected = accepted.map(period => ({ weeks: planningWeeks(period), cutover: isDecember2026Cutover(period) }));
+  assert.deepEqual(expected.map(result => result.cutover), [false, false, false, false, true]);
+  const actual = pythonCalendar(`import json, sys
+from planning_calendar import is_december_cutover, planning_weeks
+out = []
+for item in json.load(sys.stdin):
+    try:
+        out.append({'weeks': planning_weeks(item), 'cutover': is_december_cutover(item)})
+    except ValueError:
+        out.append(None)
+print(json.dumps(out))
+`, [...accepted, ...invalid]);
+  assert.deepEqual(actual, [...expected, ...invalid.map(() => null)]);
 });

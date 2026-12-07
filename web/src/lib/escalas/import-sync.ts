@@ -30,9 +30,9 @@ const numericRegistration = (value: string) => /^\d+$/.test(value) ? value.repla
 async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: ImportSyncFile, current: Current, db: Prisma.TransactionClient = prisma) {
   const authority = await requireEscalaCapability(actor, "import.manage", undefined, db);
   await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, db);
-  if (!actor.admin) throw new EscalaError(403, "ESCALA_IMPORT_ADMIN_REQUIRED", "A substituição exige acesso administrativo.");
-  if (current.revision !== command.expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "A proposta mudou. Refaça a conferência.");
-  if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "Reabra a publicação como rascunho antes de importar.");
+  if (!actor.admin) throw new EscalaError(403, "ESCALA_IMPORT_ADMIN_REQUIRED", "Só administradores podem fazer esta importação.");
+  if (current.revision !== command.expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Confira o arquivo de novo.");
+  if (current.status === "PUBLISHED") throw new EscalaError(409, "ESCALA_REOPEN_REQUIRED", "A escala está publicada. Reabra como rascunho para importar.");
   if (!isImportSyncFileSizeAllowed(file.buffer.length) || !["csv", "xlsx"].includes(file.extension)) throw new EscalaError(400, "ESCALA_IMPORT_FILE", "Envie um CSV ou XLSX de até 512 KB.");
   const input = current.input, candidate = structuredClone(input);
   const calendar = applyLocalHolidayCalendar(input).policy;
@@ -204,16 +204,16 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       candidate.assignments = input.assignments.filter(day => !removedIds.has(day.employeeId));
     } catch (error) {
       if (!(error instanceof EscalaError) && !(error instanceof Error)) throw error;
-      block("SOURCE_INVALID", "Não foi possível interpretar integralmente o arquivo de equipe.");
+      block("SOURCE_INVALID", "Não foi possível ler o arquivo da equipe. Exporte de novo sem alterar as colunas.");
     }
   } else {
     try {
-      if (file.extension !== "csv") throw new EscalaError(400, "ESCALA_ABSENCE_LAYOUT", "Envie FPHI105 em CSV.");
+      if (file.extension !== "csv") throw new EscalaError(400, "ESCALA_ABSENCE_LAYOUT", "Envie o relatório de afastamentos (FPHI105) em CSV.");
       const source = previewFphi105Import(file.buffer, { branchCode: input.branchCode, startDate: command.startDate, endDate: command.endDate, employees: input.employees, onLayoutRecognized: recognized => { layout = recognized; } });
       layout = "FPHI105"; sourcePeriod = source.reportPeriod ?? null;
-      if (!sourcePeriod || sourcePeriod.startDate > command.startDate || sourcePeriod.endDate < command.endDate || source.issues.some(issue => issue.code === "REPORT_PERIOD_CONFLICT")) block("SOURCE_PERIOD", "O período do relatório não comprova a cobertura solicitada.");
-      if (!source.replacement || source.replacement.unrecognizedRows) block("SOURCE_PARTIAL", "Há linhas não reconhecidas. Exporte novamente o FPHI105 completo.");
-      for (const match of source.replacement?.numericMatches ?? []) warnings.push({ code: "NUMERIC_REGISTRATION_MATCH", message: "Correspondência numérica de legado: confira a matrícula preservada.", ...match });
+      if (!sourcePeriod || sourcePeriod.startDate > command.startDate || sourcePeriod.endDate < command.endDate || source.issues.some(issue => issue.code === "REPORT_PERIOD_CONFLICT")) block("SOURCE_PERIOD", "O relatório não cobre todo o período escolhido. Confira as datas e exporte de novo.");
+      if (!source.replacement || source.replacement.unrecognizedRows) block("SOURCE_PARTIAL", "Há linhas que não puderam ser lidas. Exporte o relatório completo de novo.");
+      for (const match of source.replacement?.numericMatches ?? []) warnings.push({ code: "NUMERIC_REGISTRATION_MATCH", message: "Matrícula encontrada sem os zeros à esquerda. Confira se é a mesma pessoa.", ...match });
       if (source.ignoredAttendanceRows) warnings.push({
         code: "SOURCE_WARNING",
         message: `${source.ignoredAttendanceRows} ${source.ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações.`,
@@ -263,7 +263,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       impact.people.unchanged = input.employees.map(person => personChange(person));
     } catch (error) {
       if (!(error instanceof Error)) throw error;
-      block("SOURCE_INVALID", "Não foi possível interpretar integralmente o relatório de afastamentos.");
+      block("SOURCE_INVALID", error instanceof EscalaError ? error.message : "Não foi possível ler o relatório de afastamentos. Exporte o FPHI105 de novo.");
     }
   }
   if (candidate.employees.length > 250) block("TOO_MANY_PEOPLE", "O resultado excede 250 colaboradores.");
@@ -338,13 +338,13 @@ export async function previewAdminImport(actor: EscalaActor, raw: ImportSyncComm
 
 export async function applyAdminImport(actor: EscalaActor, raw: ImportSyncCommand, file: ImportSyncFile): Promise<ImportSyncApplyResult> {
   const command = importSyncCommandSchema.parse(raw);
-  if (command.action !== "APPLY_REPLACE") throw new EscalaError(400, "ESCALA_IMPORT_ACTION", "Confirme a substituição pela ação própria.");
+  if (command.action !== "APPLY_REPLACE") throw new EscalaError(400, "ESCALA_IMPORT_ACTION", "Confira o arquivo e confirme a substituição.");
   const current = await getEscala(actor, command.workspaceId) as Current;
   const result = await reconcile(actor, command, file, current);
   const check = (preview: ImportSyncPreview) => {
-    if (preview.expectedImpactHash !== command.expectedImpactHash) throw new EscalaError(409, "ESCALA_IMPORT_STALE_IMPACT", "O impacto mudou. Refaça a conferência.");
-    if (preview.effect.noChanges) throw new EscalaError(422, "ESCALA_IMPORT_NO_CHANGES", "A equipe já está atualizada. Nenhuma alteração foi gravada.");
-    if (!preview.canApply) throw new EscalaError(422, "ESCALA_IMPORT_BLOCKED", "Resolva os impedimentos antes de substituir.");
+    if (preview.expectedImpactHash !== command.expectedImpactHash) throw new EscalaError(409, "ESCALA_IMPORT_STALE_IMPACT", "Os dados mudaram. Confira o arquivo de novo.");
+    if (preview.effect.noChanges) throw new EscalaError(422, "ESCALA_IMPORT_NO_CHANGES", "Os dados do arquivo já estão no rascunho. Nada mudou.");
+    if (!preview.canApply) throw new EscalaError(422, "ESCALA_IMPORT_BLOCKED", "Corrija os erros indicados e confira o arquivo de novo.");
   };
   check(result.preview);
   const workspace = await saveEscala(actor, current.id, command.expectedRevision, result.candidate, false, { adminImport: {
@@ -352,10 +352,10 @@ export async function applyAdminImport(actor: EscalaActor, raw: ImportSyncComman
     audit: { purpose: command.purpose, fileHash: result.preview.fileHash, impactHash: result.preview.expectedImpactHash, startDate: command.startDate, endDate: command.endDate, addedPeople: result.preview.counts.addedPeople, removedPeople: result.preview.counts.removedPeople, addedAbsenceDays: result.preview.counts.addedAbsenceDays, removedAbsenceDays: result.preview.counts.removedAbsenceDays },
     verify: async (tx, latest, rawInput) => {
       const row = await tx.escalaWorkspace.findFirst({ where: { id: current.id, tenantId: actor.tenantId, revision: command.expectedRevision }, select: { revision: true } });
-      if (!row) throw new EscalaError(409, "ESCALA_STALE_REVISION", "A proposta mudou. Refaça a conferência.");
+      if (!row) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Confira o arquivo de novo.");
       const final = await reconcile(actor, command, file, latest, tx);
       check(final.preview);
-      if (!same(final.candidate, rawInput)) throw new EscalaError(409, "ESCALA_IMPORT_STALE_IMPACT", "O resultado mudou durante a confirmação.");
+      if (!same(final.candidate, rawInput)) throw new EscalaError(409, "ESCALA_IMPORT_STALE_IMPACT", "Os dados mudaram. Confira o arquivo de novo.");
     },
   } });
   await requireEscalaCapability(actor, "import.manage");

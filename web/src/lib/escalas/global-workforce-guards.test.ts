@@ -30,6 +30,19 @@ function fixture() {
 }
 
 describe("ajustes antigos com base global ativa", () => {
+  it("não reabre no recorte um dia afastado na Base Global com trabalho histórico", async () => {
+    const { tx, input, draft, base } = fixture();
+    input.scheduleWorkbookDates = ["2026-12-03"];
+    input.assignments = [absence(3, true), { employeeId: person.id, date: "2026-12-04", kind: "WORK", shiftId: "day", locked: false }];
+    await expect(checkWorkforceWrite(tx, "empresa", draft, input)).resolves.toMatchObject(base);
+    const expanded = { ...input, scheduleWorkbookDates: ["2026-12-03", "2026-12-04"] };
+    await expect(checkWorkforceWrite(tx, "empresa", draft, expanded)).rejects.toMatchObject({
+      code: "ESCALA_WORKBOOK_ABSENCE_SCOPE", message: expect.stringContaining("04/12/2026"),
+    });
+    input.assignments[1] = absence(4);
+    await expect(checkWorkforceWrite(tx, "empresa", draft, { ...expanded, assignments: input.assignments })).resolves.toMatchObject(base);
+  });
+
   it("confirma FPRE136 pela matrícula e referência atuais da filial, preservando fontes legadas locais", async () => {
     const { tx, input, state, base } = fixture();
     const sourceSchedule = { report: "FPRE136" as const, code: "42", description: "Jornada sintética",

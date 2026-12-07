@@ -12,6 +12,17 @@ function preview(records = [row()], settings = options) {
   return previewFphi105Import(Buffer.from(["Período,01/11/2026,a,30/11/2026", header, ...records].join("\n")), settings);
 }
 
+it.each([
+  [row("1", "31/11/2026"), "Data de início inválida. Use DD/MM/AAAA na coluna Afastamento."],
+  [row("1", "02/11/2026", "04-11-2026"), "Data de término inválida. Use DD/MM/AAAA ou deixe em branco se não houver previsão."],
+  [row("1", "03/11/2026", "02/11/2026"), "O término vem antes do início. Confira as duas datas."],
+  [row("1", "02/11/2026", "04/11/2026", "Ativo"), "A situação não indica um afastamento. Confira a coluna Situação."],
+])("points to the field and correction for a rejected absence row (case %#)", (record, message) => {
+  const result = preview([record]);
+  expect(result.issues).toContainEqual({ line: 3, code: "INVALID_ABSENCE", message });
+  expect(result.assignments).toEqual([]);
+});
+
 const decemberPeriod = { startDate: "2026-12-01", endDate: "2026-12-31" };
 const decemberOptions: AbsenceImportOptions = {
   ...decemberPeriod, branchCode: "07", visibleMonth: "2026-12",
@@ -276,7 +287,7 @@ describe("optional FPHI105 absence import", () => {
     expect(() => preview([], { ...options, startDate: "2026-02-30" })).toThrow(/42 dias/);
     expect(() => preview([], { ...options, endDate: "2026-12-07" })).toThrow(/42 dias/);
     expect(() => previewFphi105Import(Buffer.from(`${header}\n${Array(5001).fill("a").join("\n")}`), options)).toThrow(/5.000/);
-    expect(() => previewFphi105Import(Buffer.from(`${header}\0`), options)).toThrow(/válido/);
+    expect(() => previewFphi105Import(Buffer.from(`${header}\0`), options)).toThrow(/Não foi possível ler o arquivo.+FPHI105/);
   });
 });
 

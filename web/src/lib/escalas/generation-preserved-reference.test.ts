@@ -17,14 +17,17 @@ function fixture(imported: WeeklyHours = 42, requested: WeeklyHours = imported):
   input.startDate = "2026-11-02"; input.endDate = "2026-11-15";
   delete input.visibleMonth;
   input.generationMode = "DAYS_AND_HOURS";
+  const firstEnd = imported === 44 ? 738 : 720;
+  const secondStart = firstEnd + 60;
+  const end = 540 + imported * 12;
   input.shifts = [{ id: "imported", name: "Original do arquivo", segments: [
-    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
-    { start: 780, end: 780 + imported * 12 - 240, kind: "WORK" },
+    { start: 480, end: firstEnd, kind: "WORK" }, { start: firstEnd, end: secondStart, kind: "BREAK" },
+    { start: secondStart, end, kind: "WORK" },
   ] }];
   input.employees = [{ ...newEmployee(imported, "imported"), id: "p1", registration: "001", name: "Pessoa", sector: "Caixa",
     role: "Operador", weeklyHoursMode: "BRANCH", scheduleMode: "TIMED", sourceSchedule: {
       report: "FPRE136", code: "001", description: "Referência importada",
-      weekday: `08:00-12:00 / 13:00-${clock(780 + imported * 12 - 240)}`, saturday: "08:00-12:00",
+      weekday: `08:00-${clock(firstEnd)} / ${clock(secondStart)}-${clock(end)}`, saturday: "08:00-12:00",
     } }];
   input.assignments = []; input.demands = [];
   return input;
@@ -82,10 +85,10 @@ describe("imported clocks already compatible with the chosen 5x2 journey", () =>
 
   it("preserves a compatible imported meal rather than moving it because of the automatic block preference", () => {
     const input = fixture(); input.policy.limitContinuousWorkBlocks = true;
-    input.shifts[0].segments = [{ start: 480, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" },
-      { start: 840, end: 1044, kind: "WORK" }];
+    input.shifts[0].segments = [{ start: 480, end: 750, kind: "WORK" }, { start: 750, end: 810, kind: "BREAK" },
+      { start: 810, end: 1044, kind: "WORK" }];
     if (!input.employees[0].sourceSchedule) throw new Error("Missing source fixture");
-    input.employees[0].sourceSchedule.weekday = "08:00-13:00 / 14:00-17:24";
+    input.employees[0].sourceSchedule.weekday = "08:00-12:30 / 13:30-17:24";
     const result = prepareGeneration(input).input, id = result.employees[0].fixedImportedShiftId;
     expect(id).toEqual(expect.any(String));
     expect(result.shifts.find(shift => shift.id === id)?.segments).toEqual(input.shifts[0].segments);
@@ -93,10 +96,10 @@ describe("imported clocks already compatible with the chosen 5x2 journey", () =>
 
   it("restores an unchanged imported reference from saved automatic proposals instead of retaining a displaced meal", () => {
     const input = fixture(); input.policy.limitContinuousWorkBlocks = true;
-    input.shifts[0].segments = [{ start: 480, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" },
-      { start: 840, end: 1044, kind: "WORK" }];
+    input.shifts[0].segments = [{ start: 480, end: 750, kind: "WORK" }, { start: 750, end: 810, kind: "BREAK" },
+      { start: 810, end: 1044, kind: "WORK" }];
     if (!input.employees[0].sourceSchedule) throw new Error("Missing source fixture");
-    input.employees[0].sourceSchedule.weekday = "08:00-13:00 / 14:00-17:24";
+    input.employees[0].sourceSchedule.weekday = "08:00-12:30 / 13:30-17:24";
     const saved = prepareRoster({ ...input, simulation: true }, 42), before = structuredClone(saved);
     const result = prepareGeneration(saved).input, id = result.employees[0].fixedImportedShiftId;
     expect(id).toEqual(expect.any(String));

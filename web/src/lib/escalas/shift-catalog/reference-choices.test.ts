@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { employeeReferenceShiftChoices } from "./reference-choices";
+import { effectiveReferenceChoices, employeeReferenceShiftChoices, indexEmployeeReferenceShifts } from "./reference-choices";
 import { buildEscalaSchedule } from "../presentation";
 
 function fixture() {
@@ -58,5 +58,26 @@ describe("shared effective clock choices", () => {
     input.assignments = [{ employeeId: "other", date: "2026-12-04", kind: "WORK", shiftId: "manual" }];
     input.shifts = input.shifts.filter(s => s.id !== "manual");
     expect(employeeReferenceShiftChoices(input, person).map(c => c.shiftId)).toEqual(["base"]);
+  });
+  it("resolves work in the selected window with one index without changing individual choices", () => {
+    const input = fixture();
+    input.scheduleWorkbookDates = ["2026-12-04", "2026-12-05", "2026-12-11"];
+    const first = input.employees[0], second = { ...first, id: "other", activeFrom: "2026-12-05" };
+    input.employees.push(second);
+    input.assignments = [
+      { employeeId: first.id, date: "2026-12-02", kind: "WORK", shiftId: "base" },
+      { employeeId: first.id, date: "2026-12-04", kind: "WORK", shiftId: "manual" },
+      { employeeId: first.id, date: "2026-12-05", kind: "WORK", shiftId: "manual" },
+      { employeeId: second.id, date: "2026-12-04", kind: "WORK", shiftId: "manual" },
+      { employeeId: second.id, date: "2026-12-05", kind: "OFF" },
+    ];
+    const index = indexEmployeeReferenceShifts(input);
+    expect(index.work(first).map(day => day.date)).toEqual(["2026-12-04", "2026-12-05"]);
+    expect(index.work(second)).toEqual([]);
+    for (const person of input.employees) {
+      const dates = index.dates.filter(date => date >= person.activeFrom);
+      expect(effectiveReferenceChoices(person, dates, index.work(person), index.shifts))
+        .toEqual(employeeReferenceShiftChoices(input, person));
+    }
   });
 });

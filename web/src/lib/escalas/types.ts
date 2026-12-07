@@ -1,6 +1,8 @@
 /** Versioned, tenant-scoped inputs. All durations are integer minutes. */
 export type WeeklyHours = 40 | 42 | 44;
 type SundayRestRule = "PROTECTIVE" | "UNREVIEWED" | "CLT_386" | "COMMERCE";
+export const escalaAbsenceReasons = ["VACATION", "ABSENCE", "MEDICAL_CERTIFICATE"] as const;
+type EscalaAbsenceReason = (typeof escalaAbsenceReasons)[number];
 export type EscalaAssignment = {
   employeeId: string;
   date: string;
@@ -8,6 +10,7 @@ export type EscalaAssignment = {
   shiftId?: string;
   locked?: boolean;
   absenceSource?: "MANUAL";
+  absenceReason?: EscalaAbsenceReason;
   monthlyCarry?: true;
   carriedHolidayRest?: true;
 };

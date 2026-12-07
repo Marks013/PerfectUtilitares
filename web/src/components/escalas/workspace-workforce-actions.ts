@@ -56,7 +56,7 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
         if (saved.id !== target.id || saved.revision < target.revision || saved.status !== "DRAFT") {
           throw new EscalaRequestError("INVALID_RESPONSE", 200, "O servidor não confirmou a nova revisão.");
         }
-        if (saved.revision === target.revision && saved.workforce?.needsSync) {
+        if (saved.revision === target.revision && saved.workforce?.needsSync !== false) {
           throw new EscalaRequestError("ESCALA_WORKFORCE_PREVIEW_STALE", 409, "A Base Global mudou durante a atualização.");
         }
         acceptWorkspace(saved);

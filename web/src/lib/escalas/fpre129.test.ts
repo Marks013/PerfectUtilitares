@@ -34,7 +34,7 @@ describe("FPRE129 de Escalas", () => {
   });
 
   it.each([
-    ["second company", report("2"), /linha 9.*mais de uma empresa/],
+    ["second company", report("2"), /^Linha 9: .*mais de uma empresa\. Exporte uma empresa por vez\.$/],
     ["duplicate padded registration across branches", report("1", "0001"), /Matrícula repetida ou ambígua/],
     ["unknown sex", report().replace(sex("M"), sex("X")), /Código de sexo inválido/],
     ["missing group", report().replace(`${sex("M")}\r\n`, ""), /Colaborador sem filial ou sexo/],
@@ -52,6 +52,6 @@ describe("FPRE129 de Escalas", () => {
 
   it("does not expose the malformed employee payload from a CSV parser error", () => {
     const broken = report().replace(employee("001"), '001,"Nome protegido');
-    expect(() => parseFpre129Report(broken)).toThrowError(/^FPRE129, linha \d+\. CSV inválido\./);
+    expect(() => parseFpre129Report(broken)).toThrowError(/^Linha \d+: Não foi possível ler o CSV\. Exporte de novo o FPRE129 completo, sem editar o CSV\.$/);
   });
 });

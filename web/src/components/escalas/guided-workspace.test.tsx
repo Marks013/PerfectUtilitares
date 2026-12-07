@@ -95,6 +95,8 @@ describe("guided scheduling workspace", () => {
     };
     const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
     expect(html).toContain("Cadastre os colaboradores usando um modelo aprovado.");
+    expect(html).toContain(">Conferir equipe</button>");
+    expect(html).not.toContain(">Abrir Base Global</button>");
     expect(html).not.toContain("Importar equipe");
     expect(html).not.toContain("Usar semana de domingo a sábado");
   });
@@ -136,11 +138,13 @@ describe("guided scheduling workspace", () => {
     for (const panel of controlledPanels) expect(html).toContain(`id="${panel}"`);
     expect(navigation).toContain('aria-current="step"');
     expect(html).toMatch(/<section hidden="" inert="" id="escala-area-generate"/);
-    expect(html).toContain("Conferir equipe");
+    expect(html).toContain(">Abrir Base Global</button>");
+    expect(html).not.toContain(">Conferir equipe</button>");
     expect(html).not.toContain('aria-label="Relatórios opcionais"');
     expect(html).not.toContain("Relatórios operacionais (opcional)");
     expect(html).toContain("Conferências e configurações");
     expect(html).not.toContain("Conteúdo do PDF e XLSX");
+    expect(html).not.toMatch(/aria-label="Arquivo (?:PDF|XLSX)/);
     expect(html).toContain("Arquivo de equipe CSV ou XLSX");
     expect(html).toMatch(/<input(?=[^>]*type="file")(?=[^>]*accept="\.csv,\.xlsx")[^>]*>/);
   });

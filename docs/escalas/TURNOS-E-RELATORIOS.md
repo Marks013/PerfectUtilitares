@@ -26,6 +26,8 @@ Para trocar um turno, selecione a pessoa, o código e as datas inicial/final. Co
 
 Fora da vigência, continuam as opções de base. Salvar, reabrir ou reimportar deve conservar origem e decisões manuais; alteração de vigência muda o fingerprint e exige conferência da revisão. No contrato interno, `manualShiftByDate` deriva de `manualShiftOverrides`; `shiftIds` contém somente a base. Um turno exclusivamente manual não pode ampliar as opções de outras datas. Limites operacionais continuam obrigatórios.
 
+Cada trecho contínuo de trabalho dos horários novos, alterados ou propostos em Escalas tem limite de **4h30**. Somente um intervalo não remunerado separa os trechos; dividir o trabalho em marcações contíguas ou incluir uma pausa remunerada não reinicia a contagem. A regra é comum ao catálogo, à importação de planilhas e ao Solver. Ela não muda as regras de intervalo para jornadas reduzidas nem reescreve uma referência histórica já cadastrada.
+
 ## Exportar os dois TXT
 
 Escolha mês/ano e **um planejamento/revisão por filial da empresa autorizada**. Se houver variantes por semana ou data, escolha explicitamente a referência de cada pessoa; não usar o primeiro turno ou resumir apenas pela duração. Ambos os arquivos usam o mesmo manifesto.
@@ -59,6 +61,6 @@ O XLSX de desfalques contém 12 colunas: setor, origem, previstas, referência, 
 
 A [CI existente](../../.github/workflows/ci.yml) separa código, Solver e E2E com banco adequado. Em `web/`, os comandos reais de gate são `npm run quality:code`, `npm run test:escalas:python`, `npm run test:escalas:model`, `npm run test:escalas:properties`, `npm run test:e2e:isolated` e `npm run build`. `npm run quality` reúne código e E2E. A coordenação escolhe a rodada final afetada, sem repetir gates válidos; não execute o runner de banco descartável em produção.
 
-Os novos E2Es de mutação exigem `E2E_MUTATION=1`; o caso de catálogo inicialmente vazio também exige `E2E_EMPTY_TURNO_CATALOG=1` e banco/tenant realmente adequado no CI. Inicialização deve ocorrer antes dos testes que populam o catálogo. Só esse cenário usa `retries: 0`; isso não altera a política geral de retries. Uma nova tentativa requer estado inicial novo, sem apagar catálogo utilizado. Flags não substituem preparação nem autorização.
+Os E2Es que gravam dados exigem `E2E_MUTATION=1` e um banco isolado. A prova de manutenção do catálogo usa dados sintéticos e evita colisão com os códigos já existentes, sem esvaziar o catálogo. Esse cenário usa `retries: 0`, sem alterar a política geral de novas tentativas.
 
 Contratos de referência: [catálogo](../../web/src/lib/escalas/shift-catalog/contracts.ts) e [PDF operacional](../../web/src/lib/escalas/operational-report-contracts.ts). Testes funcionais, inspeção dos arquivos, CI e produção dependem do gate final; não são apresentados como concluídos neste guia.

@@ -53,26 +53,30 @@ function dateRanges(dates: Set<string>) {
   return ranges.map(({ start, end }) => start === end ? dateLabel(start) : `${dateLabel(start)} a ${dateLabel(end)}`).join(", ");
 }
 
-function Diagnostics({ diagnostics, blocking = false, personLabel }: { diagnostics: Diagnostic[]; blocking?: boolean; personLabel: (id: string) => string }) {
+export function ImportDiagnostics({ diagnostics, blocking = false, personLabel }: { diagnostics: Diagnostic[]; blocking?: boolean; personLabel: (id: string) => string }) {
   if (!diagnostics.length) return null;
   const groups = diagnosticGroups(diagnostics);
   return <div className={local.diagnostics} data-tone={blocking ? "error" : "warning"}>
     <div role={blocking ? "alert" : undefined}>
       <h4>{blocking ? "Resolva antes de substituir" : "Avisos que não bloqueiam"}</h4>
       <p>{blocking
-        ? `${quantity(groups.size, "motivo bloqueante", "motivos bloqueantes")}. Corrija o arquivo ou a situação indicada e confira novamente.`
-        : `${quantity(groups.size, "tipo de aviso", "tipos de aviso")}. Nenhum destes avisos impede a substituição por si só.`}</p>
+        ? `${quantity(groups.size, "problema encontrado", "problemas encontrados")}. Corrija os itens abaixo e confira o arquivo novamente.`
+        : `${quantity(groups.size, "tipo de aviso", "tipos de aviso")}. Estes avisos não impedem a importação.`}</p>
     </div>
     <ul className={local.reasons} aria-label={blocking ? "Motivos do bloqueio" : "Avisos da conferência"}>
-      {[...groups].map(([key, group]) => <li key={key}>
-        <p>{group.message}</p>
-        {group.locations.size > 0 && <details>
-          <summary className={styles.disclosureTrigger}>Ver detalhes ({quantity([...group.locations.values()].reduce((total, location) => total + Math.max(1, location.dates.size), 0), "ocorrência", "ocorrências")})</summary>
-          <ul>{[...group.locations].map(([locationKey, { employeeId, line, dates }]) => <li key={locationKey}>
-            {[employeeId && personLabel(employeeId), line !== undefined && `Linha ${line}`, dates.size > 0 && dateRanges(dates)].filter(Boolean).join(" · ")}
-          </li>)}</ul>
-        </details>}
-      </li>)}
+      {[...groups].map(([key, group]) => {
+        const locations = [...group.locations];
+        const total = locations.reduce((count, [, location]) => count + Math.max(1, location.dates.size), 0);
+        const locationLabel = ({ employeeId, line, dates }: DiagnosticLocation) =>
+          [line !== undefined && `Linha ${line}`, employeeId && personLabel(employeeId), dates.size > 0 && dateRanges(dates)].filter(Boolean).join(" · ");
+        return <li key={key}>
+          <p>{total === 1 && <strong>{locationLabel(locations[0][1])}: </strong>}{group.message}</p>
+          {total > 1 && <details>
+            <summary className={styles.disclosureTrigger}>Ver detalhes ({quantity(total, "ocorrência", "ocorrências")})</summary>
+            <ul>{locations.map(([locationKey, location]) => <li key={locationKey}>{locationLabel(location)}</li>)}</ul>
+          </details>}
+        </li>;
+      })}
     </ul>
   </div>;
 }
@@ -156,7 +160,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
     setDateErrors(errors);
     if (errors.start || errors.end) return false;
     const parsed = importSyncCommandSchema.safeParse({ action: "PREVIEW_REPLACE", purpose, workspaceId: workspace.id, expectedRevision: workspace.revision, startDate: start, endDate: end, completeScopeConfirmed: coverage });
-    if (!parsed.success) { setError("O contexto do planejamento não foi confirmado. Recarregue o planejamento antes de conferir o arquivo."); return false; }
+    if (!parsed.success) { setError("Recarregue o planejamento antes de conferir o arquivo."); return false; }
     return true;
   }
   async function execute(apply: boolean) {
@@ -177,7 +181,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       return;
     }
     const current = new AbortController(), snapshot = context, checked = preview;
-    active.current = current; setBusy(apply ? "Salvando substituição…" : "Conferindo arquivo e consequências…"); setError(""); setNotice("");
+    active.current = current; setBusy(apply ? "Salvando substituição…" : "Conferindo arquivo…"); setError(""); setNotice("");
     if (!apply) { checkedCorrections.current = []; checkedDetails.current = []; setPreview(null); setConfirmed(false); }
     try {
       const base = { purpose, workspaceId: workspace.id, expectedRevision: workspace.revision, startDate: start, endDate: end, completeScopeConfirmed: coverage,
@@ -185,7 +189,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       const command = apply && checked ? { ...base, action: "APPLY_REPLACE" as const, completeScopeConfirmed: true as const, confirm: true as const, expectedImpactHash: checked.expectedImpactHash } : { ...base, action: "PREVIEW_REPLACE" as const };
       const result = await replaceImport(file, command, current.signal);
       if (!alive.current || current.signal.aborted || active.current !== current || latestContext.current !== snapshot) return;
-      if (!result) throw new Error("A operação não foi confirmada. Confira o estado do planejamento.");
+      if (!result) throw new Error(apply ? "Não foi possível confirmar a gravação." : "Não foi possível conferir o arquivo. Tente novamente.");
       if ("preview" in result) {
         previewFocus.current = { context: snapshot, signal: current.signal };
         checkedCorrections.current = corrections;
@@ -274,7 +278,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       <h3 className={styles.sectionTitle}>Confira o que será substituído</h3>
       <p>{layouts[preview.layout]} · filial {preview.context.branchCode} · revisão {preview.context.revision} · {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)}.</p>
       <p>{preview.coverage.sourcePeriod ? `Período identificado no relatório: ${dateLabel(preview.coverage.sourcePeriod.startDate)} a ${dateLabel(preview.coverage.sourcePeriod.endDate)}.` : employees ? "Confira se o arquivo contém toda a equipe da filial no intervalo. A prévia usa a declaração administrativa." : "Não foi possível confirmar o período completo no relatório de afastamentos."}</p>
-      <Diagnostics diagnostics={preview.blockers} blocking personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
+      <ImportDiagnostics diagnostics={preview.blockers} blocking personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
       <p>{employees ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} · ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} · ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} · ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.` : `${quantity(preview.counts.addedAbsenceDays, "dia de afastamento incluído", "dias de afastamento incluídos")} · ${quantity(preview.counts.removedAbsenceDays, "dia retirado", "dias retirados")} · ${quantity(preview.counts.unchangedAbsenceDays, "dia mantido", "dias mantidos")}.`} {quantity(preview.counts.assignmentChanges, "atribuição alterada", "atribuições alteradas")}.</p>
       {employees && ([ ["removed", "Pessoas retiradas"], ["added", "Pessoas incluídas"], ["updated", "Pessoas atualizadas"], ["unchanged", "Pessoas mantidas"] ] as const).filter(([key]) => preview.impact.people[key].length > 0).map(([key, label]) => <details key={key} open={key === "removed"} className={key === "removed" ? local.departures : undefined}>
         <summary className={styles.disclosureTrigger}>{label} ({preview.impact.people[key].length})</summary>
@@ -283,7 +287,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       </details>)}
       {(!employees || preview.counts.addedAbsenceDays + preview.counts.removedAbsenceDays + preview.counts.unchangedAbsenceDays > 0) && ([ ["added", "Dias de afastamento incluídos"], ["removed", "Dias de afastamento retirados"], ["unchanged", "Dias de afastamento mantidos"] ] as const).map(([key,label]) => <details key={key} open={key === "removed" && preview.impact.absences[key].length > 0}><summary className={styles.disclosureTrigger}>{label} ({preview.impact.absences[key].length})</summary><ul>{preview.impact.absences[key].map(d => <li key={`${d.employeeId}:${d.date}`}>{labelPerson(d.employeeId,d.registration)} · {dateLabel(d.date)}</li>)}</ul></details>)}
       <details><summary className={styles.disclosureTrigger}>Atribuições e referências alteradas ({preview.impact.assignments.length + preview.impact.references.length})</summary><ul>{preview.impact.assignments.map(d => <li key={`${d.employeeId}:${d.date}`}>{labelPerson(d.employeeId,d.registration)} · {dateLabel(d.date)} · {d.previousKind ? kindLabels[d.previousKind] : "Sem atribuição"} → {d.nextKind ? kindLabels[d.nextKind] : "Sem atribuição"}</li>)}{preview.impact.references.map(r => <li key={JSON.stringify(r)}>{labelPerson(r.employeeId,r.registration)} · {r.before} → {r.after}</li>)}</ul></details>
-      <Diagnostics diagnostics={preview.warnings} personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
+      <ImportDiagnostics diagnostics={preview.warnings} personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
       {preview.effect.noChanges ? <p role="status">Nenhuma alteração na equipe. O planejamento e a revisão atual foram mantidos.</p> : <>
         {canConfirm && <p>Será salva uma nova revisão de rascunho. {preview.context.status === "PUBLISHED" ? "A publicação anterior permanece no histórico. " : ""}{preview.effect.approvalInvalidated ? "A aprovação incompatível será desvinculada; será necessário conferir a configuração administrativa. " : ""}{preview.effect.needsRegeneration ? "A escala precisará ser gerada novamente após a conferência. " : ""}Nada será publicado ou gerado automaticamente.</p>}
         <label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={confirmed} disabled={disabled || Boolean(busy) || !canConfirm} onChange={event => setConfirmed(event.target.checked)} />Confirmo substituir {title} da filial {preview.context.branchCode} de {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)}, incluindo as remoções listadas, em uma nova revisão de rascunho.</label>

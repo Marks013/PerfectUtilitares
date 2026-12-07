@@ -10,6 +10,7 @@ export const runtime = "nodejs";
 const maxUploadBytes = 1024 * 1024;
 const maxImportCommandLength = 480 * 1024;
 const csvMime = new Set(["text/csv", "text/plain", "application/csv", "application/vnd.ms-excel", "application/octet-stream", ""]);
+const retryImport = "Abra a Base Global e confira o arquivo de novo.";
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
@@ -27,17 +28,20 @@ async function readImport(request: Request) {
   const command = body.data.get("command"), file = body.data.get("file");
   if (fields.length !== 2 || !fields.includes("command") || !fields.includes("file") ||
     typeof command !== "string" || command.length > maxImportCommandLength) {
-    return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_OPTIONS", "Envie somente um comando válido e um arquivo.") };
+    return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport) };
   }
   if (!(file instanceof File) || !isImportSyncFileSizeAllowed(file.size)) {
-    return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_FILE", "Envie um CSV de até 512 KB.") };
+    const message = !(file instanceof File) ? "Selecione o relatório em CSV."
+      : file.size ? "O arquivo passa de 512 KB. Exporte um arquivo menor."
+      : "O arquivo está vazio. Exporte de novo e selecione o novo arquivo.";
+    return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_FILE", message) };
   }
   if (!file.name.toLowerCase().endsWith(".csv") || !csvMime.has(file.type)) {
-    return { ok: false as const, response: jsonError(415, "ESCALA_IMPORT_TYPE", "Envie o relatório em CSV.") };
+    return { ok: false as const, response: jsonError(415, "ESCALA_IMPORT_TYPE", "Exporte o relatório em CSV e selecione o novo arquivo.") };
   }
   let metadata: unknown;
   try { metadata = JSON.parse(command); }
-  catch { return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_OPTIONS", "Não foi possível ler o comando.") }; }
+  catch { return { ok: false as const, response: jsonError(400, "ESCALA_IMPORT_OPTIONS", retryImport) }; }
   return { ok: true as const, data: { metadata, buffer: Buffer.from(await file.arrayBuffer()) } };
 }
 
@@ -64,7 +68,7 @@ export async function POST(request: Request) {
     return body.ok ? escalaJson(await importEscalaWorkforce(guard.actor, body.data.metadata, body.data.buffer)) : body.response;
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && String(error.code).startsWith("CSV_")) {
-      return jsonError(400, "ESCALA_IMPORT_CONTENT", "Não foi possível ler o CSV. Confira o relatório exportado.");
+      return jsonError(400, "ESCALA_IMPORT_CONTENT", "Não foi possível ler o CSV. Exporte de novo sem alterar as colunas.");
     }
     return escalaFailure(error);
   }

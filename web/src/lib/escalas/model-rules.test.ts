@@ -125,7 +125,7 @@ describe("supermarket 5x2 model invariants", () => {
     expect(validateJourney(input, workJourney(input.assignments[0], shift)).some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
   });
 
-  it.each([300, 301])("validates %i consecutive paid minutes even when split into adjacent segments", length => {
+  it.each([270, 271])("validates %i consecutive paid minutes even when split into adjacent segments", length => {
     const input = fixture();
     const end = 480 + length;
     const shift = { id: "split", name: "Limite do bloco", segments: [
@@ -135,7 +135,7 @@ describe("supermarket 5x2 model invariants", () => {
       { start: end + 60, end: 1020, kind: "WORK" as const },
     ] };
     const issues = validateJourney(input, workJourney(input.assignments[0], shift));
-    expect(issues.some(issue => issue.code === "TURNO_WORK_BLOCK_LIMIT")).toBe(length > 300);
+    expect(issues.some(issue => issue.code === "TURNO_WORK_BLOCK_LIMIT")).toBe(length > 270);
     expect(issues.some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
   });
 

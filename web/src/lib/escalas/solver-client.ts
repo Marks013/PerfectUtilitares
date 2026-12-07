@@ -31,7 +31,7 @@ type Assignment = EscalaInput["assignments"][number];
 const assignmentKey = (day: Pick<Assignment, "employeeId" | "date">) => `${day.employeeId}\0${day.date}`;
 
 function workerAssignments(days: Assignment[]): Assignment[] {
-  return days.map(({ absenceSource: _absenceSource, monthlyCarry: _monthlyCarry, carriedHolidayRest: _holidayRest, ...day }) => day);
+  return days.map(({ absenceSource: _absenceSource, absenceReason: _absenceReason, monthlyCarry: _monthlyCarry, carriedHolidayRest: _holidayRest, ...day }) => day);
 }
 
 const objectiveName = z.enum(["COVERAGE", "MOVEMENT_COVERAGE", "SUNDAY_COVERAGE", "SUNDAY_PEAK", "CLOSING_COVERAGE", "REST_DISTRIBUTION", "WEEKEND_BALANCE", "SUNDAY_BALANCE", "LEADERSHIP", "REST_SPACING", "UNTIMED_ROTATION", "SATURDAY_BALANCE", "REST_ROTATION", "PEOPLE_CHANGED", "STABILITY", "PREFERENCES", "TIE_BREAK", "SECONDARY_POLISH"]);
@@ -457,7 +457,7 @@ export async function solveEscala(
         const preservesDays = protectedDays.every(day => {
           const old = oldDays.get(day.employeeId + "\0" + day.date);
           return old?.kind === day.kind && old.shiftId === day.shiftId && old.locked === day.locked
-            && old.absenceSource === day.absenceSource;
+            && old.absenceSource === day.absenceSource && old.absenceReason === day.absenceReason;
         });
         const reusable = { ...parsed, assignments: qualityReference.assignments };
         if (sameClocks && preservesDays && canReuseRoster(reusable)
@@ -524,7 +524,7 @@ export async function solveEscala(
       stage = "preservation"; reason = "PROTECTED_ASSIGNMENT_CHANGED";
       if (!monthlyClocks.accepts(finalInput.assignments) || parsed.assignments.some(day => {
         const next = finalDays.get(`${day.employeeId}\0${day.date}`);
-        return day.kind === "ABSENCE" && (next?.kind !== "ABSENCE" || next.absenceSource !== day.absenceSource)
+        return day.kind === "ABSENCE" && (next?.kind !== "ABSENCE" || next.absenceSource !== day.absenceSource || next.absenceReason !== day.absenceReason)
           || day.kind === "HOLIDAY" && next?.kind !== "HOLIDAY"
           || preserveExcluded(day) && (next?.kind !== day.kind || next.shiftId !== day.shiftId || next.locked !== day.locked)
           || (day.locked || implicit.has(assignmentKey(day))) && stableEscalaJson(day) !== stableEscalaJson(next);

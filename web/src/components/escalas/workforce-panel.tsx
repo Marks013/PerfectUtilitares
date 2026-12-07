@@ -399,8 +399,9 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
   const requiresRemovals = Boolean(currentReview?.preview.requiresRemovalConfirmation);
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
+  const missingRegistrations = Boolean(currentReview?.preview.missingRegistrations?.some(row => !row.resolved));
   const canApply = Boolean(currentReview?.preview.canApply && currentReview.preview.changed
-    && hasRemovalImpact && !missingDetails.length && !currentReview.preview.missingRegistrations?.some(row => !row.resolved));
+    && hasRemovalImpact && !missingDetails.length && !missingRegistrations);
   useEffect(() => { if (review) previewRef.current?.focus(); }, [review]);
 
   function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
@@ -518,12 +519,10 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
             </fieldset>;
           })}
         </div>}
-        {!currentReview && <p role="status">Os dados mudaram. Confira uma nova prévia antes de aplicar.</p>}
-        {currentReview && !review.preview.canApply && review.purpose === "EMPLOYEES" && !missingDetails.length &&
-          <p>Preencha os dados pendentes e confira o arquivo novamente.</p>}
-        {currentReview && !review.preview.changed && !missingDetails.length
-          && !review.preview.missingRegistrations?.some(row => !row.resolved) && <p>Nenhuma alteração encontrada.</p>}
-        {!hasRemovalImpact && <p role="alert">A prévia não informou as saídas por filial. Confira o arquivo novamente antes de confirmar.</p>}
+        {!currentReview && <p role="status">Os dados mudaram. Clique em Conferir arquivo para atualizar a prévia.</p>}
+        {currentReview && missingRegistrations && <p role="status">Preencha as matrículas oficiais nas linhas indicadas, incluindo os zeros à esquerda, e confira novamente.</p>}
+        {currentReview && !review.preview.changed && !missingDetails.length && !missingRegistrations && <p>Nenhuma alteração encontrada.</p>}
+        {!hasRemovalImpact && <p role="alert">Não foi possível listar quem sairia da equipe em cada filial. Confira novamente antes de confirmar.</p>}
       </div>}
       <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>
         {detailsForReview.length ? "Conferir dados preenchidos" : purpose === "EMPLOYEES" ? "Conferir todas as filiais do arquivo" : "Conferir arquivo"}

@@ -417,13 +417,13 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   if (!report.records.length || report.issues.length || report.invalidRows || report.unrecognizedRows) {
     const first = report.issues[0];
     throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", first
-      ? `Linha ${first.line} do FPHI105. ${first.message}`
+      ? `Linha ${first.line}: ${first.message}`
       : report.ignoredAttendanceRows && !report.invalidRows && !report.unrecognizedRows
-        ? "O FPHI105 contém somente faltas da folha ou do ponto. Importe afastamentos efetivos; o relatório de faltas não comprova ausência de dia inteiro."
-      : "O arquivo está incompleto ou contém linhas que não pertencem ao FPHI105. Exporte o CSV completo da empresa vinculada, com todas as filiais desejadas.");
+        ? "O arquivo tem somente faltas do ponto ou da folha. Exporte um relatório com afastamentos."
+      : "O arquivo está incompleto ou tem linhas não reconhecidas. Exporte o FPHI105 completo em CSV.");
   }
   if (companies.size > 1) {
-    throw new EscalaError(422, "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES", "O arquivo reúne códigos oficiais de empresas diferentes. Envie um FPHI105 da empresa vinculada a esta base. O mesmo arquivo pode incluir todas as filiais dessa empresa.");
+    throw new EscalaError(422, "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES", "O arquivo mistura empresas. Exporte só a empresa desta base; pode incluir todas as filiais dela.");
   }
   if (!companies.has(sourceCompanyCode)) throw companyMismatch();
   const people = new Map(current.snapshot.people.map((person) => [person.employee.registration, person]));
@@ -435,7 +435,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const records = report.records.map(({ line, registration, startDate, endDate, branchCode, employmentType }) => {
     const person = people.get(registration);
     if (!person) {
-      throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION", `Linha ${line} do FPHI105. A matrícula não foi encontrada na base da empresa. Confira a matrícula e o cadastro da pessoa antes de tentar novamente.`);
+      throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION", `Linha ${line}: matrícula não encontrada na Base Global. Confira o cadastro da pessoa.`);
     }
     const previousType = employmentTypes.get(registration);
     const sourceBranch = branchCode ? canonicalBranchCode(branchCode) : undefined;
@@ -448,7 +448,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
     if ((sourceBranch !== undefined && sourceBranch !== person.branchCode && !historicalReturn) ||
         (sourceBranch !== undefined && previousBranch !== undefined && previousBranch !== sourceBranch) ||
         (previousType !== undefined && previousType !== employmentType)) {
-      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION", `Linha ${line} do FPHI105. A filial ou o vínculo da matrícula não coincide com a base ou com outra linha do arquivo. Confira o cadastro e a seção da filial no relatório.`);
+      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION", `Linha ${line}: a filial ou o vínculo desta matrícula não confere. Compare o relatório com o cadastro.`);
     }
     if (sourceBranch !== undefined) reportBranches.set(key, sourceBranch);
     employmentTypes.set(registration, employmentType);
@@ -609,7 +609,7 @@ async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<type
 
 export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unknown, file: Buffer) {
   const parsed = workforceImportCommandSchema.safeParse(rawCommand);
-  if (!parsed.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Confira os dados da importação.");
+  if (!parsed.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Abra a Base Global e confira o arquivo de novo.");
   const command = parsed.data;
   const bytes = Buffer.from(file);
   return prisma.$transaction(async tx => {
@@ -622,10 +622,10 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
     if (command.action === "IMPORT_PREVIEW") return { preview: summary };
     if (!summary.canApply) throw new EscalaError(422, "ESCALA_WORKFORCE_INCOMPLETE_TEAM", command.purpose === "DEMOGRAPHICS"
       ? "Nenhuma matrícula do FPRE129 corresponde à filial cadastrada na base."
-      : "Preencha as matrículas, o sexo e as admissões pendentes antes de confirmar a importação.");
-    if (summary.impactHash !== command.impactHash) throw new EscalaError(409, "ESCALA_WORKFORCE_PREVIEW_CHANGED", "O arquivo ou o impacto mudou. Confira uma nova prévia.");
+      : "Preencha os dados indicados na conferência antes de confirmar.");
+    if (summary.impactHash !== command.impactHash) throw new EscalaError(409, "ESCALA_WORKFORCE_PREVIEW_CHANGED", "O arquivo ou a base mudou. Confira o arquivo de novo.");
     if (summary.requiresRemovalConfirmation && command.confirmRemovals !== true) {
-      throw new EscalaError(409, "ESCALA_WORKFORCE_REMOVALS_CONFIRMATION_REQUIRED", "Confira e confirme separadamente as retiradas e transferências de equipe.");
+      throw new EscalaError(409, "ESCALA_WORKFORCE_REMOVALS_CONFIRMATION_REQUIRED", "Confira quem sairá ou mudará de filial e confirme essas mudanças.");
     }
     const actions = { EMPLOYEES: "IMPORT_FPRE136", ABSENCES: "IMPORT_FPHI105", DEMOGRAPHICS: "IMPORT_FPRE129" } as const;
     return persistChange(tx, actor, current, next, actions[command.purpose], { rowCount: summary.rowCount });

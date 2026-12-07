@@ -16,7 +16,7 @@ function reject(message: string): never {
 function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchCodes: readonly string[]) {
   const confirmed = new Set(confirmedBranchCodes.map(canonicalBranchCode));
   if (!previews.length || confirmed.has("") || confirmed.size !== confirmedBranchCodes.length || confirmed.size !== previews.length) {
-    reject("Confirme as filiais cobertas pelo arquivo completo da equipe.");
+    reject("A confirmação não corresponde às filiais do arquivo. Confira quais filiais aparecem na prévia.");
   }
   const branches = new Map<string, EscalaImportPreview>();
   const employees = new Map<string, { branchCode: string; source: SourceRow }>();
@@ -31,19 +31,21 @@ function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchC
       preview.totalRows !== preview.employees.length ||
       new Set(preview.shifts.map(shift => shift.id)).size !== preview.shifts.length ||
       sourceEmployees !== report.sourceEmployees || report.otherBranchesExcluded !== report.sourceEmployees - preview.totalRows) {
-      reject("A equipe contém uma prévia incompleta, divergente ou sem confirmação. Nenhuma filial foi alterada.");
+      const issue = coverage?.paginationIssues?.[0] ?? preview.issues.find(item => item.rejected);
+      if (issue && confirmed.has(branchCode)) reject(`Linha ${issue.line}: ${issue.message}`);
+      reject("A prévia ainda não está pronta para importar. Corrija as pendências ou envie o FPRE136 completo e confira novamente.");
     }
     for (const source of preview.employees) {
       if (!/^\d{1,60}$/.test(source.registration) || employees.has(source.registration) ||
         source.sourceSchedule?.report !== "FPRE136") {
-        reject("Há matrícula inválida, repetida ou sem referência oficial no arquivo completo.");
+        reject("Há matrícula inválida, repetida ou sem registro no FPRE136. Confira as matrículas oficiais e exporte o arquivo completo novamente.");
       }
       employees.set(source.registration, { branchCode, source });
     }
     branches.set(branchCode, preview);
   }
   if (employees.size !== sourceEmployees) {
-    reject("Não foi possível conferir toda a cobertura das filiais do arquivo.");
+    reject("Nem todos os colaboradores do arquivo foram conferidos. Exporte o relatório completo de todas as filiais incluídas.");
   }
   return { branches, employees };
 }
@@ -95,7 +97,7 @@ function updateCatalog(branchCode: string, old: BranchCatalog | undefined, previ
   for (const shift of preview.shifts) {
     const current = shifts.get(shift.id);
     if (current && stableEscalaJson(current.segments) !== stableEscalaJson(shift.segments)) {
-      reject("Um turno oficial tem marcações diferentes de outro turno com o mesmo identificador.");
+      reject("O mesmo horário foi identificado com entradas ou saídas diferentes. Confira o cadastro de horários na origem e exporte novamente.");
     }
     if (!current) shifts.set(shift.id, shift);
   }
@@ -117,7 +119,7 @@ export function applyEscalaWorkforceFpre136(
     const numeric = value.replace(/^0+(?=\d)/, "");
     const prior = byNumber.get(numeric);
     if (prior !== undefined && prior !== value && (employees.has(prior) || employees.has(value))) {
-      reject("Há matrículas diferentes apenas pelos zeros à esquerda. Confira o código oficial.");
+      reject("Há matrículas que diferem só pelos zeros à esquerda. Use a matrícula oficial, incluindo todos os zeros.");
     }
     byNumber.set(numeric, value);
   }
@@ -127,14 +129,14 @@ export function applyEscalaWorkforceFpre136(
       return branches.has(person.branchCode) && person.listed !== false ? { ...person, listed: false as const } : person;
     }
     if (person.branchCode !== target.branchCode && !branches.has(person.branchCode)) {
-      reject("A transferência exige cobertura confirmada da origem e do destino no mesmo arquivo.");
+      reject("Para atualizar uma transferência, inclua no mesmo relatório a filial de origem e a de destino.");
     }
     employees.delete(person.employee.registration);
     return updateExisting(person, target);
   });
   for (const { branchCode, source } of employees.values()) {
     const employee = escalaWorkforceSnapshotSchema.shape.people.element.shape.employee.safeParse(source);
-    if (!employee.success) reject("Há campo de colaborador incompatível com a equipe global.");
+    if (!employee.success) reject("Um cadastro novo tem dados que a base de pessoal não aceita. Confira os dados pendentes na prévia.");
     people.push({ branchCode, employee: employee.data, dismissedFrom: null });
   }
   const catalogs = new Map(snapshot.catalogs.map(catalog => [catalog.branchCode, catalog]));
@@ -142,6 +144,6 @@ export function applyEscalaWorkforceFpre136(
     catalogs.set(branchCode, updateCatalog(branchCode, catalogs.get(branchCode), preview));
   }
   const next = escalaWorkforceSnapshotSchema.safeParse({ ...snapshot, people, catalogs: [...catalogs.values()] });
-  if (!next.success) reject("O lote contém cadastros ou referências incompatíveis com a base global.");
+  if (!next.success) reject("A importação não pôde ser aplicada à base de pessoal. Confira os dados na prévia e, se persistir, fale com o suporte.");
   return stableEscalaJson(next.data) === stableEscalaJson(snapshot) ? snapshot : next.data;
 }
