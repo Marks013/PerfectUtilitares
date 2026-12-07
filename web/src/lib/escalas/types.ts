@@ -2,7 +2,10 @@
 export type WeeklyHours = 40 | 42 | 44;
 type SundayRestRule = "PROTECTIVE" | "UNREVIEWED" | "CLT_386" | "COMMERCE";
 export const escalaAbsenceReasons = ["VACATION", "ABSENCE", "MEDICAL_CERTIFICATE"] as const;
-type EscalaAbsenceReason = (typeof escalaAbsenceReasons)[number];
+export type EscalaAbsenceReason = (typeof escalaAbsenceReasons)[number];
+export const escalaAbsenceReasonLabels: Record<EscalaAbsenceReason, string> = {
+  VACATION: "Férias", ABSENCE: "Falta", MEDICAL_CERTIFICATE: "Atestado",
+};
 export type EscalaAssignment = {
   employeeId: string;
   date: string;

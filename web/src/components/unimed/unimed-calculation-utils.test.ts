@@ -91,6 +91,17 @@ describe("unimed calculation utilities", () => {
     ).resolves.toBe("Safe fallback");
   });
 
+  it("uses the validation detail nested in the calculation route error envelope", async () => {
+    const response = Response.json({
+      error: {
+        code: "UNIMED_CALCULATION_INVALID",
+        message: "Revise os dados informados para o cálculo.",
+        details: [null, { path: "inclusionDate", message: "Confira a data de inclusão." }],
+      },
+    }, { status: 400 });
+    await expect(readApiError(response)).resolves.toBe("Confira a data de inclusão.");
+  });
+
   it.each([
     {
       label: "object message",

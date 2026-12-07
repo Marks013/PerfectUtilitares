@@ -33,7 +33,7 @@ function employee(registration: string): EscalaEmployee {
 }
 
 describe("Escalas workspace model", () => {
-  it("enables the 4h30 work-block preference for new December and January plans, not legacy snapshots", () => {
+  it("enables the work-block balance preference for new December and January plans, not legacy snapshots", () => {
     for (const month of ["2026-12", "2027-01"]) {
       const input = newInput("07", "Hiper", month, 42);
       expect(input.policy.limitContinuousWorkBlocks).toBe(true);

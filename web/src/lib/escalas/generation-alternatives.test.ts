@@ -82,7 +82,7 @@ describe("stable automatic clock reference boundaries", () => {
 
   it("does not rebalance an already compatible stable clock when the work-block preference is enabled", () => {
     const saved = prepareGeneration(fixture()).input, canonical = options(saved)[0];
-    expect(canonical.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270)).toBe(true);
+    expect(canonical.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300)).toBe(true);
     saved.assignments = [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: canonical.id },
       { employeeId: "p1", date: "2026-11-03", kind: "ABSENCE", locked: true }];
     saved.policy.limitContinuousWorkBlocks = true;
@@ -117,11 +117,11 @@ describe("stable automatic clock reference boundaries", () => {
       expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
-  it("keeps short references and every optional continuous work block within 04:30", () => {
+  it("keeps short references and every optional continuous work block within 05:00", () => {
     const raw = fixture(); raw.policy.limitContinuousWorkBlocks = true;
     const balanced = options(prepareGeneration(raw).input);
     expect(balanced).toHaveLength(1);
-    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270))).toBe(true);
+    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300))).toBe(true);
     const source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Fixture reference missing");
     source.weekday = "07:00-11:30";

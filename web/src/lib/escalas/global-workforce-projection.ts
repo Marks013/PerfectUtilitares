@@ -186,7 +186,7 @@ export function materializeEscalaWorkforceDraft(
   if (!snapshot.catalogs.some(catalog => catalog.branchCode === branch)) {
     conflict("BASE_UNCONFIRMED", "A filial não tem uma equipe global confirmada. O rascunho foi preservado.");
   }
-  const { employees: sources, shifts: sourceShifts, absenceDates } =
+  const { employees: sources, shifts: sourceShifts, absenceDates, absenceReasons } =
     projectEscalaWorkforceDraft(snapshot, branch, input.startDate, input.endDate);
   const localShiftById = new Map(input.shifts.map(shift => [shift.id, shift]));
   const sourceShiftById = new Map(sourceShifts.map(shift => [shift.id, shift]));
@@ -255,7 +255,8 @@ export function materializeEscalaWorkforceDraft(
   for (const person of employees) {
     for (const date of absenceDates.get(person.registration) ?? []) {
       if (!inEmployment(person, date) || historicalDays.has(date)) continue;
-      const entry = { employeeId: person.id, date, kind: "ABSENCE" } as const;
+      const reason = absenceReasons?.get(person.registration)?.get(date);
+      const entry = { employeeId: person.id, date, kind: "ABSENCE", ...(reason ? { absenceReason: reason } : {}) } as const;
       desiredAbsence.set(keyOf(entry), entry);
     }
   }
@@ -268,7 +269,8 @@ export function materializeEscalaWorkforceDraft(
   for (const entry of input.assignments) {
     const key = keyOf(entry);
     const person = peopleById.get(entry.employeeId);
-    const requested = desiredAbsence.delete(key);
+    const requested = desiredAbsence.get(key);
+    desiredAbsence.delete(key);
     const historical = historicalDays.has(entry.date);
     const officialHoliday = entry.kind === "HOLIDAY" && (closed.has(entry.date) || holidays.has(entry.date));
     const ownedAbsence = entry.kind === "ABSENCE" && !entry.locked && !entry.absenceSource && previousManagedAbsenceKeys.has(key);
@@ -280,12 +282,19 @@ export function materializeEscalaWorkforceDraft(
       continue;
     }
     if (ownedAbsence && !requested && !historical) continue;
-    if (ownedAbsence) managedAbsenceKeys.add(key);
+    if (ownedAbsence) {
+      managedAbsenceKeys.add(key);
+      if (requested && !historical && requested.absenceReason !== entry.absenceReason) {
+        const { absenceReason: _previous, ...rest } = entry;
+        assignments.set(key, { ...rest, ...(requested.absenceReason ? { absenceReason: requested.absenceReason } : {}) });
+        continue;
+      }
+    }
     if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
       if (entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || entry.kind === "WORK" && manualShiftAt(person, entry.date)) {
         conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.", person.registration, entry.date);
       }
-      assignments.set(key, { employeeId: person.id, date: entry.date, kind: "ABSENCE" });
+      assignments.set(key, requested);
       managedAbsenceKeys.add(key);
       continue;
     }

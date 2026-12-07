@@ -190,11 +190,11 @@ describe("turn catalog registration", () => {
     expect(state.nextCode).toBe(1501);
   });
 
-  it("accepts 03:54 + 04:30 and rejects a new block over 04:30", async () => {
-    await expect(createTurnoCatalogEntry(actor("t1"), ["07:36", "11:30", "13:30", "18:00"])).resolves.toMatchObject({ code: 1500 });
-    await expect(createTurnoCatalogEntry(actor("t1"), ["07:36", "11:30", "13:30", "18:01"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
-    await expect(createTurnoCatalogEntry(actor("t1"), ["07:00", "11:31", "13:30", "17:00"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
-    const reference = workspace("w1", [shift("a", 420, 691)]);
+  it("accepts an exact 5h block and rejects 5h01 before or after the meal", async () => {
+    await expect(createTurnoCatalogEntry(actor("t1"), ["07:00", "12:00", "13:00", "16:24"])).resolves.toMatchObject({ code: 1500 });
+    await expect(createTurnoCatalogEntry(actor("t1"), ["07:00", "12:01", "13:01", "16:24"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    await expect(createTurnoCatalogEntry(actor("t1"), ["07:00", "10:23", "11:23", "16:24"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+    const reference = workspace("w1", [shift("a", 420, 721)]);
     state.revisions.set("w1", { revision: reference.revision, input: reference.input });
     await expect(sync("w1", ["a"])).rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
     expect(state.entries).toHaveLength(1);

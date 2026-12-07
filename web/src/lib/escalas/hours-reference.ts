@@ -70,9 +70,9 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
   return previous.assignments.every(day => {
     const key = assignmentKey(day);
     const proposed = records.get(key);
-    if (day.locked || protectedDays?.has(key)) {
+    if (day.kind === "ABSENCE" || day.locked || protectedDays?.has(key)) {
       return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId
-        && proposed.absenceSource === day.absenceSource && proposed.monthlyCarry === day.monthlyCarry
+        && proposed.absenceSource === day.absenceSource && proposed.absenceReason === day.absenceReason && proposed.monthlyCarry === day.monthlyCarry
         && proposed.carriedHolidayRest === day.carriedHolidayRest;
     }
     const person = people.get(day.employeeId);

@@ -745,7 +745,7 @@ describe("whole-branch generation preparation", () => {
     if (!shift) throw new Error("Proposta equilibrada ausente");
     expect(shift.segments[0].start).toBe(sourceShift.segments[0].start);
     expect(shift.segments.at(-1)?.end).toBe(sourceShift.segments.at(-1)?.end);
-    expect(Math.max(...shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(270);
+    expect(Math.max(...shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(300);
     balanced.input.policy.limitContinuousWorkBlocks = false;
     const restored = prepareGeneration(balanced.input);
     expect(restored.input.shifts.find(item => item.id === restored.input.employees[0].shiftIds[0])).toEqual(sourceShift);
@@ -764,7 +764,7 @@ describe("whole-branch generation preparation", () => {
     original.shifts = [oldShift];
     original.employees[0].shiftIds = [oldShift.id];
     original.employees[0].fixedImportedShiftId = oldShift.id;
-    expect(Math.max(...oldShift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeGreaterThan(270);
+    expect(Math.max(...oldShift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeGreaterThan(300);
     original.policy.limitContinuousWorkBlocks = true;
     original.assignments = [{ employeeId: "p1", date: original.startDate, kind: "WORK", shiftId: oldShift.id, locked: true },
       { employeeId: "p1", date: "2026-10-27", kind: "ABSENCE" }, { employeeId: "p1", date: "2026-10-28", kind: "OFF" }];
@@ -776,7 +776,7 @@ describe("whole-branch generation preparation", () => {
     const normalShift = prepared.input.shifts.find(shift => shift.id === prepared.input.employees[0].fixedImportedShiftId);
     if (!normalShift) throw new Error("Referência normal equilibrada ausente");
     expect(normalShift?.id).not.toBe(oldShift.id);
-    expect(Math.max(...(normalShift?.segments ?? []).filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(270);
+    expect(Math.max(...(normalShift?.segments ?? []).filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))).toBeLessThanOrEqual(300);
   });
 
   it("excludes company-confirmed apprentices without deleting protected absence or locked records", () => {
@@ -870,7 +870,7 @@ describe("whole-branch generation preparation", () => {
     const original = structuredClone(value);
     const prepared = prepareGeneration(value).input;
     const selected = prepared.shifts.find(shift => shift.id === prepared.employees[0].shiftIds[0]);
-    expect(selected?.segments).toEqual([{ start: 706, end: 940, kind: "WORK" }, { start: 940, end: 1060, kind: "BREAK" }, { start: 1060, end: 1330, kind: "WORK" }]);
+    expect(selected?.segments).toEqual([{ start: 706, end: 925, kind: "WORK" }, { start: 925, end: 1045, kind: "BREAK" }, { start: 1045, end: 1330, kind: "WORK" }]);
     expect(minutes(prepared, selected?.id ?? "")).toBe(504);
     expect(prepared.assignments).toEqual(original.assignments);
     expect(prepared.shifts.find(shift => shift.id === "source")).toEqual(original.shifts[0]);

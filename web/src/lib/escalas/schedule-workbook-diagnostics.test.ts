@@ -36,6 +36,17 @@ describe("diagnóstico da importação de Escalas", () => {
     ]);
   });
 
+  it("identifica a marcação salva que a célula em branco manteve na conferência semanal", () => {
+    const input = newInput("02", "Filial sintética", "2026-12", 42);
+    const issue = { ...conflict("FIVE_BY_TWO", "2026-12-20", "A semana tem 3 folgas."), periodEnd: "2026-12-26" };
+    const saved = new Map([["p1", [{ date: "2026-12-23", kind: "OFF" as const }, { date: "2026-12-29", kind: "OFF" as const }]]]);
+    const { issues } = scheduleWorkbookDiagnosticsSchema.parse(scheduleWorkbookConflictDetails(input, [issue], line, saved));
+    expect(issues[0].checks).toEqual([expect.objectContaining({
+      source: "DRAFT", message: expect.stringContaining("23/12/2026 (folga)"), action: expect.stringContaining("Preencha as células"),
+    })]);
+    expect(issues[0].checks?.[0].message).not.toContain("29/12/2026");
+  });
+
   it("informa a regra diária e semanal aplicável uma vez e preserva conflitos gerais", () => {
     const input = newInput("06", "Filial sintética", "2026-12", 42);
     input.policy.dailyLimitMinutes = 504;

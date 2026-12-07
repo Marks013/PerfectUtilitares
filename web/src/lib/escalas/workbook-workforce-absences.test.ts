@@ -1,0 +1,152 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import type { Prisma } from "@/generated/prisma/client";
+import { addWorkbookWorkforceAbsences, applyEscalaWorkforceFphi105, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
+import type { EscalaWorkspace } from "./types";
+import {
+  assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences,
+  verifyWorkbookWorkforceAbsences, type WorkbookAbsenceEvent,
+} from "./workbook-workforce-absences";
+
+const db = vi.hoisted(() => ({
+  escalaWorkforce: { findUnique: vi.fn(), updateMany: vi.fn() },
+  escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn() },
+  auditLog: { create: vi.fn() }, $executeRaw: vi.fn(),
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
+const transaction = db as unknown as Prisma.TransactionClient;
+const actor = { tenantId: "tenant", userId: "operator", admin: false };
+const first = "2026-12-24", holiday = "2026-12-25", last = "2026-12-26";
+const dates = [first, holiday, last];
+const event: WorkbookAbsenceEvent = { employeeId: "local", startDate: first, endDate: null, reason: "VACATION" };
+
+function fixture() {
+  const input = newInput("02", "Filial de teste", "2026-12", 42);
+  const shift = input.shifts[0];
+  const employee = { ...newEmployee(42, shift.id), id: "local", registration: "0007", name: "Pessoa sintética",
+    role: "Operador", sector: "Loja", activeFrom: "2026-01-01" };
+  input.policy.calendarMode = "MANUAL";
+  input.policy.holidayDates = [holiday];
+  input.policy.closedDates = [holiday];
+  input.policy.paidHolidayDates = [holiday];
+  input.employees = [employee];
+  input.assignments = [
+    { employeeId: employee.id, date: first, kind: "WORK", shiftId: shift.id, locked: false },
+    { employeeId: employee.id, date: holiday, kind: "HOLIDAY", locked: true },
+    { employeeId: employee.id, date: last, kind: "OFF", locked: false },
+    { employeeId: employee.id, date: "2026-12-27", kind: "OFF", locked: false },
+  ];
+  const workspace = { id: "draft", revision: 4, status: "DRAFT", input } satisfies Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">;
+  const snapshot = escalaWorkforceSnapshotSchema.parse({
+    version: 1, people: [{ branchCode: "02", employee: { ...employee, id: "official" }, dismissedFrom: null }],
+    catalogs: [{ branchCode: "02", shifts: [shift] }], absences: [],
+  });
+  db.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot });
+  return { workspace, snapshot };
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  db.escalaWorkspace.findFirst.mockResolvedValue({ workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+  db.escalaWorkspace.findMany.mockResolvedValue([]);
+  db.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+});
+
+describe("lançamento XLSX vinculado à Base Global", () => {
+  it("projects the confirmed interval only in imported days and stores its official origin without touching Christmas", async () => {
+    const { workspace } = fixture();
+    const before = structuredClone(workspace.input);
+    const preview = await prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates);
+    expect(preview.input.assignments).toEqual([
+      { employeeId: "local", date: first, kind: "ABSENCE", absenceReason: "VACATION" },
+      { employeeId: "local", date: holiday, kind: "HOLIDAY", locked: true },
+      { employeeId: "local", date: last, kind: "ABSENCE", absenceReason: "VACATION" },
+      { employeeId: "local", date: "2026-12-27", kind: "OFF", locked: false },
+    ]);
+    expect(workspace.input).toEqual(before);
+    expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+    expect(db.escalaWorkforce.findUnique).toHaveBeenCalledWith({ where: { tenantId: "tenant" }, select: { revision: true, snapshot: true } });
+    const candidate = { ...preview.input, scheduleWorkbookDates: dates };
+    if (!preview.intent) throw new Error("A prévia precisa da intenção da Base Global.");
+    const checked = await verifyWorkbookWorkforceAbsences(transaction, actor, workspace, candidate, preview.intent);
+    expect(checked.state).toEqual({ baseRevision: 7, managedAbsenceKeys: [["local", first], ["local", last]], managedEmploymentEnds: [] });
+    expect(checked.snapshot.absences).toEqual([{ registration: "0007", startDate: first, endDate: null, reason: "VACATION", source: "MANUAL" }]);
+    await persistWorkbookWorkforceAbsences(transaction, actor, "02", checked);
+    expect(db.escalaWorkforce.updateMany).toHaveBeenCalledWith({ where: { tenantId: "tenant", revision: 6 },
+      data: { revision: 7, snapshot: checked.snapshot } });
+    expect(db.auditLog.create).toHaveBeenCalledWith({ data: { userId: "operator", action: "IMPORT_WORKBOOK_ABSENCES",
+      entity: "EscalaWorkforce", entityId: "tenant", metadata: { branchCode: "02", previousRevision: 6, revision: 7, count: 1 } } });
+  });
+
+  it("rejects protected days, overlap with another event and a published peer", async () => {
+    const { workspace, snapshot } = fixture();
+    const updated = structuredClone(workspace);
+    updated.input.assignments[0].locked = true;
+    await expect(prepareWorkbookWorkforceAbsences(actor, updated, [event], dates)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
+    db.escalaWorkforce.findUnique.mockResolvedValueOnce({ revision: 6, snapshot: { ...snapshot,
+      absences: [{ registration: "0007", startDate: last, endDate: last, source: "FPHI105" }] } });
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_CONFLICTING_ABSENCE" });
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([{ revisions: [{ input: workspace.input }] }]);
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
+    expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps an official beginning before the import window and rejects absence before the employment", async () => {
+    const { workspace } = fixture();
+    const earlier = { ...event, startDate: "2026-12-20", endDate: first };
+    const prepared = await prepareWorkbookWorkforceAbsences(actor, workspace, [earlier], dates);
+    expect(prepared.input.assignments.filter(day => day.kind === "ABSENCE"))
+      .toEqual([{ employeeId: "local", date: first, kind: "ABSENCE", absenceReason: "VACATION" }]);
+    if (!prepared.intent) throw new Error("A prévia precisa da intenção da Base Global.");
+    const checked = await verifyWorkbookWorkforceAbsences(transaction, actor, workspace,
+      { ...prepared.input, scheduleWorkbookDates: dates }, prepared.intent);
+    expect(checked.snapshot.absences[0]).toMatchObject({ startDate: "2026-12-20", endDate: first });
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [{ ...earlier, startDate: "2025-12-31" }], dates))
+      .rejects.toMatchObject({ code: "ESCALA_ABSENCE_EMPLOYEE" });
+  });
+
+  it("rejects stale Base Global, CAS failure and any changed ABSENCE payload", async () => {
+    const { workspace, snapshot } = fixture();
+    const preview = await prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates);
+    if (!preview.intent) throw new Error("A prévia precisa da intenção da Base Global.");
+    const candidate = { ...preview.input, scheduleWorkbookDates: dates };
+    const forged = { ...candidate, assignments: candidate.assignments.slice(1) };
+    await expect(verifyWorkbookWorkforceAbsences(transaction, actor, workspace, forged, preview.intent))
+      .rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
+    db.escalaWorkforce.findUnique.mockResolvedValueOnce({ revision: 7, snapshot });
+    db.escalaWorkspace.findFirst.mockResolvedValueOnce({ workforceState: { baseRevision: 7, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+    await expect(verifyWorkbookWorkforceAbsences(transaction, actor, workspace, candidate, preview.intent))
+      .rejects.toMatchObject({ code: "ESCALA_WORKBOOK_STALE" });
+    const checked = await verifyWorkbookWorkforceAbsences(transaction, actor, workspace, candidate, preview.intent);
+    db.escalaWorkforce.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(persistWorkbookWorkforceAbsences(transaction, actor, "02", checked)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_STALE" });
+    expect(db.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it("retains previous reason and accepts a legacy snapshot without reasons", () => {
+    const { snapshot } = fixture();
+    const legacy = escalaWorkforceSnapshotSchema.parse({ ...snapshot,
+      absences: [{ registration: "0007", startDate: first, endDate: null, source: "FPHI105" }] });
+    expect(legacy.absences[0].reason).toBeUndefined();
+    const record = { registration: "0007", startDate: first, endDate: null, reason: "VACATION" as const };
+    const recorded = addWorkbookWorkforceAbsences(snapshot, [record]);
+    expect(addWorkbookWorkforceAbsences(recorded.snapshot, [record])).toEqual({ snapshot: recorded.snapshot, added: [] });
+    const updated = applyEscalaWorkforceFphi105(recorded.snapshot, [{ registration: "0007", startDate: first, endDate: last }]);
+    expect(updated.absences).toEqual([{ ...record, endDate: last, source: "FPHI105" }]);
+  });
+
+  it("requires a linked base for open absence and supports bounded local changes", async () => {
+    const { workspace } = fixture();
+    db.escalaWorkforce.findUnique.mockResolvedValue(null);
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [event], dates)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_ABSENCE_REQUIRES_WORKFORCE" });
+    const finite = { ...event, endDate: first };
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [finite], dates)).resolves.toEqual({ input: workspace.input });
+    const local = prepareLocalWorkbookAbsences(workspace.input, [finite], dates, false);
+    expect(local.input.assignments).toContainEqual({ employeeId: "local", date: first, kind: "ABSENCE", absenceSource: "MANUAL", absenceReason: "VACATION" });
+    expect(local.edits[0].changedDates).toEqual(new Set([first]));
+    expect(prepareLocalWorkbookAbsences(local.input, [finite], dates, false).edits).toEqual([]);
+    expect(() => assertWorkbookAbsenceProjection(local.input, workspace.input)).toThrow("afastamentos conferidos");
+    expect(() => prepareLocalWorkbookAbsences(workspace.input, [{ ...event, endDate: last }], dates, false))
+      .toThrow("feriado");
+  });
+});

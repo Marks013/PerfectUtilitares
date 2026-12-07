@@ -11,13 +11,15 @@ import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCa
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
+import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
-import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
+import { scheduleWorkbookConflictDetails, type WorkbookPreservedMark } from "./schedule-workbook-diagnostics";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { refreshInformationalCoverage } from "./automatic-coverage";
 import { isInformationalCoverageIssue } from "./validation-coverage";
+import { prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences } from "./workbook-workforce-absences";
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const registrations = new Map(rows.map(row => [row.registration, row.line]));
@@ -41,7 +43,19 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
     .filter(issue => !incomplete || issue.employeeId && lines.has(issue.employeeId))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;
-  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines);
+  const rowsByLine = new Map(rows.map(row => [row.line, row]));
+  const assignmentKey = (day: EscalaInput["assignments"][number]) => `${day.employeeId}\0${day.date}`;
+  const oldKinds = new Map(before.assignments.map(day => [assignmentKey(day), day.kind]));
+  const preservedMarks = new Map<string, WorkbookPreservedMark[]>();
+  for (const day of after.assignments) {
+    const line = lines.get(day.employeeId);
+    if (line === undefined || !rowsByLine.get(line)?.blankDates?.has(day.date)
+      || (day.kind !== "OFF" && day.kind !== "WORK" && day.kind !== "DUTY") || oldKinds.get(assignmentKey(day)) !== day.kind) continue;
+    const marks = preservedMarks.get(day.employeeId) ?? [];
+    marks.push({ date: day.date, kind: day.kind });
+    preservedMarks.set(day.employeeId, marks);
+  }
+  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines, preservedMarks);
   const count = details.issues.length;
   const message = count === 0 ? "A planilha entra em conflito com o rascunho. Confira os ajustes abaixo."
     : count === 1 ? "Uma linha precisa de ajuste antes de importar."
@@ -92,6 +106,19 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const rows = await readScheduleWorkbook(bytes, current.input, issues);
   if (!rows.length) throw workbookIssuesError({ issues });
   const dates = rows[0].dates;
+  const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
+  const { pending, absenceRequests, ...absenceNotices } = reviewWorkbookAbsences(configured, rows);
+  const { complete, events } = resolveWorkbookAbsences(pending, command.absenceConfirmations ?? [], configured);
+  if (!complete && !issues.length) {
+    if (command.action === "APPLY") throw new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIRED", "Informe o motivo, o período e a previsão de retorno dos afastamentos antes de aplicar.");
+    return { absenceRequests, ...absenceNotices };
+  }
+  const prepared = events.length && complete && !issues.length
+    ? await prepareWorkbookWorkforceAbsences(actor, current, events, dates) : undefined;
+  const localAbsences = prepared && !prepared.intent ? events : undefined;
+  const absenceInput = localAbsences
+    ? prepareLocalWorkbookAbsences(configured, localAbsences, dates, actor.admin).input
+    : prepared?.intent ? applyFixedWeekendProfile(withBranchPlanningDefaults(prepared.input)) : configured;
   const dateRanges: ScheduleWorkbookPreview["dateRanges"] = [];
   for (const date of dates) {
     const last = dateRanges.at(-1);
@@ -103,8 +130,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     const entry = await findTurnoCatalogMarkings(actor, marks);
     if (entry) catalog.set(key, entry);
   }
-  const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
-  const plan = planScheduleWorkbook(configured, rows, catalog, !actor.admin, issues);
+  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues);
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = parseEscalaInput(plan.input);
   const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
@@ -122,7 +148,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = createHash("sha256").update(bytes)
     .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
       current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows])).digest("hex");
+      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows, events, prepared?.intent ?? null])).digest("hex");
   if (command.action === "PREVIEW") {
     const holidayRestWarnings: ScheduleWorkbookDiagnostics["issues"] = plan.preservedHolidayRests.map(({ line, holiday, rest }) => ({
       line, source: "DRAFT",
@@ -130,6 +156,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     }));
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
+      ...absenceNotices,
       ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
       ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),
     };
@@ -141,6 +168,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
   const workspace = await saveEscala(actor, current.id, current.revision, next, false, {
     scheduleWorkbook: {
+      ...(prepared?.intent ? { workforceAbsences: prepared.intent } : {}),
+      ...(localAbsences ? { localAbsences } : {}),
       bind: async (tx, candidate) => {
         await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();

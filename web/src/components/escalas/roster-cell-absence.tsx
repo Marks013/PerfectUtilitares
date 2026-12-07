@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holiday-rest";
-import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
+import { escalaAbsenceReasonLabels, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { absencePeriods } from "./absence-import";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
@@ -65,7 +65,7 @@ function DraftAbsence({ input, person, date, assignment, administrator, legacyDa
   const source = assignment?.absenceSource;
   const legacy = legacyDays && new Set(legacyDays.filter(([id]) => id === person.id).map(([, day]) => day));
   const period = assignment?.kind === "ABSENCE" ? absencePeriods(input.assignments.filter(day =>
-    day.employeeId === person.id && day.locked !== true && day.absenceSource === source && allowed.has(day.date)
+    day.employeeId === person.id && day.locked !== true && day.absenceSource === source && day.absenceReason === assignment.absenceReason && allowed.has(day.date)
     && (!legacy || legacy.has(day.date)),
   )).find(range => range.startDate <= date && date <= range.endDate) : undefined;
   if (assignment?.kind === "ABSENCE" && (!period || !administrator && source !== "MANUAL")) {
@@ -74,7 +74,8 @@ function DraftAbsence({ input, person, date, assignment, administrator, legacyDa
   const min = person.activeFrom > dates[0] ? person.activeFrom : dates[0];
   const last = dates.at(-1);
   const max = person.activeUntil && last && person.activeUntil < last ? person.activeUntil : last;
-  return <AbsencePeriodForm initial={period} date={date} min={min} max={max} removeOnly={Boolean(legacy)} hint="A alteração vale apenas para este rascunho."
+  const hint = assignment?.absenceReason ? `${escalaAbsenceReasonLabels[assignment.absenceReason]}. A alteração vale apenas para este rascunho.` : "A alteração vale apenas para este rascunho.";
+  return <AbsencePeriodForm initial={period} date={date} min={min} max={max} removeOnly={Boolean(legacy)} hint={hint}
     save={async ({ startDate, endDate }) => {
       if (!endDate) return false;
       return onChanged(period
@@ -133,8 +134,9 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged }: {
       if (writer.current === controller) writer.current = null;
     }
   }
+  const hint = "A base da filial será atualizada. Rascunhos usam o novo período e escalas publicadas ficam preservadas.";
   return <AbsencePeriodForm initial={period} date={date} allowOpen min={member.employee.activeFrom || person.activeFrom}
-    hint="A base da filial será atualizada. Rascunhos usam o novo período; escalas publicadas não mudam."
+    hint={period?.reason ? `${escalaAbsenceReasonLabels[period.reason]}. ${hint}` : hint}
     save={next => mutate(branchAbsenceChange(registration, next, period))}
     remove={period ? () => mutate({ action: "REMOVE_ABSENCE", registration, startDate: period.startDate }) : undefined} />;
 }

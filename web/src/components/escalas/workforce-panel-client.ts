@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
+import { escalaAbsenceReasons } from "@/lib/escalas/types";
 
 const endpoint = "/api/escalas/workforce";
 const revision = z.number().int().nonnegative();
@@ -25,6 +26,7 @@ const personSchema = z.object({
 });
 const absenceSchema = z.object({
   registration: z.string().min(1), startDate: day, endDate: day.nullable(), source: z.string(),
+  reason: z.enum(escalaAbsenceReasons).optional().catch(undefined),
 });
 const branchShift = z.object({
   id: z.string().min(1), name: z.string(),

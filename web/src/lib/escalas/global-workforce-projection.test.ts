@@ -154,6 +154,17 @@ describe("projeção da base global no rascunho", () => {
       .toThrow(expect.objectContaining({ context: expect.objectContaining({ reason: "PROTECTED_ABSENCE" }) }));
   });
 
+  it("preserva o motivo oficial após reprojetar e mantém os dias anteriores ao recorte", () => {
+    const { workspace, snapshot } = fixture([work(23), work(24), absence(26)]);
+    workspace.input.scheduleWorkbookDates = [day(24), day(26)];
+    snapshot.absences.push({ registration: "0007", startDate: day(23), endDate: null, source: "MANUAL", reason: "VACATION" });
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, new Set([key(26)]), undefined, { preserveSavedWorkClocks: true });
+    expect(projected.input.assignments).toEqual([work(23), {
+      ...absence(24), absenceReason: "VACATION",
+    }, { ...absence(26), absenceReason: "VACATION" }]);
+    expect(projected.managedAbsenceKeys).toEqual(new Set([key(24), key(26)]));
+  });
+
   it("refreshes the inferred 40h load on a draft while keeping saved days during a global source change", () => {
     const { workspace, snapshot } = fixture([work(16), off(17)]);
     Object.assign(workspace.input.employees[0], {

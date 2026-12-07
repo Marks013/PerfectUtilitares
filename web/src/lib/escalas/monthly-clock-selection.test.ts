@@ -97,7 +97,7 @@ describe("bounded collective monthly automatic clocks", () => {
     ];
     const before = structuredClone(input);
     expect(paid(baseline)).toBe(504); expect(paid(alternative)).toBe(504);
-    expect(alternative.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270)).toBe(true);
+    expect(alternative.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300)).toBe(true);
     expect(alternative.segments[1].end - alternative.segments[1].start).toBe(120);
     const result = selectMonthlyClockReferences(input, [{ employeeId: "p1", baseline: [baseline], candidates: [baseline, alternative] }]);
     expect(result.changes).toBe(0);

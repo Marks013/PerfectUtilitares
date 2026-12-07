@@ -4,17 +4,35 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { assertReleaseQuality, qualityProfile, runReleaseQuality, sourceSnapshot } from "./release-quality.mjs";
+import { releasePostgresImage } from "./release-test-postgres.mjs";
 
-const pdfRuntime = {
+const postgresId = "c".repeat(64);
+const nonce = "d".repeat(16);
+const dataDir = "/var/lib/postgresql/data";
+const releaseRuntime = { ESCALAS_RELEASE_POSTGRES_ID: postgresId,
   E2E_PDF_WORKER_IMAGE: "web-pdf-worker-e2e",
   E2E_PDF_OFFICE_SANDBOX_IMAGE: "sha256:" + "a".repeat(64),
 };
+
+function testPostgres() {
+  return {
+    Id: postgresId, Name: "/perfectutilitares-release-pg-" + nonce,
+    State: { Running: true, Health: { Status: "healthy" } },
+    Config: { Image: releasePostgresImage, Labels: { "com.perfectutilitares.release-test": nonce },
+      Env: ["POSTGRES_DB=perfectutilitares_release_test", "POSTGRES_USER=release_quality", "POSTGRES_PASSWORD=" + "x".repeat(32)] },
+    HostConfig: { Tmpfs: { [dataDir]: "rw" } },
+    Mounts: [{ Type: "tmpfs", Destination: dataDir }],
+    NetworkSettings: { Networks: { ["perfectutilitares-release-net-" + nonce]: { IPAddress: "172.30.13.2" } } },
+  };
+}
 
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), "release-quality-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = path.join(root, "web");
   mkdirSync(cwd); mkdirSync(path.join(root, ".git"));
+  const nodeVersion = path.join(cwd, ".nvmrc");
+  writeFileSync(nodeVersion, process.versions.node + "\n");
   const scripts = { quality: "node scripts/release-quality.mjs", "security:containers": "node scripts/audit-container-images.mjs",
     "quality:code": "npm run prisma:validate && npm run typecheck && npm run lint && npm run test:ops && npm run test:coverage && npm run quality:dead-code && npm run quality:module-size && npm run quality:route-tests",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs", "test:coverage": "vitest run --coverage" };
@@ -24,41 +42,84 @@ function fixture(t) {
   const lock = path.join(cwd, "package-lock.json"); writeFileSync(lock, "{}\n");
   const file = path.join(root, ".git", "release-quality.json");
   const calls = [];
-  const tracked = new Set(["web/package.json", "web/package-lock.json", "web/source.ts"]);
-  let npm = "11.19.0", clock = 100000, onStep = () => {};
-  const run = (command, args) => {
+  const tracked = new Set(["web/.nvmrc", "web/package.json", "web/package-lock.json", "web/source.ts"]);
+  let npm = "11.19.0", clock = 100000, onStep = () => {}, revision = "e".repeat(40), status = "";
+  const run = (command, args, { env } = {}) => {
     calls.push([command, ...args]);
     if (command === "git") {
       if (args.includes("--absolute-git-dir")) return path.join(root, ".git");
       if (args.includes("--show-toplevel")) return root;
+      if (args.includes("HEAD")) return revision;
+      if (args[0] === "status") return status;
       if (args[0] === "ls-files") return (args.includes("--others")
         ? [...readdirSync(cwd).map(file => `web/${file}`), ...[...tracked].filter(file => !file.startsWith("web/"))]
         : [...tracked]).join("\0") + "\0";
     }
     if (command === "npm" && args[0] === "--version") return npm;
-    if (command === "npm" && args[0] === "run") { onStep(args[1]); return ""; }
+    if (command === "npm" && args[0] === "run") { onStep(args[1], env); return ""; }
     throw new Error("Unexpected command");
   };
-  const options = { cwd, env: { ...pdfRuntime }, run, now: () => clock };
-  return { ...options, options, root, calls, file, source, lock, packageFile, scripts,
+  const inspectPostgres = id => { assert.equal(id, postgresId); return testPostgres(); };
+  const options = { cwd, env: { ...releaseRuntime }, run, now: () => clock, inspectPostgres };
+  return { ...options, options, root, calls, file, source, lock, packageFile, scripts, nodeVersion,
     track: (...files) => files.forEach(file => tracked.add(file)),
+    setRevision: value => { revision = value; },
+    setStatus: value => { status = value; },
     setStep: value => { onStep = value; }, setClock: value => { clock = value; }, setNpm: value => { npm = value; } };
 }
 
-test("proof requires all canonical stages once and survives a content-identical commit", t => {
+test("proof binds all canonical stages to the isolated target and exact commit", t => {
   const f = fixture(t);
+  f.setStep((name, env) => {
+    if (name === "security:containers") return;
+    const target = new URL(env.DATABASE_URL);
+    assert.equal(target.hostname, "172.30.13.2");
+    assert.equal(target.pathname, "/perfectutilitares_release_test");
+    assert.equal(env.SOURCE_REVISION, "e".repeat(40));
+  });
+  f.env.DATABASE_URL = "postgresql://must-not-be-used.example.test/prod";
+  f.env.SOURCE_REVISION = "stale-source-revision";
   runReleaseQuality(f.options);
-  const beforeCommit = assertReleaseQuality(f.options);
-  // HEAD/index metadata is deliberately absent from content identity.
-  writeFileSync(path.join(path.dirname(f.file), "HEAD"), "ref: refs/heads/committed-after-quality\n");
-  assert.deepEqual(assertReleaseQuality(f.options), beforeCommit);
-  assert.equal(f.calls.some(call => call[0] === "git" && call.includes("HEAD")), false);
+  assert.equal(assertReleaseQuality(f.options).revision, "e".repeat(40));
+  f.setRevision("f".repeat(40));
+  assert.throws(() => assertReleaseQuality(f.options), /incompatível/);
   assert.deepEqual(f.calls.filter(call => call[1] === "run"), [
-    ["npm", "run", "security:containers", "--", pdfRuntime.E2E_PDF_OFFICE_SANDBOX_IMAGE],
+    ["npm", "run", "security:containers", "--", releaseRuntime.E2E_PDF_OFFICE_SANDBOX_IMAGE],
     ["npm", "run", "quality:code"], ["npm", "run", "test:e2e:isolated"],
   ]);
   assert.equal(JSON.parse(readFileSync(f.file)).snapshot.profile.mode, "complete-isolated-development-v2");
   assert.equal(readFileSync(f.file, "utf8").includes(f.cwd), false);
+  assert.equal(readFileSync(f.file, "utf8").includes(postgresId), false);
+});
+
+test("release cannot issue or consume proof without the explicit test PostgreSQL", t => {
+  const f = fixture(t);
+  runReleaseQuality(f.options);
+  for (const [id, expected] of [[undefined, /ESCALAS_RELEASE_POSTGRES_ID/], ["web-db-1", /exact test container/],
+    ["9".repeat(64), /incompatível/]]) {
+    assert.throws(() => assertReleaseQuality({ ...f.options, env: { ...f.env, ESCALAS_RELEASE_POSTGRES_ID: id } }), expected);
+  }
+  f.calls.length = 0;
+  assert.throws(() => runReleaseQuality({ ...f.options, env: { ...f.env, ESCALAS_RELEASE_POSTGRES_ID: undefined },
+    inspectPostgres: () => assert.fail("missing ID must not inspect a default database") }), /ESCALAS_RELEASE_POSTGRES_ID/);
+  assert.equal(f.calls.some(call => call[0] === "npm"), false);
+  assert.equal(existsSync(f.file), false);
+});
+
+test("rejects a non-disposable PostgreSQL before any validation stage", t => {
+  const f = fixture(t);
+  assert.throws(() => runReleaseQuality({ ...f.options, inspectPostgres: () => ({ ...testPostgres(), Mounts: [{ Type: "bind" }] }) }),
+    /not a verified disposable/);
+  assert.equal(f.calls.some(call => call[0] === "npm" && call[1] === "run"), false);
+  assert.equal(existsSync(f.file), false);
+});
+
+test("requires the repository-pinned Node runtime before running tests", t => {
+  const f = fixture(t);
+  writeFileSync(f.nodeVersion, "24.0.0\n");
+  assert.throws(() => runReleaseQuality(f.options), /Quality exige Node 24\.0\.0/);
+  assert.equal(f.calls.some(call => call[0] === "npm"), false);
+  assert.equal(existsSync(f.file), false);
 });
 
 test("absent, failed, partial, malformed and old proof never authorizes release", t => {
@@ -98,11 +159,23 @@ test("changed source, lockfile and runtime invalidate proof, including edits dur
   assert.equal(existsSync(f.file), false);
 });
 
-test("new uncommitted source is part of proof while environment payloads are never fingerprinted", t => {
+test("a dirty checkout cannot produce or consume a release proof", t => {
   const f = fixture(t); runReleaseQuality(f.options);
-  writeFileSync(path.join(f.cwd, "new-source.ts"), "new source");
-  assert.throws(() => assertReleaseQuality(f.options));
+  f.setStatus("?? web/new-source.ts");
+  assert.throws(() => assertReleaseQuality(f.options), /checkout limpo/);
+  f.calls.length = 0;
+  assert.throws(() => runReleaseQuality(f.options), /checkout limpo/);
+  assert.equal(f.calls.some(call => call[0] === "npm"), false);
+  assert.equal(existsSync(f.file), false);
+  f.setStatus("");
   runReleaseQuality(f.options);
+  f.setStep(name => { if (name === "test:e2e:isolated") f.setStatus(" M web/source.ts"); });
+  assert.throws(() => runReleaseQuality(f.options), /checkout limpo/);
+  assert.equal(existsSync(f.file), false);
+});
+
+test("ignored environment payloads are never fingerprinted", t => {
+  const f = fixture(t); runReleaseQuality(f.options);
   writeFileSync(path.join(f.cwd, ".env"), "SYNTHETIC_TEST_VALUE=one");
   const before = assertReleaseQuality(f.options);
   writeFileSync(path.join(f.cwd, ".env"), "SYNTHETIC_TEST_VALUE=two");
@@ -115,7 +188,7 @@ test("extra arguments and scope-reducing environment reject and invalidate old p
     { npm_config_ignore_scripts: "true" }, { npm_config_dry_run: "true" }, { npm_config_workspace: "one" },
     { E2E_PRODUCTION: "1" }, { E2E_EXTERNAL_URL: "https://example.test" }, { NODE_OPTIONS: "--import=other" }]) {
     runReleaseQuality(f.options);
-    assert.throws(() => runReleaseQuality({ ...f.options, env }));
+    assert.throws(() => runReleaseQuality({ ...f.options, env: { ...f.env, ...env } }), /Perfil de quality limitado ou externo/);
     assert.equal(existsSync(f.file), false);
   }
   runReleaseQuality(f.options);
@@ -134,8 +207,8 @@ test("filtered or reduced package scripts cannot issue canonical proof", t => {
 });
 
 test("native conditional fixtures are recorded as presence only, never as private values", () => {
-  const profile = qualityProfile({ ...pdfRuntime, E2E_REAL_CSV_PATH: "/private/team.csv", E2E_REAL_ABSENCES_PATH: "/private/absence.csv", E2E_EMPTY_TURNO_CATALOG: "1" });
-  assert.equal(profile.privateCsv, true); assert.equal(profile.privateAbsences, true); assert.equal(profile.emptyCatalog, true);
+  const profile = qualityProfile({ ...releaseRuntime, E2E_REAL_CSV_PATH: "/private/team.csv", E2E_REAL_ABSENCES_PATH: "/private/absence.csv" });
+  assert.equal(profile.privateCsv, true); assert.equal(profile.privateAbsences, true);
   assert.equal(JSON.stringify(profile).includes("/private"), false);
 });
 
@@ -144,7 +217,7 @@ test("requires the Office runtime and invalidates approval when its image identi
   runReleaseQuality(f.options);
   for (const officeImage of [undefined, "web-pdf-office-sandbox:latest", "sha256:" + "b".repeat(64)]) {
     assert.throws(() => assertReleaseQuality({
-      ...f.options, env: { ...pdfRuntime, E2E_PDF_OFFICE_SANDBOX_IMAGE: officeImage },
+      ...f.options, env: { ...releaseRuntime, E2E_PDF_OFFICE_SANDBOX_IMAGE: officeImage },
     }), /imagem|incompatível/);
   }
   assert.throws(() => runReleaseQuality({ ...f.options, env: {} }), /E2E_PDF_WORKER_IMAGE/);

@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
-import type { EscalaWorkspace } from "@/lib/escalas/types";
+import { escalaAbsenceReasonLabels, type EscalaWorkspace } from "@/lib/escalas/types";
 import { absencePeriods } from "./absence-import";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
@@ -48,10 +48,12 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
     { source: "Manual · bloqueado", assignments: absences.filter(item => item.absenceSource === "MANUAL" && item.locked), removable: false },
     { source: "Importado ou legado · bloqueado", assignments: absences.filter(item => item.absenceSource !== "MANUAL" && item.locked), removable: false },
   ]) {
-    for (const range of absencePeriods(assignments)) {
-      const entries = groups.get(range.employeeId) ?? [];
-      entries.push({ range, source, removable });
-      groups.set(range.employeeId, entries);
+    for (const reason of new Set(assignments.map(day => day.absenceReason))) {
+      for (const range of absencePeriods(assignments.filter(day => day.absenceReason === reason))) {
+        const entries = groups.get(range.employeeId) ?? [];
+        entries.push({ range, source: reason ? `${source} · ${escalaAbsenceReasonLabels[reason]}` : source, removable });
+        groups.set(range.employeeId, entries);
+      }
     }
   }
 

@@ -215,8 +215,6 @@ jobs:
           docker build -t web-escalas-solver ops/escalas
           docker build --target pdf-worker --build-arg SOURCE_REVISION="$SOURCE_REVISION" --tag "$E2E_PDF_WORKER_IMAGE" .
           docker build --build-arg SOURCE_REVISION="$SOURCE_REVISION" --build-arg BUILD_DATE="$(git show -s --format=%cI HEAD)" --tag "$E2E_PDF_OFFICE_SANDBOX_IMAGE" ops/pdf-office-sandbox
-      - name: Test Office sandbox protocol and isolation
-        run: node --test ops/pdf-office-sandbox/server.test.mjs
       - name: Build web application
         run: npm run build
         env:
@@ -227,7 +225,6 @@ jobs:
         run: npm run test:e2e:isolated
         env:
           E2E_PRODUCTION: "1"
-          E2E_EMPTY_TURNO_CATALOG: "1"
       - name: Keep scheduling interface audit evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

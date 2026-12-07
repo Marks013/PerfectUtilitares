@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { isDate } from "./dates";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
+import { escalaAbsenceReasons } from "./types";
 
 export const WORKBOOK_PAID_BREAK_MARKER = " [pausa remunerada]";
 export const SCHEDULE_WORKBOOK_FORMAT = "Formato Escalas 2";
@@ -12,10 +14,24 @@ const target = {
   expectedRevision: z.number().int().positive(),
 };
 
+const workbookDate = z.string().refine(isDate);
+const workbookLine = z.number().int().min(5).max(100_000);
+export const scheduleWorkbookAbsenceRequestSchema = z.strictObject({
+  line: workbookLine, startDate: workbookDate, lastMarkedDate: workbookDate,
+  registration: z.string().min(1).max(60), name: z.string().min(1).max(160),
+});
+export const scheduleWorkbookAbsenceConfirmationSchema = z.strictObject({
+  line: workbookLine, markedStartDate: workbookDate, startDate: workbookDate, returnDate: workbookDate.nullable(),
+  reason: z.enum(escalaAbsenceReasons),
+});
+export type ScheduleWorkbookAbsenceRequest = z.infer<typeof scheduleWorkbookAbsenceRequestSchema>;
+export type ScheduleWorkbookAbsenceConfirmation = z.infer<typeof scheduleWorkbookAbsenceConfirmationSchema>;
+const absenceConfirmations = z.array(scheduleWorkbookAbsenceConfirmationSchema).max(5_250).optional();
+
 export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
-  z.object({ ...target, action: z.literal("PREVIEW") }).strict(),
+  z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations }).strict(),
   z.object({ ...target, action: z.literal("APPLY"), previewId: z.string().regex(/^[a-f0-9]{64}$/),
-    confirmNewShifts: z.boolean() }).strict(),
+    confirmNewShifts: z.boolean(), absenceConfirmations }).strict(),
 ]);
 
 export type ScheduleWorkbookCommand = z.infer<typeof scheduleWorkbookCommandSchema>;
@@ -66,4 +82,6 @@ export type ScheduleWorkbookPreview = {
   coverageWarnings?: ScheduleWorkbookDiagnostics;
   markingWarnings?: ScheduleWorkbookDiagnostics;
   holidayRestWarnings?: ScheduleWorkbookDiagnostics;
+  absenceWarnings?: ScheduleWorkbookDiagnostics;
+  missingPeopleWarnings?: ScheduleWorkbookDiagnostics;
 };

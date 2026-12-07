@@ -1,7 +1,159 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { WorkbookCoverageNotice, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
+import { ScheduleWorkbookImport, WorkbookCoverageNotice, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
+
+const ui = vi.hoisted(() => {
+  type Change = { target: { value?: string; files?: File[] }; currentTarget: { value: string } };
+  type Control = { children?: unknown; type?: string; name?: string; disabled?: boolean; min?: string; value?: string;
+    onClick?: () => void; onChange?: (event: Change) => void };
+  const controls = new Map<string, Control>();
+  return { state: [] as unknown[], refs: [] as { current: unknown }[], cursor: 0, refCursor: 0, controls,
+    capture(element: unknown, value: unknown) {
+      const props = value as Control | undefined;
+      if (element === "button" && typeof props?.children === "string") controls.set(props.children, props);
+      if ((element === "select" || element === "input") && props?.name) controls.set(props.name, props);
+      if (element === "input" && props?.type === "file") controls.set("workbook-file", props);
+    },
+  };
+});
+vi.mock("react", async original => ({
+  ...await original<typeof import("react")>(),
+  useId: () => "workbook-test",
+  useEffect: () => undefined,
+  useState<T>(initial?: T) {
+    const slot = ui.cursor++;
+    if (!(slot in ui.state)) ui.state[slot] = initial;
+    return [ui.state[slot], (next: T | ((previous: T) => T)) => {
+      ui.state[slot] = typeof next === "function" ? (next as (previous: T) => T)(ui.state[slot] as T) : next;
+    }];
+  },
+  useRef<T>(initial: T) {
+    const slot = ui.refCursor++;
+    ui.refs[slot] ??= { current: initial };
+    return ui.refs[slot];
+  },
+}));
+vi.mock("react/jsx-runtime", async original => {
+  const actual = await original<typeof import("react/jsx-runtime")>();
+  const capture = (factory: typeof actual.jsx) => (...args: Parameters<typeof actual.jsx>) => {
+    ui.capture(args[0], args[1]);
+    return factory(...args);
+  };
+  return { ...actual, jsx: capture(actual.jsx), jsxs: capture(actual.jsxs) };
+});
+vi.mock("react/jsx-dev-runtime", async original => {
+  const actual = await original<typeof import("react/jsx-dev-runtime")>();
+  return { ...actual, jsxDEV: (...args: Parameters<typeof actual.jsxDEV>) => {
+    ui.capture(args[0], args[1]);
+    return actual.jsxDEV(...args);
+  } };
+});
+
+describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
+  const workspace = { id: "draft", revision: 5 };
+  function render(onApplied: () => void) {
+    ui.cursor = 0;
+    ui.refCursor = 0;
+    ui.controls.clear();
+    return renderToStaticMarkup(ScheduleWorkbookImport({ workspace, disabled: false, onApplied }));
+  }
+  function selectFile(name: string) {
+    ui.controls.get("workbook-file")?.onChange?.({ target: { files: [new File(["synthetic"], name)] }, currentTarget: { value: name } });
+  }
+  function fill(field: string, value: string) {
+    const change = ui.controls.get(field)?.onChange;
+    expect(change).toBeTypeOf("function");
+    change?.({ target: { value }, currentTarget: { value } });
+  }
+  function click(label: string) {
+    const button = ui.controls.get(label);
+    expect(button).toMatchObject({ disabled: false, onClick: expect.any(Function) });
+    button?.onClick?.();
+  }
+  function warnings() {
+    return {
+      absenceWarnings: { issues: [{ line: 22, message: "Registro mantido.", checks: [{ source: "DRAFT",
+        title: "Afastamento salvo", message: "A marcação da planilha diverge do rascunho.", dates: ["2026-12-14"] }] }] },
+      missingPeopleWarnings: { issues: [], general: [{ source: "DRAFT", title: "Colaborador ausente do arquivo", message: "Pessoa sintética permanece no rascunho." }] },
+    };
+  }
+  const challenge = () => ({
+    absenceRequests: [{ line: 12, startDate: "2026-12-29", lastMarkedDate: "2026-12-31", name: "Pessoa sintética", registration: "0007" }],
+    ...warnings(),
+  });
+  beforeEach(() => { ui.state.length = 0; ui.refs.length = 0; });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reconfere os dados editados e aplica apenas o último conjunto confirmado", async () => {
+    const onApplied = vi.fn();
+    const commands: unknown[] = [];
+    const preview = { previewId: "preview", people: 1, restChanges: 0, clockChanges: 0, preserved: 0,
+      fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-29", to: "2026-12-31" }], ...warnings() };
+    const fetch = vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      commands.push(command);
+      if (!command.absenceConfirmations) return Response.json(challenge());
+      if (command.action === "PREVIEW") return Response.json({ preview: { ...preview, previewId: command.absenceConfirmations[0].returnDate ? "dated" : "open" } });
+      return Response.json({ workspace: { ...workspace, revision: 6 } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("planilha.xlsx");
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.waitFor(() => expect(render(onApplied)).toContain("Novos afastamentos na planilha"));
+    expect(render(onApplied)).toMatch(/Linha 12 · 0007 - Pessoa sintética/);
+    expect(render(onApplied)).toContain("14/12/2026");
+    expect(render(onApplied)).toContain("Colaboradores que não vieram na planilha.");
+    expect(ui.controls.get("absence-start")?.value).toBe("2026-12-29");
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    expect(render(onApplied)).not.toContain("Aplicar ao rascunho");
+
+    fill("absence-reason", "VACATION");
+    fill("absence-return-mode", "DATED");
+    render(onApplied);
+    expect(ui.controls.get("absence-return-date")?.min).toBe("2027-01-01");
+    fill("absence-return-date", "2026-12-31");
+    render(onApplied);
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    fill("absence-return-date", "2027-01-02");
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.waitFor(() => expect(render(onApplied)).toContain("Aplicar ao rascunho"));
+    expect(commands[1]).toMatchObject({ action: "PREVIEW", absenceConfirmations: [
+      { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: "2027-01-02", reason: "VACATION" },
+    ] });
+    expect(render(onApplied)).toContain("Os afastamentos já salvos serão preservados.");
+
+    fill("absence-return-mode", "OPEN");
+    expect(render(onApplied)).not.toContain("Aplicar ao rascunho");
+    click("Conferir mudanças");
+    await vi.waitFor(() => expect(render(onApplied)).toContain("Aplicar ao rascunho"));
+    click("Aplicar ao rascunho");
+    await vi.waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    expect(commands[3]).toMatchObject({ action: "APPLY", previewId: "open", expectedRevision: 5, absenceConfirmations: [
+      { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: null, reason: "VACATION" },
+    ] });
+    expect(render(onApplied)).toContain("Planilha aplicada ao rascunho.");
+  });
+
+  it("limpa os afastamentos pendentes ao selecionar outra planilha", async () => {
+    const onApplied = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(challenge())));
+    render(onApplied);
+    selectFile("primeira.xlsx");
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.waitFor(() => expect(render(onApplied)).toContain("Novos afastamentos na planilha"));
+    fill("absence-reason", "MEDICAL_CERTIFICATE");
+    selectFile("nova.xlsx");
+    const html = render(onApplied);
+    expect(html).not.toContain("Novos afastamentos na planilha");
+    expect(html).not.toContain("Afastamentos para conferir.");
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
+  });
+});
 
 describe("período na prévia da importação de escala", () => {
   const dateRanges = [{ from: "2026-12-13", to: "2026-12-31" }];

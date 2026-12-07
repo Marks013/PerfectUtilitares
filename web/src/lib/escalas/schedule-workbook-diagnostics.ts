@@ -3,7 +3,7 @@ import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "./sc
 import type { EscalaInput, EscalaIssue } from "./types";
 
 const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates">> = {
-  FIVE_BY_TWO: { source: "FILE", title: "Distribuição da semana 5×2", action: "Confira as marcações de trabalho e as folgas dessa semana na aba Escala. Mantenha o feriado fechado como FE." },
+  FIVE_BY_TWO: { source: "FILE", title: "Distribuição da semana 5×2", action: "Confira os dias de trabalho e as folgas da semana. Marque F nos dias de folga regular e mantenha FE no feriado fechado." },
   WORK_STREAK: { source: "FILE", title: "Dias de trabalho seguidos", action: "Coloque uma folga antes de atingir o limite e confira o total de trabalho e folgas da semana." },
   CONSECUTIVE_REST_LIMIT: { source: "FILE", title: "Folgas comuns seguidas", action: "Redistribua uma das folgas comuns para outro dia da semana. Preserve feriados, afastamentos e dias bloqueados." },
   CONSECUTIVE_OFF: { source: "RULE", title: "Folgas precisam ficar juntas", action: "Coloque as folgas lado a lado se essa regra foi configurada para a pessoa." },
@@ -74,7 +74,10 @@ function compactConflicts(issues: EscalaIssue[]): EscalaIssue[] {
   return [...compact, ...sequences.values()].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
 }
 
-export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: EscalaIssue[], lines: ReadonlyMap<string, number>): ScheduleWorkbookDiagnostics {
+export type WorkbookPreservedMark = { date: string; kind: "OFF" | "WORK" | "DUTY" };
+
+export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: EscalaIssue[], lines: ReadonlyMap<string, number>,
+  preservedMarks?: ReadonlyMap<string, readonly WorkbookPreservedMark[]>): ScheduleWorkbookDiagnostics {
   const scope = new Set(operationalDates(input));
   const byLine = new Map<number | undefined, Map<string, ScheduleWorkbookConflict>>();
   for (const issue of compactConflicts(issues)) {
@@ -89,9 +92,16 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
     if (issue.periodStart && issue.date && ["INTER_SHIFT_REST", "WEEKLY_REST"].includes(issue.code)) {
       message = `Entre ${dateLabel(issue.periodStart)} e ${dateLabel(issue.date)}. ${message}`;
     }
+    const retained = issue.code === "FIVE_BY_TWO" && issue.employeeId && issue.date && issue.periodEnd
+      ? (preservedMarks?.get(issue.employeeId) ?? []).filter(day => day.date >= (issue.date ?? "") && day.date <= (issue.periodEnd ?? "")) : [];
+    if (retained.length) {
+      const marks = retained.map(day => `${dateLabel(day.date)} (${day.kind === "OFF" ? "folga" : "trabalho"})`).join(", ");
+      message += ` As células em branco mantiveram as marcações do rascunho em ${marks}.`;
+    }
     if (historyDate) message += ` A conferência usa a marcação de ${dateLabel(historyDate)} que já está salva, fora das datas importadas.`;
     const check: ScheduleWorkbookConflict = {
       ...remedy, message,
+      ...(retained.length ? { source: "DRAFT" as const, action: "Preencha as células indicadas com a marcação pretendida e confira as folgas e os dias de trabalho na semana." } : {}),
       ...(historyDate ? { source: "HISTORY", action: "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
       ...(dates ? { dates } : {}),
     };

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   PdfJobUnavailableError,
   PdfOutputMissingError,
+  PdfWorkspaceError,
   pollPdfJob,
 } from "@/components/pdf/pdf-job-polling";
 
@@ -23,6 +24,62 @@ afterEach(() => {
 });
 
 describe("pollPdfJob", () => {
+  it.each([401, 403])("stops after a permanent HTTP %s even without JSON", async status => {
+    const fetchJob = vi.fn().mockResolvedValueOnce(new Response("<html>Sessão encerrada</html>", { status }))
+      .mockResolvedValueOnce(Response.json(job("SUCCEEDED", [{ id: "out", kind: "OUTPUT" }])));
+    vi.stubGlobal("fetch", fetchJob);
+
+    await expect(pollPdfJob<Artifact, Artifact>({
+      jobId: "office-guest",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: vi.fn(),
+      onUpdate: vi.fn(),
+    })).rejects.toBeInstanceOf(PdfWorkspaceError);
+    expect(fetchJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("backs off invalid successful responses and respects the server retry delay", async () => {
+    vi.useFakeTimers();
+    const timer = vi.spyOn(globalThis, "setTimeout");
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ job: { status: "RUNNING" } }))
+      .mockResolvedValueOnce(Response.json({ job: { status: "RUNNING" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "20" } }))
+      .mockResolvedValueOnce(Response.json(job("SUCCEEDED", [{ id: "out", kind: "OUTPUT" }]))));
+    const onConnectionIssue = vi.fn();
+    const onUpdate = vi.fn();
+
+    const polling = pollPdfJob<Artifact, Artifact>({
+      jobId: "office-throttled",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue,
+      onUpdate,
+    });
+    await vi.advanceTimersByTimeAsync(23_000);
+    await expect(polling).resolves.toEqual([{ id: "out", kind: "OUTPUT" }]);
+    expect(timer.mock.calls.map(([, delay]) => delay).filter(delay => delay !== 15_000)).toEqual([1_000, 2_000, 20_000]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(onConnectionIssue).toHaveBeenLastCalledWith(null);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not turn a client-side callback failure into another network request", async () => {
+    const failure = new TypeError("view failed");
+    const fetchJob = vi.fn().mockResolvedValueOnce(Response.json(job("RUNNING")))
+      .mockResolvedValueOnce(Response.json(job("SUCCEEDED", [{ id: "out", kind: "OUTPUT" }])));
+    vi.stubGlobal("fetch", fetchJob);
+    await expect(pollPdfJob<Artifact, Artifact>({
+      jobId: "office-view-error",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: vi.fn(),
+      onUpdate: () => { throw failure; },
+    })).rejects.toBe(failure);
+    expect(fetchJob).toHaveBeenCalledTimes(1);
+  });
+
   it.each([404, 410])("does not reconnect to an unavailable job (HTTP %s)", async status => {
     const fetchJob = vi.fn().mockResolvedValue(new Response(null, { status }));
     vi.stubGlobal("fetch", fetchJob);

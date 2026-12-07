@@ -27,7 +27,9 @@ Em um recálculo, domingos abertos com referência positiva e sem presença hor�
 
 Em **Arquivos**, escolha **Importar escala do Excel** e use a planilha baixada em Escalas. Mantenha as matrículas como texto, inclusive os zeros à esquerda. Nas células que serão importadas, use texto ou valores já calculados, não fórmulas. Linhas de colaboradores e colunas de data ocultas ficam fora da importação.
 
-Use **F** para folga e **T** para trabalho com o **Horário proposto**. Um código diário como T01 não escolhe o horário por si só. ENC não cria trabalho com horário. AF, FE e FV não substituem afastamento, feriado e vigência do rascunho: se estiverem diferentes, confira o aviso e corrija na origem. Registre novos afastamentos no lançamento próprio, não preenchendo apenas AF no Excel.
+Use **F** para folga e **T** para trabalho com o **Horário proposto**. Um código diário como T01 não escolhe o horário por si só. ENC não cria trabalho com horário. Cada trecho contínuo admite até 5h de trabalho, sem mudar o total da jornada nem a regra de intervalo.
+
+Para lançar afastamento, marque **AF** e informe motivo, início e retorno na prévia antes de aplicar. Sem data de retorno, é necessário um rascunho vinculado à Base Global. FE e FV não substituem feriados nem a vigência do cadastro: se a planilha divergir, a prévia aponta onde conferir.
 
 Confira as datas, os avisos e os novos horários antes de aplicar. O recorte vale para a grade e os arquivos de toda a filial. Na transição de dezembro de 2026, a retirada de marcações editáveis de 01 a 12/12 atinge apenas as pessoas importadas. Marcações de outras pessoas, afastamentos, feriados e bloqueios permanecem. Se um afastamento da Base Global ainda não apareceu num dia de histórico, ampliar o recorte não pode voltar a mostrar trabalho naquele dia.
 

@@ -81,7 +81,7 @@ function shiftFixture() {
     ],
   });
   value.catalogs[0].shifts.push(
-    shift("day", 480, 240, 60, 240), shift("new", 540, 270, 60, 210), shift("long-block", 480, 271, 60, 209),
+    shift("day", 480, 240, 60, 240), shift("new", 540, 270, 60, 210), shift("long-block", 480, 301, 60, 179),
     shift("short-meal", 480, 240, 30, 240), shift("long-meal", 480, 240, 125, 240), shift("load", 480, 242, 60, 242),
     shift("short", 480, 180, 15, 180), shift("night", 240, 240, 60, 240),
     shift("midnight", 1200, 240, 60, 240),

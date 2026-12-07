@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     if (!["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/octet-stream", ""].includes(upload.type)) {
       return jsonError(415, "ESCALA_WORKBOOK_FILE", chooseWorkbook);
     }
-    if (typeof encoded !== "string" || encoded.length > 1000 || [...body.data.keys()].some(name =>
+    if (typeof encoded !== "string" || Buffer.byteLength(encoded) > 512 * 1024 || [...body.data.keys()].some(name =>
       !["file", "command", "purpose"].includes(name) || body.data.getAll(name).length !== 1)) {
       return jsonError(400, "ESCALA_WORKBOOK_COMMAND", retryWorkbook);
     }

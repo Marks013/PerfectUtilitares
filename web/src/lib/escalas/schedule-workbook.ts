@@ -23,7 +23,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 type WorkbookHeldMark = "AF" | "FE" | "FV";
 type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>;
-  workDates: ReadonlySet<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; paidBreak?: true; paidBreakDates?: Set<string> };
+  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; paidBreak?: true; paidBreakDates?: Set<string> };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -317,6 +317,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const untimedReference = /^ENC(?:\s|$)/i.test(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>(), workDates = new Set<string>();
     const heldMarks = new Map<string, WorkbookHeldMark>();
+    const absenceMarks = new Set<string>(), blankDates = new Set<string>();
     const compactWork = new Map<string, string>();
     const issueStart = issues.length;
     for (const { index, date } of sourceDays) {
@@ -325,6 +326,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       else if (value === "ENC") duties.add(date);
       else if (!value || ["NP", "FE", "FE*", "AF", "FV", "X"].includes(value)) {
         held.add(date);
+        if (!value) blankDates.add(date);
+        if (value === "AF") absenceMarks.add(date);
         if (value === "AF" || value === "FV" || value === "FE" || value === "FE*") heldMarks.set(date, value === "FE*" ? "FE" : value);
       }
       else if (/^T\d+$/.test(value)) {
@@ -362,7 +365,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     if (issues.length > issueStart) return;
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
       ...(unmarkedCalendar ? { unmarkedCalendar: true as const } : {}),
-      rests, duties, works, held, workDates, ...(heldMarks.size ? { heldMarks } : {}),
+      rests, duties, works, held, workDates, ...(blankDates.size ? { blankDates } : {}), ...(absenceMarks.size ? { absenceMarks } : {}), ...(heldMarks.size ? { heldMarks } : {}),
       ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}), ...(paidBreak ? { paidBreak: true as const } : {}),
       ...(paidBreakDates.size ? { paidBreakDates: new Set([...paidBreakDates].filter(date => inScope.has(date) && !held.has(date))) } : {}) });
   };
@@ -463,7 +466,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const old = rosterDay(date);
       const held = row.heldMarks?.get(date);
       if (held === "AF" && active(original, date) && old?.kind !== "ABSENCE") {
-        warn(date, "AF não lança afastamento. Registre-o na Base Global ou no rascunho e confira novamente.");
+        warn(date, old?.kind === "HOLIDAY" || closed.has(date) ? "AF em feriado ou dia fechado não cria afastamento. A marcação do rascunho será mantida." : "O AF não corresponde a um afastamento lançado para esta data.");
       } else if (held === "FE" && old?.kind !== "HOLIDAY" && !closedHolidays.has(date)) {
         warn(date, "FE não cria feriado. Confira o calendário da filial.");
       } else if (held === "FV" && active(original, date)) {

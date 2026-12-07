@@ -22,10 +22,12 @@ describe("turn catalog domain", () => {
   });
 
   it("keeps separate caps for the two periods and totals the actual work", () => {
-    const balanced = ["07:36", "11:30", "13:30", "18:00"] as const;
-    expect(turnoClockWorkMinutes(balanced)).toEqual([234, 270]);
-    expect(fitsTurnoWorkBlockLimit(balanced)).toBe(true);
-    expect(fitsTurnoWorkBlockLimit(["07:36", "11:30", "13:30", "18:01"])).toBe(false);
+    const afternoonFive = ["07:36", "11:00", "12:00", "17:00"] as const;
+    expect(turnoClockWorkMinutes(afternoonFive)).toEqual([204, 300]);
+    expect(fitsTurnoWorkBlockLimit(afternoonFive)).toBe(true);
+    expect(fitsTurnoWorkBlockLimit(["07:00", "12:00", "13:00", "16:24"])).toBe(true);
+    expect(fitsTurnoWorkBlockLimit(["07:36", "10:59", "11:59", "17:00"])).toBe(false);
+    expect(fitsTurnoWorkBlockLimit(["07:00", "12:01", "13:01", "16:24"])).toBe(false);
     expect(fitsTurnoWorkBlockLimit(["08:00", "12:00", "12:00", "16:00"])).toBe(false);
   });
 

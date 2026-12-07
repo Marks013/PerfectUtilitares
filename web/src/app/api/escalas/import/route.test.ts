@@ -12,9 +12,9 @@ import { DELETE, GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn() }));
 const workbookDb = vi.hoisted(() => ({
-  escalaWorkspace: { findFirst: vi.fn(), updateMany: vi.fn() },
+  escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   escalaRevision: { findUnique: vi.fn(), create: vi.fn() },
-  escalaWorkforce: { findUnique: vi.fn() },
+  escalaWorkforce: { findUnique: vi.fn(), updateMany: vi.fn() },
   auditLog: { create: vi.fn() },
   $executeRaw: vi.fn(),
 }));
@@ -73,6 +73,7 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
     startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status, updatedAt: createdAt,
   });
   workbookDb.escalaWorkspace.updateMany.mockResolvedValue({ count: 1 });
+  workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
   workbookDb.escalaRevision.findUnique.mockResolvedValue({
     input: current.input, revision: current.revision, status: current.status, createdAt, approvedPolicyVersionId: null,
   });
@@ -84,29 +85,6 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
-
-  it("avisa na prévia quando AF não corresponde ao rascunho e mantém o dia salvo", async () => {
-    const current = scheduleFixture("07");
-    const date = "2026-12-16", shiftId = current.input.shifts[0].id;
-    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
-      activeFrom: "2026-12-01", scheduleMode: "TIMED", sector: "Caixa" }];
-    const day: EscalaAssignment = { employeeId: "p1", date, kind: "WORK", shiftId, locked: false };
-    current.input.assignments = [day];
-    const input = { ...current.input, assignments: [{ employeeId: "p1", date, kind: "ABSENCE" as const }], scheduleWorkbookDates: [date] };
-    const file = Uint8Array.from(exportEscalaXlsx({ ...current, input }, "rest"));
-    mocks.workspace.mockResolvedValue(current);
-    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput) => ({ ...current, revision: revision + 1, input }));
-    const reviewed = await POST(scheduleUpload(file, command));
-    expect(reviewed.status).toBe(200);
-    const { preview } = await reviewed.json();
-    expect(preview.newShifts).toEqual([]);
-    expect(preview.markingWarnings.issues).toContainEqual({ line: 5, source: "FILE", message: expect.stringContaining("AF não lança afastamento") });
-    expect(mocks.save).not.toHaveBeenCalled();
-
-    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
-    expect(applied.status).toBe(200);
-    expect((await applied.json()).workspace.input.assignments).toEqual([day]);
-  });
 
   it("recusa ampliar o recorte quando a Base Global registra afastamento num dia histórico com trabalho", async () => {
     const current = scheduleFixture("07");
@@ -131,6 +109,131 @@ describe("multipart SCHEDULE_XLSX", () => {
       message: expect.stringContaining("17/12/2026"),
     });
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("confere AF novo, avisa sobre divergência e pessoa fora do arquivo, e só lança ao aplicar a prévia exata", async () => {
+    const current = scheduleFixture(), first = "2026-12-14", second = "2026-12-15", returnDate = "2026-12-16";
+    const dates = [first, second, returnDate];
+    current.input.scheduleWorkbookDates = dates;
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = ["Pessoa A", "Pessoa B", "Pessoa C"].map((name, index) => ({
+      ...newEmployee(42), id: `p${index + 1}`, registration: `000${index + 1}`, name, sector: "Loja",
+      role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED",
+    }));
+    const saved = (employeeId: string, date: string): EscalaAssignment => ({
+      employeeId, date, kind: employeeId === "p2" && date === second ? "ABSENCE" : "DUTY", locked: false,
+    });
+    current.input.assignments = current.input.employees.flatMap(person => dates.map(date => saved(person.id, date)));
+    const source = structuredClone(current);
+    source.input.employees = source.input.employees.slice(0, 2);
+    source.input.assignments = source.input.assignments.filter(day => day.employeeId !== "p3").map(day => ({
+      ...day,
+      kind: day.employeeId === "p1" && day.date !== returnDate ? "ABSENCE" : "DUTY",
+    }));
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+
+    const firstPreview = await POST(scheduleUpload(file, command));
+    expect(firstPreview.status, await firstPreview.clone().text()).toBe(200);
+    const waiting = await firstPreview.json();
+    expect(waiting).toMatchObject({
+      absenceRequests: [{ line: 5, registration: "0001", startDate: first, lastMarkedDate: second }],
+      absenceWarnings: { issues: [{ line: 6, checks: [{ dates: [second] }] }] },
+      missingPeopleWarnings: { general: [{ title: "0003 - Pessoa C" }] },
+    });
+    expect(waiting.preview).toBeUndefined();
+    const beforeConfirmation = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: "0".repeat(64), confirmNewShifts: false }));
+    expect(beforeConfirmation.status).toBe(422);
+
+    const details = [{ line: 5, markedStartDate: first, startDate: first, returnDate, reason: "VACATION" as const }];
+    const reviewed = await POST(scheduleUpload(file, { ...command, absenceConfirmations: details }));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview).toHaveProperty("absenceWarnings");
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+    const apply = { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false } as const;
+    const changed = await POST(scheduleUpload(file, { ...apply, absenceConfirmations: [{ ...details[0], reason: "ABSENCE" }] }));
+    expect(changed.status).toBe(409);
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+    const applied = await POST(scheduleUpload(file, { ...apply, absenceConfirmations: details }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.input.assignments).toEqual(expect.arrayContaining([
+      ...[first, second].map(date => expect.objectContaining({ employeeId: "p1", date, kind: "ABSENCE", absenceSource: "MANUAL", absenceReason: "VACATION" })),
+      saved("p1", returnDate), saved("p2", second), ...dates.map(date => saved("p3", date)),
+    ]));
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  it("grava AF sem retorno da filial vinculada na Base Global e no rascunho pela aplicação autenticada", async () => {
+    const current = scheduleFixture("06"), dates = ["2026-12-14", "2026-12-15"];
+    const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
+      role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" as const };
+    current.input.scheduleWorkbookDates = dates;
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = [employee];
+    current.input.assignments = dates.map(date => ({ employeeId: employee.id, date, kind: "DUTY", locked: false }));
+    current.workforce = { needsSync: false };
+    const source = structuredClone(current);
+    source.input.assignments = source.input.assignments.map(day => ({ ...day, kind: "ABSENCE" }));
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    const workspace = { id: current.id, tenantId: "t1", branchCode: "06", branchName: current.input.branchName,
+      startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status,
+      updatedAt: new Date(current.updatedAt), workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } };
+    workbookDb.escalaWorkspace.findFirst.mockResolvedValue(workspace);
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot: { version: 1,
+      people: [{ branchCode: "06", employee, dismissedFrom: null }], catalogs: [{ branchCode: "06", shifts: current.input.shifts }], absences: [],
+    } });
+    workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+    mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
+
+    const details = [{ line: 5, markedStartDate: dates[0], startDate: "2026-12-13", returnDate: null, reason: "MEDICAL_CERTIFICATE" as const }];
+    const response = await POST(scheduleUpload(file, { ...command, absenceConfirmations: details }));
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    const { preview } = await response.json();
+    const apply = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId,
+      confirmNewShifts: false, absenceConfirmations: details }));
+    expect(apply.status, await apply.clone().text()).toBe(200);
+    expect(workbookDb.escalaWorkforce.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { tenantId: "t1", revision: 6 }, data: { revision: 7, snapshot: expect.objectContaining({ absences: [
+        { registration: "0001", startDate: "2026-12-13", endDate: null, source: "MANUAL", reason: "MEDICAL_CERTIFICATE" },
+      ] }) },
+    });
+    const { workspace: saved } = await apply.json();
+    expect(saved).toMatchObject({ revision: 5, input: { assignments: dates.map(date => ({
+      employeeId: employee.id, date, kind: "ABSENCE", absenceReason: "MEDICAL_CERTIFICATE",
+    })) } });
+    expect(workbookDb.escalaWorkspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      workforceState: { baseRevision: 7, managedAbsenceKeys: dates.map(date => [employee.id, date]), managedEmploymentEnds: [] },
+    }) }));
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  it("mantém o feriado sem abrir lançamento de afastamento se o único AF cai em dia fechado", async () => {
+    const current = scheduleFixture("06"), holiday = "2026-12-25";
+    const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
+      role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" as const };
+    current.input.scheduleWorkbookDates = [holiday];
+    current.input.policy = { ...current.input.policy, calendarMode: "MANUAL", holidayDates: [holiday], closedDates: [holiday], paidHolidayDates: [holiday] };
+    current.input.employees = [employee];
+    current.input.assignments = [{ employeeId: employee.id, date: holiday, kind: "HOLIDAY" }];
+    const source = structuredClone(current);
+    source.input.assignments[0].kind = "ABSENCE";
+    mocks.workspace.mockResolvedValue(current);
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "rest")), command));
+    expect(response.status, await response.clone().text()).toBe(200);
+    const result = await response.json();
+    expect(result.absenceRequests).toBeUndefined();
+    expect(result.preview.markingWarnings.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: expect.stringContaining("não cria afastamento") }),
+    ]));
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -653,9 +756,9 @@ describe("multipart SCHEDULE_XLSX", () => {
     const date = "2026-12-15";
     const original = current.input.shifts[0];
     original.segments = [
-      { kind: "WORK", start: 480, end: 750 },
-      { kind: "BREAK", start: 750, end: 810 },
-      { kind: "WORK", start: 810, end: 1044 },
+      { kind: "WORK", start: 480, end: 780 },
+      { kind: "BREAK", start: 780, end: 840 },
+      { kind: "WORK", start: 840, end: 1044 },
     ];
     current.input.employees = ["0017", "0061"].map((registration, index) => ({
       ...newEmployee(42, original.id), id: `p${index + 1}`, registration, name: `Pessoa sintética ${index + 1}`,
@@ -666,10 +769,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     }));
     const source = structuredClone(current);
     source.input.shifts = [
-      { ...original, id: "s1", segments: [{ kind: "WORK", start: 480, end: 751 },
-        { kind: "BREAK", start: 751, end: 811 }, { kind: "WORK", start: 811, end: 1044 }] },
-      { ...original, id: "s2", segments: [{ kind: "WORK", start: 480, end: 713 },
-        { kind: "BREAK", start: 713, end: 773 }, { kind: "WORK", start: 773, end: 1044 }] },
+      { ...original, id: "s1", segments: [{ kind: "WORK", start: 480, end: 781 },
+        { kind: "BREAK", start: 781, end: 841 }, { kind: "WORK", start: 841, end: 1044 }] },
+      { ...original, id: "s2", segments: [{ kind: "WORK", start: 480, end: 683 },
+        { kind: "BREAK", start: 683, end: 743 }, { kind: "WORK", start: 743, end: 1044 }] },
     ];
     source.input.assignments.forEach((assignment, index) => { assignment.shiftId = source.input.shifts[index].id; });
     mocks.workspace.mockResolvedValue(current);
@@ -684,10 +787,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(error).toMatchObject({ code: "ESCALA_WORKBOOK_CONTENT", message: expect.stringContaining("2 linhas") });
     const { issues } = scheduleWorkbookDiagnosticsSchema.parse(error.details);
     expect(issues.map(({ line, clock, periods, workMinutes }) => ({ line, clock, periods, workMinutes }))).toEqual([
-      { line: 5, clock: ["08:00", "12:31", "13:31", "17:24"], workMinutes: 504,
-        periods: [{ period: "BEFORE", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 }] },
-      { line: 6, clock: ["08:00", "11:53", "12:53", "17:24"], workMinutes: 504,
-        periods: [{ period: "AFTER", start: "12:53", end: "17:24", minutes: 271, maxMinutes: 270 }] },
+      { line: 5, clock: ["08:00", "13:01", "14:01", "17:24"], workMinutes: 504,
+        periods: [{ period: "BEFORE", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 }] },
+      { line: 6, clock: ["08:00", "11:23", "12:23", "17:24"], workMinutes: 504,
+        periods: [{ period: "AFTER", start: "12:23", end: "17:24", minutes: 301, maxMinutes: 300 }] },
     ]);
     expect(JSON.stringify(error)).not.toMatch(/0017|0061|"(?:17|61)"|(?:matrícula|cadastro)\W*(?:17|61)\b|Pessoa sintética/i);
     expect(mocks.save).not.toHaveBeenCalled();

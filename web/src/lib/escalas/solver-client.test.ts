@@ -26,6 +26,7 @@ afterAll(() => rmSync(secretDirectory, { recursive: true }));
 import { solveEscala } from "./solver-client";
 import { dateRange } from "./dates";
 import { validateEscala } from "./validation";
+import { matchesHoursOnlyAssignments } from "./hours-reference";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import * as rosterRefinement from "./roster-refinement";
 import * as rosterQuality from "./roster-quality";
@@ -420,44 +421,75 @@ describe("isolated schedule processor client", () => {
     expect((await solveEscala(input, { preserveImplicitLocks: false })).assignments).toEqual(input.assignments);
   });
 
-  it("restores the original absence source when the HOURS_ONLY worker echoes assignments", async () => {
+  it("restores the original absence source and reason when the HOURS_ONLY worker echoes assignments", async () => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();
     input.generationMode = "HOURS_ONLY";
     input.employees.push({ ...input.employees[0], id: "excluded", registration: "02", planningEnabled: false });
-    const absence = { employeeId: "excluded", date: "2026-11-03", kind: "ABSENCE", absenceSource: "MANUAL", locked: true } as const;
+    const absence = { employeeId: "excluded", date: "2026-11-03", kind: "ABSENCE", absenceSource: "MANUAL", absenceReason: "VACATION", locked: true } as const;
     input.employees[1].history = [{ ...absence, date: "2026-11-01" }];
+    input.employees[1].planningHistory = [{ ...absence, date: "2026-10-31" }];
+    input.employees[1].planningFuture = [{ ...absence, date: "2026-11-09" }];
     input.assignments = [...completeAssignments(), absence];
+    let sent: EscalaInput | undefined;
     vi.stubGlobal("fetch", vi.fn(async (_url: URL, options: RequestInit) => {
-      const sent = JSON.parse(String(options.body)).input as EscalaInput;
-      expect(sent.assignments.at(-1)).toEqual({ employeeId: "excluded", date: "2026-11-03", kind: "ABSENCE", locked: true });
-      expect(sent.employees[1].history[0]).not.toHaveProperty("absenceSource");
-      return Response.json({ status: "FEASIBLE", assignments: sent.assignments, message: "Synthetic", wallTimeSeconds: 1 });
+      const payload = JSON.parse(String(options.body)).input as EscalaInput;
+      sent = payload;
+      return Response.json({ status: "FEASIBLE", assignments: payload.assignments, message: "Synthetic", wallTimeSeconds: 1 });
     }));
     expect((await solveEscala(input, { preserveImplicitLocks: true })).assignments).toEqual(input.assignments);
+    const sentPerson = sent?.employees[1];
+    expect(sent?.assignments.at(-1)).toEqual({ employeeId: "excluded", date: "2026-11-03", kind: "ABSENCE", locked: true });
+    for (const [days, date] of [[sentPerson?.history, "2026-11-01"], [sentPerson?.planningHistory, "2026-10-31"],
+      [sentPerson?.planningFuture, "2026-11-09"]] as const) {
+      expect(days).toMatchObject([{ date, kind: "ABSENCE", locked: true }]);
+      expect(days?.[0]).not.toHaveProperty("absenceSource");
+      expect(days?.[0]).not.toHaveProperty("absenceReason");
+    }
   });
 
-  it("excludes manual absence metadata from the optimizer seed and rejects a fallback that drops its origin", async () => {
+  it.each(["absenceSource", "absenceReason"] as const)("excludes absence metadata from the optimizer seed and rejects a fallback without %s", async field => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();
     input.employees.push({ ...input.employees[0], id: "excluded", registration: "02", planningEnabled: false });
     input.assignments = [...completeAssignments(),
-      { employeeId: "excluded", date: "2026-11-03", kind: "ABSENCE", absenceSource: "MANUAL", locked: true }];
+      { employeeId: "excluded", date: "2026-11-03", kind: "ABSENCE", absenceSource: "MANUAL", absenceReason: "VACATION", locked: false }];
     const refine = vi.spyOn(rosterRefinement, "refineRoster")
       .mockImplementation(value => ({ ...value, assignments: [...value.assignments] }));
     const select = vi.spyOn(rosterQuality, "selectVerifiedRoster")
       .mockImplementation((_old, candidate) => ({ input: { ...candidate, assignments: candidate.assignments.map(
-        ({ absenceSource: _absenceSource, ...day }) => day) }, retainedReference: true }))
+        ({ [field]: _metadata, ...day }) => day) }, retainedReference: true }))
       .mockImplementationOnce((_old, proposal) => ({ input: proposal, retainedReference: false }));
     vi.stubGlobal("fetch", vi.fn(async (_url: URL, options: RequestInit) => {
       const sent = JSON.parse(String(options.body)).input as EscalaInput & { _initialAssignments: EscalaInput["assignments"] };
       expect(sent._initialAssignments.at(-1)).toMatchObject({ kind: "ABSENCE" });
       expect(sent._initialAssignments.at(-1)).not.toHaveProperty("absenceSource");
+      expect(sent._initialAssignments.at(-1)).not.toHaveProperty("absenceReason");
       return Response.json({ status: "FEASIBLE", assignments: sent.assignments, message: "Synthetic", wallTimeSeconds: 1 });
     }));
     try {
       await expect(solveEscala(input)).rejects.toMatchObject({ code: "SOLVER_PROTECTED_RECORD_CHANGED" });
     } finally { select.mockRestore(); refine.mockRestore(); }
+  });
+
+  it("rejects absence metadata inserted in a worker response", async () => {
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const input = fixture();
+    input.assignments = completeAssignments();
+    const first = input.assignments[0];
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "FEASIBLE", message: "Synthetic", wallTimeSeconds: 1,
+      assignments: [{ employeeId: first.employeeId, date: first.date, kind: "ABSENCE", locked: false, absenceReason: "VACATION" }],
+    })));
+    await expect(solveEscala(input)).rejects.toMatchObject({ code: "SOLVER_INVALID_RESPONSE" });
+  });
+
+  it("keeps absence reason protected when recalculating hours on an unlocked roster", () => {
+    const input = fixture();
+    input.generationMode = "HOURS_ONLY";
+    const absence = { employeeId: input.employees[0].id, date: input.startDate, kind: "ABSENCE", absenceReason: "VACATION", locked: false } as const;
+    input.assignments = [absence];
+    expect(matchesHoursOnlyAssignments(input, input)).toBe(true);
+    expect(matchesHoursOnlyAssignments(input, { ...input, assignments: [{ ...absence, absenceReason: undefined }] })).toBe(false);
   });
 
   it("keeps the administrative sector off the private processor payload and restores unchanged saved records", async () => {

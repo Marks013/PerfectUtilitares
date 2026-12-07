@@ -113,13 +113,15 @@ export async function readApiError(
   if (response.status >= 500) return fallback;
   try {
     const body = (await response.json()) as ApiErrorBody | null;
-    if (Array.isArray(body?.details)) {
-      for (const issue of body.details) {
+    const error = body?.error;
+    const nestedDetails = typeof error === "object" && error !== null ? error.details : undefined;
+    for (const details of [nestedDetails, body?.details]) {
+      if (!Array.isArray(details)) continue;
+      for (const issue of details) {
         const detail = messageFromErrorObject(issue);
         if (detail) return detail;
       }
     }
-    const error = body?.error;
     if (typeof error === "string" && error.trim()) return error;
     return messageFromErrorObject(error) ?? fallback;
   } catch {

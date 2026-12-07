@@ -2,10 +2,15 @@
 
 import { ChevronDown, FileSpreadsheet } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
-import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand, type ScheduleWorkbookConflict, type ScheduleWorkbookDiagnostics, type ScheduleWorkbookPreview } from "@/lib/escalas/schedule-workbook-contracts";
+import { addDays, isDate } from "@/lib/escalas/dates";
+import {
+  scheduleWorkbookAbsenceConfirmationSchema, scheduleWorkbookAbsenceRequestSchema, scheduleWorkbookDiagnosticsSchema,
+  type ScheduleWorkbookAbsenceConfirmation, type ScheduleWorkbookAbsenceRequest, type ScheduleWorkbookCommand,
+  type ScheduleWorkbookConflict, type ScheduleWorkbookDiagnostics, type ScheduleWorkbookPreview,
+} from "@/lib/escalas/schedule-workbook-contracts";
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import { buttonClass, Check, controlClass, primaryClass } from "./controls";
+import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
 
@@ -17,7 +22,19 @@ type Props = {
 
 type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
 type ImportError = { message: string; diagnostics?: ScheduleWorkbookDiagnostics };
+type AbsenceDraft = {
+  startDate: string;
+  reason: ScheduleWorkbookAbsenceConfirmation["reason"] | "";
+  returnMode: "" | "DATED" | "OPEN";
+  returnDate: string;
+};
+type AbsenceReview = {
+  requests: ScheduleWorkbookAbsenceRequest[];
+  warnings?: ScheduleWorkbookDiagnostics;
+  missingPeople?: ScheduleWorkbookDiagnostics;
+};
 const optionalDiagnostics = scheduleWorkbookDiagnosticsSchema.optional();
+const absenceRequestsSchema = scheduleWorkbookAbsenceRequestSchema.array().min(1);
 const sourceLabel = {
   FILE: "Planilha",
   RULE: "Regra da escala",
@@ -138,11 +155,91 @@ export function WorkbookCoverageNotice({ diagnostics }: { diagnostics: ScheduleW
   </div>;
 }
 
-export function WorkbookMarkingNotice({ diagnostics, heading = "Linhas sem marcações." }: { diagnostics: ScheduleWorkbookDiagnostics; heading?: string }) {
+export function WorkbookMarkingNotice({ diagnostics, heading = "Linhas sem marcações.", description = "Você pode aplicar a planilha ao rascunho." }: {
+  diagnostics: ScheduleWorkbookDiagnostics; heading?: string; description?: string;
+}) {
   return <div className={styles.stackSmall}>
-    <p role="status"><strong>{heading}</strong>{" "}Você pode aplicar a planilha ao rascunho.</p>
+    <p role="status"><strong>{heading}</strong>{" "}{description}</p>
     <WorkbookDiagnosticsDetails diagnostics={diagnostics} />
   </div>;
+}
+
+function WorkbookRosterNotices({ absences, missingPeople }: { absences?: ScheduleWorkbookDiagnostics; missingPeople?: ScheduleWorkbookDiagnostics }) {
+  return <>
+    {absences && <WorkbookMarkingNotice diagnostics={absences} heading="Afastamentos para conferir."
+      description="Os afastamentos já salvos serão preservados. Confira as diferenças abaixo." />}
+    {missingPeople && <WorkbookMarkingNotice diagnostics={missingPeople} heading="Colaboradores que não vieram na planilha."
+      description="Essas pessoas continuam no rascunho com as marcações já salvas." />}
+  </>;
+}
+
+const absenceKey = (item: ScheduleWorkbookAbsenceRequest) => `${item.line}:${item.startDate}`;
+const absenceDefaults = (item: ScheduleWorkbookAbsenceRequest): AbsenceDraft =>
+  ({ startDate: item.startDate, reason: "", returnMode: "", returnDate: "" });
+
+function absenceConfirmation(item: ScheduleWorkbookAbsenceRequest, draft: AbsenceDraft): ScheduleWorkbookAbsenceConfirmation | undefined {
+  if (!isDate(draft.startDate) || draft.startDate > item.startDate || !draft.reason || !draft.returnMode) return;
+  if (draft.returnMode === "DATED" && (!isDate(draft.returnDate) || draft.returnDate <= item.lastMarkedDate)) return;
+  const validated = scheduleWorkbookAbsenceConfirmationSchema.safeParse({
+    line: item.line, markedStartDate: item.startDate, startDate: draft.startDate,
+    returnDate: draft.returnMode === "DATED" ? draft.returnDate : null, reason: draft.reason,
+  });
+  if (validated.success) return validated.data;
+}
+
+function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange }: {
+  requests: ScheduleWorkbookAbsenceRequest[];
+  drafts: Record<string, AbsenceDraft>;
+  disabled: boolean;
+  reviewed: boolean;
+  onChange: (item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) => void;
+}) {
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, []);
+  return <section className={styles.workbookPreview} aria-labelledby={headingId}>
+    <div>
+      <h3 id={headingId} ref={heading} tabIndex={-1} className={styles.sectionTitle}>Novos afastamentos na planilha</h3>
+      <p className={styles.muted}>{reviewed
+        ? "Os dados conferidos serão salvos ao aplicar. Se mudar algum campo, confira a planilha novamente."
+        : "Preencha o motivo e a previsão de retorno de cada afastamento. Depois selecione Conferir mudanças."}</p>
+    </div>
+    <ul className={styles.workbookIssues}>
+      {requests.map(item => {
+        const draft = drafts[absenceKey(item)] ?? absenceDefaults(item);
+        const firstReturn = addDays(item.lastMarkedDate, 1);
+        const period = item.startDate === item.lastMarkedDate ? `em ${displayDate(item.startDate)}`
+          : `de ${displayDate(item.startDate)} a ${displayDate(item.lastMarkedDate)}`;
+        return <li key={absenceKey(item)}>
+          <fieldset className={styles.formGrid} disabled={disabled}>
+            <legend className={styles.fieldLabel}>Linha {item.line} · {item.registration} - {item.name}</legend>
+            <p className={styles.muted}>Afastamento marcado {period}.</p>
+            <Field label="Início do afastamento" hint={`Até ${displayDate(item.startDate)}, primeira data marcada na planilha.`}>{(fieldId, accessibility) =>
+              <input id={fieldId} {...accessibility} name="absence-start" type="date" className={controlClass} value={draft.startDate} max={item.startDate}
+                required onChange={event => onChange(item, { startDate: event.target.value })} />}
+            </Field>
+            <Field label="Motivo">{(fieldId, accessibility) =>
+              <select id={fieldId} {...accessibility} name="absence-reason" className={controlClass} value={draft.reason} required
+                onChange={event => onChange(item, { reason: event.target.value as AbsenceDraft["reason"] })}>
+                <option value="">Selecione o motivo</option><option value="VACATION">Férias</option><option value="ABSENCE">Falta</option>
+                <option value="MEDICAL_CERTIFICATE">Atestado</option>
+              </select>}
+            </Field>
+            <Field label="Previsão de retorno">{(fieldId, accessibility) =>
+              <select id={fieldId} {...accessibility} name="absence-return-mode" className={controlClass} value={draft.returnMode} required
+                onChange={event => onChange(item, { returnMode: event.target.value as AbsenceDraft["returnMode"] })}>
+                <option value="">Selecione a previsão</option><option value="DATED">Com data prevista</option><option value="OPEN">Sem data prevista</option>
+              </select>}
+            </Field>
+            {draft.returnMode === "DATED" && <Field label="Data prevista de retorno" hint={`A partir de ${displayDate(firstReturn)}, após o último dia marcado.`}>{(fieldId, accessibility) =>
+              <input id={fieldId} {...accessibility} name="absence-return-date" type="date" className={controlClass} min={firstReturn} value={draft.returnDate}
+                required onChange={event => onChange(item, { returnDate: event.target.value })} />}
+            </Field>}
+          </fieldset>
+        </li>;
+      })}
+    </ul>
+  </section>;
 }
 
 export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props) {
@@ -154,15 +251,32 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
   const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
   const [error, setError] = useState<ImportError>();
   const [completed, setCompleted] = useState(false);
+  const [absenceReview, setAbsenceReview] = useState<AbsenceReview>();
+  const [absenceDrafts, setAbsenceDrafts] = useState<Record<string, AbsenceDraft>>({});
   const busy = pending !== undefined;
+  const absenceConfirmations = absenceReview?.requests.flatMap(item => {
+    const confirmation = absenceConfirmation(item, absenceDrafts[absenceKey(item)] ?? absenceDefaults(item));
+    return confirmation ? [confirmation] : [];
+  }) ?? [];
+  const incompleteAbsences = absenceReview !== undefined && absenceConfirmations.length !== absenceReview.requests.length;
   const helpId = `${id}-help`;
   const fileId = `${id}-file`;
   const previewTitleId = `${id}-preview-title`;
   useEffect(() => () => request.current?.abort(), []);
 
+  function editAbsence(item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) {
+    const key = absenceKey(item);
+    setAbsenceDrafts(drafts => ({ ...drafts, [key]: { ...(drafts[key] ?? absenceDefaults(item)), ...patch } }));
+    setPreview(undefined);
+    setConfirmed(false);
+    setError(undefined);
+  }
+
   async function run(action: "PREVIEW" | "APPLY") {
-    if (disabled || busy || request.current || !file || action === "APPLY" && (!preview || preview.newShifts.length && !confirmed)) return;
-    const target = { workspaceId: workspace.id, expectedRevision: workspace.revision };
+    if (disabled || busy || request.current || !file || incompleteAbsences
+      || action === "APPLY" && (!preview || preview.newShifts.length && (preview.registersNewShifts === false || !confirmed))) return;
+    const target = { workspaceId: workspace.id, expectedRevision: workspace.revision,
+      ...(absenceConfirmations.length ? { absenceConfirmations } : {}) };
     const command: ScheduleWorkbookCommand = action === "APPLY" && preview
       ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed }
       : { ...target, action: "PREVIEW" };
@@ -192,6 +306,18 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         return;
       }
       if (action === "PREVIEW") {
+        if (result?.absenceRequests !== undefined) {
+          const requests = absenceRequestsSchema.safeParse(result.absenceRequests);
+          const warnings = optionalDiagnostics.safeParse(result.absenceWarnings);
+          const missingPeople = optionalDiagnostics.safeParse(result.missingPeopleWarnings);
+          if (!requests.success || !warnings.success || !missingPeople.success) throw new Error("Não foi possível exibir os afastamentos da planilha.");
+          setAbsenceReview(previous => {
+            const byMarking = new Map((previous?.requests ?? []).map(item => [absenceKey(item), item]));
+            for (const item of requests.data) byMarking.set(absenceKey(item), item);
+            return { requests: [...byMarking.values()], warnings: warnings.data, missingPeople: missingPeople.data };
+          });
+          return;
+        }
         if (!result?.preview?.previewId || !Array.isArray(result.preview.newShifts) || !Array.isArray(result.preview.fixed)
           || !Array.isArray(result.preview.dateRanges) || !result.preview.dateRanges.length) {
           setError({ message: workbookFailureMessage(action) });
@@ -201,14 +327,17 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
         const markings = optionalDiagnostics.safeParse(result.preview.markingWarnings);
         const holidayRests = optionalDiagnostics.safeParse(result.preview.holidayRestWarnings);
-        if (!issues.success || !coverage.success || !markings.success || !holidayRests.success) {
+        const absences = optionalDiagnostics.safeParse(result.preview.absenceWarnings);
+        const missingPeople = optionalDiagnostics.safeParse(result.preview.missingPeopleWarnings);
+        if (!issues.success || !coverage.success || !markings.success || !holidayRests.success || !absences.success || !missingPeople.success) {
           setError({ message: "Não foi possível mostrar os avisos. Clique em “Conferir mudanças” para tentar novamente." });
           return;
         }
         setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data,
-          markingWarnings: markings.data, holidayRestWarnings: holidayRests.data });
+          markingWarnings: markings.data, holidayRestWarnings: holidayRests.data, absenceWarnings: absences.data,
+          missingPeopleWarnings: missingPeople.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
-        setCompleted(true); setPreview(undefined); onApplied();
+        setCompleted(true); setPreview(undefined); setAbsenceReview(undefined); setAbsenceDrafts({}); onApplied();
       } else {
         setPreview(undefined); setConfirmed(false);
         setError({ message: workbookFailureMessage(action) });
@@ -224,7 +353,10 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
     }
   }
 
-  return <details className={styles.workbookImport}>
+  const checkButton = <button type="button" className={buttonClass} disabled={disabled || busy || !file || completed || incompleteAbsences}
+    onClick={() => void run("PREVIEW")}>Conferir mudanças</button>;
+
+  return <details className={styles.workbookImport} aria-busy={busy}>
     <summary className={styles.workbookToggle}>
       <FileSpreadsheet size={20} aria-hidden="true" />
       <span>Importar escala do Excel</span>
@@ -240,20 +372,23 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
             aria-describedby={helpId} disabled={disabled || busy} onChange={event => {
               const next = event.target.files?.[0];
               setPreview(undefined); setConfirmed(false); setCompleted(false);
+              setAbsenceReview(undefined); setAbsenceDrafts({});
               if (next && (!next.name.toLowerCase().endsWith(".xlsx") || next.size > 512 * 1024)) {
                 event.currentTarget.value = "";
                 setFile(undefined); setError({ message: "Escolha um arquivo XLSX de até 512 KB." });
               } else { setFile(next); setError(undefined); }
             }} />
         </div>
-        <button type="button" className={buttonClass} disabled={disabled || busy || !file || completed} onClick={() => void run("PREVIEW")}>
-          Conferir mudanças
-        </button>
+        {!absenceReview && checkButton}
       </div>
       {disabled && <p className={styles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
       {pending && <p className={styles.feedbackText} role="status">{pending === "APPLY" ? "Aplicando ao rascunho…" : "Conferindo a planilha…"}</p>}
       {error && <WorkbookError {...error} />}
       {completed && <p className={`${styles.feedback} ${styles.feedbackSuccess}`} role="status">Planilha aplicada ao rascunho.</p>}
+      {absenceReview && <WorkbookAbsenceReview requests={absenceReview.requests} drafts={absenceDrafts}
+        disabled={disabled || busy} reviewed={Boolean(preview)} onChange={editAbsence} />}
+      {!preview && absenceReview && <div className={styles.actions}>{checkButton}</div>}
+      {!preview && absenceReview && <WorkbookRosterNotices absences={absenceReview.warnings} missingPeople={absenceReview.missingPeople} />}
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>
           <h3 id={previewTitleId} className={styles.sectionTitle}>Prévia da importação</h3>
@@ -283,6 +418,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         </div>}
         {preview.markingWarnings && <WorkbookMarkingNotice diagnostics={preview.markingWarnings} />}
         {preview.holidayRestWarnings && <WorkbookMarkingNotice diagnostics={preview.holidayRestWarnings} heading="Folgas preservadas na semana do feriado." />}
+        <WorkbookRosterNotices absences={preview.absenceWarnings} missingPeople={preview.missingPeopleWarnings} />
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         {preview.coverageWarnings && <WorkbookCoverageNotice diagnostics={preview.coverageWarnings} />}
         <div className={styles.workbookFooter}>

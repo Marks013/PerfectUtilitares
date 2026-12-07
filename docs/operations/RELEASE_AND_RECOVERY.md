@@ -11,7 +11,17 @@
 
 ## Antes de implantar
 
-No checkout autorizado e limpo, mantenha o override operacional do PostgreSQL e prepare o PostgreSQL **isolado** e as imagens de teste da revisão candidata. Confira `AGENTS.md` e execute a qualidade integral **uma única vez**. Além da imagem de Solver do perfil, prepare as duas imagens PDF:
+No checkout autorizado, limpo e já na revisão final, mantenha o override operacional do PostgreSQL. Use a versão de Node de `web/.nvmrc` em uma sessão isolada; não altere o Node padrão do servidor. Confira capacidade de disco, memória e disponibilidade do ambiente descartável antes de criar imagens ou iniciar a suíte.
+
+Reserve um PostgreSQL exclusivamente para esta validação. A imagem exata consta em [release-test-postgres.mjs](../../web/scripts/release-test-postgres.mjs). O contêiner exige uma rede dedicada (`perfectutilitares-release-net-<nonce>`), nome `perfectutilitares-release-pg-<nonce>`, label `com.perfectutilitares.release-test=<nonce>`, armazenamento de dados em tmpfs, nenhuma porta publicada e verificação de saúde ativa. Use um nonce hexadecimal de 16 caracteres, banco `perfectutilitares_release_test`, usuário `release_quality` e senha descartável forte, sem registrar credenciais. Nunca use o serviço `db` do Compose de produção ou outro banco persistente.
+
+Em `web/`, selecione o ID completo do contêiner autorizado, mantendo o identificador para o consumo do comprovante. Por exemplo, com `release_test_postgres_container` já apontando para esse contêiner:
+
+```sh
+export ESCALAS_RELEASE_POSTGRES_ID="$(docker inspect --type container --format '{{.Id}}' "$release_test_postgres_container")"
+```
+
+Prepare a imagem do Solver da revisão candidata e informe seu ID em `E2E_ESCALAS_SOLVER_IMAGE`. Confira `AGENTS.md`; prepare as duas imagens PDF e execute a qualidade integral **uma única vez**:
 
 ```sh
 release_sha="$(git rev-parse HEAD)"
@@ -24,9 +34,11 @@ export E2E_PDF_OFFICE_SANDBOX_IMAGE="$(docker image inspect --format '{{.Id}}' "
 npm run quality
 ```
 
-O recibo local da qualidade vale 24 horas. Ele vincula conteúdo, runtime e o ID da imagem Office escaneada e usada no E2E. Preserve a imagem e o perfil da execução (sem copiar credenciais), inclusive o ID exportado acima. Execute **um único** `npm run docker:deploy`, que constrói App, worker PDF, Solver e migrador e promove a **mesma** imagem Office já aprovada, sem reconstruí-la. O sandbox precisa ficar saudável na revisão e imagem esperadas antes da atualização do app e do worker. O smoke do script confirma acesso ao socket a partir do worker. Faça também smoke funcional DOCX/XLSX com dados sintéticos. Nunca substituir uma imagem aprovada por outra com apenas o mesmo rótulo de commit.
+O recibo local da qualidade vale 24 horas. Ele vincula o commit, o conteúdo, o runtime, a seleção do PostgreSQL isolado e o ID da imagem Office escaneada e usada no E2E. Preserve a imagem e o perfil da execução (sem copiar credenciais), inclusive os IDs exportados acima. Execute **um único** `npm run docker:deploy`, que constrói App, worker PDF, Solver e migrador e promove a **mesma** imagem Office já aprovada, sem reconstruí-la. O sandbox precisa ficar saudável na revisão e imagem esperadas antes da atualização do app e do worker. O smoke do script confirma acesso ao socket a partir do worker. Faça também smoke funcional DOCX/XLSX com dados sintéticos. Nunca substituir uma imagem aprovada por outra com apenas o mesmo rótulo de commit.
 
 Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema antes de alterações de banco.
+
+Escalas: o lançamento de afastamentos pelo XLSX grava motivos opcionais no rascunho e, quando vinculado, na Base Global. Após a primeira gravação, não restaure imagens anteriores a `bdb1d51`: elas rejeitam o formato. A revisão `bdb1d51` permite consultar esses registros em contingência, mas não é uma versão segura para editar ou reprojetar afastamentos com motivo. Para retomar essas escritas após um incidente, use uma revisão que preserve o motivo tanto na edição quanto na projeção da Base Global.
 
 O migrador da publicação aplica o esquema. Execute a carga inicial somente na
 [primeira instalação com banco novo](../../web/DEPLOY_ORACLE_UBUNTU.md#publicar).

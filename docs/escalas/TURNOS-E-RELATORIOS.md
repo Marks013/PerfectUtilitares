@@ -26,7 +26,7 @@ Para trocar um turno, selecione a pessoa, o código e as datas inicial/final. Co
 
 Fora da vigência, continuam as opções de base. Salvar, reabrir ou reimportar deve conservar origem e decisões manuais; alteração de vigência muda o fingerprint e exige conferência da revisão. No contrato interno, `manualShiftByDate` deriva de `manualShiftOverrides`; `shiftIds` contém somente a base. Um turno exclusivamente manual não pode ampliar as opções de outras datas. Limites operacionais continuam obrigatórios.
 
-Cada trecho contínuo de trabalho dos horários novos, alterados ou propostos em Escalas tem limite de **4h30**. Somente um intervalo não remunerado separa os trechos; dividir o trabalho em marcações contíguas ou incluir uma pausa remunerada não reinicia a contagem. A regra é comum ao catálogo, à importação de planilhas e ao Solver. Ela não muda as regras de intervalo para jornadas reduzidas nem reescreve uma referência histórica já cadastrada.
+Cada trecho contínuo de trabalho dos horários novos, alterados ou propostos em Escalas tem limite de **5h**. Somente um intervalo não remunerado separa os trechos; dividir o trabalho em marcações contíguas ou incluir uma pausa remunerada não reinicia a contagem. A regra é comum ao catálogo, à importação de planilhas e ao Solver. Ela não muda as regras de intervalo para jornadas reduzidas, o regime misto de 42h nem as referências históricas já cadastradas.
 
 ## Exportar os dois TXT
 

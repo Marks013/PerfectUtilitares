@@ -3,7 +3,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { addDays, dateRange, isDate } from "./dates";
 import { EscalaError } from "./errors";
 import { escalaEmployeeSchema, escalaInputSchema } from "./schema";
-import { escalaAbsenceReasons } from "./types";
+import { escalaAbsenceReasons, type EscalaAbsenceReason } from "./types";
 
 const date = z.string().refine(isDate, "Informe uma data real no formato AAAA-MM-DD");
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
@@ -29,6 +29,8 @@ const personSchema = z.strictObject({
   }
 });
 
+export type WorkforceAbsenceReason = EscalaAbsenceReason;
+
 const absenceSchema = z.strictObject({
   registration,
   startDate: date,
@@ -42,6 +44,34 @@ const absenceSchema = z.strictObject({
 type Absence = z.output<typeof absenceSchema>;
 type AbsenceKey = Pick<Absence, "registration" | "startDate">;
 const absenceKey = (item: AbsenceKey) => JSON.stringify([item.registration, item.startDate]);
+
+/** A confirmed workbook can add records. Existing events keep their provenance. */
+export function addWorkbookWorkforceAbsences(snapshot: EscalaWorkforceSnapshot, records: readonly Omit<Absence, "source">[]) {
+  const registrations = new Map<string, Absence[]>();
+  for (const event of snapshot.absences) {
+    const entries = registrations.get(event.registration) ?? [];
+    entries.push(event);
+    registrations.set(event.registration, entries);
+  }
+  const added: Absence[] = [];
+  for (const record of records) {
+    const parsed = absenceSchema.safeParse({ ...record, source: "MANUAL" });
+    if (!parsed.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_ABSENCE", "Informe início, término e motivo válidos para o afastamento.");
+    const item = parsed.data;
+    const entries = registrations.get(item.registration) ?? [];
+    const overlaps = entries.filter(event => (event.endDate === null || item.startDate <= event.endDate)
+      && (item.endDate === null || event.startDate <= item.endDate));
+    if (overlaps.length === 1 && overlaps[0].startDate === item.startDate && overlaps[0].endDate === item.endDate
+      && (item.reason === undefined || overlaps[0].reason === item.reason)) continue;
+    if (overlaps.length) throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE",
+      `O afastamento iniciado em ${item.startDate.split("-").reverse().join("/")} se sobrepõe a outro registro, ou tem motivo diferente. Confira na Base Global.`);
+    entries.push(item);
+    registrations.set(item.registration, entries);
+    added.push(item);
+  }
+  if (snapshot.absences.length + added.length > 100_000) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_CHANGE", "A Base Global atingiu o limite de afastamentos.");
+  return { snapshot: added.length ? { ...snapshot, absences: [...snapshot.absences, ...added] } : snapshot, added };
+}
 export const maxEscalaWorkforcePeople = 10_000;
 
 export const escalaWorkforceSnapshotSchema = z.strictObject({
@@ -219,6 +249,7 @@ export function projectEscalaWorkforceDraft(
     ? person.employee : { ...person.employee, activeUntil: addDays(person.dismissedFrom, -1) });
   const peopleByRegistration = new Map(employees.map(employee => [employee.registration, employee]));
   const absenceDates = new Map<string, Set<string>>();
+  const absenceReasons = new Map<string, Map<string, EscalaAbsenceReason | null>>();
   for (const absence of snapshot.absences) {
     const employee = peopleByRegistration.get(absence.registration);
     if (!employee) continue;
@@ -226,8 +257,16 @@ export function projectEscalaWorkforceDraft(
     const upper = [endDate, employee.activeUntil ?? endDate, absence.endDate ?? endDate].sort()[0];
     if (lower > upper) continue;
     const dates = absenceDates.get(absence.registration) ?? new Set<string>();
-    for (const day of dateRange(lower, upper)) dates.add(day);
+    for (const day of dateRange(lower, upper)) {
+      dates.add(day);
+      if (!absence.reason) continue;
+      const reasons = absenceReasons.get(absence.registration) ?? new Map<string, EscalaAbsenceReason | null>();
+      const prior = reasons.get(day);
+      reasons.set(day, prior === undefined || prior === absence.reason ? absence.reason : null);
+      absenceReasons.set(absence.registration, reasons);
+    }
     absenceDates.set(absence.registration, dates);
   }
-  return { employees, shifts: snapshot.catalogs.find(catalog => catalog.branchCode === branch)?.shifts ?? [], absenceDates };
+  return { employees, shifts: snapshot.catalogs.find(catalog => catalog.branchCode === branch)?.shifts ?? [], absenceDates,
+    ...(absenceReasons.size ? { absenceReasons } : {}) };
 }

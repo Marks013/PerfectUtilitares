@@ -47,11 +47,19 @@ describe("workforce panel", () => {
     await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ rowCount: 2, recordsByBranch, ignoredAttendanceRows: 3 });
   });
 
-  it("reads only the selected branch without copying reports or reasons to fields used by the UI", async () => {
+  it("reads only the selected branch and discards free-text reasons", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ ...snapshot, absences: [{ ...absence, reason: "privado" }] }));
     vi.stubGlobal("fetch", fetch);
     await expect(readWorkforce("2", signal)).resolves.toEqual(snapshot);
     expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/escalas/workforce?branchCode=02", { signal, cache: "no-store" });
+  });
+
+  it("keeps a known absence category from the workbook", async () => {
+    const record = { ...absence, reason: "MEDICAL_CERTIFICATE", diagnosis: "privado" };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ...snapshot, absences: [record] })));
+    await expect(readWorkforce("02", signal)).resolves.toEqual({
+      ...snapshot, absences: [{ ...absence, reason: "MEDICAL_CERTIFICATE" }],
+    });
   });
 
   it("reads the sex and admission date for manual editing and sends those fields when creating or updating a person", async () => {

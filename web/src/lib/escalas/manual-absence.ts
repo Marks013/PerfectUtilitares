@@ -25,7 +25,13 @@ function updateDraftAbsence(input: EscalaInput, command: Extract<EscalaAbsenceCo
     throw new EscalaError(409, "ESCALA_ABSENCE_CHANGED", "O afastamento original mudou. Reabra o rascunho e confira o intervalo.");
   if (startDate === previousStartDate && endDate === previousEndDate)
     return { input, changedDates: new Set<string>(), registration: removed.registration };
+  const reasons = new Set(input.assignments.filter(day => day.employeeId === employeeId && removed.changedDates.has(day.date))
+    .map(day => day.absenceReason));
+  if (reasons.size > 1) throw new EscalaError(409, "ESCALA_ABSENCE_CHANGED", "Este intervalo contém afastamentos com motivos diferentes. Edite cada período separadamente.");
+  const [reason] = reasons;
   const added = changeDraftAbsence(removed.input, { action: "ADD_ABSENCE", employeeId, startDate, endDate }, administrator, "reject");
+  if (reason) added.input = { ...added.input, assignments: added.input.assignments.map(day =>
+    day.employeeId === employeeId && added.changedDates.has(day.date) ? { ...day, absenceReason: reason } : day) };
   return { ...added, changedDates: new Set([...removed.changedDates, ...added.changedDates]) };
 }
 

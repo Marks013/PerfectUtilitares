@@ -265,9 +265,11 @@ class ModelRuleTests(unittest.TestCase):
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["_simulation"] = True
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
-        too_long = {"id": "unsplit", "name": "Sem intervalo",
-                    "segments": [{"start": 480, "end": 751, "kind": "WORK"}]}
-        self.assertFalse(admissible(too_long, policy, "2026-11-02"))
+        unsplit = {"id": "unsplit", "name": "Sem intervalo",
+                   "segments": [{"start": 480, "end": 780, "kind": "WORK"}]}
+        self.assertTrue(admissible(unsplit, policy, "2026-11-02"))
+        unsplit["segments"][0]["end"] = 781
+        self.assertFalse(admissible(unsplit, policy, "2026-11-02"))
         # Six work hours remain eligible for simulation with two blocks and an unpaid gap.
         shift["segments"] = [{"start": 480, "end": 750, "kind": "WORK"},
                              {"start": 750, "end": 760, "kind": "BREAK"},
@@ -281,7 +283,7 @@ class ModelRuleTests(unittest.TestCase):
 
     def test_block_limit_with_real_meal_and_adjacent_paid_segments(self):
         policy = fixture()["policy"]
-        for length, allowed in ((270, True), (271, False)):
+        for length, allowed in ((300, True), (301, False)):
             with self.subTest(length=length):
                 end = 480 + length
                 parts = [{"start": 480, "end": 720, "kind": "WORK"},

@@ -1,4 +1,3 @@
-import { operationalEscalaInput } from "./eligibility";
 import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -9,11 +8,10 @@ import { validateEscala, validateSavedEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
 import { compareBranches } from "./order";
-import { addDays, dayOfWeek, monthBounds, visibleDates } from "./dates";
+import { addDays, dayOfWeek, monthBounds, operationalDates, visibleDates } from "./dates";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
 import { isDecember2026Cutover } from "./planning-calendar";
 import { excludeSupersededDecemberDrafts } from "./active-december-drafts";
-import { fixedBoundaryReservations } from "./boundary";
 import { publishedPlanningContext } from "./continuity";
 import { planningContext } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
@@ -22,7 +20,7 @@ import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protecti
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "./employee-removal";
-import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "./types";
+import type { EscalaInput, EscalaWorkspace } from "./types";
 import { storeClosingLabel, storeClosingMinutes, workAfterStoreClosing } from "./store-hours";
 import { manualAssignmentIssues, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { lockEscalaAccess, requireEscalaCapability } from "./access";
@@ -49,6 +47,9 @@ import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest-configur
 import { refreshInformationalCoverage } from "./automatic-coverage";
 import { materializeFpre136References } from "./fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
+import { publishedDayIndex } from "./publication-day-index";
+import { assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
+  verifyWorkbookWorkforceAbsences, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
 
 function actorProvenance(actor: EscalaActor) {
   return actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
@@ -351,33 +352,6 @@ export async function validateEscalaOperational(actor: EscalaActor, id: string, 
   return validateSavedEscala(materializeManualShiftOverrides(input));
 }
 
-type PublishedDay = { date: string; signature: string; scheduled: boolean };
-
-function publishedDayIndex(rawInput: EscalaInput, firstDate: string, lastDate: string) {
-  const input = operationalEscalaInput(rawInput);
-  const employees = new Map(input.employees.map((person) => [person.id, person]));
-  const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
-  const records = new Map<string, PublishedDay>();
-  const register = (assignment: EscalaAssignment, scheduled: boolean, reservation = false) => {
-    const person = employees.get(assignment.employeeId);
-    if (!person || assignment.date < firstDate || assignment.date > lastDate || assignment.date < person.activeFrom
-      || (person.activeUntil && assignment.date > person.activeUntil)) return;
-    const key = JSON.stringify([person.registration, assignment.date]);
-    const segments = assignment.kind === "WORK" ? shifts.get(assignment.shiftId ?? "")?.segments.map((segment) => [segment.start, segment.end, segment.kind]) : undefined;
-    // IDs, display names and lock flags do not change the employee's actual scheduled periods.
-    const signature = JSON.stringify([assignment.kind, ...(segments ? [segments] : [])]);
-    if (records.has(key)) {
-      if (reservation) return;
-      throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Há mais de um vínculo ou registro para a mesma matrícula em ${assignment.date}. Confira a identificação antes de publicar.`);
-    }
-    records.set(key, { date: assignment.date, signature, scheduled });
-  };
-  input.assignments.forEach((assignment) => { register(assignment, true); });
-  input.employees.forEach((person) => { person.history.forEach((assignment) => { register(assignment, false); }); });
-  fixedBoundaryReservations(input).forEach((assignment) => { register(assignment, true, true); });
-  return records;
-}
-
 async function preservePublishedContinuity(tx: Prisma.TransactionClient, actor: EscalaActor, id: string, input: EscalaInput) {
   // executeRaw discards SELECT result fields; pg_advisory_xact_lock's void value is never deserialized.
   const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, input.branchCode])}`;
@@ -434,6 +408,8 @@ const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBa
 type ScheduleWorkbookSave = {
   bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
   audit: { people: number; restChanges: number; clockChanges: number; legacyPrefix?: { cleared: number; protected: number } };
+  workforceAbsences?: WorkbookWorkforceAbsenceIntent;
+  localAbsences?: readonly WorkbookAbsenceEvent[];
 };
 
 export async function saveEscala(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput, publish = false,
@@ -444,6 +420,11 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   assertRevision(current, expectedRevision);
   const workbook = options.scheduleWorkbook;
   if (workbook && (publish || Object.keys(options).length !== 1)) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "A planilha só pode alterar um rascunho.");
+  const managedWorkbook = workbook?.workforceAbsences;
+  if (managedWorkbook && workbook?.localAbsences?.length) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "Use a Base Global para todos os afastamentos desta planilha.");
+  const localWorkbook = workbook?.localAbsences?.length
+    ? prepareLocalWorkbookAbsences(current.input, workbook.localAbsences, operationalDates(input), actor.admin) : undefined;
+  if (workbook && !managedWorkbook) assertWorkbookAbsenceProjection(localWorkbook?.input ?? current.input, input);
   if (!workbook && (input.scheduleWorkbookLegacyPrefixOmitted !== current.input.scheduleWorkbookLegacyPrefixOmitted
     || stableEscalaJson(input.scheduleWorkbookDates) !== stableEscalaJson(current.input.scheduleWorkbookDates))) {
     throw new EscalaError(409, "ESCALA_WORKBOOK_PERIOD", "Reabra o rascunho antes de editar os dias da planilha.");
@@ -465,7 +446,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     await requireEscalaCapability(actor, "employee.manage", current.input.branchCode);
     if (current.status !== "DRAFT" || publish || Object.keys(options).length !== 1 || stableEscalaJson(absence.input) !== stableEscalaJson(input))
       throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O lançamento deve alterar somente os afastamentos indicados no rascunho.");
-  } else if (options.adminImport?.audit.purpose !== "ABSENCES") preserveManualAbsences(current.input, input);
+  } else if (options.adminImport?.audit.purpose !== "ABSENCES" && !localWorkbook && !managedWorkbook) preserveManualAbsences(current.input, input);
   const removal = options.serverRemoval;
   if (removal) {
     await requireEscalaCapability(actor, "employee.manage", current.input.branchCode);
@@ -495,7 +476,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   if (!actor.admin) {
     if (approvalId) await loadEscalaApproval(actor, approvalId, prisma, current.input);
     if (options.proposalProof) verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current), input);
-    if (workbook) assertEscalaProtectedAssignments(current.input, input);
+    if (workbook) {
+      if (!managedWorkbook) assertEscalaProtectedAssignments(localWorkbook?.input ?? current.input, input);
+    }
     else if (!options.serverEnrollment && !removal && !absence) fixedRestChanged = assertEscalaOperationalInput(current.input, input,
       ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission(context, capability).allowed), Boolean(options.proposalProof), options.catalogIntent,
       canUnlock, manualEdits);
@@ -576,6 +559,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const updatedAt = new Date();
   let restHiddenEmployeeIds: string[] = [];
   let officialFpre136EmployeeIds: string[] | undefined;
+  let workbookWorkforce: EscalaWorkspace["workforce"];
   await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
@@ -584,20 +568,32 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, tx);
       await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode, tx);
     }
-    const workforce = await checkWorkforceWrite(tx, actor.tenantId, current, rawInput, {
+    if (workbook) for (const capability of workbookCapabilities) await requireEscalaCapability(actor, capability, input.branchCode, tx);
+    const projected = managedWorkbook ? await verifyWorkbookWorkforceAbsences(tx, actor, current, rawInput, managedWorkbook) : undefined;
+    const workforceInput = projected ? { ...rawInput, assignments: rawInput.assignments.filter(day => !projected.addedKeys.has(assignmentKey(day))) } : rawInput;
+    const workforce = await checkWorkforceWrite(tx, actor.tenantId, current, workforceInput, {
       legacyTeamWrite: Boolean(options.adminImport || options.serverEnrollment || removal), absenceCommand: options.manualAbsence,
     });
+    if (localWorkbook && workforce) throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "A filial tem Base Global vinculada. Confira a planilha novamente.");
     if (fixedRestChanged) await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
     if (options.adminImport) {
       await requireEscalaCapability(actor, "import.manage", undefined, tx);
       await options.adminImport.verify(tx, current, rawInput);
     }
     if (workbook) {
-      for (const capability of workbookCapabilities) await requireEscalaCapability(actor, capability, input.branchCode, tx);
+      if (projected && !actor.admin) assertEscalaProtectedAssignments(projected.input, rawInput);
+      for (const edit of localWorkbook?.edits ?? []) await assertNoPublishedAbsenceChanges(tx, actor.tenantId, id, current.input, edit);
       input = await workbook.bind(tx, input);
+      assertWorkbookAbsenceProjection(projected?.input ?? localWorkbook?.input ?? current.input, input);
       validation = validateSavedEscala(input);
     }
-    if (!publish && workforce) officialFpre136EmployeeIds = confirmedFpre136EmployeeIds(input, workforce.snapshot);
+    if (!publish && workforce) officialFpre136EmployeeIds = confirmedFpre136EmployeeIds(input, projected?.snapshot ?? workforce.snapshot);
+    if (projected) {
+      const hidden = openEndedAbsenceEmployeeIds(input, projected.snapshot);
+      const { openEndedAbsenceEmployeeIds: _oldOpenAbsences, ...previousWorkforce } = current.workforce ?? { needsSync: false };
+      workbookWorkforce = { ...previousWorkforce, needsSync: false, officialFpre136EmployeeIds,
+        ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };
+    }
     await assertManualCatalogSelections(actor, input, current.input, tx, Boolean(workbook));
     if (absence) {
       await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
@@ -637,9 +633,11 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       if (!latest) throw new EscalaError(409, "ESCALA_STALE_REVISION", "Esta escala foi alterada por outra pessoa. Recarregue a versão atual antes de continuar.");
       return;
     }
+    if (projected) await persistWorkbookWorkforceAbsences(tx, actor, input.branchCode, projected);
     const updated = await tx.escalaWorkspace.updateMany({
       where: { id, tenantId: actor.tenantId, revision: expectedRevision },
-      data: { revision, status, branchName: input.branchName, updatedAt },
+      data: { revision, status, branchName: input.branchName, updatedAt,
+        ...(projected ? { workforceState: projected.state as Prisma.InputJsonValue } : {}) },
     });
     if (updated.count !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "Esta escala foi alterada por outra pessoa. Recarregue a versão atual antes de continuar.");
     await tx.escalaRevision.create({ data: { tenantId: actor.tenantId, workspaceId: id, revision, status,
@@ -653,7 +651,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision, previousRevision: expectedRevision, employeeCount: input.employees.length,
         approvedPolicyVersionId: approvalId, approvalInvalidated: Boolean(current.approvedPolicyVersionId && !approvalId),
         ...(options.adminImport ? { adminImport: options.adminImport.audit } : {}),
-        ...(workbook ? { importedScheduleWorkbook: workbook.audit } : {}),
+        ...(workbook ? { importedScheduleWorkbook: { ...workbook.audit,
+          ...(projected?.added.length ? { workforceAbsences: projected.added.length } : {}),
+          ...(localWorkbook?.edits.length ? { localAbsences: localWorkbook.edits.length } : {}) } } : {}),
         ...(absence ? { manualAbsence: { ...options.manualAbsence, changedDays: absence.changedDates.size } } : {}),
         ...(removal ? { removedEmployeeId: removal.employeeId } : {}),
         ...(options.serverEnrollment ? { employeeId: options.serverEnrollment.employeeId, regimeModelId: options.serverEnrollment.regimeModelId } : {}) } } });
@@ -662,7 +662,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const { workforce: draftWorkforce, ...metadata } = current;
   const workforce = publish
     ? (restHiddenEmployeeIds.length ? { needsSync: false, openEndedAbsenceEmployeeIds: restHiddenEmployeeIds } : undefined)
-    : draftWorkforce && { ...draftWorkforce, officialFpre136EmployeeIds };
+    : workbookWorkforce ?? (draftWorkforce && { ...draftWorkforce, officialFpre136EmployeeIds });
   return { ...metadata, revision, status, input, validation, approvedPolicyVersionId: approvalId,
     updatedAt: updatedAt.toISOString(), ...(workforce ? { workforce } : {}) } as EscalaWorkspace;
 }

@@ -114,7 +114,7 @@ describe("round trip do XLSX de planejamento", () => {
     expect(plan.input.assignments).toEqual(target.input.assignments);
     expect(plan.markingWarnings).toEqual(expect.arrayContaining([
       expect.objectContaining({ message: expect.stringContaining("15/12/2026: ENC só vale") }),
-      expect.objectContaining({ message: expect.stringContaining("16/12/2026: AF não lança") }),
+      expect.objectContaining({ message: expect.stringContaining("16/12/2026: O AF não corresponde") }),
       expect.objectContaining({ message: expect.stringContaining("17/12/2026: FE não cria") }),
       expect.objectContaining({ message: expect.stringContaining("18/12/2026: FV não altera") }),
     ]));
@@ -542,29 +542,29 @@ describe("round trip do XLSX de planejamento", () => {
 
     const second = { ...source.input.employees[0], registration: "0002", id: "person-2" };
     source.input.employees.push(second);
-    const long = ["09:00", "13:31", "14:31", "18:24"] as const;
+    const long = ["09:00", "14:01", "15:01", "18:24"] as const;
     const clocks = new Map(visibleDates(source.input).map(date => [date, long]));
     rows = [{ ...rows[0], clocks }, { ...rows[0], registration: "0002", line: 6, clocks }];
     expect(() => planScheduleWorkbook(source.input, rows, new Map()))
       .toThrow(expect.objectContaining({
-        message: expect.stringContaining("2 linhas com mais de 04:30 no mesmo período"),
+        message: expect.stringContaining("2 linhas com mais de 05:00 no mesmo período"),
         details: { issues: [rows[0].line, 6].map(line => ({
           line, message: expect.any(String), clock: long, workMinutes: 504,
-          periods: [{ period: "BEFORE", start: "09:00", end: "13:31", minutes: 271, maxMinutes: 270 }],
+          periods: [{ period: "BEFORE", start: "09:00", end: "14:01", minutes: 301, maxMinutes: 300 }],
         })) },
       }));
   });
 
   it.each([
-    { marks: ["08:00", "12:31", "13:31", "18:02"] as const, periods: [
-      { period: "BEFORE", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
-      { period: "AFTER", start: "13:31", end: "18:02", minutes: 271, maxMinutes: 270 },
+    { marks: ["08:00", "13:01", "14:01", "19:02"] as const, periods: [
+      { period: "BEFORE", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 },
+      { period: "AFTER", start: "14:01", end: "19:02", minutes: 301, maxMinutes: 300 },
     ] },
-    { marks: ["08:00", "10:20", "10:20", "12:31"] as const, periods: [
-      { period: "CONTINUOUS", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+    { marks: ["08:00", "10:20", "10:20", "13:01"] as const, periods: [
+      { period: "CONTINUOUS", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 },
     ] },
-    { marks: ["08:00", "12:31", "00:00", "00:00"] as const, periods: [
-      { period: "CONTINUOUS", start: "08:00", end: "12:31", minutes: 271, maxMinutes: 270 },
+    { marks: ["08:00", "13:01", "00:00", "00:00"] as const, periods: [
+      { period: "CONTINUOUS", start: "08:00", end: "13:01", minutes: 301, maxMinutes: 300 },
     ] },
   ])("detalha todos os trechos excedentes de $marks sem descontar um intervalo inexistente", async ({ marks, periods }) => {
     const source = fixture();
@@ -928,6 +928,35 @@ describe("round trip do XLSX de planejamento", () => {
     expect(selected).not.toBe(original.id);
     expect(plan.input.shifts.find(shift => shift.id === selected)?.segments).toEqual([{ start: 480, end: 720, kind: "WORK" }]);
     expect(plan.input.assignments.find(day => day.date === secondDate)?.shiftId).toBe(selected);
+  });
+
+  it.each([{ legacy: false, locked: false }, { legacy: true, locked: false }, { legacy: false, locked: true }])
+  ("troca o horário reduzido em recorte com horário manual anterior (modelo antigo=$legacy, bloqueado=$locked)", async ({ legacy, locked }) => {
+    const target = fixture(), day = "2026-12-16";
+    const before = "2026-12-15", after = "2026-12-17";
+    const original = target.input.shifts[0];
+    original.segments = [{ start: 420, end: 660, kind: "WORK" }];
+    target.input.employees[0] = withManualShiftOverride(target.input.employees[0], { catalogCode: null, shiftId: original.id,
+      markings: ["07:00", "11:00", "00:00", "00:00"], effectiveFrom: before, effectiveUntil: after });
+    target.input.assignments = target.input.assignments.map(item => item.date === day ? { ...item, locked } : item);
+    const source = structuredClone(target);
+    const alternate = { id: "alternate-reduced", name: "08:00–12:00", segments: [{ kind: "WORK" as const, start: 480, end: 720 }] };
+    source.input.scheduleWorkbookDates = [day];
+    source.input.shifts.push(alternate);
+    source.input.employees[0] = { ...source.input.employees[0], shiftIds: [alternate.id], manualShiftOverrides: undefined,
+      originalShiftIds: undefined, manualShiftBaseIds: undefined };
+    source.input.assignments = source.input.assignments.map(item => item.date === day ? { ...item, shiftId: alternate.id } : item);
+    const xlsx = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const rows = await readScheduleWorkbook(legacy ? legacyGrid(xlsx) : xlsx, target.input);
+    expect(rows[0].clocks.get(day)).toEqual(["08:00", "12:00", "00:00", "00:00"]);
+
+    const result = planScheduleWorkbook(target.input, rows, new Map());
+    const planned = result.input.assignments.find(item => item.date === day);
+    expect(result.input.shifts.find(shift => shift.id === planned?.shiftId)?.segments).toEqual(locked ? original.segments : alternate.segments);
+    for (const date of [before, after]) {
+      expect(manualShiftAt(result.input.employees[0], date)).toBe(original.id);
+      expect(result.input.assignments.find(item => item.date === date)).toEqual(target.input.assignments.find(item => item.date === date));
+    }
   });
 
   it.each([

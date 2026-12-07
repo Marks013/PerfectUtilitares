@@ -182,7 +182,7 @@ function setAbsence(snapshot: EscalaWorkforceSnapshot, person: WorkforcePerson, 
   if (snapshot.absences.some((absence) => absence !== previous && absence.registration === registration && absence.startDate === startDate)) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE", "Já existe um afastamento com esse início.");
   }
-  const next = { registration, startDate, endDate, source: "MANUAL" } as const;
+  const next = { registration, startDate, endDate, source: "MANUAL", ...(previous?.reason ? { reason: previous.reason } : {}) } as const;
   return { ...snapshot, absences: previous
     ? snapshot.absences.map((absence) => absence === previous ? next : absence)
     : [...snapshot.absences, next] };
