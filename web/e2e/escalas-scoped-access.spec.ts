@@ -300,19 +300,22 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     await openEscalasArea(page, "team");
     await expect(page.getByText("Importar ou atualizar arquivos da equipe", { exact: true })).toHaveCount(0);
 
-    // Administrative definitions are denied by real routes, with a valid input/revision baseline.
-    const alterations: EscalaInput[] = [
-      { ...workspace.input, mixed42Sectors: ["Loja"] },
-      { ...workspace.input, shifts: workspace.input.shifts.map(shift => ({ ...shift, name: "Definição indevida" })) },
-      { ...workspace.input, policy: { ...workspace.input.policy, maxConsecutiveWorkDays: 4 } },
-      { ...workspace.input, assignments: [] },
+    // Probe each guard separately: removing the holiday is a calendar conflict, not the absence permission check.
+    const alterations: { label: string; patch: Partial<EscalaInput>; status: number; code: string }[] = [
+      { label: "fora do regime", patch: { mixed42Sectors: ["Loja"] }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "turno aprovado", patch: { shifts: workspace.input.shifts.map(shift => ({ ...shift, name: "Definição indevida" })) }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "limite de dias seguidos", patch: { policy: { ...workspace.input.policy, maxConsecutiveWorkDays: 4 } }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "afastamento protegido", patch: { assignments: workspace.input.assignments.filter(day => day.kind !== "ABSENCE") }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "feriado fechado", patch: { assignments: workspace.input.assignments.filter(day => day.kind !== "HOLIDAY") }, status: 409, code: "ESCALA_MANUAL_HOLIDAY" },
     ];
-    const deniedAlterations = await Promise.all(alterations.map(attempted =>
-      post({ action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: attempted })));
-    for (const denied of deniedAlterations) {
-      expect(denied.status()).toBe(403); expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_PROTECTED_INPUT" } });
+    for (const { label, patch, status, code } of alterations) {
+      const denied = await post({ action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: { ...workspace.input, ...patch } });
+      const responseCode = (await denied.json()).error?.code;
+      expect({ status: denied.status(), code: responseCode }, label).toEqual({ status, code });
     }
-    expect((await readWorkspace(scope.admin, workspace.id)).input).toEqual(workspace.input);
+    const unchanged = await readWorkspace(scope.admin, workspace.id);
+    expect(unchanged.revision).toBe(workspace.revision);
+    expect(unchanged.input).toEqual(workspace.input);
     expect((await page.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [{ workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["day"] }] } })).status()).toBe(403);
     expect((await page.request.get("/api/escalas/import?purpose=EMPLOYEES")).status()).toBe(403);
     const deniedImport = await page.request.post("/api/escalas/import", { headers, multipart: {

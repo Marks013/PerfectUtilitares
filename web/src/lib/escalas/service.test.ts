@@ -2856,6 +2856,26 @@ describe("approved operational write boundary", () => {
     await expect(saveEscala(actor, "w1", 1, change)).rejects.toMatchObject({ code: "ESCALA_REOPEN_REQUIRED" });
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
+
+  it("distinguishes a nominal operator removing a protected absence from changing a closed holiday", async () => {
+    const seed = input();
+    const [absenceDay, holidayDay] = seed.assignments;
+    seed.policy.closedDates = [holidayDay.date];
+    seed.policy.holidayDates = [holidayDay.date];
+    const { scoped, baseline } = scopedSavedFixture(false, seed);
+    baseline.assignments = [
+      { employeeId: absenceDay.employeeId, date: absenceDay.date, kind: "ABSENCE", locked: true },
+      { employeeId: holidayDay.employeeId, date: holidayDay.date, kind: "HOLIDAY", locked: true },
+    ];
+    mocks.revision.findUnique.mockResolvedValue({ ...version(baseline), approvedPolicyVersionId: "approval" });
+    await expect(saveEscala(scoped, "w1", 1, { ...baseline, assignments: [baseline.assignments[1]] }))
+      .rejects.toMatchObject({ status: 403, code: "ESCALA_PROTECTED_INPUT" });
+    await expect(saveEscala(scoped, "w1", 1, { ...baseline, assignments: [baseline.assignments[0]] }))
+      .rejects.toMatchObject({ status: 409, code: "ESCALA_MANUAL_HOLIDAY" });
+    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
   it("rejects a direct save that changes days hidden by the imported workbook", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     baseline.scheduleWorkbookDates = [baseline.assignments[1].date];
