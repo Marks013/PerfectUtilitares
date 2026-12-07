@@ -6,6 +6,7 @@ import { addDays, dayOfWeek, isDate, operationalDates, planningWeekDates } from 
 import { fixedRestSlots, withFixedRestSlots } from "@/lib/escalas/fixed-rest";
 import { holidayRestDates, manualHolidayRestMessage } from "@/lib/escalas/holiday-rest";
 import { usesMixed42Week } from "@/lib/escalas/labor-rules";
+import { assertManualWorkProtection } from "@/lib/escalas/manual-roster-edit";
 import { preparedShiftSignature } from "@/lib/escalas/preparation";
 import { branchClosesOnSunday, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
@@ -135,6 +136,7 @@ export function applyRosterChanges(input: EscalaInput, changes: EscalaAssignment
       throw new Error("O dia precisa pertencer ao período de planejamento e ao vínculo do colaborador.");
     }
     const previous = assignments.get(key(next));
+    assertManualWorkProtection(previous, next);
     if (next.kind === "OFF" && previous?.kind !== "OFF" && holidays.has(next.date)) {
       throw new Error(manualHolidayRestMessage);
     }
@@ -183,8 +185,8 @@ export function swapRosterDays(input: EscalaInput, first: RosterDay, second: Ros
   const shiftId = untimed ? undefined : rosterWorkShift(input, person, rest.date, work.employeeId === rest.employeeId ? work.shiftId : undefined);
   if (!untimed && !shiftId) throw new Error("Não há um único horário permitido para retomar o trabalho. Defina o horário do colaborador antes de trocar a folga.");
   return applyRosterChanges(input, [
-    { employeeId: work.employeeId, date: work.date, kind: "OFF", locked: branchScoped ? work.locked : true },
-    { employeeId: rest.employeeId, date: rest.date, ...(untimed ? { kind: "DUTY" } : { kind: "WORK", shiftId }), locked: branchScoped ? rest.locked : true },
+    { employeeId: work.employeeId, date: work.date, kind: "OFF", locked: branchScoped ? work.locked : work.locked === true },
+    { employeeId: rest.employeeId, date: rest.date, ...(untimed ? { kind: "DUTY" } : { kind: "WORK", shiftId }), locked: branchScoped ? rest.locked : rest.locked === true },
   ], false, true);
 }
 

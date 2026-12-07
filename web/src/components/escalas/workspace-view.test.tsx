@@ -314,7 +314,7 @@ describe("Escalas practical accessibility and publication states", () => {
     input.assignments = [work, off];
     expect(() => applyRosterChanges(input, [{ ...work, shiftId: "turno-inicial" }])).toThrow();
     expect(applyRosterChanges(input, [work]).assignments).toContainEqual(work);
-    expect(swapRosterDays(input, source, destination).assignments).toContainEqual({ ...work, employeeId: second.id, locked: true });
+    expect(swapRosterDays(input, source, destination).assignments).toContainEqual({ ...work, employeeId: second.id, locked: false });
     const swapped = swapRosterDays(input, source, destination, { branchScoped: true });
     expect(swapped.assignments).toContainEqual({ ...work, employeeId: second.id, locked: false });
     expect(() => assertEscalaOperationalInput(input, swapped, ["schedule.apply"])).not.toThrow();

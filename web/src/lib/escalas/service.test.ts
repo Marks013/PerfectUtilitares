@@ -2876,6 +2876,21 @@ describe("approved operational write boundary", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
+  it("allows an administrator to protect a rest but not to add protection to a working assignment", async () => {
+    const baseline = input();
+    const work = baseline.assignments.find(day => day.kind === "WORK");
+    if (!work) throw new Error("The draft needs an existing workday");
+    const next = (replacement: EscalaInput["assignments"][number]) => ({ ...baseline,
+      assignments: baseline.assignments.map(day => day === work ? replacement : day) });
+    useCurrent(baseline);
+    await expect(saveEscala(actor, "w1", 1, next({ ...work, locked: true })))
+      .rejects.toMatchObject({ status: 409, code: "ESCALA_MANUAL_WORK_PROTECTION" });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+    const rest = { employeeId: work.employeeId, date: work.date, kind: "OFF" as const, locked: true };
+    const saved = await saveEscala(actor, "w1", 1, next(rest));
+    expect(saved.input.assignments).toContainEqual(rest);
+  });
+
   it("rejects a direct save that changes days hidden by the imported workbook", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     baseline.scheduleWorkbookDates = [baseline.assignments[1].date];

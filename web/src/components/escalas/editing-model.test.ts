@@ -142,8 +142,8 @@ describe("monthly roster editing and operational feedback", () => {
     input.shifts.push(receiverShift);
     input.employees[1].shiftIds = [receiverShift.id];
     const next = swapRosterDays(input, { employeeId: "0", date: "2026-11-03" }, { employeeId: "1", date: "2026-11-03" });
-    expect(next.assignments).toContainEqual({ employeeId: "0", date: "2026-11-03", kind: "OFF", locked: true });
-    expect(next.assignments).toContainEqual({ employeeId: "1", date: "2026-11-03", kind: "WORK", shiftId: receiverShift.id, locked: true });
+    expect(next.assignments).toContainEqual({ employeeId: "0", date: "2026-11-03", kind: "OFF", locked: false });
+    expect(next.assignments).toContainEqual({ employeeId: "1", date: "2026-11-03", kind: "WORK", shiftId: receiverShift.id, locked: false });
     expect(input.assignments[0].kind).toBe("WORK");
     expect(input.assignments[1].kind).toBe("OFF");
   });
@@ -179,7 +179,8 @@ describe("monthly roster editing and operational feedback", () => {
     input.employees[0].scheduleMode = "MISSING";
     input.employees[0].shiftIds = [];
     expect(() => applyRosterChanges(input, [{ employeeId: "0", date: "2026-11-03", kind: "WORK", shiftId: "turno-inicial" }])).toThrow("sem horário");
-    const next = applyRosterChanges(input, [{ employeeId: "0", date: "2026-11-03", kind: "DUTY", locked: true }]);
+    expect(() => applyRosterChanges(input, [{ employeeId: "0", date: "2026-11-03", kind: "DUTY", locked: true }])).toThrow("ativar a proteção para folgas");
+    const next = applyRosterChanges(input, [{ employeeId: "0", date: "2026-11-03", kind: "DUTY", locked: false }]);
     expect(next.assignments.find((item) => item.employeeId === "0")?.kind).toBe("DUTY");
   });
 

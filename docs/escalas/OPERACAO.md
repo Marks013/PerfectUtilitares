@@ -23,6 +23,8 @@ As sugestões são propostas completas para a filial. Aplicar uma substitui as a
 
 Em um recálculo, domingos abertos com referência positiva e sem presença horária têm prioridade de recuperação. Uma troca pontual só usa um dia da mesma semana sem criar falta no dia de origem, mantendo o turno, os descansos, as folgas fixas e os bloqueios. Domingos fechados e pessoas sem relógio não são usados para simular atendimento. Se o prazo acabar sem uma alternativa superior e verificável, a conferência não deve apresentar o resultado como ótimo nem como garantia de cobertura.
 
+Ao marcar uma folga na grade, a administração pode optar por preservá-la nas próximas gerações. A opção começa desmarcada para novas decisões e não aparece ao marcar trabalho ou presença sem horário. Proteções que já estavam na grade permanecem até serem retiradas explicitamente por quem tem permissão.
+
 ## Reimportar uma escala XLSX
 
 Em **Arquivos**, escolha **Importar escala do Excel** e use a planilha baixada em Escalas. Mantenha as matrículas como texto, inclusive os zeros à esquerda. Nas células que serão importadas, use texto ou valores já calculados, não fórmulas. Linhas de colaboradores e colunas de data ocultas ficam fora da importação.

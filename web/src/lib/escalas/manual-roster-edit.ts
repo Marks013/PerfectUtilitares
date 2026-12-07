@@ -13,6 +13,12 @@ export function manualCalendarProtection(input: EscalaInput) {
   return new Set([...holidayRestDates(input), ...input.policy.closedDates]);
 }
 
+export function assertManualWorkProtection(previous: EscalaAssignment | undefined, next: EscalaAssignment) {
+  if (previous?.locked !== true && next.locked === true && (next.kind === "WORK" || next.kind === "DUTY")) {
+    throw new EscalaError(409, "ESCALA_MANUAL_WORK_PROTECTION", "Só é possível ativar a proteção para folgas nas próximas gerações. Marque o trabalho sem proteção.");
+  }
+}
+
 /** A manual edit may change a cell while keeping its protection for future proposals. */
 export function draftManualRosterEdits(before: EscalaInput, after: EscalaInput) {
   const visible = new Set(operationalDates(before));
@@ -22,6 +28,7 @@ export function draftManualRosterEdits(before: EscalaInput, after: EscalaInput) 
   const edits = new Set<string>();
   for (const key of new Set([...previous.keys(), ...next.keys()])) {
     const old = previous.get(key), day = next.get(key);
+    if (day) assertManualWorkProtection(old, day);
     if (old?.kind === day?.kind && old?.shiftId === day?.shiftId) continue;
     const date = day?.date ?? old?.date;
     if (!date) continue;

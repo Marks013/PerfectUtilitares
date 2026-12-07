@@ -69,14 +69,23 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
 
     await openEscalasArea(page, "roster");
     await page.getByRole("button", { name: /^Pessoa de verificação, 02\/11\/2026:/ }).click();
-    await page.getByText("Opções de edição", { exact: true }).click();
-    await page.getByRole("checkbox", { name: "Preservar esta decisão nas próximas gerações", exact: true }).check();
-    await page.getByRole("button", { name: "Conferir alteração", exact: true }).click();
+    const editor = page.locator("#escala-day-editor");
+    const preserve = editor.getByRole("checkbox", { name: "Preservar esta decisão nas próximas gerações", exact: true });
+    await editor.getByRole("button", { name: "Conferir alteração", exact: true }).click();
+    await expect(preserve).toHaveCount(0);
+    await editor.getByRole("button", { name: "Cancelar edição", exact: true }).click();
+    await page.getByRole("button", { name: /^Pessoa de verificação, 07\/11\/2026:/ }).click();
+    await editor.getByRole("button", { name: "Marcar folga", exact: true }).click();
+    await expect(preserve).toBeVisible();
+    await expect(preserve).not.toBeChecked();
+    await preserve.check();
     const saving = page.waitForResponse(response => response.url().endsWith("/api/escalas") && response.request().method() === "POST" && response.request().postDataJSON()?.action === "SAVE");
     await page.getByRole("button", { name: "Confirmar alteração", exact: true }).click();
     await expect(confirmation).not.toBeChecked();
     const saved = await saving; expect(saved.status()).toBe(200);
     const revised: EscalaWorkspace = await saved.json(); owned.revision = revised.revision;
+    expect(revised.input.assignments.find(day => day.employeeId === "audit-active" && day.date === "2026-11-02")?.locked).not.toBe(true);
+    expect(revised.input.assignments.find(day => day.employeeId === "audit-active" && day.date === "2026-11-07")).toMatchObject({ kind: "OFF", locked: true });
     expect(revised.validation.readyToPublish).toBe(true);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await openEscalasArea(page, "files");
@@ -96,7 +105,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     const applied = await applying; expect(applied.status()).toBe(200);
     const final: EscalaWorkspace = await applied.json(); owned.revision = final.revision;
     expect(final.input.assignments.filter(day => day.employeeId === "audit-disabled")).toEqual([{ employeeId: "audit-disabled", date: "2026-11-03", kind: "ABSENCE" }]);
-    expect(final.input.assignments.find(day => day.employeeId === "audit-active" && day.date === "2026-11-02")?.locked).toBe(true);
+    expect(final.input.assignments.find(day => day.employeeId === "audit-active" && day.date === "2026-11-07")).toMatchObject({ kind: "OFF", locked: true });
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
 
     await openEscalasArea(page, "files");
