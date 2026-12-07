@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { previewEscalaImport, previewEscalaRows } from "./import";
+import { discoverFpre136Branches } from "./fpre136";
 
 const options = { branchCode: "2", startDate: "2026-10-26", defaultWeeklyHours: 42 as const };
 const header = [["0001", "-", "Empresa", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"]];
@@ -11,6 +12,35 @@ const rows = () => [...header, ["02.01 , ICARAIMA, ADMINISTRATIVO"], ["Horário:
 const csv = (data: unknown[][]) => data.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n");
 
 describe("FPRE136 single report import", () => {
+  it("discovers and previews all branches when section headers use separate CSV fields", async () => {
+    const data = [...header,
+      ["02.01 ", "Filial A", "Administrativo"], ["Horário:", "0026", "-", "Diurno"], ...person("001"),
+      ["06.02 , Filial B, Loja"], ["Horário:", "0026", "-", "Diurno"], ...person("002"),
+    ];
+    const file = Buffer.from(csv(data), "latin1");
+    expect(discoverFpre136Branches(file)).toEqual({ companyCode: "1", branchCodes: ["02", "06"] });
+    for (const [branchCode, registration, sector] of [["02", "001", "Administrativo"], ["06", "002", "Loja"]]) {
+      const preview = await previewEscalaImport(file, "csv", { ...options, branchCode, fpre136WorkforceEmployeeLimit: 10 });
+      expect(preview.employees).toMatchObject([{ registration, sector }]);
+      expect(preview.report).toMatchObject({ branchCode, sourceEmployees: 2, otherBranchesExcluded: 1 });
+      expect(preview.replacement).toMatchObject({ rejectedRows: 0, paginationIssues: [] });
+    }
+  });
+
+  it("still rejects reports from several companies in global branch discovery", () => {
+    const file = Buffer.from(csv([...header, ["02.01", "Filial A", "Loja"],
+      ...person("001"), ["0002", "-", "Outra empresa", "Pág.:", "1"], ["06.02", "Filial B", "Loja"], ...person("001")]));
+    expect(() => discoverFpre136Branches(file)).toThrowError(expect.objectContaining({
+      code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
+      message: expect.stringContaining("reúne empresas diferentes"),
+    }));
+  });
+
+  it("distinguishes missing branch sections from several companies", () => {
+    const file = Buffer.from(csv([...header, ["02.01", "Filial A", ""]]));
+    expect(() => discoverFpre136Branches(file)).toThrowError(/seções de filial e setor/);
+  });
+
   it("uses the FPRE136 40h reference only when five 8h weekdays and a free Saturday are documented", () => {
     const timed = (registration: string, saturday: string) => [
       [registration, "-", "Pessoa sintética", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:00"],

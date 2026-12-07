@@ -14,6 +14,17 @@ const cell = (value: unknown) => String(value ?? "").trim();
 const sectorPattern = /^(\d{2})\.\d+\s*,\s*([^,]+),\s*(.+)$/;
 const isPageHeader = (row: unknown[]) => cell(row[1]) === "-" && /^P[áa]g\.:$/i.test(cell(row[3]));
 
+function readSectorHeader(row: unknown[]) {
+  const first = cell(row[0]);
+  const legacy = row.length === 1 ? sectorPattern.exec(first) : null;
+  const separated = row.length === 3 ? /^(\d{2})\.\d+$/.exec(first) : null;
+  const branchCode = legacy?.[1] ?? separated?.[1];
+  if (!branchCode) return;
+  const branchName = cell(legacy ? legacy[2] : row[1]);
+  const sector = cell(legacy ? legacy[3] : row[2]);
+  if (branchName && sector) return { branchCode, branchName, sector };
+}
+
 /** Only this report signature enables heterogeneous records and Windows-1252. */
 export function isFpre136Text(text: string) {
   return /^"?Quadro de Hor[áa]rios"?\s*$/mi.test(text)
@@ -37,11 +48,16 @@ export function discoverFpre136Branches(file: Buffer) {
   const companies = new Set<string>(), branches = new Set<string>();
   for (const row of rows) {
     if (isPageHeader(row)) companies.add(cell(row[0]).replace(/^0+(?=\d)/, ""));
-    const sector = row.length === 1 ? sectorPattern.exec(cell(row[0])) : null;
-    if (sector) branches.add(normalizeBranch(sector[1]));
+    const sector = readSectorHeader(row);
+    if (sector) branches.add(normalizeBranch(sector.branchCode));
   }
   const [companyCode] = companies;
-  if (companies.size !== 1 || !/^\d{1,60}$/.test(companyCode) || !branches.size) throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", "O relatório deve identificar uma única empresa e suas filiais.");
+  if (companies.size > 1) throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
+    "O FPRE136 reúne empresas diferentes. Envie um arquivo por empresa, com as filiais que deseja importar.");
+  if (!companyCode || !/^\d{1,60}$/.test(companyCode)) throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
+    "O cabeçalho do FPRE136 não informa um código de empresa válido. Exporte novamente o relatório completo.");
+  if (!branches.size) throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
+    "O FPRE136 não contém seções de filial e setor reconhecíveis. Exporte novamente o relatório completo.");
   return { companyCode, branchCodes: [...branches].sort() };
 }
 
@@ -64,7 +80,7 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, pa
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index];
     const line = options.sourceLines?.[index] ?? index + 1;
-    const sector = row.length === 1 ? sectorPattern.exec(cell(row[0])) : null;
+    const sector = readSectorHeader(row);
     if (isPageHeader(row)) {
       const company = cell(row[0]), pageText = cell(row[4]), page = Number(pageText);
       pageCompany = /^\d{1,60}$/.test(company) ? company.replace(/^0+(?=\d)/, "") : undefined;
@@ -76,7 +92,7 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, pa
         pageByCompany.set(pageCompany, page);
       }
     } else if (sector) {
-      context = { branchCode: sector[1], branchName: sector[2].trim(), sector: sector[3].trim() };
+      context = sector;
       sectorCompany = pageCompany; scheduleCompany = undefined;
       code = ""; description = "";
       if (context.branchCode === branchCode) branchName = context.branchName;
