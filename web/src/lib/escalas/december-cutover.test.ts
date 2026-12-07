@@ -44,6 +44,8 @@ describe("December 2026 planning transition", () => {
       const input = fixture();
       input.generationMode = "DAYS_AND_HOURS";
       input.policy.closedDates = ["2026-12-27"];
+      input.employees[0].offMode = "MIXED";
+      input.employees[0].fixedOffDays = [4];
       input.assignments = input.assignments.map(day => {
         if (day.date < "2026-12-28") return day;
         return rests.includes(day.date)
@@ -53,49 +55,37 @@ describe("December 2026 planning transition", () => {
       return input;
     }
 
-    const closingIssues = (input: EscalaInput, options?: Parameters<typeof validateEscala>[1]) =>
-      validateEscala(input, options).issues.filter(issue => issue.code === "ICARAIMA_DECEMBER_CLOSING_REST");
+    const closingErrors = (input: EscalaInput, options?: Parameters<typeof validateEscala>[1]) =>
+      validateEscala(input, options).issues.filter(issue => issue.severity === "ERROR" && issue.date && issue.date >= "2026-12-27");
 
-    it.each(["2026-12-28", "2026-12-29", "2026-12-30"])("accepts one additional rest on %s", date => {
-      expect(closingIssues(closingFixture([date]))).toEqual([]);
+    it.each(["DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"] as const)("keeps a Friday rest outside the December closing week in %s", generationMode => {
+      const input = { ...closingFixture([]), generationMode };
+      expect(closingErrors(input)).toEqual([]);
+      expect(closingErrors(input, { workbookReview: true })).toEqual([]);
+      expect(input.assignments.filter(day => day.date >= "2026-12-27" && day.kind === "OFF").map(day => day.date)).toEqual(["2026-12-27"]);
+      expect(input.employees[0].fixedOffDays).toEqual([4]);
     });
 
-    it.each([
-      { label: "only the closed Sunday", rests: [] },
-      { label: "New Year's Eve instead of the allowed days", rests: ["2026-12-31"] },
-      { label: "two rests in the allowed days", rests: ["2026-12-28", "2026-12-30"] },
-    ])("rejects $label", ({ rests }) => {
-      expect(closingIssues(closingFixture(rests))).toEqual([expect.objectContaining({
-        employeeId: id, severity: "ERROR",
-      })]);
+    it("accepts an existing regular rest on top of the closed Sunday", () => {
+      expect(closingErrors(closingFixture(["2026-12-30"]))).toEqual([]);
     });
 
-    it("requires the additional rest when regenerating only rests", () => {
-      expect(closingIssues({ ...closingFixture([]), generationMode: "REST_ONLY" })).toHaveLength(1);
+    it("still checks the fixed Friday when that date is part of the roster", () => {
+      expect(validateEscala(closingFixture([])).issues).toContainEqual(expect.objectContaining({
+        code: "FIXED_OFF", date: "2026-12-25", employeeId: id, severity: "ERROR",
+      }));
     });
 
-    it("does not change hours-only runs or a published snapshot", () => {
-      const input = closingFixture([]);
-      expect(closingIssues({ ...input, generationMode: "HOURS_ONLY" })).toEqual([]);
-      expect(closingIssues(input, { publishedSnapshot: true })).toEqual([]);
-    });
-
-    it("does not extend the rule to another branch or to an open Sunday", () => {
-      const input = closingFixture([]);
-      expect(closingIssues({ ...input, branchCode: "03" })).toEqual([]);
-      expect(closingIssues({ ...input, policy: { ...input.policy, closedDates: [] } })).toEqual([]);
-    });
-
-    it("does not require the additional rest with an absence or partial employment", () => {
+    it("honors an absence or shorter employment in the closing week", () => {
       const input = closingFixture([]);
       input.assignments = input.assignments.map(day => day.date === "2026-12-29"
         ? { employeeId: id, date: day.date, kind: "ABSENCE" } : day);
-      expect(closingIssues(input)).toEqual([]);
+      expect(closingErrors(input)).toEqual([]);
 
       const partial = closingFixture([]);
       partial.employees[0].activeUntil = "2026-12-30";
       partial.assignments = partial.assignments.filter(day => day.date <= "2026-12-30");
-      expect(closingIssues(partial)).toEqual([]);
+      expect(closingErrors(partial)).toEqual([]);
     });
   });
 

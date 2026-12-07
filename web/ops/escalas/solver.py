@@ -18,8 +18,7 @@ from leadership import PRIORITY, leadership_objective, leadership_summary, movem
 from model_input import (coverage_advisory_estimate_dates, optional_workbook_history_dates, validate_fixed_rest_settings,
                          validate_manual_shifts, validate_planning_horizon)
 from rest_configuration import add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile, repeated_variable_pattern
-from planning_calendar import (ICARAIMA_DECEMBER_CLOSING_WEEK, icaraima_december_rest_dates,
-                               is_monthly_planning_period, is_december_cutover, planning_week_end,
+from planning_calendar import (is_monthly_planning_period, is_december_cutover, planning_week_end,
                                planning_week_start, planning_week_starts_on, planning_weeks)
 from optimization import ImprovementContext, RestPresenceCell, Snapshot, improve, improve_sector_presence, remember
 from rest_quality import build_rest_quality, mutable_rest, person_records, visible_month
@@ -470,7 +469,6 @@ def _solve(data, control=None, started=None):
         data = {**data, "demands": [demand for demand in data["demands"] if demand["date"] not in workbook_history]}
     cutover = is_december_cutover(data)
     monthly_period = is_monthly_planning_period(data)
-    icaraima_rests = icaraima_december_rest_dates(data)
     employees = sorted((p for p in data["employees"] if p.get("planningEnabled") is not False), key=lambda e: e["id"])
     if not 1 <= len(employees) <= 250:
         raise ValueError("model bounds")
@@ -479,7 +477,7 @@ def _solve(data, control=None, started=None):
               "_planningWeekStartsOn": planning_week_starts_on(data),
               "_periodMode": data.get('periodMode'),
               "_restRulesVersion": data.get('restRulesVersion', 1),
-              "_generationMode": data.get('generationMode'), "_icaraimaDecemberRestDates": icaraima_rests,
+              "_generationMode": data.get('generationMode'),
               "_workbookHistoryDates": workbook_history}
     mixed_sectors = set(data.get("mixed42Sectors", [])) if data["defaultWeeklyHours"] == 42 else set()
     mixed_people = set()
@@ -682,12 +680,6 @@ def _solve(data, control=None, started=None):
                                     == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
             else:
                 conflicts.track(model.add(sum(work[pid, d] for d in group) <= max(0, 5 - len(boundary_work))), "DAYS_WORKED")
-            reduced_closing_week = (_has_reduced_clock(person) and tuple(week["dates"]) == ICARAIMA_DECEMBER_CLOSING_WEEK
-                                    and person["activeFrom"] <= week["startDate"]
-                                    and (not person.get("activeUntil") or person["activeUntil"] >= week["endDate"])
-                                    and all(day in group and day in current_dates for day in icaraima_rests))
-            if icaraima_rests and (tuple(group) == ICARAIMA_DECEMBER_CLOSING_WEEK or reduced_closing_week) and not absences:
-                conflicts.track(model.add(sum(off[pid, day] for day in icaraima_rests) == 1), "REST")
             if group and week['startDate'] in mixed_days:
                 boundary_long = sum(a['kind'] == 'WORK' and a.get('shiftId') in mixed_long_shifts
                                     for a in boundary_work)
@@ -1405,11 +1397,6 @@ def _feasibility_hints(model, employees, dates, off, work, choices, active, base
     # An empty estimated day is not evidence against an otherwise exact seed.
     # The fixed-hint pass still proves legality, then coverage repairs retain
     # the known staffed days instead of rebuilding an entire usable sector.
-    icaraima_rests = policy.get('_icaraimaDecemberRestDates', ())
-    closing_repairs = {pid for pid, available in active.items() if icaraima_rests
-                       and all(day in available and baseline.get((pid, day), {}).get('kind') != 'ABSENCE'
-                               for day in ICARAIMA_DECEMBER_CLOSING_WEEK)
-                       and sum(source.get((pid, day), {}).get('kind') == 'OFF' for day in icaraima_rests) != 1}
     workbook_history = policy.get('_workbookHistoryDates', ())
     def usable_seed_day(person, day):
         key = person['id'], day
@@ -1437,7 +1424,7 @@ def _feasibility_hints(model, employees, dates, off, work, choices, active, base
 
     comparable = {sector for sector, members in sectors.items()
                   if prefer_baseline and sector not in repeating_sectors and all(
-        person['id'] not in closing_repairs and usable_seed_day(person, day)
+        usable_seed_day(person, day)
         for person in members for day in active[person['id']])}
     # Never repair the saved draft while declaring it the comparison baseline.
     # The fixed-hint CP-SAT pass checks this exact candidate against current rules.

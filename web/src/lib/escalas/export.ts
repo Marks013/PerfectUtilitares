@@ -178,6 +178,7 @@ function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: E
       const segments = shifts.get(row.shiftId ?? "")?.segments ?? [];
       const meal = segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0);
       return { employee: person.employee, ...row, application, hasUndatedWorkbookVariants: person.hasUndatedWorkbookVariants,
+        baseReferenceOnly: person.baseReferenceOnly,
         dateLabel: hasAppliedVariants && !application ? appliedDates(row.dates) : "",
         paidBreak: segments.some(segment => segment.kind === "PAID_BREAK"),
         interval: application && row.daily === "09:00" && meal ? `${row.interval} (${escalaDuration(meal)})` : row.interval };
@@ -360,6 +361,21 @@ function wrapText(text: string, width: number, font: PDFFont, size: number): str
 }
 
 type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string>; order?: EscalaDisplayOrder; draftForReview?: boolean };
+type PdfRosterGroup = Pick<ReportPerson, "employee" | "baseReferenceOnly">;
+
+function orderPdfRosterGroups<T extends PdfRosterGroup>(rows: readonly T[]): T[] {
+  return [...rows].sort((left, right) => compareSectors(left.employee.sector, right.employee.sector)
+    || Number(left.baseReferenceOnly) - Number(right.baseReferenceOnly));
+}
+
+function pdfRosterGroupTitle({ employee, baseReferenceOnly }: PdfRosterGroup) {
+  const sector = employee.sector || "Setor não informado";
+  return baseReferenceOnly ? sector + " · Horários de referência sem aplicação na grade" : sector;
+}
+
+function samePdfRosterGroup(previous: PdfRosterGroup | undefined, row: PdfRosterGroup) {
+  return previous?.employee.sector === row.employee.sector && previous.baseReferenceOnly === row.baseReferenceOnly;
+}
 
 export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts, order, draftForReview = false }: PdfLayout = {}): Promise<Uint8Array> {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
@@ -499,8 +515,8 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       if (offset < count) continuePage();
     }
   };
-  let sector = "";
-  for (const person of mode === "hours" ? [] : model.restPeople) {
+  let restGroup: PdfRosterGroup | undefined;
+  for (const person of mode === "hours" ? [] : orderPdfRosterGroups(model.restPeople)) {
     const { employee, cells } = person;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(employee.role, labelWidth - 12, font, 7.5);
@@ -520,13 +536,13 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     let proposed = wrapText(scheduleLabel, labelWidth - 12, font, 7);
     const identityHeight = names.length * 12 + roles.length * 10 + 4;
     let rowHeight = Math.max(30, identityHeight + proposed.length * 9);
-    const sectorLines = wrapText(employee.sector || "Setor não informado", width - 2 * margin - 8, bold, 9);
+    const sectorLines = wrapText(pdfRosterGroupTitle(person), width - 2 * margin - 8, bold, 9);
     const sectorHeight = sectorLines.length * 12 + 8;
-    if (y - rowHeight - (sector !== employee.sector ? sectorHeight : 0) < 45) { newPage(true); sector = ""; }
-    if (sector !== employee.sector || !sector) {
+    if (y - rowHeight - (samePdfRosterGroup(restGroup, person) ? 0 : sectorHeight) < 45) { newPage(true); restGroup = undefined; }
+    if (!samePdfRosterGroup(restGroup, person)) {
       page.drawRectangle({ x: margin, y: y - sectorHeight + 13, width: width - 2 * margin, height: sectorHeight, color: rgb(0.88, 0.92, 0.97) });
       for (const line of sectorLines) { write(line, margin + 4, y, 9, true); y -= 12; }
-      y -= 8; sector = employee.sector;
+      y -= 8; restGroup = person;
     }
     const continueSchedule = y - rowHeight < 45;
     if (continueSchedule) {
@@ -553,10 +569,10 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       const writeHeading = () => {
         for (const line of headingLines) { write(line, margin, y, 8.5, true); y -= 12; }
       };
-      if (y - headingLines.length * 12 < 60) { newPage(true); sector = ""; }
+      if (y - headingLines.length * 12 < 60) { newPage(true); restGroup = undefined; }
       writeHeading();
       for (const line of wrapText(scheduleLabel, width - 2 * margin - 3, font, 7)) {
-        if (y < 50) { newPage(true); sector = ""; writeHeading(); }
+        if (y < 50) { newPage(true); restGroup = undefined; writeHeading(); }
         write(line, margin, y, 7); y -= 10;
       }
     }
@@ -566,29 +582,31 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     reportTitle = referencesOnly ? "Referências de horários" : "Escala de horários";
     if (mode === "both" && !grouped) newPage(false);
     const description = referencesOnly ? "Horários de referência por colaborador." : "Horários por colaborador.";
-    let hoursSector: string | undefined;
+    let hoursGroup: PdfRosterGroup | undefined;
     const capacityShown = new Set<string>();
     const widths = (weekly ? [0.20, 0.10, 0.05, 0.23, 0.13, 0.08, 0.21] : [0.27, 0.18, 0.05, 0.27, 0.15, 0.08]).map(ratio => ratio * (width - 2 * margin));
     const headings = ["Matrícula / colaborador", "Cargo", "Código", "Horário", "Intervalo", "Jornada", ...(weekly ? ["Aplicação nas semanas"] : [])];
     const headerHeight = cellHeight(headerLines(headings, widths));
     const hoursHeader = () => tableHeadings(headings, widths);
-    const rows = hourly.map(row => {
+    const rows = orderPdfRosterGroups(hourly).map(row => {
       const { employee } = row;
       const cells = [employee.registration + " - " + employee.name, employee.role, row.code,
         [row.schedule, row.dateLabel].filter(Boolean).join("\n"), row.interval, row.daily === "Não apurada" ? "—" : row.daily,
         ...(weekly ? [row.application] : [])];
       const lines = cells.map((value, index) => value.split("\n").flatMap(part => wrapText(part, widths[index] - 7, index === 0 ? bold : font, 8.5)));
       const capacity = capacities.get(employee.sector);
-      return { employee, lines, sectorHeight: sectionHeight(employee.sector || "Setor não informado") + headerHeight + (capacity ? textHeight(nominalReportText(capacity, workspace.input), 8) : 0) };
+      const title = pdfRosterGroupTitle(row);
+      return { employee, baseReferenceOnly: row.baseReferenceOnly, lines, title, sectorHeight: sectionHeight(title) + headerHeight + (capacity ? textHeight(nominalReportText(capacity, workspace.input), 8) : 0) };
     });
     const first = rows[0];
     if (grouped && first && y - sectionHeight(reportTitle) - textHeight(description) - first.sectorHeight - firstRowHeight(first.lines) < 45) newPage(false);
     section(reportTitle);
     paragraph(description);
-    for (const { employee, lines, sectorHeight } of rows) {
-      if (y - firstRowHeight(lines) - (hoursSector !== employee.sector ? sectorHeight : 0) < 45) { newPage(false); hoursSector = undefined; }
-      if (hoursSector !== employee.sector) {
-        section(employee.sector || "Setor não informado"); hoursSector = employee.sector;
+    for (const row of rows) {
+      const { employee, lines, title, sectorHeight } = row;
+      if (y - firstRowHeight(lines) - (samePdfRosterGroup(hoursGroup, row) ? 0 : sectorHeight) < 45) { newPage(false); hoursGroup = undefined; }
+      if (!samePdfRosterGroup(hoursGroup, row)) {
+        section(title); hoursGroup = row;
         const capacity = capacities.get(employee.sector);
         if (capacity && !capacityShown.has(employee.sector)) {
           paragraph(nominalReportText(capacity, workspace.input), 8); capacityShown.add(employee.sector);
@@ -596,7 +614,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
         hoursHeader();
       }
       paginatedRow(lines, widths, 8.5, index => index === 0, () => {
-        newPage(false); section((employee.sector || "Setor não informado") + " (continuação)"); hoursHeader();
+        newPage(false); section(title + " (continuação)"); hoursHeader();
       });
     }
   }

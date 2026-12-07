@@ -151,6 +151,25 @@ function generationButton(html: string) {
 describe("saved-revision preview in the real scheduling screen", () => {
   beforeEach(() => { vi.clearAllMocks(); ui.slots = []; ui.cursor = 0; ui.buttons.clear(); ui.nodes.clear(); ui.workforceChanged = undefined; ui.toggleWorkforce = undefined; });
 
+  it("opens the team vacation PDF directly under Files with branch PDF permission", () => {
+    const state = model();
+    if (!state.input) throw new Error("Planning fixture missing");
+    state.input.assignments = [{ employeeId: "synthetic-person", date: "2026-11-17", kind: "OFF" }];
+    const access: EscalaClientAccess = { ...previewAccess, branches: previewAccess.branches.map(branch => ({
+      ...branch, capabilities: [...branch.capabilities, "export.schedule.pdf"],
+    })) };
+    markup(state, access);
+    ui.effects.forEach(effect => { effect(); });
+    markup(state, access);
+    click("Arquivos");
+    markup(state, access);
+    ui.effects.forEach(effect => { effect(); });
+    expect(markup(state, access)).toContain("Possíveis datas para iniciar férias");
+    expect(markup(state, access)).toContain("Dias corridos de férias");
+    expect(markup({ ...state, dirty: true }, access)).toContain("Salve as alterações da escala antes de baixar o PDF da equipe.");
+    expect(markup(state, previewAccess)).not.toContain("Possíveis datas para iniciar férias");
+  });
+
   it("keeps the generate action on rest days at the loaded FPRE136 hours", () => {
     const state = model(), { input, workspace } = state;
     if (!input || !workspace) throw new Error("Planning fixture missing");

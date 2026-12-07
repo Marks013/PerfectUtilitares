@@ -4,7 +4,7 @@ import { closedHolidayDates } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
 import { effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
-import { isMonthlyPlanningPeriod, isDecember2026Cutover, isIcaraimaDecemberClosingRest, planningWeekEnd, planningWeekStart } from "./planning-calendar";
+import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
 import { assignmentKey } from "./manual-absence";
@@ -260,12 +260,6 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const absence = entries.some((entry) => entry?.kind === "ABSENCE");
     const limitedAvailability = active.length < 7 || absence;
     const enforceRestCount = wholeActiveWeek && (!limitedAvailability || firstCutoverWeek && active.length === week.length && !absence);
-    if (enforceRestSpacing && start === "2026-12-27" && activeWeek.length === 5 && isIcaraimaDecemberClosingRest(input)
-      && activeWeek.every(day => byDate.get(day)?.kind !== "ABSENCE")
-      && dateRange("2026-12-28", "2026-12-30").every(day => !outsideWorkbook(day))
-      && offs.filter(date => date >= "2026-12-28" && date <= "2026-12-30").length !== 1) {
-      issue("ICARAIMA_DECEMBER_CLOSING_REST", "Icaraíma: a equipe disponível de 27 a 31/12 precisa de uma folga regular entre 28 e 30/12, além do domingo fechado.", start);
-    }
     if (usesMixed42Week(input, person, start)) {
       const long = longByWeek.get(start) ?? 0;
       const boundaryLong = boundaryJourneys.filter(journey => isMixed42LongShift(journey.shift)).length;

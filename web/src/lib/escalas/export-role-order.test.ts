@@ -179,4 +179,43 @@ describe("role order in real operational exports", () => {
       expect(workspace).toEqual(before);
     } finally { await task.destroy(); }
   }, 20000);
+
+  it.each((["rest", "hours", "both"] as const).flatMap(mode => [true, false].map(separateSectors => ({ mode, separateSectors }))))
+    ("groups base-only hours after other $mode rows in the same sector with separateSectors=$separateSectors", async ({ mode, separateSectors }) => {
+      const workspace = fixture();
+      const references = ["02", "05"];
+      workspace.input.assignments = workspace.input.assignments.filter(day => day.employeeId !== "03" && !references.includes(day.employeeId));
+      workspace.input.assignments.push(
+        { employeeId: "02", date: "2026-11-02", kind: "OFF" },
+        { employeeId: "02", date: "2026-11-03", kind: "ABSENCE" },
+      );
+      const before = structuredClone(workspace);
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      const task = pdfjs.getDocument(pdfJsServerDocumentOptions(await exportEscalaPdf(workspace, mode, { separateSectors })));
+      try {
+        const document = await task.promise;
+        const pages: string[] = [];
+        for (let index = 1; index <= document.numPages; index++) {
+          const page = await document.getPage(index), content = await page.getTextContent();
+          pages.push(content.items.filter(item => "str" in item).map(item => item.str).join(" "));
+        }
+        const text = pages.join(" ").replace(/\s+/g, " ");
+        const heading = "Padaria · Horários de referência sem aplicação na grade";
+        expect(text).toContain(heading);
+        expect(text).not.toContain("Açougue · Horários de referência");
+        const identities = [...text.matchAll(/\b(0[1-9]|10) - (?:Zélia|Álvaro|Bia|Caio|Ana|Aline)\b/g)].map(match => match[1]);
+        const groupedRest = [...restOrder.filter(id => !references.includes(id)), ...references];
+        const groupedHours = [...hoursOrder.filter(id => !references.includes(id)), ...references];
+        expect(identities).toEqual(mode === "rest" ? groupedRest : mode === "hours" ? groupedHours : separateSectors
+          ? ["01", "01", ...groupedRest.slice(1), ...groupedHours.slice(1)] : [...groupedRest, ...groupedHours]);
+        expect(text.indexOf(heading)).toBeGreaterThan(text.indexOf("10 - Ana Outro Cargo"));
+        expect(text.indexOf("02 - Zélia Ajudante")).toBeGreaterThan(text.indexOf(heading));
+        expect(text).toContain("Referência manual");
+        if (mode !== "hours") {
+          expect(text).toMatch(/02 - Zélia Ajudante.*?Referência base: 02\/11\/2026 a 03\/11\/2026 F AF/);
+          expect(pages.find(page => page.includes("05 - Álvaro Mesmo Horário"))).toContain(heading);
+        }
+        expect(workspace).toEqual(before);
+      } finally { await task.destroy(); }
+    }, 20000);
 });

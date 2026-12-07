@@ -183,27 +183,31 @@ class DecemberCutoverTests(unittest.TestCase):
         ]
         self.assertEqual(solve(data)['status'], 'INFEASIBLE')
 
-    def test_icaraima_distributes_one_closing_rest_without_opening_sunday(self):
+    def test_icaraima_keeps_fixed_friday_outside_partial_closing_week(self):
         for untimed in (False, True):
             with self.subTest(untimed=untimed):
                 data = fixture(untimed)
                 data['branchCode'] = '02'
                 data['policy']['closedDates'] = ['2026-12-27']
+                data['employees'][0].update(offMode='MIXED', fixedOffDays=[4])
+                worked = 'DUTY' if untimed else 'WORK'
+                clock = {} if untimed else {'shiftId': 'day'}
+                data['assignments'] = [
+                    {'employeeId': 'p0', 'date': f'2026-12-{day}', 'kind': worked, 'locked': True, **clock}
+                    for day in range(28, 32)
+                ]
                 result = self.get_assignments(data)
                 self.assertEqual(result['2026-12-27']['kind'], 'OFF')
-                self.assertEqual(sum(result[day]['kind'] == 'OFF'
-                                     for day in ('2026-12-28', '2026-12-29', '2026-12-30')), 1)
-                self.assertEqual(result['2026-12-31']['kind'], 'DUTY' if untimed else 'WORK')
+                self.assertEqual(result['2026-12-18']['kind'], 'OFF')
+                for saved in data['assignments']:
+                    self.assertEqual(result[saved['date']], saved)
 
-    def test_icaraima_closing_rest_reports_a_conflict_instead_of_removing_locks(self):
+    def test_icaraima_closed_sunday_conflicts_with_locked_work(self):
         data = fixture()
-        data['policy']['closedDates'] = ['2026-12-27']
-        data['assignments'] = [
-            {'employeeId': 'p0', 'date': day, 'kind': 'WORK', 'shiftId': 'day', 'locked': True}
-            for day in ('2026-12-28', '2026-12-29', '2026-12-30')
-        ]
-        self.assertEqual(self.get_assignments(data)['2026-12-27']['kind'], 'OFF')
         data['branchCode'] = '02'
+        data['policy']['closedDates'] = ['2026-12-27']
+        data['assignments'] = [{'employeeId': 'p0', 'date': '2026-12-27', 'kind': 'WORK',
+                                'shiftId': 'day', 'locked': True}]
         self.assertEqual(solve(data)['status'], 'INFEASIBLE')
 
     def test_elective_coverage_conflict_retries_once_with_all_demands(self):

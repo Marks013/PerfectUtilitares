@@ -2,11 +2,11 @@
 
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { dateRange, dayOfWeek, monthBounds, operationalDates } from "@/lib/escalas/dates";
-import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buildVacationAdvice, type VacationAdviceDay } from "@/lib/escalas/vacation-advice";
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
-import { displayDate, responseMessage, WEEKDAYS } from "./workspace-model";
 import styles from "./vacation-advisor.module.css";
+import { displayDate, WEEKDAYS } from "./workspace-model";
 
 const monthFormat = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" });
 const weekdayFormat = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" });
@@ -24,12 +24,6 @@ const restPresentation = {
   CARRIED_OPEN_HOLIDAY_REST: { label: "Folga herdada em feriado com a filial aberta", mark: "F*" },
   CARRIED_CLOSED_HOLIDAY_REST: { label: "Feriado com fechamento e folga herdada", mark: "FE*" },
 } as const;
-type ReportContext = {
-  workspace: EscalaWorkspace;
-  blockedReason?: string;
-  isCurrent: (workspace: EscalaWorkspace) => boolean;
-};
-
 function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string) {
   const date = displayDate(reason.date);
   switch (reason.type) {
@@ -44,8 +38,8 @@ function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string
   }
 }
 
-export function VacationAdvisor({ input, employee, initialDate, onClose, report }: {
-  input: EscalaInput; employee: EscalaEmployee; initialDate?: string; onClose: () => void; report?: ReportContext;
+export function VacationAdvisor({ input, employee, initialDate, onClose }: {
+  input: EscalaInput; employee: EscalaEmployee; initialDate?: string; onClose: () => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -59,12 +53,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
   const [selectedDate, setSelectedDate] = useState("");
   const [error, setError] = useState("");
   const [focusCalendar, setFocusCalendar] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [reportFeedback, setReportFeedback] = useState<{ text: string; error?: boolean } | null>(null);
-  const activeReport = useRef<AbortController | null>(null);
-  const latestReport = useRef(report);
-  latestReport.current = report;
-  const advice = useMemo(() => consultedDuration ? buildVacationAdvice(input, employee, consultedDuration) : [], [input, employee, consultedDuration]);
+  const advice = useMemo(() => buildVacationAdvice(input, employee, consultedDuration || 1), [input, employee, consultedDuration]);
   const byDate = useMemo(() => new Map(advice.map(day => [day.date, day])), [advice]);
   const monthIndex = Math.max(months.indexOf(month), 0);
   const shownMonth = months[monthIndex];
@@ -74,7 +63,6 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
     : monthDays.find(date => byDate.get(date)?.status === "suggested") ?? monthDays.find(date => byDate.has(date));
   const selectedAdvice = selected ? byDate.get(selected) : undefined;
   const suggestions = monthDays.filter(date => byDate.get(date)?.status === "suggested").length;
-  const reportBlocked = report?.blockedReason || (consultedDuration > 365 ? "O PDF da equipe aceita de 1 a 365 dias." : undefined);
 
   useEffect(() => {
     if (dialog.current && !dialog.current.open) {
@@ -85,15 +73,6 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
   useEffect(() => {
     if (focusCalendar) calendarTitle.current?.focus();
   }, [focusCalendar]);
-  useEffect(() => () => { activeReport.current?.abort(); activeReport.current = null; }, []);
-
-  function resetReport() {
-    activeReport.current?.abort();
-    activeReport.current = null;
-    setExporting(false);
-    setReportFeedback(null);
-  }
-
   function consult(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const days = Number(duration);
@@ -103,61 +82,9 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
       return;
     }
     setConsultedDuration(days);
-    resetReport();
     setSelectedDate("");
     setError("");
     setFocusCalendar(true);
-  }
-
-  async function downloadReport() {
-    if (!report || reportBlocked || activeReport.current || consultedDuration < 1) return;
-    const { workspace } = report;
-    const stillCurrent = () => {
-      const latest = latestReport.current;
-      return latest && !latest.blockedReason && latest.workspace.id === workspace.id
-        && latest.workspace.revision === workspace.revision && latest.isCurrent(workspace);
-    };
-    const changedMessage = "A revisão mudou. Confira a escala salva antes de baixar o PDF da equipe.";
-    if (!stillCurrent()) { setReportFeedback({ text: changedMessage, error: true }); return; }
-    const controller = new AbortController();
-    activeReport.current = controller;
-    setExporting(true);
-    setReportFeedback(null);
-    try {
-      const params = new URLSearchParams({ id: workspace.id, revision: String(workspace.revision), days: String(consultedDuration) });
-      const response = await fetch("/api/escalas/vacation-report?" + params.toString(), {
-        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
-      });
-      if (activeReport.current !== controller) return;
-      if (!stillCurrent()) throw new Error(changedMessage);
-      if (!response.ok) {
-        if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
-        const body = await response.json().catch(() => null);
-        throw new Error(response.status === 401 ? "Sua sessão terminou. Entre novamente para baixar o PDF da equipe."
-          : response.status >= 500 ? "Não foi possível preparar o PDF da equipe agora. Tente novamente."
-            : responseMessage(body));
-      }
-      if (!(response.headers.get("content-type") ?? "").toLowerCase().startsWith("application/pdf")) throw new Error("O servidor não retornou um PDF válido.");
-      const blob = await response.blob();
-      if (activeReport.current !== controller) return;
-      if (!stillCurrent()) throw new Error(changedMessage);
-      if (!blob.size) throw new Error("O PDF retornou vazio. Tente novamente.");
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `ferias-equipe-filial-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-")}-r${workspace.revision}-${consultedDuration}d.pdf`;
-      anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setReportFeedback({ text: "PDF da equipe preparado para download." });
-    } catch (cause) {
-      if (activeReport.current === controller) setReportFeedback({
-        text: cause instanceof Error && cause.name !== "TimeoutError" && cause.name !== "TypeError"
-          ? cause.message : "Não foi possível baixar o PDF da equipe. Tente novamente.",
-        error: true,
-      });
-    } finally {
-      if (activeReport.current === controller) { activeReport.current = null; setExporting(false); }
-    }
   }
 
   function moveDay(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -184,19 +111,12 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
     <form className={styles.form} onSubmit={consult} noValidate>
       <Field label="Dias corridos de férias" error={error || undefined}>{(fieldId, a11y) =>
         <input ref={durationInput} id={fieldId} {...a11y} className={controlClass} type="text" inputMode="numeric"
-          value={duration} onChange={event => { setDuration(event.target.value); setConsultedDuration(0); setFocusCalendar(false); setError(""); resetReport(); }} />
+          value={duration} onChange={event => { setDuration(event.target.value); setConsultedDuration(0); setFocusCalendar(false); setError(""); }} />
       }</Field>
       <button type="submit" className={primaryClass}>Ver datas</button>
     </form>
 
-    {consultedDuration > 0 && <section className={styles.results} aria-labelledby={`${id}-calendar`}>
-      {report && <div className={styles.report}>
-        <button type="button" className={buttonClass} aria-describedby={`${id}-report-info`} disabled={exporting || Boolean(reportBlocked)}
-          onClick={() => void downloadReport()}>{exporting ? "Preparando PDF da equipe…" : "Baixar PDF da equipe"}</button>
-        <p id={`${id}-report-info`} className={styles.help}>{reportBlocked
-          ?? `${consultedDuration} dia${consultedDuration === 1 ? "" : "s"} de férias · período completo da revisão salva ${report.workspace.revision}.`}</p>
-        {reportFeedback && <p role={reportFeedback.error ? "alert" : "status"} className={styles.help}>{reportFeedback.text}</p>}
-      </div>}
+    <section className={styles.results} aria-labelledby={`${id}-calendar`}>
       <div className={styles.monthNav}>
         <button type="button" className={buttonClass} disabled={monthIndex <= 0} aria-label="Mês anterior" onClick={() => setMonth(months[monthIndex - 1])}>‹</button>
         <h3 id={`${id}-calendar`} ref={calendarTitle} tabIndex={-1}>
@@ -204,6 +124,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
         </h3>
         <button type="button" className={buttonClass} disabled={monthIndex + 1 >= months.length} aria-label="Próximo mês" onClick={() => setMonth(months[monthIndex + 1])}>›</button>
       </div>
+      {consultedDuration === 0 && <p className={styles.help}>Prévia dos dias de início. Informe os dias corridos e selecione Ver datas para simular o período completo.</p>}
       {advice.length === 0 ? <p className={styles.help} role="status">{dates.length
         ? "A duração informada ultrapassa as datas que o calendário consegue calcular."
         : "Abra um período com folgas e dias de trabalho para consultar as datas."}</p> : <>
@@ -235,13 +156,13 @@ export function VacationAdvisor({ input, employee, initialDate, onClose, report 
         {suggestions === 0 && <p className={styles.help}>Nenhum início sugerido neste mês com os dados da escala atual.</p>}
         {selectedAdvice && <div className={styles.detail} role="status" aria-live="polite" aria-atomic="true">
           <p><strong>{displayDate(selectedAdvice.date)} · {statuses[selectedAdvice.status].label}</strong></p>
-          {selectedAdvice.endDate && <p>Último dia da simulação em <strong>{displayDate(selectedAdvice.endDate)}</strong>.</p>}
-          {selectedAdvice.visibleUntil && <p className={styles.periodNote}>A simulação continua após {displayDate(selectedAdvice.visibleUntil)}, última data exibida neste planejamento.</p>}
+          {consultedDuration > 0 && selectedAdvice.endDate && <p>Último dia da simulação em <strong>{displayDate(selectedAdvice.endDate)}</strong>.</p>}
+          {consultedDuration > 0 && selectedAdvice.visibleUntil && <p className={styles.periodNote}>A simulação continua após {displayDate(selectedAdvice.visibleUntil)}, última data exibida neste planejamento.</p>}
           {selectedAdvice.reasons.length > 0 && <ul>
             {selectedAdvice.reasons.map(reason => <li key={`${reason.type}-${reason.date}`}>{reasonLabel(reason, selectedAdvice.date)}</li>)}
           </ul>}
         </div>}
       </>}
-    </section>}
+    </section>
   </dialog>;
 }

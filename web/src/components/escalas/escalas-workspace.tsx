@@ -38,6 +38,7 @@ import { TurnoExport } from "./shift-catalog/turno-export";
 import { CatalogManagement } from "./shift-catalog/catalog-management";
 import { CatalogScope } from "./shift-catalog/use-catalog-task";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
+import { VacationReportDownload } from "./vacation-report-download";
 import type { ReviewTarget } from "./validation-guidance";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import type { EscalaProblem, EscalaRecoveryAction } from "./workspace-feedback-model";
@@ -339,6 +340,10 @@ export function EscalasWorkspace() {
   const administrativeIds = new Set(input?.employees.filter(person => isAdministrativeEscalaSector(person.sector)).map(person => person.id));
   const hasRoster = Boolean(visibleAssignments?.some(day => !administrativeIds.has(day.employeeId)));
   const hasCalculatedRoster = Boolean(visibleAssignments?.some(day => includedIds.has(day.employeeId) && (day.kind === "WORK" || day.kind === "DUTY" || day.kind === "OFF")));
+  const vacationReportBlockedReason = needsWorkforceSync ? "Use “Atualizar somente o necessário” para liberar o PDF da equipe."
+    : model.dirty ? "Salve as alterações da escala antes de baixar o PDF da equipe."
+      : model.busy || model.recovery || model.saveState !== "saved" ? "Aguarde a revisão salva ficar disponível para baixar o PDF da equipe."
+        : !hasRoster || referencesOnly ? "Monte e salve a grade de folgas para liberar o PDF da equipe." : undefined;
   const catalogContext = JSON.stringify([workspace?.id, workspace?.revision, input?.branchCode, input?.startDate, input?.endDate, input?.visibleMonth, model.dirty, Boolean(model.generated)]);
   const catalogDisabled = Boolean(model.busy || model.dirty || model.recovery || model.generated || workspace && model.saveState !== "saved");
   return <div className={styles.workspace}>
@@ -559,7 +564,6 @@ export function EscalasWorkspace() {
           <div className={swap?.area === "roster" && shiftEditor ? styles.editorColumns : styles.stackSmall}>
           {referencesOnly && hasHourReferences(input) ? <HoursReferencePreview input={input} /> : hasRoster ? <Roster active={rosterActive} mode={rosterMode} order={order} onOrderChange={setOrder} key={`${workspace.id}:${generationMode}`} input={input} managedTeam={globalTeam} published={workspace.status === "PUBLISHED"} openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds} review={reviewContext?.target === "roster" ? reviewContext : undefined} onReviewEmployee={employeeId => resolve("team", { employeeId })} onReviewCoverage={() => { setReviewSection("coverage"); setArea("review"); }} validation={model.validation} disabled={!editRoster}
             workforceSyncRequired={needsWorkforceSync}
-            vacationReport={{ workspace, blocked: model.dirty || Boolean(model.recovery || model.busy), isCurrent: model.isCurrentRevision }}
             hoursDate={hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : ""}
             onHoursDateChange={date => setHoursConsultation({ workspaceId: workspace.id, date })}
             canSetFixedRest={editTeam} canUnlock={can("workspace.unlock")} onUndo={model.undoRoster} onChange={model.update}
@@ -574,6 +578,8 @@ export function EscalasWorkspace() {
 
       {visited.has("files") && <section hidden={area !== "files"} inert={area !== "files"} id="escala-area-files" className={styles.stackSmall} aria-labelledby="escala-files-title">
         <div><h2 id="escala-files-title" className={styles.sectionTitle}>Arquivos da escala</h2><p className={styles.muted}>Filial {input.branchCode} · revisão salva {workspace.revision}</p></div>
+        {area === "files" && can("export.schedule.pdf") && <VacationReportDownload key={workspace.id}
+          workspace={workspace} blockedReason={vacationReportBlockedReason} isCurrent={model.isCurrentRevision} />}
         <div className={styles.fileColumns}>
           {workspace.status === "DRAFT" && workspace.canEdit && can("import.schedule.xlsx")
             && can("workspace.save") && can("schedule.apply") && can("shift.manage") && can("employee.manage")

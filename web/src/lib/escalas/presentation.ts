@@ -122,7 +122,8 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
         + " " + labelsByShift.get(entry.shiftId)).join(" | ")
       : hasUndatedWorkbookVariants ? "Sem trabalho com horário neste período"
         : proposedVariants.some(entry => hasPaidBreak(entry.shiftId)) ? proposedSchedule + WORKBOOK_PAID_BREAK_MARKER : proposedSchedule;
-    return { employee, cells, proposedSchedule, workbookProposedSchedule, hasUndatedWorkbookVariants, proposedVariants };
+    const baseReferenceOnly = choices.length > 0 && choices.every(choice => choice.source === "BASE");
+    return { employee, cells, proposedSchedule, workbookProposedSchedule, hasUndatedWorkbookVariants, proposedVariants, baseReferenceOnly };
   });
   const people = allPeople.filter(person => person.employee.planningEnabled !== false);
   const excluded = sortEmployees(employees.filter((employee) => employee.planningEnabled === false))

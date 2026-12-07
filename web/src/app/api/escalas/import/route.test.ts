@@ -299,6 +299,47 @@ describe("multipart SCHEDULE_XLSX", () => {
     }) });
   });
 
+  it.each([false, true])("imports the Icaraíma closing week without moving a fixed Friday rest (includes Christmas=%s)", async includesChristmas => {
+    const current = scheduleFixture("02");
+    const dates = dateRange("2026-12-27", "2026-12-31");
+    const christmas = "2026-12-25";
+    const shiftId = current.input.shifts[0].id;
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.policy.closedDates = includesChristmas ? [christmas, dates[0]] : [dates[0]];
+    current.input.policy.holidayDates = includesChristmas ? [christmas] : [];
+    current.input.policy.paidHolidayDates = current.input.policy.holidayDates;
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Loja", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED", offMode: "MIXED", fixedOffDays: [4] }];
+    current.input.assignments = [{ employeeId: "p1", date: dates[0], kind: "OFF", locked: true }];
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = includesChristmas ? [christmas, ...dates] : dates;
+    source.input.assignments.push(...dates.slice(1).map(date => ({ employeeId: "p1", date, kind: "WORK" as const, shiftId, locked: false })));
+    if (includesChristmas) source.input.assignments.push({ employeeId: "p1", date: christmas, kind: "OFF" });
+    await useRealWorkbookSave(current);
+    const [first, , second] = current.input.shifts[0].segments;
+    mocks.catalog.mockResolvedValue({ code: 1501, firstIn: first.start, firstOut: first.end,
+      secondIn: second.start, secondOut: second.end, archivedAt: null });
+
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    const preview = await POST(scheduleUpload(file, command));
+    const body = await preview.json();
+    expect(preview.status, JSON.stringify(body)).toBe(200);
+    expect(body.preview).toMatchObject({
+      dateRanges: [...(includesChristmas ? [{ from: christmas, to: christmas }] : []), { from: dates[0], to: dates[4] }],
+      fixed: [], newShifts: [],
+    });
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: body.preview.previewId, confirmNewShifts: false }));
+    const result = await applied.json();
+    expect(applied.status, JSON.stringify(result)).toBe(200);
+    expect(result.workspace).toMatchObject({ revision: 5, input: { employees: [expect.objectContaining({ fixedOffDays: [4] })] } });
+    const assignments: EscalaAssignment[] = result.workspace.input.assignments;
+    expect(assignments.filter(day => dates.includes(day.date))).toEqual(source.input.assignments.filter(day => dates.includes(day.date)));
+    expect(assignments.find(day => day.date === christmas)?.kind).toBe(includesChristmas ? "HOLIDAY" : undefined);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
   it.each([false, true])("imports a Saturday after the transition while preserving the 6×1 history with hidden columns=%s", async (hideHistory) => {
     const current = scheduleFixture(), day = { employeeId: "p1", date: "2026-12-19", locked: false };
     current.input.restRulesVersion = 3;

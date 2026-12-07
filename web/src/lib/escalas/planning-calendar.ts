@@ -1,5 +1,4 @@
 /** Civil planning weeks. Weekday identifiers remain Monday=0 ... Sunday=6. */
-import { canonicalBranchCode } from "./branch-code.ts";
 
 export type PlanningWeekStartsOn = "MONDAY" | "SUNDAY";
 export type EscalaPeriodMode = "CALENDAR_MONTH" | "PAYROLL_21_20";
@@ -66,15 +65,6 @@ export function planningCompetence(period: PlanningCalendar & Partial<PlanningPe
 export function isDecember2026Cutover(period: PlanningCalendar & Partial<PlanningPeriod>): period is typeof DECEMBER_2026_CUTOVER & { planningWeekStartsOn: "SUNDAY" } {
   return !period.periodMode && period.planningWeekStartsOn === "SUNDAY" && period.startDate === DECEMBER_2026_CUTOVER.startDate
     && period.endDate === DECEMBER_2026_CUTOVER.endDate;
-}
-
-export function isIcaraimaDecemberClosingRest(input: PlanningCalendar & PlanningPeriod & {
-  branchCode: string;
-  generationMode?: string;
-  policy: { closedDates: readonly string[] };
-}): boolean {
-  return canonicalBranchCode(input.branchCode) === "02" && isDecember2026Cutover(input)
-    && input.generationMode !== "HOURS_ONLY" && input.policy.closedDates.includes("2026-12-27");
 }
 
 function calendarObject(input: PlanningCalendar): void {

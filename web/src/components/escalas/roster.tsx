@@ -15,7 +15,7 @@ import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colo
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { assignmentPresentation, buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
-import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass } from "./controls";
 import { indexEmployees, searchEmployees } from "./employee-search";
 import type { EscalaRecoveryRequest } from "./recovery-navigation";
@@ -31,7 +31,7 @@ import type { AbsenceCommand } from "./workspace-team-actions";
 
 export { CellEditor } from "./roster-editor";
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged, vacationReport }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
   canSetFixedRest?: boolean; managedTeam?: boolean; published?: boolean; workforceSyncRequired?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
@@ -44,7 +44,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   legacyAbsenceDays?: readonly [employeeId: string, date: string][];
   absenceEditDisabled?: boolean;
   onGlobalAbsenceChanged?: () => void;
-  vacationReport?: { workspace: EscalaWorkspace; blocked: boolean; isCurrent: (workspace: EscalaWorkspace) => boolean };
 }) {
   const input = useActiveSnapshot(nextInput, active);
   const restOmissions = useActiveSnapshot(openEndedAbsenceEmployeeIds, active);
@@ -103,8 +102,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const vacationEmployee = canConsultVacation && vacationEmployeeId
     ? input.employees.find(employee => employee.id === vacationEmployeeId)
     : undefined;
-  const vacationReportAvailable = vacationReport && vacationReport.workspace.input.branchCode === input.branchCode
-    && canDisplayEscalaAction(access, "export.schedule.pdf", input.branchCode);
   const presentation = useMemo(() => buildEscalaSchedule(input, restOmissions, published), [input, restOmissions, published]);
   const scheduleByEmployee = useMemo(() => new Map(presentation.people.map((person) => [person.employee.id, person])), [presentation]);
   const dateIndexes = useMemo(() => new Map(presentation.dates.map((date, index) => [date, index])), [presentation.dates]);
@@ -407,9 +404,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>Próxima</button>
     </div>}
     {vacationEmployee && <VacationAdvisor key={vacationEmployee.id} input={input} employee={vacationEmployee} initialDate={restDates[0]}
-      report={vacationReportAvailable ? { workspace: vacationReport.workspace, isCurrent: vacationReport.isCurrent,
-        blockedReason: workforceSyncRequired ? "Use “Atualizar somente o necessário” para liberar o PDF da equipe."
-          : vacationReport.blocked ? "Aguarde a revisão salva ficar disponível para baixar o PDF da equipe." : undefined } : undefined}
       onClose={() => { setVacationEmployeeId(null); vacationOrigin.current?.focus(); }} />}
     <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos utilizados na escala</summary><ShiftSummary input={input} usedOnly /></details>
     {presentation.excluded.length > 0 && <details className="border-t border-[color:var(--app-border)] pt-3"><summary className={styles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>

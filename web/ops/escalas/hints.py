@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from itertools import combinations
 from rest_quality import visible_month
 from rest_configuration import fixed_weekend_profile, repeated_variable_pattern
-from planning_calendar import ICARAIMA_DECEMBER_CLOSING_WEEK, is_monthly_planning_period, planning_weeks
+from planning_calendar import is_monthly_planning_period, planning_weeks
 
 
 def _calendar_blocks(dates, policy):
@@ -171,10 +171,6 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         closed_weekdays = sum(weekdays[day] < 5 and (day in holidays or day in policy['closedDates']) for day in group)
     complete = len(group) == 7 and not absent
     rest_target = max(0, 2 - closed_sundays)
-    closing_rests = (set(policy.get('_icaraimaDecemberRestDates', ()))
-                     if tuple(group) == ICARAIMA_DECEMBER_CLOSING_WEEK and not absent else set())
-    if closing_rests:
-        rest_target = max(rest_target, len(forced - closing_rests) + 1)
     if fixed_weekend:
         sizes = (len(forced),)
     else:
@@ -186,7 +182,6 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         work_days = len(group) - len(absent) - len(holidays) - len(rests)
         if (not rests <= set(group) or len(rests) not in sizes or not forced <= rests
                 or rests & forbidden or work_days > 5
-                or closing_rests and len(rests & closing_rests) != 1
                 or not fixed_weekend and complete and work_days != max(0, 5 - closed_weekdays)):
             continue
         entries = {day: {'kind': 'ABSENCE' if day in absent else 'HOLIDAY' if day in holidays
