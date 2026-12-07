@@ -164,8 +164,10 @@ describe("multipart SCHEDULE_XLSX", () => {
       ({ ...day, shiftId: day.date === dates[0] ? first.id : second.id })) } };
     const parts = unzipSync(exportEscalaXlsx(source, "rest")), grid = "xl/worksheets/sheet1.xml";
     let xml = strFromU8(parts[grid]);
-    expect(xml.match(/ — Aplicado: /g)).toHaveLength(4);
-    xml = xml.replace(/ — Aplicado: [^<|]+(?= \| T\d+\s|<\/t>)/g, "");
+    const legacyClocks = "Varia no mês: T01 08:00-12:00 / 13:00-17:00 | T02 09:00-13:00 / 14:00-18:00";
+    xml = xml.replace(/(<c r="E[56]"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/g, `$1${legacyClocks}$2`)
+      .replace(/<c r="H[56]"[^>]*><is><t[^>]*>ESCALAS_CLOCK_V1:[^<]*<\/t><\/is><\/c>/g, "");
+    expect(xml.match(/Varia no mês: T01/g)).toHaveLength(2);
     const blankLine = /<c r="B(\d+)"[^>]*><is><t[^>]*>0002<\/t>/.exec(xml)?.[1];
     expect(blankLine).toBeDefined();
     if (!marked) xml = xml.replace(new RegExp(`(<c r="[FG]${blankLine}"[^>]*><is><t[^>]*>)[^<]*(</t>)`, "g"), "$1$2");
@@ -556,6 +558,20 @@ describe("multipart SCHEDULE_XLSX", () => {
         periods: [{ period: "AFTER", start: "12:15", end: "17:24", minutes: 309, maxMinutes: 300 }] },
     ]);
     expect(JSON.stringify(error)).not.toMatch(/0017|0061|"(?:17|61)"|(?:matrícula|cadastro)\W*(?:17|61)\b|Pessoa sintética/i);
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    const invalidMarkParts = unzipSync(file);
+    const sheet = "xl/worksheets/sheet1.xml";
+    invalidMarkParts[sheet] = strToU8(strFromU8(invalidMarkParts[sheet])
+      .replace(/(<c r="[A-Z]+5"[^>]*><is><t[^>]*>)T(<\/t>)/, "$1INCORRETO$2"));
+    const mixed = await POST(scheduleUpload(Uint8Array.from(zipSync(invalidMarkParts)), command));
+    expect(mixed.status).toBe(422);
+    const mixedError = (await mixed.json()).error;
+    const mixedIssues = scheduleWorkbookDiagnosticsSchema.parse(mixedError.details).issues;
+    expect(mixedIssues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ line: 5, message: expect.stringContaining("marcação desconhecida") }),
+      expect.objectContaining({ line: 6, periods: expect.arrayContaining([expect.objectContaining({ period: "AFTER" })]) }),
+    ]));
     expect(mocks.save).not.toHaveBeenCalled();
 
     mocks.catalog.mockResolvedValue({ code: 1510, archivedAt: null });

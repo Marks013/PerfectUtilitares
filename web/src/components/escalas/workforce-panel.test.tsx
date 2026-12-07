@@ -34,6 +34,7 @@ describe("workforce panel", () => {
     expect(html).toContain("todas as filiais");
     expect(html).toContain("com uma ou várias filiais");
     expect(html).toContain("independentemente da filial aberta");
+    expect(html).toContain("Conferir todas as filiais do arquivo");
     expect(html).toContain("Sexo cadastral da equipe");
     expect(html).not.toContain("Base de pessoal · filial");
     expect(html).not.toContain("Confirmar importação");

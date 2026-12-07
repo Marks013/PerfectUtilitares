@@ -56,8 +56,9 @@ describe("role order in real operational exports", () => {
     if (mode !== "hours") {
       const rows = (await readSheet(bytes, "Escala")).slice(4);
       expect(rows.map(row => row[1])).toEqual(restOrder);
-      expect(rows.find(row => row[1] === "07")?.[4]).toContain("Varia no mês:");
-      expect(rows.find(row => row[1] === "09")?.slice(5)).toEqual(["ENC", "ENC"]);
+      expect(rows.find(row => row[1] === "07")?.[4]).toBe("08:00-12:00 / 13:00-17:00\n10:00-14:00 / 15:00-19:00");
+      expect(rows.find(row => row[1] === "03")?.[4]).toBe("06:00-10:00 / 11:00-15:00");
+      expect(rows.find(row => row[1] === "09")?.slice(5, 7)).toEqual(["ENC", "ENC"]);
     }
     if (mode === "hours") {
       const report = await readSheet(bytes, "Horarios");

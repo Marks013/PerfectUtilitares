@@ -64,6 +64,34 @@ beforeEach(() => {
 });
 
 describe("base global de Escalas por HTTP", () => {
+  it("confere e grava todas as filiais em uma revisão mesmo com mais de 250 pessoas em uma delas", async () => {
+    const lines = fpre().split("\r\n");
+    const additional = Array.from({ length: 250 }, (_, index) => String(100 + index).padStart(5, "0"));
+    const firstRow = lines[5], saturdayRow = lines[6];
+    lines.splice(7, 0, ...additional.flatMap(registration => [firstRow.replace('"0007"', `"${registration}"`), saturdayRow]));
+    const file = lines.join("\r\n");
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001",
+      employeeDetails: [...employeeDetails, ...additional.map(registration => ({ ...employeeDetails[0], registration }))] };
+    const reviewed = await POST(upload(command, file));
+    expect(reviewed.status).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview).toMatchObject({ revision: 0, canApply: true, rowCount: 252, branchCodes: ["02", "03"],
+      impactByBranch: [{ branchCode: "02", added: 251 }, { branchCode: "03", added: 1 }] });
+    expect(calls.create).not.toHaveBeenCalled();
+    const apply = { ...command, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash };
+    const applied = await POST(upload(apply, file));
+    expect(applied.status).toBe(200);
+    expect(await applied.json()).toEqual({ revision: 1, changed: true });
+    const people = calls.create.mock.calls[0][0].data.snapshot.people;
+    expect(people).toHaveLength(252);
+    expect(people.filter((person: { branchCode: string }) => person.branchCode === "02")).toHaveLength(251);
+    expect(people).toContainEqual(expect.objectContaining({ branchCode: "03", employee: expect.objectContaining({ registration: "0008" }) }));
+    expect(people).toContainEqual(expect.objectContaining({ branchCode: "02", employee: expect.objectContaining({ registration: "00100" }) }));
+    expect((await POST(upload(apply, file))).status).toBe(409);
+    expect(calls.create).toHaveBeenCalledOnce();
+    expect(calls.update).not.toHaveBeenCalled();
+  });
+
   it("não permite cadastro de horário pelo operador e registra novo código permanente pelo administrador", async () => {
     const importCommand = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "0001", employeeDetails };
     const { preview } = await (await POST(upload(importCommand))).json();

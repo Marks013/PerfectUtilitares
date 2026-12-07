@@ -17,6 +17,7 @@ import {
   dismissEscalaWorkforcePerson,
   type EscalaWorkforceSnapshot,
   escalaWorkforceSnapshotSchema,
+  maxEscalaWorkforcePeople,
   setEscalaWorkforceReturnDate,
 } from "./global-workforce-domain";
 import { branchWorkforceClockId, validateBranchWorkforceShift, validateDefaultWorkforceShift } from "./global-workforce-shift-rules";
@@ -484,7 +485,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
 }
 
 const correctionsSchema = z.array(z.strictObject({ line: z.number().int().min(2).max(512 * 1024 + 1),
-  registration: z.string().trim().regex(/^\d{1,60}$/), })).max(250)
+  registration: z.string().trim().regex(/^\d{1,60}$/), })).max(maxEscalaWorkforcePeople)
   .refine(rows => new Set(rows.map(row => row.line)).size === rows.length);
 const employeeKey = (branchCode: string, registration: string) => JSON.stringify([branchCode, registration]);
 const employeeDetail = z.strictObject({
@@ -493,7 +494,7 @@ const employeeDetail = z.strictObject({
   sex: sex.optional(),
   activeFrom: date.optional(),
 }).refine(value => value.sex !== undefined || value.activeFrom !== undefined);
-const employeeDetailsSchema = z.array(employeeDetail).max(10_000)
+const employeeDetailsSchema = z.array(employeeDetail).max(maxEscalaWorkforcePeople)
   .refine(rows => new Set(rows.map(row => employeeKey(row.branchCode, row.registration))).size === rows.length);
 const importRevision = z.number().int().min(0).max(maxRevision);
 const importFields = { purpose: z.enum(["EMPLOYEES", "ABSENCES", "DEMOGRAPHICS"]), registrationCorrections: correctionsSchema.optional(),
@@ -563,8 +564,8 @@ async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<type
   if (companyCode !== expectedCompany || command.sourceCompanyCode !== undefined && command.sourceCompanyCode !== expectedCompany) throw companyMismatch();
   const corrections = command.registrationCorrections;
   const registrationCorrections = new Map(corrections?.map(item => [item.line, item.registration]));
-  const options: ImportOptions & { allowExplicitEmptySections: boolean } = {
-    registrationCorrections, defaultWeeklyHours: 42, startDate: "", allowExplicitEmptySections: true,
+  const options: ImportOptions = {
+    registrationCorrections, defaultWeeklyHours: 42, startDate: "", fpre136WorkforceEmployeeLimit: maxEscalaWorkforcePeople,
   };
   const previews = await Promise.all(branchCodes.map(branchCode => {
     const scoped = { ...options, branchCode };

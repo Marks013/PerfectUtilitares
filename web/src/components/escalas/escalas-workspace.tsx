@@ -143,10 +143,12 @@ export function EscalasWorkspace() {
   const catalog = access ? escalaCatalogActions(access, input?.branchCode ?? "") : { canDefine: false, canAssign: false };
   const canSwapShift = readable && !readOnlyDraft && !approvalRevoked && catalog.canAssign && can("workspace.save");
   const globalTeam = Boolean(workspace?.workforce);
+  const canImportCompany = unrestricted && importTeam;
   const canImportTeam = importTeam && model.canEdit && !globalTeam;
   const canAddApprovedEmployee = editTeam && !globalTeam
     && Boolean((workspace as Partial<EscalaWorkspaceAccessMetadata> | null)?.approvedPolicyVersionId) && !model.generated;
-  const emptyTeamHelp = canImportTeam ? "Importe o relatório da equipe para começar."
+  const emptyTeamHelp = canImportCompany ? "Para preparar a equipe, importe o relatório na Base Global da empresa."
+    : canImportTeam ? "Importe a equipe desta filial para o rascunho."
     : canAddApprovedEmployee ? "Cadastre os colaboradores usando um modelo aprovado."
       : "Peça ao administrador para preparar a equipe desta filial.";
   const swapDisabled = !model.canEdit || model.dirty || model.saveState !== "saved" || Boolean(model.generated);
@@ -205,7 +207,7 @@ export function EscalasWorkspace() {
   const visibleAssignments = input?.assignments.filter(day => !scopeDates || scopeDates.has(day.date));
   const referencesOnly = Boolean(input && isHoursReferenceOnly(input));
   const tools = readable ? TOOLS.filter(tool => (tool.id !== "coverage" || !referencesOnly && canReadReports) && (tool.id !== "adjustments" || manageSettings)) : [];
-  if (unrestricted) tools.push({ id: "company", label: "Administração da empresa" });
+  if (unrestricted) tools.unshift({ id: "company", label: "Base Global da empresa" });
   const [reviewContext, setReviewContext] = useState<EscalaRecoveryRequest | null>(null);
   const [pendingReview, setPendingReview] = useState<EscalaRecoveryRequest | null>(null);
   const reviewSequence = useRef(0);
@@ -301,6 +303,10 @@ export function EscalasWorkspace() {
     if (!menu) return;
     menu.open = false;
     if (restoreFocus) menu.querySelector<HTMLElement>("summary")?.focus();
+  }
+  function openCompanyImport() {
+    setFocusArea("company");
+    setArea("company");
   }
   const includedIds = new Set(input?.employees.filter(isEscalaPlanningParticipant).map(person => person.id));
   const included = includedIds.size;
@@ -492,7 +498,7 @@ export function EscalasWorkspace() {
             </div>
           </fieldset>}
         </div>}
-        {!included && <div className={styles.nextStep}><p>{importTeam ? "Importe a equipe da filial antes de montar a escala." : "A equipe ainda não foi preparada. Peça ao administrador para importar os colaboradores desta filial."}</p><button type="button" className={buttonClass} onClick={() => setArea("team")}>Conferir equipe</button></div>}
+        {!included && <div className={styles.nextStep}><p>{emptyTeamHelp}</p><button type="button" className={buttonClass} onClick={canImportCompany ? openCompanyImport : () => setArea("team")}>{canImportCompany ? "Abrir Base Global" : "Conferir equipe"}</button></div>}
         {canConfigureGeneration && <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Fechamento da loja e dias de 8h/9h</summary><div className={styles.stackSmall}>
           <StoreClosingOption input={input} disabled={!model.canEdit} onChange={model.update} />
           <Mixed42Option input={input} disabled={!model.canEdit} onChange={model.update} />
@@ -521,13 +527,10 @@ export function EscalasWorkspace() {
             details.querySelector("summary")?.focus();
           }}>Abrir fichas da equipe</button>
         </div>}
-      {unrestricted && importTeam && <div className={styles.inlineActions}>
-          <button type="button" className={buttonClass} aria-controls={visited.has("company") ? COMPANY_IMPORTS_ID : undefined} onClick={() => {
-            setFocusArea("company");
-            setArea("company");
-          }}>Abrir importação de todas as filiais</button>
+      {canImportCompany && <div className={styles.inlineActions}>
+          <button type="button" className={primaryClass} aria-controls={visited.has("company") ? COMPANY_IMPORTS_ID : undefined} onClick={openCompanyImport}>Importar colaboradores · Todas as filiais do arquivo</button>
         </div>}
-        {importTeam && !globalTeam && workspace.status === "DRAFT" && <details className={styles.disclosure} open={!included || undefined}><summary className={styles.disclosureTrigger}>Substituir arquivos deste rascunho</summary><div className={styles.stackSmall}>
+        {importTeam && !globalTeam && workspace.status === "DRAFT" && <details className={styles.disclosure} open={!canImportCompany && !included || undefined}><summary className={styles.disclosureTrigger}>Substituir arquivos apenas deste rascunho</summary><div className={styles.stackSmall}>
           <ImportEmployees workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
           <AbsenceImport workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
         </div></details>}

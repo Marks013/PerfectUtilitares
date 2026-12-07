@@ -75,7 +75,7 @@ function WorkbookDiagnosticsDetails({ diagnostics, actionLabel }: { diagnostics:
   return <>
     {diagnostics.general?.length ? <WorkbookChecks checks={diagnostics.general} actionLabel={actionLabel} /> : null}
     {issuesByLine.size > 0 && <ul className={styles.workbookIssues} aria-label="Linhas para conferir">
-      {[...issuesByLine].map(([line, issues]) => <li key={line}>
+      {[...issuesByLine].sort(([left], [right]) => left - right).map(([line, issues]) => <li key={line}>
         <strong>Linha {line}</strong>
         {issues.map(issue => <WorkbookIssueDetails key={JSON.stringify(issue)} issue={issue} actionLabel={actionLabel} />)}
       </li>)}

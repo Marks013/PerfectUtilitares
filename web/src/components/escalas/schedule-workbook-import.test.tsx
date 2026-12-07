@@ -114,4 +114,18 @@ describe("diagnósticos da importação de escala", () => {
       expect(legacyHtml).toContain(value);
     }
   });
+
+  it("mostra erros de etapas diferentes juntos e na ordem das linhas da planilha", () => {
+    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({ issues: [
+      { line: 19, message: "O horário não cabe na jornada.", source: "RULE" },
+      { line: 8, message: "Use T ou F nesta célula.", source: "FILE", checks: [{
+        source: "FILE", title: "Marcação desconhecida", message: "Use T ou F nesta célula.", dates: ["2026-12-15"],
+      }] },
+      { line: 19, message: "Confira a folga fixa desta semana.", source: "DRAFT" },
+    ] });
+    const html = renderToStaticMarkup(<WorkbookError message="Confira as linhas abaixo." diagnostics={diagnostics} />);
+
+    expect(html).toMatch(/Linha 8[\s\S]*15\/12\/2026[\s\S]*Linha 19[\s\S]*O horário não cabe[\s\S]*Confira a folga fixa/);
+    expect(html.match(/Linha 19/g)).toHaveLength(1);
+  });
 });

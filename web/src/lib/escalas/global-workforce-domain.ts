@@ -40,11 +40,12 @@ const absenceSchema = z.strictObject({
 type Absence = z.output<typeof absenceSchema>;
 type AbsenceKey = Pick<Absence, "registration" | "startDate">;
 const absenceKey = (item: AbsenceKey) => JSON.stringify([item.registration, item.startDate]);
+export const maxEscalaWorkforcePeople = 10_000;
 
 export const escalaWorkforceSnapshotSchema = z.strictObject({
   version: z.literal(1),
   sourceCompanyCode: z.string().regex(/^(?:0|[1-9]\d{0,59})$/).optional(),
-  people: z.array(personSchema).max(10_000),
+  people: z.array(personSchema).max(maxEscalaWorkforcePeople),
   catalogs: z.array(z.strictObject({ branchCode: branch, shifts: escalaInputSchema.shape.shifts })).max(1_000),
   absences: z.array(absenceSchema).max(100_000),
 }).superRefine(({ people, catalogs, absences }, context) => {

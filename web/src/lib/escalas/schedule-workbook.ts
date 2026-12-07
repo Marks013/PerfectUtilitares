@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readSheet } from "read-excel-file/node";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { canonicalBranchCode } from "./branch-code";
+import { closedHolidayDates } from "./calendar";
 import { addDays, dayOfWeek, visibleDates, weekStart } from "./dates";
 import { applyRestEligibility, isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -12,7 +13,7 @@ import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { hiddenScheduleColumns } from "./schedule-workbook-columns";
-import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
+import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
@@ -44,6 +45,30 @@ function rowError(line: number, message: string, marks?: TurnoClockMarks, source
   });
 }
 
+function collectRowError(error: unknown, issues: WorkbookIssue[], line: number) {
+  if (error instanceof ScheduleWorkbookContentError) issues.push(...error.details.issues);
+  else if (error instanceof EscalaError && error.code === "ESCALA_WORKBOOK_CONTENT") issues.push({ line, message: error.message });
+  else throw error;
+}
+
+export function workbookIssuesError(details: ScheduleWorkbookDiagnostics) {
+  const { issues } = details;
+  const lines = [...new Set(issues.map(issue => issue.line))].sort((a, b) => a - b);
+  const onlyWorkBlocks = !details.general && issues.every(issue => issue.periods?.length);
+  const listed = lines.slice(0, 10).join(", ");
+  const limit = minutesClock(MAX_TURNO_WORK_BLOCK_MINUTES);
+  const message = onlyWorkBlocks && lines.length
+    ? lines.length === 1
+      ? `Linha ${listed}: cada período pode ter no máximo ${limit} de trabalho. Corrija o “Horário proposto” conforme a jornada do rascunho.`
+      : `Há ${lines.length} linhas com mais de ${limit} no mesmo período: ${listed}${lines.length > 10 ? ` e mais ${lines.length - 10}` : ""}. Corrija o “Horário proposto” conforme a jornada do rascunho.`
+    : issues.length === 1 && !issues[0].checks && !details.general
+      ? `Linha ${issues[0].line}: ${issues[0].message}`
+      : lines.length > 1 ? `A importação encontrou divergências em ${lines.length} linhas.`
+        : lines.length === 1 ? "A importação encontrou divergências em uma linha."
+          : "A importação encontrou conflitos com o planejamento.";
+  return new ScheduleWorkbookContentError(message, { ...details, issues: [...issues].sort((a, b) => a.line - b.line) });
+}
+
 function paidBreakError(line: number, date: string) {
   return rowError(line, `Em ${label(date)}, este horário tem pausa remunerada, que a planilha não pode reaplicar. Mantenha ou ajuste o horário no rascunho.`, undefined, "DRAFT");
 }
@@ -70,6 +95,26 @@ function parseMarks(value: string): TurnoClockMarks | null {
   // In an explicit period, 13-00 can only denote 13:00. Bounds and order are still validated.
   return match ? readTurnoClockMarks([match[1], match[2], match[3] ?? "00:00", match[4] ?? "00:00"].map(mark => mark.replace("-", ":")).join(" "))
     : readTurnoClockMarks(schedule);
+}
+
+function hiddenClockReferences(data: unknown[][], afterCalendar: number) {
+  const references = new Map<string, { display: string; reference: string } | null>();
+  for (const row of data) {
+    const cell = row[afterCalendar];
+    if (typeof cell !== "string" || !cell.startsWith(SCHEDULE_WORKBOOK_CLOCK_METADATA)) continue;
+    try {
+      const value: Partial<{ registration: string; display: string; reference: string }> | null = JSON.parse(cell.slice(SCHEDULE_WORKBOOK_CLOCK_METADATA.length));
+      if (!value || typeof value.registration !== "string" || typeof value.display !== "string" || typeof value.reference !== "string") continue;
+      const variants = value.reference.startsWith("Varia no mês: ")
+        ? value.reference.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/) : [value.reference];
+      const display = variants.map(variant => variant.split(" — ")[0].replace(/^T\d+\s+/, "")
+        .replace(WORKBOOK_PAID_BREAK_MARKER.trim(), "").split(" / ")
+        .filter(segment => !segment.includes("(pausa remunerada)")).join(" / ").trim());
+      if ([...new Set(display)].join("\n") !== value.display) continue;
+      references.set(value.registration, references.has(value.registration) ? null : { display: value.display, reference: value.reference });
+    } catch { /* Missing or malformed technical data never overrides the visible cell. */ }
+  }
+  return references;
 }
 
 /** Pairs clock values with explicit dates of a mixed schedule, never with Txx cells. */
@@ -148,7 +193,7 @@ async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: 
   };
 }
 
-export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
+export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, collected?: WorkbookIssue[]) {
   bytes = prepareXlsxArchive(bytes, { strict: true, allowInertPrinterSettings: true, maxEntryUncompressedBytes: 4 * 1024 ** 2, maxTotalUncompressedBytes: 16 * 1024 ** 2 });
   let source: unknown[][];
   try { source = await readSheet(bytes, "Escala"); }
@@ -191,6 +236,12 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
     }
   }
   const data = source.slice(4, appendix < 0 ? undefined : appendix);
+  const dataLines = data.flatMap((row, i) => row.every(cell => !text(cell)) || text(row[0]).startsWith("Setor: ") && !text(row[1])
+    ? [] : [{ row, line: i + 5 }]);
+  if (dataLines.length === 0 || dataLines.length > 250) throw workbookError("A aba Escala precisa ter de 1 a 250 colaboradores.");
+  const technicalColumn = (columns.at(-1)?.index ?? 4) + 1;
+  const references = modern && hidden.some(range => technicalColumn + 1 >= range.from && technicalColumn + 1 <= range.to)
+    ? hiddenClockReferences(data, technicalColumn) : undefined;
   const legacyColumns = columns.filter(({ date }) => isLegacyWorkbookDate(date));
   const hasLegacyMarks = decemberTransition && data.some(row => text(row[1]) && legacyColumns.some(({ index }) => {
     const mark = normalize(row[index]);
@@ -209,20 +260,27 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
   const matchesPeriod = (range: string[]) => range.length && metadata.includes(`${label(range[0])} a ${label(range[range.length - 1])}`);
   if (!matchesPeriod(dates) && !matchesPeriod(columns.map(day => day.date))) throw workbookError("O período da planilha não é o deste rascunho.");
   const found = new Set<string>();
+  const repeated = new Set<string>();
   const untimedPeople = new Set(input.employees.filter(person => effectiveScheduleMode(person) === "UNTIMED").map(person => person.registration));
   const rows: WorkbookRow[] = [];
+  const issues = collected ?? [];
   let weekly: ReturnType<typeof readWeeklyApplications> | undefined;
-  for (const [i, row] of data.entries()) {
-    if (row.every(cell => !text(cell)) || text(row[0]).startsWith("Setor: ") && !text(row[1])) continue;
-    const registration = text(row[1]), line = i + 5;
+  const readRow = async (row: unknown[], line: number) => {
+    const registration = text(row[1]);
     if (!registration || registration.length > 60) throw rowError(line, "Informe a matrícula como no cadastro.");
-    if (found.has(registration)) throw rowError(line, "A matrícula desta linha aparece mais de uma vez. Mantenha somente uma linha por pessoa.");
+    if (found.has(registration)) {
+      repeated.add(registration);
+      throw rowError(line, "A matrícula desta linha aparece mais de uma vez. Mantenha somente uma linha por pessoa.");
+    }
     found.add(registration);
-    const reference = text(row[4]);
+    const entered = text(row[4]);
+    const savedReference = references?.get(registration);
+    const reference = savedReference?.display === entered ? savedReference.reference : entered;
     const paidBreak = reference.endsWith(WORKBOOK_PAID_BREAK_MARKER);
     const untimedReference = /^ENC(?:\s|$)/i.test(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>(), workDates = new Set<string>();
     const compactWork = new Map<string, string>();
+    const issueStart = issues.length;
     for (const { index, date } of sourceDays) {
       const value = normalize(row[index]).toUpperCase();
       if (["F", "F*", "FOLGA"].includes(value)) rests.add(date);
@@ -238,7 +296,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
         if (value === "T" && untimedPeople.has(registration)) duties.add(date);
         else if (modern) compactWork.set(date, value);
       }
-      else throw rowError(line, `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.`);
+      else issues.push({ line, message: `${label(date)} tem uma marcação desconhecida. Use F para folga, T para trabalho ou a marcação da planilha original.` });
     }
     const unmarkedCalendar = sourceDays.every(({ index }) => !text(row[index]));
     const { clocks, paidBreakDates } = unmarkedCalendar
@@ -255,19 +313,22 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput) {
     for (const [date, value] of compactWork) {
       if (paidBreak || paidBreakDates.has(date)) continue;
       const marks = clocks.get(date);
-      if (!marks) throw rowError(line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`);
-      if (value !== "T" && turnoClockWorkMinutes(marks).reduce((sum, minutes) => sum + minutes, 0) !== (value === "T8H" ? 480 : 540)) {
-        throw rowError(line, `A marcação em ${label(date)} não corresponde à duração do “Horário proposto”. Confira o horário ou use T.`, marks);
-      }
-      works.add(date);
+      if (!marks) collectRowError(rowError(line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`), issues, line);
+      else if (value !== "T" && turnoClockWorkMinutes(marks).reduce((sum, minutes) => sum + minutes, 0) !== (value === "T8H" ? 480 : 540)) {
+        collectRowError(rowError(line, `A marcação em ${label(date)} não corresponde à duração do “Horário proposto”. Confira o horário ou use T.`, marks), issues, line);
+      } else works.add(date);
     }
+    if (issues.length > issueStart) return;
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
       ...(unmarkedCalendar ? { unmarkedCalendar: true as const } : {}),
       rests, duties, works, held, ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}), ...(paidBreak ? { paidBreak: true as const } : {}),
       ...(paidBreakDates.size ? { paidBreakDates: new Set([...paidBreakDates].filter(date => inScope.has(date) && !held.has(date))) } : {}) });
+  };
+  for (const { row, line } of dataLines) {
+    try { await readRow(row, line); } catch (error) { collectRowError(error, issues, line); }
   }
-  if (rows.length === 0 || rows.length > 250) throw workbookError("A aba Escala precisa ter de 1 a 250 colaboradores.");
-  return rows;
+  if (!collected && issues.length) throw workbookIssuesError({ issues });
+  return rows.filter(row => !repeated.has(row.registration));
 }
 
 const assignmentKey = (day: Pick<EscalaAssignment, "employeeId" | "date">) => `${day.employeeId}\0${day.date}`;
@@ -290,10 +351,11 @@ function observedFixedRest(existing: number[], observations: { date: string; sta
   return [...existing.filter(day => !replacing.includes(day)), candidates[0]].sort((a, b) => a - b);
 }
 
-export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false) {
+export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[]) {
   const dates = visibleDates(input), visible = new Set(dates), activeWeeks = new Set(planningWeeks(input)
     .filter(week => week.dates.length === 7 && week.dates.every(day => visible.has(day))).flatMap(week => week.dates));
   const closed = new Set(input.policy.closedDates), holidays = new Set(input.policy.holidayDates);
+  const closedHolidays = closedHolidayDates(input);
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])), employees = new Map(input.employees.map(person => [person.registration, person]));
   const local = new Map<string, EscalaInput["shifts"]>();
   const legacyPaidClocks = new Map<string, Set<string>>();
@@ -318,11 +380,17 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const missing = new Map<string, TurnoClockMarks>();
   const usedClocks = new Map<string, TurnoClockMarks>();
   const additionalShifts = new Map<string, EscalaInput["shifts"][number]>();
-  const excessiveBlocks = new Map<number, Map<string, WorkbookIssue>>();
+  const issues = collected ?? [];
+  const acceptedRows: WorkbookRow[] = [];
   const stats: ScheduleWorkbookStats = { people: 0, fixed: [], restChanges: 0, clockChanges: 0, preserved: 0 };
   const protectedAssignment = (old: EscalaAssignment | undefined) => old && (old.locked || preserveImplicitLocks && old.locked !== false);
   const shiftsById = new Map(input.shifts.map(shift => [shift.id, shift]));
-  for (const row of rows) {
+  const planRow = (row: WorkbookRow) => {
+    const issueStart = issues.length;
+    const addIssue = (error: ScheduleWorkbookContentError) => collectRowError(error, issues, row.line);
+    let preserved = 0, restChanges = 0, clockChanges = 0;
+    const assignmentChanges = new Map<string, EscalaAssignment>();
+    const shiftChanges = new Map<string, EscalaInput["shifts"][number]>();
     const registered = employees.get(row.registration);
     if (!registered || !isEscalaPlanningParticipant(registered)) throw rowError(row.line, "A matrícula desta linha não está na equipe ativa do rascunho. Confira a equipe da filial e o vínculo antes de importar.", undefined, "DRAFT");
     const original = registered.planningEnabled === false ? applyRestEligibility(registered) : registered;
@@ -352,15 +420,33 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (!visible.has(date) || !active(original, date)) return false;
       const old = rosterDay(date);
       const weekday = dayOfWeek(date);
+      if (row.rests.has(date) && (closed.has(date) || old?.kind === "HOLIDAY")) {
+        if (old?.kind !== "ABSENCE" && closedHolidays.has(date) && old?.kind !== "HOLIDAY" && !protectedAssignment(old)) {
+          assignmentChanges.set(assignmentKey({ employeeId: original.id, date }), {
+            employeeId: original.id, date, kind: "HOLIDAY", locked: false,
+          });
+        }
+        if (old?.kind !== "OFF") preserved++;
+        return false;
+      }
+      const fixedWeekendSaturday = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" && weekday === 5;
+      if (row.rests.has(date) && holidays.has(date) && weekday !== 6 && !fixedWeekendSaturday && !input.policy.holidayRestAllowed) {
+        if (!fixed.includes(weekday)) {
+          addIssue(rowError(row.line, `${label(date)} está cadastrado como feriado. Mantenha a marcação do rascunho para esse dia.`, undefined, "RULE"));
+        }
+        preserved++;
+        return false;
+      }
       const replacing = original.fixedOffDays.includes(weekday) && !fixed.includes(weekday) && explicitWork(date);
       if (!partial || !(protectedAssignment(old) || (!replacing && (original.manualShiftByDate?.[date] || manualShiftAt(original, date)))
-        || (original.fixedOffDays.includes(weekday) && !replacing) || closed.has(date) || old?.kind === "ABSENCE" || old?.kind === "HOLIDAY" || row.held.has(date))) return true;
-      if (row.rests.has(date) && old?.kind !== "OFF" || row.clocks.has(date) && old?.kind === "WORK") stats.preserved++;
+        || (original.fixedOffDays.includes(weekday) && !replacing && !(row.rests.has(date) && holidays.has(date))) || closed.has(date)
+        || old?.kind === "ABSENCE" || old?.kind === "HOLIDAY" || row.held.has(date))) return true;
+      if (row.rests.has(date) && old?.kind !== "OFF" || row.clocks.has(date) && old?.kind === "WORK") preserved++;
       return false;
     });
     const weeks = new Map<string, Set<string>>();
     for (const date of activeDates) {
-      if (row.paidBreakDates?.has(date)) throw paidBreakError(row.line, date);
+      if (row.paidBreakDates?.has(date)) { addIssue(paidBreakError(row.line, date)); continue; }
       const marks = row.clocks.get(date);
       if (!marks) continue;
       const key = markingKey(marks), dated = manualAt(date);
@@ -371,10 +457,11 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     }
     const variableWeeks = new Set([...weeks].filter(([, kinds]) => kinds.size > 1).map(([start]) => start));
     if (reduced === undefined && activeDates.some(date => variableWeeks.has(weekStart(date, input)) && !usesMixed42Week(input, original, date))) {
-      throw rowError(row.line, "Use um horário por pessoa, exceto nas semanas já configuradas com horários de 8h e 9h.");
+      addIssue(rowError(row.line, "Use um horário por pessoa, exceto nas semanas já configuradas com horários de 8h e 9h."));
     }
     let person = original;
     const schedules = new Map<string, { shiftId: string; marks: TurnoClockMarks; code: number | null }>();
+    const checkedClocks = new Set<string>();
     for (const date of activeDates) {
       const marks = row.clocks.get(date);
       if (!marks) continue;
@@ -383,13 +470,16 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const existingShift = rosterDay(date)?.shiftId ?? "";
       const confirmedUnpaid = row.paidBreakDates && local.get(key)?.some(shift => shift.id === existingShift);
       if (row.paidBreak || paidIds && (paidIds.has(existingShift) || !confirmedUnpaid && person.shiftIds.some(id => paidIds.has(id)))) {
-        throw paidBreakError(row.line, date);
+        addIssue(paidBreakError(row.line, date));
+        continue;
       }
+      if (checkedClocks.has(key)) continue;
+      checkedClocks.add(key);
       if (real?.archived) {
         const label = real.code === null ? "O horário informado" : `O turno de código ${real.code}`;
-        throw rowError(row.line, `${label} foi retirado. Restaure-o no catálogo ou escolha outro horário.`, marks, "DRAFT");
+        addIssue(rowError(row.line, `${label} foi retirado. Restaure-o no catálogo ou escolha outro horário.`, marks, "DRAFT"));
+        continue;
       }
-      if (schedules.has(key) || excessiveBlocks.get(row.line)?.has(key)) continue;
       const aliases = local.get(key) ?? [];
       const same = aliases.find(shift => activeDates.some(day => saved.get(assignmentKey({employeeId: person.id, date: day}))?.shiftId === shift.id))
         ?? aliases.find(shift => person.shiftIds.includes(shift.id)) ?? aliases[0];
@@ -397,26 +487,23 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       const changingWork = activeDates.some(day => markingKey(row.clocks.get(day) ?? ["","","",""]) === key && !row.rests.has(day) && !row.held.has(day)
         && (!same || saved.get(assignmentKey({ employeeId: person.id, date: day }))?.shiftId !== same.id));
       if ((!real?.code || changingWork) && !fitsTurnoWorkBlockLimit(marks)) {
-        const issues = excessiveBlocks.get(row.line) ?? new Map<string, WorkbookIssue>();
-        issues.set(key, workBlockIssue(row.line, marks));
-        excessiveBlocks.set(row.line, issues);
+        issues.push(workBlockIssue(row.line, marks));
         continue;
       }
       if (!real?.code || changingWork) {
         const mealIssue = turnoClockMealIssue(marks);
-        if (mealIssue) throw rowError(row.line, mealIssue, marks);
+        if (mealIssue) { addIssue(rowError(row.line, mealIssue, marks)); continue; }
       }
       if (reduced !== undefined && changingWork) {
         const [first, second] = turnoClockWorkMinutes(marks);
         if (first + second !== reduced) {
-          throw rowError(row.line, `Esse horário precisa manter a jornada cadastrada de ${minutesClock(reduced)}.`, marks, "RULE");
+          addIssue(rowError(row.line, `Esse horário precisa manter a jornada cadastrada de ${minutesClock(reduced)}.`, marks, "RULE"));
+          continue;
         }
       }
-      if (!real?.code) missing.set(key, marks);
-      usedClocks.set(key, marks);
       schedules.set(key, { shiftId, marks, code: real?.code ?? null });
     }
-    if (excessiveBlocks.has(row.line)) continue;
+    if (issues.length > issueStart) return;
     if (schedules.size && effectiveScheduleMode(person) === "UNTIMED") throw rowError(row.line, "Essa pessoa não tem controle de horário. Alterne somente as folgas.");
     if (schedules.size && effectiveScheduleMode(person) === "MISSING") {
       if (partial) throw rowError(row.line, "Cadastre primeiro o horário desta pessoa, sem alterar os dias fora da planilha.");
@@ -438,13 +525,15 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (schedule && datedShift !== schedule.shiftId && reduced === undefined && variableWeeks.has(weekStart(date, input))) {
         flush();
         if (partial && !(person.manualShiftBaseIds ?? person.shiftIds).includes(schedule.shiftId)) {
-          throw rowError(row.line, "Use um dos horários já autorizados para essa jornada mista.", schedule.marks);
+          addIssue(rowError(row.line, `Em ${label(date)}, use um dos horários já autorizados para essa jornada mista.`, schedule.marks));
+          continue;
         }
         if (datedShift) {
-          throw rowError(row.line, `${label(date)} já tem um horário escolhido manualmente. Mantenha o horário do rascunho para esse dia.`, schedule.marks);
+          addIssue(rowError(row.line, `${label(date)} já tem um horário escolhido manualmente. Mantenha o horário do rascunho para esse dia.`, schedule.marks));
+          continue;
         }
         const option = manualCatalogShift({ catalogCode: schedule.code, shiftId: schedule.shiftId, markings: schedule.marks, effectiveFrom: date, effectiveUntil: date });
-        if (!input.shifts.some(shift => shift.id === option.id)) additionalShifts.set(option.id, option);
+        if (!shiftsById.has(option.id)) shiftChanges.set(option.id, option);
         const allowed = [...new Set([...person.shiftIds, schedule.shiftId])];
         person = { ...person, shiftIds: allowed, manualShiftBaseIds: person.manualShiftBaseIds ? [...new Set([...person.manualShiftBaseIds, schedule.shiftId])] : undefined };
       } else if (schedule && ((datedShift ?? original.fixedImportedShiftId) !== schedule.shiftId
@@ -454,7 +543,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         else reuse.until = date;
       } else flush();
       if (old?.kind === "ABSENCE" || old?.kind === "HOLIDAY" || closed.has(date) || row.held.has(date)) {
-        if (row.rests.has(date) && old?.kind !== "OFF") stats.preserved++;
+        if (row.rests.has(date) && old?.kind !== "OFF") preserved++;
         continue;
       }
       const off = row.rests.has(date);
@@ -465,13 +554,19 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (kind === "DUTY" && person.scheduleMode !== "UNTIMED") person = { ...person, scheduleMode: "UNTIMED" };
       const shiftId = kind === "WORK" ? schedule?.shiftId ?? old?.shiftId : undefined;
       if (old?.kind === kind && old.shiftId === shiftId) continue;
-      if (protectedAssignment(old)) throw rowError(row.line, `${label(date)} está bloqueado. Mantenha a marcação do rascunho para esse dia.`, undefined, "DRAFT");
-      if (off && holidays.has(date)) throw rowError(row.line, `${label(date)} está cadastrado como feriado. Mantenha a marcação do rascunho para esse dia.`, undefined, "RULE");
-      if (!off && kind === "WORK" && !shiftId) throw rowError(row.line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`);
-      if (off !== (old?.kind === "OFF")) stats.restChanges++;
-      if (kind === "WORK" && shiftId !== old?.shiftId) stats.clockChanges++;
-      saved.set(id, { employeeId: person.id, date, kind, ...(shiftId ? { shiftId } : {}), locked: false });
+      if (protectedAssignment(old)) {
+        addIssue(rowError(row.line, `${label(date)} está bloqueado. Mantenha a marcação do rascunho para esse dia.`, undefined, "DRAFT"));
+        continue;
+      }
+      if (!off && kind === "WORK" && !shiftId) {
+        addIssue(rowError(row.line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`));
+        continue;
+      }
+      if (off !== (old?.kind === "OFF")) restChanges++;
+      if (kind === "WORK" && shiftId !== old?.shiftId) clockChanges++;
+      assignmentChanges.set(id, { employeeId: person.id, date, kind, ...(shiftId ? { shiftId } : {}), locked: false });
     }
+    if (issues.length > issueStart) return;
     flush();
     if (JSON.stringify(fixed) !== JSON.stringify(person.fixedOffDays)) {
       stats.fixed.push({ registration: person.registration, days: fixed.map(day => weekdays[day]) });
@@ -481,21 +576,27 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       ]);
     }
     employees.set(row.registration, person);
+    for (const [id, day] of assignmentChanges) saved.set(id, day);
+    for (const [id, shift] of shiftChanges) additionalShifts.set(id, shift);
+    for (const [key, { marks, code }] of schedules) {
+      if (!code) missing.set(key, marks);
+      usedClocks.set(key, marks);
+    }
+    stats.preserved += preserved;
+    stats.restChanges += restChanges;
+    stats.clockChanges += clockChanges;
     stats.people++;
+    acceptedRows.push(row);
+  };
+  for (const row of rows) {
+    try { planRow(row); } catch (error) { collectRowError(error, issues, row.line); }
   }
-  if (excessiveBlocks.size) {
-    const lines = [...excessiveBlocks.keys()], listed = lines.slice(0, 10).join(", ");
-    const limit = minutesClock(MAX_TURNO_WORK_BLOCK_MINUTES);
-    throw new ScheduleWorkbookContentError(lines.length === 1
-      ? `Linha ${listed}: cada período pode ter no máximo ${limit} de trabalho. Corrija o “Horário proposto” conforme a jornada do rascunho.`
-      : `Há ${lines.length} linhas com mais de ${limit} no mesmo período: ${listed}${lines.length > 10 ? ` e mais ${lines.length - 10}` : ""}. Corrija o “Horário proposto” conforme a jornada do rascunho.`,
-    { issues: [...excessiveBlocks.values()].flatMap(issues => [...issues.values()]) });
-  }
+  if (!collected && issues.length) throw workbookIssuesError({ issues });
   const importedDates = rows[0]?.dates;
   const transition = isDecember2026Cutover(input);
   const includesLegacyDecember = !isPayrollPeriod(input) && importedDates?.some(isLegacyWorkbookDate);
   const onlyNewPeriod = transition && importedDates !== undefined && importedDates.length > 0 && !includesLegacyDecember;
-  const clearsLegacyPrefix = onlyNewPeriod && importedDates.length === 19 && rows.every(row => row.omitsLegacyPrefix === true);
+  const clearsLegacyPrefix = !issues.length && onlyNewPeriod && importedDates.length === 19 && rows.every(row => row.omitsLegacyPrefix === true);
   if (clearsLegacyPrefix) {
     const legacyPrefix = { cleared: 0, protected: 0 };
     for (const [key, day] of saved) {
@@ -513,7 +614,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     scheduleWorkbookLegacyPrefixOmitted: clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
-  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks };
+  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows };
 }
 
 export function workbookClockKeys(rows: WorkbookRow[]) {

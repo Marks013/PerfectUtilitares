@@ -6,8 +6,8 @@ import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
-import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys } from "./schedule-workbook";
-import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
+import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
+import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
@@ -23,8 +23,9 @@ function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<type
   }));
 }
 
-function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
+function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>, incomplete: boolean) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
+  const lines = workbookEmployeeLines(after, rows);
   // Compare both grids over the same dates, keeping the earlier records for continuity.
   const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: after.scheduleWorkbookLegacyPrefixOmitted };
@@ -32,14 +33,16 @@ function checkNewIssues(before: EscalaInput, after: EscalaInput, rows: Awaited<R
   const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
   const errors = new Map([...newDraftManualShiftIssues(before, after), ...validateEscala(after, validationOptions).issues]
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
+    // Team-wide conclusions depend on rows whose changes could not be interpreted.
+    .filter(issue => !incomplete || issue.employeeId && lines.has(issue.employeeId))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;
-  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], workbookEmployeeLines(after, rows));
+  const details = scheduleWorkbookConflictDetails(after, [...errors.values()], lines);
   const count = details.issues.length;
   const message = count === 0 ? "A importação encontrou conflitos com o planejamento."
     : count === 1 ? "A importação encontrou conflitos em uma linha."
     : `A importação encontrou conflitos em ${count} linhas.`;
-  throw new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
+  return new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
 }
 
 function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
@@ -80,7 +83,9 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   await requireEscalaCapability(actor, "schedule.apply", branch);
   await requireEscalaCapability(actor, "shift.manage", branch);
   await requireEscalaCapability(actor, "employee.manage", branch);
-  const rows = await readScheduleWorkbook(bytes, current.input);
+  const issues: ScheduleWorkbookDiagnostics["issues"] = [];
+  const rows = await readScheduleWorkbook(bytes, current.input, issues);
+  if (!rows.length) throw workbookIssuesError({ issues });
   const dates = rows[0].dates;
   const dateRanges: ScheduleWorkbookPreview["dateRanges"] = [];
   for (const date of dates) {
@@ -94,9 +99,12 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     if (entry) catalog.set(key, entry);
   }
   const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
-  const plan = planScheduleWorkbook(configured, rows, catalog, !actor.admin);
+  const plan = planScheduleWorkbook(configured, rows, catalog, !actor.admin, issues);
+  if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = parseEscalaInput(plan.input);
-  checkNewIssues(configured, next, rows);
+  const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
+  if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
+  if (conflict) throw conflict;
   const proof = createHash("sha256").update(bytes)
     .update(JSON.stringify([actor.tenantId, actor.userId, actor.admin, current.id, current.revision, dates,
       [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]), rows.map(row => [...row.duties])]));

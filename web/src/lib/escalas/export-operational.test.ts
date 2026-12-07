@@ -7,6 +7,7 @@ import type { EscalaWorkspace } from "./types";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
 import { coverageBasis } from "./automatic-coverage";
 import { exportedPdfRowPattern } from "./export-test-utils";
+import { readScheduleWorkbook } from "./schedule-workbook";
 
 function scenario(): EscalaWorkspace {
   const input = newInput("08", "Loja sintética", "2026-11", 42);
@@ -101,28 +102,43 @@ describe("lean operational files", () => {
     } finally { await task.destroy(); }
   });
 
-  it("keeps Excel filtering over records only and preserves print settings", () => {
+  it("keeps Excel filtering over visible records only and preserves print settings", () => {
     const archive = unzipSync(exportEscalaXlsx(scenario()));
     expect(strFromU8(archive["xl/workbook.xml"])).not.toContain("_xlnm.Print_Titles");
     for (const [path, data] of Object.entries(archive)) if (/worksheets\/sheet\d+\.xml$/.test(path)) {
       const xml = strFromU8(data);
       expect(xml).not.toContain("Setor:");
       expect([...xml.matchAll(/<mergeCell ref="[^"]+"/g)]).toHaveLength(3);
-      const last = xml.match(/<dimension ref="A1:([A-Z]+\d+)"\/>/)?.[1];
-      expect(last).toBeTruthy();
-      expect(xml).toContain('<autoFilter ref="A4:' + last + '"/>');
+      const lastRow = xml.match(/<dimension ref="A1:[A-Z]+(\d+)"\/>/)?.[1];
+      const headers = xml.match(/<row r="4"[^>]*>(.*?)<\/row>/s)?.[1] ?? "";
+      const lastHeader = [...headers.matchAll(/<c r="([A-Z]+)4"/g)].at(-1)?.[1];
+      expect(lastRow).toBeTruthy();
+      expect(lastHeader).toBeTruthy();
+      expect(xml).toContain('<autoFilter ref="A4:' + lastHeader + lastRow + '"/>');
+      expect(strFromU8(archive["xl/workbook.xml"])).toContain("$A$1:$" + lastHeader + "$" + lastRow);
       expect(xml).toContain('<row r="4"');
     }
   });
 
-  it("exports the combined XLSX with dated clock variants in Escala and no support worksheets", async () => {
+  it("shows only clocks in Escala and keeps their application dates in a hidden column", async () => {
     const source = scenario(), before = structuredClone(source);
     const bytes = exportEscalaXlsx(source, "both");
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala"]);
-    const variants = (await readSheet(Buffer.from(bytes), "Escala")).find(row => row[2] === "Zélia")?.[4];
-    expect(variants).toEqual(expect.stringContaining("08:00-12:00 / 13:00-17:24 — Aplicado: 02/11/2026"));
-    expect(variants).toEqual(expect.stringContaining("09:00-13:00 / 14:00-18:24 — Aplicado: 03/11/2026"));
+    const person = (await readSheet(Buffer.from(bytes), "Escala")).find(row => row[2] === "Zélia");
+    expect(person?.[4]).toBe("08:00-12:00 / 13:00-17:24\n09:00-13:00 / 14:00-18:24");
+    const metadata = String(person?.at(-1));
+    expect(metadata).toMatch(/^ESCALAS_CLOCK_V1:/);
+    expect(JSON.parse(metadata.slice("ESCALAS_CLOCK_V1:".length))).toMatchObject({
+      registration: person?.[1], display: person?.[4],
+      reference: expect.stringMatching(/08:00-12:00 \/ 13:00-17:24 — Aplicado: 02\/11\/2026.*09:00-13:00 \/ 14:00-18:24 — Aplicado: 03\/11\/2026/),
+    });
+    expect(strFromU8(archive["xl/worksheets/sheet1.xml"])).toMatch(/<col min="(\d+)" max="\1"[^>]* hidden="1"\/>/);
+    const imported = (await readScheduleWorkbook(Buffer.from(bytes), source.input)).find(row => row.registration === person?.[1]);
+    expect(imported?.clocks).toEqual(new Map([
+      ["2026-11-02", ["08:00", "12:00", "13:00", "17:24"]],
+      ["2026-11-03", ["09:00", "13:00", "14:00", "18:24"]],
+    ]));
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     expect(workbook).not.toMatch(/Conferencia|Jornadas|Turnos/);
     expect(source).toEqual(before);

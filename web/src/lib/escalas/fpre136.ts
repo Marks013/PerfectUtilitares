@@ -51,7 +51,7 @@ function required(value: unknown, max: number) {
   return text;
 }
 
-export function previewFpre136Rows(rows: unknown[][], options: ImportOptions & { allowExplicitEmptySections?: boolean }, parseShift: (value: string) => EscalaShift): EscalaImportPreview {
+export function previewFpre136Rows(rows: unknown[][], options: ImportOptions, parseShift: (value: string) => EscalaShift): EscalaImportPreview {
   if (!options.branchCode?.trim()) throw new EscalaError(400, "ESCALA_IMPORT_BRANCH", "Selecione a filial para importar o FPRE136.");
   const branchCode = normalizeBranch(options.branchCode);
   const selected: { row: unknown[]; line: number; sector: string; code: string; description: string; saturday?: unknown[] }[] = [];
@@ -99,10 +99,16 @@ export function previewFpre136Rows(rows: unknown[][], options: ImportOptions & {
       unrecognizedRows++;
     }
   }
-  if (!branchName || !selected.length && !(options.allowExplicitEmptySections && explicitSection)) {
+  const workforceLimit = options.fpre136WorkforceEmployeeLimit;
+  if (!branchName || !selected.length && !(workforceLimit !== undefined && explicitSection)) {
     throw new EscalaError(400, "ESCALA_IMPORT_BRANCH", "A filial selecionada não contém colaboradores nem seção verificável neste FPRE136.");
   }
-  if (selected.length > 250) throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "A importação aceita até 250 colaboradores da filial por proposta.");
+  if (workforceLimit !== undefined && sourceEmployees > workforceLimit) {
+    throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "O relatório excede o total de colaboradores aceito pela Base Global.");
+  }
+  if (workforceLimit === undefined && selected.length > 250) {
+    throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "Este rascunho aceita até 250 colaboradores da filial.");
+  }
   const result: EscalaImportPreview = { employees: [], shifts: [], issues: [], totalRows: selected.length,
     replacement: { rejectedRows: unrecognizedRows, invalidIdentityRows: 0, fieldsById: {}, paginationIssues },
     report: { format: "FPRE136", branchCode, branchName, sourceEmployees, otherBranchesExcluded: sourceEmployees - selected.length, missingSchedule: 0 } };

@@ -186,7 +186,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     const summary = { focus: vi.fn() };
     ui.nodes.set("escala-workforce", { querySelector: vi.fn().mockReturnValue(summary) });
     expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
-    click("Administração da empresa");
+    click("Base Global da empresa");
     markup(state, admin);
     ui.effects.forEach(effect => { effect(); });
     expect(markup(state, admin)).toMatch(/<details id="escala-workforce" hidden=""/);
@@ -209,7 +209,8 @@ describe("saved-revision preview in the real scheduling screen", () => {
     markup(state, admin);
     click("Equipe");
     markup(state, admin);
-    click("Abrir importação de todas as filiais");
+    expect(markup(state, admin)).toContain("Substituir arquivos apenas deste rascunho");
+    click("Importar colaboradores · Todas as filiais do arquivo");
     expect(markup(state, admin)).not.toContain('id="escala-area-company"');
     ui.effects.forEach(effect => { effect(); });
     expect(select.focus).not.toHaveBeenCalled();
@@ -217,7 +218,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     ui.effects.forEach(effect => { effect(); });
     expect(imports.open).toBe(true);
     expect(select.focus).toHaveBeenCalledOnce();
-    expect(markup(state)).not.toContain("Abrir importação de todas as filiais");
+    expect(markup(state)).not.toContain("Importar colaboradores · Todas as filiais do arquivo");
   });
 
   it.each(["dirty", "switched", "unchanged"] as const)("uses current draft state when a delayed workforce mutation finishes (%s)", async stateWhenFinished => {

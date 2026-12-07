@@ -461,7 +461,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           setPurpose(selected);
           setFile(undefined); reset();
         }}>
-          <option value="EMPLOYEES">Equipe</option><option value="ABSENCES">Afastamentos</option><option value="DEMOGRAPHICS">Sexo cadastral da equipe</option>
+          <option value="EMPLOYEES">Colaboradores</option><option value="ABSENCES">Afastamentos</option><option value="DEMOGRAPHICS">Sexo cadastral da equipe</option>
         </select>}</Field>
         <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <input key={`${fileId}:${purpose}`} id={id} {...a11y} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
           setFile(event.target.files?.[0]); reset();
@@ -526,13 +526,13 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         {!hasRemovalImpact && <p role="alert">A prévia não informou as saídas por filial. Confira o arquivo novamente antes de confirmar.</p>}
       </div>}
       <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>
-        {detailsForReview.length ? "Conferir dados preenchidos" : "Conferir arquivo"}
+        {detailsForReview.length ? "Conferir dados preenchidos" : purpose === "EMPLOYEES" ? "Conferir todas as filiais do arquivo" : "Conferir arquivo"}
       </button></div>
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
       {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={setConfirmedRemovals} disabled={disabled} />}
-      <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>Confirmar importação</button></div>
+      <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>{purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}</button></div>
     </div>}
     </div>
   </details>;

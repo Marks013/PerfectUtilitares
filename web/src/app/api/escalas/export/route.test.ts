@@ -451,8 +451,9 @@ describe("/api/escalas/export mode boundaries", () => {
     const rows = await readSheet(bytes, "Escala");
     const person = rows.find(row => row[1] === "0001");
     expect(person?.slice(5, 8)).toEqual(["T8h", "T9h", "F"]);
-    expect(person?.[4]).toEqual(expect.stringContaining("10:00-14:00 / 15:00-19:00 — Aplicado: 26/10/2026"));
-    expect(person?.[4]).toEqual(expect.stringContaining("08:00-12:30 / 15:30-20:00 — Aplicado: 27/10/2026"));
+    expect(String(person?.[4]).split("\n").sort()).toEqual(["08:00-12:30 / 15:30-20:00", "10:00-14:00 / 15:00-19:00"]);
+    expect(person?.at(-1)).toEqual(expect.stringContaining("10:00-14:00 / 15:00-19:00 — Aplicado: 26/10/2026"));
+    expect(person?.at(-1)).toEqual(expect.stringContaining("08:00-12:30 / 15:30-20:00 — Aplicado: 27/10/2026"));
     expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
   });
 

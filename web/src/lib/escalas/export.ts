@@ -17,7 +17,7 @@ import { usesMixed42Week } from "./labor-rules";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { ROSTER_COLOR_LEGEND, ROSTER_STATE_COLORS, rosterStateIndex, rosterPdfColor } from "./roster-colors";
 import { planningWeekLabel } from "./planning-calendar";
-import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS } from "./schedule-workbook-contracts";
+import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 
 function reportPeriod(value: string): string {
   return value.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3/$2/$1");
@@ -86,26 +86,29 @@ const XLSX_HEADER_ROW = 4;
 type Worksheet = {
   name: string; rows: SpreadsheetCell[][]; widths: number[]; grid: boolean; identityColumns: number;
   filterRows?: number;
+  hiddenLastColumn?: boolean;
 };
 
-function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length }: Worksheet) {
+function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length, hiddenLastColumn }: Worksheet) {
   const header = XLSX_HEADER_ROW, last = `${column(widths.length - 1)}${rows.length}`;
-  const lastVisible = column(widths.length - 1);
+  const visibleWidths = hiddenLastColumn ? widths.slice(0, -1) : widths;
+  const lastVisible = column(visibleWidths.length - 1);
+  const columns = widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"${index >= visibleWidths.length ? ' hidden="1"' : ""}/>`).join("");
   const merges = [1, 2, 3].map(row => `A${row}:${lastVisible}${row}`);
   if (filterRows < rows.length) merges.push(`A${filterRows + 1}:E${filterRows + 1}`);
   const firstDataCell = `A${header + 1}`;
   const view = grid
     ? `<pane ySplit="${header}" topLeftCell="${firstDataCell}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${firstDataCell}" sqref="${firstDataCell}"/>`
     : '<selection activeCell="A1" sqref="A1"/>';
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${grid ? 85 : 90}" zoomScaleNormal="100">${view}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((row, index) => {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${last}"/><sheetViews><sheetView workbookViewId="0" showGridLines="0" zoomScale="${grid ? 85 : 90}" zoomScaleNormal="100">${view}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="22"/><cols>${columns}</cols><sheetData>${rows.map((row, index) => {
     const appendixTitle = index === filterRows;
     const appendixHeader = filterRows < rows.length && index === filterRows + 1;
     const gridRow = grid && index < filterRows;
     const dayCell = (cell: number) => gridRow && cell >= identityColumns;
     const title = index < 3 || appendixTitle;
-    const titleWidths = appendixTitle ? widths.slice(0, 5) : widths;
+    const titleWidths = appendixTitle ? visibleWidths.slice(0, 5) : visibleWidths;
     const available = title ? titleWidths.reduce((sum, width) => sum + width, 0) - 2 : 0;
-    const lines = Math.max(1, ...row.map((value, cell) => index === header - 1 && grid && cell >= identityColumns
+    const lines = Math.max(1, ...row.slice(0, visibleWidths.length).map((value, cell) => index === header - 1 && grid && cell >= identityColumns
       ? spreadsheetText(value).split("\n").length : spreadsheetLines(spreadsheetText(value), title ? available : widths[cell])));
     const height = index < 2 ? Math.max(20, lines * 13 + 4) : index === 2 ? Math.max(22, lines * 13 + 4) : index === header - 1 ? Math.max(42, lines * 14 + 10) : Math.min(409, Math.max(22, lines * 13 + 6));
     return `<row r="${index + 1}" ht="${height}" customHeight="1">${row.map((value, cell) => {
@@ -117,7 +120,7 @@ function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length }
       const text = `<t xml:space="preserve">${xml(raw)}</t>`;
       return typeof raw === "number" ? `<c r="${column(cell)}${index + 1}" s="${style}"><v>${raw}</v></c>` : `<c r="${column(cell)}${index + 1}" s="${style}" t="inlineStr"><is>${text}</is></c>`;
     }).join("")}</row>`;
-  }).join("")}</sheetData><autoFilter ref="A${header}:${column(widths.length - 1)}${filterRows}"/><mergeCells count="${merges.length}">${merges.map(range => `<mergeCell ref="${range}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
+  }).join("")}</sheetData><autoFilter ref="A${header}:${lastVisible}${filterRows}"/><mergeCells count="${merges.length}">${merges.map(range => `<mergeCell ref="${range}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.15" footer="0.15"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;LPerfectUtilitares&amp;RPágina &amp;P de &amp;N</oddFooter></headerFooter></worksheet>`;
 }
 
 type ReportPerson = ReturnType<typeof buildEscalaPresentation>["people"][number];
@@ -233,9 +236,20 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const hours = [...metadata(referencesOnly ? "Referências de horários" : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Código", "Horário", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
   const restPeople = rank ? [...model.restPeople].sort((left, right) => compareDisplayRank(rank, left, right)) : model.restPeople;
+  const clocks = new Map(workspace.input.shifts.map(shift => [shift.id, shift.segments.filter(segment => segment.kind === "WORK")
+    .map(segment => `${escalaDuration(segment.start)}-${escalaDuration(segment.end)}`).join(" / ")]));
+  let hasClockMetadata = false;
   for (const person of restPeople) {
-    const { employee, cells, workbookProposedSchedule } = person;
-    main.push([employee.sector, employee.registration, employee.name, employee.role, workbookProposedSchedule, ...cells.map(cell => cell.restCode)]);
+    const { employee, cells, proposedVariants, hasUndatedWorkbookVariants, workbookProposedSchedule: reference } = person;
+    const options = hasUndatedWorkbookVariants ? [] : proposedVariants.map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
+    const display = [...new Set(options)].join("\n") || reference;
+    const row = [employee.sector, employee.registration, employee.name, employee.role, display, ...cells.map(cell => cell.restCode)];
+    // A ordenação das colunas visíveis pode mover a linha sem mover os metadados.
+    if (options.length > 1 || reference.includes(WORKBOOK_PAID_BREAK_MARKER)) {
+      hasClockMetadata = true;
+      row.push(SCHEDULE_WORKBOOK_CLOCK_METADATA + JSON.stringify({ registration: employee.registration, display, reference }));
+    }
+    main.push(row);
   }
   const filterRows = main.length;
   if (mode === "both" && hourly.length) main.push([SCHEDULE_WORKBOOK_HOURS_APPENDIX], [...SCHEDULE_WORKBOOK_HOURS_HEADERS]);
@@ -254,7 +268,8 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     excluded.push([code, employee.sector, employee.registration, employee.name, employee.role, reason]);
   }
   const sheets: Worksheet[] = [
-    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1)], grid: true, filterRows }] : []),
+    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1), ...(hasClockMetadata ? [1] : [])],
+      grid: true, filterRows, hiddenLastColumn: hasClockMetadata }] : []),
     ...(mode === "hours" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
     ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
   ];
@@ -262,8 +277,9 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   // Each record already retains its sector; PDF keeps the visual sector bands.
   const definedNames = sheets.map((entry, index) => {
     const name = `'${entry.name}'`;
-    const last = `$${column(entry.widths.length - 1)}$${entry.rows.length}`;
-    const filter = `$${column(entry.widths.length - 1)}$${entry.filterRows ?? entry.rows.length}`;
+    const lastVisible = column(entry.widths.length - (entry.hiddenLastColumn ? 2 : 1));
+    const last = `$${lastVisible}$${entry.rows.length}`;
+    const filter = `$${lastVisible}$${entry.filterRows ?? entry.rows.length}`;
     // Older Calc versions read the filter range from this per-sheet built-in name.
     return `<definedName name="_xlnm.Print_Area" localSheetId="${index}">${name}!$A$1:${last}</definedName>`
       + `<definedName name="_xlnm._FilterDatabase" localSheetId="${index}" hidden="1">${name}!$A$${XLSX_HEADER_ROW}:${filter}</definedName>`;
