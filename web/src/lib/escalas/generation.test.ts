@@ -192,10 +192,11 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
 
   it("adapta as 42h oficiais com sábado pago apenas no modo que permite mudar horários", () => {
     const raw = official42();
-    const source = raw.employees[0].sourceSchedule = {
-      report: "FPRE136", code: "0042", description: "Horário de 42 horas com sábado",
+    const source = {
+      report: "FPRE136" as const, code: "0042", description: "Horário de 42 horas com sábado",
       weekday: "07:00-11:00 / 13:00-16:30", saturday: "07:00-11:30 / 00:00-00:00",
     };
+    raw.employees[0].sourceSchedule = { ...source };
     const { input: proposed } = prepareGeneration({ ...raw, generationMode: "DAYS_AND_HOURS" }, officialWorkforce);
     expect(proposed.employees[0].sourceSchedule).toEqual(source);
     expect(proposed.employees[0].shiftIds.length).toBeGreaterThan(0);

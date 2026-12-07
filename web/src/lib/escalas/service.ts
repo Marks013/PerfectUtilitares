@@ -50,11 +50,6 @@ import { refreshInformationalCoverage } from "./automatic-coverage";
 import { materializeFpre136References } from "./fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
 
-type WorkspaceRow = {
-  id: string; tenantId: string; branchCode: string; branchName: string;
-  startDate: string; endDate: string; revision: number; status: string; updatedAt: Date;
-};
-
 function actorProvenance(actor: EscalaActor) {
   return actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
 }
