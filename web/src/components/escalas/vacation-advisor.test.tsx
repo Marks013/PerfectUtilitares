@@ -40,7 +40,7 @@ const fixture = () => {
   return { input, employee, workspace };
 };
 
-type Control = { type?: string; children?: ReactNode; onSubmit?: (event: { preventDefault: () => void }) => void; onClick?: () => void; disabled?: boolean };
+type Control = { children?: ReactNode; "data-date"?: string; onClick?: () => void; disabled?: boolean };
 function findControl(node: ReactNode, predicate: (props: Control) => boolean): Control | undefined {
   if (Array.isArray(node)) return node.map(child => findControl(child, predicate)).find(Boolean);
   if (!isValidElement<Control>(node)) return undefined;
@@ -51,36 +51,23 @@ beforeEach(() => { state.values = []; state.refs = []; });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("vacation consultation", () => {
-  const prepare = (days?: number, scenario = fixture()) => {
+  const prepare = (scenario = fixture()) => {
     const { input, employee } = scenario;
-    if (days !== undefined) state.values[1] = String(days);
-    const render = () => {
+    return () => {
       state.cursor = 0; state.refCursor = 0;
       return VacationAdvisor({ input, employee, initialDate: "2026-12-01", onClose: vi.fn() });
     };
-    if (days !== undefined) findControl(render(), props => Boolean(props.onSubmit))?.onSubmit?.({ preventDefault: vi.fn() });
-    return render;
   };
 
-  it("abre o calendário junto ao campo de dias e só calcula o término ao consultar", () => {
-    const render = prepare();
-    const preview = renderToStaticMarkup(render());
-    expect(preview).toContain("Dias corridos de férias");
-    expect(preview).toContain("Prévia dos dias de início.");
-    expect(preview).toContain('data-date="2026-12-11"');
-    expect(preview).not.toContain("Último dia da simulação");
-    expect(preview).not.toContain("Baixar PDF da equipe");
-
-    state.values[1] = "12";
-    findControl(render(), props => Boolean(props.onSubmit))?.onSubmit?.({ preventDefault: vi.fn() });
-    const consulted = renderToStaticMarkup(render());
-    expect(consulted).toContain("Último dia da simulação");
-    expect(consulted).not.toContain("Prévia dos dias de início.");
-    expect(consulted).not.toContain("Baixar PDF da equipe");
+  it("abre direto no calendário de início sem pedir duração nem mostrar término", () => {
+    const html = renderToStaticMarkup(prepare()());
+    expect(html).toContain('data-date="2026-12-11"');
+    expect(html).toContain("Início sugerido");
+    expect(html).not.toMatch(/<input|<form|Dias corridos de férias|Último dia da simulação|Baixar PDF da equipe/);
   });
 
   it("marks only the date of recorded or expected weekly rest, preserving the preceding dates' status", () => {
-    const html = renderToStaticMarkup(prepare(12)());
+    const html = renderToStaticMarkup(prepare()());
     const button = (date: string) => html.match(new RegExp(`<button[^>]*data-date="${date}"[^>]*>.*?</button>`))?.[0];
     expect(html).toContain("Folga na data ou folga fixa prevista");
     expect(button("2026-12-09")).toMatch(/data-advice="avoid".*>×<\/span>/);
@@ -94,8 +81,10 @@ describe("vacation consultation", () => {
     const scenario = fixture();
     scenario.input.policy.calendarMode = "MANUAL";
     scenario.input.policy.holidayDates.push("2026-12-11");
-    const render = prepare(12, scenario);
-    state.values[3] = "2026-12-11";
+    const render = prepare(scenario);
+    const date = findControl(render(), props => props["data-date"] === "2026-12-11");
+    expect(date?.onClick).toBeTypeOf("function");
+    date?.onClick?.();
     const html = renderToStaticMarkup(render());
     const holiday = html.match(/<button[^>]*data-date="2026-12-11"[^>]*>.*?<\/button>/)?.[0];
     expect(holiday).toMatch(/data-advice="avoid".*data-rest="OFF".*Folga na escala.*>F<\/span>/);
@@ -107,7 +96,7 @@ describe("vacation consultation", () => {
     scenario.input.assignments.push({
       employeeId: scenario.employee.id, date: "2026-12-25", kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true,
     });
-    const html = renderToStaticMarkup(prepare(12, scenario)());
+    const html = renderToStaticMarkup(prepare(scenario)());
     const holiday = html.match(/<button[^>]*data-date="2026-12-25"[^>]*>.*?<\/button>/)?.[0];
     expect(holiday).toMatch(/data-advice="avoid".*Feriado com fechamento e folga herdada.*>FE\*<\/span>/);
   });
@@ -120,16 +109,17 @@ describe("download direto das sugestões de férias", () => {
     return VacationReportDownload(report);
   }
 
-  it("baixa o PDF da equipe diretamente, com a revisão e duração informadas", async () => {
+  const downloadButton = (tree: ReactNode) => findControl(tree, props => props.children === "Baixar PDF da equipe");
+
+  it("baixa o PDF da equipe diretamente, com a revisão salva", async () => {
     const { workspace } = fixture();
     const report = { workspace, isCurrent: vi.fn(() => true) };
     const tree = renderPanel(report);
     const html = renderToStaticMarkup(tree);
     expect(html).toContain("Possíveis datas para iniciar férias");
-    expect(html).toContain("Dias corridos de férias");
+    expect(html).not.toMatch(/<input|<form|Dias corridos de férias/);
     expect(html).toContain("período da revisão salva 4");
 
-    state.values[0] = "15";
     const anchor = { href: "", download: "", click: vi.fn() };
     vi.stubGlobal("document", { createElement: vi.fn(() => anchor) });
     vi.stubGlobal("window", { setTimeout: vi.fn() });
@@ -137,25 +127,13 @@ describe("download direto das sugestões de férias", () => {
     const fetch = vi.fn(async () => new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } }));
     vi.stubGlobal("fetch", fetch);
 
-    findControl(renderPanel(report), props => Boolean(props.onSubmit))?.onSubmit?.({ preventDefault: vi.fn() });
+    downloadButton(tree)?.onClick?.();
     await vi.waitFor(() => expect(anchor.click).toHaveBeenCalledOnce());
-    expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/escalas/vacation-report?id=saved-01&revision=4&days=15", {
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/escalas/vacation-report?id=saved-01&revision=4", {
       cache: "no-store", signal: expect.any(AbortSignal),
     });
     expect(report.isCurrent).toHaveBeenCalledWith(workspace);
-    expect(anchor.download).toBe("ferias-equipe-filial-01-r4-15d.pdf");
-  });
-
-  it("orienta quando a duração sai do intervalo permitido", () => {
-    const { workspace } = fixture();
-    const report = { workspace, isCurrent: () => true };
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    state.values[0] = "366";
-    findControl(renderPanel(report), props => Boolean(props.onSubmit))?.onSubmit?.({ preventDefault: vi.fn() });
-    expect(renderToStaticMarkup(renderPanel(report))).toContain('role="alert"');
-    expect(renderToStaticMarkup(renderPanel(report))).toContain("Informe de 1 a 365 dias corridos.");
-    expect(fetch).not.toHaveBeenCalled();
+    expect(anchor.download).toBe("ferias-equipe-filial-01-r4.pdf");
   });
 
   it("cancela a entrega se a revisão salva mudar durante o download", async () => {
@@ -167,8 +145,7 @@ describe("download direto das sugestões de férias", () => {
       current = false;
       return new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } });
     }));
-    state.values[0] = "20";
-    findControl(renderPanel(report), props => Boolean(props.onSubmit))?.onSubmit?.({ preventDefault: vi.fn() });
+    downloadButton(renderPanel(report))?.onClick?.();
     await vi.waitFor(() => expect(renderToStaticMarkup(renderPanel(report))).toContain("A revisão mudou."));
     expect(createUrl).not.toHaveBeenCalled();
   });
@@ -178,11 +155,10 @@ describe("download direto das sugestões de férias", () => {
     const report = { workspace, isCurrent: () => true, blockedReason: "Atualize primeiro a equipe da escala." };
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    state.values[0] = "15";
     const tree = renderPanel(report);
-    expect(findControl(tree, props => props.type === "submit")?.disabled).toBe(true);
+    expect(downloadButton(tree)?.disabled).toBe(true);
     expect(renderToStaticMarkup(tree)).toContain(report.blockedReason);
-    findControl(tree, props => Boolean(props.onSubmit))?.onSubmit?.({ preventDefault: vi.fn() });
+    downloadButton(tree)?.onClick?.();
     expect(fetch).not.toHaveBeenCalled();
   });
 });

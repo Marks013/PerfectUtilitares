@@ -26,6 +26,16 @@ function catalogManifest(request: Extract<TurnoSelectionManifestRequest, { mode:
 }
 
 describe("materialized turn selection", () => {
+  it("omits fully absent roster staff and their exclusive used clocks", () => {
+    const plan = workspace();
+    plan.input.scheduleWorkbookDates = ["2026-12-13", "2026-12-14"];
+    plan.input.employees[0].shiftIds = ["s2"];
+    plan.input.assignments = plan.input.scheduleWorkbookDates.map(date => ({ employeeId: "alice", date, kind: "ABSENCE" }));
+    const people = flowPeople([plan], entries);
+    expect(people.map(person => person.employeeId)).toEqual(["bob"]);
+    expect(filteredCatalog(entries, people, emptyFilters(), "USED").map(entry => entry.code)).toEqual([1500]);
+    expect(filteredCatalog(entries, people, emptyFilters(), "ALL").map(entry => entry.code)).toEqual([1500, 1501, 1502]);
+  });
   it("omits administrative staff from people, used clocks and stale selections", () => {
     const plan = workspace();
     const [administrative] = plan.input.employees;
@@ -104,6 +114,23 @@ describe("materialized turn selection", () => {
 });
 
 describe("manifest and byte identity", () => {
+  it("explica em português a omissão de colaborador afastado na prévia", () => {
+    const plan = workspace(), people = flowPeople([plan], entries);
+    const context = selectionRequest("EMPLOYEES", "ALL", "2026-12", [plan], entries, emptyFilters(), [people[0].key], {});
+    if (context.mode !== "EMPLOYEES") throw new Error("Seleção esperada por colaborador.");
+    const manifest = confirmManifest({
+      selectionVersion: 2, mode: "EMPLOYEES", manifestId: "absence", expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      selectionDigest: "a".repeat(64), context, formats: TURNO_EMPLOYEE_EXPORT_FORMATS, rows: [], blockers: [],
+      omissions: [{ workspaceId: plan.id, employeeId: people[0].employeeId, registration: people[0].registration, reason: "ABSENT" }],
+      counts: { found: 1, selected: 1, includedEmployees: 0, includedCodes: 0, txt1Lines: 0, txt2Lines: 0, omitted: 1, blockers: 0 },
+    }, context);
+    const html = renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
+      manifest, period: "2026-12", people, confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {}, files: {},
+    } }));
+    expect(html).toContain("Colaborador afastado");
+    expect(html).not.toContain("ABSENT");
+  });
   it("exibe Cadastro como formato principal e mantém TXT2 e seu download sob compatibilidade", () => {
     const request: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }> = { selectionVersion: 2, mode: "CATALOG", scope: "ALL", month: 12, year: 2026, sources: [], filters: emptyFilters(), codes: [1500] };
     const manifest = confirmManifest(catalogManifest(request), request);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTurnoExportManifest, downloadTurnoExport } from "./export";
 import { GET } from "../../../app/api/escalas/turnos/export/route";
 
@@ -11,11 +11,11 @@ const state = vi.hoisted(() => ({
   store: vi.fn(),
   read: vi.fn(),
   sealed: vi.fn(), admit: vi.fn(),
-  user: vi.fn(), policy: vi.fn(),
+  user: vi.fn(), policy: vi.fn(), workforce: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalogFind },
   codigoJornada: { findMany: state.validator },
-  user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy } } }));
+  user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy }, escalaWorkforce: { findUnique: state.workforce } } }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: { userId: "u1", tenantId: "t1", admin: true } }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
@@ -55,14 +55,36 @@ beforeEach(() => {
   state.admit.mockResolvedValue(undefined);
   state.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
   state.policy.mockResolvedValue({ mode: "ADMIN_ONLY" });
+  state.workforce.mockResolvedValue(null);
   state.getEscala.mockImplementation(async (_actor, _id) => workspace());
   state.catalogFind.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 }]);
   state.validator.mockResolvedValue([]);
   state.store.mockImplementation(async (_actor, payload) => { state.payload = payload; return "manifest-1"; });
   state.read.mockImplementation(async () => state.payload);
 });
+afterEach(() => vi.useRealTimers());
 
 describe("turn TXT manifest", () => {
+  it("omits an employee absent today but keeps the shared shift in both legacy formats", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T15:00:00Z"));
+    const source = workspace();
+    source.input.assignments = [
+      { employeeId: "e1", date: "2026-12-01", kind: "ABSENCE", absenceSource: "MANUAL" },
+      { employeeId: "e1", date: "2026-12-02", kind: "WORK", shiftId: "s1" },
+    ];
+    state.getEscala.mockResolvedValue(source);
+    const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
+    expect(manifest).toMatchObject({ rowCount: 1, omissions: [{ employeeId: "e1", reason: "ABSENT" }] });
+    const vinculos = await downloadTurnoExport(actor, manifest.manifestId, "TXT1", true);
+    const cadastro = await downloadTurnoExport(actor, manifest.manifestId, "TXT2", true);
+    expect(new TextDecoder().decode(vinculos.bytes)).toBe("0008,08:00,12:00,14:00,18:24\r\n");
+    expect(new TextDecoder().decode(cadastro.bytes)).toBe("1500,08:00 12:00 14:00 18:24,08:00,12:00,14:00,18:24\r\n");
+    vi.setSystemTime(new Date("2026-12-02T15:00:00Z"));
+    await expect(downloadTurnoExport(actor, manifest.manifestId, "TXT1", true)).rejects.toMatchObject({ code: "TURNO_MANIFEST_STALE" });
+    const returned = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
+    expect(returned).toMatchObject({ rowCount: 2, omissions: [] });
+  });
   it("omits an already registered 05:50 clock from older manifests and invalidates its download if eligibility changes", async () => {
     const source = workspace();
     source.input.shifts.push({ id: "s2", name: "05:50", segments: [

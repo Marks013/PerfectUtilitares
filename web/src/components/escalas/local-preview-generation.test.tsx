@@ -165,7 +165,8 @@ describe("saved-revision preview in the real scheduling screen", () => {
     markup(state, access);
     ui.effects.forEach(effect => { effect(); });
     expect(markup(state, access)).toContain("Possíveis datas para iniciar férias");
-    expect(markup(state, access)).toContain("Dias corridos de férias");
+    expect(markup(state, access)).toContain("Baixar PDF da equipe");
+    expect(markup(state, access)).not.toContain("Dias corridos de férias");
     expect(markup({ ...state, dirty: true }, access)).toContain("Salve as alterações da escala antes de baixar o PDF da equipe.");
     expect(markup(state, previewAccess)).not.toContain("Possíveis datas para iniciar férias");
   });

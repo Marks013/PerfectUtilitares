@@ -48,7 +48,7 @@ function lineWrapper(font: PDFFont) {
 }
 
 /** Use the exact people and dates visible in the saved time-off grid. */
-export async function exportVacationReportPdf(workspace: EscalaWorkspace, durationDays: number): Promise<Uint8Array> {
+export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promise<Uint8Array> {
   const { input, revision, status } = workspace;
   const roster = buildEscalaSchedule(input, workspace.workforce?.openEndedAbsenceEmployeeIds, status === "PUBLISHED");
   const firstDate = roster.dates[0];
@@ -73,7 +73,7 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace, durati
   const bold = await document.embedFont(boldBytes, { subset: true });
   const wrap = lineWrapper(regular), wrapBold = lineWrapper(bold);
   const branch = input.branchName?.trim() ? `Filial ${input.branchCode} - ${input.branchName}` : `Filial ${input.branchCode}`;
-  const period = `${dateLabel(firstDate)} a ${dateLabel(lastDate)} · ${durationDays} ${durationDays === 1 ? "dia" : "dias"} de férias`;
+  const period = `${dateLabel(firstDate)} a ${dateLabel(lastDate)}`;
   const source = `Revisão ${revision} · ${status === "PUBLISHED" ? "Publicada" : "Rascunho salvo"}`;
 
   let page = document.addPage([width, height]);
@@ -90,7 +90,6 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace, durati
     text(source, 9, regular);
     y -= 4;
     text("Sugestões com base nas folgas e nos feriados da escala. Consulta orientativa.", 9, regular);
-    text("Se as férias ultrapassarem o fim do período, confira também a escala seguinte.", 9, regular);
     y -= 12;
   };
 
@@ -105,15 +104,10 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace, durati
   for (const [sector, employees] of sectors) {
     const heading = wrapBold(sector, 11, contentWidth - 16);
     for (const [index, employee] of employees.entries()) {
-      const advice = buildVacationAdvice(input, employee, durationDays);
-      const suggestions = advice.filter(day => day.status === "suggested");
+      const suggestions = buildVacationAdvice(input, employee).filter(day => day.status === "suggested");
       const startDates = suggestions.map(day => dateLabel(day.date).slice(0, 5)).join(", ");
-      const beyondCalendar = advice.filter(day => !day.endDate).length;
-      const limitNote = beyondCalendar === 1 ? "1 data com término fora do calendário disponível."
-        : `${beyondCalendar} datas com término fora do calendário disponível.`;
       const name = wrapBold(`${employee.registration} - ${employee.name}`, 10, contentWidth);
       const dates = wrap(startDates || "Sem datas sugeridas neste período.", 9, contentWidth);
-      if (beyondCalendar > 0) dates.push(...wrap(limitNote, 9, contentWidth));
       const rowHeight = name.length * 14 + dates.length * 13 + 8;
       const headingHeight = index === 0 ? heading.length * 15 + 10 : 0;
       if (y - rowHeight - headingHeight < margin) {

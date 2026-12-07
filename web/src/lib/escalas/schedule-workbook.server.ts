@@ -111,8 +111,13 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   if (plan.stats.legacyPrefix) proof.update(JSON.stringify(plan.stats.legacyPrefix));
   const previewId = proof.digest("hex");
   if (command.action === "PREVIEW") {
+    const holidayRestWarnings: ScheduleWorkbookDiagnostics["issues"] = plan.preservedHolidayRests.map(({ line, holiday, rest }) => ({
+      line, source: "DRAFT",
+      message: `A folga de ${rest.split("-").reverse().join("/")} será mantida. A marcação de ${holiday.split("-").reverse().join("/")} permanece como feriado da filial.`,
+    }));
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings: workbookMarkingWarnings(next, rows),
+      ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
       ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);

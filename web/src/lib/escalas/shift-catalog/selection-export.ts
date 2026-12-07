@@ -10,7 +10,8 @@ import { stableEscalaJson } from "../operational-input-policy";
 import type { EscalaEmployee, EscalaInput } from "../types";
 import { operationalDates } from "../dates";
 import { isPayrollPeriod } from "../planning-calendar";
-import { turnoExportCompetence, turnoExportPeriodInput } from "./export-period";
+import { turnoExportCompetence, turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "./export-period";
+import { currentTurnoWorkforceAbsences } from "./export-workforce";
 import { employeeReferenceShiftChoices } from "./reference-choices";
 import { registeredReducedClockKeys } from "./validator-registered-clocks";
 import { clockMinutes, compareTurnoEmployeeRows, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
@@ -22,7 +23,7 @@ import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoPayro
 export type TurnoSelectionPayload = { version: 2; request: TurnoSelectionManifestRequest; selectionDigest: string };
 type Reference = { id: string; source: string; label: string; markings?: TurnoCatalogEntryDto["markings"];
   code?: number; reason?: TurnoSelectionOmission["reason"] };
-type Person = TurnoFlowPersonKey & { employee: EscalaEmployee; branchCode: string; references: Reference[] };
+type Person = TurnoFlowPersonKey & { employee: EscalaEmployee; branchCode: string; references: Reference[]; absent: boolean };
 const key = (value: TurnoFlowPersonKey) => JSON.stringify([value.workspaceId, value.employeeId]);
 const compare = (left: unknown, right: unknown) => stableEscalaJson(left).localeCompare(stableEscalaJson(right));
 const error = (code: string, message: string, status = 400): never => { throw new EscalaError(status, code, message); };
@@ -64,6 +65,8 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
   const people: Person[] = [], branches = new Set<string>();
   const payrollSources: boolean[] = [];
   const rawEmployeeKeys = new Set<string>(), administrativeKeys = new Set<string>();
+  const today = turnoExportToday();
+  let officialAbsences: ReadonlySet<string> | undefined;
   for (const source of request.sources) {
     const workspace = await getEscala(actor, source.workspaceId);
     if (workspace.revision !== source.revision) return error("TURNO_REVISION_CONFLICT", "O planejamento mudou. Confira a seleção novamente.", 409);
@@ -77,6 +80,8 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
     payrollSources.push(payroll);
     const input = turnoExportPeriodInput(saved);
     const dates = operationalDates(input);
+    const rosterAbsences = turnoExportRosterAbsenceIds(input, today);
+    officialAbsences ??= await currentTurnoWorkforceAbsences(actor, today);
     for (const employee of input.employees) {
       const employeeKey = key({ workspaceId: workspace.id, employeeId: employee.id });
       rawEmployeeKeys.add(employeeKey);
@@ -88,8 +93,9 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
       if (!activeDates.length) continue;
       const projectedEmployee = { ...employee,
         manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => activeDates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)) };
-      people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, branchCode,
-        references: referenceChoices(input, projectedEmployee) });
+      const absent = rosterAbsences.has(employee.id) || officialAbsences.has(employee.registration);
+      people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, branchCode, absent,
+        references: absent ? [] : referenceChoices(input, projectedEmployee) });
     }
   }
   return { people, rawEmployeeKeys, administrativeKeys, periodSuffix: turnoPayrollFileSuffix(payrollSources) };
@@ -165,8 +171,10 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   }
   request.filters = { ...request.filters, employeeKeys: operationalEmployeeKeys, sectors: operationalSectors };
   const entries = await catalogEntries(people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
+  const selectedPeople = new Set(request.mode === "EMPLOYEES" ? request.members.map(key) : []);
   const filtered = people.filter(person => matchesPerson(person, request)
-    && (!request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
+    && (person.absent ? selectedPeople.has(key(person))
+      : !request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
   const byKey = new Map(filtered.map(person => [key(person), person]));
   const selectedMarks = request.mode === "CATALOG"
     ? request.codes.flatMap(code => {
@@ -205,6 +213,10 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       const person = byKey.get(key(member));
       if (!person) return error("TURNO_SELECTION_OUTSIDE_FILTER", "Uma pessoa não pertence às fontes, vínculos ou filtros conferidos.");
       const registration = person.employee.registration;
+      if (person.absent) {
+        omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, reason: "ABSENT" });
+        continue;
+      }
       if (/[,"\u2028\u2029\p{Cc}]/u.test(registration)) return error("TURNO_REGISTRATION_UNSUPPORTED", "Corrija a matrícula na origem antes de emitir o arquivo.", 422);
       const mode = effectiveScheduleMode(person.employee);
       const reference = member.localShiftId === null ? undefined : person.references.find(entry => entry.id === member.localShiftId);
@@ -220,7 +232,8 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     }
     const registrations = new Map<string, TurnoFlowPersonKey[]>();
     for (const member of request.members) {
-      const registration = byKey.get(key(member))?.employee.registration;
+      const person = byKey.get(key(member));
+      const registration = person?.absent ? undefined : person?.employee.registration;
       if (registration) registrations.set(registration, [...(registrations.get(registration) ?? []), { workspaceId: member.workspaceId, employeeId: member.employeeId }]);
     }
     for (const members of registrations.values()) if (members.length > 1) {

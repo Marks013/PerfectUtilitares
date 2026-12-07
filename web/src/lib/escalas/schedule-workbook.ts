@@ -339,6 +339,7 @@ type ScheduleWorkbookStats = {
   fixed: { registration: string; days: string[] }[];
   legacyPrefix?: { cleared: number; protected: number };
 };
+type PreservedHolidayRest = { line: number; holiday: string; rest: string };
 
 function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[], partial: boolean) {
   const byDay = weekdays.map((_, weekday) => observations.filter(day => dayOfWeek(day.date) === weekday));
@@ -352,8 +353,9 @@ function observedFixedRest(existing: number[], observations: { date: string; sta
 }
 
 export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[]) {
-  const dates = visibleDates(input), visible = new Set(dates), activeWeeks = new Set(planningWeeks(input)
-    .filter(week => week.dates.length === 7 && week.dates.every(day => visible.has(day))).flatMap(week => week.dates));
+  const dates = visibleDates(input), visible = new Set(dates);
+  const fullWeeks = planningWeeks(input).filter(week => week.dates.length === 7 && week.dates.every(day => visible.has(day)));
+  const activeWeeks = new Set(fullWeeks.flatMap(week => week.dates));
   const closed = new Set(input.policy.closedDates), holidays = new Set(input.policy.holidayDates);
   const closedHolidays = closedHolidayDates(input);
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])), employees = new Map(input.employees.map(person => [person.registration, person]));
@@ -382,6 +384,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const additionalShifts = new Map<string, EscalaInput["shifts"][number]>();
   const issues = collected ?? [];
   const acceptedRows: WorkbookRow[] = [];
+  const preservedHolidayRests: PreservedHolidayRest[] = [];
   const stats: ScheduleWorkbookStats = { people: 0, fixed: [], restChanges: 0, clockChanges: 0, preserved: 0 };
   const protectedAssignment = (old: EscalaAssignment | undefined) => old && (old.locked || preserveImplicitLocks && old.locked !== false);
   const shiftsById = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -416,7 +419,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     });
     const fixed = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
       ? original.fixedOffDays : observedFixedRest(original.fixedOffDays, observations, partial);
-    const activeDates = row.dates.filter(date => {
+    const editableDates = row.dates.filter(date => {
       if (!visible.has(date) || !active(original, date)) return false;
       const old = rosterDay(date);
       const weekday = dayOfWeek(date);
@@ -444,6 +447,34 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (row.rests.has(date) && old?.kind !== "OFF" || row.clocks.has(date) && old?.kind === "WORK") preserved++;
       return false;
     });
+    const retainedRests = new Map<string, string>();
+    if (input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY" && row.dates.some(date => row.rests.has(date) && closedHolidays.has(date))) {
+      const imported = new Set(row.dates), editable = new Set(editableDates);
+      const plannedKind = (date: string) => {
+        const key = assignmentKey({ employeeId: original.id, date });
+        const prior = assignmentChanges.get(key) ?? rosterDay(date);
+        if (!editable.has(date) || closed.has(date) || prior?.kind === "ABSENCE" || prior?.kind === "HOLIDAY" || row.held.has(date)) return prior?.kind;
+        if (row.rests.has(date)) return "OFF";
+        if (row.duties.has(date) && effectiveScheduleMode(original) === "UNTIMED") return "DUTY";
+        return row.clocks.has(date) ? "WORK" : prior?.kind;
+      };
+      // A rest marked on the closure cannot replace a regular rest. Keep the one saved
+      // day the sheet would displace. If the choice is ambiguous, leave it to review.
+      for (const week of fullWeeks) {
+        const days = week.dates;
+        if (days.some(date => !imported.has(date) || !active(original, date))) continue;
+        const daily = days.map(date => ({ date, kind: plannedKind(date) }));
+        const holidays = daily.filter(day => day.kind === "HOLIDAY");
+        const holiday = holidays[0]?.date;
+        if (!holiday || holidays.length !== 1 || dayOfWeek(holiday) === 6 || !row.rests.has(holiday) || !closedHolidays.has(holiday)) continue;
+        if (daily.filter(day => day.kind === "OFF").length !== 1) continue;
+        const work = daily.filter(day => day.kind === "WORK" || day.kind === "DUTY");
+        if (work.length !== 5) continue;
+        const displaced = work.filter(day => rosterDay(day.date)?.kind === "OFF");
+        if (displaced.length === 1) retainedRests.set(displaced[0].date, holiday);
+      }
+    }
+    const activeDates = editableDates.filter(date => !retainedRests.has(date));
     const weeks = new Map<string, Set<string>>();
     for (const date of activeDates) {
       if (row.paidBreakDates?.has(date)) { addIssue(paidBreakError(row.line, date)); continue; }
@@ -582,7 +613,8 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (!code) missing.set(key, marks);
       usedClocks.set(key, marks);
     }
-    stats.preserved += preserved;
+    for (const [rest, holiday] of retainedRests) preservedHolidayRests.push({ line: row.line, holiday, rest });
+    stats.preserved += preserved + retainedRests.size;
     stats.restChanges += restChanges;
     stats.clockChanges += clockChanges;
     stats.people++;
@@ -614,7 +646,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     scheduleWorkbookLegacyPrefixOmitted: clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
-  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows };
+  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, preservedHolidayRests };
 }
 
 export function workbookClockKeys(rows: WorkbookRow[]) {

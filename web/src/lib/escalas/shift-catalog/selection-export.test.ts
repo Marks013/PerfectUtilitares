@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dateRange } from "../dates";
 import type { EscalaInput } from "../types";
 import type { TurnoEmployeeExportLine, TurnoSelectionManifestRequest } from "./flow-contracts";
 import { createTurnoSelectionManifest, downloadTurnoSelection } from "./selection-export";
@@ -9,7 +10,7 @@ import { confirmManifest } from "../../../components/escalas/shift-catalog/flow-
 const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; revision: number; tenantId?: string }>(), manifests: new Map<string, unknown>(),
   actor: { userId: "admin", tenantId: "t", admin: true }, user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), validator: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
   lifecycle: { sealedAt: null as Date | null, firstIssuedAt: null as Date | null },
-  workspace: vi.fn(), revision: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn() }));
+  workspace: vi.fn(), revision: vi.fn(), workforce: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: state.actor }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
@@ -23,7 +24,7 @@ vi.mock("@/lib/prisma", () => {
     [...state.sources].filter(([id, value]) => where.id.in.includes(id) && (value.tenantId ?? "t") === where.tenantId)
       .map(([id, value]) => ({ id, revision: value.revision })) },
   escalaRevision: { findUnique: state.revision },
-  escalaWorkforce: { findUnique: async () => null },
+  escalaWorkforce: { findUnique: state.workforce },
   globalShiftCatalogEntry: { findMany: state.catalog, count: state.count }, turnoExportManifest: { create: state.create, findFirst: state.read },
   codigoJornada: { findMany: state.validator },
   globalShiftCatalogSequence: { findUnique: async () => ({ ...state.lifecycle }),
@@ -81,6 +82,7 @@ beforeEach(() => {
   state.policy.mockResolvedValue({ tenantId: "t", mode: "SCOPED", version: 1 }); state.limit.mockResolvedValue(null);
   state.grants.mockResolvedValue([]);
   state.queryRaw.mockResolvedValue([]);
+  state.workforce.mockResolvedValue(null);
   state.workspace.mockImplementation(async ({ where }) => {
     const row = state.sources.get(where.id);
     return row && (row.tenantId ?? "t") === where.tenantId ? { id: where.id, tenantId: where.tenantId, branchCode: (row.input as EscalaInput).branchCode, branchName: "Filial", startDate: "2026-11-30",
@@ -97,7 +99,61 @@ beforeEach(() => {
   state.read.mockImplementation(async ({ where }) => { const data = state.manifests.get(where.id) as Record<string, unknown> | undefined;
     return data && Object.entries(where).every(([field, value]) => field === "id" || data[field] === value) ? data : null; });
 });
+afterEach(() => vi.useRealTimers());
+
 describe("exact shift selections and HTTP files", () => {
+  it.each([null, "2026-12-13"])("blocks a current official absence ending %s and keeps the returned employee's shared code", async endDate => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T16:00:00Z"));
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[2].shiftIds = ["s2"];
+    source.assignments = [
+      { employeeId: "e1", date: "2026-12-20", kind: "WORK", shiftId: "s1" },
+      ...dateRange("2026-12-01", "2026-12-31").map(date => ({ employeeId: "e3", date, kind: "ABSENCE" as const })),
+    ];
+    const command = request();
+    command.members.push({ workspaceId: "w1", employeeId: "e3", localShiftId: "s2" });
+    const initial = await POST(http(command));
+    expect(initial.status).toBe(201);
+    const beforeOfficialAbsence = await initial.json();
+    expect(beforeOfficialAbsence.rows.map((row: TurnoEmployeeExportLine) => row.employeeId)).toEqual(["e1", "e2"]);
+
+    state.workforce.mockResolvedValue({ revision: 2, snapshot: { version: 1,
+      people: source.employees.map(employee => ({ employee, branchCode: "01", dismissedFrom: null })),
+      catalogs: [{ branchCode: "01", shifts: source.shifts }],
+      absences: [
+        { registration: "0007", startDate: "2026-12-13", endDate, source: "FPHI105" },
+        { registration: "7", startDate: "2026-12-09", endDate: "2026-12-12", source: "MANUAL" },
+      ],
+    } });
+    const stale = await download(beforeOfficialAbsence.manifestId, "VINCULOS", true);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "TURNO_MANIFEST_STALE" } });
+
+    state.lifecycle = { sealedAt: null, firstIssuedAt: null };
+    const response = await POST(http(command));
+    expect(response.status).toBe(201);
+    const manifest = confirmManifest(await response.json(), command);
+    expect(manifest).toMatchObject({ rows: [{ employeeId: "e2", code: 1500 }],
+      omissions: [{ employeeId: "e1", reason: "ABSENT" }, { employeeId: "e3", reason: "ABSENT" }], blockers: [], catalogPreparation: true });
+    const finalize = (acceptOmissions: boolean) => POST(http({ action: "FINALIZE_CODES", manifestId: manifest.manifestId, acceptOmissions, confirm: true }));
+    const refused = await finalize(false);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: "TURNO_EXPORT_OMISSIONS" } });
+    const finalized = await finalize(true);
+    expect(finalized.status).toBe(201);
+    const reviewed = confirmManifest(await finalized.json(), command);
+    expect(reviewed.selectionDigest).toBe(manifest.selectionDigest);
+    expect((await download(reviewed.manifestId, "VINCULOS")).status).toBe(409);
+    expect(await (await download(reviewed.manifestId, "VINCULOS", true)).text()).toBe("7;1500\r\n");
+    expect(await (await download(reviewed.manifestId, "CADASTRO", true)).text()).toBe("1500;08:00 12:00 13:00 17:00;08:00;12:00;13:00;17:00\r\n");
+
+    const used = { selectionVersion: 2, mode: "CATALOG", scope: "USED", year: 2026, month: 12, filters: filters(), sources: command.sources };
+    const usedResponse = await POST(http({ ...used, codes: [1500] }));
+    expect(usedResponse.status).toBe(201);
+    expect(await usedResponse.json()).toMatchObject({ rows: [{ code: 1500 }], counts: { found: 1 } });
+    expect((await POST(http({ ...used, codes: [1501] }))).status).toBe(400);
+  });
   it.each(["07:00 11:00", "07:00 11:00 00:00 00:00"])("omits an employee clock registered as %s and emits the other rows", async horariosNormalizado => {
     const source = state.sources.get("w1")?.input as EscalaInput;
     source.employees[0].shiftIds = ["s2"];

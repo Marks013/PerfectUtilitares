@@ -20,11 +20,12 @@ import { clockMinutes, markingKey, markingsFromShift, renderTurnoTxt, type Turno
 import type { TurnoUnrepresentableReason } from "./domain";
 import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
-import { turnoExportCompetence, turnoExportPeriodInput } from "./export-period";
+import { turnoExportCompetence, turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "./export-period";
+import { currentTurnoWorkforceAbsences } from "./export-workforce";
 import { registeredReducedClockKeys } from "./validator-registered-clocks";
 import { turnoPayrollFileSuffix } from "./flow-contracts";
 
-type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection };
+type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection; absentIds: ReadonlySet<string> };
 
 function monthRange(year: number, month: number) {
   const start = `${year}-${String(month).padStart(2, "0")}-01`;
@@ -49,6 +50,8 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
   const { start, end } = monthRange(year, month);
   const seenBranches = new Set<string>();
   const selected: SelectedWorkspace[] = [];
+  const today = turnoExportToday();
+  let officialAbsences: ReadonlySet<string> | undefined;
   for (const selection of selections) {
     const workspace = await getEscala(actor, selection.workspaceId);
     if (workspace.revision !== selection.revision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão do planejamento mudou. Atualize a prévia de exportação.");
@@ -74,7 +77,11 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
     }
     const input = operationalEscalaInput(workspace.input);
     const includedIds = new Set(input.employees.map(employee => employee.id));
-    selected.push({ workspace: { ...workspace, input }, selection: { ...selection, employees: selection.employees.filter(employee => includedIds.has(employee.employeeId)) } });
+    const absentIds = turnoExportRosterAbsenceIds(turnoExportPeriodInput(input), today);
+    officialAbsences ??= await currentTurnoWorkforceAbsences(actor, today);
+    for (const employee of input.employees) if (officialAbsences.has(employee.registration)) absentIds.add(employee.id);
+    selected.push({ workspace: { ...workspace, input }, absentIds,
+      selection: { ...selection, employees: selection.employees.filter(employee => includedIds.has(employee.employeeId)) } });
   }
   if (selected.length === 0) throw new EscalaError(400, "TURNO_EMPTY_EXPORT", "Selecione ao menos um planejamento.");
   return selected.sort((a, b) => a.workspace.input.branchCode.localeCompare(b.workspace.input.branchCode));
@@ -83,9 +90,10 @@ async function selectedWorkspaces(actor: EscalaActor, month: number, year: numbe
 async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
   const tuples = new Map<string, { firstIn: number; firstOut: number; secondIn: number; secondOut: number }>();
   const geometry = [];
-  for (const { workspace, selection } of selected) {
+  for (const { workspace, selection, absentIds } of selected) {
     const shifts = new Map(workspace.input.shifts.map(shift => [shift.id, shift]));
     for (const choice of selection.employees) {
+      if (absentIds.has(choice.employeeId)) continue;
       const shift = shifts.get(choice.localShiftId);
       if (!shift) continue;
       const markings = markingsFromShift(shift);
@@ -117,7 +125,7 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
   const omissions: TurnoExportOmissionDto[] = [];
   const seenRegistrations = new Set<string>();
 
-  for (const { workspace, selection } of selected) {
+  for (const { workspace, selection, absentIds } of selected) {
     const input = turnoExportPeriodInput(workspace.input);
     const dates = operationalDates(input);
     const people = input.employees.filter(person => dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil)))
@@ -126,6 +134,10 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
     const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
 
     for (const person of people) {
+      if (absentIds.has(person.id)) {
+        if (choices.has(person.id)) omissions.push(omission(workspace.id, person.id, person.registration, "ABSENT"));
+        continue;
+      }
       const mode = effectiveScheduleMode(person);
       const localShiftId = choices.get(person.id);
       if (!localShiftId) {

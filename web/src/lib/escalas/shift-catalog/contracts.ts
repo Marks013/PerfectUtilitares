@@ -102,7 +102,7 @@ export type TurnoExportOmissionDto = {
   workspaceId: string;
   employeeId: string;
   registration: string;
-  reason: "NO_REFERENCE" | "MISSING" | "UNTIMED" | "CATALOG_REQUIRED" | "ALREADY_IN_JOURNEY_VALIDATOR" | "ZERO_MARKINGS" | "PARTIAL" | "OVERNIGHT" | "PAID_BREAK" | "TOO_MANY_PERIODS" | "DUPLICATE_REGISTRATION";
+  reason: "NO_REFERENCE" | "MISSING" | "UNTIMED" | "ABSENT" | "CATALOG_REQUIRED" | "ALREADY_IN_JOURNEY_VALIDATOR" | "ZERO_MARKINGS" | "PARTIAL" | "OVERNIGHT" | "PAID_BREAK" | "TOO_MANY_PERIODS" | "DUPLICATE_REGISTRATION";
 };
 
 export type TurnoExportManifestDto = {

@@ -16,7 +16,8 @@ export const runtime = "nodejs";
 const vacationReportQuery = z.strictObject({
   id: z.string().trim().min(1).max(100),
   revision: z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().int().min(1).max(2_000_000_000)),
-  days: z.string().regex(/^\d{1,3}$/).transform(Number).pipe(z.number().int().min(1).max(365)),
+  // A série anterior de clientes ainda envia a duração ao baixar o relatório.
+  days: z.string().regex(/^\d{1,3}$/).transform(Number).pipe(z.number().int().min(1).max(365)).optional(),
 });
 
 export async function GET(request: Request) {
@@ -28,10 +29,10 @@ export async function GET(request: Request) {
   }
   const params = new URL(request.url).searchParams;
   const parsed = vacationReportQuery.safeParse(Object.fromEntries(params));
-  if (!parsed.success || params.size !== 3) {
-    return jsonError(400, "ESCALA_INVALID_VACATION_REPORT", "Confira a revisão e informe uma duração entre 1 e 365 dias.");
+  if (!parsed.success || params.size !== (parsed.data.days === undefined ? 2 : 3)) {
+    return jsonError(400, "ESCALA_INVALID_VACATION_REPORT", "Confira o planejamento e a revisão antes de gerar o relatório.");
   }
-  const { id, revision, days } = parsed.data;
+  const { id, revision } = parsed.data;
   const actor = guard.actor;
   try {
     const owner = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, actor.accountSessionId])).digest("hex").slice(0, 24);
@@ -46,12 +47,12 @@ export async function GET(request: Request) {
     if (workspace.revision !== revision) return jsonError(409, "ESCALA_STALE_REVISION", "A escala foi atualizada. Abra a revisão atual para gerar a consulta de férias.");
     if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
     await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 6 });
-    const bytes = await exportVacationReportPdf(workspace, days);
+    const bytes = await exportVacationReportPdf(workspace);
     await authorize();
     const branch = workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-");
     return new Response(Buffer.from(bytes), { headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="ferias-equipe-filial-${branch}-r${revision}-${days}d.pdf"`,
+      "Content-Disposition": `attachment; filename="ferias-equipe-filial-${branch}-r${revision}.pdf"`,
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie",
     } });
   } catch (error) {

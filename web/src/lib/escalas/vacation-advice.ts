@@ -7,24 +7,14 @@ import type { EscalaEmployee, EscalaInput } from "./types";
 export type VacationAdviceDay = {
   date: string;
   status: "suggested" | "avoid" | "unknown";
-  reasons: { type: "OFF" | "FIXED_REST" | "CLOSURE" | "HOLIDAY" | "ABSENCE" | "EMPLOYMENT_END" | "CALENDAR_LIMIT" | "UNKNOWN"; date: string }[];
+  reasons: { type: "OFF" | "FIXED_REST" | "CLOSURE" | "HOLIDAY" | "ABSENCE" | "UNKNOWN"; date: string }[];
   rest?: "OFF" | "FIXED_REST" | "CARRIED_OPEN_HOLIDAY_REST" | "CARRIED_CLOSED_HOLIDAY_REST";
-  endDate?: string;
-  visibleUntil?: string;
 };
 
-export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee, durationDays: number): VacationAdviceDay[] {
-  if (!Number.isSafeInteger(durationDays) || durationDays < 1) return [];
+export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee): VacationAdviceDay[] {
   const dates = operationalDates(input);
-  const firstDate = dates[0];
   const lastDate = dates.at(-1);
-  if (!firstDate || !lastDate) return [];
-  try {
-    addDays(lastDate, durationDays - 1);
-  } catch (error) {
-    if (error instanceof RangeError) return [];
-    throw error;
-  }
+  if (!lastDate) return [];
 
   const operational = new Set(dates);
   const assignments = new Map(input.assignments.filter(day => day.employeeId === employee.id && operational.has(day.date))
@@ -42,11 +32,7 @@ export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee
   const inEmployment = (date: string) => employee.activeFrom <= date && (!employee.activeUntil || date <= employee.activeUntil);
 
   return dates.map(date => {
-    const finish = addDays(date, durationDays - 1);
-    const endDate = isDate(finish) ? finish : undefined;
-    const period = { date, endDate, ...(endDate && endDate > lastDate ? { visibleUntil: lastDate } : {}) };
-    const calendarLimit = endDate ? [] : [{ type: "CALENDAR_LIMIT" as const, date }];
-    if (!participant || !inEmployment(date)) return { ...period, status: "unknown", reasons: [{ type: "UNKNOWN", date }, ...calendarLimit] };
+    if (!participant || !inEmployment(date)) return { date, status: "unknown", reasons: [{ type: "UNKNOWN", date }] };
 
     let rest: VacationAdviceDay["rest"];
     const reasons: VacationAdviceDay["reasons"] = [];
@@ -69,10 +55,7 @@ export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee
       }
     }
     const conflicts = reasons.filter(reason => reason.type !== "UNKNOWN");
-    const details = [...(conflicts.length ? conflicts : reasons), ...calendarLimit];
-    if (employee.activeUntil && endDate && endDate > employee.activeUntil) {
-      details.push({ type: "EMPLOYMENT_END", date: employee.activeUntil });
-    }
-    return { ...period, ...(rest ? { rest } : {}), status: conflicts.length ? "avoid" : details.length ? "unknown" : "suggested", reasons: details };
+    return { date, ...(rest ? { rest } : {}), status: conflicts.length ? "avoid" : reasons.length ? "unknown" : "suggested",
+      reasons: conflicts.length ? conflicts : reasons };
   });
 }

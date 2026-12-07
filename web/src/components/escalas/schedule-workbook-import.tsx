@@ -115,9 +115,9 @@ export function WorkbookCoverageNotice({ diagnostics }: { diagnostics: ScheduleW
   </div>;
 }
 
-export function WorkbookMarkingNotice({ diagnostics }: { diagnostics: ScheduleWorkbookDiagnostics }) {
+export function WorkbookMarkingNotice({ diagnostics, heading = "Linhas sem marcações." }: { diagnostics: ScheduleWorkbookDiagnostics; heading?: string }) {
   return <div className={styles.stackSmall}>
-    <p role="status"><strong>Linhas sem marcações.</strong>{" "}Você pode aplicar a planilha ao rascunho.</p>
+    <p role="status"><strong>{heading}</strong>{" "}Você pode aplicar a planilha ao rascunho.</p>
     <WorkbookDiagnosticsDetails diagnostics={diagnostics} />
   </div>;
 }
@@ -172,10 +172,12 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         const issues = optionalDiagnostics.safeParse(result.preview.publicationIssues);
         const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
         const markings = optionalDiagnostics.safeParse(result.preview.markingWarnings);
-        if (!issues.success || !coverage.success || !markings.success) {
+        const holidayRests = optionalDiagnostics.safeParse(result.preview.holidayRestWarnings);
+        if (!issues.success || !coverage.success || !markings.success || !holidayRests.success) {
           throw new Error("Não foi possível exibir os avisos da planilha. Clique em “Conferir mudanças” para atualizar a prévia.");
         }
-        setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data, markingWarnings: markings.data });
+        setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data,
+          markingWarnings: markings.data, holidayRestWarnings: holidayRests.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); onApplied();
       } else throw new Error("Não foi possível confirmar o resultado. Reabra a escala antes de tentar outra vez.");
@@ -242,6 +244,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
               checked={confirmed} disabled={disabled || busy} onChange={setConfirmed} />}
         </div>}
         {preview.markingWarnings && <WorkbookMarkingNotice diagnostics={preview.markingWarnings} />}
+        {preview.holidayRestWarnings && <WorkbookMarkingNotice diagnostics={preview.holidayRestWarnings} heading="Folgas preservadas na semana do feriado." />}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         {preview.coverageWarnings && <WorkbookCoverageNotice diagnostics={preview.coverageWarnings} />}
         <div className={styles.workbookFooter}>

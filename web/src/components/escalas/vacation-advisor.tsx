@@ -1,10 +1,10 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { dateRange, dayOfWeek, monthBounds, operationalDates } from "@/lib/escalas/dates";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
 import { buildVacationAdvice, type VacationAdviceDay } from "@/lib/escalas/vacation-advice";
-import { buttonClass, controlClass, Field, primaryClass } from "./controls";
+import { buttonClass } from "./controls";
 import styles from "./vacation-advisor.module.css";
 import { displayDate, WEEKDAYS } from "./workspace-model";
 
@@ -32,8 +32,6 @@ function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string
     case "CLOSURE": return reason.date === start ? "O início coincide com o fechamento da filial." : `A filial fecha em ${date}, um dos dois dias após o início.`;
     case "HOLIDAY": return reason.date === start ? "O início coincide com um feriado." : `Há feriado em ${date}, um dos dois dias após o início.`;
     case "ABSENCE": return "Já existe um afastamento no dia de início.";
-    case "EMPLOYMENT_END": return `A simulação termina depois de ${date}, a data registrada para o fim do vínculo.`;
-    case "CALENDAR_LIMIT": return "O término ultrapassa as datas disponíveis no calendário.";
     case "UNKNOWN": return reason.date === start ? "O dia de início ainda precisa ser conferido na escala." : `A escala de ${date} ainda precisa ser conferida.`;
   }
 }
@@ -43,17 +41,12 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const durationInput = useRef<HTMLInputElement>(null);
   const calendarTitle = useRef<HTMLHeadingElement>(null);
   const dates = useMemo(() => operationalDates(input), [input]);
   const months = useMemo(() => [...new Set(dates.map(date => date.slice(0, 7)))].sort(), [dates]);
   const [month, setMonth] = useState(initialDate?.slice(0, 7) ?? "");
-  const [duration, setDuration] = useState("");
-  const [consultedDuration, setConsultedDuration] = useState(0);
   const [selectedDate, setSelectedDate] = useState("");
-  const [error, setError] = useState("");
-  const [focusCalendar, setFocusCalendar] = useState(false);
-  const advice = useMemo(() => buildVacationAdvice(input, employee, consultedDuration || 1), [input, employee, consultedDuration]);
+  const advice = useMemo(() => buildVacationAdvice(input, employee), [input, employee]);
   const byDate = useMemo(() => new Map(advice.map(day => [day.date, day])), [advice]);
   const monthIndex = Math.max(months.indexOf(month), 0);
   const shownMonth = months[monthIndex];
@@ -67,25 +60,9 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
   useEffect(() => {
     if (dialog.current && !dialog.current.open) {
       dialog.current.showModal();
-      durationInput.current?.focus({ preventScroll: true });
+      calendarTitle.current?.focus({ preventScroll: true });
     }
   }, []);
-  useEffect(() => {
-    if (focusCalendar) calendarTitle.current?.focus();
-  }, [focusCalendar]);
-  function consult(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const days = Number(duration);
-    if (!/^\d+$/.test(duration) || !Number.isSafeInteger(days) || days < 1) {
-      setError("Informe uma quantidade inteira de dias, a partir de 1.");
-      durationInput.current?.focus();
-      return;
-    }
-    setConsultedDuration(days);
-    setSelectedDate("");
-    setError("");
-    setFocusCalendar(true);
-  }
 
   function moveDay(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const offset = arrowOffset[event.key];
@@ -107,14 +84,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
       </div>
       <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>Fechar</button>
     </header>
-    <p id={`${id}-description`} className={styles.help}>Simule as datas com base nas folgas e nos feriados desta escala. A consulta é apenas orientativa.</p>
-    <form className={styles.form} onSubmit={consult} noValidate>
-      <Field label="Dias corridos de férias" error={error || undefined}>{(fieldId, a11y) =>
-        <input ref={durationInput} id={fieldId} {...a11y} className={controlClass} type="text" inputMode="numeric"
-          value={duration} onChange={event => { setDuration(event.target.value); setConsultedDuration(0); setFocusCalendar(false); setError(""); }} />
-      }</Field>
-      <button type="submit" className={primaryClass}>Ver datas</button>
-    </form>
+    <p id={`${id}-description`} className={styles.help}>A consulta é orientativa e usa as folgas e os feriados da escala. Selecione uma data para ver os motivos.</p>
 
     <section className={styles.results} aria-labelledby={`${id}-calendar`}>
       <div className={styles.monthNav}>
@@ -124,10 +94,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
         </h3>
         <button type="button" className={buttonClass} disabled={monthIndex + 1 >= months.length} aria-label="Próximo mês" onClick={() => setMonth(months[monthIndex + 1])}>›</button>
       </div>
-      {consultedDuration === 0 && <p className={styles.help}>Prévia dos dias de início. Informe os dias corridos e selecione Ver datas para simular o período completo.</p>}
-      {advice.length === 0 ? <p className={styles.help} role="status">{dates.length
-        ? "A duração informada ultrapassa as datas que o calendário consegue calcular."
-        : "Abra um período com folgas e dias de trabalho para consultar as datas."}</p> : <>
+      {advice.length === 0 ? <p className={styles.help} role="status">Abra um período com folgas e dias de trabalho para consultar as datas.</p> : <>
         <ul className={styles.legend} aria-label="Legenda do calendário">
           {Object.entries(statuses).map(([status, item]) => <li key={status} data-advice={status}>
             <span aria-hidden="true">{item.mark}</span> {item.label}
@@ -156,8 +123,6 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
         {suggestions === 0 && <p className={styles.help}>Nenhum início sugerido neste mês com os dados da escala atual.</p>}
         {selectedAdvice && <div className={styles.detail} role="status" aria-live="polite" aria-atomic="true">
           <p><strong>{displayDate(selectedAdvice.date)} · {statuses[selectedAdvice.status].label}</strong></p>
-          {consultedDuration > 0 && selectedAdvice.endDate && <p>Último dia da simulação em <strong>{displayDate(selectedAdvice.endDate)}</strong>.</p>}
-          {consultedDuration > 0 && selectedAdvice.visibleUntil && <p className={styles.periodNote}>A simulação continua após {displayDate(selectedAdvice.visibleUntil)}, última data exibida neste planejamento.</p>}
           {selectedAdvice.reasons.length > 0 && <ul>
             {selectedAdvice.reasons.map(reason => <li key={`${reason.type}-${reason.date}`}>{reasonLabel(reason, selectedAdvice.date)}</li>)}
           </ul>}

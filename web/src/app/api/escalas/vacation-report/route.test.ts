@@ -21,7 +21,7 @@ vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original
 const employee = (id: string, registration: string, name: string, sector: string, role = "Atendente") => ({
   ...newEmployee(42), id, registration, name, sector, role, activeFrom: "2027-01-01",
 });
-const request = (query = "id=synthetic&revision=12&days=10") => new Request(`http://localhost/api/escalas/vacation-report?${query}`);
+const request = (query = "id=synthetic&revision=12") => new Request(`http://localhost/api/escalas/vacation-report?${query}`);
 
 function fixture(): EscalaWorkspace {
   const input: EscalaInput = {
@@ -75,11 +75,11 @@ describe("vacation advisory PDF", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="ferias-equipe-filial-06-r12-10d.pdf"');
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="ferias-equipe-filial-06-r12.pdf"');
     expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a" }), "synthetic");
     const text = await extractPdfText(response);
     expect(text).toContain("21/01/2027 a 20/02/2027");
-    expect(text).toContain("10 dias de férias");
+    expect(text).not.toMatch(/dias de férias|término|ultrapassarem/);
     expect(text).toContain("Rascunho salvo");
     expect(text).toContain("Consulta orientativa");
     const names = ["Caixa", "0007 - Ágata Sintética", "0020 - Zilda Sintética", "Depósito", "0030 - Bianca Sintética"];
@@ -91,7 +91,7 @@ describe("vacation advisory PDF", () => {
     const selectedPerson = workspace.input.employees.find(person => person.id === "a");
     expect(selectedPerson).toBeDefined();
     if (!selectedPerson) throw new Error("Pessoa sintética ausente");
-    const expectedDates = buildVacationAdvice(workspace.input, selectedPerson, 10).filter(day => day.status === "suggested")
+    const expectedDates = buildVacationAdvice(workspace.input, selectedPerson).filter(day => day.status === "suggested")
       .map(day => `${day.date.slice(8)}/${day.date.slice(5, 7)}`);
     expect(expectedDates).toEqual(expect.arrayContaining(["21/01", "01/02"]));
     expect(expectedDates).not.toEqual(expect.arrayContaining(["22/01"]));
@@ -111,12 +111,13 @@ describe("vacation advisory PDF", () => {
   });
 
   it.each([
-    ["id=synthetic&revision=11&days=10", 409],
+    ["id=synthetic&revision=11", 409],
+    ["id=synthetic&id=other&revision=12", 400],
     ["id=synthetic&revision=12&days=0", 400],
     ["id=synthetic&revision=12&days=366", 400],
     ["id=synthetic&revision=12&days=10&days=20", 400],
     ["id=synthetic&revision=12&days=10&month=2027-02", 400],
-  ])("rejects an invalid revision or duration without rendering (%s)", async (query, status) => {
+  ])("rejects an invalid revision or query without rendering (%s)", async (query, status) => {
     const response = await GET(request(query));
     expect(response.status).toBe(status);
     expect(response.headers.get("content-disposition")).toBeNull();
@@ -149,16 +150,17 @@ describe("vacation advisory PDF", () => {
     expect(text).toContain("Pessoa 45 Sintética");
   });
 
-  it("distinguishes dates past the calendar limit from valid suggestions in December 2099", async () => {
+  it("gives the same start dates when an older client still sends a duration", async () => {
     const workspace = fixture();
-    Object.assign(workspace.input, { periodMode: undefined, visibleMonth: "2099-12", startDate: "2099-12-01", endDate: "2099-12-31" });
-    workspace.input.assignments = dateRange("2099-12-01", "2099-12-31").map(date => ({ date, employeeId: "a", kind: "DUTY" }));
+    workspace.input.employees[1].activeUntil = "2027-02-20";
     mocks.get.mockResolvedValue(workspace);
-    const response = await GET(request("id=synthetic&revision=12&days=2"));
-    expect(response.status).toBe(200);
-    const text = await extractPdfText(response);
-    expect(text).toContain("Ágata Sintética 01/12");
-    expect(text).toContain("1 data com término fora do calendário disponível.");
+    const normal = await GET(request());
+    const legacy = await GET(request("id=synthetic&revision=12&days=365"));
+    expect(normal.status).toBe(200);
+    expect(legacy.status).toBe(200);
+    const text = await extractPdfText(normal);
+    expect(text).toContain("Ágata Sintética 21/01");
+    expect(await extractPdfText(legacy)).toBe(text);
   });
 
   it("returns a readable error when the font cannot represent a registered character", async () => {

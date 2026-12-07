@@ -86,6 +86,48 @@ describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
   it.each([
+    { markedRest: true, ambiguous: false, expected: 200 },
+    { markedRest: false, ambiguous: false, expected: 422 },
+    { markedRest: true, ambiguous: true, expected: 422 },
+  ])("confere a folga salva na semana do Natal (F=$markedRest, ambígua=$ambiguous)", async ({ markedRest, ambiguous, expected }) => {
+    const current = scheduleFixture("02");
+    const holiday = "2026-12-25", savedRest = "2026-12-23", sunday = "2026-12-20";
+    const dates = dateRange(sunday, "2026-12-26");
+    const input = current.input;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", closedDates: [sunday, holiday], holidayDates: [holiday], paidHolidayDates: [holiday] };
+    input.scheduleWorkbookDates = dates;
+    input.employees = [{ ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
+      role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED", fixedOffDays: [] }];
+    const additionalRest = "2026-12-22";
+    input.assignments = dates.map((date): EscalaAssignment => ({
+      employeeId: "p1", date, locked: false,
+      kind: date === holiday ? "HOLIDAY" : date === savedRest || date === sunday || ambiguous && date === additionalRest ? "OFF" : "DUTY",
+    }));
+    const source: EscalaWorkspace = { ...current, input: { ...input, assignments: input.assignments.map(day => ({
+      ...day, kind: day.date === savedRest || day.date === additionalRest ? "DUTY" : day.date === holiday && markedRest ? "OFF" : day.kind,
+    })) } };
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, await response.clone().text()).toBe(expected);
+    const result = await response.json();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    if (expected === 422) {
+      expect(result.error.code).toBe("ESCALA_WORKBOOK_CONFLICT");
+      return;
+    }
+    expect(result.preview.holidayRestWarnings).toEqual({ issues: [
+      { line: 5, source: "DRAFT", message: expect.stringContaining("23/12/2026 será mantida") },
+    ] });
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: result.preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace).toMatchObject({ revision: 5, input: { assignments: input.assignments, employees: [{ fixedOffDays: [] }] } });
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  it.each([
     { clock: "Horário antigo inválido", hidden: false },
     { clock: "Varia no mês: T01 08:00-12:00 | T02 13:00-17:00", hidden: true },
   ])("avisa sobre linha vazia, preserva suas marcações e aplica as demais com coluna oculta=$hidden", async ({ clock, hidden }) => {

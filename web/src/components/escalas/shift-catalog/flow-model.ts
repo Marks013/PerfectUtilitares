@@ -5,7 +5,7 @@ import type { TurnoCatalogEntryDto } from "@/lib/escalas/shift-catalog/contracts
 import type { TurnoFlowFilters, TurnoSelectionManifestDto, TurnoSelectionManifestRequest } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoSelectionManifestSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { employeeReferenceShiftChoices } from "@/lib/escalas/shift-catalog/reference-choices";
-import { turnoExportPeriodInput } from "@/lib/escalas/shift-catalog/export-period";
+import { turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "@/lib/escalas/shift-catalog/export-period";
 import { clockMinutes, markingKey, markingsFromShift, renderTurnoTxt, type TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
 import { planPeriod } from "../plan-selector";
 
@@ -24,10 +24,12 @@ export type FlowPerson = { key: string; workspaceId: string; employeeId: string;
 
 export function flowPeople(workspaces: readonly EscalaWorkspace[], entries: readonly TurnoCatalogEntryDto[]): FlowPerson[] {
   const codes = new Map(entries.map(entry => [markingKey(entry.markings), entry.code]));
+  const today = turnoExportToday();
   return workspaces.flatMap(workspace => {
     const input = turnoExportPeriodInput(workspace.input);
     const days = operationalDates(input);
-    return input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)
+    const absent = turnoExportRosterAbsenceIds(input, today);
+    return input.employees.filter(person => !isAdministrativeEscalaSector(person.sector) && !absent.has(person.id)
       && days.some(date => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date))).map(person => {
       const references = employeeReferenceShiftChoices(input, person).map(choice => {
         const shift = input.shifts.find(item => item.id === choice.shiftId);
@@ -136,4 +138,4 @@ export function expectedBytes(manifest: TurnoSelectionManifestDto, format: Turno
   return renderTurnoTxt(format, manifest.mode === "EMPLOYEES" ? manifest.rows : manifest.rows.map(row => ({ ...row, registration: "" })));
 }
 
-export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências" };
+export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", ABSENT: "Colaborador afastado", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências" };

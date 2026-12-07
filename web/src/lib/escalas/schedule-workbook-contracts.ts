@@ -64,4 +64,5 @@ export type ScheduleWorkbookPreview = {
   publicationIssues?: ScheduleWorkbookDiagnostics;
   coverageWarnings?: ScheduleWorkbookDiagnostics;
   markingWarnings?: ScheduleWorkbookDiagnostics;
+  holidayRestWarnings?: ScheduleWorkbookDiagnostics;
 };
