@@ -47,6 +47,33 @@ const restOrder = ["01", "02", "09", "05", "08", "06", "07", "04", "03", "10"];
 const hoursOrder = ["01", "02", "03", "04", "05", "06", "07", "08", "07", "09", "10"];
 
 describe("role order in real operational exports", () => {
+  it("exports the real FPRE136 clock for consultation without making it an importable shift", async () => {
+    const workspace = fixture(), input = workspace.input;
+    const employee = input.employees.find(person => person.id === "08");
+    if (!employee) throw new Error("Employee missing from fixture");
+    input.employees = [employee];
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "import", description: "Original", weekday: "07:18-11:18 / 12:18-15:48", saturday: "" };
+    input.assignments = [{ employeeId: "08", date: input.startDate, kind: "OFF" }];
+    const before = structuredClone(workspace);
+    const bytes = Buffer.from(exportEscalaXlsx(workspace, "both")), rows = await readSheet(bytes, "Escala");
+    expect(rows[4].slice(4, 6)).toEqual(["Sem trabalho com horário neste período", "F"]);
+    expect(rows[7][4]).toBe("07:18-11:18 / 12:18-15:48 — Referência importada (FPRE136)\nIntervalo: 11:18-12:18\nJornada: 07:30");
+    const reimported = await readScheduleWorkbook(bytes, input);
+    expect(reimported).toHaveLength(1);
+    expect(reimported[0].clocks.size).toBe(0);
+    expect(reimported[0].rests.has(input.startDate)).toBe(true);
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = pdfjs.getDocument(pdfJsServerDocumentOptions(await exportEscalaPdf(workspace, "hours", { separateSectors: false, draftForReview: true })));
+    try {
+      const document = await task.promise, page = await document.getPage(1), content = await page.getTextContent();
+      const text = content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
+      expect(text).toContain("Horários de referência sem aplicação na grade");
+      expect(text).toContain("07:18-11:18 / 12:18-15:48 — Referência importada (FPRE136)");
+      expect(text).toContain("07:30");
+      expect(text).not.toContain("09:00-13:00 / 14:00-18:00");
+    } finally { await task.destroy(); }
+    expect(workspace).toEqual(before);
+  });
   it.each(["rest", "hours", "both"] as const)("preserves alphabetical rest rows and chronological hours rows by sector and role in the %s XLSX", async mode => {
     const workspace = fixture(), before = structuredClone(workspace), bytes = Buffer.from(exportEscalaXlsx(workspace, mode));
     const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);

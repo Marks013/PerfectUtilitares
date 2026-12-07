@@ -1,10 +1,11 @@
 import { escalaDuration, operationalDates } from "./dates";
-import { effectiveScheduleMode } from "./fpre136-schedule";
+import { effectiveScheduleMode, fpre136WeekdayMinutes } from "./fpre136-schedule";
 import { holidayCalendarFor, holidayLabel } from "./calendar";
 import { compareProposedSchedules, sortEmployees, sortHoursEmployees, sortRestEntries } from "./order";
 import { applyRestEligibility, isEscalaPlanningParticipant, isRestPlanningExcludedRole, operationalEscalaInput } from "./eligibility";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { usesMixed42Week } from "./labor-rules";
+import { importedShiftReference } from "./preparation";
 import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 
@@ -63,11 +64,25 @@ function scheduleText(shift: EscalaShift, breaks: boolean) {
     .map((segment) => `${escalaDuration(segment.start)}-${escalaDuration(segment.end)}${segment.kind === "PAID_BREAK" ? " (pausa remunerada)" : ""}`).join(" / ");
 }
 
+type ScheduleVariant = { shiftId: string; code: string; schedule: string; interval: string; daily: string; dates: string[]; importedReference?: true };
+const noTimedWork = "Sem trabalho com horário neste período";
+
+function consultativeFpre136(employee: EscalaEmployee, dates: readonly string[]): ScheduleVariant | undefined {
+  if (employee.sourceSchedule?.report !== "FPRE136" || effectiveScheduleMode(employee) === "UNTIMED" || employee.scheduleMode === "MISSING") return;
+  const minutes = fpre136WeekdayMinutes(employee.sourceSchedule.weekday);
+  if (minutes === null || !dates.some(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil)
+    && !employee.manualShiftOverrides?.some(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil))) return;
+  const shift = importedShiftReference(employee);
+  if (!shift) return;
+  return { shiftId: `fpre136-reference:${shift.id}`, code: "—", schedule: `${scheduleText(shift, false)} — Referência importada (FPRE136)`,
+    interval: scheduleText(shift, true) || "Sem intervalo informado", daily: escalaDuration(minutes), dates: [], importedReference: true };
+}
+
 /** Exact schedule interpretation shared by screen, PDF and Excel; no clock rounding or role inference. */
 export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[], publishedSnapshot = false) {
   const input = operationalEscalaInput(raw);
   const referencesOnly = isHoursReferenceOnly(input);
-  const dates = referencesOnly ? [] : operationalDates(input), codes = escalaShiftCodes(input);
+  const operational = operationalDates(input), dates = referencesOnly ? [] : operational, codes = escalaShiftCodes(input);
   const calendarLabel = referencesOnly ? "" : input.policy.calendarMode !== "LOCAL" ? "Calendário: manual" : `Calendário: ${holidayCalendarFor(input).label}`;
   const holidayNotes = dates.flatMap(date => {
     const label = holidayLabel(input, date);
@@ -88,21 +103,27 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
         interval: shift ? scheduleText(shift, true) || "Sem intervalo informado" : "Não se aplica",
         daily: dailyMinutes === undefined ? "Não apurada" : escalaDuration(dailyMinutes) };
     });
-    const variants = new Map<string, { shiftId: string; code: string; schedule: string; interval: string; daily: string; dates: string[] }>();
+    const variants = new Map<string, ScheduleVariant>();
     for (const cell of cells) if (cell.shiftId) {
       const entry = variants.get(cell.shiftId) ?? { shiftId: cell.shiftId, code: cell.code, schedule: cell.schedule, interval: cell.interval, daily: cell.daily, dates: [] };
       entry.dates.push(cell.date); variants.set(cell.shiftId, entry);
     }
     const choices = effectiveScheduleMode(employee) === "UNTIMED" ? [] : employeeReferenceShiftChoices(input, employee);
     if (!variants.size) {
+      // A dedicated hours-only result shows its own options, rather than fallback clocks for a daily grid.
+      const consultFpre136 = !referencesOnly && employee.sourceSchedule?.report === "FPRE136" && !choices.some(choice => choice.source === "WORK");
       for (const choice of choices) {
+        if (consultFpre136 && choice.source === "BASE") continue;
         const shift = (byShift.get(choice.shiftId) as NonNullable<ReturnType<typeof byShift.get>>);
         const minutes = shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
         const annotated = employee.manualShiftOverrides?.length || employee.planningEnabled === false || !referencesOnly;
         const actualDates = choice.source === "WORK" ? input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && day.shiftId === shift.id && dates.includes(day.date) && day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil)).map(day => day.date) : [];
-        variants.set(shift.id, { shiftId: shift.id, code: codes.get(shift.id) ?? "", schedule: annotated ? choice.label : scheduleText(shift, false),
+        const label = consultFpre136 ? choice.label.replace(/ \| Referência base: .+$/, "") : choice.label;
+        variants.set(shift.id, { shiftId: shift.id, code: codes.get(shift.id) ?? "", schedule: annotated ? label : scheduleText(shift, false),
           interval: scheduleText(shift, true) || "Sem intervalo informado", daily: escalaDuration(minutes), dates: actualDates });
       }
+      const original = consultFpre136 ? consultativeFpre136(employee, operational) : undefined;
+      if (original) variants.set(original.shiftId, original);
     } else if (employee.manualShiftOverrides?.length) for (const choice of choices) {
       const variant = variants.get(choice.shiftId); if (variant) variant.schedule = choice.label;
     }
@@ -111,18 +132,20 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       : proposedVariants.length > 1 ? (referencesOnly ? "Referências: " : "Varia no mês: ") + proposedVariants.map((entry) => entry.code + " " + entry.schedule).join(" | ")
       : referencesOnly ? effectiveScheduleMode(employee) === "UNTIMED" ? "ENC — Sem horário fixo" : "NP — horário ainda não informado"
       : cells.some((cell) => cell.code === "ENC") ? "ENC — Sem horário fixo"
-      : cells.some((cell) => cell.code === "NP") ? "NP — horário ainda não processado" : "Sem trabalho com horário neste período";
+      : cells.some((cell) => cell.code === "NP") ? "NP — horário ainda não processado" : noTimedWork;
     // The workbook must carry application dates even if exported without the Horarios tab.
     const labelsByShift = new Map(choices.filter(choice => choice.source === "WORK").map(choice => [choice.shiftId, choice.label]));
-    const hasDatedVariants = proposedVariants.every(entry => labelsByShift.has(entry.shiftId));
-    const hasUndatedWorkbookVariants = !hasDatedVariants && proposedVariants.length > 1 && !referencesOnly;
+    const editableVariants = proposedVariants.filter(entry => !entry.importedReference);
+    const workbookSchedule = editableVariants[0]?.schedule ?? proposedSchedule;
+    const hasDatedVariants = editableVariants.every(entry => labelsByShift.has(entry.shiftId));
+    const hasUndatedWorkbookVariants = !hasDatedVariants && editableVariants.length > 1 && !referencesOnly;
     const hasPaidBreak = (shiftId: string) => byShift.get(shiftId)?.segments.some(segment => segment.kind === "PAID_BREAK");
-    const workbookProposedSchedule = hasDatedVariants && proposedVariants.length > 1
-      ? "Varia no mês: " + proposedVariants.map(entry => entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "")
+    const workbookProposedSchedule = hasDatedVariants && editableVariants.length > 1
+      ? "Varia no mês: " + editableVariants.map(entry => entry.code + (hasPaidBreak(entry.shiftId) ? WORKBOOK_PAID_BREAK_MARKER : "")
         + " " + labelsByShift.get(entry.shiftId)).join(" | ")
-      : hasUndatedWorkbookVariants ? "Sem trabalho com horário neste período"
-        : proposedVariants.some(entry => hasPaidBreak(entry.shiftId)) ? proposedSchedule + WORKBOOK_PAID_BREAK_MARKER : proposedSchedule;
-    const baseReferenceOnly = choices.length > 0 && choices.every(choice => choice.source === "BASE");
+      : hasUndatedWorkbookVariants || (!editableVariants.length && proposedVariants.length > 0) ? noTimedWork
+        : editableVariants.some(entry => hasPaidBreak(entry.shiftId)) ? workbookSchedule + WORKBOOK_PAID_BREAK_MARKER : workbookSchedule;
+    const baseReferenceOnly = proposedVariants.length > 0 && choices.every(choice => choice.source === "BASE");
     return { employee, cells, proposedSchedule, workbookProposedSchedule, hasUndatedWorkbookVariants, proposedVariants, baseReferenceOnly };
   });
   const people = allPeople.filter(person => person.employee.planningEnabled !== false);
@@ -131,7 +154,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
   const byEmployee = new Map(allPeople.map(person => [person.employee.id, person]));
   const hoursPeople = sortHoursEmployees(input).flatMap(employee => {
     const person = byEmployee.get(employee.id);
-    return person && (person.employee.planningEnabled !== false || employeeReferenceShiftChoices(input, employee).length) ? [person] : [];
+    return person && (person.employee.planningEnabled !== false || person.proposedVariants.length) ? [person] : [];
   });
   const restOmissions = new Set(openEndedAbsenceEmployeeIds);
   const restPeople = referencesOnly ? [] : sortRestEntries(people.filter(person => !restOmissions.has(person.employee.id)

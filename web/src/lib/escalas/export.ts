@@ -138,9 +138,9 @@ function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = 
 /** Keep distinct working times, breaks and paid durations even when grid labels are identical. */
 function proposedRows(person: ReportPerson, format: "pdf" | "xlsx", draftForReview = false) {
   const appliedClocks = format === "pdf" ? new Map(person.cells.map(cell => [cell.shiftId, cell.schedule])) : undefined;
-  const variants = new Map<string, { code: string; schedule: string; interval: string; daily: string; entry: number; dates: string[]; shiftId?: string }>();
+  const variants = new Map<string, { code: string; schedule: string; interval: string; daily: string; entry: number; dates: string[]; shiftId?: string; importedReference?: true }>();
   for (const variant of person.proposedVariants) {
-    if (draftForReview && !appliedClocks?.has(variant.shiftId)) continue;
+    if (draftForReview && !variant.importedReference && !appliedClocks?.has(variant.shiftId)) continue;
     const schedule = appliedClocks?.get(variant.shiftId) ?? variant.schedule;
     const key = JSON.stringify([schedule, variant.interval, variant.daily]);
     const existing = variants.get(key);
@@ -153,7 +153,7 @@ function proposedRows(person: ReportPerson, format: "pdf" | "xlsx", draftForRevi
     : person.cells.every(cell => cell.code === "AF") ? "AF" : person.cells.every(cell => cell.code === "FV") ? "FV" : "—";
   const schedule = !draftForReview ? person.proposedSchedule : code === "NP" ? "Horário não processado"
     : code === "ENC" ? "Sem horário fixo" : "Sem trabalho com horário neste período";
-  return [{ code, schedule, interval: "Não se aplica", daily: "Não apurada", entry: Infinity, dates: [] as string[], shiftId: undefined }];
+  return [{ code, schedule, interval: "Não se aplica", daily: "Não apurada", entry: Infinity, dates: [] as string[], shiftId: undefined, importedReference: undefined }];
 }
 
 function appliedDates(dates: string[]): string {
@@ -178,7 +178,7 @@ function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: E
       const segments = shifts.get(row.shiftId ?? "")?.segments ?? [];
       const meal = segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0);
       return { employee: person.employee, ...row, application, hasUndatedWorkbookVariants: person.hasUndatedWorkbookVariants,
-        baseReferenceOnly: person.baseReferenceOnly,
+        baseReferenceOnly: row.importedReference || person.baseReferenceOnly,
         dateLabel: hasAppliedVariants && !application ? appliedDates(row.dates) : "",
         paidBreak: segments.some(segment => segment.kind === "PAID_BREAK"),
         interval: application && row.daily === "09:00" && meal ? `${row.interval} (${escalaDuration(meal)})` : row.interval };
@@ -223,7 +223,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const rank = displayRank(workspace.input, order);
   const restIds = new Set(model.restPeople.map(({ employee }) => employee.id));
   const hourly = mode === "rest" ? [] : hourEntries(model, workspace.input, "xlsx", rank)
-    .filter(row => mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak);
+    .filter(row => mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak || row.importedReference);
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
     ? " | Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h" : "";
@@ -242,7 +242,8 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   let hasClockMetadata = false;
   for (const person of restPeople) {
     const { employee, cells, proposedVariants, hasUndatedWorkbookVariants, workbookProposedSchedule: reference } = person;
-    const options = hasUndatedWorkbookVariants ? [] : proposedVariants.map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
+    const options = hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
+      .map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
     const display = [...new Set(options)].join("\n") || reference;
     const row = [employee.sector, employee.registration, employee.name, employee.role, display, ...cells.map(cell => cell.restCode)];
     // A ordenação das colunas visíveis pode mover a linha sem mover os metadados.
@@ -259,7 +260,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     const identity = [employee.sector, employee.registration, employee.name, employee.role];
     if (mode === "both") {
       const prefix = restIds.has(employee.id) && !row.dates.length ? "Referência: " : "";
-      main.push([...identity, [`${prefix}${row.code} · ${row.schedule}`, `Intervalo: ${row.interval}`, `Jornada: ${row.daily}`,
+      main.push([...identity, [row.importedReference ? row.schedule : `${prefix}${row.code} · ${row.schedule}`, `Intervalo: ${row.interval}`, `Jornada: ${row.daily}`,
         row.paidBreak && !row.schedule.includes(" — Aplicado: ") ? row.dateLabel : "", row.application].filter(Boolean).join("\n")]);
     } else hours.push([...identity, row.code, row.schedule, row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])]);
   }

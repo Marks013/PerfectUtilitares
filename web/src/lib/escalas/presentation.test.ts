@@ -47,7 +47,7 @@ describe("shared Escalas presentation", () => {
 describe("exact schedule and separate exclusions", () => {
   function input(): EscalaInput {
     return { schemaVersion: 1, branchCode: "1", branchName: "Loja", startDate: "2026-11-02", endDate: "2026-11-03", defaultWeeklyHours: 42, timeZone: "America/Sao_Paulo",
-      policy: {} as EscalaInput["policy"], employees: [person, { ...person, id: "excluded", registration: "002", name: "Excluída", planningEnabled: false, planningExclusionReason: "Decisão manual de não incluir" }],
+      policy: {} as EscalaInput["policy"], employees: [{ ...person }, { ...person, id: "excluded", registration: "002", name: "Excluída", planningEnabled: false, planningExclusionReason: "Decisão manual de não incluir" }],
       shifts: [{ id: "b", name: "Proposto", segments: [{ start: 576, end: 840, kind: "WORK" }, { start: 840, end: 960, kind: "BREAK" }, { start: 960, end: 1200, kind: "WORK" }] },
         { id: "c", name: "Outra proposta", segments: [{ start: 580, end: 810, kind: "WORK" }, { start: 810, end: 930, kind: "BREAK" }, { start: 930, end: 1204, kind: "WORK" }] }],
       demands: [], assignments: [{ employeeId: "a", date: "2026-11-02", kind: "WORK", shiftId: "b" }, { employeeId: "a", date: "2026-11-03", kind: "WORK", shiftId: "c" }, { employeeId: "excluded", date: "2026-11-02", kind: "WORK", shiftId: "b" }] };
@@ -69,6 +69,33 @@ describe("exact schedule and separate exclusions", () => {
     expect(model.people[0].proposedVariants).toEqual([]);
     source.employees[0].scheduleMode = "UNTIMED";
     expect(buildEscalaSchedule(source).people[0].cells.every((cell) => cell.code === "ENC")).toBe(true);
+  });
+  it("shows only the valid original FPRE136 clock when no schedule is applied, preserving dated manual choices", () => {
+    const source = input(), employee = source.employees[0];
+    employee.scheduleMode = "TIMED";
+    employee.sourceSchedule = { report: "FPRE136", code: "import", description: "Original", weekday: "08:00-12:00 / 13:00-17:00", saturday: "" };
+    source.assignments = [{ employeeId: "a", date: source.startDate, kind: "OFF" }, { employeeId: "a", date: source.endDate, kind: "ABSENCE" }];
+    const before = structuredClone(source);
+    const row = () => buildEscalaSchedule(source).people[0];
+    expect(row()).toMatchObject({ baseReferenceOnly: true, workbookProposedSchedule: "Sem trabalho com horário neste período",
+      proposedVariants: [{ schedule: "08:00-12:00 / 13:00-17:00 — Referência importada (FPRE136)", daily: "08:00", interval: "12:00-13:00",
+        dates: [], code: "—", importedReference: true }] });
+    expect(row().cells.map(cell => [cell.code, cell.shiftId])).toEqual([["F", undefined], ["AF", undefined]]);
+    expect(source).toEqual(before);
+    employee.manualShiftOverrides = [{ shiftId: "b", catalogCode: 1500, markings: ["09:36", "14:00", "16:00", "20:00"],
+      effectiveFrom: source.startDate, effectiveUntil: source.startDate }];
+    expect(row().proposedVariants.map(variant => variant.schedule)).toEqual([
+      "08:00-12:00 / 13:00-17:00 — Referência importada (FPRE136)", "09:36-14:00 / 16:00-20:00 — Referência manual: 02/11/2026",
+    ]);
+    source.assignments[0] = { employeeId: "a", date: source.startDate, kind: "WORK", shiftId: "b" };
+    expect(row().proposedVariants).toEqual([expect.objectContaining({ shiftId: "b", daily: "08:24", dates: [source.startDate] })]);
+  });
+  it.each(["MISSING", "UNTIMED", "INVALID"] as const)("does not invent an original or synthetic clock for %s", category => {
+    const source = input(), employee = source.employees[0];
+    employee.scheduleMode = category === "INVALID" ? "TIMED" : category;
+    employee.sourceSchedule = { report: "FPRE136", code: "import", description: "Original", weekday: category === "INVALID" ? "09:00-08:00" : "08:00-12:00", saturday: "" };
+    source.assignments = [];
+    expect(buildEscalaSchedule(source).people[0].proposedVariants).toEqual([]);
   });
   it.each(["DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"] as const)("keeps a manual exclusion of a 6h employee in %s without changing records", generationMode => {
     const source = input(); source.generationMode = generationMode;

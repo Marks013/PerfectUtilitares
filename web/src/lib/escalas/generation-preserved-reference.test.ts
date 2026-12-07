@@ -6,7 +6,7 @@ import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { usesMixed42 } from "./labor-rules";
 import { preparedShiftSignature, prepareRoster } from "./preparation";
 import { escalaInputSchema } from "./schema";
-import { withManualShiftOverride } from "./shift-catalog/manual-override";
+import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { EscalaInput, EscalaShift, WeeklyHours } from "./types";
 
 const clock = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
@@ -188,6 +188,34 @@ describe("imported clocks already compatible with the chosen 5x2 journey", () =>
     expect(prepared.assignments).toContainEqual(historical);
     expect(prepared.employees[0].manualShiftByDate).not.toHaveProperty(historical.date);
     expect(prepared.employees[0].shiftIds).toEqual(["imported"]);
+  });
+
+  it.each([false, true])("keeps a base reference in fixed-weekend REST_ONLY with all editable clocks set manually (nominal=%s)", preserveImplicitLocks => {
+    const draft = decemberWithManualClock("2026-12-13");
+    const saved = materializeManualShiftOverrides({ ...draft, branchCode: "01", branchName: "Matriz",
+      generationMode: "REST_ONLY", storeClosingMinutes: 1080, scheduleWorkbookLegacyPrefixOmitted: true,
+      scheduleWorkbookDates: dateRange("2026-12-13", draft.endDate),
+      assignments: [{ employeeId: "p1", date: "2026-12-14", kind: "WORK", shiftId: "catalog-1500", locked: false }] });
+    const before = structuredClone(saved);
+    expect(escalaInputSchema.safeParse(saved).success).toBe(true);
+    const { input } = prepareGeneration(saved, { officialFpre136EmployeeIds: ["p1"], preserveImplicitLocks });
+    expect(escalaInputSchema.parse(input).employees[0]).toMatchObject({
+      shiftIds: ["imported"], manualShiftBaseIds: ["imported"], fixedImportedShiftId: undefined,
+      manualShiftByDate: saved.employees[0].manualShiftByDate,
+    });
+    expect(input.shifts).toContainEqual(saved.shifts[0]);
+    expect(input.assignments).toContainEqual(saved.assignments[0]);
+    expect(matchesRestOnlyReferences(input, [{ ...saved.assignments[0], shiftId: "imported" }])).toBe(false);
+    expect(escalaInputSchema.safeParse(materializeManualShiftOverrides(input)).success).toBe(true);
+    expect(saved).toEqual(before);
+  });
+
+  it("does not reuse an incompatible fixed-weekend base if a single editable date lacks the manual clock", () => {
+    const input = decemberWithManualClock("2026-12-13", "2026-12-30");
+    expect(() => prepareGeneration({ ...input, branchCode: "01", branchName: "Matriz", generationMode: "REST_ONLY",
+      storeClosingMinutes: 1080, scheduleWorkbookLegacyPrefixOmitted: true,
+      scheduleWorkbookDates: dateRange("2026-12-13", input.endDate),
+    }, { officialFpre136EmployeeIds: ["p1"] })).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
   it("still rejects a closing conflict when any editable date needs the imported clock", () => {

@@ -672,7 +672,7 @@ describe("separate rest and hourly exports", () => {
     if (mode === "hours") {
       const rows = await readSheet(Buffer.from(bytes), "Horarios");
       const excludedReference = rows.find(row => row[1] === "0003");
-      expect(excludedReference?.slice(5, 7)).toEqual(["07:00-15:00 — Referência base: 01/11/2026 a 30/11/2026", "Sem intervalo informado"]);
+      expect(excludedReference?.slice(5, 7)).toEqual(["08:00-12:00 / 13:00-17:00 — Referência importada (FPRE136)", "12:00-13:00"]);
       expect(exportedDurationMinutes(excludedReference?.[7])).toBe(480);
       expect(workspace.input.assignments.filter(row => row.employeeId === "excluded")).toEqual([]);
       const work = rows.find((row) => row[1] === "0001" && row[4] === "T02");

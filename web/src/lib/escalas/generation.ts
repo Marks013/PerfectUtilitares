@@ -318,6 +318,12 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       const usable = allowed.filter(shift => fitsStoreClosing(shift, closing) && !invalidAutomaticMeal(shift) && !exceedsShiftWorkBlock(shift)
         && (!branchClock || keepsClockAfterFirstEntry(branchClock, shift))
         && (!fixedForty || targets.has(paidMinutes(shift))));
+      if (!usesBaseReference && !usable.length && allowed.length) {
+        // All editable dates use the explicit clock. Keep the saved, registered base
+        // for round-tripping the override, not as the ordinary clock of those dates.
+        manualOnlyEmployees.add(person.id);
+        return { ...person, ...reference, fixedImportedShiftId: undefined };
+      }
       // An explicitly selected normal clock is not interchangeable with legacy
       // references of the same duration. A dated/manual or mixed regime has its own domain.
       const confirmed = (!entryOnly || fixedForty) && !mixedWeeks && configured?.id === original.fixedImportedShiftId ? configured : undefined;

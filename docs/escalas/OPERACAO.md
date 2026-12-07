@@ -113,6 +113,8 @@ A exclusão identifica filial, período e revisão e solicita confirmação. DEL
 
 PDF e XLSX usam presentation.ts como interpretação única: mês, setor/nome, códigos persistidos, mesmas células e mesmos avisos relevantes. O PDF não repete diagnósticos administrativos; os cálculos permanecem no verificador e na central de revisão. Os arquivos mantêm somente as áreas operacionais pertinentes: Escala, Horarios, Desfalques e Excluidos. A planilha principal é a grade mensal, com cabeçalhos congelados, filtro e impressão em paisagem. O PDF A4 horizontal e a planilha apresentam os horários propostos e intervalos. O horário original fica disponível na aplicação para comparação. Horários são agrupados por setor A–Z e sequência crescente, depois cargo/nome. Aprendizes do cargo confirmado pela empresa ficam fora da geração de folgas, com cadastro e registros protegidos preservados.
 
+Se não houver trabalho com horário aplicado, uma referência válida do FPRE136 é exibida com as marcações e a duração originais como **somente consulta**. Ela não marca trabalho, não conta como cobertura e não substitui um horário realmente aplicado ou uma escolha manual por data.
+
 Ocorrências repetidas são agrupadas sem mudar sua severidade ou perder contagens. Dias externos ao mês são identificados como verificação técnica entre períodos. Rascunhos continuam exportáveis sem exigir aprovação normativa.
 
 ## Limites da otimização e continuidade posterior
