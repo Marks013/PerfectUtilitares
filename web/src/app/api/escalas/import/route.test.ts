@@ -3,7 +3,7 @@ import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { dateRange } from "@/lib/escalas/dates";
+import { addDays, dateRange } from "@/lib/escalas/dates";
 import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
@@ -66,6 +66,32 @@ function scheduleFixture(branchCode = "06"): EscalaWorkspace {
     validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
 }
 
+function transitionWorkbookFixture(start: string, enabled: boolean, partial = false) {
+  const current = scheduleFixture("07"), input = current.input, standard = input.shifts[0];
+  input.policy.calendarMode = "MANUAL";
+  input.policy.allowSingleRestDec2026Transition = enabled;
+  const days = dateRange(start, addDays(start, 6));
+  const person = { ...newEmployee(42, standard.id), id: "p1", registration: "0001", name: "Pessoa sintética",
+    activeFrom: "2026-12-01", scheduleMode: "TIMED" as const, sector: "Caixa", role: "Operador", sex: "M" as const };
+  const shorter = { id: "transicao-7h", name: "07h", segments: [
+    { kind: "WORK" as const, start: 480, end: 720 }, { kind: "BREAK" as const, start: 720, end: 780 }, { kind: "WORK" as const, start: 780, end: 960 },
+  ] };
+  input.shifts.push(shorter);
+  input.employees = [{ ...person, shiftIds: [partial ? shorter.id : standard.id] }];
+  input.assignments = days.map((date, index): EscalaAssignment => index === 2 || (!partial && index === 3)
+    ? { employeeId: person.id, date, kind: "OFF", locked: false }
+    : { employeeId: person.id, date, kind: "WORK", shiftId: partial ? shorter.id : standard.id, locked: false });
+  const source = structuredClone(current);
+  // The rule in the file is informational. This file never grants the exception to the target.
+  source.input.policy.allowSingleRestDec2026Transition = true;
+  source.input.employees[0].shiftIds = [shorter.id];
+  source.input.scheduleWorkbookDates = partial ? days.slice(2, 4) : days;
+  source.input.assignments = days.map((date, index): EscalaAssignment => index === 3
+    ? { employeeId: person.id, date, kind: "OFF", locked: false }
+    : { employeeId: person.id, date, kind: "WORK", shiftId: shorter.id, locked: false });
+  return { current, source, days };
+}
+
 async function useRealWorkbookSave(current: EscalaWorkspace) {
   const createdAt = new Date(current.updatedAt);
   workbookDb.escalaWorkspace.findFirst.mockResolvedValue({
@@ -85,6 +111,74 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it.each([false, true])("aceita uma folga na semana de transição integral ou com dias preservados (importação parcial: %s)", async partial => {
+    const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, partial);
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });
+    mocks.workspace.mockResolvedValue(current);
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { preview } = await response.json();
+    expect(preview.fixed).toEqual([]);
+    expect(preview.singleRestTransition).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled();
+    const original = structuredClone(current.input);
+    mocks.save.mockResolvedValue({ ...current, revision: 5 });
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const next = mocks.save.mock.calls[0][3] as EscalaInput;
+    expect(next.policy.allowSingleRestDec2026Transition).toBe(true);
+    expect(next.assignments.filter(day => days.includes(day.date) && day.kind === "WORK")).toHaveLength(6);
+    expect(next.assignments.find(day => day.date === days[3])?.kind).toBe("OFF");
+    expect(next.employees[0].fixedOffDays).toEqual([]);
+    expect(current.input).toEqual(original);
+  });
+
+  it.each([["2026-12-13", false], ["2026-12-20", true]] as const)("recusa uma folga fora da exceção de 13 a 19/12 (%s, opção %s)", async (start, enabled) => {
+    const { current, source } = transitionWorkbookFixture(start, enabled);
+    mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });
+    mocks.workspace.mockResolvedValue(current);
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "rest")), command));
+    expect(response.status, await response.clone().text()).toBe(422);
+    const { error } = await response.json();
+    expect(error.code).toBe("ESCALA_WORKBOOK_CONFLICT");
+    expect(error.details.issues[0].checks).toEqual(expect.arrayContaining([expect.objectContaining({ title: "Distribuição da semana 5×2" })]));
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("não perde mínimo de cobertura confirmado na transição de uma folga", async () => {
+    const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, true);
+    current.input.demands = [{ id: "minimo", date: days[3], sector: "Caixa", start: 500, end: 520, minimum: 1, estimated: false }];
+    mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });
+    mocks.workspace.mockResolvedValue(current);
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "rest")), command));
+    expect(response.status, await response.clone().text()).toBe(422);
+    const { error } = await response.json();
+    expect(error.details.general).toEqual(expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining("mínimo 1") })]));
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("continua aceitando duas folgas e não aceita sete dias mesmo quando seis estão fora do arquivo", async () => {
+    const normal = transitionWorkbookFixture("2026-12-13", true);
+    normal.current.input.scheduleWorkbookDates = normal.days;
+    mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });
+    mocks.workspace.mockResolvedValue(normal.current);
+    const preview = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(normal.current, "rest")), command));
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    expect((await preview.json()).preview).toMatchObject({ restChanges: 0, singleRestTransition: true });
+
+    const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, true);
+    source.input.scheduleWorkbookDates = [days[2]];
+    mocks.workspace.mockResolvedValue(current);
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(source, "rest")), command));
+    expect(response.status, await response.clone().text()).toBe(422);
+    const { error } = await response.json();
+    expect(error.details.issues[0].checks).toEqual(expect.arrayContaining([expect.objectContaining({
+      title: "Distribuição da semana 5×2", message: expect.stringContaining("fora da planilha"),
+    })]));
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
 
   it("recusa ampliar o recorte quando a Base Global registra afastamento num dia histórico com trabalho", async () => {
     const current = scheduleFixture("07");

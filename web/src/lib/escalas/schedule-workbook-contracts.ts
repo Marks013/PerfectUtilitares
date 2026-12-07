@@ -76,6 +76,7 @@ export type ScheduleWorkbookPreview = {
   clockChanges: number;
   preserved: number;
   ignoredHiddenRows?: number;
+  singleRestTransition?: true;
   fixed: { registration: string; days: string[] }[];
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
   publicationIssues?: ScheduleWorkbookDiagnostics;

@@ -1782,6 +1782,7 @@ describe("Shared operational provenance", () => {
       needsRegeneration: false, shifts: seed.shifts, employees: seed.employees.map(person => ({ ...person, activeFrom: "2020-01-01", scheduleMode: "TIMED" as const,
         historyKnown: false, history: [] })) };
     december.policy.dailyLimitMinutes = 504;
+    december.policy.allowSingleRestDec2026Transition = true;
     december.policy.holidayDates = ["2026-12-25"];
     december.policy.closedDates = ["2026-12-25"];
     december.policy.paidHolidayDates = ["2026-12-25"];
@@ -1819,6 +1820,7 @@ describe("Shared operational provenance", () => {
     expect(created.approvedPolicyVersionId).toBe("jan-derived");
     expect(created.input.defaultWeeklyHours).toBe(42);
     expect(created.input.policy.closedDates).toEqual(["2027-01-01"]);
+    expect(created.input.policy).not.toHaveProperty("allowSingleRestDec2026Transition");
     expect(created.input.assignments).toContainEqual({
       employeeId: "e1", date: "2027-01-01", kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true,
     });
@@ -2791,7 +2793,8 @@ describe("approved operational write boundary", () => {
     converted.assignments[0].locked = true;
     converted.demands = converted.demands.filter(day => day.date <= converted.endDate);
     converted.employees[0].scheduleMode = "TIMED";
-    const built = buildEscalaApprovedPolicy({ input: converted, version: 1, selectedSeedAssignments: [],
+    const policy = { ...converted.policy, allowSingleRestDec2026Transition: true };
+    const built = buildEscalaApprovedPolicy({ input: { ...converted, policy }, version: 1, selectedSeedAssignments: [],
       regimeModelSelections: [{ id: "model", label: "Approved", employeeId: "e1" }],
       provenance: { tenantId: actor.tenantId, approvedById: actor.userId, approvedAt: "2026-11-13T12:00:00.000Z",
         origin: { workspaceId: "w1", revision: 1 } } });
@@ -2804,7 +2807,7 @@ describe("approved operational write boundary", () => {
     const saved = await rebaseEscalaApproval(actor, "w1", 1, "approval-new");
 
     expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval-new" });
-    const preserved = { planningCalendarSource: converted.planningCalendarSource, employees: converted.employees, assignments: converted.assignments };
+    const preserved = { planningCalendarSource: converted.planningCalendarSource, employees: converted.employees, assignments: converted.assignments, policy };
     expect(saved.input).toMatchObject(preserved);
     expect(mocks.revision.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
       revision: 2, approvedPolicyVersionId: "approval-new", input: expect.objectContaining({

@@ -3,7 +3,7 @@ import { regularRestQuality } from "./rest-spacing";
 import { closedHolidayDates } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
-import { effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
+import { canUseSingleRestDecemberWeek, effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
 import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
@@ -270,13 +270,20 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
         issue("MIXED_42_WEEK", "A semana completa da jornada mista deve ter dois dias de 9h e três de 8h.", start, "ERROR", weekPeriod);
       }
     }
-    const maxWork = Math.max(0, 5 - boundaryWork.length);
-    const wrongDistribution = !fixedWeekend && enforceRestCount && (work !== expectedWork || offs.length !== expectedOff);
+    const singleRestAllowed = canUseSingleRestDecemberWeek(input, person, week, day => {
+      const entry = byDate.get(day);
+      return !entry || entry.kind === "ABSENCE" || entry.kind === "HOLIDAY" || closedDates.has(day);
+    });
+    const maxWork = Math.max(0, (singleRestAllowed ? 6 : 5) - boundaryWork.length);
+    const validDistribution = (work === expectedWork && offs.length === expectedOff) || (singleRestAllowed && work === 6 && offs.length === 1);
+    const wrongDistribution = !fixedWeekend && enforceRestCount && !validDistribution;
     if (work + savedWork > maxWork || wrongDistribution) {
       const weekLabel = firstCutoverWeek ? `A semana de ${formatDate(start)} a ${formatDate(weekPeriod.periodEnd)}` : "A semana";
       const actual = `${weekLabel} tem ${work} ${work === 1 ? "dia" : "dias"} de trabalho e ${offs.length} ${offs.length === 1 ? "folga" : "folgas"}.`;
       const saved = savedWork ? ` Outros ${savedWork} ${savedWork === 1 ? "dia de trabalho já está registrado" : "dias de trabalho já estão registrados"} fora da planilha nesta semana.` : "";
-      const expected = wrongDistribution ? `Nesta semana 5×2, são previstos ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares.${closedWeekdays || closedSundays ? " O feriado fechado é contado à parte." : ""}`
+      const expected = wrongDistribution && singleRestAllowed
+        ? "Na transição de 13 a 19/12, são permitidos cinco dias de trabalho e duas folgas, ou seis dias de trabalho e uma folga. As demais regras continuam valendo."
+        : wrongDistribution ? `Nesta semana 5×2, são previstos ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares.${closedWeekdays || closedSundays ? " O feriado fechado é contado à parte." : ""}`
         : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }

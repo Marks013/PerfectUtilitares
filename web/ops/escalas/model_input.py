@@ -121,6 +121,12 @@ def validate_planning_horizon(data):
         planning_weeks(data)
     except (ValueError, TypeError):
         raise ModelInputError('endDate', 'INVALID_HORIZON') from None
+    policy = _object(data.get('policy', {}), 'policy')
+    if 'allowSingleRestDec2026Transition' in policy:
+        path = 'policy.allowSingleRestDec2026Transition'
+        enabled = policy['allowSingleRestDec2026Transition']
+        _require(type(enabled) is bool, path, 'EXPECTED_BOOLEAN')
+        _require(not enabled or is_december_cutover(data), path, 'INVALID_SCOPE')
     if 'scheduleWorkbookLegacyPrefixOmitted' in data:
         workbook_dates = data.get('scheduleWorkbookDates')
         _require(data['scheduleWorkbookLegacyPrefixOmitted'] is True and is_december_cutover(data)

@@ -40,6 +40,21 @@ describe("Escalas boundary schema", () => {
     expect(escalaInputSchema.safeParse({ ...december, scheduleWorkbookDates: undefined }).success).toBe(false);
     expect(escalaInputSchema.safeParse({ ...empty(), scheduleWorkbookDates: ["2026-11-01"], scheduleWorkbookLegacyPrefixOmitted: true }).success).toBe(false);
   });
+  it("keeps the temporary single-rest option opt-in and scoped to clipped December", () => {
+    const base = empty();
+    expect(escalaInputSchema.parse(base).policy).not.toHaveProperty("allowSingleRestDec2026Transition");
+    const policy = { ...base.policy, allowSingleRestDec2026Transition: true };
+    const input = { ...base, policy, startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" };
+    expect(escalaInputSchema.parse(input).policy.allowSingleRestDec2026Transition).toBe(true);
+    for (const candidate of [{ ...base, policy }, { ...input, planningWeekStartsOn: "MONDAY" },
+      { ...input, startDate: "2026-11-29", endDate: "2027-01-02" },
+      { ...input, startDate: "2026-12-21", endDate: "2027-01-20", periodMode: "PAYROLL_21_20" }]) {
+      expect(escalaInputSchema.safeParse(candidate).error?.issues).toEqual(expect.arrayContaining([
+        expect.objectContaining({ path: ["policy", "allowSingleRestDec2026Transition"] }),
+      ]));
+    }
+    expect(escalaInputSchema.safeParse({ ...base, policy: { ...policy, allowSingleRestDec2026Transition: false } }).success).toBe(true);
+  });
   it("accepts real admissions before 2000 while retaining the planning-period boundary", () => {
     const input = {
       ...empty(),

@@ -1,7 +1,7 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { isDate, weekStart } from "./dates";
 import type { EscalaEmployee, EscalaInput, EscalaPolicy, EscalaShift, WeeklyHours } from "./types";
-import { planningWeekEnd, type PlanningCalendar } from "./planning-calendar";
+import { isDecember2026Cutover, planningWeekEnd, planningWeekStart, type PlanningCalendar } from "./planning-calendar";
 import reference from "../../../ops/escalas/policy-reference.json" with { type: "json" };
 
 /** Operational invariant of this project's 5x2 planning model, not a general legal conclusion. */
@@ -86,6 +86,24 @@ export function transitionWeeks(input: Pick<EscalaInput, "startDate" | "endDate"
 
 export const SUNDAY_RULE_START = "2026-12-13";
 export const isLegacyWorkbookDate = (date: string) => date >= "2026-12-01" && date < SUNDAY_RULE_START;
+
+/** One opt-in week of the December rollout, not a new recurring planning regime. */
+export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy">, date: string): boolean {
+  return input.policy.allowSingleRestDec2026Transition === true && isDecember2026Cutover(input)
+    && input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY"
+    && date >= SUNDAY_RULE_START && date < "2026-12-20";
+}
+
+/** Holidays, absences, individual 5×2 regimes and incomplete weeks keep their normal treatment. */
+export function canUseSingleRestDecemberWeek(input: EscalaInput, person: EscalaEmployee, days: readonly string[],
+  unavailable: (day: string) => boolean): boolean {
+  const first = days[0], last = days.at(-1);
+  return days.length === 7 && Boolean(first && last && first === planningWeekStart(first, input)
+    && allowsSingleRestDecemberTransition(input, first) && person.offMode !== "FIXED"
+    && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING"
+    && !usesMixed42Week(input, person, first) && person.activeFrom <= first
+    && (!person.activeUntil || person.activeUntil >= last) && !days.some(unavailable));
+}
 
 export function effectiveSundayLimit(person: EscalaEmployee, date = SUNDAY_RULE_START): 1 | 2 {
   if (date >= SUNDAY_RULE_START) {

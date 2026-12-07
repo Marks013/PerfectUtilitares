@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { strToU8, zipSync } from "fflate";
 import { holidayLabel } from "./calendar";
 import { effectiveScheduleMode } from "./fpre136-schedule";
+import { decemberTransitionRestNotice } from "./export-labels";
 import { operationalEscalaInput } from "./eligibility";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 import { compareSectors, sortHoursEmployees, sortScheduleEntries, type EscalaDisplayOrder } from "./order";
@@ -228,10 +229,11 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
     ? " | Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h" : "";
   const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
+  const transitionNotice = referencesOnly ? "" : decemberTransitionRestNotice(workspace.input);
   const legend = reportLegend(model);
   const metadata = (title: string, description = ""): SpreadsheetCell[][] => [[model.branch],
     [title + ". " + reportPeriod(model.period) + ". Jornada escolhida: " + workspace.input.defaultWeeklyHours + "h. Revisão " + workspace.revision + ". " + model.state + simulation],
-    [[`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel, model.holidayNotes.length ? "* Feriados: " + model.holidayNotes.join("; ") : "", mixedNotice, description].filter(Boolean).join(" | ")]];
+    [[`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel, model.holidayNotes.length ? "* Feriados: " + model.holidayNotes.join("; ") : "", mixedNotice, transitionNotice, description].filter(Boolean).join(" | ")]];
   const main = [...metadata("Escala de folgas", `${legend} | ${SCHEDULE_WORKBOOK_FORMAT}`),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário proposto", ...model.dates.map(date => date.slice(8) + (holidayLabel(workspace.input, date) ? "*" : "") + "\n" + escalaDateLabel(date).split(" ")[1])]];
   const hours = [...metadata(referencesOnly ? "Referências de horários" : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
@@ -418,6 +420,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
   const weekly = hourly.some(row => row.application);
   const capacities = new Map((analysis?.sectors ?? []).map(row => [row.sector, row]));
   const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
+  const transitionNotice = referencesOnly ? "" : decemberTransitionRestNotice(workspace.input);
   const hasRest = mode !== "hours" && (!grouped || model.restPeople.length > 0);
   let reportTitle = referencesOnly ? "Referências de horários" : hasRest ? "Escala de folgas" : mode !== "rest" && model.hoursPeople.length ? "Escala de horários"
     : grouped && coverage.length ? "Desfalques de cobertura" : mode === "hours" ? "Escala de horários" : "Escala de folgas";
@@ -440,8 +443,8 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     if (model.holidayNotes.length) for (const line of wrapText("* Feriados: " + model.holidayNotes.join("; "), width - 2 * margin, font, 7.5)) {
       write(line, margin, y, 7.5); y -= 11;
     }
-    if (mixedNotice) {
-      for (const line of wrapText(mixedNotice, width - 2 * margin, bold, 8)) {
+    for (const notice of [mixedNotice, transitionNotice].filter(Boolean)) {
+      for (const line of wrapText(notice, width - 2 * margin, bold, 8)) {
         write(line, margin, y, 8, true); y -= 12;
       }
     }

@@ -622,7 +622,7 @@ export function EscalasWorkspace() {
         <details className={panelClass}>
           <summary className={styles.disclosureTrigger}>Regras e exceções da filial</summary>
           <p className={styles.muted}>Abra apenas para conferir exceções, limites, intervalos ou turnos específicos. Não é necessário preencher estes ajustes para gerar a proposta.</p>
-          <div id="escala-rules" tabIndex={-1}><Rules input={input} disabled={!model.canEdit} onChange={model.update} /></div>
+          <div id="escala-rules" tabIndex={-1}><Rules input={input} draft={workspace.status === "DRAFT"} disabled={!model.canEdit} onChange={model.update} /></div>
           <details ref={definitions} id="escala-advanced" tabIndex={-1} className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos específicos</summary><Shifts input={input} disabled={!model.canEdit} onChange={model.update} /></details>
         </details>
         <div className={styles.actions}><button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>Conferir dados atuais</button><button type="button" className={buttonClass} disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>Descartar alterações locais</button></div>

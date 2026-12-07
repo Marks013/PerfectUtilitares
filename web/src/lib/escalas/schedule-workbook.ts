@@ -9,7 +9,7 @@ import { EscalaError } from "./errors";
 import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis } from "./hours-reference";
-import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
+import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar } from "./rest-configuration";
@@ -448,7 +448,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       return row.works.has(date) && marks && (!manual || markingKey(marks) === markingKey(manual.markings));
     };
     const observations = row.dates.flatMap((date): Parameters<typeof observedFixedRest>[1] => {
-      if (!visible.has(date) || !active(original, date) || holidays.has(date) || closed.has(date) || row.held.has(date)
+      if (!visible.has(date) || !active(original, date) || holidays.has(date) || closed.has(date) || row.held.has(date) || allowsSingleRestDecemberTransition(input, date)
         || !partial && !activeWeeks.has(date)) return [];
       const old = rosterDay(date);
       if (old?.kind === "ABSENCE" || old?.kind === "HOLIDAY") return [];

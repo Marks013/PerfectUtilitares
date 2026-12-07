@@ -79,6 +79,24 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it("não converte a folga excepcional do XLSX em preferência fixa", async () => {
+    const current = fixture(), source = structuredClone(current);
+    for (const workspace of [source, current]) workspace.input.policy.allowSingleRestDec2026Transition = true;
+    source.input.scheduleWorkbookDates = visibleDates(source.input).filter(date => date >= "2026-12-13" && date <= "2026-12-23");
+    source.input.assignments = source.input.assignments.map(day => day.date === "2026-12-21"
+      ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const cells = await readSheet(bytes, "Escala");
+    expect(cells[2][0]).toContain("Transição de 13 a 19/12/2026: uma folga");
+    const rows = await readScheduleWorkbook(bytes, current.input);
+    expect([...rows[0].rests]).toEqual(["2026-12-14", "2026-12-21"]);
+    const outcome = planScheduleWorkbook(current.input, rows, new Map());
+    expect(outcome.stats.fixed).toEqual([]);
+    expect(outcome.input.employees[0].fixedOffDays).toEqual([]);
+    expect(outcome.input.assignments.filter(day => rows[0].rests.has(day.date)).map(day => day.kind)).toEqual(["OFF", "OFF"]);
+    expect(current.input.employees[0].fixedOffDays).toEqual([]);
+  });
+
   it("não cadastra nem vincula horário informado sobre afastamento bloqueado no mês inteiro", async () => {
     const target = fixture(), source = structuredClone(target), date = "2026-12-10";
     const clock = { id: "novo", name: "Outro horário", segments: [

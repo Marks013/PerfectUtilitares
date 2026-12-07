@@ -12,7 +12,7 @@ import { storeClosingMinutes } from "./store-hours";
 import type { EscalaInput, EscalaValidation } from "./types";
 import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "./validation";
 import { weekendBalance } from "./weekend-balance";
-import { effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit } from "./labor-rules";
+import { allowsSingleRestDecemberTransition, effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, TRANSITION_42_DATE } from "./labor-rules";
 import { isDecember2026Cutover, planningWeekStartsOn } from "./planning-calendar";
 
 function missing(gap: SectorCoverageGap): number {
@@ -127,6 +127,7 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
       sorted((input.movementPriorities ?? []).map(priority => [priority.startDate, priority.endDate, priority.sector ?? null, priority.level])),
       policy.normativeProfile ?? "CUSTOM", policy.weeklyLimit, policy.dailyLimitMinutes, policy.minInterShiftMinutes, policy.minWeeklyRestMinutes,
       policy.minMealMinutes, Boolean(policy.allowShortMealSimulation), Boolean(policy.limitContinuousWorkBlocks),
+      allowsSingleRestDecemberTransition(input, TRANSITION_42_DATE),
       policy.mealIntervalAgreement?.maximumMinutes ?? null, effectiveWorkDayLimit(policy), policy.holidayRestAllowed,
       [...policy.holidayDates].sort(), [...policy.authorizedHolidayDates].sort(), [...(policy.paidHolidayDates ?? [])].sort(),
       sorted(people), sorted(input.assignments.filter(day => day.locked || day.kind === "ABSENCE" || day.kind === "HOLIDAY")

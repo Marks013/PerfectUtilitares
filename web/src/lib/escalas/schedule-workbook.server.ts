@@ -5,6 +5,7 @@ import { addDays, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { assertWorkbookAbsenceScope } from "./global-workforce-binding";
 import { readWorkforceForDraft } from "./global-workforce-draft";
+import { allowsSingleRestDecemberTransition } from "./labor-rules";
 import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
@@ -156,6 +157,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     }));
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
+      ...(dates.some(date => allowsSingleRestDecemberTransition(next, date)) ? { singleRestTransition: true } : {}),
       ...absenceNotices,
       ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
       ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),

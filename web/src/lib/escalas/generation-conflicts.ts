@@ -1,6 +1,6 @@
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { addDays, dateRange, dayOfWeek, weekStart, workbookHistoryDates } from "./dates";
-import { dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
+import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
 import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
 import type { EscalaGenerationConflict, EscalaInput } from "./types";
@@ -110,7 +110,11 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
       }).length;
       const fullOpening = opening && person.activeFrom <= first && (!person.activeUntil || person.activeUntil >= last)
         && dates.every(date => assignments.get(JSON.stringify([person.id, date]))?.kind !== "ABSENCE");
-      capacity += Math.min(effectiveWeeklyMinutes(person, group.week, input), Math.min(fullOpening ? 3 : 5, available) * maximumWork);
+      const singleRest = canUseSingleRestDecemberWeek(input, person, dates, date => {
+        const kind = assignments.get(JSON.stringify([person.id, date]))?.kind;
+        return closed.has(date) || kind === "ABSENCE" || kind === "HOLIDAY";
+      });
+      capacity += Math.min(effectiveWeeklyMinutes(person, group.week, input), Math.min(fullOpening ? 3 : singleRest ? 6 : 5, available) * maximumWork);
       // Civil coverage can arrive from the previous Sunday's journey. Overestimate uncertain carry rather than invent an impossibility.
       if (!opening && (timed || previous?.kind === "WORK") && (!previous || previous.kind === "WORK") && person.activeFrom <= previousDate) {
         const previousShift = previous?.shiftId ? shifts.get(previous.shiftId) : undefined;

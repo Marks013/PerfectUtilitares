@@ -7,12 +7,13 @@ import { escalaCatalogActions } from "@/lib/escalas/access-contracts";
 import { isDate } from "@/lib/escalas/dates";
 import { applyLocalHolidayCalendar, holidayCalendarFor } from "@/lib/escalas/calendar";
 import { effectiveWorkDayLimit } from "@/lib/escalas/labor-rules";
+import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import styles from "./escalas.module.css";
 import type { EscalaInput, EscalaPolicy, EscalaShift } from "@/lib/escalas/types";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { clock } from "./workspace-model";
-import { LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
+import { DecemberTransitionRestOption, LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { ShiftSummary } from "./shift-summary";
 import { exceedsShiftWorkBlock, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
@@ -39,23 +40,26 @@ function DateList({ label, value, onChange }: { label: string; value: string[]; 
   );
 }
 
-export function Rules({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
+export function Rules({ input, disabled, draft = false, onChange }: { input: EscalaInput; disabled: boolean; draft?: boolean; onChange: (input: EscalaInput) => void }) {
   function change<K extends keyof EscalaPolicy>(field: K, value: EscalaPolicy[K]) {
     onChange({ ...input, policy: { ...input.policy, reviewed: false, [field]: value } });
   }
   const calendar = holidayCalendarFor(input);
   const hoursOnly = input.generationMode === "HOURS_ONLY";
   const fixedWeekend = usesFixedWeekendProfile(input);
+  const transition = !fixedWeekend && isDecember2026Cutover(input);
   return <section className={panelClass} aria-labelledby="escala-rules-title">
     <div><h2 id="escala-rules-title" className={styles.sectionTitle}>Premissas da simulação</h2><p className={styles.subtitle}>O algoritmo aplica os descansos e preserva as restrições informadas. Nada aqui precisa ser preenchido para gerar um rascunho.</p></div>
     <dl className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
-      {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Regime</dt><dd className="font-semibold">{fixedWeekend ? "Trabalho de segunda a sexta" : "5 dias + 2 folgas"}</dd></div>}
+      {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Regime</dt><dd className="font-semibold">{fixedWeekend ? "Trabalho de segunda a sexta"
+        : transition && input.policy.allowSingleRestDec2026Transition ? "5×2 · 1 ou 2 folgas de 13 a 19/12" : "5 dias + 2 folgas"}</dd></div>}
       <div><dt className="text-[color:var(--app-muted)]">Jornada escolhida</dt><dd className="font-semibold">{input.defaultWeeklyHours}h · {input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? "distribuição mista por setor" : clock(input.defaultWeeklyHours * 12) + " por dia no modelo uniforme"}</dd></div>
       <div><dt className="text-[color:var(--app-muted)]">Entre jornadas</dt><dd className="font-semibold">{clock(input.policy.minInterShiftMinutes)} mínimas</dd></div>
       {!hoursOnly && <div><dt className="text-[color:var(--app-muted)]">Sequência máxima</dt><dd className="font-semibold">{effectiveWorkDayLimit(input.policy)} dias</dd></div>}
     </dl>
     {input.policy.maxConsecutiveWorkDays > 5 && <p className={styles.errorText}>Esta revisão usa um limite antigo de {input.policy.maxConsecutiveWorkDays} dias. O modelo 5×2 permite no máximo cinco dias consecutivos. Gere novamente para conferir a grade com esse limite.</p>}
     <fieldset disabled={disabled} className={styles.stackSmall}>
+      {draft && transition && <DecemberTransitionRestOption input={input} onChange={onChange} />}
       <ShortMealSimulation input={input} onChange={onChange} />
       <details className={styles.stackSmall}>
         <summary className={styles.disclosureTrigger}>{hoursOnly ? "Consultar calendário e regras dos dias já registrados" : "Calendário e regras da filial"}</summary>

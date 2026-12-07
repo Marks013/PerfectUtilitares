@@ -2,7 +2,7 @@ import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibili
 import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
+import { canUseSingleRestDecemberWeek, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { assignmentKey } from "./manual-absence";
 import { referenceNotices } from "./reference-notices";
 import { usesFixedWeekendProfile } from "./rest-configuration";
@@ -105,7 +105,7 @@ export function isHoursReferenceOnly(input: EscalaInput): boolean {
  * Uses only complete active planning weeks without holidays/absences; the final solver
  * still checks intershift rest, coverage, individual restrictions and actual dates.
  */
-function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: string[], shifts: Map<string, EscalaShift>): boolean {
+function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: string[], shifts: Map<string, EscalaShift>, maximumDays: number): boolean {
   const target = effectiveWeeklyMinutes(person, days[0], input);
   const fixed = new Set(person.fixedOffDays);
   const closed = new Set(input.policy.closedDates);
@@ -123,7 +123,7 @@ function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: 
     }))];
     const next = new Map<number, Set<number>>();
     const add = (count: number, total: number) => {
-      if (count > 5 || total > target) return;
+      if (count > maximumDays || total > target) return;
       const totals = next.get(count) ?? new Set<number>();
       totals.add(total);
       next.set(count, totals);
@@ -134,7 +134,7 @@ function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: 
     }
     reachable = next;
   }
-  return reachable.get(5)?.has(target) === true;
+  return reachable.get(5)?.has(target) === true || maximumDays === 6 && reachable.get(6)?.has(target) === true;
 }
 
 /** Validate permitted clocks, without claiming daily presence or a published monthly roster. */
@@ -146,6 +146,7 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
   const holidays = new Set(input.policy.holidayDates);
   const absences = new Set(input.assignments.filter(day => day.kind === "ABSENCE")
     .map(day => `${day.employeeId}\0${day.date}`));
+  const closed = new Set([...input.policy.closedDates, ...input.assignments.filter(day => day.kind === "HOLIDAY").map(day => day.date)]);
   const calendarCodes = new Set(["CLOSED_DATE", "HOLIDAY_WORK", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE"]);
   const included = input.employees.filter(person => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate));
   if (input.needsRegeneration || !matchesGenerationScenarioBasis(rawInput)) issues.push({ code: "SCENARIO_OUTDATED", severity: "ERROR", message: "Prepare novamente as referências após alterar modo, jornada ou equipe antes de exportar." });
@@ -163,9 +164,10 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
       if (week.length !== 7) continue;
       if (week.some(day => day < person.activeFrom || person.activeUntil && day > person.activeUntil
         || holidays.has(day) || absences.has(`${person.id}\0${day}`))) continue;
-      if (!referenceCanMeetWeek(input, person, week, shifts)) {
+      const singleRest = canUseSingleRestDecemberWeek(input, person, week, day => closed.has(day));
+      if (!referenceCanMeetWeek(input, person, week, shifts, singleRest ? 6 : 5)) {
         issues.push({ code: "HOURS_WEEKLY_REFERENCE_INCOMPATIBLE", severity: "ERROR", employeeId: person.id,
-          message: `As referências disponíveis não permitem completar ${effectiveWeeklyMinutes(person, week[0], input)} minutos semanais em cinco dias na semana de ${week[0]}. Revise turnos, folgas fixas ou regime; nenhum dia foi criado.` });
+          message: `As referências disponíveis não permitem completar ${effectiveWeeklyMinutes(person, week[0], input)} minutos semanais em ${singleRest ? "cinco ou seis dias" : "cinco dias"} na semana de ${week[0]}. Revise turnos, folgas fixas ou regime; nenhum dia foi criado.` });
         break;
       }
     }

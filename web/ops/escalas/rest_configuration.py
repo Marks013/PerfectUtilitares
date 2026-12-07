@@ -6,6 +6,18 @@ def fixed_weekend_profile(policy):
     return policy.get('planningProfile') == 'FIXED_WEEKEND_ENTRY_ONLY'
 
 
+DECEMBER_2026_SINGLE_REST_WEEK = tuple(f'2026-12-{day:02d}' for day in range(13, 20))
+
+
+def single_rest_december_transition_week(policy, person, days, unavailable, *, mixed=False):
+    """Only a fully available, variable or mixed week can use the opt-in."""
+    return (policy.get('_singleRestDec2026Transition') is True
+            and tuple(days) == DECEMBER_2026_SINGLE_REST_WEEK and not mixed
+            and not fixed_weekend_profile(policy) and person['offMode'] in ('VARIABLE', 'MIXED')
+            and person.get('scheduleMode') not in ('MISSING', 'UNTIMED')
+            and not unavailable and not any(day in policy['closedDates'] for day in days))
+
+
 def fixed_rest_projection(person):
     """Validate optional independent slots against the existing transport contract."""
     slots = person.get('fixedRestSlots')

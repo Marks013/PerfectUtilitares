@@ -120,6 +120,7 @@ const policy = z.strictObject({
   normativeProfile: z.enum(["CUSTOM", "SINDECOMU_SUPERMARKETS_2026_2027"]).optional(),
   planningProfile: z.literal("FIXED_WEEKEND_ENTRY_ONLY").optional(),
   transitionWeekAccepted: z.boolean().optional(),
+  allowSingleRestDec2026Transition: z.boolean().optional(),
   coverageReview: z.enum(["SUGGESTED", "CONFIRMED"]).optional(),
   collectiveAgreement: z.strictObject({
     source: z.string().trim().max(1000), validFrom: z.union([date, z.literal("")]), validUntil: z.union([date, z.literal("")]),
@@ -197,6 +198,9 @@ export const escalaInputSchema = z.strictObject({
   }
   if (value.planningCalendarSource && value.planningWeekStartsOn !== "SUNDAY")
     context.addIssue({ code: "custom", path: ["planningCalendarSource"], message: "A origem de atualização exige semana de domingo a sábado" });
+  if (value.policy.allowSingleRestDec2026Transition && !isDecember2026Cutover(value))
+    context.addIssue({ code: "custom", path: ["policy", "allowSingleRestDec2026Transition"],
+      message: "A opção de uma folga de 13 a 19/12/2026 vale apenas no rascunho civil de dezembro de 2026, com semana de domingo a sábado." });
   if (value.periodMode && value.visibleMonth) {
     context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O período de folha usa a competência da data de encerramento" });
   } else if (value.visibleMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth)) {

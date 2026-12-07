@@ -27,6 +27,14 @@ describe("raw operational field comparison", () => {
       expect(() => assertEscalaOperationalInput(old, next, ["schedule.apply", "employee.manage", "shift.manage"])).toThrow();
     }
   });
+  it("lets a branch retain the approved transition option but never activate or remove it", () => {
+    const old = { ...fixture(), startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" as const };
+    const enabled = { ...old, policy: { ...old.policy, allowSingleRestDec2026Transition: true } };
+    const capabilities = ["workspace.save", "schedule.generate", "schedule.apply", "employee.manage"] as const;
+    expect(() => assertEscalaOperationalInput(enabled, structuredClone(enabled), capabilities)).not.toThrow();
+    expect(() => assertEscalaOperationalInput(old, enabled, capabilities)).toThrow();
+    expect(() => assertEscalaOperationalInput(enabled, old, capabilities)).toThrow();
+  });
   it("allows an authorized branch to configure generation without accepting administrative fields or removing mandatory coverage", () => {
     const old = { ...fixture(), defaultWeeklyHours: 42 as const, demands: [] };
     old.employees[0].weeklyHoursMode = "INDIVIDUAL";

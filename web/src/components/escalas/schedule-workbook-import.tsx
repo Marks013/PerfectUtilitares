@@ -3,6 +3,7 @@
 import { ChevronDown, FileSpreadsheet } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { addDays, isDate } from "@/lib/escalas/dates";
+import { DECEMBER_TRANSITION_REST_NOTICE } from "@/lib/escalas/export-labels";
 import {
   scheduleWorkbookAbsenceConfirmationSchema, scheduleWorkbookAbsenceRequestSchema, scheduleWorkbookDiagnosticsSchema,
   type ScheduleWorkbookAbsenceConfirmation, type ScheduleWorkbookAbsenceRequest, type ScheduleWorkbookCommand,
@@ -392,7 +393,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>
           <h3 id={previewTitleId} className={styles.sectionTitle}>Prévia da importação</h3>
-          <WorkbookPreviewPeriod dateRanges={preview.dateRanges} legacyPrefix={preview.legacyPrefix} />
+          <WorkbookPreviewPeriod dateRanges={preview.dateRanges} legacyPrefix={preview.legacyPrefix} singleRestTransition={preview.singleRestTransition} />
         </div>
         <dl className={styles.workbookCounts}>
           <div><dt>Colaboradores na planilha</dt><dd>{preview.people}</dd></div>
@@ -430,12 +431,13 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
   </details>;
 }
 
-export function WorkbookPreviewPeriod({ dateRanges, legacyPrefix }: Pick<ScheduleWorkbookPreview, "dateRanges" | "legacyPrefix">) {
+export function WorkbookPreviewPeriod({ dateRanges, legacyPrefix, singleRestTransition }: Pick<ScheduleWorkbookPreview, "dateRanges" | "legacyPrefix" | "singleRestTransition">) {
   return <div role="status">
     <p className={styles.muted}>
       <strong>Dias da importação:</strong> {dateRanges.map(({ from, to }) => from === to ? displayDate(from) : `${displayDate(from)} a ${displayDate(to)}`).join(", ")}. A grade e os arquivos da filial mostrarão este recorte.
       {!legacyPrefix && " Os demais dias ficam no histórico."}
     </p>
+    {singleRestTransition === true && <p className={styles.muted}>{DECEMBER_TRANSITION_REST_NOTICE}</p>}
     {legacyPrefix && <p className={styles.muted}>
       <strong>Transição de dezembro</strong><br />
       Ao aplicar, serão retiradas as marcações editáveis de 01/12/2026 a 12/12/2026 somente das pessoas importadas. Quem não está na planilha mantém suas marcações.

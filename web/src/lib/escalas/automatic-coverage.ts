@@ -1,7 +1,7 @@
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
 import { closedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
-import { effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
+import { allowsSingleRestDecemberTransition, effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, TRANSITION_42_DATE, usesMixed42Week } from "./labor-rules";
 import { storeClosingMinutes } from "./store-hours";
 import { validateEscalaProposal } from "./validation";
 import { isDecember2026Cutover } from "./planning-calendar";
@@ -120,7 +120,7 @@ function coverageFingerprint(input: EscalaInput, version: 1 | 2 | 3): string {
       policy.maxConsecutiveWorkDays, policy.allowShortMealSimulation === true, policy.limitContinuousWorkBlocks === true,
       [...policy.closedDates].sort(), [...policy.holidayDates].sort(), [...policy.authorizedHolidayDates].sort(), policy.holidayRestAllowed,
       ...(version >= 2 ? [[...(policy.paidHolidayDates ?? [])].sort()] : []),
-      policy.normativeProfile ?? "CUSTOM"], sorted(people),
+      policy.normativeProfile ?? "CUSTOM", ...(allowsSingleRestDecemberTransition(input, TRANSITION_42_DATE) ? ["DEC_2026_SINGLE_REST"] : [])], sorted(people),
     sorted(input.assignments.filter(record => record.kind === "ABSENCE" || version >= 2 && record.kind === "HOLIDAY" || record.locked || workbookHistory.has(record.date)).map(record => [record.employeeId, record.date, record.kind,
       record.kind === "WORK" ? clock(shifts.get(record.shiftId ?? "")) : null])),
     sorted(input.demands.filter(demand => demand.estimated !== true).map(demand => [demand.date, demand.sector, demand.role ?? "", demand.start, demand.end, demand.minimum]))];
@@ -226,6 +226,7 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       const limitedAvailability = active.length < (opening ? days.length : 7) || absence;
       const closedWeekdays = active.filter(day => dayOfWeek(day) !== 6 && (opening && assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY"
         || closedHolidays.has(day) && (input.generationMode !== "HOURS_ONLY" || assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY"))).length;
+      // The optional extra day does not increase the weekly load; keep the five-day demand estimate.
       const weeklyOpportunities = limitedAvailability ? 5 : Math.max(0, (opening ? days.length - 2 : 5) - closedWeekdays);
       const referencesByDate = new Map(days.map(day => {
         const item = assignments.get(JSON.stringify([person.id, day]));

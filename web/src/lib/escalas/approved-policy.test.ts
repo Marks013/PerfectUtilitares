@@ -3,6 +3,8 @@ import { addEmployeeFromEscalaApprovedModel, buildEscalaApprovedPolicy,
   createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
+import { carryMonthlyConfiguration } from "./monthly-creation";
+import { scopedMonthDraft } from "./scoped-month-draft";
 import { branchWorkforceClockId } from "./global-workforce-shift-rules";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaInput } from "./types";
@@ -156,6 +158,25 @@ describe("approved branch/period policy candidate", () => {
     const expanded = { ...snapshot, configuration: { ...snapshot.configuration, startDate: "2026-11-29", endDate: "2027-01-02" } };
     expect(readEscalaApprovedPolicy(expanded, snapshotHash).ok).toBe(false);
     expect(source).toEqual(before);
+  });
+
+  it("keeps the transition choice signed for December and does not carry it into January", () => {
+    const source = request();
+    Object.assign(source.input, { startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" });
+    source.input.policy.allowSingleRestDec2026Transition = true;
+    const approved = buildEscalaApprovedPolicy(source);
+    expect(approved.ok).toBe(true);
+    if (!approved.ok) return;
+    const { snapshotHash, snapshot } = approved.value;
+    const restored = createInputFromEscalaApprovedPolicy(JSON.parse(JSON.stringify(snapshot)), snapshotHash);
+    expect(restored).toMatchObject({ ok: true, value: { branchCode: "02", policy: { allowSingleRestDec2026Transition: true } } });
+    expect(readEscalaApprovedPolicy({ ...snapshot, configuration: { ...snapshot.configuration,
+      policy: { ...snapshot.configuration.policy, allowSingleRestDec2026Transition: false } } }, snapshotHash).ok).toBe(false);
+    const target = scopedMonthDraft(source.input.branchCode, "2027-01");
+    const next = carryMonthlyConfiguration(target, source.input);
+    expect(next.policy).not.toHaveProperty("allowSingleRestDec2026Transition");
+    expect(next.policy.weeklyLimit).toBe(source.input.policy.weeklyLimit);
+    expect(source.input.policy.allowSingleRestDec2026Transition).toBe(true);
   });
 
   it("hashes object keys stably, includes provenance and retains meaningful array order", () => {

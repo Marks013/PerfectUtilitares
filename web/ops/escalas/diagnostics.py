@@ -5,7 +5,7 @@ from ortools.sat.python import cp_model
 MESSAGES = {
     "AVAILABILITY": "A disponibilidade não combina com os dias que precisam ser trabalhados. Confira afastamentos e dias permitidos.",
     "BLOCKS": "Dias ou horários fixados entram em conflito com a proposta. Confira as marcações bloqueadas.",
-    "DAYS_WORKED": "Não é possível distribuir os cinco dias de trabalho com as folgas e os bloqueios atuais.",
+    "DAYS_WORKED": "Não é possível distribuir os dias de trabalho previstos com as folgas e os bloqueios atuais.",
     "WEEKLY_MINUTES": "Os horários permitidos não conseguem completar a jornada semanal escolhida.",
     "COVERAGE": "A cobertura mínima obrigatória não pode ser atendida com a equipe disponível.",
     "COVERAGE_SAVED_DAY": "As condições impedem conservar o piso por data da referência salva.",

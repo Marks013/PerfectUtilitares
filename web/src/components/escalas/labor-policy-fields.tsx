@@ -14,6 +14,18 @@ export function LaborPolicyFields({ input }: Props) {
   return <p className={styles.muted}>Você pode gerar o rascunho sem preencher documentos. A conferência formal é separada do planejamento.{input.policy.reviewed && " A conferência já registrada foi preservada."}</p>;
 }
 
+export function DecemberTransitionRestOption({ input, onChange }: Props) {
+  return <fieldset className={styles.stackSmall} aria-describedby="escala-december-transition-rest-help">
+    <legend className={styles.fieldLabel}>Semana de transição para a escala 5×2</legend>
+    <Check label="Permitir uma só folga de 13 a 19/12/2026" checked={input.policy.allowSingleRestDec2026Transition === true}
+      onChange={enabled => {
+        const { allowSingleRestDec2026Transition: _previous, ...policy } = input.policy;
+        onChange({ ...input, needsRegeneration: true, policy: enabled ? { ...policy, allowSingleRestDec2026Transition: true } : policy });
+      }} />
+    <p id="escala-december-transition-rest-help" className={styles.muted}>Vale apenas nesta semana e nesta filial. Duas folgas continuam válidas. Folgas fixas, limites de jornada e descansos permanecem. Gere ou confira a grade novamente após mudar esta opção.</p>
+  </fieldset>;
+}
+
 export function ShortMealSimulation({ input, onChange }: Props) {
   const policy = input.policy;
   const allowed = new Set(input.employees.filter(isEscalaPlanningParticipant).flatMap(person => person.shiftIds));

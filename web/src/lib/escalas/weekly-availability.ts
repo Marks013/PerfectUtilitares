@@ -1,7 +1,7 @@
 import { dateRange, dayOfWeek, planningWeekDates } from "./dates";
 import { isDecember2026Cutover } from "./planning-calendar";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole } from "./eligibility";
-import { dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
+import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { planningWeeklyHours } from "./preparation";
 import type { EscalaInput } from "./types";
 
@@ -39,7 +39,11 @@ export function weeklySectorAvailability(input: EscalaInput): Map<string, Availa
     const reference = planningWeeklyHours(person, input.defaultWeeklyHours, input.defaultWeeklyHours);
     weeks.forEach((week, index) => {
       const opening = cutover && index === 0 && week.every(day => active(day) && assignments.get(`${person.id}\0${day}`)?.kind !== "ABSENCE");
-      const maxWorkDays = opening ? 3 - week.filter(day => closed.has(day)).length : 5;
+      const singleRest = canUseSingleRestDecemberWeek(input, person, week, day => {
+        const kind = assignments.get(`${person.id}\0${day}`)?.kind;
+        return closed.has(day) || kind === "ABSENCE" || kind === "HOLIDAY";
+      });
+      const maxWorkDays = opening ? 3 - week.filter(day => closed.has(day)).length : singleRest ? 6 : 5;
       const capacities = week.flatMap(day => {
         const entry = assignments.get(`${person.id}\0${day}`);
         if (!active(day) || closed.has(day) || entry?.kind === "ABSENCE" || entry?.locked && entry.kind === "OFF"

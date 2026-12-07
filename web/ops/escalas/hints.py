@@ -4,8 +4,10 @@ import time
 from functools import lru_cache
 from datetime import date, timedelta
 from itertools import combinations
+from policy_reference import effective_weekly_minutes
 from rest_quality import visible_month
-from rest_configuration import fixed_weekend_profile, repeated_variable_pattern
+from rest_configuration import (DECEMBER_2026_SINGLE_REST_WEEK, fixed_weekend_profile,
+                                repeated_variable_pattern, single_rest_december_transition_week)
 from planning_calendar import is_monthly_planning_period, planning_weeks
 
 
@@ -171,8 +173,20 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         closed_weekdays = sum(weekdays[day] < 5 and (day in holidays or day in policy['closedDates']) for day in group)
     complete = len(group) == 7 and not absent
     rest_target = max(0, 2 - closed_sundays)
+    single_rest = single_rest_december_transition_week(policy, person, group, absent | holidays, mixed=mixed)
+    untimed = person.get('scheduleMode') in ('UNTIMED', 'MISSING')
+    six_day_clocks = {}
+    if single_rest:
+        six_day_target = effective_weekly_minutes(person, group[-1], policy.get('_simulation', False))
+        for day in group:
+            old = baseline.get((pid, day), {})
+            six_day_clocks[day] = old.get('shiftId') if old.get('locked') else min(
+                choices[pid, day], key=lambda sid: (abs(6 * metrics[sid][0] - six_day_target), sid != selected[day], sid),
+                default=None)
     if fixed_weekend:
         sizes = (len(forced),)
+    elif single_rest:
+        sizes = (2, 1)
     else:
         sizes = (rest_target,) if complete or (cutover_first and not absent) else range(min(rest_target, len(group)), -1, -1)
     masks = (known_rests,) if known_rests is not None else (
@@ -180,18 +194,18 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
     for mask in masks:
         rests = set(mask)
         work_days = len(group) - len(absent) - len(holidays) - len(rests)
+        six_days = single_rest and len(rests) == 1
         if (not rests <= set(group) or len(rests) not in sizes or not forced <= rests
-                or rests & forbidden or work_days > 5
-                or not fixed_weekend and complete and work_days != max(0, 5 - closed_weekdays)):
+                or rests & forbidden or work_days > (6 if six_days else 5)
+                or not fixed_weekend and not six_days and complete and work_days != max(0, 5 - closed_weekdays)):
             continue
         entries = {day: {'kind': 'ABSENCE' if day in absent else 'HOLIDAY' if day in holidays
-                    else 'OFF' if day in rests else 'DUTY'
-                    if person.get('scheduleMode') in ('UNTIMED', 'MISSING') else 'WORK'} for day in group}
+                    else 'OFF' if day in rests else 'DUTY' if untimed else 'WORK'} for day in group}
         valid = True
         for day, entry in entries.items():
             old = baseline.get((pid, day), {})
             if entry['kind'] == 'WORK':
-                sid = selected[day]
+                sid = six_day_clocks[day] if six_days else selected[day]
                 if sid not in choices[pid, day]:
                     valid = False
                     break
@@ -201,6 +215,11 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
                 valid = False
                 break
         if not valid:
+            continue
+        if six_days and (
+                sum(metrics[entry['shiftId']][0] for entry in entries.values() if entry['kind'] == 'WORK') != six_day_target
+                or six_day_target > policy['weeklyLimit'] * 60):
+            # This is only a warm start. CP-SAT can try other legal clock combinations.
             continue
         if mixed:
             for variant in _mixed_week_variants(entries, choices, metrics, baseline, pid,
@@ -483,7 +502,7 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
                             or len(variants) >= 2 or rests in variants):
                         continue
                     if _compatible(person, candidate[1], prior, metrics, policy, instant, sunday_limit, final_week,
-                                   baseline=baseline):
+                                   baseline=baseline, mixed=pid in mixed_people):
                         beam.append(candidate)
                         variants.add(rests)
                         signatures[signature] = variants
@@ -553,7 +572,7 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
     return result
 
 
-def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit, final, baseline=None):
+def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit, final, baseline=None, mixed=False):
     if not proposed:
         return False
     if final and repeated_variable_pattern(person, list(proposed), proposed, baseline or {}, policy):
@@ -569,6 +588,14 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
     regular_rest = lambda day: (known.get(day, {}).get("kind") == "OFF"
                                 or known.get(day, {}).get("kind") == "HOLIDAY"
                                 and date.fromisoformat(day).weekday() == 6)
+    single_rest_day = None
+    if policy.get('_singleRestDec2026Transition') is True and person['offPattern'] == 'CONSECUTIVE':
+        transition = [day for day in DECEMBER_2026_SINGLE_REST_WEEK if day in proposed]
+        unavailable = {day for day in transition if proposed[day]['kind'] in ('ABSENCE', 'HOLIDAY')}
+        if single_rest_december_transition_week(policy, person, transition, unavailable, mixed=mixed):
+            rests = [day for day in transition if proposed[day]['kind'] == 'OFF']
+            if len(rests) == 1:
+                single_rest_day = rests[0]
     maximum = min(5, policy["maxConsecutiveWorkDays"])
     if person['offMode'] == 'VARIABLE':
         baseline = baseline or {}
@@ -620,7 +647,8 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
                 and (saturday_rest_forbidden(policy, day, person, (baseline or {}).get((person['id'], day)))
                      or december_holiday_rest_forbidden(policy, person, day, (baseline or {}).get((person['id'], day))))):
             return False
-        if not fixed_weekend_profile(policy) and day in editable and regular_rest(day) and person["offPattern"] == "CONSECUTIVE":
+        if (not fixed_weekend_profile(policy) and day in editable and regular_rest(day)
+                and person["offPattern"] == "CONSECUTIVE" and day != single_rest_day):
             adjacent = [(date.fromisoformat(day) + timedelta(days=delta)).isoformat() for delta in (-1, 1)]
             if not any(regular_rest(other) for other in adjacent):
                 # The last day's possible pair is checked once the next week is selected.

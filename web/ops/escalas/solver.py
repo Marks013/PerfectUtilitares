@@ -17,12 +17,14 @@ from hints import (balanced_rest_hints, december_holiday_rest_forbidden, holiday
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
 from model_input import (coverage_advisory_estimate_dates, optional_workbook_history_dates, validate_fixed_rest_settings,
                          validate_manual_shifts, validate_planning_horizon)
-from rest_configuration import add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile, repeated_variable_pattern
+from rest_configuration import (add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile,
+                                repeated_variable_pattern, single_rest_december_transition_week)
 from planning_calendar import (is_monthly_planning_period, is_december_cutover, planning_week_end,
                                planning_week_start, planning_week_starts_on, planning_weeks)
 from optimization import ImprovementContext, RestPresenceCell, Snapshot, improve, improve_sector_presence, remember
 from rest_quality import build_rest_quality, mutable_rest, person_records, visible_month
-from policy_reference import REFERENCE, TRANSITION_40_DATE, TRANSITION_42_DATE
+from policy_reference import (REFERENCE, TRANSITION_40_DATE, TRANSITION_42_DATE, effective_weekly_hours,
+                              effective_weekly_minutes, legal_weekly_hours as legal_weekly_hours)
 from runtime_settings import (MAX_SECONDS, RANDOM_SEED, REST_PAIR_PROCESS_TIMEOUT_SECONDS,
                               REST_PAIR_SEARCH_SECONDS)
 from sunday_peak import build_sunday_peaks
@@ -273,23 +275,6 @@ def occupied_dates(day, shift):
     return occupied
 
 
-def legal_weekly_hours(day):
-    stage = "second" if day >= TRANSITION_40_DATE else "first" if day >= TRANSITION_42_DATE else "before"
-    return REFERENCE["weeklyHours"][stage]
-
-
-def effective_weekly_hours(person, week_end):
-    # The lower target applies to the whole transition week; TS requires explicit acceptance.
-    return min(person["weeklyHours"], legal_weekly_hours(week_end))
-
-
-def effective_weekly_minutes(person, week_end, simulation=False):
-    target = effective_weekly_hours(person, week_end) * 60
-    if simulation and person.get("simulationDailyMinutes") is not None:
-        target = min(target, person["simulationDailyMinutes"] * 5)
-    return target
-
-
 def sunday_limit(person, day="2026-12-13"):
     if day >= "2026-12-13":
         if person.get("sex") == "M":
@@ -478,6 +463,7 @@ def _solve(data, control=None, started=None):
               "_periodMode": data.get('periodMode'),
               "_restRulesVersion": data.get('restRulesVersion', 1),
               "_generationMode": data.get('generationMode'),
+              "_singleRestDec2026Transition": cutover and data["policy"].get("allowSingleRestDec2026Transition") is True,
               "_workbookHistoryDates": workbook_history}
     mixed_sectors = set(data.get("mixed42Sectors", [])) if data["defaultWeeklyHours"] == 42 else set()
     mixed_people = set()
@@ -645,6 +631,7 @@ def _solve(data, control=None, started=None):
             for term in changed:
                 model.add(changed_person >= term)
             people_changed.append(changed_person)
+        single_rest_days, single_rest_exception = (), 0
         for index, week in enumerate(weeks):
             group = [d for d in week['dates'] if d in active[pid]]
             if group and all(day in workbook_history for day in group):
@@ -672,9 +659,16 @@ def _solve(data, control=None, started=None):
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                     == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
             elif (complete_week or first_cutover_week) and not absences:
-                work_target = max(0, (3 if first_cutover_week else 5) - closed_weekdays)
-                conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target), "DAYS_WORKED")
-                conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays)), "DAYS_WORKED")
+                if single_rest_december_transition_week(policy, person, group, holidays_in_group,
+                                                         mixed=week['startDate'] in mixed_days):
+                    # With no unavailable day, WORK and OFF partition the seven days.
+                    rests = sum(off[pid, day] for day in group)
+                    conflicts.track(model.add_linear_constraint(rests, 1, 2), "DAYS_WORKED")
+                    single_rest_days, single_rest_exception = group, 2 - rests
+                else:
+                    work_target = max(0, (3 if first_cutover_week else 5) - closed_weekdays)
+                    conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target), "DAYS_WORKED")
+                    conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays)), "DAYS_WORKED")
                 if complete_week and not untimed and not closed_weekdays:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                     == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
@@ -717,7 +711,7 @@ def _solve(data, control=None, started=None):
                                                        or adjacent_kind is None and adjacent in paid_holidays))
                     neighbors.append(1 if adjacent in sunday_holidays else off.get((pid, adjacent), int(boundary_rest)))
                 regular_rest = 1 if day in sunday_holidays else off[pid, day]
-                model.add(regular_rest <= sum(neighbors))
+                model.add(regular_rest <= sum(neighbors) + (single_rest_exception if day in single_rest_days else 0))
         if not fixed_weekend and person["offPattern"] == "CONSECUTIVE":
             first_future = (date.fromisoformat(dates[-1]) + timedelta(days=1)).isoformat()
             next_future = (date.fromisoformat(dates[-1]) + timedelta(days=2)).isoformat()

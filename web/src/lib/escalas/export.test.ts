@@ -85,6 +85,20 @@ it("leaves legacy AFASTADOS data out of all exported rows and preserves the work
   expect(workspace).toEqual(original);
 });
 
+it.each([true, false])("shows the optional December 13-19 rule in the real PDF and XLSX when enabled=%s", async enabled => {
+  const workspace = fixture("2026-12");
+  Object.assign(workspace.input, { startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY",
+    scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-19") });
+  workspace.input.policy.allowSingleRestDec2026Transition = enabled;
+  const before = structuredClone(workspace), label = "Transição de 13 a 19/12/2026";
+  const rows = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "rest")), "Escala");
+  expect(String(rows[2][0]).includes(label)).toBe(enabled);
+  expect(rows[3].slice(5).map(cell => String(cell).split("\n")[0])).toEqual(["13", "14", "15", "16", "17", "18", "19"]);
+  const pdf = await pdfContent(await exportEscalaPdf(workspace, "rest"));
+  expect(pdf.flat().some(item => item.str.includes(label))).toBe(enabled);
+  expect(workspace).toEqual(before);
+});
+
 describe("hours references without daily attendance", () => {
   it.each([false, true])("exports only real references with protected absence=%s", async (withAbsence) => {
     const workspace = fixture();

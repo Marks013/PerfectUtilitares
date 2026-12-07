@@ -114,6 +114,8 @@ export type EscalaPolicy = {
   normativeProfile?: "CUSTOM" | "SINDECOMU_SUPERMARKETS_2026_2027";
   planningProfile?: "FIXED_WEEKEND_ENTRY_ONLY";
   transitionWeekAccepted?: boolean;
+  /** Opt-in for the 13–19 December 2026 transition week in the civil December plan. */
+  allowSingleRestDec2026Transition?: boolean;
   coverageReview?: "SUGGESTED" | "CONFIRMED";
   collectiveAgreement?: {
     source: string; validFrom: string; validUntil: string; reviewedBy: string; reviewed: boolean;

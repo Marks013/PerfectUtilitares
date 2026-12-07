@@ -2,7 +2,7 @@ import { addDays, dateRange, escalaDuration, isDate, operationalDates, weekStart
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "../eligibility";
 import { EscalaError } from "../errors";
 import { hasFpre136FortyHourWeek } from "../fpre136-schedule";
-import { effectiveWeeklyHours, usesMixed42Week } from "../labor-rules";
+import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek, effectiveWeeklyHours, SUNDAY_RULE_START, usesMixed42Week } from "../labor-rules";
 import { referenceNotices } from "../reference-notices";
 import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
 import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
@@ -131,6 +131,9 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
   const history = workbookHistoryDates(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const closing = storeClosingMinutes(input);
+  const transitionDays = allowsSingleRestDecemberTransition(input, SUNDAY_RULE_START)
+    ? dateRange(SUNDAY_RULE_START, addDays(SUNDAY_RULE_START, 6)) : [];
+  const closed = new Set(input.policy.closedDates);
   let assignments: Map<string, EscalaInput["assignments"][number]> | undefined;
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person)) continue;
@@ -167,12 +170,21 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
         if (old && ["ABSENCE", "HOLIDAY", "OFF"].includes(old.kind)) continue;
         if (input.generationMode !== "HOURS_ONLY" && (!old || flexibleDays && !old.locked)) continue;
         if (!fitsStoreClosing(shift, closing)) issue("STORE_CLOSING_EXCEEDED", storeClosingIssueMessage(input, shift), date);
-        const expected = effectiveWeeklyHours({ weeklyHours: hours }, addDays(weekStart(date, input), 6), input) * 12;
+        const weeklyHours = effectiveWeeklyHours({ weeklyHours: hours }, addDays(weekStart(date, input), 6), input);
+        const expected = weeklyHours * 12;
         const mixedWeek = !fixedForty && reduced === undefined && usesMixed42Week(input, person, date);
         const required = Math.min(expected, reduced ?? person.simulationDailyMinutes ?? Infinity);
-        if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== required) {
-          const duration = mixedWeek ? "08:00 ou 09:00 na jornada mista" : escalaDuration(required);
-          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek ? undefined : required);
+        const sixDays = !mixedWeek && paid !== required && required * 5 % 6 === 0 && choice.continues !== true
+          && transitionDays.includes(choice.effectiveFrom) && transitionDays.includes(choice.effectiveUntil)
+          && canUseSingleRestDecemberWeek(input, person, transitionDays, day => {
+            const kind = assignments?.get(`${person.id}\0${day}`)?.kind;
+            return closed.has(day) || kind === "ABSENCE" || kind === "HOLIDAY";
+          });
+        const alternate = sixDays ? required * 5 / 6 : undefined;
+        if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== required && paid !== alternate) {
+          const duration = mixedWeek ? "08:00 ou 09:00 na jornada mista" : alternate === undefined
+            ? escalaDuration(required) : `${escalaDuration(required)} ou ${escalaDuration(alternate)} para distribuir a carga em seis dias`;
+          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek || alternate !== undefined ? undefined : required);
         }
         try {
           const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, mixedWeek);

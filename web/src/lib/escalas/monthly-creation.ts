@@ -1,6 +1,6 @@
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, monthBounds, visibleDates } from "./dates";
-import { isPayrollPeriod } from "./planning-calendar";
+import { isDecember2026Cutover, isPayrollPeriod } from "./planning-calendar";
 import type { EscalaInput } from "./types";
 
 type MonthlyPeriod = Pick<EscalaInput, "startDate" | "endDate" | "visibleMonth" | "periodMode" | "planningWeekStartsOn">;
@@ -31,7 +31,8 @@ export function precedesMonthlyPeriod(source: MonthlyPeriod, target: MonthlyPeri
 export function carryMonthlyConfiguration(target: EscalaInput, source: EscalaInput): EscalaInput {
   const sameCalendar = source.periodMode === target.periodMode;
   const referencePolicy = sameCalendar ? source.policy : { ...target.policy, planningProfile: source.policy.planningProfile };
-  const { calendarProvenance: _previousCalendar, paidHolidayDates: _previousPaidDates, ...policy } = referencePolicy;
+  const { calendarProvenance: _previousCalendar, paidHolidayDates: _previousPaidDates,
+    allowSingleRestDec2026Transition: _previousTransition, ...policy } = referencePolicy;
   const reviewCoversPeriod = policy.validFrom <= target.startDate && policy.validUntil >= target.endDate;
   return applyLocalHolidayCalendar({
     ...target, branchName: source.branchName, defaultWeeklyHours: source.defaultWeeklyHours,
@@ -41,6 +42,8 @@ export function carryMonthlyConfiguration(target: EscalaInput, source: EscalaInp
     demands: [], needsRegeneration: true,
     policy: {
       ...policy,
+      ...(isDecember2026Cutover(target) && target.policy.allowSingleRestDec2026Transition === true
+        ? { allowSingleRestDec2026Transition: true } : {}),
       reviewed: reviewCoversPeriod && policy.reviewed, reviewedBy: reviewCoversPeriod ? policy.reviewedBy : "",
       validFrom: reviewCoversPeriod ? policy.validFrom : target.startDate,
       validUntil: reviewCoversPeriod ? policy.validUntil : target.endDate,
