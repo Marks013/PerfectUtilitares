@@ -197,9 +197,10 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     const persistedResponse = await page.request.get(`/api/escalas?id=${imported.id}`);
     expect(persistedResponse.status()).toBe(200);
     const persisted: EscalaWorkspace = await persistedResponse.json();
+    // A quick swap saves both assignments without opting either into future protection.
     expect(persisted.input.assignments).toEqual(expect.arrayContaining([
-      expect.objectContaining({ employeeId: ana.id, date: "2026-11-03", kind: "OFF", locked: true }),
-      expect.objectContaining({ employeeId: bruno.id, date: "2026-11-03", kind: "WORK", shiftId: ana.shiftIds[0], locked: true }),
+      expect.objectContaining({ employeeId: ana.id, date: "2026-11-03", kind: "OFF", locked: false }),
+      expect.objectContaining({ employeeId: bruno.id, date: "2026-11-03", kind: "WORK", shiftId: ana.shiftIds[0], locked: false }),
     ]));
     await page.setViewportSize({ width: 375, height: 812 });
     await openEscalasArea(page, "adjustments");
