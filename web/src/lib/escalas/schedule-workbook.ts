@@ -13,7 +13,7 @@ import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate, usesMixed42We
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar } from "./rest-configuration";
-import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, observedFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
+import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, observedFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
 import { hiddenClockReferences, scheduleWorksheetLayout } from "./schedule-workbook-columns";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
@@ -428,16 +428,13 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     const partial = row.dates.length < dates.length;
     const rosterDay = (date: string) => saved.get(assignmentKey({ employeeId: original.id, date }));
     const manualAt = (date: string) => original.manualShiftOverrides?.find(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil);
-    const explicitWork = (date: string) => {
-      if (row.rests.has(date)) return false;
-      if (row.duties.has(date)) return untimed;
-      const marks = row.clocks.get(date);
-      const manual = manualAt(date);
-      return row.works.has(date) && marks && (!manual || markingKey(marks) === markingKey(manual.markings));
-    };
+    const explicitWork = (date: string) => explicitWorkbookWork(row, date, untimed, manualAt(date)?.markings);
+    // Neither the AF cell nor its companion folgas prove a weekly rest pattern.
+    const absenceWeeks = new Set(dates.filter(date => active(original, date) && (rosterDay(date)?.kind === "ABSENCE"
+      || row.absenceMarks?.has(date) && !closed.has(date))).map(date => weekStart(date, input)));
     const observations = row.dates.flatMap((date): Parameters<typeof observedFixedRest>[1] => {
       if (!visible.has(date) || !active(original, date) || holidays.has(date) || closed.has(date) || row.held.has(date) || allowsSingleRestDecemberTransition(input, date)
-        || !partial && !activeWeeks.has(date)) return [];
+        || absenceWeeks.has(weekStart(date, input)) || !partial && !activeWeeks.has(date)) return [];
       const old = rosterDay(date);
       if (old?.kind === "ABSENCE" || old?.kind === "HOLIDAY") return [];
       const keepsAssignment = protectedAssignment(old) || partial && (manualAt(date) || original.manualShiftByDate?.[date]);
@@ -445,7 +442,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       return [{ date, status: !protectedAssignment(old) && explicitWork(date) ? "WORK" : "UNKNOWN" }];
     });
     const fixed = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
-      ? original.fixedOffDays : observedFixedRest(original.fixedOffDays, observations, partial);
+      ? original.fixedOffDays : observedFixedRest(original.fixedOffDays, observations, partial, fullWeeks);
     const warn = (date: string, message: string) => markingWarnings.push({ line: row.line, source: "FILE", message: `${label(date)}: ${message}` });
     const wantsClock = (date: string) => !row.rests.has(date) && !row.duties.has(date)
       && (row.clocks.has(date) || row.paidBreakDates?.has(date));

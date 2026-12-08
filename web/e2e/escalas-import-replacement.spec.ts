@@ -9,7 +9,7 @@ import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "../src/li
 import { minutesClock } from "../src/lib/escalas/shift-catalog/domain";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { absenceCsv, applyReplacement, employeeCsv, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
+import { absenceCsv, applyReplacement, employeeCsv, ensureSyntheticFpre136Clock, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
@@ -264,6 +264,7 @@ test("FPRE136 complete report can remove a person with legacy work and automatic
     { employeeId: "B", date: "2026-12-25", kind: "HOLIDAY" },
   ];
   try {
+    await ensureSyntheticFpre136Clock(page, ["08:00", "12:00", "13:00", "17:00"]);
     const saved = scope.trackWorkspace(await createdWorkspace(await scope.post({ action: "CREATE", input })));
     // Drafts persist the calendar mode; official closing days are derived from the saved period and branch.
     expect(saved.input.policy.calendarMode).toBe("LOCAL");

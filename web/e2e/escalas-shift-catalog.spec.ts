@@ -10,6 +10,9 @@ import { parse } from "csv-parse/sync";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
+const previousPayroll = { report: "FPRE136" as const, code: "0026", description: "Referência anterior sintética",
+  weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
+
 const catalogTest = test.extend<{ catalogScope: Awaited<ReturnType<typeof ownedAccountScope>> }>({
   catalogScope: [async ({ browser }, use, info) => {
     info.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated E2E database");
@@ -169,9 +172,9 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     { id: "manual", name: "Referência manual", segments: [{ kind: "WORK", start: 559, end: 799 }, { kind: "BREAK", start: 799, end: 859 }, { kind: "WORK", start: 859, end: 1123 }] },
     { id: "after-closing", name: "Referência após o fechamento", segments: [{ kind: "WORK", start: 700, end: 940 }, { kind: "BREAK", start: 940, end: 1000 }, { kind: "WORK", start: 1000, end: 1264 }] },
   ];
-  // Keep the legacy shape: a controlled shift was saved before scheduleMode was explicit.
-  input.employees = [{ ...newEmployee(42, ["first", "second"]), id: "person", registration: "0001", name: "Pessoa de teste", sector: "Loja", role: "Repositor", activeFrom: "2020-01-01" },
-    { ...newEmployee(42, ["first"]), id: "excluded", registration: "0002", name: "Pessoa excluída da geração", sector: "Loja", role: "Aprendiz", activeFrom: "2020-01-01", planningEnabled: false, scheduleMode: "TIMED" }];
+  // The selected 08:24 differs from a known payroll baseline; neither candidate is inferred from a blank history.
+  input.employees = [{ ...newEmployee(42, ["first", "second"]), id: "person", registration: "0001", name: "Pessoa de teste", sector: "Loja", role: "Repositor", activeFrom: "2020-01-01", sourceSchedule: previousPayroll },
+    { ...newEmployee(42, ["first"]), id: "excluded", registration: "0002", name: "Pessoa excluída da geração", sector: "Loja", role: "Aprendiz", activeFrom: "2020-01-01", planningEnabled: false, scheduleMode: "TIMED", sourceSchedule: previousPayroll }];
   input.assignments = [{ employeeId: "person", date: "2026-12-05", kind: "ABSENCE", locked: true }];
   const origin = new URL(page.url()).origin;
   const headers = { origin };
@@ -237,6 +240,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     await exportPanel.getByRole("button", { name: "Selecionar todos os 2 resultados", exact: true }).click();
     let manifest = await conferFile(page, exportPanel);
     expect(manifest.mode).toBe("EMPLOYEES"); expect(manifest.counts.includedEmployees).toBe(2);
+    expect(manifest).toMatchObject({ unchanged: [], rows: [{ previous: { code: "0026" } }, { previous: { code: "0026" } }] });
     expect(manifest.omissions).toEqual([]);
     if (manifest.catalogPreparation) {
       await expect(sealButton).toBeDisabled();
@@ -392,7 +396,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
         return { id: `shift-${i}`, name: `Referência ${i}`, segments: [{ kind: "WORK" as const, start, end: firstEnd },
           { kind: "BREAK" as const, start: firstEnd, end: secondStart }, { kind: "WORK" as const, start: secondStart, end }] };
       });
-      input.employees = input.shifts.map((shift, i) => ({ ...newEmployee(40, [shift.id]), id: `person-${i}`, registration: `${branchIndex + 1}${String(i).padStart(4, "0")}`, name: `Pessoa ${i}`, sector: "Loja", role: "Repositor", activeFrom: "2020-01-01", scheduleMode: "TIMED" }));
+      input.employees = input.shifts.map((shift, i) => ({ ...newEmployee(40, [shift.id]), id: `person-${i}`, registration: `${branchIndex + 1}${String(i).padStart(4, "0")}`, name: `Pessoa ${i}`, sector: "Loja", role: "Repositor", activeFrom: "2020-01-01", scheduleMode: "TIMED", sourceSchedule: previousPayroll }));
       const response = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
       expect(response.status()).toBe(201); workspaces.push(scope.trackWorkspace(await response.json() as EscalaWorkspace));
     }
@@ -403,6 +407,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
     await queryReferences(panel, [...workspaces].reverse());
     await panel.getByRole("button", { name: "Selecionar todos os 32 resultados", exact: true }).click();
     const manifest = await conferFile(page, panel); expect(manifest.omissions).toHaveLength(32);
+    expect(new Set(manifest.omissions.map(omission => omission.reason))).toEqual(new Set(["CATALOG_REQUIRED"]));
     await panel.getByLabel(/Confirmo o cadastro das referências/).check();
     let syncCount = 0;
     page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/escalas/turnos" && request.postDataJSON()?.action === "SYNC") syncCount++; });

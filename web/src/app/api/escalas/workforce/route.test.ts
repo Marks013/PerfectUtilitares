@@ -3,14 +3,14 @@ import { GET, POST } from "./route";
 
 const calls = vi.hoisted(() => ({ guard: vi.fn(), limit: vi.fn(), user: vi.fn(), policy: vi.fn(), session: vi.fn(),
   lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(),
-  catalogList: vi.fn(), catalogCreate: vi.fn(), payrollReferenceFind: vi.fn() }));
+  catalogList: vi.fn(), catalogCreate: vi.fn(), payrollReferenceFind: vi.fn(), payrollReferenceList: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: calls.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: calls.limit }));
 vi.mock("@/lib/prisma", () => {
   const db = { $executeRaw: calls.lock, $queryRaw: vi.fn(), user: { findFirst: calls.user }, escalaModuleAccessPolicy: { findUnique: calls.policy },
     escalaModuleSession: { findFirst: calls.session }, escalaWorkforce: { findUnique: calls.find, create: calls.create, updateMany: calls.update },
-    escalaPayrollShiftReference: { findFirst: calls.payrollReferenceFind },
+    escalaPayrollShiftReference: { findFirst: calls.payrollReferenceFind, findMany: calls.payrollReferenceList },
     globalShiftCatalogEntry: { findUnique: calls.catalogFind, findMany: calls.catalogList, create: calls.catalogCreate },
     globalShiftCatalogSequence: { findUnique: async () => ({ nextCode: 1510 }), upsert: vi.fn(), update: vi.fn() },
     auditLog: { create: calls.audit } };
@@ -32,6 +32,7 @@ const employeeDetails = [
   { branchCode: "02", registration: "0007", sex: "F", activeFrom: "2026-12-01" },
   { branchCode: "03", registration: "0008", sex: "M", activeFrom: "2026-12-01" },
 ];
+const eightTwentyFour = { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: null };
 
 function upload(command: object, file = fpre()) {
   const body = new FormData();
@@ -59,13 +60,45 @@ beforeEach(() => {
   calls.policy.mockResolvedValue({ tenantId: "t1", mode: "SCOPED", version: 1 });
   calls.session.mockResolvedValue(nominalSession());
   calls.find.mockResolvedValue(null);
-  calls.catalogList.mockResolvedValue([]);
+  calls.catalogList.mockResolvedValue([eightTwentyFour]);
   calls.payrollReferenceFind.mockResolvedValue(null);
+  calls.payrollReferenceList.mockResolvedValue([]);
   calls.create.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return data; });
   calls.update.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return { count: 1 }; });
 });
 
 describe("base global de Escalas por HTTP", () => {
+  it("exige os códigos de dias úteis e sábado; revalida o catálogo ao confirmar sem mudar horários", async () => {
+    const command = { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", sourceCompanyCode: "1", employeeDetails };
+    const mixed = fpre().replace('"Sábado:","08:00","-","12:00","13:00","-","17:24"', '"Sábado:","07:00","-","13:00","00:00","-","00:00"');
+    calls.payrollReferenceList.mockResolvedValue([{ code: 992, markings: "08:00 14:00 00:00 00:00" }]);
+    const incomplete = await POST(upload(command, mixed));
+    expect(incomplete.status).toBe(200);
+    const { preview: blocked } = await incomplete.json();
+    expect(blocked).toMatchObject({ canApply: false, missingJourneyCodes: ["07:00 13:00 00:00 00:00"] });
+    const apply = { ...command, action: "IMPORT_APPLY", expectedRevision: 0 };
+    const refused = await POST(upload({ ...apply, impactHash: blocked.impactHash }, mixed));
+    expect(refused.status).toBe(422);
+    expect(calls.create).not.toHaveBeenCalled();
+
+    calls.payrollReferenceList.mockResolvedValue([{ code: 993, markings: "07:00 13:00 00:00 00:00" }]);
+    const { preview } = await (await POST(upload(command, mixed))).json();
+    expect(preview).toMatchObject({ canApply: true });
+    expect(preview).not.toHaveProperty("missingJourneyCodes");
+    calls.catalogList.mockResolvedValue([{ ...eightTwentyFour, code: 1509 }]);
+    expect((await POST(upload({ ...apply, impactHash: preview.impactHash }, mixed))).status).toBe(409);
+    expect(calls.create).not.toHaveBeenCalled();
+
+    const { preview: refreshed } = await (await POST(upload(command, mixed))).json();
+    const accepted = await POST(upload({ ...apply, impactHash: refreshed.impactHash }, mixed));
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toEqual({ revision: 1, changed: true });
+    expect(calls.create.mock.lastCall?.[0].data.snapshot.people[0].employee.sourceSchedule).toMatchObject({
+      code: "0026", weekday: "08:00-12:00 / 13:00-17:24", saturday: "07:00-13:00 / 00:00-00:00",
+    });
+    expect(calls.catalogCreate).not.toHaveBeenCalled();
+  });
+
   it("confere e grava todas as filiais em uma revisão mesmo com mais de 250 pessoas em uma delas", async () => {
     const lines = fpre().split("\r\n");
     const additional = Array.from({ length: 250 }, (_, index) => String(100 + index).padStart(5, "0"));

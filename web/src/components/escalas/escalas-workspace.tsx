@@ -472,6 +472,7 @@ export function EscalasWorkspace() {
       </section>
       <DraftHolidayUpdate workspace={workspace}
         applyDisabledReason={!canSaveDraft || !can("schedule.apply") ? "Seu acesso permite consultar, mas não atualizar os feriados deste rascunho."
+          : needsWorkforceSync ? "Atualize a equipe deste rascunho antes de aplicar os feriados."
           : model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview || model.saveState !== "saved"
             ? "Conclua as alterações ou a revisão em andamento antes de atualizar os feriados." : undefined}
         onApplied={(before, saved) => {

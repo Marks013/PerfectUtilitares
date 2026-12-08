@@ -229,6 +229,24 @@ describe("PDF compression workspace interaction regressions", () => {
     expect(textContent(warning)).toContain("original");
   });
 
+  it.each([
+    { preset: "SCREEN", dpi: 120, lowerResolution: true },
+    { preset: null, dpi: 96, lowerResolution: true },
+    { preset: null, dpi: 72, lowerResolution: false },
+  ] as const)("offers a possible next step at $dpi DPI after an unchanged result", ({ preset, dpi, lowerResolution }) => {
+    const { model } = makeModel();
+    const root = PdfCompressWorkspaceView({
+      model: { ...model, settings: { ...makeSettings(), preset, dpi } },
+    });
+    const guidance = textContent(findElement(root, element => element.props.role === "status" &&
+      textContent(element).includes("O original está disponível")));
+
+    expect(guidance).not.toContain("Tente o perfil Compacto");
+    expect(guidance).toContain("Confira o motivo nos detalhes de cada arquivo");
+    if (lowerResolution) expect(guidance).toContain("tente uma resolução menor");
+    else expect(guidance).not.toContain("tente uma resolução menor");
+  });
+
   it("keeps technical details closed and outside the download link", () => {
     const root = PdfCompressWorkspaceView({
       model: makeModel({ phase: "SUCCEEDED", outputs: [makeOutput("COMPRESSED")] }).model,

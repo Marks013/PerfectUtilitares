@@ -106,7 +106,9 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
         <h4 className={styles.sectionTitle} ref={previewHeading} tabIndex={-1}>Prévia dos feriados · {municipalityLabel[preview.municipality]}</h4>
         {preview.dates.length > 0 ? <>
           <p className={styles.muted}>
-            {preview.changedAssignments === 1 ? "1 marcação pode mudar" : `${preview.changedAssignments} marcações podem mudar`}. As outras datas ficam como estão.
+            {preview.conflicts.length ? "A grade fica como está até os conflitos serem resolvidos."
+              : preview.changedAssignments === 0 ? "Só o calendário muda. As marcações da grade ficam como estão."
+              : `${preview.changedAssignments === 1 ? "1 marcação vazia pode ser preenchida" : `${preview.changedAssignments} marcações vazias podem ser preenchidas`}. As demais ficam como estão.`}
           </p>
           <ul className={styles.stackSmall}>
             {preview.dates.map(day => <li key={day.date}><strong>{displayDate(day.date)}</strong> · {stateLabel[day.before]} → {stateLabel[day.after]}</li>)}

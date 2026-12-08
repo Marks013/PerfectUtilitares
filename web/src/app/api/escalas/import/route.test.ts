@@ -3,13 +3,14 @@ import { readSheet } from "read-excel-file/node";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { addDays, dateRange } from "@/lib/escalas/dates";
+import { addDays, dateRange, dayOfWeek } from "@/lib/escalas/dates";
 import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
 import { withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
+import { validateEscala } from "@/lib/escalas/validation";
 import { DELETE, GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn() }));
@@ -114,6 +115,80 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it.each([[false, false], [true, false], [false, true]])(
+    "compara o rodízio de janeiro nas mesmas semanas com AF (mudança real: %s, reduzida legada: %s)", async (genuineChange, legacyReduced) => {
+    const current = scheduleFixture("07");
+    const input = newInput("07", "Hiper sintético", "2027-01", 42);
+    current.input = input;
+    input.restRulesVersion = 3;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
+    const shiftId = input.shifts[0].id;
+    input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      activeFrom: "2027-01-01", scheduleMode: "TIMED", sector: "Caixa", role: "Operador", sex: "M",
+      offMode: "MIXED", fixedOffDays: [0] }];
+    const dateOfAbsence = "2027-01-05";
+    input.assignments = dateRange("2027-01-01", "2027-01-31").map((date): EscalaAssignment => {
+      const day = { employeeId: "p1", date, locked: false };
+      const variable = genuineChange ? date === "2027-01-15" : date === "2027-01-08";
+      const thursday = dayOfWeek(date) === 3 && date !== (genuineChange ? "2027-01-14" : "2027-01-07");
+      return dayOfWeek(date) === 0 || variable || thursday ? { ...day, kind: "OFF" } : { ...day, kind: "WORK", shiftId };
+    });
+    const source = structuredClone(current);
+    source.input.assignments = source.input.assignments.map(day => {
+      if (day.date === dateOfAbsence) return { employeeId: day.employeeId, date: day.date, kind: "ABSENCE", locked: false };
+      if (!genuineChange) return day;
+      if (day.date === "2027-01-14") return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
+      if (day.date === "2027-01-15") return { ...day, kind: "WORK", shiftId };
+      return day;
+    });
+    if (legacyReduced) {
+      const reducedShift = { id: "reduced", name: "Jornada reduzida", segments: [{ kind: "WORK" as const, start: 480, end: 720 }] };
+      input.shifts.push(reducedShift);
+      input.employees.push({ ...input.employees[0], id: "p2", registration: "0002", shiftIds: [reducedShift.id],
+        simulationDailyMinutes: 240, planningEnabled: false,
+        planningExclusionReason: "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados." });
+      input.assignments.push(...dateRange("2027-01-01", "2027-01-31").map((date): EscalaAssignment => {
+        const day = { employeeId: "p2", date, locked: false };
+        return [0, 3].includes(dayOfWeek(date)) ? { ...day, kind: "OFF" } : { ...day, kind: "WORK", shiftId: reducedShift.id };
+      }));
+      expect(validateEscala(input, { workbookReview: true }).issues).toContainEqual(expect.objectContaining({
+        employeeId: "p2", code: "VARIABLE_REST_PATTERN_FIXED",
+      }));
+    }
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    const [first, second] = input.shifts[0].segments.filter(segment => segment.kind === "WORK");
+    mocks.catalog.mockResolvedValue({ code: 1510, firstIn: first.start, firstOut: first.end, secondIn: second.start, secondOut: second.end, archivedAt: null });
+    mocks.workspace.mockResolvedValue(current);
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, next: EscalaInput) => ({ ...current, revision: revision + 1, input: next }));
+    const initial = await POST(scheduleUpload(file, command));
+    expect(initial.status, await initial.clone().text()).toBe(200);
+    const { absenceRequests } = await initial.json();
+    expect(absenceRequests).toMatchObject([{ line: 5, startDate: dateOfAbsence }]);
+    const absenceConfirmations = [{ line: 5, markedStartDate: dateOfAbsence, startDate: dateOfAbsence,
+      returnDate: addDays(dateOfAbsence, 1), reason: "VACATION" as const }];
+    const reviewed = await POST(scheduleUpload(file, { ...command, absenceConfirmations }));
+    expect(mocks.save).not.toHaveBeenCalled();
+    if (genuineChange) {
+      expect(reviewed.status, await reviewed.clone().text()).toBe(422);
+      expect(await reviewed.text()).toContain("Folgas repetidas no cadastro variável");
+      return;
+    }
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview } = await reviewed.json();
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId,
+      confirmNewShifts: false, absenceConfirmations }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json() as { workspace: EscalaWorkspace };
+    expect(workspace.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [0] });
+    expect(workspace.input.assignments.find(day => day.employeeId === "p1" && day.date === dateOfAbsence)?.kind).toBe("ABSENCE");
+    const rests = (value: EscalaInput) => value.assignments.filter(day => day.employeeId === "p1" && day.kind === "OFF");
+    expect(rests(workspace.input)).toEqual(rests(input));
+    if (legacyReduced) {
+      expect(workspace.input.employees.find(person => person.id === "p2")).toEqual(input.employees[1]);
+      expect(workspace.input.assignments.filter(day => day.employeeId === "p2")).toEqual(input.assignments.filter(day => day.employeeId === "p2"));
+    }
+  });
 
   it("pede para conferir feriados somente quando a mudança alcança um dia da planilha", async () => {
     const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, true);

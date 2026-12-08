@@ -7,6 +7,7 @@ import { isDate } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
+import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
 import { ImportDiagnostics } from "./import-diagnostics";
 import { importReplacementFileSizeMessage, type ReplaceImport } from "./import-replacement-client";
 import styles from "./escalas.module.css";
@@ -157,6 +158,12 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
   const hasMonthEdges = !periodMode && visibleMonth && (!startDate.startsWith(visibleMonth) || !endDate.startsWith(visibleMonth));
   const canConfirm = Boolean(coverage && preview?.canApply && !preview.blockers.length
     && !preview.missingEmployeeDetails?.length && !preview.missingRegistrations?.some(row => !row.resolved));
+  const missingJourneys = preview?.missingJourneyCodes ?? [];
+  const previewBlockers = missingJourneys.length ? preview?.blockers.filter(blocker => blocker.code !== "SOURCE_JOURNEY_CODE") : preview?.blockers;
+  function cancelFile() {
+    invalidate(); resetRegistrations(); setCoverage(false); setFile(null);
+    if (fileRef.current) { fileRef.current.value = ""; fileRef.current.focus(); }
+  }
   const reviewPeople = new Map([
     ...workspace.input.employees.map(p => [p.id, labelPerson(p.id, p.registration)] as const),
     ...(preview ? Object.values(preview.impact.people).flat().map(p => [p.id, `${p.registration} · ${p.name}`] as const) : []),
@@ -222,7 +229,9 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       <h3 className={styles.sectionTitle}>Confira o que será substituído</h3>
       <p>{layouts[preview.layout]} · filial {preview.context.branchCode} · revisão {preview.context.revision} · {dateLabel(preview.scope.startDate)} a {dateLabel(preview.scope.endDate)}.</p>
       <p>{preview.coverage.sourcePeriod ? `Período identificado no relatório: ${dateLabel(preview.coverage.sourcePeriod.startDate)} a ${dateLabel(preview.coverage.sourcePeriod.endDate)}.` : employees ? "Confira se o arquivo contém toda a equipe da filial no intervalo. A prévia usa a declaração administrativa." : "Não foi possível confirmar o período completo no relatório de afastamentos."}</p>
-      <ImportDiagnostics diagnostics={preview.blockers} blocking personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
+      <ImportDiagnostics diagnostics={previewBlockers ?? []} blocking personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
+      {missingJourneys.length > 0 && <Fpre136MissingJourneys missing={missingJourneys} creatable={preview.creatableJourneyCodes ?? []}
+        disabled={disabled || Boolean(busy) || pendingSave} onCancel={cancelFile} />}
       <p>{employees ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} · ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} · ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} · ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.` : `${quantity(preview.counts.addedAbsenceDays, "dia de afastamento incluído", "dias de afastamento incluídos")} · ${quantity(preview.counts.removedAbsenceDays, "dia retirado", "dias retirados")} · ${quantity(preview.counts.unchangedAbsenceDays, "dia mantido", "dias mantidos")}.`} {quantity(preview.counts.assignmentChanges, "atribuição alterada", "atribuições alteradas")}.</p>
       {employees && ([ ["removed", "Pessoas retiradas"], ["added", "Pessoas incluídas"], ["updated", "Pessoas atualizadas"], ["unchanged", "Pessoas mantidas"] ] as const).filter(([key]) => preview.impact.people[key].length > 0).map(([key, label]) => <details key={key} open={key === "removed"} className={key === "removed" ? local.departures : undefined}>
         <summary className={styles.disclosureTrigger}>{label} ({preview.impact.people[key].length})</summary>

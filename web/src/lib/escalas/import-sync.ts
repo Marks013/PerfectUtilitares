@@ -6,14 +6,16 @@ import { loadEscalaApproval } from "./approved-policy-service";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { preserveCalendarSourceContext } from "./calendar-upgrade";
 import { importAbsenceApprovalView } from "./draft-save-policy";
+import { missingFpre136JourneyCodeMessage, reviewFpre136JourneyCodes } from "./fpre136-journey-codes";
 import { previewEscalaImport } from "./import";
 import { previewFphi105Import } from "./fphi105";
 import { generationScenarioBasis } from "./hours-reference";
 import { assertEscalaOperationalInput, stableEscalaJson } from "./operational-input-policy";
 import { ESCALA_CAPABILITIES } from "./permissions";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
+import { lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
-import { importSyncCommandSchema, isImportSyncFileSizeAllowed, type ImportSyncCommand, type ImportSyncApplyResult, type ImportSyncPreview,
+import { importSyncCommandSchema, isImportSyncFileSizeAllowed, MAX_IMPORT_SYNC_JOURNEY_CODES, type ImportSyncCommand, type ImportSyncApplyResult, type ImportSyncPreview,
   type ImportSyncProblem, type ImportSyncPersonChange } from "./import-sync-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaWorkspace } from "./types";
 
@@ -45,6 +47,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
   const missingEmployeeDetails: NonNullable<ImportSyncPreview["missingEmployeeDetails"]> = [];
   let missingRegistrations: ImportSyncPreview["missingRegistrations"];
   let layout: ImportSyncPreview["layout"] = "UNRECOGNIZED", sourcePeriod: ImportSyncPreview["coverage"]["sourcePeriod"] = null;
+  let fpre136Employees: readonly EscalaEmployee[] | undefined;
   if (!command.completeScopeConfirmed) block("COVERAGE_UNCONFIRMED", "Confirme que o arquivo cobre integralmente a filial e o intervalo informado.");
   if (command.startDate < input.startDate || command.endDate > input.endDate || (command.purpose === "EMPLOYEES" && (command.startDate !== input.startDate || command.endDate !== input.endDate))) block("SCOPE_MISMATCH", "O período selecionado não corresponde ao rascunho. Para substituir a equipe, confira o período inteiro; para afastamentos, escolha datas dentro do rascunho.");
   let approvalState: unknown = null;
@@ -63,6 +66,7 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
         defaultWeeklyHours: input.defaultWeeklyHours, registrationCorrections: corrections, allowMissingEmployeeDetails: true,
         onLayoutRecognized: recognized => { layout = recognized; } });
       layout = source.report ? "FPRE136" : "ESCALA_TEMPLATE";
+      if (layout === "FPRE136") fpre136Employees = source.employees;
       missingRegistrations = source.replacement?.missingRegistrations;
       const correctedLines = new Map<string, number>();
       const sourceMissing = new Set(missingRegistrations?.map(row => row.line));
@@ -266,6 +270,11 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
       block("SOURCE_INVALID", error instanceof EscalaError ? error.message : "Não foi possível ler o relatório de afastamentos. Exporte o FPHI105 de novo.");
     }
   }
+  const journeyCodes = fpre136Employees?.length ? await reviewFpre136JourneyCodes(fpre136Employees, db) : undefined;
+  const missingJourneys = (journeyCodes ?? []).filter(reference => reference.code === null);
+  for (const reference of missingJourneys) block("SOURCE_JOURNEY_CODE", missingFpre136JourneyCodeMessage(reference.markings));
+  const structuredJourneys = missingJourneys.length <= MAX_IMPORT_SYNC_JOURNEY_CODES ? missingJourneys : [];
+  const creatableJourneys = structuredJourneys.filter(reference => reference.canCreate).map(reference => reference.markings);
   if (candidate.employees.length > 250) block("TOO_MANY_PEOPLE", "O resultado excede 250 colaboradores.");
   candidate.employees.sort((a, b) => a.id.localeCompare(b.id));
   candidate.assignments.sort((a, b) => key(a).localeCompare(key(b)));
@@ -318,11 +327,14 @@ async function reconcile(actor: EscalaActor, command: ImportSyncCommand, file: I
     coverage: { completeScopeConfirmed: command.completeScopeConfirmed, sourcePeriod, basis: command.purpose === "ABSENCES" ? "REPORT_PERIOD_AND_ADMIN_DECLARATION" : "ADMIN_DECLARATION" },
     fileHash: hash(file.buffer), expectedImpactHash: "", canApply: blockers.length === 0 && !noChanges,
     ...(missingRegistrations?.length ? { missingRegistrations } : {}),
-    ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}), impact, blockers, warnings,
+    ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}),
+    ...(structuredJourneys.length ? { missingJourneyCodes: structuredJourneys.map(reference => reference.markings) } : {}),
+    ...(creatableJourneys.length ? { creatableJourneyCodes: creatableJourneys } : {}), impact, blockers, warnings,
     counts: { addedPeople: impact.people.added.length, updatedPeople: impact.people.updated.length, removedPeople: impact.people.removed.length, unchangedPeople: impact.people.unchanged.length, addedAbsenceDays: impact.absences.added.length, removedAbsenceDays: impact.absences.removed.length, unchangedAbsenceDays: impact.absences.unchanged.length, assignmentChanges: impact.assignments.length, blockers: blockers.length },
     effect: { nextStatus: "DRAFT", needsRegeneration: Boolean(noChanges ? input.needsRegeneration : parsed.needsRegeneration), approvalInvalidated: !noChanges && invalidatesApproval,
       ...(noChanges ? { noChanges: true } : {}), approvedPolicyVersionIdBefore: current.approvedPolicyVersionId, approvedPolicyVersionIdAfter: !noChanges && invalidatesApproval ? null : current.approvedPolicyVersionId } };
   preview.expectedImpactHash = hash(stableEscalaJson({ preview, candidate: parsed, authority, approvalState, extension: file.extension,
+    ...(journeyCodes?.length ? { journeyCodes } : {}),
     ...(submittedDetails.size ? { employeeDetails: [...submittedDetails.values()].sort((a, b) => a.registration.localeCompare(b.registration)) } : {}),
     ...(corrections.size ? { registrationCorrections: [...corrections].sort(([a], [b]) => a - b) } : {}) }));
   return { preview, candidate: parsed };
@@ -353,6 +365,7 @@ export async function applyAdminImport(actor: EscalaActor, raw: ImportSyncComman
     verify: async (tx, latest, rawInput) => {
       const row = await tx.escalaWorkspace.findFirst({ where: { id: current.id, tenantId: actor.tenantId, revision: command.expectedRevision }, select: { revision: true } });
       if (!row) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Confira o arquivo de novo.");
+      if (result.preview.layout === "FPRE136") await lockGlobalTurnoCatalog(tx);
       const final = await reconcile(actor, command, file, latest, tx);
       check(final.preview);
       if (!same(final.candidate, rawInput)) throw new EscalaError(409, "ESCALA_IMPORT_STALE_IMPACT", "Os dados mudaram. Confira o arquivo de novo.");

@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { readSheet } from "read-excel-file/node";
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { operationalDates, visibleDates } from "./dates";
+import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX } from "./schedule-workbook-contracts";
@@ -79,6 +79,42 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it("distingue folgas fixas, mistas e variáveis sem inferir a partir de semanas com AF em janeiro", async () => {
+    const target = fixture("07");
+    const input = newInput("07", "Hiper sintético", "2027-01", 42);
+    target.input = input;
+    input.restRulesVersion = 3;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
+    const shiftId = input.shifts[0].id;
+    const employee = (index: number, offMode: "VARIABLE" | "FIXED" | "MIXED", fixedOffDays: number[]) => ({
+      ...newEmployee(42, shiftId), id: `jan-${index}`, registration: `900${index}`, name: `Pessoa sintética ${index}`,
+      sector: "Caixa", role: "Operador", activeFrom: "2027-01-01", scheduleMode: "TIMED" as const, offMode, fixedOffDays,
+    });
+    input.employees = [employee(1, "VARIABLE", []), employee(2, "MIXED", [0]), employee(3, "FIXED", [2, 5]), employee(4, "VARIABLE", [])];
+    const absence = new Set(["jan-1:2027-01-04", "jan-4:2027-01-19", "jan-4:2027-01-26"]);
+    const offFor = (employeeIndex: number, date: string) => {
+      const weekday = dayOfWeek(date);
+      if (employeeIndex === 1) return [0, 3].includes(weekday);
+      if (employeeIndex === 2) return weekday === 0 || weekday === (Number(date.slice(-2)) < 16 ? 3 : 4);
+      if (employeeIndex === 3) return [2, 5].includes(weekday);
+      return [0, Number(date.slice(-2)) < 16 ? 3 : 4].includes(weekday);
+    };
+    input.assignments = input.employees.flatMap((person, index) => visibleDates(input).map((date): EscalaAssignment => {
+      const day = { employeeId: person.id, date, locked: false };
+      if (absence.has(`${person.id}:${date}`)) return { ...day, kind: "ABSENCE", absenceSource: "MANUAL" };
+      return offFor(index + 1, date) ? { ...day, kind: "OFF" } : { ...day, kind: "WORK", shiftId };
+    }));
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(target, "rest")), input);
+    const catalog = new Map([...workbookClockKeys(rows)].map(([key]) => [key, { code: 1510, archived: false }]));
+    const result = planScheduleWorkbook(input, rows, catalog);
+    expect(result.input.employees.map(person => [person.offMode, person.fixedOffDays])).toEqual([
+      ["FIXED", [0, 3]], ["MIXED", [0]], ["FIXED", [2, 5]], ["VARIABLE", []],
+    ]);
+    expect(result.stats.fixed).toEqual([{ registration: "9001", days: ["segunda", "quinta"] }]);
+    expect(result.input.assignments.filter(day => day.kind === "ABSENCE")).toEqual(input.assignments.filter(day => day.kind === "ABSENCE"));
+    expect(result.input.assignments.filter(day => day.employeeId === "jan-4" && day.kind === "OFF")).toEqual(
+      input.assignments.filter(day => day.employeeId === "jan-4" && day.kind === "OFF"));
+  });
   it("não converte a folga excepcional do XLSX em preferência fixa", async () => {
     const current = fixture(), source = structuredClone(current);
     for (const workspace of [source, current]) workspace.input.policy.allowSingleRestDec2026Transition = true;
@@ -621,7 +657,7 @@ describe("round trip do XLSX de planejamento", () => {
     }));
   });
 
-  it("usa F da aba Escala, ignora Txx e sugere uma folga fixa editável após três semanas", async () => {
+  it("usa F da aba Escala, ignora Txx e não usa a semana de afastamento para inferir folga fixa", async () => {
     const source = fixture(), exported = exportEscalaXlsx(source, "both");
     const daysEdited = changeCell(changeCell(changeCell(changeCell(exported, 21, /T\d+/, "F"), 22, /T\d+/, "T999"), 10, /AF/, "F"), 25, /FE/, "F");
     const rows = await readScheduleWorkbook(daysEdited, source.input);
@@ -629,8 +665,8 @@ describe("round trip do XLSX de planejamento", () => {
     const preview = planScheduleWorkbook(source.input, rows, catalog), person = preview.input.employees[0];
     const day = (date: string) => preview.input.assignments.find(item => item.date === date);
     expect(preview.stats).toMatchObject({ restChanges: 1, clockChanges: 0, preserved: 2,
-      fixed: [{ registration: "0001", days: ["segunda"] }] });
-    expect(person).toMatchObject({ offMode: "MIXED", fixedOffDays: [0] });
+      fixed: [] });
+    expect(person).toMatchObject({ offMode: "VARIABLE", fixedOffDays: [] });
     expect(day("2026-12-21")).toEqual({ employeeId: "person-1", date: "2026-12-21", kind: "OFF", locked: false });
     for (const date of ["2026-12-10", "2026-12-11", "2026-12-22", "2026-12-25"]) {
       expect(day(date)).toEqual(source.input.assignments.find(item => item.date === date));

@@ -6,11 +6,28 @@ import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 
-export function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[], partial: boolean) {
+export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: ReadonlySet<string>; works: ReadonlySet<string>;
+  clocks: ReadonlyMap<string, TurnoClockMarks> }, date: string, untimed: boolean, manual: TurnoClockMarks | undefined) {
+  if (row.rests.has(date)) return false;
+  if (row.duties.has(date)) return untimed;
+  const marks = row.clocks.get(date);
+  return row.works.has(date) && !!marks && (!manual || markingKey(marks) === markingKey(manual));
+}
+
+export function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[],
+  partial: boolean, completeWeeks: readonly { dates: string[] }[]) {
   const byDay = Array.from({ length: 7 }, (_, weekday) => observations.filter(day => dayOfWeek(day.date) === weekday));
   const candidates = byDay.flatMap((days, weekday) => weekday < 5 && !existing.includes(weekday)
     && days.length >= (partial ? 2 : 3) && days.every(day => day.status === "OFF") ? [weekday] : []);
-  // Generic F marks may describe rotating rests. Adopt at most one unambiguous new weekday.
+  // Infer a pair only from whole, explicitly marked weeks. Partial fragments
+  // do not declare two fixed days or replace an existing FIXED/MIXED choice.
+  if (!existing.length && candidates.length === 2) {
+    const status = new Map(observations.map(day => [day.date, day.status]));
+    const comparable = completeWeeks.filter(week => week.dates.every(date => status.has(date) && status.get(date) !== "UNKNOWN"));
+    if (comparable.length >= 2 && comparable.every(week => week.dates.every(date =>
+      status.get(date) === (candidates.includes(dayOfWeek(date)) ? "OFF" : "WORK")))) return candidates;
+  }
+  // Generic F marks in incomplete weeks may still describe rotating rests.
   if (candidates.length !== 1) return existing;
   const replacing = existing.filter(day => byDay[day].length >= 2 && byDay[day].every(item => item.status === "WORK"));
   if (replacing.length > 1 || existing.length && !replacing.length) return existing;

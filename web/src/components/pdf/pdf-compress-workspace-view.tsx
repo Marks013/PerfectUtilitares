@@ -2,9 +2,23 @@
 // PERFECT_PDF_ADAPTIVE_V4_2
 // PERFECT_PDF_FULL32_V2_2
 
+import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import type { usePdfCompressWorkspaceController } from "./pdf-compress-workspace";
 
 type Model = ReturnType<typeof usePdfCompressWorkspaceController>;
+const DPI_OPTIONS = [72, 96, 120, 150, 200, 220, 300] as const;
+
+function unchangedResultHint(settings: Model["settings"]): string | null {
+  if (!settings) return null;
+  const { method, preset, dpi } = settings;
+  if (method === "LOSSLESS" || (preset !== "SCREEN" && dpi > PDF_COMPRESSION_PRESETS.SCREEN.dpi)) {
+    return "Tente o perfil Compacto se a leitura continuar adequada.";
+  }
+  if (dpi > DPI_OPTIONS[0]) {
+    return "Nas opções avançadas, tente uma resolução menor se a leitura continuar adequada.";
+  }
+  return null;
+}
 
 export function PdfCompressWorkspaceView({ model }: { model: Model }) {
   const { Archive, ArrowLeft, ChevronDown, COLOR_OPTIONS, Check, Download, FileSearch, FileText, Gauge, Link, Loader2, METHOD_OPTIONS, Minimize2, Palette, Printer, QUALITY_OPTIONS, ScanLine, ShieldCheck, SlidersHorizontal, Sparkles, Upload, X, analyses, analysisProgress, analysisSummary, analyzing, applyDocumentRecommendation, applyPreset, busy, error, files, formatBytes, getColorModeLabel, getContentKindLabel, getDetectedDpiLabel, getFileKey, getInputProps, getRootProps, inputBytes, isDragActive, jobId, outputBytes, outputs, processFiles, removeFile, savedPercent, setError, setWarning, settings, updateSettings, warning, work } = model;
@@ -291,7 +305,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     updateSettings({ dpi: Number(event.target.value) })
                   }
                 >
-                  {[72, 96, 120, 150, 200, 220, 300].map((dpi) => (
+                  {DPI_OPTIONS.map((dpi) => (
                     <option key={dpi} value={dpi}>
                       {dpi} DPI
                     </option>
@@ -515,9 +529,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
           </div>
           {work.phase === "UNCHANGED" ? (
             <p className="text-sm app-text-muted" role="status">
-              O original está disponível abaixo. Tente o perfil Compacto ou uma
-              resolução menor, se a leitura continuar adequada. Confira o motivo
-              nos detalhes de cada arquivo.
+              O original está disponível abaixo. {unchangedResultHint(settings)}{" "}
+              Confira o motivo nos detalhes de cada arquivo.
             </p>
           ) : null}
           <div className="pdf-output-list">

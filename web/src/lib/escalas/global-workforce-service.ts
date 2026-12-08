@@ -11,6 +11,7 @@ import { EscalaError } from "./errors";
 import { parseFphi105Report } from "./fphi105";
 import { parseFpre129Report } from "./fpre129";
 import { discoverFpre136Branches } from "./fpre136";
+import { reviewFpre136JourneyCodes } from "./fpre136-journey-codes";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import {
   applyEscalaWorkforceFphi105,
@@ -555,7 +556,7 @@ function prepareFpre129(tenantId: string, current: Awaited<ReturnType<typeof loa
   } };
 }
 
-async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<typeof loadSnapshot>>, file: Buffer,
+async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, current: Awaited<ReturnType<typeof loadSnapshot>>, file: Buffer,
   command: ImportCommand,
 ) {
   const boundCompany = current.snapshot.sourceCompanyCode;
@@ -580,7 +581,11 @@ async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<type
   }
   const completed = completeImportedEmployees(previews, current.snapshot, command.employeeDetails ?? []);
   const missingEmployeeDetails = completed.missing;
-  const canApply = missingRegistrations.every(item => item.resolved) && !missingEmployeeDetails.length;
+  if (command.action === "IMPORT_APPLY") await lockGlobalTurnoCatalog(tx);
+  const journeyCodes = await reviewFpre136JourneyCodes(completed.previews.flatMap(preview => preview.employees), tx);
+  const missingJourneyCodes = journeyCodes.filter(reference => reference.code === null).map(reference => reference.markings);
+  const creatableJourneyCodes = journeyCodes.filter(reference => reference.canCreate).map(reference => reference.markings);
+  const canApply = missingRegistrations.every(item => item.resolved) && !missingEmployeeDetails.length && !missingJourneyCodes.length;
   const rowCount = previews[0].report?.sourceEmployees ?? 0;
   if (current.revision === 0 && !rowCount) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INCOMPLETE_TEAM", "A primeira importação precisa conter pelo menos uma pessoa.");
@@ -601,10 +606,12 @@ async function prepareFpre136(tenantId: string, current: Awaited<ReturnType<type
   const requiresRemovalConfirmation = impactByBranch.some(branch => branch.removed > 0 || branch.transferredOut > 0);
   const fileHash = createHash("sha256").update(file).digest("hex");
   const impactHash = createHash("sha256").update(JSON.stringify([
-    tenantId, current.revision, expectedCompany, fileHash, canApply, impactByBranch, next,
+    tenantId, current.revision, expectedCompany, fileHash, canApply, impactByBranch, next, journeyCodes,
   ])).digest("hex");
   return { next, summary: { revision: current.revision, impactHash, branchCodes, missingRegistrations,
     ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}),
+    ...(missingJourneyCodes.length ? { missingJourneyCodes } : {}),
+    ...(creatableJourneyCodes.length ? { creatableJourneyCodes } : {}),
     canApply, rowCount, changed: next !== current.snapshot, impactByBranch, requiresRemovalConfirmation } };
 }
 
@@ -618,9 +625,12 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
     const current = await loadSnapshot(tx, actor.tenantId, command.purpose !== "EMPLOYEES");
     if (command.expectedRevision !== undefined && current.revision !== command.expectedRevision) throw stale();
     const { next, summary } = command.purpose === "EMPLOYEES"
-      ? await prepareFpre136(actor.tenantId, current, bytes, command)
+      ? await prepareFpre136(tx, actor.tenantId, current, bytes, command)
       : command.purpose === "DEMOGRAPHICS" ? prepareFpre129(actor.tenantId, current, bytes) : prepareFphi105(actor.tenantId, current, bytes);
     if (command.action === "IMPORT_PREVIEW") return { preview: summary };
+    if ("missingJourneyCodes" in summary && summary.missingJourneyCodes?.length) {
+      throw new EscalaError(422, "ESCALA_WORKFORCE_JOURNEY_CODES_REQUIRED", "Há horários sem código correspondente. Confira o catálogo e analise o arquivo novamente. Nada foi salvo.");
+    }
     if (!summary.canApply) throw new EscalaError(422, "ESCALA_WORKFORCE_INCOMPLETE_TEAM", command.purpose === "DEMOGRAPHICS"
       ? "Nenhuma matrícula do FPRE129 corresponde à filial cadastrada na base."
       : "Preencha os dados indicados na conferência antes de confirmar.");

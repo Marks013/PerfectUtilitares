@@ -3,6 +3,7 @@ import { isDate } from "./dates";
 import type { EscalaAssignment, EscalaWorkspace } from "./types";
 
 const maxFileBytes = 512 * 1024;
+export const MAX_IMPORT_SYNC_JOURNEY_CODES = 500; // Up to two geometries per employee in a valid draft.
 export const isImportSyncFileSizeAllowed = (bytes: number) => bytes > 0 && bytes <= maxFileBytes;
 
 const id = z.string().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u);
@@ -40,7 +41,7 @@ type ImportSyncLayout = z.infer<typeof importSyncLayoutSchema>;
 
 export const IMPORT_SYNC_BLOCKER_CODES = ["COVERAGE_UNCONFIRMED", "SCOPE_MISMATCH", "SOURCE_INVALID", "EMPTY_SOURCE",
   "SOURCE_PERIOD", "AMBIGUOUS_REGISTRATION", "DUPLICATE_REGISTRATION", "PROTECTED_ASSIGNMENT", "MANUAL_REFERENCE_CONFLICT",
-  "ID_CONFLICT", "INVALID_CANDIDATE", "APPROVAL_UNAVAILABLE", "TOO_MANY_PEOPLE", "OUTSIDE_BINDING", "SOURCE_IDENTITY", "SOURCE_PARTIAL", "EMPLOYEE_DETAILS"] as const;
+  "ID_CONFLICT", "INVALID_CANDIDATE", "APPROVAL_UNAVAILABLE", "TOO_MANY_PEOPLE", "OUTSIDE_BINDING", "SOURCE_IDENTITY", "SOURCE_PARTIAL", "EMPLOYEE_DETAILS", "SOURCE_JOURNEY_CODE"] as const;
 type ImportSyncBlockerCode = typeof IMPORT_SYNC_BLOCKER_CODES[number];
 export type ImportSyncProblem = { code: ImportSyncBlockerCode; message: string; line?: number; employeeId?: string; date?: string };
 type ImportSyncWarning = { code: "SOURCE_WARNING" | "NUMERIC_REGISTRATION_MATCH" | "UNKNOWN_BINDING" | "OUTSIDE_SCOPE";
@@ -69,6 +70,8 @@ export type ImportSyncPreview = {
   fileHash: string; expectedImpactHash: string; canApply: boolean;
   missingRegistrations?: ImportSyncMissingRegistration[];
   missingEmployeeDetails?: ImportSyncMissingEmployeeDetails[];
+  missingJourneyCodes?: string[];
+  creatableJourneyCodes?: string[];
   impact: ImportSyncImpact; blockers: ImportSyncProblem[]; warnings: ImportSyncWarning[];
   counts: { addedPeople: number; updatedPeople: number; removedPeople: number; unchangedPeople: number;
     addedAbsenceDays: number; removedAbsenceDays: number; unchangedAbsenceDays: number; assignmentChanges: number; blockers: number };

@@ -60,6 +60,8 @@ function input(branchCode = "01"): EscalaInput {
       authorizedHolidayDates: [], holidayRestAllowed: true, nightWorkReviewed: false },
     employees: ["Ana", "Bruno", "Carla"].map((name, index) => ({ id: `e${index + 1}`, registration: index === 0 ? "0007" : index === 1 ? "7" : "AB07",
       name, sector: index === 1 ? "B" : "A", role: "Atendente", weeklyHours: 40, shiftIds: ["s1"], activeFrom: "", scheduleMode: "TIMED",
+      sourceSchedule: { report: "FPRE136", code: "0026", description: "Referência anterior sintética",
+        weekday: "07:30-11:30 / 12:30-16:30", saturday: "07:30-11:30 / 12:30-16:30" },
       offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 1, preferredOffDays: [], historyKnown: false, history: [] })),
     shifts: [{ id: "s1", name: "Dia", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] },
       { id: "s2", name: "Manhã", segments: [{ start: 420, end: 660, kind: "WORK" }] }], assignments: [], demands: [] };
@@ -102,6 +104,94 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("exact shift selections and HTTP files", () => {
+  it("lists an unchanged payroll link separately and only sends the changed work clock, ignoring OFF and FE", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].shiftIds = ["s2"];
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "305", description: "Horário atual",
+      weekday: "07:00-11:00", saturday: "00:00-00:00" };
+    source.assignments = [
+      { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s2" },
+      { employeeId: "e1", date: "2026-12-19", kind: "OFF" },
+      { employeeId: "e1", date: "2026-12-25", kind: "HOLIDAY" },
+    ];
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 305 }]);
+    const command = request();
+    command.members[0].localShiftId = "s2";
+    const response = await POST(http(command));
+    expect(response.status).toBe(201);
+    const manifest = confirmManifest(await response.json(), command);
+    expect(manifest).toMatchObject({ unchanged: [{ employeeId: "e1", registration: "0007", code: "0305" }],
+      omissions: [], rows: [{ employeeId: "e2", code: 1500, previous: { code: "0026" } }] });
+    expect(await (await download(manifest.manifestId, "VINCULOS")).text()).toBe("7;1500\r\n");
+  });
+
+  it("does not assume that an unknown reference or conflicting marks under the same code are changes", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].sourceSchedule = undefined;
+    if (source.employees[1].sourceSchedule) source.employees[1].sourceSchedule.code = "1500";
+    const manifest = await createTurnoSelectionManifest(state.actor, request());
+    expect(manifest).toMatchObject({ rows: [], unchanged: [], omissions: [
+      { employeeId: "e1", reason: "PAYROLL_BASELINE_UNAVAILABLE" },
+      { employeeId: "e2", reason: "PAYROLL_BASELINE_CONFLICT" },
+    ] });
+    expect((await download(manifest.manifestId, "VINCULOS", true)).status).toBe(409);
+  });
+
+  it("asks for a fresh preview if the payroll baseline changed even when the proposed link did not", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    const manifest = await createTurnoSelectionManifest(state.actor, request());
+    if (source.employees[0].sourceSchedule) source.employees[0].sourceSchedule.code = "0027";
+    const response = await download(manifest.manifestId, "VINCULOS");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "TURNO_MANIFEST_STALE" } });
+  });
+
+  it("uses a newer official payroll import rather than resending the older draft's transition", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    const command = request();
+    const first = await createTurnoSelectionManifest(state.actor, command);
+    state.workforce.mockResolvedValue({ revision: 2, snapshot: { version: 1, catalogs: [{ branchCode: "01", shifts: source.shifts }], absences: [],
+      people: [{ branchCode: "01", dismissedFrom: null, employee: { ...source.employees[0], sourceSchedule: {
+        report: "FPRE136", code: "1500", description: "Nova importação da folha",
+        weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00",
+      } } }],
+    } });
+    expect((await download(first.manifestId, "VINCULOS")).status).toBe(409);
+    const updated = await createTurnoSelectionManifest(state.actor, command);
+    expect(updated).toMatchObject({ unchanged: [{ employeeId: "e1", code: "1500" }], rows: [{ employeeId: "e2" }], omissions: [] });
+  });
+
+  it("includes a changed partial code only in links, a new 08:24 in both files, and no unchanged link", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.shifts[1].segments = [{ start: 780, end: 1140, kind: "WORK" }];
+    source.shifts.push({ id: "s3", name: "08:24", segments: [
+      { start: 420, end: 660, kind: "WORK" }, { start: 660, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" },
+    ] });
+    source.employees[0].shiftIds = ["s2"];
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "0993", description: "Parcial anterior",
+      weekday: "07:00-13:00", saturday: "00:00-00:00" };
+    source.employees[0].manualShiftOverrides = [{ shiftId: "s2", catalogCode: 3, markings: ["13:00", "19:00", "00:00", "00:00"],
+      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-31" }];
+    source.employees[1].shiftIds = ["s3"];
+    source.employees[2].sourceSchedule = { report: "FPRE136", code: "1500", description: "Sem troca",
+      weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
+    source.assignments = [
+      { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s2" },
+      { employeeId: "e2", date: "2026-12-14", kind: "WORK", shiftId: "s3" },
+      { employeeId: "e3", date: "2026-12-14", kind: "WORK", shiftId: "s1" },
+    ];
+    useCatalogRows([...rows, { code: 1503, firstIn: 420, firstOut: 660, secondIn: 780, secondOut: 1044, archivedAt: null }]);
+    state.validator.mockResolvedValue([{ markings: "13:00 19:00 00:00 00:00", code: 3 }]);
+    const command = request();
+    command.members[0].localShiftId = "s2";
+    command.members[1].localShiftId = "s3";
+    command.members.push({ workspaceId: "w1", employeeId: "e3", localShiftId: "s1" });
+    const manifest = confirmManifest(await (await POST(http(command))).json(), command);
+    expect(manifest).toMatchObject({ unchanged: [{ employeeId: "e3" }], omissions: [] });
+    expect(await (await download(manifest.manifestId, "VINCULOS")).text()).toBe("0007;0003\r\n7;1503\r\n");
+    expect(await (await download(manifest.manifestId, "CADASTRO")).text())
+      .toBe("1503;07:00 11:00 13:00 17:24;07:00;11:00;13:00;17:24\r\n");
+  });
   it.each([null, "2026-12-13"])("blocks a current official absence ending %s and keeps the returned employee's shared code", async endDate => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-13T16:00:00Z"));

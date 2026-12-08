@@ -7,11 +7,39 @@ import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { ImportSyncApplyResult, ImportSyncPreview, ImportSyncPurpose } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaAdministrationView, EscalaApprovedPolicyView, EscalaOperatorAdminHttpCommand, EscalaOperatorView, EscalaPolicyCommand } from "../src/lib/escalas/access-contracts";
 import type { EscalaInput } from "../src/lib/escalas/types";
+import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "../src/lib/escalas/shift-catalog/contracts";
 
 export const operationalCapabilities = ["workspace.read", "workspace.save", "employee.manage", "schedule.generate", "schedule.apply", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx"] as const;
 
 export function syntheticBranch(prefix = "E2E") {
   return `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+}
+
+/** Register a synthetic FPRE136 geometry only in the runner-owned disposable application. */
+export async function ensureSyntheticFpre136Clock(page: Page, markings: TurnoClockMarks): Promise<TurnoCatalogEntryDto> {
+  const runner = process.env.E2E_EXTERNAL_URL;
+  const origin = new URL(page.url()).origin;
+  if (process.env.E2E_MUTATION !== "1" || process.env.E2E_OWNED_ACCOUNT_PROVISIONING !== "1" || !runner
+    || !["general", "nominal"].includes(process.env.E2E_SUITE_PHASE ?? "")
+    || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(runner).hostname) || new URL(runner).origin !== origin) {
+    throw new Error("Catalog fixtures require the runner-owned disposable E2E application");
+  }
+  const response = await page.request.post("/api/escalas/turnos", { headers: { origin }, data: { action: "CREATE_CATALOG", markings } });
+  if (response.status() === 201) {
+    const entry = await response.json() as TurnoCatalogEntryDto;
+    expect(entry.markings).toEqual(markings);
+    expect(entry.code).toBeGreaterThanOrEqual(1500);
+    return entry;
+  }
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toMatchObject({ error: { code: "TURNO_DUPLICATE" } });
+  // Retries keep the global catalog in this database. Reuse only the one exact active entry.
+  const result = await page.request.get(`/api/escalas/turnos?${new URLSearchParams({ search: markings.join(" ") })}`);
+  expect(result.status()).toBe(200);
+  const { entries } = await result.json() as TurnoCatalogPageDto;
+  const exact = entries.filter(entry => entry.code >= 1500 && !entry.archived && entry.markings.join(" ") === markings.join(" "));
+  expect(exact).toHaveLength(1);
+  return exact[0];
 }
 
 /** Public provisioning only, deferred until a real test runs in a disposable environment.

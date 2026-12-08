@@ -12,6 +12,11 @@ import { planPeriod } from "../plan-selector";
 export const personKey = (value: { workspaceId: string; employeeId: string }) => JSON.stringify([value.workspaceId, value.employeeId]);
 export const sectorKey = (value: { workspaceId: string; value: string }) => JSON.stringify([value.workspaceId, value.value]);
 export const emptyFilters = (): TurnoFlowFilters => ({ branchCodes: [], employeeKeys: [], sectors: [], catalogCodes: [], registrations: [] });
+function validPayrollCodeText(value: unknown): boolean {
+  if (typeof value !== "string" || !/^\d{4,10}$/.test(value)) return false;
+  const code = Number(value);
+  return code > 0 && code <= 2_147_483_647 && String(code).padStart(4, "0") === value;
+}
 function validClockRow(value: unknown): value is Pick<TurnoCatalogEntryDto, "code" | "markings"> {
   return Boolean(value && typeof value === "object" && "code" in value && typeof value.code === "number" && Number.isInteger(value.code)
     && ("fromValidator" in value ? value.fromValidator === true && isValidatorIntegrationCode(value.code) : value.code >= 1500 && value.code <= 2_147_483_647)
@@ -115,6 +120,15 @@ export function confirmManifest(manifest: TurnoSelectionManifestDto, request: Tu
   const tupleByCode = new Map<number, string>();
   for (const row of manifest.rows) {
     if (!validClockRow(row) || manifest.mode === "CATALOG" && !validCatalogEntry(row)) throw new Error("A conferência contém uma linha de turno inválida.");
+    if ("previous" in row && row.previous !== undefined) {
+      const previous = row.previous;
+      if (!previous || !validPayrollCodeText(previous.code) || !Array.isArray(previous.clocks)
+        || previous.clocks.length < 1 || previous.clocks.length > 2
+        || previous.clocks.some(clock => !Array.isArray(clock) || clock.length !== 4
+          || clock.some(mark => typeof mark !== "string" || clockMinutes(mark) === null))) {
+        throw new Error("Não foi possível confirmar o horário anterior da folha.");
+      }
+    }
     const tuple = markingKey(row.markings), known = catalogue?.find(entry => entry.code === row.code);
     if (tupleByCode.has(row.code) && tupleByCode.get(row.code) !== tuple
       || catalogue && !("fromValidator" in row) && (!known || markingKey(known.markings) !== tuple)) throw new Error("Um código da conferência não corresponde às marcações consultadas. Atualize e confira novamente.");
@@ -133,10 +147,19 @@ export function confirmManifest(manifest: TurnoSelectionManifestDto, request: Tu
   } else {
     if (request.mode !== "EMPLOYEES" || manifest.counts.txt1Lines !== localRows.length || manifest.counts.includedEmployees !== manifest.rows.length) throw new Error("As pessoas da conferência não foram confirmadas.");
     const members = new Map(request.members.map(member => [personKey(member), member]));
+    const unchanged = manifest.unchanged ?? [];
+    if (!Array.isArray(unchanged) || unchanged.some(item => typeof item?.workspaceId !== "string"
+      || typeof item.employeeId !== "string" || typeof item.registration !== "string" || !item.registration
+      || !validPayrollCodeText(item.code))) {
+      throw new Error("Não foi possível confirmar os horários sem mudança.");
+    }
     const rowKeys = manifest.rows.map(personKey), omittedKeys = manifest.omissions.map(personKey);
+    const unchangedKeys = unchanged.map(personKey), unchangedSet = new Set(unchangedKeys);
     const blockedKeys = manifest.blockers.flatMap(blocker => blocker.members.map(personKey));
-    const represented = [...rowKeys, ...omittedKeys, ...blockedKeys];
-    if (new Set(represented).size !== members.size || represented.some(key => !members.has(key)) || new Set(rowKeys).size !== rowKeys.length || rowKeys.some(key => omittedKeys.includes(key) || blockedKeys.includes(key))
+    const represented = [...rowKeys, ...omittedKeys, ...blockedKeys, ...unchangedKeys];
+    if (new Set(represented).size !== members.size || represented.some(key => !members.has(key)) || new Set(rowKeys).size !== rowKeys.length
+      || unchangedSet.size !== unchanged.length || [...rowKeys, ...omittedKeys, ...blockedKeys].some(key => unchangedSet.has(key))
+      || rowKeys.some(key => omittedKeys.includes(key) || blockedKeys.includes(key))
       || new Set(manifest.rows.map(row => row.registration)).size !== manifest.rows.length || manifest.rows.some(row => !row.registration || typeof row.branchCode !== "string" || !row.branchCode.trim()
         || members.get(personKey(row))?.localShiftId !== row.localShiftId)) throw new Error("A conferência incluiu ou retirou pessoas fora da seleção ou contém matrícula duplicada.");
   }
@@ -151,4 +174,6 @@ export function expectedBytes(manifest: TurnoSelectionManifestDto, format: Turno
 export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", ABSENT: "Colaborador afastado", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências",
   DIVERGENT_WORK_CLOCKS: "Foram usados horários diferentes no período. O arquivo não tem datas para indicar quando cada horário vale.",
   REDUCED_CLOCK_REVIEW: "Jornada parcial da equipe importada. Confira o código da folha em Escalas antes de exportar.",
+  PAYROLL_BASELINE_UNAVAILABLE: "Sem referência anterior confiável. Confira o horário e o código no FPRE136 atualizado.",
+  PAYROLL_BASELINE_CONFLICT: "O mesmo código tem marcações diferentes na folha e na escala. Confira o cadastro antes de exportar.",
   VALIDATOR_CODE_CONFLICT: "O código da folha não corresponde ao horário salvo em Escalas. Confira a referência antes de exportar." };

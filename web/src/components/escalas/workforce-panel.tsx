@@ -6,6 +6,7 @@ import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
 import { ImportDiagnostics } from "./import-diagnostics";
 import {
   applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, WorkforceRequestFeedbackError,
@@ -396,6 +397,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const requestRef = useRef<AbortController | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const fileId = useId();
   const disabled = Boolean(busy);
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -428,6 +430,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const currentReview = !needsReview && matchedReview
     && JSON.stringify(matchedReview.employeeDetails) === JSON.stringify(submittedDetails) ? matchedReview : undefined;
   const missingDetails = matchedReview?.preview.missingEmployeeDetails ?? [];
+  const missingJourneyCodes = matchedReview?.preview.missingJourneyCodes ?? [];
   const detailsForReview = matchedReview ? detailRows : [];
   const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
   const demographicsWithoutMatch = review?.purpose === "DEMOGRAPHICS" && review.preview.matchedCount === 0;
@@ -435,7 +438,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
   const missingRegistrations = Boolean(currentReview?.preview.missingRegistrations?.some(row => !row.resolved));
   const canApply = Boolean(currentReview?.preview.canApply && currentReview.preview.changed
-    && hasRemovalImpact && !missingDetails.length && !missingRegistrations);
+    && hasRemovalImpact && !missingDetails.length && !missingRegistrations && !missingJourneyCodes.length);
   useEffect(() => {
     if (review) (previewRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-import-blockers]") ?? previewRef.current)?.focus();
   }, [review]);
@@ -443,6 +446,14 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
   function resetDetails() { setEmployeeDetails({}); setDetailRows([]); }
   function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); setError(undefined); setNotice(""); }
+  function cancelPreview() {
+    if (fileInput.current) {
+      fileInput.current.value = "";
+      fileInput.current.focus();
+    }
+    setFile(undefined);
+    reset();
+  }
   function updateDetails(row: Pick<WorkforceEmployeeDetails, "branchCode" | "registration">,
     change: Pick<WorkforceEmployeeDetails, "activeFrom" | "sex">) {
     const { branchCode, registration } = row;
@@ -504,7 +515,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         }}>
           <option value="EMPLOYEES">Colaboradores</option><option value="ABSENCES">Afastamentos</option><option value="DEMOGRAPHICS">Sexo cadastral da equipe</option>
         </select>}</Field>
-        <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <input key={`${fileId}:${purpose}`} id={id} {...a11y} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
+        <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <input key={`${fileId}:${purpose}`} ref={fileInput} id={id} {...a11y} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
           setFile(event.target.files?.[0]); reset();
         }} />}</Field>
         {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>
@@ -516,6 +527,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
       {review && <div ref={previewRef} tabIndex={-1} className={styles.feedback}>
         <h3 className={styles.sectionTitle}>Prévia da importação</h3>
         <p>Revisão {review.preview.revision} · {review.preview.rowCount} {review.preview.rowCount === 1 ? "registro" : "registros"}{review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.</p>
+        {missingJourneyCodes.length > 0 && <Fpre136MissingJourneys missing={missingJourneyCodes}
+          creatable={matchedReview?.preview.creatableJourneyCodes ?? []} disabled={disabled} onCancel={cancelPreview} />}
         {demographicsWithoutMatch && <ImportDiagnostics blocking diagnostics={[
           { message: "Nenhuma matrícula do relatório foi encontrada na mesma filial. Confira as filiais e matrículas na base de pessoal e exporte o FPRE129 novamente." },
         ]} />}
@@ -568,7 +581,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         </div>}
         {!currentReview && <p role="status">Os dados mudaram. Clique em Conferir arquivo para atualizar a prévia.</p>}
         {currentReview && missingRegistrations && <p role="status">Preencha as matrículas oficiais nas linhas indicadas, incluindo os zeros à esquerda, e confira novamente.</p>}
-        {currentReview && !review.preview.changed && !demographicsWithoutMatch && !missingDetails.length && !missingRegistrations && <p>Nenhuma alteração encontrada.</p>}
+        {currentReview && !review.preview.changed && !demographicsWithoutMatch && !missingDetails.length && !missingRegistrations && !missingJourneyCodes.length &&
+          <p>Nenhuma alteração encontrada.</p>}
         {!hasRemovalImpact && <p role="alert">Não foi possível listar quem sairia da equipe em cada filial. Confira novamente antes de confirmar.</p>}
       </div>}
       <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>

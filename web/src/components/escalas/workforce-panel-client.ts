@@ -41,6 +41,7 @@ const snapshotSchema = z.object({
   sourceCompanyCode: z.string().nullish(),
 });
 const mark = z.string().regex(/^\d{2}:\d{2}$/);
+const journeyMarkings = z.string().regex(/^(?:(?:[01]\d|2[0-3]):[0-5]\d ){3}(?:[01]\d|2[0-3]):[0-5]\d$/);
 const mutationSchema = z.object({
   revision,
   changed: z.boolean(),
@@ -74,11 +75,16 @@ const previewSchema = z.object({
       branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(),
       needsSex: z.boolean(), needsAdmission: z.boolean(),
     })).optional(),
+    missingJourneyCodes: z.array(journeyMarkings).optional(),
+    creatableJourneyCodes: z.array(journeyMarkings).optional(),
     matchedCount: revision.optional(),
     unmatchedCount: revision.optional(),
     updatedCount: revision.optional(),
     canApply: z.boolean(),
     changed: z.boolean(),
+  }).refine(({ missingJourneyCodes, creatableJourneyCodes }) => {
+    const missing = new Set(missingJourneyCodes);
+    return !creatableJourneyCodes?.some(markings => !missing.has(markings));
   }),
 });
 const serverError = z.object({
@@ -190,6 +196,7 @@ export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose
   signal: AbortSignal, selection: EmployeeImportSelection & { confirmRemovals?: boolean } = {}) {
   if (preview.missingRegistrations?.some(row => !row.resolved)) throw new Error("Preencha as matrículas indicadas e confira o arquivo novamente.");
   if (preview.missingEmployeeDetails?.length) throw new Error("Preencha os dados pendentes e confira o arquivo novamente.");
+  if (preview.missingJourneyCodes?.length) throw new Error("Cadastre ou restaure os códigos faltantes e confira o arquivo novamente.");
   if (!preview.canApply) throw new Error("A prévia ainda não permite importar. Confira os avisos e envie o arquivo novamente.");
   if (!preview.changed) throw new Error("O arquivo não traz mudanças para importar.");
   if (preview.requiresRemovalConfirmation) {

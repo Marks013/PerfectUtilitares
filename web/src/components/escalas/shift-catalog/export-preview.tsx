@@ -23,6 +23,7 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
   if (!manifest) return null;
   const names = new Map(flow.people.map(person => [person.key, person.name]));
   const validatorLinks = manifest.mode === "EMPLOYEES" ? manifest.rows.filter(row => row.fromValidator).length : 0;
+  const unchanged = manifest.mode === "EMPLOYEES" ? manifest.unchanged ?? [] : [];
   const omissionsByReason = new Map<string, typeof manifest.omissions>();
   for (const item of manifest.omissions) {
     const items = omissionsByReason.get(item.reason);
@@ -34,7 +35,10 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
   const primaryFormats = (["CADASTRO", "VINCULOS"] as const).filter(format => formats.includes(format));
   const legacyFormats = (["TXT1", "TXT2"] as const).filter(format => formats.includes(format));
   const count = (value: number, singular: string, plural: string) => `${value} ${value === 1 ? singular : plural}`;
-  const totals = [count(manifest.counts.selected, "item selecionado", "itens selecionados"), ...(manifest.mode === "EMPLOYEES" ? [count(manifest.counts.includedEmployees, "pessoa incluída", "pessoas incluídas")] : []), count(manifest.counts.includedCodes, "código", "códigos"), count(manifest.counts.omitted, "omissão", "omissões"), count(manifest.counts.blockers, "bloqueio", "bloqueios")];
+  const totals = [count(manifest.counts.selected, "item selecionado", "itens selecionados"),
+    ...(manifest.mode === "EMPLOYEES" ? [`Alterados: ${manifest.counts.includedEmployees}`, `Sem mudança: ${unchanged.length}`, `Pendências: ${manifest.counts.omitted}`]
+      : [count(manifest.counts.includedCodes, "código", "códigos"), count(manifest.counts.omitted, "omissão", "omissões")]),
+    count(manifest.counts.blockers, "bloqueio", "bloqueios")];
   const file = (format: TurnoExportFormat, className: string) => {
     const label = fileLabels[format];
     return <div key={format}><button type="button" className={className} disabled={disabled || Boolean(manifest.catalogPreparation) || Boolean(flow.task.busy) || manifest.blockers.length > 0 || !expectedBytes(manifest, format).length || Boolean(manifest.omissions.length && !flow.acceptOmissions)} onClick={() => void flow.prepareFile(format)}>{label.prepare}</button>{flow.files[format] && <a className={buttonClass} href={flow.files[format]} download={`turnos-${flow.period}${manifest.periodSuffix ?? ""}-${format}.txt`}>{label.download}</a>}</div>;
@@ -42,18 +46,28 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
   return <section className={styles.stackSmall} aria-label="Conferência da seleção">
     <h3 className={styles.sectionTitle}>Confira antes de preparar o arquivo</h3>
     <p>{totals.join(" · ")}.</p>
+    {manifest.mode === "EMPLOYEES" && <p className={styles.muted}>
+      Só as alterações em relação ao horário importado da folha entram no arquivo. Se houver horário novo, importe Cadastro antes de Vínculos.
+      O TXT de Vínculos não informa a data de início.
+    </p>}
     {manifest.counts.omitted > 0 && <p>Seleção parcial: nem todos os itens escolhidos entrarão no arquivo.</p>}
     {validatorLinks > 0 && <p>{count(validatorLinks, "vínculo reutiliza", "vínculos reutilizam")} códigos da folha já registrados em Escalas. Eles saem apenas em “Baixar vínculos por matrícula”.</p>}
     <p className={styles.muted}>{flow.period} · {manifest.mode === "CATALOG" ? "Turnos cadastrados" : "Turnos por colaborador"}. Validade até {new Date(manifest.expiresAt).toLocaleTimeString("pt-BR")}. Identificação: {manifest.selectionDigest.slice(0, 12)}.</p>
-    <section className={local.preview}
+    {manifest.rows.length > 0 && <section className={local.preview}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The preview must be keyboard-scrollable.
-      tabIndex={0} aria-label="Linhas conferidas para os arquivos"><table><thead><tr>{manifest.mode === "EMPLOYEES" && <th>Matrícula / pessoa</th>}<th>Código</th><th>Horário</th></tr></thead><tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>{manifest.mode === "EMPLOYEES" && "employeeId" in row && <td>{row.registration} · {names.get(personKey(row)) ?? row.employeeId}</td>}<td>{row.validatorCodeText ?? row.code}</td><td>{row.markings.join(" / ")}</td></tr>)}</tbody></table></section>
-    {omissionsByReason.size > 0 && <div><h4>Selecionados que não entrarão no arquivo</h4>{[...omissionsByReason].map(([reason, items]) =>
+      tabIndex={0} aria-label={manifest.mode === "EMPLOYEES" ? "Alterados: linhas que entrarão no arquivo" : "Linhas conferidas para os arquivos"}><table><thead><tr>{manifest.mode === "EMPLOYEES" && <th>Matrícula / pessoa</th>}<th>Código</th><th>Horário</th></tr></thead><tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>{manifest.mode === "EMPLOYEES" && "employeeId" in row && <td>{row.registration} · {names.get(personKey(row)) ?? row.employeeId}</td>}<td>{row.validatorCodeText ?? row.code}</td><td>{row.markings.join(" / ")}{"previous" in row && row.previous && <div className={styles.muted}>Na folha: {row.previous.code} · {row.previous.clocks.map(clock => clock.join(" / ")).join("; ")}</div>}</td></tr>)}</tbody></table></section>}
+    {unchanged.length > 0 && <details className={styles.disclosure}>
+      <summary className={styles.disclosureTrigger}>Sem mudança · {count(unchanged.length, "pessoa", "pessoas")}</summary>
+      <p className={styles.muted}>Esses vínculos já correspondem à referência importada e ficam fora do TXT.</p>
+      <ul>{unchanged.map(item => <li key={personKey(item)}>{item.registration} · {names.get(personKey(item)) ?? item.employeeId} · código {item.code}</li>)}</ul>
+    </details>}
+    {!manifest.rows.length && unchanged.length > 0 && !manifest.omissions.length && !manifest.blockers.length && <p role="status">Não há alterações para exportar.</p>}
+    {omissionsByReason.size > 0 && <div><h4>Pendências: pessoas que não entrarão no arquivo</h4>{[...omissionsByReason].map(([reason, items]) =>
       <details key={reason}><summary>{omissionLabels[reason]} · {count(items.length, "pessoa", "pessoas")}</summary><ul>{items.map(item =>
         <li key={personKey(item)}>{item.registration || "Sem matrícula"} · {names.get(personKey(item)) ?? item.employeeId}</li>)}</ul></details>)}</div>}
     {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários já cadastrados na folha ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
     {manifest.blockers.map(blocker => <p key={`${blocker.reason}:${blocker.members.map(personKey).join("|")}`} role="alert" className={styles.errorText}>{blocker.message} {blocker.members.map(key => names.get(personKey(key)) ?? key.employeeId).join(", ")}</p>)}
-    {canDefine && manifest.omissions.some(item => item.reason === "CATALOG_REQUIRED") && <div className={styles.stackSmall}><label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.confirmSync} onChange={event => flow.setConfirmSync(event.target.checked)} />Confirmo o cadastro das referências selecionadas sem código no catálogo da empresa.</label><button type="button" className={buttonClass} disabled={disabled || Boolean(flow.task.busy) || !flow.confirmSync} onClick={() => void flow.syncMissing()}>Cadastrar referências confirmadas</button></div>}
+    {canDefine && manifest.omissions.some(item => item.reason === "CATALOG_REQUIRED") && <div className={styles.stackSmall}><label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.confirmSync} onChange={event => flow.setConfirmSync(event.target.checked)} />Confirmo o cadastro das referências selecionadas sem código no catálogo do sistema.</label><button type="button" className={buttonClass} disabled={disabled || Boolean(flow.task.busy) || !flow.confirmSync} onClick={() => void flow.syncMissing()}>Cadastrar referências confirmadas</button></div>}
     {manifest.omissions.length > 0 && <label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.acceptOmissions} onChange={event => flow.setAcceptOmissions(event.target.checked)} />Aceito exportar somente as linhas incluídas, com as omissões listadas.</label>}
     {linksBlocked && <p className={styles.errorText}>Corrija as matrículas com ponto e vírgula para preparar o arquivo de vínculos.</p>}
     {manifest.catalogPreparation && (manifest.mode === "CATALOG" && manifest.context.scope === "ALL"

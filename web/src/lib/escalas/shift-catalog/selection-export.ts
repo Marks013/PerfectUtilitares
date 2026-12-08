@@ -10,20 +10,21 @@ import { stableEscalaJson } from "../operational-input-policy";
 import type { EscalaAssignment, EscalaEmployee } from "../types";
 import { isPayrollPeriod } from "../planning-calendar";
 import { turnoExportCompetence, turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "./export-period";
-import { currentTurnoWorkforceAbsences } from "./export-workforce";
-import { hasConflictingWorkedClocks, matchesImportedClockMarks, needsReducedClockReview } from "./export-clock-integrity";
+import { currentTurnoWorkforce } from "./export-workforce";
+import { hasConflictingWorkedClocks, importedPayrollComparison, matchesImportedClockMarks, needsReducedClockReview } from "./export-clock-integrity";
 import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./reference-choices";
 import { registeredValidatorClocks } from "./validator-registered-clocks";
 import { clockMinutes, compareTurnoEmployeeRows, isValidatorIntegrationCode, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
 import { isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp } from "./catalog";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoPayrollFileSuffix, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
-  type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoSelectionBlocker } from "./flow-contracts";
+  type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoSelectionBlocker, type TurnoUnchangedEmployee } from "./flow-contracts";
 
 export type TurnoSelectionPayload = { version: 2; request: TurnoSelectionManifestRequest; selectionDigest: string };
 type Reference = { id: string; source: string; label: string; markings?: TurnoCatalogEntryDto["markings"];
   code?: number; assignedValidatorCode?: number; reason?: TurnoSelectionOmission["reason"] };
-type Person = TurnoFlowPersonKey & { employee: EscalaEmployee; branchCode: string; references: Reference[]; absent: boolean; conflictingWork: boolean; workedDates: string[] };
+type Person = TurnoFlowPersonKey & { employee: EscalaEmployee; payroll: EscalaEmployee["sourceSchedule"];
+  branchCode: string; references: Reference[]; absent: boolean; conflictingWork: boolean; workedDates: string[] };
 const key = (value: TurnoFlowPersonKey) => JSON.stringify([value.workspaceId, value.employeeId]);
 const compare = (left: unknown, right: unknown) => stableEscalaJson(left).localeCompare(stableEscalaJson(right));
 const error = (code: string, message: string, status = 400): never => { throw new EscalaError(status, code, message); };
@@ -64,7 +65,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
   const payrollSources: boolean[] = [];
   const rawEmployeeKeys = new Set<string>(), administrativeKeys = new Set<string>();
   const today = turnoExportToday();
-  let officialAbsences: ReadonlySet<string> | undefined;
+  let workforce: Awaited<ReturnType<typeof currentTurnoWorkforce>> | undefined;
   for (const source of request.sources) {
     const workspace = await getEscala(actor, source.workspaceId);
     if (workspace.revision !== source.revision) return error("TURNO_REVISION_CONFLICT", "O planejamento mudou. Confira a seleção novamente.", 409);
@@ -80,7 +81,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
     const index = indexEmployeeReferenceShifts(input);
     const dates = index.dates;
     const rosterAbsences = turnoExportRosterAbsenceIds(input, today);
-    officialAbsences ??= await currentTurnoWorkforceAbsences(actor, today);
+    workforce ??= await currentTurnoWorkforce(actor, today);
     for (const employee of input.employees) {
       const employeeKey = key({ workspaceId: workspace.id, employeeId: employee.id });
       rawEmployeeKeys.add(employeeKey);
@@ -92,9 +93,16 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
       if (!activeDates.length) continue;
       const projectedEmployee = { ...employee,
         manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => activeDates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)) };
-      const absent = rosterAbsences.has(employee.id) || officialAbsences.has(employee.registration);
+      const absent = rosterAbsences.has(employee.id) || workforce.absent.has(employee.registration);
+      const currentPerson = workforce.people.get(employee.registration);
+      // Do not resend an old draft's link after a newer official import, transfer
+      // or removal. Only a person absent from the registry can use a saved source.
+      const payroll = !currentPerson ? employee.sourceSchedule
+        : currentPerson.branchCode === branchCode && currentPerson.listed !== false
+          && (!currentPerson.dismissedFrom || currentPerson.dismissedFrom > today)
+          ? currentPerson.employee.sourceSchedule : undefined;
       const work = absent ? [] : index.work(projectedEmployee);
-      people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, branchCode, absent,
+      people.push({ workspaceId: workspace.id, employeeId: employee.id, employee: projectedEmployee, payroll, branchCode, absent,
         workedDates: work.map(day => day.date),
         conflictingWork: hasConflictingWorkedClocks(work, index.shifts),
         references: absent ? [] : referenceChoices(index, projectedEmployee, activeDates, work) });
@@ -193,6 +201,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     });
   const registered = await registeredValidatorClocks(selectedMarks, "EXPORT");
   const omissions: TurnoSelectionOmission[] = [], blockers: TurnoSelectionBlocker[] = [];
+  const unchanged: TurnoUnchangedEmployee[] = [];
   const employeeRows: TurnoEmployeeExportLine[] = [], catalogRows: TurnoCatalogEntryDto[] = [];
   const omittedCatalogCodes: number[] = [];
   let found = 0;
@@ -227,22 +236,34 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       const reference = member.localShiftId === null ? undefined : person.references.find(entry => entry.id === member.localShiftId);
       if (member.localShiftId !== null && (!reference || !matchesReference(reference, request))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "A referência escolhida não pertence à pessoa e ao recorte conferido.");
       const validator = reference?.markings && registered.get(markingKey(reference.markings));
+      const payrollPerson = { ...person.employee, sourceSchedule: person.payroll };
       const fromValidator = validator?.code !== undefined && reference?.markings !== undefined
-        && (reference.assignedValidatorCode === undefined ? matchesImportedClockMarks(person.employee, reference.markings, person.workedDates)
+        && (reference.assignedValidatorCode === undefined ? matchesImportedClockMarks(payrollPerson, reference.markings, person.workedDates)
           : reference.assignedValidatorCode === validator.code);
+      const previous = importedPayrollComparison(payrollPerson, person.workedDates);
       const reason: TurnoSelectionOmission["reason"] | undefined = !registration ? "REGISTRATION_MISSING"
         : mode === "UNTIMED" ? "UNTIMED" : mode === "MISSING" ? "MISSING"
         : person.conflictingWork ? "DIVERGENT_WORK_CLOCKS"
         : reference?.reason === "STALE_REFERENCE" ? "STALE_REFERENCE"
         : validator?.conflict || reference?.assignedValidatorCode !== undefined && !fromValidator ? "VALIDATOR_CODE_CONFLICT"
         : validator ? (fromValidator ? undefined : "ALREADY_IN_JOURNEY_VALIDATOR")
-        : reference?.reason === "CATALOG_REQUIRED" && reference.markings && needsReducedClockReview(person.employee, reference.markings) ? "REDUCED_CLOCK_REVIEW"
+        : reference?.reason === "CATALOG_REQUIRED" && !previous ? "PAYROLL_BASELINE_UNAVAILABLE"
+        : reference?.reason === "CATALOG_REQUIRED" && reference.markings && needsReducedClockReview(payrollPerson, reference.markings) ? "REDUCED_CLOCK_REVIEW"
         : reference?.reason ?? (!reference ? (person.references.length > 1 ? "AMBIGUOUS_REFERENCE" : "NO_REFERENCE") : undefined);
       const code = fromValidator ? validator?.code : reference?.code;
       if (reason || !reference?.markings || code === undefined) {
         omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, reason: reason ?? "CATALOG_REQUIRED" });
+      } else if (!previous) {
+        omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, reason: "PAYROLL_BASELINE_UNAVAILABLE" });
+      } else if (Number(previous.code) === code) {
+        const selectedClock = markingKey(reference.markings);
+        if (previous.clocks.every(clock => markingKey(clock) === selectedClock)) {
+          unchanged.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, code: previous.code });
+        } else {
+          omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, reason: "PAYROLL_BASELINE_CONFLICT" });
+        }
       } else employeeRows.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, branchCode: person.branchCode,
-        localShiftId: reference.id, code, markings: reference.markings, ...(fromValidator ? { fromValidator: true as const,
+        localShiftId: reference.id, code, markings: reference.markings, previous, ...(fromValidator ? { fromValidator: true as const,
           ...(validator.validatorCodeText ? { validatorCodeText: validator.validatorCodeText } : {}) } : {}) });
     }
     const registrations = new Map<string, TurnoFlowPersonKey[]>();
@@ -257,6 +278,11 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
         const index = employeeRows.findIndex(row => key(row) === key(member));
         if (index >= 0) {
           const [row] = employeeRows.splice(index, 1);
+          omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration: row.registration, reason: "DUPLICATE_REGISTRATION" });
+        }
+        const unchangedIndex = unchanged.findIndex(row => key(row) === key(member));
+        if (unchangedIndex >= 0) {
+          const [row] = unchanged.splice(unchangedIndex, 1);
           omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration: row.registration, reason: "DUPLICATE_REGISTRATION" });
         }
       }
@@ -275,6 +301,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     : request.mode === "EMPLOYEES" ? people.filter(person => selectedMemberKeys.has(key(person))) : [];
   const snapshot = { request, rows, omissions, blockers, counts,
     ...(omittedCatalogCodes.length ? { omittedCatalogCodes } : {}),
+    ...(request.mode === "EMPLOYEES" ? { unchanged } : {}),
     references: selectedPeople
       .map(person => ({ workspaceId: person.workspaceId, employeeId: person.employeeId, references: person.references })) };
   // Found is a navigation count, not part of the selected file. An unrelated catalog
@@ -282,7 +309,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   // Existing v2 manifests hash the scope and rows without the display branch.
   const digestRows = rows.map(row => "branchCode" in row ? { ...row, branchCode: undefined } : row);
   const selectionDigest = createHash("sha256").update(stableEscalaJson({ ...snapshot, rows: digestRows, counts: { ...counts, found: undefined } })).digest("hex");
-  return { request, rows, omissions, omittedCatalogCodes, blockers, counts, selectionDigest, periodSuffix };
+  return { request, rows, unchanged, omissions, omittedCatalogCodes, blockers, counts, selectionDigest, periodSuffix };
 }
 
 export async function createTurnoSelectionManifest(actor: EscalaActor, value: TurnoSelectionManifestRequest,
@@ -314,7 +341,8 @@ export async function createTurnoSelectionManifest(actor: EscalaActor, value: Tu
   return snapshot.request.mode === "CATALOG"
     ? { ...common, mode: "CATALOG", context: snapshot.request, rows: snapshot.rows as TurnoCatalogEntryDto[],
       ...(snapshot.omittedCatalogCodes.length ? { omittedCatalogCodes: snapshot.omittedCatalogCodes } : {}), formats: TURNO_CATALOG_EXPORT_FORMATS }
-    : { ...common, mode: "EMPLOYEES", context: snapshot.request, rows: snapshot.rows as TurnoEmployeeExportLine[], formats: TURNO_EMPLOYEE_EXPORT_FORMATS };
+    : { ...common, mode: "EMPLOYEES", context: snapshot.request, rows: snapshot.rows as TurnoEmployeeExportLine[],
+      unchanged: snapshot.unchanged, formats: TURNO_EMPLOYEE_EXPORT_FORMATS };
 }
 
 export async function finalizeTurnoSelection(actor: EscalaActor, manifestId: string, acceptOmissions: boolean) {
@@ -332,7 +360,9 @@ export async function downloadTurnoSelection(actor: EscalaActor, payload: TurnoS
     return error("TURNO_FORMAT_FORBIDDEN", "Selecione os colaboradores no manifesto para preparar este formato.");
   }
   if (snapshot.blockers.length) return error("TURNO_EXPORT_BLOCKED", "Corrija as matrículas repetidas antes de preparar qualquer arquivo.", 409);
-  if (!snapshot.rows.length) return error("TURNO_EXPORT_EMPTY", "Não há linhas válidas nesta seleção.", 409);
+  if (!snapshot.rows.length) return error("TURNO_EXPORT_EMPTY", snapshot.unchanged.length && !snapshot.omissions.length
+    ? "Os horários selecionados já correspondem à folha. Nenhum arquivo é necessário."
+    : "Não há linhas válidas nesta seleção.", 409);
   if (snapshot.omissions.length && !acceptOmissions) return error("TURNO_EXPORT_OMISSIONS", "Confira as pessoas omitidas e confirme o arquivo parcial.", 409);
   const rows = snapshot.rows.map(row => ({ ...row, registration: "registration" in row ? row.registration : "" }));
   if (format === "VINCULOS" && !supportsTurnoVinculos(rows)) {

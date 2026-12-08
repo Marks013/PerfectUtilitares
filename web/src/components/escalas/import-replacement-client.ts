@@ -1,10 +1,11 @@
 import { z } from "zod";
-import { importSyncCommandSchema, importSyncLayoutSchema, IMPORT_SYNC_BLOCKER_CODES, isImportSyncFileSizeAllowed, type ImportSyncCommand, type ImportSyncPreview, type ImportSyncApplyResult, type ImportSyncPreviewResult } from "@/lib/escalas/import-sync-contracts";
+import { importSyncCommandSchema, importSyncLayoutSchema, IMPORT_SYNC_BLOCKER_CODES, isImportSyncFileSizeAllowed, MAX_IMPORT_SYNC_JOURNEY_CODES, type ImportSyncCommand, type ImportSyncPreview, type ImportSyncApplyResult, type ImportSyncPreviewResult } from "@/lib/escalas/import-sync-contracts";
 import { isDate } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { parseSavedWorkspace } from "./draft-persistence";
 
 const text = z.string(), date = text.refine(isDate), count = z.number().int().nonnegative();
+const journeyCodes = z.array(text.regex(/^([01]\d|2[0-3]):[0-5]\d( ([01]\d|2[0-3]):[0-5]\d){3}$/)).min(1).max(MAX_IMPORT_SYNC_JOURNEY_CODES).optional();
 const person = z.object({ id: text.min(1), registration: text, name: text, fields: z.array(text) });
 const day = z.object({ employeeId: text.min(1), registration: text, date });
 const kind = z.enum(["WORK", "DUTY", "OFF", "ABSENCE", "HOLIDAY"]);
@@ -24,6 +25,7 @@ const previewSchema = z.object({
   missingEmployeeDetails: z.array(z.object({
     registration: text.min(1).max(60), name: text.min(1).max(160), needsSex: z.boolean(), needsAdmission: z.boolean(),
   }).refine(row => row.needsSex || row.needsAdmission)).max(250).optional(),
+  missingJourneyCodes: journeyCodes, creatableJourneyCodes: journeyCodes,
   counts: z.object({ addedPeople: count, updatedPeople: count, removedPeople: count, unchangedPeople: count, addedAbsenceDays: count, removedAbsenceDays: count, unchangedAbsenceDays: count, assignmentChanges: count, blockers: count }),
   effect: z.object({ nextStatus: z.literal("DRAFT"), needsRegeneration: z.boolean(), approvalInvalidated: z.boolean(), approvedPolicyVersionIdBefore: text.nullable(), approvedPolicyVersionIdAfter: text.nullable(), noChanges: z.literal(true).optional() }),
 });
@@ -45,6 +47,9 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
   const corrections = new Set(command.registrationCorrections?.map(({ line }) => line));
   const missing = p.missingRegistrations ?? [];
   const missingDetails = p.missingEmployeeDetails ?? [];
+  const missingJourneys = new Set(p.missingJourneyCodes ?? []);
+  const creatableJourneys = p.creatableJourneyCodes ?? [];
+  const journeyBlockers = p.blockers.filter(item => item.code === "SOURCE_JOURNEY_CODE").length;
   const unresolved = missing.some(row => !row.resolved);
   const people = new Map((workspace.input.employees ?? []).map(person => [person.id, person.registration]));
   const preservedAbsences = new Set((workspace.input.assignments ?? []).filter(day => day.kind === "ABSENCE").map(day => JSON.stringify([day.employeeId, day.date])));
@@ -56,6 +61,9 @@ export function validateImportPreview(value: unknown, command: ImportSyncCommand
     || missing.length > 0 && (p.purpose !== "EMPLOYEES" || !["FPRE136", "ESCALA_TEMPLATE"].includes(p.layout))
     || missingDetails.length > 0 && (p.purpose !== "EMPLOYEES" || !["FPRE136", "ESCALA_TEMPLATE"].includes(p.layout)
       || p.canApply || p.effect.noChanges || new Set(missingDetails.map(row => row.registration)).size !== missingDetails.length)
+    || p.missingJourneyCodes && (p.purpose !== "EMPLOYEES" || p.layout !== "FPRE136" || p.canApply || p.effect.noChanges
+      || missingJourneys.size !== p.missingJourneyCodes.length || missingJourneys.size !== journeyBlockers)
+    || new Set(creatableJourneys).size !== creatableJourneys.length || creatableJourneys.some(markings => !missingJourneys.has(markings))
     || new Set(missing.map(({ line }) => line)).size !== missing.length
     || missing.some(row => row.resolved && !corrections.has(row.line))
     || unresolved && n.removedPeople > 0

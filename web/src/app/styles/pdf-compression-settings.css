@@ -131,6 +131,11 @@
   display: none;
 }
 
+.pdf-compression-advanced > summary:focus-visible {
+  outline: 2px solid var(--app-action-blue);
+  outline-offset: -3px;
+}
+
 .pdf-compression-advanced > summary > span:first-child {
   display: flex;
   min-width: 0;
@@ -165,6 +170,12 @@
 
 .pdf-compression-advanced[open] .pdf-compression-advanced__state svg {
   transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-compression-advanced__state svg {
+    transition: none;
+  }
 }
 
 .pdf-compression-detected {
@@ -360,13 +371,12 @@
 .pdf-compression-summary {
   display: grid;
   gap: 0.2rem;
-  border-left: 3px solid var(--app-teal);
+  border: 1px solid var(--app-border);
   border-radius: 5px;
   background: color-mix(in srgb, var(--app-teal) 8%, transparent);
   padding: 0.65rem 0.75rem;
 }
 
 .pdf-compression-summary[data-method="LOSSLESS"] {
-  border-left-color: var(--app-action-blue);
   background: color-mix(in srgb, var(--app-action-blue) 8%, transparent);
 }

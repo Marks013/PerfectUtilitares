@@ -4,6 +4,62 @@ import { EscalaAccessProvider } from "./access-context";
 import { EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
 import { applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, type WorkforceImportPreview } from "./workforce-panel-client";
 
+const ui = vi.hoisted(() => {
+  type Control = { type?: string; disabled?: boolean; ref?: { current: { value: string; focus: () => void } | null };
+    onChange?: (event: { target: { files: File[] } }) => void; onSubmit?: (event: { preventDefault: () => void }) => Promise<void>;
+    missing?: string[]; creatable?: string[]; onCancel?: () => void; onClick?: () => void; "aria-label"?: string; children?: unknown };
+  const controls: { file?: Control; form?: Control; submit?: Control; journeyBlocker?: Control; create?: Control; confirmCreation?: Control } = {};
+  return { active: false, cursor: 0, refCursor: 0, state: [] as unknown[], refs: [] as { current: unknown }[], controls,
+    capture(element: unknown, value: unknown) {
+      if (!ui.active || !value || typeof value !== "object") return;
+      const props = value as Control;
+      if (element === "input" && props.type === "file") controls.file = props;
+      if (element === "form") controls.form = props;
+      if (element === "button" && props.type === "submit") controls.submit = props;
+      if (element === "button" && props["aria-label"]?.startsWith("Criar jornada de 08:24")) controls.create = props;
+      if (element === "button" && props.children === "Confirmar cadastro no catálogo") controls.confirmCreation = props;
+      if (props.missing && props.creatable && props.onCancel) controls.journeyBlocker = props;
+    },
+  };
+});
+vi.mock("react", async original => {
+  const actual = await original<typeof import("react")>();
+  return {
+    ...actual,
+    useState<T>(initial?: T | (() => T)) {
+      const real = actual.useState<T | undefined>(ui.active ? undefined : initial);
+      if (!ui.active) return real;
+      const slot = ui.cursor++;
+      if (!(slot in ui.state)) ui.state[slot] = typeof initial === "function" ? (initial as () => T)() : initial;
+      return [ui.state[slot] as T, (next: T | ((old: T) => T)) => {
+        ui.state[slot] = typeof next === "function" ? (next as (old: T) => T)(ui.state[slot] as T) : next;
+      }] as const;
+    },
+    useRef<T>(initial: T) {
+      const real = actual.useRef(initial);
+      if (!ui.active) return real;
+      const slot = ui.refCursor++;
+      ui.refs[slot] ??= { current: initial };
+      return ui.refs[slot];
+    },
+  };
+});
+vi.mock("react/jsx-runtime", async original => {
+  const actual = await original<typeof import("react/jsx-runtime")>();
+  const capture = (factory: typeof actual.jsx) => (...args: Parameters<typeof actual.jsx>) => {
+    ui.capture(args[0], args[1]);
+    return factory(...args);
+  };
+  return { ...actual, jsx: capture(actual.jsx), jsxs: capture(actual.jsxs) };
+});
+vi.mock("react/jsx-dev-runtime", async original => {
+  const actual = await original<typeof import("react/jsx-dev-runtime")>();
+  return { ...actual, jsxDEV: (...args: Parameters<typeof actual.jsxDEV>) => {
+    ui.capture(args[0], args[1]);
+    return actual.jsxDEV(...args);
+  } };
+});
+
 const signal = new AbortController().signal;
 const employee = { registration: "0007", name: "Pessoa A", sector: "Caixa", role: "Operador", activeFrom: "2026-12-01" };
 const person = { branchCode: "02", employee, dismissedFrom: null };
@@ -45,6 +101,100 @@ describe("workforce panel", () => {
     const recordsByBranch = [{ branchCode: "02", rowCount: 1, openRowCount: 1 }, { branchCode: "03", rowCount: 1, openRowCount: 0 }];
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, recordsByBranch, ignoredAttendanceRows: 3 } })));
     await expect(previewWorkforceImport(file, "ABSENCES", [], signal)).resolves.toMatchObject({ rowCount: 2, recordsByBranch, ignoredAttendanceRows: 3 });
+  });
+
+  it("permite cancelar a prévia de códigos sem gravar, limpa o arquivo e devolve o foco", async () => {
+    const regular = "08:00 12:00 13:00 17:24", partial = "07:00 13:00 00:00 00:00";
+    const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
+    const onChanged = vi.fn();
+    const fetch = vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, changed: false, canApply: false,
+      missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } }));
+    vi.stubGlobal("fetch", fetch);
+    function render() {
+      ui.cursor = 0; ui.refCursor = 0; ui.active = true;
+      for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
+      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>); }
+      finally { ui.active = false; }
+    }
+    render();
+    const input = { value: file.name, focus: vi.fn() };
+    const fileControl = ui.controls.file;
+    if (!fileControl?.ref || !fileControl.onChange) throw new Error("Campo de arquivo não encontrado");
+    fileControl.ref.current = input;
+    fileControl.onChange({ target: { files: [file] } });
+    render();
+    expect(ui.controls.submit?.disabled).toBe(false);
+    await ui.controls.form?.onSubmit?.({ preventDefault: vi.fn() });
+    const blocked = render();
+    expect(ui.controls.journeyBlocker).toMatchObject({ missing: [regular, partial], creatable: [regular], disabled: false });
+    expect(blocked).not.toContain("Nenhuma alteração encontrada");
+    expect(blocked).not.toContain("Importar todas as filiais do arquivo");
+    ui.controls.journeyBlocker?.onCancel?.();
+    expect(render()).not.toContain("Prévia da importação");
+    expect(ui.controls.submit?.disabled).toBe(true);
+    expect(input.value).toBe("");
+    expect(input.focus).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("cadastra as quatro marcações somente após confirmação e não aplica a importação", async () => {
+    const regular = "08:00 12:00 13:00 17:24", partial = "07:00 13:00 00:00 00:00";
+    const admin = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] } as const;
+    const onChanged = vi.fn();
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ preview: { ...preview, changed: false, canApply: false,
+      missingJourneyCodes: [regular, partial], creatableJourneyCodes: [regular] } }))
+      .mockResolvedValueOnce(Response.json({ code: 1500, markings: regular.split(" ") }, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    ui.state = []; ui.refs = [];
+    function render() {
+      ui.cursor = 0; ui.refCursor = 0; ui.active = true;
+      for (const key of Object.keys(ui.controls) as (keyof typeof ui.controls)[]) delete ui.controls[key];
+      try { return renderToStaticMarkup(<EscalaAccessProvider value={admin}><EscalaCompanyImports onChanged={onChanged} /></EscalaAccessProvider>); }
+      finally { ui.active = false; }
+    }
+    render();
+    ui.controls.file?.onChange?.({ target: { files: [file] } });
+    render();
+    await ui.controls.form?.onSubmit?.({ preventDefault: vi.fn() });
+    const blocked = render();
+    expect(blocked).toContain("07:00–13:00");
+    expect(ui.controls.create?.["aria-label"]).toContain("08:00–12:00 / 13:00–17:24");
+    ui.controls.create?.onClick?.();
+    expect(render()).toContain("mesmo se você cancelar a importação");
+    expect(fetch).toHaveBeenCalledOnce();
+    ui.controls.confirmCreation?.onClick?.();
+    await vi.waitFor(() => expect(render()).toContain("Código 1500 cadastrado"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toBe("/api/escalas/turnos");
+    expect(JSON.parse(String(fetch.mock.calls[1][1].body))).toEqual({ action: "CREATE_CATALOG", markings: regular.split(" ") });
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("preserva as marcações sem código na prévia e nunca envia a confirmação com pendências", async () => {
+    const missingJourneyCodes = ["08:00 12:00 13:00 17:24", "07:00 13:00 00:00 00:00"];
+    const creatableJourneyCodes = [missingJourneyCodes[0]];
+    const fetch = vi.fn().mockResolvedValue(Response.json({ preview: { ...preview, canApply: false, changed: false, missingJourneyCodes, creatableJourneyCodes } }));
+    vi.stubGlobal("fetch", fetch);
+    const blocked = await previewWorkforceImport(file, "EMPLOYEES", [], signal);
+    expect(blocked).toMatchObject({ canApply: false, missingJourneyCodes, creatableJourneyCodes });
+    expect(() => applyWorkforceImport(file, "EMPLOYEES", [], { ...blocked, canApply: true, changed: true }, signal))
+      .toThrow("Cadastre ou restaure os códigos faltantes");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("recusa um campo de marcações que mistura horário com dados livres", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      preview: { ...preview, missingJourneyCodes: ["08:00 12:00 13:00 registro não autorizado"] },
+    })));
+    await expect(previewWorkforceImport(file, "EMPLOYEES", [], signal)).rejects.toThrow("A resposta da base de pessoal não pôde ser conferida.");
+  });
+
+  it("recusa jornada oferecida para cadastro que não está na lista de pendências", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      preview: { ...preview, missingJourneyCodes: ["08:00 12:00 13:00 17:24"], creatableJourneyCodes: ["08:00 12:00 14:00 18:24"] },
+    })));
+    await expect(previewWorkforceImport(file, "EMPLOYEES", [], signal)).rejects.toThrow("A resposta da base de pessoal não pôde ser conferida.");
   });
 
   it("recebe as linhas e causas de um CSV recusado, descartando dados não usados pela interface", async () => {

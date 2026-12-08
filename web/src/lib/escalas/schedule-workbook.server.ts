@@ -38,16 +38,33 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
   const scopedBefore = { ...before, scheduleWorkbookDates: after.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: after.scheduleWorkbookLegacyPrefixOmitted };
   const validationOptions = { workbookReview: true };
+  const assignmentKey = (day: EscalaInput["assignments"][number]) => `${day.employeeId}\0${day.date}`;
+  const oldKinds = new Map(before.assignments.map(day => [assignmentKey(day), day.kind]));
   const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
-  const errors = new Map([...newDraftManualShiftIssues(before, after), ...validateEscala(after, validationOptions).issues]
+  const nextIssues = validateEscala(after, validationOptions).issues;
+  const newRotation = new Set(nextIssues.flatMap(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED"
+    && issue.severity === "ERROR" && issue.employeeId && !baseline.has(key(issue)) ? [issue.employeeId] : []));
+  const addedAbsences = newRotation.size ? after.assignments.filter(day => newRotation.has(day.employeeId)
+    && day.kind === "ABSENCE" && oldKinds.get(assignmentKey(day)) !== "ABSENCE") : [];
+  if (addedAbsences.length) {
+    // Compare rotating rests over the same weeks using the usual eligibility projection.
+    // Other rules, and staff without a newly reported pattern, keep the original baseline.
+    const absent = new Set(addedAbsences.map(assignmentKey));
+    const withAbsences = { ...scopedBefore, assignments: [
+      ...scopedBefore.assignments.filter(day => !absent.has(assignmentKey(day))), ...addedAbsences,
+    ] };
+    for (const issue of validateEscala(withAbsences, validationOptions).issues) {
+      if (issue.code === "VARIABLE_REST_PATTERN_FIXED" && issue.severity === "ERROR"
+        && issue.employeeId && newRotation.has(issue.employeeId)) baseline.add(key(issue));
+    }
+  }
+  const errors = new Map([...newDraftManualShiftIssues(before, after), ...nextIssues]
     .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
     // Team-wide conclusions depend on rows whose changes could not be interpreted.
     .filter(issue => !incomplete || issue.employeeId && lines.has(issue.employeeId))
     .map(issue => [key(issue), issue]));
   if (!errors.size) return;
   const rowsByLine = new Map(rows.map(row => [row.line, row]));
-  const assignmentKey = (day: EscalaInput["assignments"][number]) => `${day.employeeId}\0${day.date}`;
-  const oldKinds = new Map(before.assignments.map(day => [assignmentKey(day), day.kind]));
   const preservedMarks = new Map<string, WorkbookPreservedMark[]>();
   for (const day of after.assignments) {
     const line = lines.get(day.employeeId);

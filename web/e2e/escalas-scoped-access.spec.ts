@@ -7,7 +7,7 @@ import type { WorkforceImportPreview } from "../src/components/escalas/workforce
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
-import { downloadBytes, employeeCsv, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
+import { downloadBytes, employeeCsv, ensureSyntheticFpre136Clock, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 
 type OwnedScope = Awaited<ReturnType<typeof ownedAccountScope>>;
@@ -747,21 +747,27 @@ test("nominal operator configures branch generation and saves independent fixed 
   }
 });
 
-test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async ({ scenarioScope: scope }) => {
+test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async ({ scenarioScope: scope }, testInfo) => {
   const { admin, headers } = scope;
   const branch = "90", outsideBranch = "91", registration = "900090";
   const workforce = "/api/escalas/workforce";
   const prior = await admin.request.get(`${workforce}?branchCode=${branch}`);
   expect(prior.status()).toBe(200);
   const { sourceCompanyCode = "1" } = await prior.json() as { sourceCompanyCode?: string };
+  const shortClock = await ensureSyntheticFpre136Clock(admin, ["07:10", "11:10", "12:10", "15:30"]);
+  // The catalog outlives the tenant between retries; don't reuse the previously confirmed geometry.
+  const minute = 1 + testInfo.retry;
+  const part = (value: number) => String(value).padStart(2, "0");
+  const otherBranchMarks = [`10:${part(minute)}`, `14:${part(minute)}`, `15:${part(minute)}`, `19:${part(24 + minute)}`] as const;
+  const [otherIn, otherOut, otherReturn, otherEnd] = otherBranchMarks;
   const buffer = Buffer.from([
     `"${sourceCompanyCode}","-","Empresa sintética","Pág.:","1"`, '"Quadro de Horários"', '"","Nome","Cargo","Horário"',
     '"90.01 , FILIAL, Loja"', '"Horário:","101","-","Curto"',
     `"${registration}","-","Pessoa relógio nominal","Atendente","07:10","-","11:10","12:10","-","15:30"`,
     '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
     '"91.01 , FILIAL, Loja"', '"Horário:","102","-","Outra filial"',
-    '"900091","-","Pessoa da outra filial","Atendente","10:01","-","14:01","15:01","-","19:25"',
-    '"Sábado:","10:01","-","14:01","15:01","-","19:25"',
+    `"900091","-","Pessoa da outra filial","Atendente","${otherIn}","-","${otherOut}","${otherReturn}","-","${otherEnd}"`,
+    `"Sábado:","${otherIn}","-","${otherOut}","${otherReturn}","-","${otherEnd}"`,
   ].join("\r\n"), "utf8");
   const importWorkforce = (command: Record<string, unknown>) => admin.request.post(workforce, { headers, multipart: {
     command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, ...command }),
@@ -779,10 +785,21 @@ test("nominal clock search finds new company codes, refuses an incompatible work
     { branchCode: branch, registration, sex: "F", activeFrom: "2026-12-07" },
     { branchCode: outsideBranch, registration: "900091", sex: "F", activeFrom: "2020-01-01" },
   ];
+  const missingClock = await importWorkforce({ action: "IMPORT_PREVIEW", employeeDetails });
+  expect(missingClock.status()).toBe(200);
+  const { preview: missingReference } = await missingClock.json() as { preview: WorkforceImportPreview };
+  expect(missingReference).toMatchObject({ canApply: false, missingJourneyCodes: [otherBranchMarks.join(" ")],
+    creatableJourneyCodes: [otherBranchMarks.join(" ")] });
+  const refused = await importWorkforce({ action: "IMPORT_APPLY", expectedRevision: missingReference.revision,
+    impactHash: missingReference.impactHash, employeeDetails });
+  expect(refused.status()).toBe(422);
+  expect(await refused.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_JOURNEY_CODES_REQUIRED" } });
+
+  const otherBranchClock = await ensureSyntheticFpre136Clock(admin, otherBranchMarks);
   const importPreview = await importWorkforce({ action: "IMPORT_PREVIEW", employeeDetails });
   expect(importPreview.status()).toBe(200);
   const { preview: imported } = await importPreview.json() as { preview: WorkforceImportPreview };
-  expect(imported).toMatchObject({ branchCodes: [branch, outsideBranch], canApply: true });
+  expect(imported).toMatchObject({ branchCodes: [branch, outsideBranch], canApply: true, revision: missingReference.revision });
   expect((await importWorkforce({ action: "IMPORT_APPLY", expectedRevision: imported.revision, impactHash: imported.impactHash, employeeDetails })).status()).toBe(200);
 
   const clock = (id: string, start: number): EscalaInput["shifts"][number] => ({ id, name: id, segments: [
@@ -818,7 +835,6 @@ test("nominal clock search finds new company codes, refuses an incompatible work
     expect(entry.code).toBeGreaterThanOrEqual(1500);
     return entry;
   };
-  const shortClock = await createCode(["07:10", "11:10", "12:10", "15:30"]);
   const availableClock = await createCode(["08:33", "12:33", "13:33", "17:57"]);
   expect(availableClock.code).not.toBe(shortClock.code);
   const availableSegments = clock("candidate", 513).segments;
@@ -872,7 +888,8 @@ test("nominal clock search finds new company codes, refuses an incompatible work
       action: "APPLY_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id, effectiveFrom: "2026-12-08",
       catalogCode: shortClock.code, previewId: rejected.previewId, confirm: true,
     } })).status()).toBe(422);
-    expect((await searchFor("10:01")).entries).toEqual([]);
+    // A registered clock is global; access to the other branch and its assignments remains denied below.
+    expect((await searchFor(otherIn)).entries).toMatchObject([{ code: otherBranchClock.code, markings: otherBranchClock.markings }]);
     expect((await searchFor("09:17")).entries).toEqual([]);
     const uncoded = await page.request.post("/api/escalas/turnos", { headers, data: {
       action: "PREVIEW_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id,

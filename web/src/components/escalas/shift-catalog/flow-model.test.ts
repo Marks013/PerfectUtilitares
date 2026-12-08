@@ -202,4 +202,19 @@ describe("manifest and byte identity", () => {
     const rows = request.members.map(member => ({ ...member, registration: "0007", localShiftId: "s1", branchCode: "01", code: 1500, markings: entries[0].markings }));
     expect(() => confirmManifest({ ...manifest, rows, blockers: [], counts: { ...manifest.counts, includedEmployees: 2, includedCodes: 1, txt1Lines: 2, txt2Lines: 1, blockers: 0 } }, request)).toThrow(/duplicada/);
   });
+
+  it("does not require acknowledgment for unchanged rows and refuses an incomplete or overlapping partition", () => {
+    const member = { workspaceId: "a", employeeId: "alice", localShiftId: "s1" };
+    const unchanged = [{ workspaceId: "a", employeeId: "alice", registration: "0007", code: "0003" }];
+    const request: Extract<TurnoSelectionManifestRequest, { mode: "EMPLOYEES" }> = { selectionVersion: 2, mode: "EMPLOYEES",
+      year: 2026, month: 12, filters: emptyFilters(), sources: [{ workspaceId: "a", revision: 3 }], members: [member] };
+    const manifest: TurnoSelectionManifestDto = { selectionVersion: 2, mode: "EMPLOYEES", manifestId: "unchanged", selectionDigest: "a".repeat(64),
+      expiresAt: new Date(Date.now() + 60000).toISOString(), context: request, formats: TURNO_EMPLOYEE_EXPORT_FORMATS,
+      rows: [], omissions: [], blockers: [], unchanged,
+      counts: { found: 1, selected: 1, includedEmployees: 0, includedCodes: 0, txt1Lines: 0, txt2Lines: 0, omitted: 0, blockers: 0 } };
+    expect(expectedBytes(confirmManifest(manifest, request), "VINCULOS")).toHaveLength(0);
+    expect(() => confirmManifest({ ...manifest, unchanged: [] }, request)).toThrow();
+    expect(() => confirmManifest({ ...manifest, unchanged: [...unchanged, ...unchanged] }, request)).toThrow();
+    expect(() => confirmManifest({ ...manifest, unchanged: [{ ...unchanged[0], employeeId: "bob" }] }, request)).toThrow();
+  });
 });

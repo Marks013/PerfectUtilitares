@@ -2,6 +2,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "../types";
 import { dayOfWeek } from "../dates";
 import { shortFpre136Minutes } from "../eligibility";
 import type { TurnoClockMarks } from "./contracts";
+import type { TurnoPayrollComparison } from "./flow-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks } from "./domain";
 
 /** Undated files cannot represent two clock geometries for a single person. */
@@ -40,6 +41,28 @@ export function matchesImportedClockMarks(person: EscalaEmployee, marks: TurnoCl
   const saturday = readImportedClockMarks(source.saturday);
   const matchesSaturday = saturday !== null && markingKey(saturday) === key;
   return workedDates.every(date => dayOfWeek(date) === 5 ? matchesSaturday : matchesWeekday);
+}
+
+/** Compare the selected shift with the imported payroll reference, not with OFF/FE cells
+ * or with another proposed shift. A finished download is not proof of a payroll update. */
+export function importedPayrollComparison(person: EscalaEmployee, workedDates: readonly string[]): TurnoPayrollComparison | undefined {
+  const source = person.sourceSchedule;
+  if (source?.report !== "FPRE136" || !/^\d{1,10}$/.test(source.code)) return undefined;
+  const code = Number(source.code);
+  if (code < 1 || code > 2_147_483_647) return undefined;
+  const weekday = readImportedClockMarks(source.weekday);
+  const saturday = readImportedClockMarks(source.saturday);
+  const compareDates = workedDates.length ? workedDates.map(dayOfWeek) : [0];
+  const clocks = new Map<string, TurnoClockMarks>();
+  for (const day of compareDates) {
+    // A missing/zero Saturday describes no scheduled work, not a different clock.
+    // Compare a newly worked Saturday to the normal reference in that case.
+    const marks = day === 5 && !/^(?:00:00-00:00(?:\s*\/\s*00:00-00:00)?)?$/.test(source.saturday.trim())
+      ? saturday : weekday;
+    if (!marks) return undefined;
+    clocks.set(markingKey(marks), marks);
+  }
+  return { code: String(code).padStart(4, "0"), clocks: [...clocks].sort(([left], [right]) => left.localeCompare(right)).map(([, marks]) => marks) };
 }
 
 /** Guide a recorded partial journey to its own review; do not create a regular shift by inference. */

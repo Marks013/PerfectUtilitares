@@ -43,13 +43,17 @@ export type TurnoFlowPersonKey = z.infer<typeof personKey>;
 export type TurnoFlowFilters = z.infer<typeof filters>;
 export type TurnoSelectionOmission = TurnoFlowPersonKey & {
   registration: string;
-  reason: TurnoExportOmissionDto["reason"] | "REGISTRATION_MISSING" | "STALE_REFERENCE" | "AMBIGUOUS_REFERENCE";
+  reason: TurnoExportOmissionDto["reason"] | "REGISTRATION_MISSING" | "STALE_REFERENCE" | "AMBIGUOUS_REFERENCE"
+    | "PAYROLL_BASELINE_UNAVAILABLE" | "PAYROLL_BASELINE_CONFLICT";
 };
+export type TurnoUnchangedEmployee = TurnoFlowPersonKey & { registration: string; code: string };
+export type TurnoPayrollComparison = { code: string; clocks: TurnoCatalogEntryDto["markings"][] };
 export type TurnoSelectionBlocker = { reason: "DUPLICATE_REGISTRATION"; members: TurnoFlowPersonKey[]; message: string };
 export type TurnoEmployeeExportLine = TurnoFlowPersonKey & {
   registration: string; localShiftId: string; branchCode: string; code: number; markings: TurnoCatalogEntryDto["markings"];
   fromValidator?: true;
   validatorCodeText?: string;
+  previous?: TurnoPayrollComparison;
 };
 export const TURNO_CATALOG_EXPORT_FORMATS = ["TXT2", "CADASTRO"] as const;
 export const TURNO_EMPLOYEE_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
@@ -67,7 +71,7 @@ export type TurnoSelectionManifestDto = ManifestCommon & (
   | { mode: "CATALOG"; context: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }>;
       rows: TurnoCatalogEntryDto[]; omittedCatalogCodes?: number[]; formats: typeof TURNO_CATALOG_EXPORT_FORMATS }
   | { mode: "EMPLOYEES"; context: Extract<TurnoSelectionManifestRequest, { mode: "EMPLOYEES" }>;
-      rows: TurnoEmployeeExportLine[]; formats: typeof TURNO_EMPLOYEE_EXPORT_FORMATS }
+      rows: TurnoEmployeeExportLine[]; unchanged?: TurnoUnchangedEmployee[]; formats: typeof TURNO_EMPLOYEE_EXPORT_FORMATS }
 );
 
 export const turnoCatalogOptionsSchema = z.strictObject({

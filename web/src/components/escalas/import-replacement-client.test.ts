@@ -13,6 +13,19 @@ function preview(): ImportSyncPreview {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe("administrative replacement boundary", () => {
+  it("accepts structured FPRE136 clock blockers without treating them as permission to save", () => {
+    const markings = "08:00 12:00 13:00 17:24";
+    const p = preview(); p.canApply = false;
+    p.blockers = [{ code: "SOURCE_JOURNEY_CODE", message: "Ainda não tem código" }]; p.counts.blockers = 1;
+    expect(validateImportPreview(p, command, workspace).blockers).toHaveLength(1);
+    p.missingJourneyCodes = [markings]; p.creatableJourneyCodes = [markings];
+    expect(validateImportPreview(p, command, workspace)).toMatchObject({ missingJourneyCodes: [markings], creatableJourneyCodes: [markings] });
+    expect(() => validateImportPreview({ ...p, missingJourneyCodes: undefined }, command, workspace)).toThrow();
+    expect(() => validateImportPreview({ ...p, creatableJourneyCodes: ["08:01 12:00 13:00 17:24"] }, command, workspace)).toThrow();
+    expect(() => validateImportPreview({ ...p, layout: "ESCALA_TEMPLATE" }, command, workspace)).toThrow();
+    expect(() => validateImportPreview(p, { ...command, action: "APPLY_REPLACE", completeScopeConfirmed: true,
+      confirm: true, expectedImpactHash: p.expectedImpactHash }, workspace)).toThrow();
+  });
   it("keeps removals, textual identities, technical borders and approval consequences", () => {
     expect(validateImportPreview(preview(), command, workspace).impact.people.removed[0].registration).toBe("0007");
     expect(validateImportPreview(preview(), command, workspace).effect.approvalInvalidated).toBe(true);

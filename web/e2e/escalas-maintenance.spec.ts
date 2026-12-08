@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { applyReplacement, downloadBytes, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
+import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
@@ -275,6 +275,8 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
     rows.push(["Sábado:", zero ? "00:00" : "07:00", "-", zero ? "00:00" : "11:00", zero || short ? "00:00" : "13:00", "-", zero || short ? "00:00" : "16:20", zero ? "00:00" : "07:00", "0026"]);
   }
   const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\r\n");
+  await ensureSyntheticFpre136Clock(page, ["07:00", "11:00", "13:00", "16:20"]);
+  await ensureSyntheticFpre136Clock(page, ["07:00", "11:00", "00:00", "00:00"]);
   await page.locator('button[aria-controls="escala-area-team"]').click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136-sintetico.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });

@@ -9,8 +9,10 @@ import { buildEscalaApprovedPolicy } from "./approved-policy";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "./import-sync-contracts";
 const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), workspace: vi.fn(), update: vi.fn(), revision: vi.fn(), audit: vi.fn(), importSeed: vi.fn(), policy: vi.fn(), guard: vi.fn(), revisionRead: vi.fn(), approval: vi.fn() }));
 const legacy = vi.hoisted(() => ({ escalaWorkforce: { findUnique: async () => null } }));
+const catalogs = vi.hoisted(() => ({ escalaPayrollShiftReference: { findMany: vi.fn() }, globalShiftCatalogEntry: { findMany: vi.fn() } }));
+const acquire = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: {
-  ...legacy,
+  ...legacy, ...catalogs,
   user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
   escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
   auditLog: { create: mocks.audit }, $transaction: mocks.transaction,
@@ -30,10 +32,11 @@ const absenceFile = (registration = "0002", start = "03/12/2026", end = "03/12/2
   "Período,01/12/2026,a,31/12/2026", "Empresa,Tipo,Cadastro,Nome,Função,Admissão,Afastamento,CID,Situação,Término,Dias",
   ["1", "1", registration, "PRIVATE-NAME", "PRIVATE-ROLE", "01/01/2020", start, "PRIVATE-CID", "PRIVATE-MEDICAL", "2", "Afastamento", end, "999"].join(","), extra,
 ].filter(Boolean).join("\n"));
-function fpreSection(company: string, page: number, registration: string, withContext = true) {
+function fpreSection(company: string, page: number, registration: string, withContext = true,
+  [firstIn, firstOut, secondIn, secondOut]: readonly [string, string, string, string] = ["08:00", "12:00", "13:00", "17:24"]) {
   return [[company, "-", "Empresa", "Pág.:", String(page)], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
     ...(withContext ? [["02.01 , FILIAL, Loja"], ["Horário:", "0026", "-", "Diurno"]] : []),
-    [registration, "-", "Pessoa", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:24"], ["Sábado:", "08:00", "-", "12:00", "13:00", "-", "17:24"]];
+    [registration, "-", "Pessoa", "Operador", firstIn, "-", firstOut, secondIn, "-", secondOut], ["Sábado:", firstIn, "-", firstOut, secondIn, "-", secondOut]];
 }
 const fpreFile = (rows: string[][]) => file(rows.map(row => row.map(cell => JSON.stringify(cell)).join(",")).join("\n"));
 function initial(): EscalaInput {
@@ -59,6 +62,11 @@ beforeEach(() => {
   value = initial(); revision = 1; revisions = []; audits = []; fail = null; beforeTransaction = undefined; afterTransaction = undefined; approvalId = null; workspaceStatus = "DRAFT";
   mocks.guard.mockResolvedValue({ ok: true, actor }); mocks.user.mockImplementation(async () => user());
   mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY", version: 1 });
+  acquire.mockResolvedValue(1);
+  catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([]);
+  catalogs.globalShiftCatalogEntry.findMany.mockImplementation(async ({ where }) => [
+    { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
+  ].filter(row => where.OR.some((marks: Record<string, number>) => Object.entries(marks).every(([key, value]) => row[key as keyof typeof row] === value))));
   mocks.workspace.mockImplementation(async ({ where }) => where.id === "w1" && where.tenantId === "tenant" && (where.revision === undefined || where.revision === revision)
     ? { id: "w1", tenantId: "tenant", revision, status: workspaceStatus, branchCode: "02", branchName: "Filial", startDate: value.startDate, endDate: value.endDate, updatedAt: new Date("2026-11-01") } : null);
   mocks.revisionRead.mockImplementation(async () => ({ input: structuredClone(value), revision, status: workspaceStatus, approvedPolicyVersionId: approvalId, createdAt: new Date("2026-11-01") }));
@@ -68,8 +76,8 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async callback => {
     beforeTransaction?.();
     const snapshot = structuredClone({ value, revision, revisions, audits, workspaceStatus });
-    const tx = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead }, auditLog: { create: mocks.audit }, escalaImportedTeam: { upsert: mocks.importSeed }, escalaBranchPolicyVersion: { findFirst: mocks.approval }, $executeRaw: async () => 1, $queryRaw: async () => [] };
-    try { const result = await callback({ ...tx, ...legacy }); afterTransaction?.(); return result; }
+    const tx = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead }, auditLog: { create: mocks.audit }, escalaImportedTeam: { upsert: mocks.importSeed }, escalaBranchPolicyVersion: { findFirst: mocks.approval }, $executeRaw: acquire, $queryRaw: async () => [] };
+    try { const result = await callback({ ...tx, ...legacy, ...catalogs }); afterTransaction?.(); return result; }
     catch (error) { ({ value, revision, revisions, audits, workspaceStatus } = snapshot); throw error; }
   });
 });
@@ -83,6 +91,55 @@ async function http(settings: ImportSyncCommand | Record<string, unknown>, sourc
   return POST(new Request("http://localhost/api/escalas/import", { method: "POST", headers: { origin: "http://localhost" }, body }));
 }
 describe("administrative replacement with real service and authorization", () => {
+  it("blocks one missing official code per clock and keeps the existing roster unchanged", async () => {
+    value = december();
+    value.assignments = [{ employeeId: "e2", date: "2026-12-01", kind: "OFF", locked: true }];
+    const before = structuredClone(value), settings = decemberCommand();
+    const marks = ["07:00", "13:00", "00:00", "00:00"] as const;
+    const source = fpreFile([...fpreSection("1", 1, "0001", true, marks), ...fpreSection("1", 2, "0002", false, marks)]);
+    const reviewed = await http(settings, source);
+    expect(reviewed.status).toBe(200);
+    const { preview } = await reviewed.json() as { preview: ImportSyncPreview };
+    expect(preview).toMatchObject({ canApply: false, blockers: [{ code: "SOURCE_JOURNEY_CODE", message: expect.stringContaining("07:00") }] });
+    const denied = await http({ ...settings, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
+    expect(denied.status).toBe(422);
+    expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_IMPORT_BLOCKED" } });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(acquire).not.toHaveBeenCalled();
+    expect(value).toEqual(before);
+    expect(revisions).toEqual([]);
+    expect(mocks.importSeed).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the approved official code under the catalog lock and rejects a changed code before writing", async () => {
+    value = december();
+    value.assignments = [{ employeeId: "e2", date: "2026-12-01", kind: "OFF", locked: true }];
+    const before = structuredClone(value), settings = decemberCommand();
+    const marks = ["07:00", "13:00", "00:00", "00:00"] as const;
+    const source = fpreFile([...fpreSection("1", 1, "0001", true, marks), ...fpreSection("1", 2, "0002", false, marks)]);
+    catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 993, markings: marks.join(" ") }]);
+    const preview = await previewAdminImport(actor, settings, source);
+    expect(preview).toMatchObject({ canApply: true, blockers: [] });
+    expect(acquire).not.toHaveBeenCalled();
+    beforeTransaction = () => catalogs.escalaPayrollShiftReference.findMany.mockImplementation(async () => {
+      expect(acquire.mock.calls.slice(0, 2).map(([, key]) => key)).toEqual(["escala-access:tenant", "escalas-shift-catalog:global"]);
+      return [{ code: 994, markings: marks.join(" ") }];
+    });
+    await expect(apply(settings, source, preview)).rejects.toMatchObject({ code: "ESCALA_IMPORT_STALE_IMPACT" });
+    expect(value).toEqual(before);
+    expect(revisions).toEqual([]);
+    expect(audits).toEqual([]);
+    expect(mocks.importSeed).not.toHaveBeenCalled();
+
+    beforeTransaction = undefined;
+    catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 994, markings: marks.join(" ") }]);
+    const result = await apply(settings, source);
+    expect(result.workspace.input.assignments).toEqual(before.assignments);
+    expect(result.workspace.input.employees[0].sourceSchedule).toMatchObject({ code: "0026", weekday: "07:00-13:00 / 00:00-00:00" });
+    expect(value.employees.every(person => !person.manualShiftOverrides)).toBe(true);
+    expect(revisions).toHaveLength(1);
+    expect(mocks.importSeed).toHaveBeenCalledOnce();
+  });
   it("requests a missing FPRE136 identity by physical line, rechecks it on APPLY, and never rewrites an identical file", async () => {
     value = december();
     const settings = decemberCommand();
@@ -428,7 +485,8 @@ describe("administrative replacement with real service and authorization", () =>
     value.assignments = [{ employeeId: "e2", date: "2026-12-01", kind: "WORK", shiftId: "day" }];
     const previous = structuredClone(value.assignments);
     const rows = fpreSection("1", 1, "0002");
-    rows[5][9] = "16:00";
+    rows[5][9] = "16:20";
+    catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 26, markings: "08:00 12:00 13:00 16:20" }]);
     const result = await apply(decemberCommand(), fpreFile(rows));
     expect(result.summary.impact.references).toHaveLength(1);
     expect(result.workspace.input.assignments).toEqual(previous);

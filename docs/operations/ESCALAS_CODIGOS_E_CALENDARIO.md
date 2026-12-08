@@ -10,6 +10,12 @@ Este procedimento complementa [Release e recuperação](RELEASE_AND_RECOVERY.md)
 - Códigos já registrados na folha, copiados ou fornecidos pela administração, são destinados ao arquivo de atualização de horários, não ao de cadastro de jornadas. Uma verificação em leitura não deve emitir arquivos finais nem fechar o catálogo.
 - Compare rascunhos, por filial, competência e revisão, antes e depois da operação autorizada. Compare as marcações completas, vigências, atribuições, bloqueios, afastamentos, folgas e feriados. O resultado da conciliação deve mudar só a identificação aplicável; não use Solver, importação substitutiva nem remoção de revisões para esse fim. Preserve publicações e historize o antes/depois dos códigos sem dados de pessoas.
 
+## Conferir o que vai para a folha
+
+Na área **Turnos e arquivos de integração**, a prévia separa **Alterados**, **Sem mudança** e **Pendências**. A comparação usa o último FPRE136 da Base Global; se a matrícula não constar ali, usa a referência FPRE136 guardada no rascunho. Uma matrícula sem referência válida ou com marcações conflitantes para o mesmo código fica em Pendências. **Selecionar todos** não inclui nos arquivos pessoas sem mudança nem pessoas com pendências.
+
+Uma jornada reduzida alterada com código já cadastrado segue apenas em **Vínculos**. Uma nova jornada de 08:24 pode precisar de **Cadastro** antes de **Vínculos**. Não use folga, afastamento ou feriado como prova de troca. Se outro FPRE136 mudar a comparação depois da prévia, refaça a conferência antes de baixar. Baixar o TXT não é prova de recebimento pela folha.
+
 ## Cópia dos códigos da folha
 
 Na administração de turnos, abra **Importar códigos da folha para Escalas**. A prévia lista novos registros, registros já salvos e conflitos. Confirme a cópia só depois de conferir os códigos que serão gravados. Para códigos oficiais ausentes da origem, informe uma linha no formato `código; entrada saída`; use quatro marcações se houver intervalo. Para incluí-los sem ler o Validador, desmarque **Incluir códigos atuais do Validador**.

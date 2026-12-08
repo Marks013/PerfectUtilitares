@@ -3,8 +3,9 @@ import type { EscalaActor } from "@/lib/escalas/access";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { POST } from "@/app/api/escalas/import/route";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "@/lib/escalas/import-sync-contracts";
-const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), workspace: vi.fn(), update: vi.fn(), revision: vi.fn(), audit: vi.fn(), importSeed: vi.fn(), policy: vi.fn(), guard: vi.fn(), revisionRead: vi.fn(), approval: vi.fn() }));
-const legacy = vi.hoisted(() => ({ escalaWorkforce: { findUnique: async () => null } }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), workspace: vi.fn(), update: vi.fn(), revision: vi.fn(), audit: vi.fn(), importSeed: vi.fn(), policy: vi.fn(), guard: vi.fn(), revisionRead: vi.fn(), approval: vi.fn(), catalog: vi.fn() }));
+const legacy = vi.hoisted(() => ({ escalaWorkforce: { findUnique: async () => null }, globalShiftCatalogEntry: { findMany: mocks.catalog },
+  escalaPayrollShiftReference: { findMany: async () => [] } }));
 vi.mock("@/lib/prisma", () => ({ prisma: {
   ...legacy,
   user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
@@ -46,6 +47,7 @@ beforeEach(() => {
   value = initial(); revision = 1; revisions = []; audits = []; fail = null; beforeTransaction = undefined; afterTransaction = undefined; approvalId = null; workspaceStatus = "DRAFT";
   mocks.guard.mockResolvedValue({ ok: true, actor }); mocks.user.mockImplementation(async () => user());
   mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY", version: 1 });
+  mocks.catalog.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: null }]);
   mocks.workspace.mockImplementation(async ({ where }) => where.id === "w1" && where.tenantId === "tenant" && (where.revision === undefined || where.revision === revision)
     ? { id: "w1", tenantId: "tenant", revision, status: workspaceStatus, branchCode: "02", branchName: "Filial", startDate: value.startDate, endDate: value.endDate, updatedAt: new Date("2026-11-01") } : null);
   mocks.revisionRead.mockImplementation(async () => ({ input: structuredClone(value), revision, status: workspaceStatus, approvedPolicyVersionId: approvalId, createdAt: new Date("2026-11-01") }));
@@ -81,6 +83,20 @@ beforeEach(() => {
 const upload = (source: ReturnType<typeof file>) => new File([new Uint8Array(source.buffer)], "source.csv", { type: "text/csv" });
 const signal = () => new AbortController().signal;
 describe("real import client to real route/service boundary", () => {
+  it("offers a missing valid 08:24 clock in FPRE136 without allowing the import to write", async () => {
+    mocks.catalog.mockResolvedValue([]);
+    const source = upload(fpreFile(fpreSection("1", 1, "0002"))), workspace = await getEscala(actor, "w1"), settings = command();
+    const result = await requestImportReplacement(source, settings, workspace, signal());
+    if (!("preview" in result)) throw Error("Missing real preview");
+    const markings = "08:00 12:00 13:00 17:24";
+    expect(result.preview).toMatchObject({ layout: "FPRE136", canApply: false,
+      missingJourneyCodes: [markings], creatableJourneyCodes: [markings],
+      blockers: expect.arrayContaining([expect.objectContaining({ code: "SOURCE_JOURNEY_CODE" })]) });
+    await expect(requestImportReplacement(source, { ...settings, action: "APPLY_REPLACE", completeScopeConfirmed: true,
+      confirm: true, expectedImpactHash: result.preview.expectedImpactHash }, workspace, signal())).rejects.toThrow();
+    expect(calls.map(call => call.status)).toEqual([200, 422]);
+    expect(revision).toBe(1); expect(revisions).toHaveLength(0); expect(audits).toHaveLength(0);
+  });
   it("requires the missing fields of new people in a contiguous FPRE136 and accepts the reviewed result", async () => {
     const source = upload(fpreFile([...fpreSection("1", 1, "0002"), ...fpreSection("1", 2, "0003")])), workspace = await getEscala(actor, "w1"), settings = command();
     const pending = await requestImportReplacement(source, settings, workspace, signal());
