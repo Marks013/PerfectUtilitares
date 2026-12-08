@@ -161,16 +161,19 @@ class SolverTests(unittest.TestCase):
         person["planningFuture"] = [{"employeeId": person["id"], "date": "2026-11-09", "kind": "DUTY"}]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
-    def test_consecutive_boundary_pair_does_not_authorize_three_variable_rests(self):
+    def test_consecutive_boundary_pair_can_join_exactly_three_offs_between_weeks(self):
         data = fixture(40)
         person = data["employees"][0]
         make_untimed(person)
         person["offPattern"] = "CONSECUTIVE"
         person["planningFuture"] = [{"employeeId": person["id"], "date": "2026-11-09", "kind": "OFF"},
                                      {"employeeId": person["id"], "date": "2026-11-10", "kind": "DUTY"}]
-        # Prior Saturday/Sunday OFF plus mandatory next Monday OFF leave no
-        # two-rest weekly pair without creating a three-OFF boundary block.
-        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+        # The weekly pair is still required. It may adjoin known OFFs before or after the horizon.
+        result = solve(data)
+        self.assert_feasible(result)
+        rests = {item['date'] for item in result['assignments'] if item['kind'] == 'OFF'}
+        self.assertEqual(len(rests), 2)
+        self.assertTrue('2026-11-02' in rests or {'2026-11-07', '2026-11-08'} <= rests)
 
     def test_first_future_consecutive_rest_preserves_its_current_neighbor(self):
         data = fixture(40)

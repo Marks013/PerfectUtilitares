@@ -85,10 +85,18 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (!preserved && record.kind === "OFF" && !closedDates.has(record.date) && dayOfWeek(record.date) === 5 && isActive(person, record.date) && !outsideWorkbook(record.date))
       issue("SATURDAY_REST_FORBIDDEN", "A sugestão automática não pode criar uma folga comum de sábado. As folgas fixas ou bloqueadas já definidas são preservadas.", record.date);
   }
-  if (!fixedWeekend && enforceRestSpacing) for (const date of regularRestQuality(input, person, current, restProtection?.lockedDays).longWindows.filter(date => !outsideWorkbook(date))) {
-    // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.
-    const end = addDays(date, 2);
-    issue("CONSECUTIVE_REST_LIMIT", `Há três folgas comuns seguidas, de ${formatDate(date)} a ${formatDate(end)}. O limite da distribuição é de duas seguidas.`, date, (input.restRulesVersion ?? 0) >= 1 ? "ERROR" : "WARNING", { periodEnd: end });
+  if (!fixedWeekend && enforceRestSpacing) {
+    const { longWindows, boundaryTriples } = regularRestQuality(input, person, current, restProtection?.lockedDays);
+    const overlapsWorkbook = (date: string) => [date, addDays(date, 1), addDays(date, 2)].some(day => !outsideWorkbook(day));
+    for (const date of longWindows.filter(overlapsWorkbook)) {
+      // Historical drafts stay readable/exportable; every newly generated proposal adopts this criterion.
+      const end = addDays(date, 2);
+      issue("CONSECUTIVE_REST_LIMIT", `Há três folgas comuns seguidas, de ${formatDate(date)} a ${formatDate(end)}. Só uma sequência de exatamente três na virada da semana pode ser aceita.`, date, (input.restRulesVersion ?? 0) >= 1 ? "ERROR" : "WARNING", { periodEnd: end });
+    }
+    for (const date of boundaryTriples.filter(overlapsWorkbook)) {
+      const end = addDays(date, 2);
+      issue("CONSECUTIVE_REST_WEEK_BOUNDARY", `Há três folgas comuns seguidas, de ${formatDate(date)} a ${formatDate(end)}, divididas entre duas semanas. Este aviso não impede a aprovação ou publicação.`, date, "WARNING", { periodEnd: end });
+    }
   }
   if (!untimed && !person.shiftIds.length) issue("EMPLOYEE_SHIFT_PENDING", "Nenhum horário de planejamento definido. Use a configuração em lote da filial ou mantenha este registro fora da geração.", undefined, "PENDING");
   if (person.scheduleMode === "MISSING") issue("MISSING_SCHEDULE", "Horário não informado: presença e folgas podem ser simuladas, mas horas, intervalos e cobertura horária não foram verificados. Informe um horário ou confirme explicitamente o modo sem controle de horário antes da publicação.", undefined, "PENDING");

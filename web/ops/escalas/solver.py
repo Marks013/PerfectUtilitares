@@ -1511,20 +1511,25 @@ def _variable_rest_streaks(model, person, dates, off, prior, active, baseline, p
     pid = person['id']
     active_set = set(active) - set(policy.get('_workbookHistoryDates', ()))
     closed_holidays = paid_holiday_dates(policy)
-    first = (date.fromisoformat(dates[0]) - timedelta(days=2)).isoformat()
-    last = (date.fromisoformat(dates[-1]) + timedelta(days=2)).isoformat()
+    first = (date.fromisoformat(dates[0]) - timedelta(days=3)).isoformat()
+    last = (date.fromisoformat(dates[-1]) + timedelta(days=3)).isoformat()
     timeline = days_between(first, last)
-    for index in range(2, len(timeline)):
-        window = timeline[index - 2:index + 1]
-        mutable = [day for day in window if day in active_set and (pid, day) in off
-                   and day not in policy['closedDates'] and day not in closed_holidays
-                   and baseline.get((pid, day), {}).get('kind') not in ('ABSENCE', 'HOLIDAY')
-                   and not baseline.get((pid, day), {}).get('locked')
-                   and date.fromisoformat(day).weekday() not in person['fixedOffDays']]
-        if not mutable:
-            continue  # Fully imposed OFFs and historical-only windows remain intact.
-        terms = [off.get((pid, day), int(prior.get(day, {}).get('kind') == 'OFF')) for day in window]
-        model.add(sum(terms) <= 2)
+    calendar = {'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')}
+    week_for = [planning_week_start(day, calendar) for day in timeline]
+    closed = set(policy['closedDates']) | closed_holidays
+    mutable = {day for day in active_set if (pid, day) in off and day not in closed
+               and baseline.get((pid, day), {}).get('kind') not in ('ABSENCE', 'HOLIDAY')
+               and not baseline.get((pid, day), {}).get('locked')
+               and date.fromisoformat(day).weekday() not in person['fixedOffDays']}
+    terms = [off.get((pid, day), int(prior.get(day, {}).get('kind') == 'OFF')) for day in timeline]
+    for end in range(2, len(timeline)):
+        for length in (3, 4):
+            start = end - length + 1
+            if start < 0 or (week_for[start] == week_for[end]) != (length == 3):
+                continue  # Three permitted only across two weeks; four are never newly allowed.
+            if mutable.isdisjoint(timeline[start:end + 1]):
+                continue  # Fully imposed OFFs and historical-only windows remain intact.
+            model.add(sum(terms[start:end + 1]) <= length - 1)
 
 
 def _streaks(model, person, dates, work, off, prior, active, policy, baseline=None):

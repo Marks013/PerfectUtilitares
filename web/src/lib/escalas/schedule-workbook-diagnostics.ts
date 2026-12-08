@@ -6,6 +6,7 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   FIVE_BY_TWO: { source: "FILE", title: "Distribuição da semana 5×2", action: "Confira os dias de trabalho e as folgas da semana. Marque F nos dias de folga regular e mantenha FE no feriado fechado." },
   WORK_STREAK: { source: "FILE", title: "Dias de trabalho seguidos", action: "Coloque uma folga antes de atingir o limite e confira o total de trabalho e folgas da semana." },
   CONSECUTIVE_REST_LIMIT: { source: "FILE", title: "Folgas comuns seguidas", action: "Redistribua uma das folgas comuns para outro dia da semana. Preserve feriados, afastamentos e dias bloqueados." },
+  CONSECUTIVE_REST_WEEK_BOUNDARY: { source: "RULE", title: "Três folgas na virada da semana", action: "Confira se a equipe fica bem distribuída nessas datas. Se estiver adequada, não é preciso mudar a planilha." },
   CONSECUTIVE_OFF: { source: "RULE", title: "Folgas precisam ficar juntas", action: "Coloque as folgas lado a lado se essa regra foi configurada para a pessoa." },
   SUNDAY_ROTATION: { source: "RULE", title: "Domingos trabalhados seguidos", action: "Confira os domingos indicados e coloque uma folga em um dos domingos editáveis, conforme o cadastro." },
   STORE_CLOSING_EXCEEDED: { source: "RULE", title: "Saída depois do fechamento", action: "Ajuste a coluna “Horário proposto” para encerrar até o fechamento, mantendo a carga de trabalho e o intervalo exigidos." },
@@ -68,7 +69,7 @@ function compactConflicts(issues: EscalaIssue[]): EscalaIssue[] {
       if (previous?.date && previous.periodEnd && issue.date <= previous.periodEnd && index !== undefined) {
         const end = previous.periodEnd > issue.periodEnd ? previous.periodEnd : issue.periodEnd;
         const count = dateRange(previous.date, end).length;
-        compact[index] = { ...previous, periodEnd: end, message: `Há ${count} folgas comuns seguidas, de ${dateLabel(previous.date)} a ${dateLabel(end)}. O limite da distribuição é de duas seguidas.` };
+        compact[index] = { ...previous, periodEnd: end, message: `Há ${count} folgas comuns seguidas, de ${dateLabel(previous.date)} a ${dateLabel(end)}. A exceção vale só para uma sequência de exatamente três na virada da semana.` };
         continue;
       }
       lastRestWindow.set(issue.employeeId, compact.length);

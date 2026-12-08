@@ -69,6 +69,8 @@ function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType
   const people = new Map(input.employees.map(person => [person.id, person]));
   const assessment = validateSavedEscala(input).issues;
   const coverage = assessment.filter(isInformationalCoverageIssue);
+  const boundaryRests = assessment.filter(issue => issue.code === "CONSECUTIVE_REST_WEEK_BOUNDARY"
+    && issue.employeeId !== undefined && lines.has(issue.employeeId));
   const issues = assessment.filter(issue => issue.severity !== "WARNING").map(issue => {
     if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
     const person = people.get(issue.employeeId);
@@ -77,6 +79,7 @@ function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType
   return {
     publicationIssues: issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined,
     coverageWarnings: coverage.length ? scheduleWorkbookConflictDetails(input, coverage, lines) : undefined,
+    restBoundaryWarnings: boundaryRests.length ? scheduleWorkbookConflictDetails(input, boundaryRests, lines) : undefined,
   };
 }
 

@@ -13,15 +13,15 @@ function fixture() {
 }
 
 describe("regular variable rest spacing", () => {
-  it("finds Sunday/Monday/Tuesday across a weekly boundary", () => {
+  it("blocks Sunday/Monday/Tuesday within a Sunday-start week", () => {
     const { input, person } = fixture();
-    expect(regularRestQuality(input, person)).toEqual({ adjacentPairs: 2, longWindows: ["2026-11-08"] });
+    expect(regularRestQuality(input, person)).toEqual({ adjacentPairs: 2, longWindows: ["2026-11-08"], boundaryTriples: [] });
     expect(validateEscala(input).issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT" && issue.severity === "ERROR")).toBe(true);
   });
   it.each(["ABSENCE", "HOLIDAY", "DUTY"] as const)("does not turn %s into an ordinary rest", kind => {
     const { input, person } = fixture();
     input.assignments = input.assignments.map(record => record.date === "2026-11-09" ? { ...record, kind } : record);
-    expect(regularRestQuality(input, person)).toEqual({ adjacentPairs: 0, longWindows: [] });
+    expect(regularRestQuality(input, person)).toEqual({ adjacentPairs: 0, longWindows: [], boundaryTriples: [] });
   });
   it("preserves an entirely locked window but rejects an avoidable unlocked third day", () => {
     const { input, person } = fixture();
@@ -44,7 +44,7 @@ describe("regular variable rest spacing", () => {
   it("does not rewrite an explicitly fixed rest arrangement", () => {
     const { input, person } = fixture();
     person.offMode = "MIXED"; person.fixedOffDays = [0];
-    expect(regularRestQuality(input, person)).toEqual({ adjacentPairs: 0, longWindows: [] });
+    expect(regularRestQuality(input, person)).toEqual({ adjacentPairs: 0, longWindows: [], boundaryTriples: [] });
   });
   it("allows a requested pair but not three automatic rests", () => {
     const { input, person } = fixture(); person.offPattern = "CONSECUTIVE";
@@ -54,5 +54,36 @@ describe("regular variable rest spacing", () => {
   it("does not apply a new planning criterion to a published snapshot", () => {
     const { input } = fixture();
     expect(validateEscala(input, { publishedSnapshot: true }).issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")).toBe(false);
+  });
+
+  it.each([
+    ["2026-12-25", "2026-12-26", "2026-12-27"], ["2026-12-26", "2026-12-27", "2026-12-28"],
+  ])("warns without blocking exactly three OFF across the Sunday boundary (%s to %s and %s)", (first, second, third) => {
+    const { person } = fixture(), input = newInput("02", "Teste", "2026-12", 42);
+    input.restRulesVersion = 3;
+    input.employees = [person];
+    input.assignments = [first, second, third].map(date => ({ employeeId: person.id, date, kind: "OFF" }));
+    input.scheduleWorkbookDates = [third];
+    expect(regularRestQuality(input, person)).toMatchObject({ longWindows: [], boundaryTriples: [first] });
+    const result = validateEscala(input, { workbookReview: true });
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "CONSECUTIVE_REST_WEEK_BOUNDARY", severity: "WARNING", date: first, periodEnd: third }));
+    expect(result.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")).toBe(false);
+    expect(validateEscala(input, { publishedSnapshot: true }).issues.some(issue => issue.code === "CONSECUTIVE_REST_WEEK_BOUNDARY")).toBe(false);
+  });
+
+  it("does not use a locked triple to admit a fourth day across the boundary", () => {
+    const { input, person } = fixture();
+    input.assignments = ["2026-11-06", "2026-11-07", "2026-11-08", "2026-11-09"].map((date, i) =>
+      ({ employeeId: person.id, date, kind: "OFF", locked: i !== 3 }));
+    const quality = regularRestQuality(input, person);
+    expect(quality.boundaryTriples).toEqual([]);
+    expect(quality.longWindows).not.toHaveLength(0);
+    expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "CONSECUTIVE_REST_LIMIT", severity: "ERROR" }));
+  });
+
+  it("uses the actual week convention instead of treating every Sunday as a boundary", () => {
+    const { input, person } = fixture();
+    input.planningWeekStartsOn = "MONDAY";
+    expect(regularRestQuality(input, person)).toMatchObject({ longWindows: [], boundaryTriples: ["2026-11-08"] });
   });
 });

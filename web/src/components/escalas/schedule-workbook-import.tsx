@@ -433,14 +433,15 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         const coverage = optionalDiagnostics.safeParse(result.preview.coverageWarnings);
         const markings = optionalDiagnostics.safeParse(result.preview.markingWarnings);
         const holidayRests = optionalDiagnostics.safeParse(result.preview.holidayRestWarnings);
+        const boundaryRests = optionalDiagnostics.safeParse(result.preview.restBoundaryWarnings);
         const absences = optionalDiagnostics.safeParse(result.preview.absenceWarnings);
         const missingPeople = optionalDiagnostics.safeParse(result.preview.missingPeopleWarnings);
-        if (!issues.success || !coverage.success || !markings.success || !holidayRests.success || !absences.success || !missingPeople.success) {
+        if (!issues.success || !coverage.success || !markings.success || !holidayRests.success || !boundaryRests.success || !absences.success || !missingPeople.success) {
           setError({ message: "Não foi possível mostrar os avisos. Clique em “Conferir mudanças” para tentar novamente." });
           return;
         }
         setPreview({ ...result.preview, publicationIssues: issues.data, coverageWarnings: coverage.data,
-          markingWarnings: markings.data, holidayRestWarnings: holidayRests.data, absenceWarnings: absences.data,
+          markingWarnings: markings.data, holidayRestWarnings: holidayRests.data, restBoundaryWarnings: boundaryRests.data, absenceWarnings: absences.data,
           missingPeopleWarnings: missingPeople.data });
       } else if (result?.workspace?.id === workspace.id && result.workspace.revision === workspace.revision + 1) {
         setCompleted(true); setPreview(undefined); setAbsenceReview(undefined); setAbsenceDrafts({}); onApplied();
@@ -529,6 +530,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         </div>}
         {preview.markingWarnings && <WorkbookMarkingNotice diagnostics={preview.markingWarnings} />}
         {preview.holidayRestWarnings && <WorkbookMarkingNotice diagnostics={preview.holidayRestWarnings} heading="Folgas preservadas na semana do feriado." />}
+        {preview.restBoundaryWarnings && <WorkbookMarkingNotice diagnostics={preview.restBoundaryWarnings}
+          heading="Três folgas seguidas na virada da semana." description="É um aviso de cobertura. Isso não impede a aplicação da planilha." />}
         <WorkbookRosterNotices absences={preview.absenceWarnings} missingPeople={preview.missingPeopleWarnings} />
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         {preview.coverageWarnings && <WorkbookCoverageNotice diagnostics={preview.coverageWarnings} />}

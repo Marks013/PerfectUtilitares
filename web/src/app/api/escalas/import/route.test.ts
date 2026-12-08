@@ -112,6 +112,39 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
+  it("avisa e aplica a planilha com três folgas na virada da semana sem alterar o feriado", async () => {
+    const current = scheduleFixture("02"), input = current.input, shiftId = input.shifts[0].id;
+    input.restRulesVersion = 3;
+    const holiday = "2026-12-25";
+    input.policy = { ...input.policy, calendarMode: "MANUAL", closedDates: [holiday], holidayDates: [holiday], paidHolidayDates: [holiday] };
+    const dates = dateRange("2026-12-20", "2026-12-31");
+    input.scheduleWorkbookDates = dates;
+    const person = { ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética", activeFrom: "2026-12-01",
+      sector: "Caixa", role: "Operador", sex: "M" as const, scheduleMode: "TIMED" as const };
+    input.employees = [person];
+    const createAssignments = (off: string[]): EscalaAssignment[] => dates.map(date => ({ employeeId: person.id, date, locked: false,
+      ...(date === holiday ? { kind: "HOLIDAY" as const } : off.includes(date) ? { kind: "OFF" as const } : { kind: "WORK" as const, shiftId }),
+    }));
+    input.assignments = createAssignments(["2026-12-20", "2026-12-24", "2026-12-28", "2026-12-30"]);
+    const triple = ["2026-12-26", "2026-12-27", "2026-12-28"];
+    const source = { ...current, input: { ...input, assignments: createAssignments(["2026-12-20", ...triple]) } };
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    const [first, second] = input.shifts[0].segments.filter(segment => segment.kind === "WORK");
+    mocks.catalog.mockResolvedValue({ code: 1510, firstIn: first.start, firstOut: first.end, secondIn: second.start, secondOut: second.end, archivedAt: null });
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { preview } = await response.json();
+    expect(preview.restBoundaryWarnings.issues[0].checks[0]).toMatchObject({ title: "Três folgas na virada da semana",
+      message: expect.stringContaining("26/12/2026 a 28/12/2026") });
+    expect(mocks.save).not.toHaveBeenCalled();
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const saved = mocks.save.mock.calls[0][3] as EscalaInput;
+    expect(saved.assignments.filter(day => triple.includes(day.date)).map(day => day.kind)).toEqual(["OFF", "OFF", "OFF"]);
+    expect(saved.assignments.find(day => day.date === holiday)?.kind).toBe("HOLIDAY");
+  });
+
   it.each([false, true])("aceita uma folga na semana de transição integral ou com dias preservados (importação parcial: %s)", async partial => {
     const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, partial);
     const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));

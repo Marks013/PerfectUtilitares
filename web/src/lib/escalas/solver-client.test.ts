@@ -792,12 +792,14 @@ describe("isolated schedule processor client", () => {
     const input = fixture(); input.restRulesVersion = 1; input.endDate = "2026-11-15";
     input.shifts[0].segments = [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1044, kind: "WORK" }];
     input.assignments = Array.from({ length: 14 }, (_, index) => {
-      const work = index < 5 || index >= 8 && index <= 12;
+      const work = index < 5 || index >= 9;
       const date = new Date(Date.parse("2026-11-02T12:00:00Z") + index * 86400000).toISOString().slice(0, 10);
       return { employeeId: "p1", date, kind: work ? "WORK" as const : "OFF" as const, ...(work ? { shiftId: "day" } : {}) };
     });
     const before = structuredClone(input), fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
-    expect(validateEscala(input).issues.filter(issue => issue.severity === "ERROR").every(issue => issue.code === "CONSECUTIVE_REST_LIMIT")).toBe(true);
+    const errors = validateEscala(input).issues.filter(issue => issue.severity === "ERROR");
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every(issue => issue.code === "CONSECUTIVE_REST_LIMIT")).toBe(true);
     await expect(solveEscala(input)).resolves.toMatchObject({ status: "UNKNOWN", assignments: [],
       outcome: { kind: "SEARCH_UNFINISHED", reason: "LOCAL_REPAIR_EXHAUSTED" }, message: expect.stringContaining("A busca global não foi executada") });
     expect(fetch).not.toHaveBeenCalled(); expect(input).toEqual(before);
@@ -806,7 +808,7 @@ describe("isolated schedule processor client", () => {
     const input: EscalaInput = { ...fixture(), branchCode: "08", branchName: "Filial de teste", restRulesVersion: 2, endDate: "2026-11-15" };
     const saturday = "2026-11-07";
     input.assignments = dateRange(input.startDate, input.endDate).map((date, index) => ({
-      employeeId: "p1", date, ...(index < 5 || (index >= 8 && index <= 12) ? { kind: "WORK" as const, shiftId: "day" } : { kind: "OFF" as const }),
+      employeeId: "p1", date, ...(index < 5 || index >= 9 ? { kind: "WORK" as const, shiftId: "day" } : { kind: "OFF" as const }),
       locked: date === saturday,
     }));
     const candidate = input.assignments.map(day => day.date === "2026-11-09" ? { ...day, kind: "WORK", shiftId: "day" }

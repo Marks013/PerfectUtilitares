@@ -1,4 +1,4 @@
-import { addDays, dayOfWeek } from "./dates";
+import { addDays, dayOfWeek, weekStart } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 import { assignmentKey } from "./manual-absence";
 
@@ -6,7 +6,8 @@ import { assignmentKey } from "./manual-absence";
 export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
   current: readonly EscalaAssignment[] = input.assignments.filter(record => record.employeeId === person.id),
   protectedDays?: ReadonlySet<string>) {
-  if (person.planningEnabled === false || person.offMode !== "VARIABLE") return { adjacentPairs: 0, longWindows: [] as string[] };
+  const longWindows: string[] = [], boundaryTriples: string[] = [];
+  if (person.planningEnabled === false || person.offMode !== "VARIABLE") return { adjacentPairs: 0, longWindows, boundaryTriples };
   const records = new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])]
     .map(record => [record.date, record]));
   const closed = new Set(input.policy.closedDates);
@@ -18,13 +19,18 @@ export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
       && !person.fixedOffDays.includes(dayOfWeek(day)));
   };
   let adjacentPairs = 0;
-  const longWindows: string[] = [];
   for (const [day, record] of records) {
     if (record.kind !== "OFF") continue;
     const next = addDays(day, 1), last = addDays(day, 2);
     if (records.get(next)?.kind !== "OFF") continue;
     if (person.offPattern === "ANY" && [day, next].some(mutable)) adjacentPairs++;
-    if (records.get(last)?.kind === "OFF" && [day, next, last].some(mutable)) longWindows.push(day);
+    if (records.get(last)?.kind !== "OFF") continue;
+    const preceding = addDays(day, -1), following = addDays(last, 1);
+    const extended = [preceding, following].filter(date => records.get(date)?.kind === "OFF");
+    // A protected triple can still form an invalid longer run with a mutable neighbor.
+    if (![day, next, last, ...extended].some(mutable)) continue;
+    if (!extended.length && weekStart(day, input) !== weekStart(last, input)) boundaryTriples.push(day);
+    else longWindows.push(day);
   }
-  return { adjacentPairs, longWindows: longWindows.sort() };
+  return { adjacentPairs, longWindows: longWindows.sort(), boundaryTriples: boundaryTriples.sort() };
 }

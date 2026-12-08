@@ -49,7 +49,8 @@ export function retainRestOnClosedHoliday({
         const prior = savedDay(date), kind = date === rest ? "OFF" : plannedKind(date);
         return kind ? [prior?.kind === kind ? prior : { employeeId: person.id, date, kind, locked: false }] : [];
       });
-      if (regularRestQuality(calendar, person, records).longWindows.some(date => date <= rest && date >= dates[0])) continue;
+      const quality = regularRestQuality(calendar, person, records);
+      if ([...quality.longWindows, ...quality.boundaryTriples].some(date => date <= rest && date >= dates[0])) continue;
     }
     retained.set(rest, holiday);
   }
