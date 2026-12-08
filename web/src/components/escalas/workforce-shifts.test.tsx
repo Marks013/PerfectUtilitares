@@ -43,6 +43,7 @@ const render = (canEdit = true, person = snapshot.people[0], registeredClock?: W
   return WorkforceShifts({ branchCode: "07", canEdit, disabled: false, person, shifts: snapshot.catalogs[0].shifts ?? [], absences: [], mutate, registeredClock });
 };
 type Props = { children?: ReactNode | ((id: string) => ReactNode); disabled?: boolean; onChange?: (event: { target: { value: string } }) => void;
+  type?: string; value?: string | number;
   onClick?: () => void; onSubmit?: (event: { preventDefault: () => void }) => void; canChangeShift?: boolean; canAddBranchShifts?: boolean; focusRequest?: { registration?: string } };
 function nodes(node: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(node)) return node.flatMap(nodes);
@@ -86,40 +87,40 @@ describe("horário padrão da base global", () => {
   });
 
   it("busca no catálogo global e salva apenas depois de confirmar o código para o colaborador", async () => {
-    const marks = ["08:00", "12:00", "14:00", "18:24"];
+    const marks = ["09:20", "13:20", "15:20", "19:44"];
     const fetcher = vi.fn().mockResolvedValue(Response.json({ entries: [
-      { code: 1510, name: "Ativo", markings: marks },
+      { code: 1590, name: "Ativo", markings: marks },
       { code: 1511, name: "Arquivado", markings: marks, archived: true },
     ], pageSize: 20, nextCursor: null }));
     vi.stubGlobal("fetch", fetcher);
     const html = renderToStaticMarkup(render());
     expect(html).toContain("Nenhum horário definido");
     expect(html).toContain("Sincronize os rascunhos");
-    nodes(render()).find(item => item.type === "input")?.props.onChange?.({ target: { value: "1510" } });
+    nodes(render()).find(item => item.type === "input")?.props.onChange?.({ target: { value: "1590" } });
     nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
-    await vi.waitFor(() => expect(nodes(render()).filter(item => item.type === "option")).toHaveLength(2));
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/escalas/turnos?branchCode=07&search=1510&limit=20",
+    await vi.waitFor(() => expect(nodes(render()).filter(item => item.props.type === "radio")).toHaveLength(1));
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith("/api/escalas/turnos?branchCode=07&search=1590&limit=100",
       expect.objectContaining({ cache: "no-store" }));
-    expect(renderToStaticMarkup(render())).toContain("1510 · 08:00–12:00 / 14:00–18:24 · 08:24 de trabalho");
-    nodes(render()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "1510" } });
+    expect(renderToStaticMarkup(render())).toContain("1590 · 09:20–13:20 / 15:20–19:44 · 08:24 de trabalho");
+    nodes(render()).find(item => item.props.type === "radio" && item.props.value === 1590)?.props.onChange?.({ target: { value: "1590" } });
     nodes(render()).find(item => item.type === "button" && item.props.children === "Conferir horário padrão")?.props.onClick?.();
     expect(mutate).not.toHaveBeenCalled();
     const confirmation = nodes(render()).find(item => item.type === "button" && item.props.children === "Confirmar horário padrão");
     expect(confirmation?.props.disabled).toBe(false);
     confirmation?.props.onClick?.();
-    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "SET_PERSON_SHIFT", registration: "042", catalogCode: 1510, expectedMarkings: marks });
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({ action: "SET_PERSON_SHIFT", registration: "042", catalogCode: 1590, expectedMarkings: marks });
   });
 
   it("não oferece atribuição para quem não tem controle, está no setor Afastados ou pode só consultar", () => {
     expect(renderToStaticMarkup(render(true, snapshot.people[1]))).toContain("Colaborador sem controle de horário");
-    expect(nodes(render(true, snapshot.people[1])).filter(item => item.type === "select")).toHaveLength(0);
+    expect(nodes(render(true, snapshot.people[1])).filter(item => item.props.type === "radio")).toHaveLength(0);
     expect(renderToStaticMarkup(render(true, snapshot.people[2]))).toContain("Colaborador fora do planejamento");
-    expect(nodes(render(true, snapshot.people[2])).filter(item => item.type === "select")).toHaveLength(0);
-    expect(nodes(render(false)).filter(item => item.type === "select")).toHaveLength(0);
+    expect(nodes(render(true, snapshot.people[2])).filter(item => item.props.type === "radio")).toHaveLength(0);
+    expect(nodes(render(false)).filter(item => item.props.type === "radio")).toHaveLength(0);
     expect(mutate).not.toHaveBeenCalled();
   });
 
-  it("desabilita no seletor um horário que ampliaria a jornada reduzida importada", () => {
+  it("explica fora do seletor por que um horário ampliaria a jornada reduzida importada", () => {
     const person = { ...snapshot.people[0], employee: { ...snapshot.people[0].employee, weeklyHours: 42 as const,
       sourceSchedule: { report: "FPRE136" as const, code: "004", description: "Jornada reduzida",
         weekday: "07:00-11:00", saturday: "" },
@@ -129,7 +130,8 @@ describe("horário padrão da base global", () => {
     };
     const html = renderToStaticMarkup(render(true, person, clock));
     expect(html).toContain("O novo horário precisa manter a duração da jornada reduzida já cadastrada.");
-    expect(html).toMatch(/<option[^>]*value="1510"[^>]*disabled=""/);
+    expect(html).toContain("Ver horários incompatíveis (1)");
+    expect(html).not.toContain('type="radio"');
     expect(mutate).not.toHaveBeenCalled();
   });
 
@@ -139,14 +141,14 @@ describe("horário padrão da base global", () => {
       .mockResolvedValueOnce(Response.json({ entries: [entry(1512)], pageSize: 20, nextCursor: null }));
     vi.stubGlobal("fetch", fetcher);
     nodes(render()).find(item => item.type === "form")?.props.onSubmit?.({ preventDefault: vi.fn() });
-    await vi.waitFor(() => expect(nodes(render()).filter(item => item.type === "option")).toHaveLength(2));
-    nodes(render()).find(item => item.type === "select")?.props.onChange?.({ target: { value: "1510" } });
+    await vi.waitFor(() => expect(nodes(render()).filter(item => item.props.type === "radio")).toHaveLength(1));
+    nodes(render()).find(item => item.props.type === "radio" && item.props.value === 1510)?.props.onChange?.({ target: { value: "1510" } });
 
     const registered = entry(1600);
     nodes(render(true, snapshot.people[0], registered)).find(item => item.type === "button" && item.props.children === "Carregar mais horários")?.props.onClick?.();
-    await vi.waitFor(() => expect(nodes(render(true, snapshot.people[0], registered)).filter(item => item.type === "option")).toHaveLength(4));
+    await vi.waitFor(() => expect(nodes(render(true, snapshot.people[0], registered)).filter(item => item.props.type === "radio")).toHaveLength(3));
     const html = renderToStaticMarkup(render(true, snapshot.people[0], registered));
-    expect(html).toMatch(/option value="1510" selected/);
+    expect(html).toMatch(/<input[^>]*checked=""[^>]*value="1510"|<input[^>]*value="1510"[^>]*checked=""/);
     expect(html).toContain('value="1512"');
     expect(html).toContain('value="1600"');
     expect(mutate).not.toHaveBeenCalled();

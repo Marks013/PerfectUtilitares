@@ -7,7 +7,7 @@ import { referenceNotices } from "../reference-notices";
 import { paidMinutes, reducedClockMinutes } from "../reduced-clock";
 import { fitsStoreClosing, storeClosingIssueMessage, storeClosingMinutes } from "../store-hours";
 import { validateJourney, workJourney } from "../validation-time";
-import { manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
+import { canStartShiftOnClosedSunday, manualCalendarProtection, manualRosterKey } from "../manual-roster-edit";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { clockMinutes } from "./domain";
 
@@ -36,8 +36,9 @@ export function resolveManualShiftWindow(input: Pick<EscalaInput, "startDate" | 
 
 export function resolveCatalogShiftWindow(input: EscalaInput, person: EscalaEmployee, from: string, until?: string) {
   const dates = operationalDates(input);
-  if (manualCalendarProtection(input).has(from)) {
-    throw new EscalaError(422, "TURNO_PROTECTED_START", "Escolha uma data de início que não seja feriado nem fechamento.");
+  if (manualCalendarProtection(input).has(from)
+    && !(until && until > from && canStartShiftOnClosedSunday(input, person.id, from))) {
+    throw new EscalaError(422, "TURNO_PROTECTED_START", "Escolha um dia sem feriado ou fechamento. Para iniciar em um domingo fechado, a folga já deve estar na grade e a data final precisa ser posterior.");
   }
   return resolveManualShiftWindow({ ...input, scheduleWorkbookDates: dates }, person, from, until);
 }
@@ -141,8 +142,9 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
     const fixedForty = hasFpre136FortyHourWeek(person);
     const hours = fixedForty ? 40 : person.weeklyHoursMode === "BRANCH" ? input.defaultWeeklyHours : person.weeklyHours;
     for (const choice of person.manualShiftOverrides ?? []) {
-      const issue = (code: string, message: string, date?: string, referenceMinutes?: number) =>
-        issues.push({ code, message, severity: "ERROR", employeeId: person.id, ...(date ? { date } : {}), ...(referenceMinutes === undefined ? {} : { referenceMinutes }) });
+      const issue = (code: string, message: string, date?: string, referenceMinutes?: number, actualMinutes?: number) =>
+        issues.push({ code, message, severity: "ERROR", employeeId: person.id, ...(date ? { date } : {}),
+          ...(referenceMinutes === undefined ? {} : { referenceMinutes }), ...(actualMinutes === undefined ? {} : { actualMinutes }) });
       if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") {
         issue("MANUAL_SHIFT_SCHEDULE_MODE", "A seleção manual exige uma referência de horário controlado; não foi criado horário para ENC ou cadastro sem horário."); continue;
       }
@@ -169,7 +171,7 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
         // This clock is conditional WORK, never attendance. Non-work records stay intact.
         if (old && ["ABSENCE", "HOLIDAY", "OFF"].includes(old.kind)) continue;
         if (reduced !== undefined && paid !== reduced) {
-          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O novo horário soma ${escalaDuration(paid)}. Mude as marcações sem alterar a duração da jornada reduzida de ${escalaDuration(reduced)}.`, date, reduced);
+          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O novo horário soma ${escalaDuration(paid)}. Mude as marcações sem alterar a duração da jornada reduzida de ${escalaDuration(reduced)}.`, date, reduced, paid);
           continue;
         }
         if (input.generationMode !== "HOURS_ONLY" && (!old || flexibleDays && !old.locked)) continue;
@@ -188,7 +190,7 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
         if (mixedWeek ? paid !== 480 && paid !== 540 : paid !== required && paid !== alternate) {
           const duration = mixedWeek ? "08:00 ou 09:00 na jornada mista" : alternate === undefined
             ? escalaDuration(required) : `${escalaDuration(required)} ou ${escalaDuration(alternate)} para distribuir a carga em seis dias`;
-          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek || alternate !== undefined ? undefined : required);
+          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O horário soma ${escalaDuration(paid)} de trabalho. A duração prevista para esta jornada é ${duration}.`, date, mixedWeek || alternate !== undefined ? undefined : required, paid);
         }
         try {
           const checks = validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: shift.id }, shift), undefined, mixedWeek,

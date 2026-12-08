@@ -10,6 +10,19 @@ const conflict = (code: string, date: string, message: string, periodStart?: str
 });
 
 describe("diagnóstico da importação de Escalas", () => {
+  it("explica uma só vez quando 08h34 em cinco dias é a causa comprovada de 42h50 na semana", () => {
+    const input = newInput("02", "Filial sintética", "2026-12", 42);
+    const dates = [15, 16, 17, 18, 19].map(day => `2026-12-${day}`);
+    input.assignments = dates.map(date => ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
+    const daily = dates.map(date => ({ ...conflict("MANUAL_SHIFT_WEEKLY_HOURS", date, "Duração diferente."),
+      referenceMinutes: 504, actualMinutes: 514 }));
+    const weekly = { ...conflict("WEEKLY_LIMIT", "2026-12-13", "A semana soma 42:50. O máximo é 42:00."),
+      referenceMinutes: 2520, actualMinutes: 2570, periodEnd: "2026-12-19" };
+    const get = (week: EscalaIssue) => scheduleWorkbookDiagnosticsSchema.parse(scheduleWorkbookConflictDetails(input, [...daily, week], line)).issues[0].checks;
+    expect(get(weekly)).toEqual([expect.objectContaining({ dates, column: "Horário proposto",
+      message: expect.stringMatching(/08h34.+08h24.+10 min.+50 min.+42:50.+42:00/) })]);
+    expect(get({ ...weekly, actualMinutes: 2580 })).toHaveLength(2);
+  });
   it("mantém todas as datas de um horário tardio, sem repetir a mesma correção", () => {
     const input = newInput("06", "Filial sintética", "2026-12", 42);
     const dates = [13, 15, 17, 18, 19, 20, 22, 24].map(day => `2026-12-${day}`);

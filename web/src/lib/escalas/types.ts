@@ -199,6 +199,7 @@ export type EscalaIssue = {
   periodEnd?: string;
   /** Configured duration or limit used to distinguish overlapping duration checks. */
   referenceMinutes?: number;
+  actualMinutes?: number;
 };
 export type EscalaEmployeeSummary = {
   employeeId: string;

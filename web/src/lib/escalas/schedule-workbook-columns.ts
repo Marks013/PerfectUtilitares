@@ -2,11 +2,32 @@ import { posix } from "node:path";
 import { DOMParser } from "@xmldom/xmldom";
 import { strFromU8, unzipSync } from "fflate";
 import { EscalaError } from "./errors";
+import { SCHEDULE_WORKBOOK_CLOCK_METADATA, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 
 const spreadsheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const relationNs = "http://schemas.openxmlformats.org/package/2006/relationships";
 const officeNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const relsPath = "xl/_rels/workbook.xml.rels";
+
+export function hiddenClockReferences(data: { row: unknown[]; line: number }[], afterCalendar: number, formulas: ReadonlyMap<number, ReadonlySet<number>>) {
+  const references = new Map<string, { display: string; reference: string } | null>();
+  for (const { row, line } of data) {
+    const cell = row[afterCalendar];
+    if (typeof cell !== "string" || !cell.startsWith(SCHEDULE_WORKBOOK_CLOCK_METADATA) || formulas.get(line)?.has(afterCalendar)) continue;
+    try {
+      const value: Partial<{ registration: string; display: string; reference: string }> | null = JSON.parse(cell.slice(SCHEDULE_WORKBOOK_CLOCK_METADATA.length));
+      if (!value || typeof value.registration !== "string" || typeof value.display !== "string" || typeof value.reference !== "string") continue;
+      const variants = value.reference.startsWith("Varia no mês: ")
+        ? value.reference.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/) : [value.reference];
+      const display = variants.map(variant => variant.split(" — ")[0].replace(/^T\d+\s+/, "")
+        .replace(WORKBOOK_PAID_BREAK_MARKER.trim(), "").split(" / ")
+        .filter(segment => !segment.includes("(pausa remunerada)")).join(" / ").trim());
+      if ([...new Set(display)].join("\n") !== value.display) continue;
+      references.set(value.registration, references.has(value.registration) ? null : { display: value.display, reference: value.reference });
+    } catch { /* Missing or malformed technical data never overrides the visible cell. */ }
+  }
+  return references;
+}
 
 /** Called only after the archive passed the bounded spreadsheet security check. */
 export function scheduleWorksheetLayout(bytes: Buffer, name: "Escala" | "Horarios") {

@@ -58,10 +58,14 @@ function WorkbookChecks({ checks, actionLabel = "Como corrigir." }: { checks: Sc
   return <ul className={styles.workbookChecks} aria-label="Motivos e orientações">
     {checks.map(check => <li key={JSON.stringify(check)}>
       <strong>{check.title}</strong>
-      <p className={styles.muted}>{sourceLabel[check.source]}{check.column ? ` · Coluna: ${check.column}` : ""}{check.dates?.length
+      <p className={styles.muted}>{sourceLabel[check.source]}{check.column ? ` · Coluna: ${check.column}` : ""}{check.dates?.length && check.dates.length <= 3
         ? ` · ${check.dates.map(workbookDateLabel).join(", ")}` : ""}</p>
       <p>{check.message}</p>
       {check.action && <p><strong>{actionLabel}</strong> {check.action}</p>}
+      {check.dates && check.dates.length > 3 && <details>
+        <summary className={styles.disclosureTrigger}>Ver {check.dates.length} datas afetadas</summary>
+        <p>{check.dates.map(workbookDateLabel).join(", ")}</p>
+      </details>}
     </li>)}
   </ul>;
 }

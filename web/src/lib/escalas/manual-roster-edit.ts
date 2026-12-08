@@ -1,4 +1,4 @@
-import { operationalDates } from "./dates";
+import { dayOfWeek, isDate, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { holidayRestDates } from "./holiday-rest";
 import type { EscalaAssignment, EscalaInput } from "./types";
@@ -11,6 +11,12 @@ function isWorkOrRestMark(kind: EscalaAssignment["kind"]) {
 
 export function manualCalendarProtection(input: EscalaInput) {
   return new Set([...holidayRestDates(input), ...input.policy.closedDates]);
+}
+
+/** A reference may begin on a regular closed Sunday; the saved rest cannot change. */
+export function canStartShiftOnClosedSunday(input: EscalaInput, employeeId: string, date: string, holidays = holidayRestDates(input)) {
+  return input.policy.closedDates.includes(date) && !holidays.has(date) && isDate(date) && dayOfWeek(date) === 6
+    && input.assignments.some(day => day.employeeId === employeeId && day.date === date && day.kind === "OFF");
 }
 
 export function assertManualWorkProtection(previous: EscalaAssignment | undefined, next: EscalaAssignment) {

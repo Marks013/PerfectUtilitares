@@ -1,4 +1,4 @@
-import { dateRange, operationalDates } from "./dates";
+import { dateRange, escalaDuration, operationalDates } from "./dates";
 import type { ScheduleWorkbookConflict, ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import type { EscalaInput, EscalaIssue } from "./types";
 
@@ -80,16 +80,57 @@ function compactConflicts(issues: EscalaIssue[]): EscalaIssue[] {
 
 export type WorkbookPreservedMark = { date: string; kind: "OFF" | "WORK" | "DUTY" };
 
+function clockExcess(issue: EscalaIssue) {
+  return (issue.actualMinutes ?? 0) - (issue.referenceMinutes ?? Infinity);
+}
+
+const clockGroup = (issue: EscalaIssue) => JSON.stringify([issue.employeeId, issue.actualMinutes, issue.referenceMinutes]);
+
+function explainWeeklyClockExcess(input: EscalaInput, issues: EscalaIssue[], scope: ReadonlySet<string>) {
+  const work = new Set(input.assignments.filter(day => day.kind === "WORK").map(day => `${day.employeeId}\0${day.date}`));
+  const daily = new Map<string, EscalaIssue[]>();
+  for (const issue of issues) {
+    if (issue.code !== "MANUAL_SHIFT_WEEKLY_HOURS" || !issue.employeeId || !issue.date || clockExcess(issue) <= 0
+      || !scope.has(issue.date) || !work.has(`${issue.employeeId}\0${issue.date}`)) continue;
+    const related = daily.get(issue.employeeId) ?? [];
+    related.push(issue);
+    daily.set(issue.employeeId, related);
+  }
+  const explained = new Set<EscalaIssue>(), notes = new Map<string, string[]>();
+  for (const week of issues) {
+    if (week.code !== "WEEKLY_LIMIT" || !week.employeeId || !week.date || !week.periodEnd || clockExcess(week) <= 0) continue;
+    const start = week.date, end = week.periodEnd;
+    const related = (daily.get(week.employeeId) ?? []).filter(day => day.date && day.date >= start && day.date <= end);
+    const [first] = related;
+    if (!first || new Set(related.map(day => day.date)).size !== related.length || related.some(day => clockGroup(day) !== clockGroup(first))
+      || clockExcess(first) * related.length !== clockExcess(week)) continue;
+    const key = clockGroup(first), previous = notes.get(key) ?? [];
+    previous.push(`De ${dateLabel(start)} a ${dateLabel(end)}, isso acrescenta ${clockExcess(week)} min. ${week.message}`);
+    notes.set(key, previous);
+    explained.add(week);
+  }
+  return { explained, notes };
+}
+
 export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: EscalaIssue[], lines: ReadonlyMap<string, number>,
   preservedMarks?: ReadonlyMap<string, readonly WorkbookPreservedMark[]>): ScheduleWorkbookDiagnostics {
   const scope = new Set(operationalDates(input));
   const byLine = new Map<number | undefined, Map<string, ScheduleWorkbookConflict>>();
-  for (const issue of compactConflicts(issues)) {
+  const compact = compactConflicts(issues);
+  const { explained, notes } = explainWeeklyClockExcess(input, compact, scope);
+  for (const issue of compact) {
+    if (explained.has(issue)) continue;
     const line = issue.employeeId ? lines.get(issue.employeeId) : undefined;
     const remedy = remedies[issue.code] ?? { title: issue.severity === "PENDING" ? "Pendência do rascunho" : "Conflito com o planejamento", source: "DRAFT" as const };
     const historyDate = issue.periodStart && [issue.periodStart, issue.date].find(date => date && !scope.has(date));
     const dates = issue.date && !issue.periodEnd && !issue.periodStart ? [issue.date] : undefined;
     let message = issue.message;
+    if (issue.code === "MANUAL_SHIFT_WEEKLY_HOURS" && issue.actualMinutes !== undefined && issue.referenceMinutes !== undefined && clockExcess(issue) > 0) {
+      const hours = (minutes: number) => escalaDuration(minutes).replace(":", "h");
+      message = `Na planilha: ${hours(issue.actualMinutes)} de trabalho por dia. No cadastro: ${hours(issue.referenceMinutes)}. São ${clockExcess(issue)} min a mais por dia.`;
+      const weekly = notes.get(clockGroup(issue));
+      if (weekly?.length) message += ` ${weekly.join(" ")}`;
+    }
     if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES"].includes(issue.code)) {
       message = `De ${dateLabel(issue.date)} a ${dateLabel(issue.periodEnd)}. ${message}`;
     }

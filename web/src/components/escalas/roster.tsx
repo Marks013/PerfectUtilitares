@@ -23,7 +23,7 @@ import type { EscalaRecoveryRequest } from "./recovery-navigation";
 import { ShiftSummary } from "./shift-summary";
 import { RosterBulkAbsence, RosterCellAbsence } from "./roster-cell-absence";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
-import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { canStartShiftOnClosedSunday, manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
 import { canSelectRosterBulkDay, prepareRosterBulkWork, type RosterBulkMode } from "./roster-bulk-model";
 import { VacationAdvisor } from "./vacation-advisor";
@@ -211,8 +211,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   function scheduleStart(employee: EscalaEmployee, preferred?: string) {
     if (!onSwap || !canAssignShift || !canAssignCatalogShift(employee)) return;
-    const activeOn = (date: string) => !protectedDates.has(date) && (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil);
-    return preferred && dates.includes(preferred) && activeOn(preferred) ? preferred : dates.find(activeOn);
+    const inService = (date: string) => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil);
+    const open = (date: string) => !protectedDates.has(date) && inService(date);
+    if (preferred && dates.includes(preferred) && inService(preferred) && (!protectedDates.has(preferred)
+      || canStartShiftOnClosedSunday(input, employee.id, preferred) && dates.some(date => date > preferred && inService(date)))) return preferred;
+    return dates.find(open);
   }
   function openSchedule(employee: EscalaEmployee, date: string) {
     const origin = editorOrigin.current;

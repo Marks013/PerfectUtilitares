@@ -249,7 +249,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     const display = [...new Set(options)].join("\n") || reference;
     const row = [employee.sector, employee.registration, employee.name, employee.role, display, ...cells.map(cell => cell.restCode)];
     // A ordenação das colunas visíveis pode mover a linha sem mover os metadados.
-    if (options.length > 1 || reference.includes(WORKBOOK_PAID_BREAK_MARKER)) {
+    if (options.length > 1 || options.length === 1 && employee.manualShiftOverrides?.length || reference.includes(WORKBOOK_PAID_BREAK_MARKER)) {
       hasClockMetadata = true;
       row.push(SCHEDULE_WORKBOOK_CLOCK_METADATA + JSON.stringify({ registration: employee.registration, display, reference }));
     }

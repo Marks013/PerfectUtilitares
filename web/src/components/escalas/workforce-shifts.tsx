@@ -10,6 +10,7 @@ import { clockMinutes, fitsTurnoWorkBlockLimit, readTurnoClockMarks, TURNO_WORK_
 import { buttonClass, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { catalogRequest } from "./shift-catalog/client";
+import catalogStyles from "./shift-catalog/flow.module.css";
 import { useCatalogTask } from "./shift-catalog/use-catalog-task";
 import type { WorkforceAbsence, WorkforceBranchShift, WorkforceChange, WorkforcePerson } from "./workforce-panel-client";
 import { clock } from "./workspace-model";
@@ -86,7 +87,9 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
     const [before, after] = turnoClockWorkMinutes(shift.markings);
     return [shift.code, shiftRestriction(shift.markings, today) ?? checkLoad(before + after)?.message];
   }));
-  const chosen = options.find(shift => String(shift.code) === code && !optionRestriction.get(shift.code));
+  const compatible = options.filter(shift => !optionRestriction.get(shift.code));
+  const unavailableOptions = options.filter(shift => optionRestriction.get(shift.code));
+  const chosen = compatible.find(shift => String(shift.code) === code);
   const fixed = employee.fixedImportedShiftId ? byId.get(employee.fixedImportedShiftId) : undefined;
   const references = [...new Set([...employee.shiftIds ?? [], ...employee.originalShiftIds ?? []])]
     .flatMap(id => { const shift = byId.get(id); return shift ? [shiftLabel(shift)] : []; });
@@ -97,7 +100,7 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
   async function consult(cursor?: string) {
     if (!mayEdit || busy) return;
     if (!cursor) { setCode(""); setReview(false); }
-    const query = new URLSearchParams({ branchCode, search: search.trim(), limit: "20" });
+    const query = new URLSearchParams({ branchCode, search: search.trim(), limit: "100" });
     if (cursor) query.set("cursor", cursor);
     await task.run("Consultando catálogo global…", signal =>
       catalogRequest<TurnoCatalogPageDto>(`/api/escalas/turnos?${query}`, { signal }), result => {
@@ -144,17 +147,22 @@ export function WorkforceShifts({ branchCode, person, absences, shifts, register
         {task.busy && <p role="status">{task.busy}</p>}
         {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} className={styles.errorText}>{task.error}</div>}
         {page && !entries.length && <p role="status">A busca não encontrou horários ativos. Confira o código ou as marcações.</p>}
-        {!!options.length &&
-          <Field label="Novo horário padrão">
-            {id => <select id={id} className={controlClass} value={code} disabled={busy}
-              onChange={event => { setCode(event.target.value); setReview(false); }}>
-              <option value="">Selecione o horário</option>
-              {options.map(shift => {
-                const reason = optionRestriction.get(shift.code);
-                return <option key={shift.code} value={String(shift.code)} disabled={Boolean(reason)}>{shift.code} · {catalogClockLabel(shift.markings)}{shift.code === registeredClock?.code && " · conferido agora"}{reason && ` — ${reason}`}</option>;
-              })}
-            </select>}
-          </Field>}
+        {page && options.length > 0 && !compatible.length && <p role="status">Nenhum horário compatível nesta lista. Confira os motivos abaixo, busque pelo seu horário{page.nextCursor ? " ou carregue mais opções" : ""}.</p>}
+        {!!compatible.length &&
+          <fieldset className={catalogStyles.filterOptions} disabled={busy}>
+            <legend className={styles.fieldLabel}>Novo horário padrão</legend>
+            <ul className={catalogStyles.rows}>{compatible.map(shift => <li key={shift.code}>
+              <label className={styles.check}>
+                <input className={styles.checkInput} type="radio" name={`workforce-clock-${branchCode}-${employee.registration}`}
+                  value={shift.code} checked={code === String(shift.code)} onChange={() => { setCode(String(shift.code)); setReview(false); }} />
+                <span>{shift.code} · {catalogClockLabel(shift.markings)}{shift.code === registeredClock?.code && " · conferido agora"}</span>
+              </label>
+            </li>)}</ul>
+          </fieldset>}
+        {!!unavailableOptions.length && <details>
+          <summary className={styles.disclosureTrigger}>Ver horários incompatíveis ({unavailableOptions.length})</summary>
+          <ul>{unavailableOptions.map(shift => <li key={shift.code}>{shift.code} · {catalogClockLabel(shift.markings)} — {optionRestriction.get(shift.code)}</li>)}</ul>
+        </details>}
         {page?.nextCursor && <button type="button" className={buttonClass} disabled={busy}
           onClick={() => void consult(page.nextCursor ?? undefined)}>Carregar mais horários</button>}
         {review && chosen ? <div className={styles.stackSmall}>

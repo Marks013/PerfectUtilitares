@@ -30,8 +30,8 @@ type EmployeeValidationContext = {
 export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { current, journeys, reservations, days, visible, weekByDate, enforceRestSpacing = true, enforceSaturdayRest = true, acceptLegacyWorkbookSundays = false, allowMissingDays = false, restProtection }: EmployeeValidationContext): { issues: EscalaIssue[]; summary: EscalaEmployeeSummary } {
   const issues: EscalaIssue[] = [];
   const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
-  const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR", period?: Pick<EscalaIssue, "periodStart" | "periodEnd">) =>
-    issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...period });
+  const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR", detail?: Pick<EscalaIssue, "periodStart" | "periodEnd" | "actualMinutes" | "referenceMinutes">) =>
+    issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...detail });
   const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
@@ -241,7 +241,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (!untimed && minutes > weeklyBudget) {
       const savedMinutes = input.scheduleWorkbookDates ? minutes - (importedMinutesByWeek.get(start) ?? 0) : 0;
       const saved = savedMinutes > 0 ? ` A soma inclui ${escalaDuration(savedMinutes)} já registradas fora da planilha.` : "";
-      issue("WEEKLY_LIMIT", `A semana soma ${escalaDuration(minutes)} de trabalho. O máximo disponível neste período é ${escalaDuration(weeklyBudget)}.${saved}`, start, "ERROR", weekPeriod);
+      issue("WEEKLY_LIMIT", `A semana soma ${escalaDuration(minutes)} de trabalho. O máximo disponível neste período é ${escalaDuration(weeklyBudget)}.${saved}`, start, "ERROR",
+        { ...weekPeriod, actualMinutes: minutes, referenceMinutes: weeklyBudget });
     }
     if (entries.some((entry) => !entry)) continue;
     const work = entries.filter((entry) => entry?.kind === "WORK" || entry?.kind === "DUTY").length;

@@ -14,12 +14,16 @@ const operator: EscalaClientAccess = {
   branches: [{ code: "07", label: "Filial 07", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
 };
 
-function render(access: EscalaClientAccess, initialDate?: string) {
+function render(access: EscalaClientAccess, initialDate?: string, closedSunday = false) {
   const input = newInput("07", "Filial 07", "2026-12", 42);
   const employee = {
     ...newEmployee(42, input.shifts[0].id), id: "employee", registration: "007", name: "Pessoa de teste",
     activeFrom: "2026-12-08", activeUntil: "2026-12-20",
   };
+  if (closedSunday) {
+    input.policy.closedDates.push("2026-12-13");
+    input.assignments.push({ employeeId: employee.id, date: "2026-12-13", kind: "OFF" });
+  }
   const workspace: EscalaWorkspace = {
     id: "workspace", revision: 3, status: "DRAFT", updatedAt: "2026-11-23T10:00:00Z", canEdit: true, canPublish: true,
     input: { ...input, employees: [employee] },
@@ -76,6 +80,14 @@ describe("alteração de horário a partir de uma data", () => {
   it("começa pelo dia escolhido na grade, mas não usa um dia fora do vínculo", () => {
     expect(render(administrator, "2026-12-12")).toContain('value="2026-12-12"');
     expect(render(administrator, "2026-12-06")).toContain('value="2026-12-08"');
+  });
+
+  it.each([administrator, operator])("mostra a vigência a partir do domingo fechado para $roleLabel sem criar trabalho", access => {
+    const html = render(access, "2026-12-13", true);
+    expect(html).toContain('value="2026-12-13"');
+    expect(html).toContain("Aplicar até");
+    expect(html).toContain('value="2026-12-20"');
+    expect(html).toContain("A folga de domingo será mantida");
   });
 
   it("não mostra o formulário a operador sem acesso à filial", () => {

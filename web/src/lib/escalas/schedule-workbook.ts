@@ -14,8 +14,8 @@ import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./plannin
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar } from "./rest-configuration";
 import { changesProtectedSchedule, clearImportedLegacyPrefix, observedFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
-import { scheduleWorksheetLayout } from "./schedule-workbook-columns";
-import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
+import { hiddenClockReferences, scheduleWorksheetLayout } from "./schedule-workbook-columns";
+import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
@@ -23,7 +23,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 type WorkbookHeldMark = "AF" | "FE" | "FV";
 type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>;
-  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; paidBreak?: true; paidBreakDates?: Set<string> };
+  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; proposedClockEdited?: true; paidBreak?: true; paidBreakDates?: Set<string> };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -99,26 +99,6 @@ function parseMarks(value: string): TurnoClockMarks | null {
   // In an explicit period, 13-00 can only denote 13:00. Bounds and order are still validated.
   return match ? readTurnoClockMarks([match[1], match[2], match[3] ?? "00:00", match[4] ?? "00:00"].map(mark => mark.replace("-", ":")).join(" "))
     : readTurnoClockMarks(schedule);
-}
-
-function hiddenClockReferences(data: { row: unknown[]; line: number }[], afterCalendar: number, formulas: ReadonlyMap<number, ReadonlySet<number>>) {
-  const references = new Map<string, { display: string; reference: string } | null>();
-  for (const { row, line } of data) {
-    const cell = row[afterCalendar];
-    if (typeof cell !== "string" || !cell.startsWith(SCHEDULE_WORKBOOK_CLOCK_METADATA) || formulas.get(line)?.has(afterCalendar)) continue;
-    try {
-      const value: Partial<{ registration: string; display: string; reference: string }> | null = JSON.parse(cell.slice(SCHEDULE_WORKBOOK_CLOCK_METADATA.length));
-      if (!value || typeof value.registration !== "string" || typeof value.display !== "string" || typeof value.reference !== "string") continue;
-      const variants = value.reference.startsWith("Varia no mês: ")
-        ? value.reference.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/) : [value.reference];
-      const display = variants.map(variant => variant.split(" — ")[0].replace(/^T\d+\s+/, "")
-        .replace(WORKBOOK_PAID_BREAK_MARKER.trim(), "").split(" / ")
-        .filter(segment => !segment.includes("(pausa remunerada)")).join(" / ").trim());
-      if ([...new Set(display)].join("\n") !== value.display) continue;
-      references.set(value.registration, references.has(value.registration) ? null : { display: value.display, reference: value.reference });
-    } catch { /* Missing or malformed technical data never overrides the visible cell. */ }
-  }
-  return references;
 }
 
 function clockRanges(value: string, dates: string[], line: number, marks?: TurnoClockMarks) {
@@ -370,6 +350,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     if (issues.length > issueStart) return;
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
       ...(unmarkedCalendar ? { unmarkedCalendar: true as const } : {}),
+      ...(entered && savedReference && savedReference.display !== entered ? { proposedClockEdited: true as const } : {}),
       rests, duties, works, held, workDates, ...(blankDates.size ? { blankDates } : {}), ...(absenceMarks.size ? { absenceMarks } : {}), ...(heldMarks.size ? { heldMarks } : {}),
       ...(omitsLegacyPrefix ? { omitsLegacyPrefix: true as const } : {}), ...(paidBreak ? { paidBreak: true as const } : {}),
       ...(paidBreakDates.size ? { paidBreakDates: new Set([...paidBreakDates].filter(date => inScope.has(date) && !held.has(date))) } : {}) });
@@ -534,11 +515,18 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         }
         return false;
       }
+      const manual = manualAt(date);
       const hasManualShift = original.manualShiftByDate?.[date] || manualShiftAt(original, date);
-      // Reduced schedules may replace a prior manual choice only on an explicit work day; duration is validated below.
-      const replaceReduced = reduced !== undefined && !holidays.has(date) && row.workDates.has(date) && wantsClock(date);
-      if (!partial || !((!replacing && !replaceReduced && hasManualShift)
+      // An explicit change in the exported clock column can replace an earlier interval, not a protected day.
+      const replaceClock = !holidays.has(date) && row.workDates.has(date) && wantsClock(date)
+        && (reduced !== undefined || row.proposedClockEdited && manual && old?.kind === "WORK" && row.works.has(date));
+      if (!partial || !((!replacing && !replaceClock && hasManualShift)
         || (original.fixedOffDays.includes(weekday) && !replacing && !(row.rests.has(date) && holidays.has(date))))) return true;
+      const requested = row.clocks.get(date);
+      if (hasManualShift && old?.kind === "WORK" && requested
+        && changesProtectedSchedule(old.kind, old.shiftId ? shiftsById.get(old.shiftId) : undefined, false, false, true, requested)) {
+        warn(date, "O horário deste dia foi mantido. Para substituir uma escolha manual, edite o “Horário proposto” no arquivo exportado deste planejamento.");
+      }
       if (row.rests.has(date) && old?.kind !== "OFF" || row.clocks.has(date) && old?.kind === "WORK") preserved++;
       return false;
     });

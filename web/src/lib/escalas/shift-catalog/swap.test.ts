@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readSheet } from "read-excel-file/node";
+import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { applyTurnoSwap, previewTurnoSwap } from "./swap";
-import type { EscalaAssignment, EscalaInput } from "../types";
+import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "../types";
 import { assertEscalaOperationalInput } from "../operational-input-policy";
 import { escalaInputSchema } from "../schema";
 import { buildEscalaSchedule } from "../presentation";
+import { exportEscalaPdf, exportEscalaXlsx } from "../export";
 vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(), requireEscalaCapability: async () => undefined }));
 
 const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn(), validator: vi.fn() }));
@@ -58,6 +61,56 @@ beforeEach(() => {
   state.validate.mockReturnValue({ valid: true, issues: [] });
   state.parse.mockImplementation(value => value);
   state.save.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
+});
+
+it("permite vigência no domingo fechado sem converter a folga em trabalho", async () => {
+  const off: EscalaAssignment = { employeeId: "e1", date: "2026-12-13", kind: "OFF", locked: false };
+  const monday: EscalaAssignment = { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "old", locked: false };
+  const value = current(undefined, [off, monday]) as { id: string; revision: number; status: string; canEdit: boolean; input: EscalaInput };
+  value.input.branchCode = "02";
+  value.input.defaultWeeklyHours = 42;
+  value.input.employees[0].weeklyHours = 42;
+  state.entry.mockResolvedValue({ code: 1590, markings: ["09:20", "13:20", "15:20", "19:44"], name: "09:20 13:20 15:20 19:44" });
+  value.input.policy.closedDates.push(off.date);
+  value.input.scheduleWorkbookDates = ["2026-12-13", "2026-12-14", "2026-12-31"];
+  value.input.employees[0].manualShiftOverrides = [
+    { shiftId: "old", catalogCode: 1510, markings: ["08:00", "12:00", "13:00", "17:00"], effectiveFrom: off.date, effectiveUntil: off.date },
+    { shiftId: "old", catalogCode: 1510, markings: ["08:00", "12:00", "13:00", "17:00"], effectiveFrom: monday.date, effectiveUntil: "2026-12-31" },
+  ];
+  state.get.mockResolvedValue(value);
+  const command = { ...request, catalogCode: 1590, effectiveFrom: off.date };
+  const preview = await previewTurnoSwap(actor, command);
+  expect(preview).toMatchObject({ effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31", canApply: true,
+    affected: [expect.objectContaining({ date: monday.date })] });
+  await applyTurnoSwap(actor, { ...command, previewId: preview.previewId, confirm: true });
+  const next = state.save.mock.calls[0][3] as EscalaInput;
+  expect(next.assignments[0]).toEqual(off);
+  expect(next.employees[0].manualShiftOverrides).toEqual([expect.objectContaining({
+    catalogCode: 1590, effectiveFrom: off.date, effectiveUntil: "2026-12-31",
+  })]);
+  const person = buildEscalaSchedule(next).restPeople[0];
+  expect(person.proposedVariants).toEqual([expect.objectContaining({ shiftId: "catalog-1590" })]);
+  expect(person.cells.find(cell => cell.date === off.date)).toMatchObject({ code: "F" });
+  const saved: EscalaWorkspace = { id: value.id, revision: 4, status: "DRAFT", input: next, canEdit: true, canPublish: false,
+    updatedAt: "2026-12-08", validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null } };
+  const xlsx = await readSheet(Buffer.from(exportEscalaXlsx(saved, "both")), "Escala");
+  expect(xlsx.find(row => row[1] === "0001")?.slice(4, 7)).toEqual(["09:20-13:20 / 15:20-19:44", "F", "T"]);
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const loading = pdfjs.getDocument(pdfJsServerDocumentOptions(await exportEscalaPdf(saved, "hours", { projection: "BASIC_SCHEDULE" })));
+  try {
+    const pdf = await loading.promise;
+    const page = await (await pdf.getPage(1)).getTextContent();
+    const text = page.items.flatMap(item => "str" in item ? [item.str] : []).join(" ");
+    expect(text).toContain("09:20-13:20 / 15:20-19:44");
+    expect(text).not.toContain("08:00-12:00");
+  } finally { await loading.destroy(); }
+  await expect(previewTurnoSwap(actor, { ...command, effectiveUntil: undefined })).rejects.toMatchObject({ code: "TURNO_PROTECTED_START" });
+  await expect(previewTurnoSwap(actor, { ...command, effectiveUntil: off.date })).rejects.toMatchObject({ code: "TURNO_PROTECTED_START" });
+  state.get.mockResolvedValue({ ...value, input: { ...value.input, assignments: [monday] } });
+  await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_PROTECTED_START" });
+  value.input.policy.holidayDates.push(off.date);
+  state.get.mockResolvedValue(value);
+  await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_PROTECTED_START" });
 });
 
 describe("validator reuse for a reduced journey", () => {
