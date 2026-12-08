@@ -27,6 +27,17 @@ function fixture(): EscalaInput {
 }
 const query = { workspaceId: "w1", expectedRevision: 1, employeeId: "e1", effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31", search: "", cursor: 0, limit: 1 };
 const request = (extra = "") => new Request("http://localhost/api/escalas/turnos/opcoes?workspaceId=w1&expectedRevision=1&employeeId=e1&effectiveFrom=2026-12-01&effectiveUntil=2026-12-31&limit=1" + extra);
+async function reducedRevision(start: number, first: string, last: string) {
+  vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "0");
+  vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0");
+  const revision = await state.revision();
+  const input = revision.input as EscalaInput;
+  input.shifts[0].segments = [{ start, end: start + 360, kind: "WORK" }];
+  input.employees[0].sourceSchedule = { report: "FPRE136", code: "src", description: "Jornada parcial",
+    weekday: `${first}-${last} / 00:00-00:00`, saturday: "00:00-00:00" };
+  state.revision.mockResolvedValue({ ...revision, approvedPolicyVersionId: null });
+  return input;
+}
 beforeEach(() => {
   vi.resetAllMocks(); state.actor = { userId: null, tenantId: "t", admin: false, moduleSessionId: "session" }; state.limit.mockResolvedValue(null);
   state.guard.mockImplementation(async () => ({ ok: true, actor: state.actor }));
@@ -113,6 +124,44 @@ describe("contextual catalog options with real access and services", () => {
     expect(noMatch).not.toHaveProperty("validatorEntries");
     expect(await (await GET(request("&cursor=1500"))).json()).not.toHaveProperty("validatorEntries");
   });
+
+  it.each([
+    { code: 993, codeText: "0993", start: 420, first: "07:00", last: "13:00", hasWork: true, linkOnly: false },
+    { code: 3, codeText: "0003", start: 780, first: "13:00", last: "19:00", hasWork: false, linkOnly: true },
+  ])("recognizes $codeText as the current reference, outside the swap list", async ({ code, codeText, start, first, last, hasWork, linkOnly }) => {
+    const input = await reducedRevision(start, first, last);
+    if (hasWork) input.assignments = [{ employeeId: "e1", date: "2026-12-15", kind: "WORK", shiftId: "s1" }];
+    const markings = [first, last, "00:00", "00:00"];
+    const rows = [{ code, markings: markings.join(" "), linkOnly }, { code: 1180, markings: "08:00 11:00 12:00 15:00", linkOnly: false }];
+    state.validator.mockImplementation(async ({ where }) => rows.filter(row =>
+      where.markings ? where.markings.in.includes(row.markings) : row.linkOnly === where.linkOnly));
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ currentPayrollReference: { code: codeText, markings },
+      validatorEntries: [{ code: 1180 }] });
+    const matching = await GET(request(`&search=${codeText}`));
+    const result = await matching.json();
+    expect(result).toMatchObject({ currentPayrollReference: { code: codeText, markings } });
+    expect(result).not.toHaveProperty("validatorEntries");
+  });
+
+  it.each(["different-work", "different-manual-choice", "ambiguous-base", "cutover-paused"] as const)(
+    "does not imply a current code when the evidence is %s", async condition => {
+      const input = await reducedRevision(420, "07:00", "13:00");
+      input.shifts.push({ id: "s2", name: "Outro", segments: [{ start: 780, end: 1140, kind: "WORK" }] });
+      if (condition === "ambiguous-base") input.employees[0].shiftIds.push("s2");
+      else input.assignments.push({ employeeId: "e1", date: "2026-12-15", kind: "WORK", shiftId: "s1" });
+      if (condition === "different-work") input.assignments.push({ employeeId: "e1", date: "2026-12-16", kind: "WORK", shiftId: "s2" });
+      if (condition === "different-manual-choice") input.employees[0].manualShiftOverrides = [{ catalogCode: null, shiftId: "s2",
+        markings: ["13:00", "19:00", "00:00", "00:00"], effectiveFrom: "2026-12-16", effectiveUntil: "2026-12-17" }];
+      if (condition === "cutover-paused") vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "1");
+      state.validator.mockResolvedValue([{ code: 993, markings: "07:00 13:00 00:00 00:00", linkOnly: false }]);
+      const response = await GET(request());
+      expect(response.status).toBe(200);
+      expect(await response.json()).not.toHaveProperty("currentPayrollReference");
+      if (condition === "cutover-paused") expect(state.validator).not.toHaveBeenCalled();
+    },
+  );
 
   it("paginates by stable codes, keeps an incompatible match visible, and consults only active entries", async () => {
     const rows = [

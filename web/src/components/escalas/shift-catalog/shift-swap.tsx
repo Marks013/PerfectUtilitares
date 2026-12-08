@@ -23,6 +23,7 @@ import { validCatalogEntry } from "./flow-model";
 
 type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: (saved: EscalaWorkspace, date: string) => void; onClose: () => void };
 type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];
+type CurrentPayrollReference = { code: string; markings: TurnoClockMarks };
 
 const choiceKey = (entry: ShiftChoice) => `code:${entry.code}`;
 const choiceTarget = (entry: ShiftChoice) => ({ catalogCode: entry.code });
@@ -33,6 +34,13 @@ function validShiftChoice(entry: ShiftChoice) {
       && Boolean(readTurnoClockMarks(entry.markings.join(" ")))
     : validCatalogEntry(entry);
   return valid && (entry.unavailableReason === undefined || typeof entry.unavailableReason === "string");
+}
+function validCurrentPayrollReference(reference: unknown): reference is CurrentPayrollReference {
+  return typeof reference === "object" && reference !== null && "code" in reference && "markings" in reference
+    && typeof reference.code === "string" && /^\d{4}$/.test(reference.code) && isValidatorIntegrationCode(Number(reference.code))
+    && Array.isArray(reference.markings) && reference.markings.length === 4
+    && reference.markings.every(mark => typeof mark === "string" && /^\d{2}:\d{2}$/.test(mark))
+    && Boolean(readTurnoClockMarks(reference.markings.join(" ")));
 }
 
 function shiftTimeLabel([start, firstEnd, secondStart, end]: TurnoClockMarks) {
@@ -74,13 +82,18 @@ export function ShiftSwapReviewFeedback({ validationIssues, canApply, hasRemaini
   </>;
 }
 
-export function ShiftSwapSearchFeedback({ validatorSearchAvailable, empty, searching }: {
+export function ShiftSwapSearchFeedback({ validatorSearchAvailable, empty, searching, currentPayrollReference, quiet = false }: {
   validatorSearchAvailable?: boolean; empty: boolean; searching: boolean;
+  currentPayrollReference?: CurrentPayrollReference; quiet?: boolean;
 }) {
   return <>
-    {validatorSearchAvailable === false && <p className={styles.muted}>Novas escolhas de códigos da folha estão pausadas. A busca consulta os turnos próprios de Escalas.</p>}
-    {validatorSearchAvailable === true && <p className={styles.muted}>A busca também mostra horários da folha salvos em Escalas que têm a mesma duração da jornada.</p>}
-    {empty && <p role="status">{searching ? "Nenhum turno encontrado. Tente outro código ou horário."
+    {currentPayrollReference && <p className={styles.workflowTag} role="status">
+      <strong>Código da folha do horário atual:</strong> {currentPayrollReference.code} · {shiftTimeLabel(currentPayrollReference.markings)}
+      <span className="block">Apenas para consulta. Nenhum horário foi alterado.{empty && " Para trocar, busque outro turno."}</span>
+    </p>}
+    {!quiet && validatorSearchAvailable === false && <p className={styles.muted}>Novas escolhas de códigos da folha estão pausadas. A busca consulta os turnos próprios de Escalas.</p>}
+    {!quiet && validatorSearchAvailable === true && <p className={styles.muted}>A busca também mostra horários da folha salvos em Escalas que têm a mesma duração da jornada.</p>}
+    {!quiet && empty && !currentPayrollReference && <p role="status">{searching ? "Nenhum turno encontrado. Tente outro código ou horário."
       : validatorSearchAvailable ? "Escalas não tem turnos ativos nem horários da folha com essa duração."
         : "Não há turnos ativos no catálogo global."}</p>}
   </>;
@@ -104,7 +117,8 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const [rangeEnd, setRangeEnd] = useState<string | null>(null);
   const closedStart = closedDates.has(from) && dates.includes(from);
   const effectiveUntil = closedStart ? rangeEnd ?? until : undefined;
-  const [page, setPage] = useState<{ key: string; entries: ShiftChoice[]; cursor: string | null; effectiveUntil: string; validatorSearchAvailable?: boolean } | null>(null);
+  const [page, setPage] = useState<{ key: string; entries: ShiftChoice[]; cursor: string | null; effectiveUntil: string;
+    validatorSearchAvailable?: boolean; currentPayrollReference?: CurrentPayrollReference } | null>(null);
   const [selection, setSelection] = useState<string | null>(null), [preview, setPreview] = useState<{ key: string; value: TurnoSwapPreviewDto } | null>(null);
   const task = useCatalogTask();
   const fromRef = useRef<HTMLInputElement>(null), endRef = useRef<HTMLInputElement>(null), searchRef = useRef<HTMLInputElement>(null);
@@ -155,10 +169,11 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       const request = turnoCatalogOptionsSchema.safeParse({ workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, effectiveFrom: from, ...(effectiveUntil ? { effectiveUntil } : {}), search, cursor: currentCursor, limit: 30 });
       if (!request.success) throw new Error("Confira as datas e a busca antes de consultar turnos permitidos.");
       const query = new URLSearchParams(Object.entries(request.data).map(([key, value]) => [key, String(value)]));
-      const result = await catalogRequest<TurnoCatalogOptionsDto>("/api/escalas/turnos/opcoes?" + query, { signal });
+      const result = await catalogRequest<TurnoCatalogOptionsDto>(`/api/escalas/turnos/opcoes?${query}`, { signal });
       const ctx = result.context;
       const next = result.nextCursor;
       const validatorEntries = result.validatorEntries ?? [];
+      const current = result.currentPayrollReference;
       const invalidCursor = next !== null && (typeof next !== "string" || next === currentCursor
         || !turnoCatalogOptionsSchema.safeParse({ ...request.data, cursor: next }).success
         || /^\d+$/.test(currentCursor) && /^\d+$/.test(next) && Number(next) <= Number(currentCursor));
@@ -171,13 +186,17 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
         || (result.validatorSearchAvailable === false && validatorEntries.length > 0)
         || validatorEntries.some(entry => !validShiftChoice(entry) || entry.fromValidator !== true)
         || new Set(validatorEntries.map(choiceKey)).size !== validatorEntries.length
+        || (current !== undefined && !validCurrentPayrollReference(current))
         || invalidCursor) throw new Error("A lista não corresponde à pessoa, ao período ou à revisão atual. Consulte novamente.");
-      return { ...result, entries: [...validatorEntries, ...result.entries] };
+      return { ...result, entries: [...validatorEntries.filter(entry => entry.code !== Number(current?.code)), ...result.entries] };
   }, [workspace.id, workspace.revision, employee.id, from, effectiveUntil, until, search]);
   async function loadMore() {
     if (!enabled || !cursor || !page) return;
     await runTask("Consultando turnos permitidos…", signal => requestOptions(cursor, signal), result => {
+      const current = result.currentPayrollReference;
       if (page.effectiveUntil !== result.context.effectiveUntil || page.validatorSearchAvailable !== result.validatorSearchAvailable
+        || (current && (current.code !== page.currentPayrollReference?.code
+          || current.markings.join(" ") !== page.currentPayrollReference.markings.join(" ")))
         || result.entries.some(entry => entries.some(known => choiceKey(known) === choiceKey(entry)))) throw new Error("A lista mudou durante a paginação. Consulte novamente.");
       setPage({ ...page, entries: [...entries, ...result.entries], cursor: result.nextCursor });
     });
@@ -187,7 +206,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     if (!enabled || !validOptions) return invalidateTask;
     const load = () => { void runTask("Consultando turnos permitidos…", signal => requestOptions("0", signal),
       result => setPage({ key: queryKey, entries: result.entries, cursor: result.nextCursor, effectiveUntil: result.context.effectiveUntil,
-        validatorSearchAvailable: result.validatorSearchAvailable })); };
+        validatorSearchAvailable: result.validatorSearchAvailable, currentPayrollReference: result.currentPayrollReference })); };
     if (!search.trim()) { load(); return invalidateTask; }
     const timer = window.setTimeout(load, 180);
     return () => { window.clearTimeout(timer); invalidateTask(); };
@@ -232,8 +251,9 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       {closedStart && <Field label="Aplicar até" error={fieldErrors.effectiveUntil}>{id => <input id={id} ref={endRef} type="date" min={activeDates.find(date => date > from)} max={until} className={controlClass} value={effectiveUntil} disabled={!enabled} onChange={event => { invalidateChoice(); setRangeEnd(event.target.value); }} />}</Field>}
       <p className={styles.muted}>{closedStart ? "A folga de domingo será mantida. O novo horário terá vigência desde essa data, mas só será aplicado nos dias trabalhados e editáveis." : "Escolha no catálogo global. Uma folga pode ser a data de início e fica preservada. O novo horário permanece até a próxima alteração, respeitando o fim do vínculo."}</p>
       <Field label="Buscar horário pelo código ou pelas horas" error={fieldErrors.search}>{id => <input id={id} ref={searchRef} type="search" maxLength={48} className={controlClass} value={search} disabled={!enabled} onChange={event => { invalidateChoice(); setSearch(event.target.value); }} />}</Field>
-      {page?.key === queryKey && !task.busy && !task.error && <ShiftSwapSearchFeedback
-        validatorSearchAvailable={page.validatorSearchAvailable} empty={!entries.length} searching={Boolean(search.trim())} />}
+      {page?.key === queryKey && <ShiftSwapSearchFeedback validatorSearchAvailable={page.validatorSearchAvailable}
+        empty={!entries.length && !cursor} searching={Boolean(search.trim())} currentPayrollReference={page.currentPayrollReference}
+        quiet={Boolean(task.busy || task.error)} />}
       {entries.length > 0 && <fieldset className={local.filterOptions}>
         <legend className={styles.fieldLabel}>Novo turno</legend>
         <ul className={local.rows}>{entries.map(entry => {

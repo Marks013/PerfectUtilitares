@@ -48,6 +48,21 @@ describe("alteração de horário a partir de uma data", () => {
     expect(noAvailability).not.toContain("Validador");
   });
 
+  it("mostra o código da folha como consulta mesmo quando é o único resultado e a escrita está pausada", () => {
+    const feedback = <ShiftSwapSearchFeedback validatorSearchAvailable={false} empty searching
+      currentPayrollReference={{ code: "0003", markings: ["13:00", "19:00", "00:00", "00:00"] }} />;
+    const html = renderToStaticMarkup(feedback);
+    expect(html).toContain('role="status"');
+    expect(html).toContain("Código da folha do horário atual:");
+    expect(html).toContain("0003 · 13:00–19:00");
+    expect(html).toContain("Apenas para consulta. Nenhum horário foi alterado.");
+    expect(html).toContain("Para trocar, busque outro turno.");
+    expect(html).toContain("códigos da folha estão pausadas");
+    expect(html).not.toMatch(/Nenhum turno encontrado|<input|<button|00:00/);
+    expect(renderToStaticMarkup(<ShiftSwapSearchFeedback {...feedback.props} quiet />))
+      .toContain("0003 · 13:00–19:00");
+  });
+
   it("avisa sobre pendências anteriores sem apresentar um impedimento de troca", () => {
     const html = renderToStaticMarkup(<ShiftSwapReviewFeedback canApply hasRemainingPlanErrors validationIssues={[]} />);
     expect(html).toContain("pendências anteriores à troca");

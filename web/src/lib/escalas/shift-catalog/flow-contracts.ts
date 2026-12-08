@@ -79,6 +79,7 @@ export const turnoCatalogOptionsSchema = z.strictObject({
 }).refine(value => value.effectiveUntil === undefined || value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
 export type TurnoCatalogOptionsRequest = z.infer<typeof turnoCatalogOptionsSchema>;
 export type TurnoCatalogOptionsDto = Omit<TurnoCatalogPageDto, "entries"> & { entries: TurnoCatalogOptionDto[];
-  validatorEntries?: TurnoCatalogOptionDto[]; validatorSearchAvailable?: boolean; context: {
+  validatorEntries?: TurnoCatalogOptionDto[]; validatorSearchAvailable?: boolean;
+  currentPayrollReference?: { code: string; markings: TurnoCatalogEntryDto["markings"] }; context: {
   workspaceId: string; revision: number; employeeId: string; effectiveFrom: string; effectiveUntil: string;
 } };
