@@ -9,6 +9,7 @@ import { inheritMonthlyCatalogClocks, precedingSchedules } from "./monthly-creat
 import { planningWeeks } from "./planning-calendar";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { escalaInputSchema } from "./schema";
+import { materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import type { EscalaInput } from "./types";
 
 const mocks = vi.hoisted(() => ({ validator: vi.fn(), global: vi.fn(), globalLock: vi.fn() }));
@@ -41,7 +42,7 @@ function previousWithValidatorClock(month: string): EscalaInput {
   const source = draft(month), person = source.employees[0];
   person.manualShiftOverrides = [{ catalogCode: alternate.code, shiftId: "validator-1160", markings: alternate.markings,
     effectiveFrom: source.startDate, effectiveUntil: source.endDate, continues: true }];
-  return source;
+  return materializeManualShiftOverrides(source);
 }
 
 describe("criação e preparo das próximas competências civis", () => {
@@ -96,14 +97,8 @@ describe("herança mensal de um código do Validador", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("não grava códigos de outro catálogo antes da liberação da escrita", async () => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
-    const result = await inheritMonthlyCatalogClocks(db, actor, draft("2027-01"), previousWithValidatorClock("2026-12"));
-    expect(result.employees[0].manualShiftOverrides).toBeUndefined();
-    expect(mocks.validator).not.toHaveBeenCalled();
-  });
-
-  it("herda a escolha confirmada até o fim do próximo mês, sem copiar presença e sem usar catálogo 1500+", async () => {
+  it.each(["0", "1"])("herda a escolha persistida com flag %s, sem copiar presença nem usar catálogo 1500+", async flag => {
+    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", flag);
     const input = draft("2027-01");
     const result = await inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-12"));
     expect(result.employees[0].manualShiftOverrides).toEqual([{ catalogCode: 1160, shiftId: "validator-1160",
@@ -112,16 +107,34 @@ describe("herança mensal de um código do Validador", () => {
     expect(escalaInputSchema.safeParse(result).success).toBe(true);
     expect(mocks.validator).toHaveBeenCalledWith(1160, db);
     expect(tx.$executeRaw).toHaveBeenCalledOnce();
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(mocks.validator.mock.invocationCallOrder[0]);
     expect(mocks.global).not.toHaveBeenCalled();
+    const february = await inheritMonthlyCatalogClocks(db, actor, draft("2027-02"), escalaInputSchema.parse(result));
+    expect(february.employees[0].manualShiftOverrides).toMatchObject([{ catalogCode: 1160,
+      effectiveFrom: "2027-02-01", effectiveUntil: "2027-02-28", continues: true }]);
   });
 
-  it.each(["modified-registration", "wrong-duration", "changed-marks", "removed-code"] as const)("não herda vínculo incompatível: %s", async scenario => {
+  it.each([
+    ["modified-registration", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
+    ["wrong-duration", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
+    ["changed-source-shift", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
+    ["target-closing", "TURNO_VALIDATOR_CONTINUITY_CHANGED"],
+    ["changed-marks", "TURNO_VALIDATOR_CHANGED"],
+    ["removed-code", "TURNO_VALIDATOR_CHANGED"],
+  ] as const)("diagnostica vínculo incompatível com flag desligada: %s", async (scenario, code) => {
+    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
     const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
     if (scenario === "modified-registration") {
       const record = input.employees[0].sourceSchedule;
       if (!record) throw new Error("fixture");
       record.weekday = "08:00-11:00 / 11:15-14:15";
+      for (const person of [input.employees[0], previous.employees[0]]) {
+        person.originalShiftIds = [baseClock.id];
+        person.fixedImportedShiftId = baseClock.id;
+      }
     }
+    if (scenario === "changed-source-shift") previous.shifts = previous.shifts.filter(shift => shift.id !== "validator-1160");
+    if (scenario === "target-closing") input.storeClosingMinutes = 14 * 60;
     if (scenario === "wrong-duration") {
       const person = input.employees[0];
       person.sourceSchedule = undefined;
@@ -130,7 +143,36 @@ describe("herança mensal de um código do Validador", () => {
     }
     if (scenario === "changed-marks") mocks.validator.mockResolvedValue({ ...alternate, markings: ["08:30", "11:30", "11:45", "14:45"] });
     if (scenario === "removed-code") mocks.validator.mockResolvedValue(null);
-    expect(await inheritMonthlyCatalogClocks(db, actor, input, previous)).toEqual(input);
+    await expect(inheritMonthlyCatalogClocks(db, actor, input, previous)).rejects.toMatchObject({ code });
+    expect(input.employees[0].manualShiftOverrides).toBeUndefined();
+  });
+
+  it("não herda de outra filial, de competência não adjacente nem sem aprovação nominal", async () => {
+    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
+    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    await expect(inheritMonthlyCatalogClocks(db, actor, input, { ...previous, branchCode: "07" })).resolves.toBe(input);
+    await expect(inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-11"))).resolves.toBe(input);
+    await expect(inheritMonthlyCatalogClocks(db, { ...actor, admin: false }, input, previous)).resolves.toBe(input);
+    expect(mocks.validator).not.toHaveBeenCalled();
+  });
+
+  it.each(["explicit-default", "updated-fpre136"] as const)("preserva a nova base confirmada sem herdar o código anterior: %s", async scenario => {
+    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
+    const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
+    for (const person of [input.employees[0], previous.employees[0]]) {
+      person.originalShiftIds = [baseClock.id];
+      person.fixedImportedShiftId = baseClock.id;
+    }
+    if (scenario === "explicit-default") {
+      input.employees[0].sourceSchedule = undefined;
+      previous.employees[0].sourceSchedule = undefined;
+      input.shifts = [{
+        ...baseClock, segments: baseClock.segments.map(segment => ({ ...segment, start: segment.start + 30, end: segment.end + 30 })),
+      }];
+    }
+    if (scenario === "updated-fpre136" && input.employees[0].sourceSchedule) input.employees[0].sourceSchedule.code = "17";
+    await expect(inheritMonthlyCatalogClocks(db, actor, input, previous)).resolves.toBe(input);
+    expect(mocks.validator).not.toHaveBeenCalled();
   });
 });
 

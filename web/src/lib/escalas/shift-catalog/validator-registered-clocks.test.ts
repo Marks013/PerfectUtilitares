@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getValidatorTurnoClock, listValidatorTurnoClocks } from "./validator-registered-clocks";
+import { markingKey } from "./domain";
+import { getValidatorTurnoClock, listValidatorTurnoClocks, registeredValidatorClocks } from "./validator-registered-clocks";
 
 const findMany = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: { codigoJornada: { findMany } } }));
@@ -25,5 +26,24 @@ describe("reuse of the Validator registry", () => {
     });
     findMany.mockResolvedValueOnce([saturday]).mockResolvedValueOnce([saturday, { codigo: "1196", horariosNormalizado: "07:00 11:00 00:00 00:00" }]);
     expect(await getValidatorTurnoClock(1197)).toBeNull();
+  });
+
+  it("preserva 0993 e 0003 e recusa outra grafia do mesmo código se houver ambiguidade", async () => {
+    const morning = { codigo: "0993", horariosNormalizado: "07:00 13:00" };
+    const afternoon = { codigo: "0003", horariosNormalizado: "13:00 19:00 00:00 00:00" };
+    findMany.mockResolvedValueOnce([morning, afternoon]);
+    expect(await listValidatorTurnoClocks(360)).toMatchObject([
+      { code: 993, validatorCodeText: "0993", markings: ["07:00", "13:00", "00:00", "00:00"] },
+      { code: 3, validatorCodeText: "0003", markings: ["13:00", "19:00", "00:00", "00:00"] },
+    ]);
+    findMany.mockResolvedValueOnce([afternoon]).mockResolvedValueOnce([afternoon]);
+    expect(await getValidatorTurnoClock(3)).toMatchObject({ code: 3, validatorCodeText: "0003" });
+    expect(findMany.mock.calls[1][0].where.codigo.in).toEqual(["3", "03", "003", "0003"]);
+    const duplicate = { codigo: "3", horariosNormalizado: "12:00 18:00" };
+    findMany.mockResolvedValueOnce([afternoon, duplicate]);
+    expect(await getValidatorTurnoClock(3)).toBeNull();
+    const marks = ["13:00", "19:00", "00:00", "00:00"] as const;
+    findMany.mockResolvedValueOnce([afternoon]).mockResolvedValueOnce([afternoon, duplicate]);
+    expect((await registeredValidatorClocks([marks])).get(markingKey(marks))).toEqual({ conflict: true });
   });
 });

@@ -4,6 +4,7 @@ import { readSheet } from "read-excel-file/node";
 import { z } from "zod";
 import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { firstXlsxWorksheet, parseXlsxXml, readXlsxXml } from "@/lib/spreadsheets/xlsx-worksheet";
+import { formatCodigoJornada, invalidCodigoJornada, numericCodigoJornada } from "./code-format";
 import {
   normalizarHorarios,
   validarHorariosNormalizados,
@@ -109,10 +110,13 @@ function toImportRow(
       },
     };
   }
+  if (!numericCodigoJornada.test(parsed.data.codigo)) {
+    return { error: { linha, mensagem: invalidCodigoJornada, valor: parsed.data } };
+  }
 
   return {
     row: {
-      codigo: parsed.data.codigo,
+      codigo: formatCodigoJornada(parsed.data.codigo),
       horariosOriginal: parsed.data.horariosOriginal,
       horariosNormalizado,
       origem,

@@ -32,7 +32,7 @@ it("adota a revisão da troca da Matriz imediatamente e recusa uma resposta apó
   const state = setup();
   const input = { branchCode: "01" } as EscalaWorkspace["input"];
   const before = { ...result, ...target, input };
-  const saved = { ...result, input };
+  const saved = { ...result, input, status: "DRAFT" as const };
   state.shiftTarget.mockReturnValue({ ...before, id: "other" });
   expect(state.acceptShiftSwap(before, saved)).toBe(false);
   expect(state.acceptWorkspace).not.toHaveBeenCalled();
@@ -41,6 +41,21 @@ it("adota a revisão da troca da Matriz imediatamente e recusa uma resposta apó
   expect(state.acceptShiftSwap(before, saved)).toBe(true);
   expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
   expect(state.run).not.toHaveBeenCalled();
+});
+
+it("adota a revisão do XLSX já recebida sem repetir GET nem sobrescrever outra seleção", () => {
+  const state = setup();
+  const input = { branchCode: "02", startDate: "2026-12-01", endDate: "2026-12-31" } as EscalaWorkspace["input"];
+  const before = { ...result, ...target, input, status: "DRAFT" as const };
+  const saved = { ...before, revision: 5 };
+  state.shiftTarget.mockReturnValue(before);
+  expect(state.acceptWorkbookImport(before, { ...saved, input: { ...input, endDate: "2027-01-31" } })).toBe(false);
+  expect(state.acceptWorkbookImport(before, saved)).toBe(true);
+  expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
+  expect(state.acceptOpenedWorkspace).not.toHaveBeenCalled();
+  expect(state.run).not.toHaveBeenCalled();
+  state.shiftTarget.mockReturnValue(saved);
+  expect(state.acceptWorkbookImport(before, saved)).toBe(false);
 });
 
 describe("monthly draft creation feedback", () => {

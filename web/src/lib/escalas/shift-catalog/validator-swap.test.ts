@@ -22,6 +22,10 @@ describe("Validator swap write boundary", () => {
     expect(() => assertValidatorShiftIntent(undefined, input, { ...intent, employeeId: "other" })).toThrow();
     vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
     expect(() => assertValidatorShiftIntent(undefined, input, intent)).toThrow(expect.objectContaining({ code: "TURNO_VALIDATOR_SWAP_DISABLED" }));
+    const forgedContinuation = structuredClone(input);
+    forgedContinuation.employees[0].manualShiftOverrides = [{ ...choice, continues: true }];
+    expect(() => assertValidatorShiftIntent(undefined, forgedContinuation)).toThrow(expect.objectContaining({ code: "TURNO_VALIDATOR_INTENT_REQUIRED" }));
+    expect(() => assertValidatorShiftIntent(input, forgedContinuation)).toThrow(expect.objectContaining({ code: "TURNO_VALIDATOR_INTENT_REQUIRED" }));
     vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "1");
     expect(() => assertValidatorShiftIntent(undefined, input, intent)).not.toThrow();
     const next = structuredClone(input);

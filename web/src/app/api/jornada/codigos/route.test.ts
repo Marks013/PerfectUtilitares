@@ -49,6 +49,18 @@ describe("/api/jornada/codigos route", () => {
     expect(await response.json()).toEqual([found]);
   });
 
+  it("encontra um código numérico antigo pela grafia com quatro dígitos, sem alterar o registro", async () => {
+    mocks.auth.mockResolvedValueOnce(adminSession);
+    mocks.count.mockResolvedValueOnce(1);
+    const found = { id: "partial-code", codigo: "3", horariosNormalizado: "13:00 19:00" };
+    mocks.findMany.mockResolvedValueOnce([found]);
+    const response = await GET(requester("?q=0003&page=1"));
+    expect(response.status).toBe(200);
+    expect((await response.json()).codigos).toEqual([{ ...found, codigo: "0003" }]);
+    expect(mocks.count).toHaveBeenLastCalledWith({ where: { OR: expect.arrayContaining([{ codigo: { in: ["3", "03", "003", "0003"] } }]) } });
+    expect(found.codigo).toBe("3");
+  });
+
   it("rejects invalid pagination before querying the catalog", async () => {
     mocks.auth.mockResolvedValueOnce(adminSession);
     mocks.findMany.mockClear();

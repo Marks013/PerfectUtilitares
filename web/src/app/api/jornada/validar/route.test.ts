@@ -38,7 +38,7 @@ describe("/api/jornada/validar route", () => {
       intervaloMin: 0, intervaloMax: 0, limitePeriodoMinutos: 240, diasValidos: ["util"], active: true,
     }]);
     mocks.findExceptions.mockResolvedValueOnce([]);
-    mocks.findCodes.mockResolvedValueOnce([{ horariosNormalizado: "00:00 04:00", codigo: "0007" }]);
+    mocks.findCodes.mockResolvedValueOnce([{ horariosNormalizado: "00:00 04:00", codigo: "7" }]);
     const origin = "https://app.example.test";
     const response = await POST(new Request(`${origin}${routePath}`, {
       method: "POST",

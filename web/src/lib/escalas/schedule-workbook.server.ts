@@ -134,7 +134,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     const entry = await findTurnoCatalogMarkings(actor, marks);
     if (entry) catalog.set(key, entry);
   }
-  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues);
+  const replaceManualClockLines = [...new Set(command.replaceManualClockLines)].sort((a, b) => a - b);
+  const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = parseEscalaInput(plan.input);
   const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
@@ -152,7 +153,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = createHash("sha256").update(bytes)
     .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
       current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows, events, prepared?.intent ?? null])).digest("hex");
+      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines])).digest("hex");
   if (command.action === "PREVIEW") {
     const holidayRestWarnings: ScheduleWorkbookDiagnostics["issues"] = plan.preservedHolidayRests.map(({ line, holiday, rest }) => ({
       line, source: "DRAFT",
@@ -160,6 +161,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     }));
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
+      ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...(dates.some(date => allowsSingleRestDecemberTransition(next, date)) ? { singleRestTransition: true } : {}),
       ...absenceNotices,
       ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),

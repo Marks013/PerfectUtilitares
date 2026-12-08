@@ -20,6 +20,7 @@ export type TurnoTxtRow = {
   code: number;
   markings: TurnoClockMarks;
   fromValidator?: true;
+  validatorCodeText?: string;
 };
 export const isValidatorIntegrationCode = (code: number): boolean => Number.isInteger(code) && code > 0 && code < 1300;
 
@@ -194,7 +195,7 @@ export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTx
     case "VINCULOS":
       if (!supportsTurnoVinculos(rows)) return new Uint8Array();
       lines = [...rows].sort(compareTurnoEmployeeRows)
-        .map(row => [row.registration, row.code].join(";"));
+        .map(row => [row.registration, row.fromValidator && row.validatorCodeText ? row.validatorCodeText : row.code].join(";"));
       break;
     case "TXT2":
     case "CADASTRO": {

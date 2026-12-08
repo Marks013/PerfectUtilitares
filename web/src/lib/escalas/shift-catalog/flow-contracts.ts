@@ -49,6 +49,7 @@ export type TurnoSelectionBlocker = { reason: "DUPLICATE_REGISTRATION"; members:
 export type TurnoEmployeeExportLine = TurnoFlowPersonKey & {
   registration: string; localShiftId: string; branchCode: string; code: number; markings: TurnoCatalogEntryDto["markings"];
   fromValidator?: true;
+  validatorCodeText?: string;
 };
 export const TURNO_CATALOG_EXPORT_FORMATS = ["TXT2", "CADASTRO"] as const;
 export const TURNO_EMPLOYEE_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;

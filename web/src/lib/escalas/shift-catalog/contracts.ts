@@ -7,6 +7,7 @@ export type TurnoCatalogEntryDto = {
   name: string;
   archived?: true;
   fromValidator?: true;
+  validatorCodeText?: string;
 };
 
 export type TurnoCatalogPageDto = {

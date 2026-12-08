@@ -397,7 +397,7 @@ const cases: FunctionalRouteCase[] = [
     run: () =>
       createCodigo(
         jsonRequest("/api/jornada/codigos", {
-          codigo: "A2",
+          codigo: "3",
           horariosOriginal: "08:00 17:00",
         }),
       ),
@@ -409,7 +409,7 @@ const cases: FunctionalRouteCase[] = [
     run: () =>
       patchCodigo(
         mutationRequest("/api/jornada/codigos/test-resource-id", "PATCH", {
-          codigo: "A2",
+          codigo: "0993",
           horariosOriginal: "08:00 17:00",
         }),
         { params: Promise.resolve({ id: "test-resource-id" }) },
@@ -432,7 +432,7 @@ const cases: FunctionalRouteCase[] = [
       importCodigos(
         jsonRequest("/api/jornada/codigos/import", [
           {
-            codigo: "A1",
+            codigo: "0001",
             nome: "Horario teste",
             horarios: "08:00 17:00",
           },
@@ -643,7 +643,7 @@ describe("functional success paths for account, admin and Jornada routes", () =>
 
   it("imports a multipart CSV and returns its real parser counts", async () => {
     const form = new FormData();
-    form.set("file", new File(["Código;Horários\nA1;08:00 12:00 13:00 17:00\n"], "codigos.csv", { type: "text/csv" }));
+    form.set("file", new File(["Código;Horários\n3;13:00 19:00\n"], "codigos.csv", { type: "text/csv" }));
     const response = await importCodigos(new Request("http://localhost:3000/api/jornada/codigos/import", {
       method: "POST",
       body: form,

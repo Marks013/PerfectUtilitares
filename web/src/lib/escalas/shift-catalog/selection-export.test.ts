@@ -174,32 +174,35 @@ describe("exact shift selections and HTTP files", () => {
     expect(newManifest.rows).toMatchObject([{ code: 1501 }, { code: 1500 }]);
   });
   it.each([
-    { minutes: 240, horario: "07:00 11:00", shiftId: "s2" },
-    { minutes: 440, horario: "07:00 11:00 12:00 15:20", shiftId: "s2" },
-    { minutes: 480, horario: "07:00 11:00 12:00 16:00", shiftId: "s2" },
-  ])("usa o código real de $minutes minutos só no VÍNCULOS e reconfere antes de emitir", async ({ minutes, horario, shiftId }) => {
+    { minutes: 240, horario: "07:00 11:00", shiftId: "s2", codeText: "1198" },
+    { minutes: 360, horario: "07:00 13:00", shiftId: "s2", codeText: "0993", start: 420 },
+    { minutes: 360, horario: "13:00 19:00 00:00 00:00", shiftId: "s2", codeText: "0003", start: 780 },
+    { minutes: 440, horario: "07:00 11:00 12:00 15:20", shiftId: "s2", codeText: "1198" },
+    { minutes: 480, horario: "07:00 11:00 12:00 16:00", shiftId: "s2", codeText: "1198" },
+  ])("usa $codeText de $minutes minutos só no VÍNCULOS e reconfere antes de emitir", async ({ minutes, horario, shiftId, codeText, start }) => {
     const source = state.sources.get("w1")?.input as EscalaInput;
-    if (minutes > 240) source.shifts[1].segments.push({ start: 660, end: 720, kind: "BREAK" }, { start: 720, end: 720 + minutes - 240, kind: "WORK" });
+    if (start !== undefined) source.shifts[1].segments = [{ start, end: start + minutes, kind: "WORK" }];
+    else if (minutes > 240) source.shifts[1].segments.push({ start: 660, end: 720, kind: "BREAK" }, { start: 720, end: 720 + minutes - 240, kind: "WORK" });
     source.employees[0].shiftIds = [shiftId];
     const [a, b, c = "00:00", d = "00:00"] = horario.split(" ");
     source.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Origem sintética",
       weekday: `${a}-${b} / ${c}-${d}`, saturday: "00:00-00:00 / 00:00-00:00" };
     const command = request();
     command.members[0].localShiftId = shiftId;
-    state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: "1198" }]);
+    state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: codeText }]);
     const response = await POST(http(command));
     expect(response.status).toBe(201);
     const preview = confirmManifest(await response.json(), command);
     expect(preview).toMatchObject({
-      rows: [{ registration: "0007", code: 1198, fromValidator: true }, { registration: "7", code: 1500 }],
+      rows: [{ registration: "0007", code: Number(codeText), fromValidator: true }, { registration: "7", code: 1500 }],
       omissions: [], counts: { includedEmployees: 2, includedCodes: 2, txt1Lines: 1, txt2Lines: 1 },
     });
-    expect(await (await download(preview.manifestId, "VINCULOS")).text()).toBe("0007;1198\r\n7;1500\r\n");
+    expect(await (await download(preview.manifestId, "VINCULOS")).text()).toBe(`0007;${codeText}\r\n7;1500\r\n`);
     expect(await (await download(preview.manifestId, "TXT1")).text()).toBe("7,08:00,12:00,13:00,17:00\r\n");
     for (const format of ["CADASTRO", "TXT2"]) {
       const result = await download(preview.manifestId, format);
       expect(result.status).toBe(200);
-      expect(await result.text()).not.toContain("1198");
+      expect(await result.text()).not.toContain(`${codeText}${format === "CADASTRO" ? ";" : ","}`);
     }
     state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: "1197" }]);
     expect((await download(preview.manifestId, "VINCULOS")).status).toBe(409);

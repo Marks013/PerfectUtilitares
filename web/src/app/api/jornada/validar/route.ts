@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { normalizarHorarios } from "@/lib/codigos/horario-normalizer";
 import {
   enforceSharedRateLimit,
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
   ]);
 
   const codigoByHorario = new Map(
-    codigos.map((codigo) => [codigo.horariosNormalizado, codigo.codigo]),
+    codigos.map((codigo) => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]),
   );
   const buscarCodigo = (horariosNormalizado: string) =>
     codigoByHorario.get(horariosNormalizado);

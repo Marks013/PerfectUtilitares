@@ -241,7 +241,8 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       if (reason || !reference?.markings || code === undefined) {
         omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, reason: reason ?? "CATALOG_REQUIRED" });
       } else employeeRows.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration, branchCode: person.branchCode,
-        localShiftId: reference.id, code, markings: reference.markings, ...(fromValidator ? { fromValidator: true as const } : {}) });
+        localShiftId: reference.id, code, markings: reference.markings, ...(fromValidator ? { fromValidator: true as const,
+          ...(validator.validatorCodeText ? { validatorCodeText: validator.validatorCodeText } : {}) } : {}) });
     }
     const registrations = new Map<string, TurnoFlowPersonKey[]>();
     for (const member of request.members) {

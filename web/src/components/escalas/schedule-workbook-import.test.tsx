@@ -4,7 +4,7 @@ import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbo
 import { ScheduleWorkbookImport, WorkbookCoverageNotice, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
 
 const ui = vi.hoisted(() => {
-  type Change = { target: { value?: string; files?: File[] }; currentTarget: { value: string } };
+  type Change = { target: { value?: string; files?: File[]; checked?: boolean }; currentTarget: { value: string } };
   type Control = { children?: unknown; type?: string; name?: string; disabled?: boolean; min?: string; value?: string;
     onClick?: () => void; onChange?: (event: Change) => void };
   const controls = new Map<string, Control>();
@@ -14,6 +14,7 @@ const ui = vi.hoisted(() => {
       if (element === "button" && typeof props?.children === "string") controls.set(props.children, props);
       if ((element === "select" || element === "input") && props?.name) controls.set(props.name, props);
       if (element === "input" && props?.type === "file") controls.set("workbook-file", props);
+      if (element === "input" && props?.type === "checkbox") controls.set("workbook-check", props);
     },
   };
 });
@@ -52,7 +53,7 @@ vi.mock("react/jsx-dev-runtime", async original => {
 
 describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
   const workspace = { id: "draft", revision: 5 };
-  function render(onApplied: () => void) {
+  function render(onApplied: (saved: { id: string; revision: number }) => boolean) {
     ui.cursor = 0;
     ui.refCursor = 0;
     ui.controls.clear();
@@ -86,7 +87,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("orienta como trocar um arquivo incompatível e associa a mensagem ao campo", () => {
-    const onApplied = vi.fn();
+    const onApplied = vi.fn(() => true);
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
     render(onApplied);
@@ -103,7 +104,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
   });
 
   it("reconfere os dados editados e aplica apenas o último conjunto confirmado", async () => {
-    const onApplied = vi.fn();
+    const onApplied = vi.fn(() => true);
     const commands: unknown[] = [];
     const preview = { previewId: "preview", people: 1, restChanges: 0, clockChanges: 0, preserved: 0,
       fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-29", to: "2026-12-31" }], ...warnings() };
@@ -149,6 +150,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     await vi.waitFor(() => expect(render(onApplied)).toContain("Aplicar ao rascunho"));
     click("Aplicar ao rascunho");
     await vi.waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ id: workspace.id, revision: workspace.revision + 1 }));
     expect(commands[3]).toMatchObject({ action: "APPLY", previewId: "open", expectedRevision: 5, absenceConfirmations: [
       { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: null, reason: "VACATION" },
     ] });
@@ -156,7 +158,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
   });
 
   it("limpa os afastamentos pendentes ao selecionar outra planilha", async () => {
-    const onApplied = vi.fn();
+    const onApplied = vi.fn(() => true);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(challenge())));
     render(onApplied);
     selectFile("primeira.xlsx");
@@ -169,6 +171,43 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     expect(html).not.toContain("Novos afastamentos na planilha");
     expect(html).not.toContain("Afastamentos para conferir.");
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
+  });
+
+  it("exige conferir novamente a troca explícita de uma linha e não reaproveita a escolha em outro arquivo", async () => {
+    const onApplied = vi.fn(() => true);
+    const commands: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      commands.push(command);
+      if (command.action === "APPLY") return Response.json({ workspace: { ...workspace, revision: 6 } });
+      const replaced = command.replaceManualClockLines?.includes(54);
+      return Response.json({ preview: { previewId: replaced ? "reviewed" : "initial", people: 1, restChanges: 0,
+        clockChanges: replaced ? 7 : 0, preserved: 0, fixed: [], newShifts: [],
+        manualClockChoices: replaced ? [] : [{ line: 54, days: 7 }], dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }] } });
+    }));
+    render(onApplied);
+    selectFile("origem.xlsx");
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.waitFor(() => expect(render(onApplied)).toContain("Usar o horário da linha 54 (7 dias de trabalho)"));
+    expect(ui.controls.get("workbook-check")?.onChange).toBeTypeOf("function");
+    ui.controls.get("workbook-check")?.onChange?.({ target: { checked: true }, currentTarget: { value: "" } });
+    expect(render(onApplied)).toContain("novamente");
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+    click("Conferir mudanças");
+    await vi.waitFor(() => {
+      expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>7</dd>");
+      expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    });
+    click("Aplicar ao rascunho");
+    await vi.waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    expect(commands[2]).toMatchObject({ action: "APPLY", previewId: "reviewed", replaceManualClockLines: [54] });
+    render(onApplied);
+    selectFile("nova.xlsx");
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.waitFor(() => expect(render(onApplied)).toContain("Usar o horário da linha 54"));
+    expect(commands[3]).not.toHaveProperty("replaceManualClockLines");
   });
 });
 

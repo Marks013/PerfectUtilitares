@@ -607,10 +607,7 @@ export function EscalasWorkspace() {
             && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
               <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
                 disabled={!editRoster || model.dirty || Boolean(model.generated || model.conflict)}
-                onApplied={() => {
-                  const latest = latestModel.current;
-                  if (latest.workspace?.id === workspace.id && !latest.dirty) latest.open(workspace.id);
-                }} />
+                onApplied={saved => latestModel.current.acceptWorkbookImport(workspace, saved)} />
             </section>}
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery)} onPublish={model.publish} onReopen={() => model.publish("REOPEN_PUBLICATION")} onRegenerate={generate ? () => setArea("generate") : undefined} onPrepare={model.flushDraft} isCurrent={model.isCurrentRevision} candidatePending={Boolean(model.generated)} canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)} onUseCandidate={model.applyGenerated} />}

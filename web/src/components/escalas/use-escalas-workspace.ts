@@ -11,7 +11,7 @@ import { GenerationOperation, generationCancellationNotice } from "./generation-
 import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
-import { postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
+import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
 import { pendingNavigation, sameWorkspacePeriod, type WorkspacePeriod } from "./workspace-navigation";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import type { ImportSyncCommand } from "@/lib/escalas/import-sync-contracts";
@@ -69,7 +69,7 @@ export function useEscalasWorkspace() {
   const sessionRequests = useRef(new AbortController());
   if (!saver.current) saver.current = new DraftSaveQueue({
     send: (base, draft) => requestWorkspaceJson<EscalaWorkspace>("/api/escalas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE", id: base.id, expectedRevision: base.revision, input: draft }), signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(30_000)]) }),
-    load: id => requestWorkspaceJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(id), { signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(15_000)]) }),
+    load: id => loadWorkspaceSnapshot(id, AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(15_000)])),
     onState: state => { if (mounted.current) setSaveState(state); },
     onSaved: (saved, draft, pending) => {
       if (!mounted.current) return;
@@ -250,8 +250,8 @@ export function useEscalasWorkspace() {
   }
 
   async function openSavedWorkspace(id: string, signal: AbortSignal, isCurrent: () => boolean, expectedPeriod?: WorkspacePeriod) {
-    const result = await requestWorkspaceJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(id)}`, { signal });
-    if (!isCurrent() || (expectedPeriod && (result.id !== id || !sameWorkspacePeriod(result.input, expectedPeriod)))) return false;
+    const result = await loadWorkspaceSnapshot(id, signal);
+    if (!isCurrent() || (expectedPeriod && !sameWorkspacePeriod(result.input, expectedPeriod))) return false;
     await acceptOpenedWorkspace(result);
     return true;
   }

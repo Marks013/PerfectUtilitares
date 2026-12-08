@@ -16,7 +16,7 @@ import { reducedClockMinutes } from "./reduced-clock";
 import { escalaInputSchema } from "./schema";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
 import { isValidatorIntegrationCode, markingKey, markingsFromShift, turnoClockWorkMinutes } from "./shift-catalog/domain";
-import { manualAssignmentIssues, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { manualAssignmentIssues, manualCatalogShift, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
 import type { EscalaInput } from "./types";
 import { workforceClock } from "./workforce-clock";
@@ -79,24 +79,39 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
   let lockedGlobalCatalog = false, lockedValidator = false;
   for (const [registration, person] of people(target)) {
     const old = previous.get(registration);
+    // A missing, ambiguous, renewed or ended employment link is not the same continuing choice.
     if (!person || !old || !canAssignCatalogShift(person) || !canAssignCatalogShift(old) || old.activeFrom !== person.activeFrom
       || old.activeUntil && old.activeUntil < begin || person.activeUntil && person.activeUntil < begin) continue;
     const from = person.activeFrom > begin ? person.activeFrom : begin;
     if (from > target.endDate || manualShiftAt(person, from)) continue;
-    const newDefault = workforceClock(person, shifts);
-    const previousDefault = workforceClock(old, previousShifts);
-    if (newDefault && stableEscalaJson(newDefault.segments) !== stableEscalaJson(previousDefault?.segments)) continue;
     const selection = old.manualShiftOverrides?.find(choice => choice.continues &&
       choice.effectiveFrom <= previousEnd && choice.effectiveUntil >= previousEnd);
     if (!selection || selection.catalogCode === null) continue;
     const fromValidator = isValidatorIntegrationCode(selection.catalogCode);
+    const newDefault = workforceClock(person, shifts);
+    const previousDefault = workforceClock(old, previousShifts);
+    // An explicit new workforce/configuration clock takes precedence over a recurring choice.
+    if (newDefault && stableEscalaJson(newDefault.segments) !== stableEscalaJson(previousDefault?.segments)) continue;
+    const validatorGeometry = fromValidator ? stableEscalaJson(manualCatalogShift(selection).segments) : undefined;
     if (fromValidator) {
-      const { validatorShiftWritesEnabled } = await import("./shift-catalog/validator-swap");
-      if (!validatorShiftWritesEnabled()) continue;
+      // This is a recurring choice from the saved predecessor, never a new client selection.
       const origin = person.sourceSchedule, lastOrigin = old.sourceSchedule;
-      if (origin?.code !== lastOrigin?.code || origin?.weekday !== lastOrigin?.weekday || origin?.saturday !== lastOrigin?.saturday) continue;
+      const originChanged = origin?.code !== lastOrigin?.code || origin?.weekday !== lastOrigin?.weekday || origin?.saturday !== lastOrigin?.saturday;
+      if (originChanged && origin && newDefault) {
+        const marks = markingsFromShift(newDefault);
+        if (marks.ok) {
+          const [a, b, c, d] = marks.markings;
+          const weekday = origin.weekday.replace(/\s/g, "");
+          if (weekday === `${a}-${b}/${c}-${d}` || c === "00:00" && d === "00:00" && weekday === `${a}-${b}`) continue;
+        }
+      }
       const [first, second] = turnoClockWorkMinutes(selection.markings), duration = first + second;
-      if (reducedClockMinutes(person, shifts) !== duration || reducedClockMinutes(old, previousShifts) !== duration) continue;
+      if (originChanged
+        || stableEscalaJson(previousShifts.get(selection.shiftId)?.segments) !== validatorGeometry
+        || reducedClockMinutes(person, shifts) !== duration || reducedClockMinutes(old, previousShifts) !== duration) {
+        throw new EscalaError(409, "TURNO_VALIDATOR_CONTINUITY_CHANGED",
+          "A origem ou a jornada reduzida da escolha anterior mudou. Confira o horário no planejamento de origem antes de continuar.");
+      }
     }
     const marks = markingKey(selection.markings);
     if (!catalog.has(selection.catalogCode)) {
@@ -121,14 +136,23 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
         }
       }
     }
-    if (catalog.get(selection.catalogCode)?.join(" ") !== selection.markings.join(" ")) continue;
+    if (catalog.get(selection.catalogCode)?.join(" ") !== selection.markings.join(" ")) {
+      if (fromValidator) throw new EscalaError(409, "TURNO_VALIDATOR_CHANGED",
+        "O código ou as marcações da escolha anterior mudaram no Validador. Confira o horário antes de continuar.");
+      continue;
+    }
     const sameClock = (shift: EscalaInput["shifts"][number]) => {
+      if (validatorGeometry) return stableEscalaJson(shift.segments) === validatorGeometry;
       const value = markingsFromShift(shift);
       return value.ok && markingKey(value.markings) === marks;
     };
     const local = [...shifts.values()].find(sameClock);
     const shiftId = local?.id ?? `${fromValidator ? "validator" : "catalog"}-${selection.catalogCode}`;
-    if (!local && shifts.has(shiftId)) continue;
+    if (!local && shifts.has(shiftId)) {
+      if (fromValidator) throw new EscalaError(409, "TURNO_LOCAL_ID_CONFLICT",
+        "O horário herdado do Validador conflita com uma definição local. Confira o horário antes de continuar.");
+      continue;
+    }
     const window = resolveManualShiftWindow(target, person, from);
     const updated = withManualShiftOverride(person, { ...selection, shiftId, continues: undefined, ...window });
     if (person.originalShiftIds === undefined) delete updated.originalShiftIds;
@@ -138,11 +162,15 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
         ...target, employees: [updated], shifts: [...shifts.values()], assignments: commitments.get(person.id) ?? [],
       });
     } catch (error) {
-      if (!(error instanceof EscalaError) || error.code !== "ESCALA_SHIFT_LIMIT") throw error;
+      if (fromValidator || !(error instanceof EscalaError) || error.code !== "ESCALA_SHIFT_LIMIT") throw error;
       continue;
     }
     // Check a hypothetical working day throughout the interval without creating attendance on any date.
-    if (manualShiftIssues({ ...candidate, generationMode: "HOURS_ONLY" }).length || manualAssignmentIssues(candidate).length) continue;
+    if (manualShiftIssues({ ...candidate, generationMode: "HOURS_ONLY" }).length || manualAssignmentIssues(candidate).length) {
+      if (fromValidator) throw new EscalaError(409, "TURNO_VALIDATOR_CONTINUITY_CHANGED",
+        "O horário anterior não respeita as proteções ou as regras de jornada deste período. Confira o horário antes de continuar.");
+      continue;
+    }
     for (const shift of candidate.shifts) shifts.set(shift.id, shift);
     planned.set(person.id, candidate.employees[0]);
   }

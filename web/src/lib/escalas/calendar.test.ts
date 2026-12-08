@@ -60,6 +60,13 @@ describe("local holiday calendar", () => {
     expect(applyLocalHolidayCalendar(january, settings)).toBe(january);
     expect(applyLocalHolidayCalendar(manual("06", "2026-12"), settings).policy.holidayDates).toContain("2026-12-24");
   });
+  it("keeps an automatic local calendar intact when only another city or period has shared dates", () => {
+    const previous = week();
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates = ["2026-12-22"];
+    settings.UMUARAMA.holidayDates = ["2027-01-05"];
+    expect(applyLocalHolidayCalendar(previous, settings)).toBe(previous);
+  });
   it("removes outdated shared dates but keeps legacy branch dates and protects recorded assignments", () => {
     const input = week();
     input.policy.holidayDates.push("2026-12-21");

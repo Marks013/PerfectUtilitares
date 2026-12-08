@@ -41,7 +41,7 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
   const validatorSearchAvailable = duration === undefined ? undefined : validatorShiftWritesEnabled();
   const query = request.search.trim().replace(/\s*[/–—-]\s*|\s+/gu, " ");
   const validatorOptions = validatorSearchAvailable && request.cursor === 0 && duration !== undefined ? (await listValidatorTurnoClocks(duration))
-    .filter(entry => String(entry.code).includes(query) || entry.markings.join(" ").includes(query)) : [];
+    .filter(entry => (entry.validatorCodeText ?? String(entry.code)).includes(query) || entry.markings.join(" ").includes(query)) : [];
   const latest = await optionsContext(actor, request);
   if (workspace.approvedPolicyVersionId !== latest.workspace.approvedPolicyVersionId || window.effectiveUntil !== latest.window.effectiveUntil
     || !canAssignCatalogShift(latest.employee)) {

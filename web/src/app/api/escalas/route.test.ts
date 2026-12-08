@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppSession } from "@/auth";
 import { EscalaError } from "@/lib/escalas/access";
@@ -493,6 +494,27 @@ describe("/api/escalas", () => {
     expect(mocks.read).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1");
     expect(mocks.get).not.toHaveBeenCalled();
   });
+  it.each([["br, gzip, deflate", true], ["gzip; q=0, br", false], ["identity", false]] as const)(
+    "returns the same private Icaraíma workspace with an exact response length for %s", async (accept, compressed) => {
+      const month = newInput("02", "Icaraíma", "2026-12", 42);
+      const employees = Array.from({ length: 90 }, (_, index) => ({ ...newEmployee(42), id: `employee-${index}`, registration: String(index) }));
+      const assignments = employees.flatMap(employee => Array.from({ length: 31 }, (_, index) => ({ employeeId: employee.id,
+        date: `2026-12-${String(index + 1).padStart(2, "0")}`, kind: "WORK", shiftId: month.shifts[0].id, locked: false })));
+      const snapshot = { ...workspace, revision: 42, input: { ...month, employees, assignments } };
+      mocks.read.mockResolvedValueOnce(snapshot);
+      const response = await GET(new Request("http://localhost/api/escalas?id=w1", { headers: { "Accept-Encoding": accept } }));
+      const bytes = Buffer.from(await response.arrayBuffer());
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
+      expect(response.headers.get("Vary")).toBe("Cookie, Accept-Encoding");
+      expect(response.headers.get("Content-Length")).toBe(String(bytes.length));
+      expect(response.headers.get("Content-Encoding")).toBe(compressed ? "gzip" : null);
+      expect(JSON.parse((compressed ? gunzipSync(bytes) : bytes).toString())).toEqual(snapshot);
+      if (compressed) expect(bytes.length).toBeLessThan(Buffer.byteLength(JSON.stringify(snapshot)) / 4);
+      expect(mocks.read).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1" }), "w1");
+      expect(mocks.save).not.toHaveBeenCalled();
+    },
+  );
   it("uses consultation only for the nominal GET and keeps mutation loading strict", async () => {
     mocks.session = null;
     mocks.module.mockResolvedValue({ id: "module-1", tenantId: "company", expiresAt: new Date("2030-01-01") });
@@ -501,7 +523,7 @@ describe("/api/escalas", () => {
     mocks.read.mockResolvedValueOnce(draft).mockRejectedValueOnce(new EscalaError(403, "ESCALA_BRANCH_FORBIDDEN", "Filial não autorizada."));
     const response = await GET(new Request("http://localhost/api/escalas?id=w1&tenantId=foreign"));
     expect(response.status).toBe(200);
-    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
     expect(await response.json()).toMatchObject(draft);
     expect(mocks.read).toHaveBeenNthCalledWith(1, branchActor, "w1");
     const denied = await GET(new Request("http://localhost/api/escalas?id=other-branch"));

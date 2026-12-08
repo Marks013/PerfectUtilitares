@@ -17,6 +17,17 @@ export function observedFixedRest(existing: number[], observations: { date: stri
   return [...existing.filter(day => !replacing.includes(day)), candidates[0]].sort((a, b) => a - b);
 }
 
+export function clockRangeCanContinue(from: string, to: string, isNeutral: (date: string) => boolean,
+  manualAt: (date: string) => { shiftId: string } | undefined, shiftId: string) {
+  // A continuous clock reference need not be fragmented by known non-working days.
+  const original = manualAt(from);
+  for (let date = addDays(from, 1); date < to; date = addDays(date, 1)) {
+    const existing = manualAt(date);
+    if (!isNeutral(date) || existing && existing !== original && existing.shiftId !== shiftId) return false;
+  }
+  return true;
+}
+
 export function retainRestOnClosedHoliday({
   calendar, person, fullWeeks, importedDates, requestedRests, closedHolidays, fixed, plannedKind, savedDay,
 }: {

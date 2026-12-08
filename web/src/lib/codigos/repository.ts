@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { codigoJornadaAliases, formatCodigoJornada } from "./code-format";
 import { normalizarHorarios } from "./horario-normalizer";
 import type { CodigoImportParseResult } from "./importer";
 
@@ -12,10 +13,12 @@ const CODE_PAGE_SIZE = 50;
 export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, query = "") {
   // In PostgreSQL, LIKE treats percent and underscore as wildcards.
   const literal = (text: string) => text.replace(/[\\%_]/g, "\\$&");
+  const aliases = /^0\d{3}$/.test(query) ? codigoJornadaAliases(query) : [];
   const where: Prisma.CodigoJornadaWhereInput = query
     ? {
       OR: [
         { codigo: { contains: literal(query), mode: "insensitive" } },
+        ...(aliases.length ? [{ codigo: { in: aliases } }] : []),
         { horariosNormalizado: { contains: literal(normalizarHorarios(query)) } },
       ],
     }
@@ -30,7 +33,7 @@ export async function listCodigoJornadaPage(prisma: PrismaClient, page = 1, quer
     skip: (currentPage - 1) * CODE_PAGE_SIZE,
     take: CODE_PAGE_SIZE,
   });
-  return { codigos, page: currentPage, pageCount, total };
+  return { codigos: codigos.map(row => ({ ...row, codigo: formatCodigoJornada(row.codigo) })), page: currentPage, pageCount, total };
 }
 
 export async function persistCodigoImport(

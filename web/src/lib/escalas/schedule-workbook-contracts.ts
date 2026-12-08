@@ -19,6 +19,9 @@ const target = {
 
 const workbookDate = z.string().refine(isDate);
 const workbookLine = z.number().int().min(5).max(100_000);
+export const workbookManualClockChoicesSchema = z.array(z.object({
+  line: workbookLine, days: z.number().int().positive(),
+}));
 export const scheduleWorkbookAbsenceRequestSchema = z.strictObject({
   line: workbookLine, startDate: workbookDate, lastMarkedDate: workbookDate,
   registration: z.string().min(1).max(60), name: z.string().min(1).max(160),
@@ -30,11 +33,12 @@ export const scheduleWorkbookAbsenceConfirmationSchema = z.strictObject({
 export type ScheduleWorkbookAbsenceRequest = z.infer<typeof scheduleWorkbookAbsenceRequestSchema>;
 export type ScheduleWorkbookAbsenceConfirmation = z.infer<typeof scheduleWorkbookAbsenceConfirmationSchema>;
 const absenceConfirmations = z.array(scheduleWorkbookAbsenceConfirmationSchema).max(5_250).optional();
+const replaceManualClockLines = z.array(workbookLine).max(250).optional();
 
 export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
-  z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations }).strict(),
+  z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations, replaceManualClockLines }).strict(),
   z.object({ ...target, action: z.literal("APPLY"), previewId: z.string().regex(/^[a-f0-9]{64}$/),
-    confirmNewShifts: z.boolean(), absenceConfirmations }).strict(),
+    confirmNewShifts: z.boolean(), absenceConfirmations, replaceManualClockLines }).strict(),
 ]);
 
 export type ScheduleWorkbookCommand = z.infer<typeof scheduleWorkbookCommandSchema>;
@@ -78,6 +82,7 @@ export type ScheduleWorkbookPreview = {
   people: number;
   restChanges: number;
   clockChanges: number;
+  manualClockChoices?: z.infer<typeof workbookManualClockChoicesSchema>;
   preserved: number;
   ignoredHiddenRows?: number;
   singleRestTransition?: true;

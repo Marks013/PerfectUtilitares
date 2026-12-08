@@ -241,7 +241,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           return <li key={choiceKey(entry)}><label className={styles.check}>
             <input type="radio" className={styles.checkInput} name={`permitted-${employee.id}`} disabled={!enabled || Boolean(task.busy) || Boolean(unavailable)}
               checked={selection === choiceKey(entry)} onChange={() => { setSelection(choiceKey(entry)); setPreview(null); }} />
-            <span>{entry.code} · {shiftTimeLabel(entry.markings)}{entry.fromValidator && " · Validador de Jornadas"}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
+            <span>{entry.validatorCodeText ?? entry.code} · {shiftTimeLabel(entry.markings)}{entry.fromValidator && " · Validador de Jornadas"}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
           </label></li>;
         })}</ul>
       </fieldset>}

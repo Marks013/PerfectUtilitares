@@ -92,13 +92,14 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     return confirmed;
   }
 
-  function acceptShiftSwap(before: EscalaWorkspace, saved: EscalaWorkspace) {
+  function acceptSavedEdit(before: EscalaWorkspace, saved: EscalaWorkspace, notice: string) {
     const current = shiftTarget?.();
     if (!current || current.id !== before.id || current.revision !== before.revision
       || saved.id !== current.id || saved.revision !== current.revision + 1
-      || saved.input.branchCode !== current.input.branchCode) return false;
+      || saved.status !== "DRAFT" || !saved.input || saved.input.branchCode !== current.input.branchCode
+      || saved.input.startDate !== current.input.startDate || saved.input.endDate !== current.input.endDate) return false;
     acceptWorkspace(saved);
-    setNotice("Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência.");
+    setNotice(notice);
     return true;
   }
 
@@ -106,7 +107,10 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     createApproved,
     createMonth,
     changeAbsence,
-    acceptShiftSwap,
+    acceptShiftSwap: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
+      "Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência."),
+    acceptWorkbookImport: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
+      `Planilha aplicada e salva na revisão ${saved.revision}. Confira a grade atualizada.`),
     addEmployee: (enrollment: Required<EscalaEmployeeEnrollment>) => changeTeam({ action: "ADD_EMPLOYEE", ...enrollment }),
     removeEmployee: (employeeId: string) => changeTeam({ action: "REMOVE_EMPLOYEE", employeeId }),
   };

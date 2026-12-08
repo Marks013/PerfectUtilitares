@@ -84,4 +84,21 @@ describe("codigo import parser", () => {
     expect(result.importaveis).toHaveLength(0);
     expect(result.erros[0]?.mensagem).toContain("2 ou 4 horários");
   });
+
+  it("restaura zeros de células numéricas sem mexer nas marcações de uma jornada parcial", () => {
+    const result = parseCodigoJson([
+      { codigo: 993, horariosOriginal: "07:00 13:00" },
+      { codigo: "0003", horariosOriginal: "13:00 19:00 00:00 00:00" },
+    ]);
+    expect(result.importaveis).toMatchObject([
+      { codigo: "0993", horariosNormalizado: "07:00 13:00" },
+      { codigo: "0003", horariosNormalizado: "13:00 19:00 00:00 00:00" },
+    ]);
+  });
+
+  it("mostra por linha o código fora do padrão, sem reaproveitar ou renumerar", () => {
+    const result = parseCodigoCsvBuffer(Buffer.from("Código;Jornada\nAB3;07:00 13:00\n0003;13:00 19:00\n"));
+    expect(result.erros).toMatchObject([{ linha: 2, mensagem: expect.stringContaining("quatro dígitos") }]);
+    expect(result.importaveis).toMatchObject([{ codigo: "0003" }]);
+  });
 });

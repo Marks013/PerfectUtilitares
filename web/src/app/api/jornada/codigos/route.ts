@@ -11,6 +11,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { listCodigoJornadaPage } from "@/lib/codigos/repository";
+import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { codigoJornadaSchema, zodIssueDetails } from "@/lib/codigos/schema";
 import { prisma } from "@/lib/prisma";
 
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
     take: 200,
   });
 
-  return NextResponse.json(codigos);
+  return NextResponse.json(codigos.map(row => ({ ...row, codigo: formatCodigoJornada(row.codigo) })));
 }
 
 export function PATCH() {

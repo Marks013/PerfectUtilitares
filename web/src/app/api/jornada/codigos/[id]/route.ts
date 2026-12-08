@@ -10,6 +10,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import {
   codigoJornadaSchema,
   zodIssueDetails,
@@ -60,7 +61,7 @@ export async function GET(_request: Request, context: RouteContext) {
     return jsonError(404, "CODIGO_NOT_FOUND", "Código não encontrado");
   }
 
-  return NextResponse.json(codigo);
+  return NextResponse.json({ ...codigo, codigo: formatCodigoJornada(codigo.codigo) });
 }
 
 export function POST() {

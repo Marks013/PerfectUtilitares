@@ -779,6 +779,46 @@ describe("round trip do XLSX de planejamento", () => {
     expect(plan.stats.restChanges).toBe(2);
   });
 
+  it.each([false, true])("reimporta jornadas contínuas sem fragmentar em folgas; legado=%s", async legacy => {
+    const target = fixture(), [original] = target.input.shifts;
+    const left = "2026-12-13", right = "2026-12-31", locked = "2026-12-21";
+    const originalMarks = ["08:00", "12:00", "13:00", "17:24"] as const;
+    const nextMarks = ["09:00", "13:00", "14:00", "18:24"] as const;
+    target.input.employees[0] = withManualShiftOverride(target.input.employees[0], {
+      catalogCode: 1510, shiftId: original.id, markings: originalMarks, effectiveFrom: left, effectiveUntil: right,
+    });
+    const off = new Set([13, 16, 19, 23, 27, 29].map(day => `2026-12-${day}`));
+    target.input.assignments = target.input.assignments.map(day => day.date === locked ? { ...day, locked: true }
+      : day.date >= left && day.date <= right && day.kind !== "HOLIDAY"
+        ? off.has(day.date) ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false }
+          : { ...day, kind: "WORK", shiftId: original.id, locked: false } : day);
+    const source = structuredClone(target);
+    source.input.scheduleWorkbookDates = visibleDates(source.input).filter(date => date > left && date <= right);
+    const exported = exportEscalaXlsx(source, "both");
+    const bytes = changeGrid(legacy ? legacyGrid(exported) : exported,
+      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1511, archived: false }]));
+    if (legacy) {
+      const untouched = planScheduleWorkbook(target.input, rows, catalog);
+      expect(untouched.manualClockChoices).toEqual([{ line: 5, days: 11 }]);
+      expect(untouched.stats.clockChanges).toBe(0);
+    }
+    const plan = planScheduleWorkbook(target.input, rows, catalog, false, undefined, new Set(legacy ? [5] : []));
+    expect(plan.manualClockChoices).toEqual([]);
+    expect(plan.stats).toMatchObject({ clockChanges: 11, restChanges: 0 });
+    const person = plan.input.employees[0];
+    expect(person.manualShiftOverrides).toHaveLength(4);
+    expect(person.manualShiftOverrides?.filter(choice => choice.catalogCode === 1511)).toEqual([
+      expect.objectContaining({ markings: nextMarks, effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-20" }),
+      expect.objectContaining({ markings: nextMarks, effectiveFrom: "2026-12-22", effectiveUntil: right }),
+    ]);
+    expect(manualShiftAt(person, locked)).toBe(original.id);
+    for (const day of target.input.assignments.filter(day => day.date < left || day.kind !== "WORK" || day.locked)) {
+      expect(plan.input.assignments.find(planned => planned.date === day.date)).toEqual(day);
+    }
+  });
+
   it("preserva ausência de registro e folga já salva se a célula da escala estiver vazia ou for NP", async () => {
     const target = fixture(), workbook = structuredClone(target);
     const protectedDates = ["2026-12-15", "2026-12-17", "2026-12-19", "2026-12-20", "2026-12-22"];

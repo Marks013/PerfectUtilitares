@@ -15,7 +15,7 @@ export function municipalHolidaySettingsWritesEnabled() {
 export function requireMunicipalHolidaySettingsWrites() {
   if (!municipalHolidaySettingsWritesEnabled()) {
     throw new EscalaError(409, "ESCALA_HOLIDAY_SETTINGS_PAUSED",
-      "Os ajustes do calendário municipal estão disponíveis só para consulta até a validação da recuperação. Nenhuma data ou grade foi alterada.");
+      "A edição do calendário municipal está temporariamente desativada. Os feriados já cadastrados continuam valendo.");
   }
 }
 

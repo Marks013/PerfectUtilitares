@@ -7,6 +7,7 @@ import { addDays, dateRange } from "@/lib/escalas/dates";
 import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
+import { withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { DELETE, GET, POST } from "./route";
 
@@ -143,6 +144,46 @@ describe("multipart SCHEDULE_XLSX", () => {
     const saved = mocks.save.mock.calls[0][3] as EscalaInput;
     expect(saved.assignments.filter(day => triple.includes(day.date)).map(day => day.kind)).toEqual(["OFF", "OFF", "OFF"]);
     expect(saved.assignments.find(day => day.date === holiday)?.kind).toBe("HOLIDAY");
+  });
+
+  it("confirma na API a troca explícita de horário de uma planilha antiga sem aceitar uma prévia de outra escolha", async () => {
+    const current = scheduleFixture("02"), date = "2026-12-18", [shift] = current.input.shifts;
+    const marks = ["08:00", "12:00", "13:00", "17:24"] as const;
+    const nextMarks = ["09:00", "13:00", "14:00", "18:24"] as const;
+    current.input.employees = [withManualShiftOverride({ ...newEmployee(42, shift.id), id: "p1", registration: "0001",
+      name: "Pessoa sintética", sector: "Caixa", role: "Operador", activeFrom: date }, {
+        catalogCode: 1510, shiftId: shift.id, markings: marks, effectiveFrom: date, effectiveUntil: date,
+      })];
+    current.input.assignments = [{ employeeId: "p1", date, kind: "WORK", shiftId: shift.id, locked: false }];
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = [date];
+    const entries = unzipSync(exportEscalaXlsx(source, "both")), grid = "xl/worksheets/sheet1.xml";
+    entries[grid] = strToU8(strFromU8(entries[grid])
+      .replace(" | Formato Escalas 2", "")
+      .replace(/<c r="[A-Z]+5"[^>]*><is><t[^>]*>ESCALAS_CLOCK_V1:[^<]+<\/t><\/is><\/c>/u, "")
+      .replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+    const file = zipSync(entries);
+    await useRealWorkbookSave(current);
+    mocks.catalog.mockResolvedValue({ code: 1511, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1104, archivedAt: null });
+
+    const before = await POST(scheduleUpload(file, command));
+    expect(before.status, await before.clone().text()).toBe(200);
+    const initial = (await before.json()).preview;
+    expect(initial).toMatchObject({ clockChanges: 0, manualClockChoices: [{ line: 5, days: 1 }] });
+    const selected = { ...command, replaceManualClockLines: [5] };
+    const review = await POST(scheduleUpload(file, selected));
+    expect(review.status, await review.clone().text()).toBe(200);
+    const { preview } = await review.json();
+    expect(preview).toMatchObject({ clockChanges: 1, restChanges: 0 });
+    const apply = { ...selected, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false } as const;
+    const stale = await POST(scheduleUpload(file, { ...apply, previewId: initial.previewId }));
+    expect(stale.status).toBe(409);
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    const applied = await POST(scheduleUpload(file, apply));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.input.employees[0].manualShiftOverrides).toEqual([expect.objectContaining({ catalogCode: 1511, markings: nextMarks })]);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
   it.each([false, true])("aceita uma folga na semana de transição integral ou com dias preservados (importação parcial: %s)", async partial => {

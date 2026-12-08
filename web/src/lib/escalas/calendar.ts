@@ -61,7 +61,8 @@ export function applyLocalHolidayCalendar(input: EscalaInput, settings?: Municip
   const savedShared = previous?.version === SHARED_CALENDAR_VERSION && previous.municipality === calendar.municipality;
   const shared = settings?.[calendar.municipality];
   const inPeriod = (date: string) => input.startDate <= date && date <= input.endDate;
-  if (input.policy.calendarMode !== "LOCAL" && !savedShared && !shared?.holidayDates.some(inPeriod)) return input;
+  const sharedApplies = savedShared || shared?.holidayDates.some(inPeriod);
+  if (input.policy.calendarMode !== "LOCAL" && !sharedApplies) return input;
   const union = (...lists: string[][]) => [...new Set(lists.flat())].sort();
   // Keep the applied shared snapshot in pure consumers (browser/solver/report).
   // Only the server, when given a new registry, replaces the previous projection.
@@ -70,7 +71,7 @@ export function applyLocalHolidayCalendar(input: EscalaInput, settings?: Municip
   const holidayDates = union(manualHolidays, dates), closedDates = union(manualClosures, closures);
   const paidHolidayDates = officialClosures;
   const authorizedHolidayDates = settings ? input.policy.authorizedHolidayDates.filter(day => holidayDates.includes(day)) : input.policy.authorizedHolidayDates;
-  const provenance = { version: settings || savedShared ? SHARED_CALENDAR_VERSION : HOLIDAY_CALENDAR_VERSION,
+  const provenance = { version: sharedApplies ? SHARED_CALENDAR_VERSION : HOLIDAY_CALENDAR_VERSION,
     municipality: calendar.municipality, dates, closedDates: closures };
   if (input.policy.calendarMode === "LOCAL" && JSON.stringify([input.policy.holidayDates, input.policy.closedDates, input.policy.paidHolidayDates,
     input.policy.authorizedHolidayDates, previous]) === JSON.stringify([holidayDates, closedDates, paidHolidayDates, authorizedHolidayDates, provenance])) return input;
