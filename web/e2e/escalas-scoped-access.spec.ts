@@ -227,6 +227,19 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Strict" });
     expect((await page.request.get("/api/admin/users")).status()).toBe(401);
     expect((await page.request.get("/api/unimed/access/session")).status()).toBe(401);
+
+    const payrollPreview = { action: "PREVIEW_PAYROLL_REFERENCES", includeValidator: false,
+      supplements: [{ code: "1298", markings: "06:13 12:13" }] };
+    const adminPreview = await scope.admin.request.post("/api/escalas/turnos", { headers, data: payrollPreview });
+    expect(adminPreview.status()).toBe(200);
+    const { previewId } = await adminPreview.json() as { previewId: string };
+    expect(previewId).toMatch(/^[a-f0-9]{64}$/);
+    for (const data of [payrollPreview, { ...payrollPreview, action: "APPLY_PAYROLL_REFERENCES", previewId, confirm: true }]) {
+      const denied = await page.request.post("/api/escalas/turnos", { headers, data });
+      expect(denied.status()).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
+    }
+
     await page.getByText("Criar planejamento", { exact: true }).click();
     await page.getByLabel("Mês do novo planejamento", { exact: true }).fill("2026-12");
     await page.getByLabel("Configuração aprovada", { exact: true }).selectOption(approved.id);
