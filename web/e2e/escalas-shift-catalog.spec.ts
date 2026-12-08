@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { downloadBytes, nominalEntry, ownedAccountScope } from "./escalas-access-fixtures";
+import { downloadBytes, nominalEntry, ownedAccountScope, responseWorkspace } from "./escalas-access-fixtures";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
@@ -33,8 +33,10 @@ test.describe("cópia administrativa das referências da folha", () => {
     const supplements = [{ code: "1298", markings: "06:13 12:13" }];
     const requestPreview = { action: "PREVIEW_PAYROLL_REFERENCES", includeValidator, supplements };
     const request = (data: object) => scope.admin.request.post("/api/escalas/turnos", { headers: scope.headers, data });
-    await scope.setMode("SCOPED");
+    const input = newInput(branchCode, "Filial sintética da cópia", "2026-12", 40);
+    scope.trackWorkspace(await responseWorkspace(await scope.post({ action: "CREATE", input }), 201));
     const operator = await scope.createOperator([{ branchCode, active: true, capabilities: ["workspace.read", "employee.manage", "shift.manage"] }]);
+    await scope.setMode("SCOPED");
     const nominal = await scope.newContext("payroll-reference-operator");
     try {
       const page = await nominal.newPage();

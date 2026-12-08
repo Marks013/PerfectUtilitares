@@ -6,6 +6,7 @@ import { applyLocalHolidayCalendar, closedHolidayDates } from "../src/lib/escala
 import { addDays } from "../src/lib/escalas/dates";
 import { exportEscalaXlsx } from "../src/lib/escalas/export";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "../src/lib/escalas/schedule-workbook-contracts";
+import { minutesClock } from "../src/lib/escalas/shift-catalog/domain";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { absenceCsv, applyReplacement, employeeCsv, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
@@ -49,15 +50,18 @@ async function createAB(page: Page, period?: Pick<EscalaInput, "startDate" | "en
   return created;
 }
 
-test("XLSX creates a new revision once, only after catalogue confirmation", async ({ page }) => {
+test("XLSX creates a new revision once, only after catalogue confirmation", async ({ page }, testInfo) => {
   const target = await createAB(page, { startDate: "2026-12-01", endDate: "2026-12-31" });
   try {
     const source = structuredClone(target);
     const date = "2026-12-15";
+    // The global catalog survives workspace cleanup. A failed read after APPLY can leave the clock registered.
+    const firstIn = 415 + testInfo.retry;
+    const clock = [firstIn, firstIn + 240, firstIn + 300, firstIn + 540].map(minutesClock);
     source.input.shifts[0].segments = [
-      { start: 415, end: 655, kind: "WORK" },
-      { start: 655, end: 715, kind: "BREAK" },
-      { start: 715, end: 955, kind: "WORK" },
+      { start: firstIn, end: firstIn + 240, kind: "WORK" },
+      { start: firstIn + 240, end: firstIn + 300, kind: "BREAK" },
+      { start: firstIn + 300, end: firstIn + 540, kind: "WORK" },
     ];
     source.input.assignments = [{ date, employeeId: "A", kind: "WORK", shiftId: "day", locked: false }];
     const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
@@ -70,7 +74,7 @@ test("XLSX creates a new revision once, only after catalogue confirmation", asyn
     const reviewed = await send({ ...targetRevision, action: "PREVIEW" });
     expect(reviewed.status()).toBe(200);
     const { preview } = await reviewed.json() as { preview: ScheduleWorkbookPreview };
-    expect(preview.newShifts).toEqual([["06:55", "10:55", "11:55", "15:55"]]);
+    expect(preview.newShifts).toEqual([clock]);
     expect((await readWorkspace(page, target.id)).input).toEqual(target.input);
 
     const apply = { ...targetRevision, action: "APPLY" as const, previewId: preview.previewId, confirmNewShifts: true };
@@ -87,7 +91,7 @@ test("XLSX creates a new revision once, only after catalogue confirmation", asyn
     expect(canonical.input).toEqual(workspace.input);
     expect(canonical.input.assignments).toContainEqual(expect.objectContaining({ date, employeeId: "A", kind: "WORK" }));
     expect(canonical.input.employees[0].manualShiftOverrides).toContainEqual(expect.objectContaining({
-      catalogCode: expect.any(Number), markings: preview.newShifts[0],
+      catalogCode: expect.any(Number), markings: clock,
     }));
     expect((await send(apply)).status()).toBe(409);
     expect((await readWorkspace(page, target.id)).revision).toBe(target.revision + 1);

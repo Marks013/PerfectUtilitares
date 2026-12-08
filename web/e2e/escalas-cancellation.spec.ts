@@ -59,7 +59,13 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
     await expect.poll(() => readStatus(operationId), { timeout: 12_000, intervals: [200, 300] }).toBe("CANCELLED");
     await expect(page.getByText("Cálculo cancelado. Sua escala salva foi mantida; você pode tentar novamente.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Aplicar proposta à grade", exact: true })).toHaveCount(0);
-    const unchanged: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(result => result.json());
+    const workspaceUrl = "/api/escalas?id=" + created.id;
+    const encoded = await page.request.get(workspaceUrl, { headers: { "Accept-Encoding": "gzip" } });
+    expect(encoded.status()).toBe(200);
+    const unchanged: EscalaWorkspace = await encoded.json();
+    const identity = await page.request.get(workspaceUrl, { headers: { "Accept-Encoding": "identity" } });
+    expect(identity.status()).toBe(200);
+    expect(unchanged).toEqual(await identity.json());
     expect(unchanged.revision).toBe(created.revision);
     expect(unchanged.input.assignments).toEqual(created.input.assignments);
     const completed = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });

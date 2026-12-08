@@ -10,7 +10,7 @@ import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/esc
 import { WorkforceDraftConflict, workforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import { RestOnlyClockRequired, restOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "@/lib/escalas/solve-operations";
-import { escalaFailure, escalaJson, escalaWorkspaceJson } from "./http";
+import { escalaFailure, escalaJson } from "./http";
 import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
 import { completeMonthlyDraft } from "@/lib/escalas/monthly-completion.server";
 
@@ -56,7 +56,8 @@ export async function GET(request: Request) {
     const requestedId = new URL(request.url).searchParams.get("id");
     if (requestedId !== null) {
       if (!id.safeParse(requestedId).success) return jsonError(400, "ESCALA_INVALID_ID", "Identificador de escala inválido.");
-      return await escalaWorkspaceJson(await getEscalaForRead(actor, requestedId), request);
+      // Next owns HTTP framing; a pre-compressed Web Response can lose its encoding header.
+      return escalaJson(await getEscalaForRead(actor, requestedId));
     }
     const createScope = await allowedBranches(actor, "workspace.create");
     return escalaJson({ workspaces: await listEscalas(actor), canCreate: createScope === null || createScope.length > 0 });
