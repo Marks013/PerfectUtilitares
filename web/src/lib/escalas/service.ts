@@ -346,7 +346,7 @@ export async function rebaseEscalaApproval(actor: EscalaActor, id: string, expec
     scheduleWorkbookLegacyPrefixOmitted: current.input.scheduleWorkbookLegacyPrefixOmitted,
     employees: current.input.employees,
     shifts: current.input.shifts, assignments: current.input.assignments, needsRegeneration: true });
-  return saveEscala(actor, id, expectedRevision, input, false, { rebaseId: approvalId });
+  return saveEscala(actor, id, expectedRevision, await withMunicipalHolidays(actor.tenantId, input), false, { rebaseId: approvalId });
 }
 
 export async function validateEscalaOperational(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput) {
@@ -606,7 +606,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     if (requiresUnlockAuthority) await requireEscalaCapability(actor, "workspace.unlock", current.input.branchCode, tx);
     if (options.proposalProof) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode, tx);
     if (options.proposalProof) verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current, tx), rawInput);
-    if ((publish && current.status !== "PUBLISHED") || options.proposalProof) await requireCurrentMunicipalHolidays(actor.tenantId, input, tx);
+    if ((publish && current.status !== "PUBLISHED") || options.proposalProof || options.rebaseId) await requireCurrentMunicipalHolidays(actor.tenantId, input, tx);
     if (options.serverEnrollment) await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
     if (removal) {
       await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);

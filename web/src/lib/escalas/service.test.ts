@@ -13,6 +13,7 @@ import { refreshInformationalCoverage } from "./automatic-coverage";
 import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 import { allowedBranches, branchPermission, escalaActor, requireEscalaPermission, requireEscalaCapability } from "./access";
 import { addDays, dateRange, dayOfWeek } from "./dates";
+import { applyLocalHolidayCalendar } from "./calendar";
 import { validateEscala } from "./validation";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { generationScenarioBasis } from "./hours-reference";
@@ -179,17 +180,23 @@ describe("canonical scheduling branch service", () => {
     }
   });
 
-  it("blocks generation with affected municipal dates while paused without touching the saved schedule", async () => {
-    const saved = input();
+  it("applies saved municipal settings to a signed proposal even while registry writes are paused", async () => {
+    const saved = { ...input(), generationMode: "HOURS_ONLY" as const, assignments: [], demands: [] };
     useCurrent(saved);
     mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
       UMUARAMA: { holidayDates: [], closedDates: [] },
       ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: ["2026-10-31"] },
     } });
-    await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_HOLIDAY_SETTINGS_PAUSED", status: 409 });
-    expect(mocks.solve).not.toHaveBeenCalled();
+    const proposal = await generateEscala(actor, "w1", 1);
+    expect(proposal.proposalProof).toEqual(expect.any(String));
+    expect(proposal.proposalInput.policy).toMatchObject({
+      holidayDates: expect.arrayContaining(["2026-10-31"]), closedDates: expect.arrayContaining(["2026-10-31"]),
+      calendarProvenance: { version: "municipal-shared-v1", municipality: "ICARAIMA" },
+    });
     expect(mocks.revision.create).not.toHaveBeenCalled();
     expect((await getEscala(actor, "w1", 1)).input.policy.holidayDates).toEqual(saved.policy.holidayDates);
+    const applied = await saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
+    expect(applied.input.policy).toEqual(proposal.proposalInput.policy);
   });
 
   it("freezes generic edits to a published revision", async () => {
@@ -2940,6 +2947,29 @@ describe("approved operational write boundary", () => {
     expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval-new", input: { needsRegeneration: true } });
     expect(mocks.revision.create).toHaveBeenCalledTimes(1);
     expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ revision: 2, approvedPolicyVersionId: "approval-new" }) });
+  });
+  it.each([false, true])("preserves saved municipal dates at rebase when registry writes are paused (concurrent change: %s)", async concurrent => {
+    const { baseline } = scopedSavedFixture();
+    const date = baseline.startDate;
+    const snapshot = { UMUARAMA: { holidayDates: [], closedDates: [] },
+      ICARAIMA: { holidayDates: [date], closedDates: [date] } };
+    useCurrent(applyLocalHolidayCalendar(baseline, snapshot));
+    mocks.municipalHolidays.mockResolvedValueOnce({ revision: 1, snapshot }).mockResolvedValue({
+      revision: concurrent ? 2 : 1,
+      snapshot: concurrent ? { ...snapshot, ICARAIMA: { holidayDates: [date], closedDates: [] } } : snapshot,
+    });
+    const rebasing = rebaseEscalaApproval(actor, "w1", 1, "approval-new");
+    if (concurrent) {
+      await expect(rebasing).rejects.toMatchObject({ code: "ESCALA_MUNICIPAL_CALENDAR_CHANGED" });
+      expect(mocks.revision.create).not.toHaveBeenCalled();
+      return;
+    }
+    const saved = await rebasing;
+    expect(saved.input.policy).toMatchObject({
+      holidayDates: expect.arrayContaining([date]), closedDates: expect.arrayContaining([date]),
+      calendarProvenance: { municipality: "ICARAIMA", version: "municipal-shared-v1" },
+    });
+    expect(saved.input.assignments).toEqual(baseline.assignments);
   });
   it("binds an approval to a converted December draft with its origin and protected days intact", async () => {
     const converted = period("2026-12-01", 5);

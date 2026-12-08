@@ -1,21 +1,12 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { applyLocalHolidayCalendar, holidayCalendarFor, SHARED_CALENDAR_VERSION } from "./calendar";
+import { applyLocalHolidayCalendar } from "./calendar";
 import { EscalaError } from "./errors";
-import { municipalHolidaySettingsWritesEnabled, readMunicipalHolidaySettings } from "./municipal-holiday-settings.server";
+import { readMunicipalHolidaySettings } from "./municipal-holiday-settings.server";
 import type { EscalaInput } from "./types";
 
 export async function withMunicipalHolidays(tenantId: string, input: EscalaInput, db?: Prisma.TransactionClient): Promise<EscalaInput> {
   const { revision, settings } = await readMunicipalHolidaySettings(tenantId, db);
-  if (!municipalHolidaySettingsWritesEnabled()) {
-    const savedProjection = input.policy.calendarProvenance?.version === SHARED_CALENDAR_VERSION;
-    const hasAdjustment = revision > 0 && settings[holidayCalendarFor(input).municipality].holidayDates
-      .some(date => input.startDate <= date && date <= input.endDate);
-    if (savedProjection || hasAdjustment) {
-      throw new EscalaError(409, "ESCALA_HOLIDAY_SETTINGS_PAUSED",
-        "O período depende de ajustes municipais. Novos cálculos e publicações estão pausados até a validação da recuperação. A grade salva continua disponível.");
-    }
-    return input;
-  }
+  // Pausing the registry editor must never suspend use of settings already saved.
   return revision === 0 ? input : applyLocalHolidayCalendar(input, settings);
 }
 

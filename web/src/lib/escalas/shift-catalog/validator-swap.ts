@@ -7,7 +7,7 @@ import { getValidatorTurnoClock } from "./validator-registered-clocks";
 
 export type ValidatorShiftIntent = { employeeId: string; code: number; markings: TurnoClockMarks };
 
-// Keep the first release reversible to the old reader, which rejects saved codes below 1500.
+// Gate new selections only; compatible return must keep saved choices and verified monthly continuity readable.
 export function validatorShiftWritesEnabled() {
   return process.env.ESCALAS_VALIDATOR_SHIFT_WRITES === "1";
 }
