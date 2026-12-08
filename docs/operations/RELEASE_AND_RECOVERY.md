@@ -13,6 +13,8 @@
 
 No checkout autorizado, limpo e já na revisão final, mantenha o override operacional do PostgreSQL. Use a versão de Node de `web/.nvmrc` em uma sessão isolada; não altere o Node padrão do servidor. Confira capacidade de disco, memória e disponibilidade do ambiente descartável antes de criar imagens ou iniciar a suíte.
 
+O E2E isolado usa o filesystem do diretório temporário para PDFs e uploads. Antes de preparar as imagens, confirme que esse filesystem continuará abaixo de 80% de uso e com pelo menos 30 GiB livres **após** reservar espaço para a execução. Meça de novo antes de iniciar `quality`. Se houver `STORAGE_CAPACITY_LOW`, corrija a capacidade no host; não reduza os limites nem filtre a suíte.
+
 Reserve um PostgreSQL exclusivamente para esta validação. A imagem exata consta em [release-test-postgres.mjs](../../web/scripts/release-test-postgres.mjs). O contêiner exige uma rede dedicada (`perfectutilitares-release-net-<nonce>`), nome `perfectutilitares-release-pg-<nonce>`, label `com.perfectutilitares.release-test=<nonce>`, armazenamento de dados em tmpfs, nenhuma porta publicada e verificação de saúde ativa. Use um nonce hexadecimal de 16 caracteres, banco `perfectutilitares_release_test`, usuário `release_quality` e senha descartável forte, sem registrar credenciais. Nunca use o serviço `db` do Compose de produção ou outro banco persistente.
 
 Em `web/`, selecione o ID completo do contêiner autorizado, mantendo o identificador para o consumo do comprovante. Por exemplo, com `release_test_postgres_container` já apontando para esse contêiner:

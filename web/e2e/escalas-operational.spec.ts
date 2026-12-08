@@ -40,19 +40,25 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
     await expect(grade).not.toContainText("Pessoa fora da proposta");
     await expect(grade).toContainText("09:36-14:00 / 16:00-20:00");
     await openEscalasArea(page, "coverage");
-    await page.getByLabel("Data da cobertura",{exact:true}).selectOption("2026-11-02");
-    await page.getByLabel("Setor no gráfico",{exact:true}).selectOption("Reposição");
-    await expect(page.getByRole("img",{name:/Presença por horário/})).toBeVisible();
+    const coverage = page.getByRole("region", { name: "Colaboradores por horário", exact: true });
+    await coverage.getByLabel("Data da cobertura", { exact: true }).selectOption("2026-11-02");
+    await coverage.getByLabel("Setor no gráfico", { exact: true }).selectOption("Reposição");
+    await expect(coverage.getByRole("img", { name: /Presença por horário/ })).toBeVisible();
     // Independent clock arithmetic: these expected identities are not calculated by the product helper.
     const expectedPresence: [number, string[]][] = [[576,["p0"]],[580,["p0","p1"]],[616,["p0","p1","p2"]],[810,["p0","p2"]],[840,["p2"]],[900,[]],[930,["p1"]],[960,["p0","p1"]],[990,["p0","p1","p2"]],[1200,["p1","p2"]],[1204,["p2"]]];
     for(const [minute, ids] of expectedPresence) {
-      await page.getByLabel("Faixa de horário e colaboradores",{exact:true}).selectOption(String(minute));
+      await coverage.getByLabel("Faixa de horário e colaboradores", { exact: true }).selectOption(String(minute));
       const expected = workspace.input.employees.filter(person => ids.includes(person.id));
-      await expect(page.getByRole("heading",{name:new RegExp(": " + expected.length + " trabalhando$")})).toBeVisible();
-      const live = page.locator('[aria-live="polite"][aria-atomic="true"]').filter({has:page.getByRole("heading",{name:new RegExp(": " + expected.length + " trabalhando$")})});
-      for(const person of expected) await expect(live).toContainText(person.name);
-      await expect(live).not.toContainText("Pessoa fora da proposta");
-      await expect(live).not.toContainText("Horário não informado");
+      const status = coverage.getByRole("status").filter({ hasText: new RegExp(`: ${expected.length} trabalhando$`) });
+      await expect(status).toBeVisible();
+      await expect(status).toHaveAttribute("aria-atomic", "true");
+      const people = coverage.getByRole("listitem");
+      await expect(people).toHaveCount(expected.length);
+      for (const person of expected) {
+        await expect(people.filter({ hasText: person.name })).toBeVisible();
+      }
+      await expect(people.filter({ hasText: "Pessoa fora da proposta" })).toHaveCount(0);
+      await expect(people.filter({ hasText: "Horário não informado" })).toHaveCount(0);
     }
     for(const width of [375,768,1280]) {await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
     await openEscalasArea(page, "files");
