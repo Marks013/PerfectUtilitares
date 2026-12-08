@@ -6,6 +6,7 @@ import { EscalaError } from "./errors";
 import { assertWorkbookAbsenceScope } from "./global-workforce-binding";
 import { readWorkforceForDraft } from "./global-workforce-draft";
 import { allowsSingleRestDecemberTransition } from "./labor-rules";
+import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
@@ -110,6 +111,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const rows = await readScheduleWorkbook(bytes, current.input, issues);
   if (!rows.length) throw workbookIssuesError({ issues });
   const dates = rows[0].dates;
+  await requireCurrentMunicipalHolidays(actor.tenantId, current.input, undefined, dates);
   const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
   const { pending, absenceRequests, ...absenceNotices } = reviewWorkbookAbsences(configured, rows);
   const { complete, events } = resolveWorkbookAbsences(pending, command.absenceConfirmations ?? [], configured);
@@ -178,6 +180,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       ...(prepared?.intent ? { workforceAbsences: prepared.intent } : {}),
       ...(localAbsences ? { localAbsences } : {}),
       bind: async (tx, candidate) => {
+        await requireCurrentMunicipalHolidays(actor.tenantId, candidate, tx, dates);
         await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();
         for (const [key, marks] of plan.usedClocks) {

@@ -58,6 +58,21 @@ it("adota a revisão do XLSX já recebida sem repetir GET nem sobrescrever outra
   expect(state.acceptWorkbookImport(before, saved)).toBe(false);
 });
 
+it("adota apenas a nova revisão do mesmo rascunho após atualizar feriados", () => {
+  const state = setup();
+  const input = { branchCode: "02", startDate: "2027-01-01", endDate: "2027-01-31" } as EscalaWorkspace["input"];
+  const before = { ...target, input, status: "DRAFT" as const } as EscalaWorkspace;
+  const saved = { ...before, revision: before.revision + 1 };
+  expect(state.acceptHolidayUpdate(before, saved)).toBe(false);
+  state.shiftTarget.mockReturnValue(before);
+  expect(state.acceptHolidayUpdate(before, { ...saved, status: "PUBLISHED" })).toBe(false);
+  expect(state.acceptHolidayUpdate(before, { ...saved, input: { ...input, branchCode: "01" } })).toBe(false);
+  expect(state.acceptHolidayUpdate(before, saved)).toBe(true);
+  expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
+  expect(state.setNotice).toHaveBeenCalledExactlyOnceWith("Feriados atualizados na revisão 5. As outras datas foram preservadas.");
+  expect(state.acceptOpenedWorkspace).not.toHaveBeenCalled();
+});
+
 describe("monthly draft creation feedback", () => {
   const inheritance = { clocks: 93, fixedRest: 25, restPreferences: 57, sourceMonth: "2026-12" };
   const ready = { ...inheritance, status: "READY" } as const;

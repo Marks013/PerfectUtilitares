@@ -23,7 +23,7 @@ function state(workspace: EscalaWorkspace | null = null) {
     dirty: false, outdated: false, busy: "", error: "", problem: null, notice: "", generated: null,
     pendingOpen: null, setPendingOpen: action, update: action, open: action, create: action, createApproved: action, createMonth: action,
     addEmployee: vi.fn(async () => false), removeEmployee: vi.fn(async () => false), changeAbsence: vi.fn(async () => false),
-    acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), replaceImport: vi.fn(async () => null), rebaseApproved: action,
+    acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), acceptHolidayUpdate: vi.fn(() => false), replaceImport: vi.fn(async () => null), rebaseApproved: action,
     upgradeCalendar: action, save: action,
     validate: action, generate: action, canGenerate: Boolean(workspace?.canEdit), generationBlockedReason: null, readOnlyDraft: false, applyGenerated: action,
     undoRoster: vi.fn(async () => false), publish: action,
@@ -41,6 +41,18 @@ function plan(): EscalaWorkspace {
 
 describe("guided scheduling workspace", () => {
   beforeEach(() => vi.mocked(useEscalasWorkspace).mockReturnValue(state()));
+
+  it("offers holiday review only in a readable draft of the operator's own branch", () => {
+    const workspace = plan();
+    const access: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read"] }] };
+    const render = (value: EscalaClientAccess) => renderMarkup(<EscalaAccessProvider value={value}><EscalasWorkspace /></EscalaAccessProvider>);
+    vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
+    expect(render(access)).toContain("Conferir feriados");
+    expect(render({ ...access, branches: [{ ...access.branches[0], code: "02" }] })).not.toContain("Conferir feriados");
+    vi.mocked(useEscalasWorkspace).mockReturnValue(state({ ...workspace, status: "PUBLISHED" }));
+    expect(render(access)).not.toContain("Conferir feriados");
+  });
 
   it("offers a direct personnel record from Team only inside an editable branch with both grants", () => {
     const workspace = plan();

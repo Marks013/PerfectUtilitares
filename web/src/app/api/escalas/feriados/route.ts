@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireEscalaAccess } from "@/lib/escalas/access.server";
+import { previewMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-admin-preview.server";
 import { municipalHolidaySettingsSchema } from "@/lib/escalas/municipal-holiday-settings";
 import { municipalHolidaySettingsWritesEnabled, readMunicipalHolidaySettings, requireMunicipalHolidayAdministrator, requireMunicipalHolidaySettingsWrites, saveMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings.server";
 import { escalaFailure, escalaJson } from "../http";
@@ -20,7 +21,7 @@ export async function GET() {
   } catch (error) { return escalaFailure(error); }
 }
 
-export async function PUT(request: Request) {
+async function handleCalendarChange(request: Request, preview: boolean) {
   const guard = await requireEscalaAccess();
   if (!guard.ok) return guard.response;
   const requestError = requireSameOrigin(request) ?? requireContentType(request, ["application/json"])
@@ -35,10 +36,12 @@ export async function PUT(request: Request) {
     if (!body.ok) return body.response;
     const command = bodySchema.safeParse(body.data);
     if (!command.success) return jsonError(400, "ESCALA_HOLIDAY_SETTINGS_INVALID", "Confira as datas dos feriados e dos fechamentos.");
+    if (preview) return escalaJson(await previewMunicipalHolidaySettings(guard.actor.tenantId, command.data.expectedRevision, command.data.settings));
     return escalaJson({ ...await saveMunicipalHolidaySettings(guard.actor, command.data.expectedRevision, command.data.settings), writesEnabled: true });
   } catch (error) { return escalaFailure(error); }
 }
 
-export function POST() { return methodNotAllowed(["GET", "PUT"]); }
-export const PATCH = POST;
-export const DELETE = POST;
+export function PUT(request: Request) { return handleCalendarChange(request, false); }
+export function POST(request: Request) { return handleCalendarChange(request, true); }
+export function PATCH() { return methodNotAllowed(["GET", "POST", "PUT"]); }
+export const DELETE = PATCH;

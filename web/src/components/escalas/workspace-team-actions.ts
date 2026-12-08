@@ -111,6 +111,8 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
       "Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência."),
     acceptWorkbookImport: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
       `Planilha aplicada e salva na revisão ${saved.revision}. Confira a grade atualizada.`),
+    acceptHolidayUpdate: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
+      `Feriados atualizados na revisão ${saved.revision}. As outras datas foram preservadas.`),
     addEmployee: (enrollment: Required<EscalaEmployeeEnrollment>) => changeTeam({ action: "ADD_EMPLOYEE", ...enrollment }),
     removeEmployee: (employeeId: string) => changeTeam({ action: "REMOVE_EMPLOYEE", employeeId }),
   };

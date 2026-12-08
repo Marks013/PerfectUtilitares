@@ -6,6 +6,7 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays, dateRange } from "@/lib/escalas/dates";
 import { exportEscalaXlsx } from "@/lib/escalas/export";
 import { ESCALA_IMPORT_TEMPLATE } from "@/lib/escalas/import";
+import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { scheduleWorkbookDiagnosticsSchema, type ScheduleWorkbookCommand } from "@/lib/escalas/schedule-workbook-contracts";
 import { withManualShiftOverride } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
@@ -16,6 +17,7 @@ const workbookDb = vi.hoisted(() => ({
   escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   escalaRevision: { findUnique: vi.fn(), create: vi.fn() },
   escalaWorkforce: { findUnique: vi.fn(), updateMany: vi.fn() },
+  escalaMunicipalHolidaySettings: { findUnique: vi.fn() },
   auditLog: { create: vi.fn() },
   $executeRaw: vi.fn(),
 }));
@@ -112,6 +114,23 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
+
+  it("pede para conferir feriados somente quando a mudança alcança um dia da planilha", async () => {
+    const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, true);
+    const settings = emptyMunicipalHolidaySettings();
+    mocks.workspace.mockResolvedValue(current);
+    mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });
+    const bytes = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    settings.ICARAIMA.holidayDates = [days[2]];
+    workbookDb.escalaMunicipalHolidaySettings.findUnique.mockResolvedValue({ revision: 1, snapshot: settings });
+    const unrelated = await POST(scheduleUpload(bytes, command));
+    expect(unrelated.status, await unrelated.clone().text()).toBe(200);
+    settings.UMUARAMA.holidayDates = [days[2]];
+    const response = await POST(scheduleUpload(bytes, command));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "ESCALA_MUNICIPAL_CALENDAR_CHANGED" } });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
 
   it("avisa e aplica a planilha com três folgas na virada da semana sem alterar o feriado", async () => {
     const current = scheduleFixture("02"), input = current.input, shiftId = input.shifts[0].id;
@@ -907,6 +926,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
         $executeRaw: lock, globalShiftCatalogEntry: { findUnique: mocks.catalog },
+        escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
       }, input),
     }));
     const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: registered.previewId, confirmNewShifts: false }));

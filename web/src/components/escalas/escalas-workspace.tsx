@@ -20,6 +20,7 @@ import { CoverageTimeline } from "./coverage-timeline";
 import { Coverage, ImportEmployees } from "./coverage-import";
 import { EstimatedCoverageNotice } from "./coverage-notice";
 import { DeletePlan } from "./delete-plan";
+import { DraftHolidayUpdate } from "./draft-holiday-update";
 import { SAVE_LABEL } from "./draft-persistence";
 import { Employees } from "./employees";
 import { recoveryArea, revealRecoveryTarget, type EscalaRecoveryContext, type EscalaRecoveryRequest } from "./recovery-navigation";
@@ -469,6 +470,15 @@ export function EscalasWorkspace() {
         </div>
         <span role="status" className={styles.saveStatus} data-state={model.saveState}>{SAVE_LABEL[model.saveState]} · {workspace.status === "PUBLISHED" ? "Publicada" : "Rascunho"}</span>
       </section>
+      <DraftHolidayUpdate workspace={workspace}
+        applyDisabledReason={!canSaveDraft || !can("schedule.apply") ? "Seu acesso permite consultar, mas não atualizar os feriados deste rascunho."
+          : model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview || model.saveState !== "saved"
+            ? "Conclua as alterações ou a revisão em andamento antes de atualizar os feriados." : undefined}
+        onApplied={(before, saved) => {
+          const latest = latestModel.current;
+          return latest.resetKey === model.resetKey && !latest.conflict && !latest.pendingOpen && latest.isCurrentRevision(before)
+            && latest.acceptHolidayUpdate(before, saved);
+        }} />
       {needsWorkforceSync && <section id="escala-workforce-sync" tabIndex={-1} aria-labelledby="escala-workforce-sync-title" className={panelClass}>
         <h2 id="escala-workforce-sync-title" className={styles.sectionTitle}>Atualização da equipe</h2>
         {canSaveDraft ? <><p className={styles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>

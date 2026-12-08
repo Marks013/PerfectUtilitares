@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { newInput } from "@/components/escalas/workspace-model";
+import { applyLocalHolidayCalendar } from "@/lib/escalas/calendar";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
-import { GET, PUT } from "./route";
+import { GET, POST, PUT } from "./route";
 
 const mocks = vi.hoisted(() => ({
   guard: vi.fn(), policy: vi.fn(), user: vi.fn(), limit: vi.fn(), execute: vi.fn(), query: vi.fn(),
-  find: vi.fn(), createMany: vi.fn(), updateMany: vi.fn(), audit: vi.fn(),
+  find: vi.fn(), findPlans: vi.fn(), findRevisions: vi.fn(), createMany: vi.fn(), updateMany: vi.fn(), audit: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
@@ -14,6 +16,8 @@ vi.mock("@/lib/api/security", async original => ({
 vi.mock("@/lib/prisma", () => {
   const database = {
     escalaMunicipalHolidaySettings: { findUnique: mocks.find, createMany: mocks.createMany, updateMany: mocks.updateMany },
+    escalaWorkspace: { findMany: mocks.findPlans },
+    escalaRevision: { findMany: mocks.findRevisions },
     escalaModuleAccessPolicy: { findUnique: mocks.policy }, user: { findFirst: mocks.user },
     $executeRaw: mocks.execute, $queryRaw: mocks.query, auditLog: { create: mocks.audit },
   };
@@ -26,6 +30,9 @@ const address = "http://localhost/api/escalas/feriados";
 const put = (body: unknown, origin = "http://localhost") => new Request(address, {
   method: "PUT", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
 });
+const preview = (body: unknown, origin = "http://localhost") => new Request(address, {
+  method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body),
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -37,12 +44,91 @@ beforeEach(() => {
   mocks.execute.mockResolvedValue(1);
   mocks.query.mockResolvedValue([]);
   mocks.find.mockResolvedValue(null);
+  mocks.findPlans.mockResolvedValue([]);
+  mocks.findRevisions.mockResolvedValue([]);
   mocks.createMany.mockResolvedValue({ count: 1 });
   mocks.updateMany.mockResolvedValue({ count: 1 });
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("configuração compartilhada de feriados municipais", () => {
+  it("previews Icaraíma dates only for branch 02, labels publications preserved and never writes", async () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates.push("2027-07-25");
+    settings.ICARAIMA.closedDates.push("2027-07-25");
+    const july = { startDate: "2027-07-01", endDate: "2027-07-31" };
+    const current = { ...july, branchCode: "02", branchName: "Icaraíma" };
+    const published = { ...current, endDate: "2027-07-30" };
+    const input = { ...newInput("02", "Icaraíma", "2027-07", 42), ...july };
+    const localized = applyLocalHolidayCalendar({ ...input, policy: { ...input.policy, calendarMode: "LOCAL" } });
+    mocks.findPlans.mockResolvedValue([
+      { ...current, id: "draft", revision: 2, status: "DRAFT" }, { ...published, id: "published", revision: 3, status: "PUBLISHED" },
+      { ...current, id: "other", revision: 1, branchCode: "01", branchName: "Umuarama", status: "DRAFT" },
+    ]);
+    mocks.findRevisions.mockResolvedValue([{ workspaceId: "draft", input: localized }]);
+    const response = await POST(preview({ expectedRevision: 0, settings }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({
+      revision: 0,
+      changes: [{ municipality: "ICARAIMA", date: "2027-07-25", name: "Fundação de Icaraíma",
+        before: "OPEN_HOLIDAY", after: "CLOSED_HOLIDAY" }],
+      drafts: [{ ...current, dates: ["2027-07-25"] }],
+      publications: [{ ...published, dates: ["2027-07-25"] }],
+    });
+    expect(mocks.findPlans).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] }, OR: [{ startDate: { lte: "2027-07-25" }, endDate: { gte: "2027-07-25" } }] },
+      select: { id: true, revision: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true },
+    }));
+    expect(mocks.findRevisions).toHaveBeenCalledExactlyOnceWith({
+      where: { tenantId, OR: [{ workspaceId: "draft", revision: 2 }] }, select: { workspaceId: true, input: true },
+    });
+    expect(mocks.createMany).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("keeps the automatic holiday on removing an equivalent adjustment and skips unchanged settings", async () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.UMUARAMA.holidayDates.push("2027-06-26");
+    mocks.find.mockResolvedValue({ revision: 3, snapshot: settings });
+    const unchanged = await POST(preview({ expectedRevision: 3, settings: emptyMunicipalHolidaySettings() }));
+    expect(unchanged.status).toBe(200);
+    expect(await unchanged.json()).toEqual({ revision: 3, changes: [], drafts: [], publications: [] });
+    expect(mocks.findPlans).toHaveBeenCalledOnce();
+    mocks.findPlans.mockClear();
+    expect((await POST(preview({ expectedRevision: 3, settings }))).status).toBe(200);
+    expect(mocks.findPlans).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("lists effects on the exact manual draft even when the municipal default does not change", async () => {
+    const input = newInput("02", "Icaraíma", "2027-07", 42);
+    const manual = { ...input, policy: { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [], paidHolidayDates: [], authorizedHolidayDates: [] } };
+    mocks.findPlans.mockResolvedValue([{ branchCode: "02", branchName: "Icaraíma", startDate: input.startDate, endDate: input.endDate,
+      id: "draft", revision: 1, status: "DRAFT" }]);
+    mocks.findRevisions.mockResolvedValue([{ workspaceId: "draft", input: manual }]);
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates.push("2027-07-25");
+    const response = await POST(preview({ expectedRevision: 0, settings }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ changes: [], drafts: [{ branchCode: "02", dates: ["2027-07-25"] }] });
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("checks origin, revision and writes flag before scanning plans for a preview", async () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates.push("2027-07-26");
+    const body = { expectedRevision: 2, settings };
+    expect((await POST(preview(body, "https://another.example"))).status).toBe(403);
+    const stale = await POST(preview(body));
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ error: { code: "ESCALA_HOLIDAY_SETTINGS_STALE" } });
+    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "0");
+    expect((await POST(preview(body))).status).toBe(409);
+    expect(mocks.findPlans).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
   it("reads empty defaults for the authenticated company, then saves and reads distinct dates by municipality", async () => {
     const empty = emptyMunicipalHolidaySettings();
     const response = await GET();
@@ -63,7 +149,10 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(mocks.query).toHaveBeenCalledOnce();
     expect(mocks.audit).toHaveBeenCalledExactlyOnceWith({ data: {
       userId: "admin", action: "UPDATE", entity: "EscalaMunicipalHolidaySettings", entityId: tenantId,
-      metadata: { previousRevision: 0, revision: 1 },
+      metadata: { previousRevision: 0, revision: 1, changes: [
+        { municipality: "UMUARAMA", date: "2027-06-28", before: "NO_OVERRIDE", after: "REGISTERED_CLOSED" },
+        { municipality: "ICARAIMA", date: "2027-07-26", before: "NO_OVERRIDE", after: "REGISTERED_OPEN" },
+      ] },
     } });
     mocks.find.mockResolvedValue({ revision: 1, snapshot: settings });
     expect(await (await GET()).json()).toEqual({ revision: 1, settings, writesEnabled: true });
@@ -109,6 +198,7 @@ describe("configuração compartilhada de feriados municipais", () => {
   it("denies an operator before a read or write", async () => {
     mocks.guard.mockResolvedValue({ ok: true, actor: { tenantId, userId: null, admin: false, moduleSessionId: "operator" } });
     expect((await GET()).status).toBe(403);
+    expect((await POST(preview({ expectedRevision: 0, settings: emptyMunicipalHolidaySettings() }))).status).toBe(403);
     expect((await PUT(put({ expectedRevision: 0, settings: emptyMunicipalHolidaySettings() }))).status).toBe(403);
     expect(mocks.find).not.toHaveBeenCalled();
     expect(mocks.createMany).not.toHaveBeenCalled();
@@ -126,6 +216,20 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(await response.json()).toEqual({ revision: 2, settings, writesEnabled: true });
     expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("audits both registered states when removing a single municipal closure", async () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates.push("2027-07-25");
+    settings.ICARAIMA.closedDates.push("2027-07-25");
+    mocks.find.mockResolvedValue({ revision: 5, snapshot: settings });
+    const response = await PUT(put({ expectedRevision: 5, settings: emptyMunicipalHolidaySettings() }));
+    expect(response.status).toBe(200);
+    expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: expect.objectContaining({
+      metadata: { previousRevision: 5, revision: 6, changes: [
+        { municipality: "ICARAIMA", date: "2027-07-25", before: "REGISTERED_CLOSED", after: "NO_OVERRIDE" },
+      ] },
+    }) }));
   });
 
   it("rechecks the administrative identity after acquiring the write lock", async () => {

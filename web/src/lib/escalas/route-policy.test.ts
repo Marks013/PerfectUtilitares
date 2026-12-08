@@ -29,7 +29,7 @@ const shift = (action: string): EscalaRouteRequest => ({ route: `${root}/turnos`
 describe("Escalas route authorization contract, before handler integration", () => {
   it("limits shared municipal holiday settings to the tenant administrator", () => {
     const route = `${root}/feriados`;
-    for (const method of ["GET", "PUT"]) {
+    for (const method of ["GET", "POST", "PUT"]) {
       const request = { route, method };
       expect(policy(request)).toMatchObject({ scope: "tenant", allOf: ["settings.manage"],
         requiredChecks: expect.arrayContaining(["administrator"]) });

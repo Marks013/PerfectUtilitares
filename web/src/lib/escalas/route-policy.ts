@@ -6,7 +6,7 @@ export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report",
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
-  "/api/escalas/workforce", "/api/escalas/feriados",
+  "/api/escalas/workforce", "/api/escalas/feriados", "/api/escalas/feriados/rascunho",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -116,6 +116,7 @@ function expectedSelectors(request: EscalaRouteRequest): readonly typeof selecto
   if (request.route === "/api/escalas/export" && request.method === "GET") return ["format", "projection"];
   if (request.route === "/api/escalas/turnos/export" && request.method === "GET") return ["format"];
   if (request.route === "/api/escalas/turnos/export/manifest" && request.method === "POST") return ["action"];
+  if (request.route === "/api/escalas/feriados/rascunho" && request.method === "POST") return ["action"];
   return [];
 }
 
@@ -191,9 +192,18 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
   }
   if (request.route === "/api/escalas/feriados") {
     if (request.method === "GET") return resource("holiday-settings.read", ["settings.manage"], "tenant", ["administrator", "current-session"]);
+    if (request.method === "POST") return resource("holiday-settings.preview", ["settings.manage"], "tenant",
+      ["administrator", "current-session", "current-revision"]);
     if (request.method === "PUT") return resource("holiday-settings.write", ["settings.manage"], "tenant",
       ["administrator", "current-revision", "authorization-recheck", "atomic-transaction"]);
     return denied("UNKNOWN_METHOD");
+  }
+  if (request.route === "/api/escalas/feriados/rascunho") {
+    if (request.method !== "POST") return denied("UNKNOWN_METHOD");
+    if (request.action === "PREVIEW") return resource("holiday-draft.preview", ["workspace.read"], "workspace", ["canonical-resource", "current-revision"]);
+    if (request.action === "APPLY") return resource("holiday-draft.apply", ["workspace.read", "workspace.save", "schedule.apply"], "workspace",
+      ["canonical-resource", "current-revision", "protected-input-diff", "preview-hash", "authorization-recheck", "atomic-transaction"]);
+    return denied("UNKNOWN_ACTION");
   }
   if (request.route === "/api/escalas/turnos/opcoes") return request.method === "GET"
     ? resource("shift.catalog-options", ["workspace.read", "shift.manage"], "workspace",

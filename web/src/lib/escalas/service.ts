@@ -568,6 +568,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, publish ? "workspace.publish" : "workspace.save", current.input.branchCode, tx);
     if (directAssignmentsChanged && !options.catalogIntent) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode, tx);
+    if (directAssignmentsChanged && !options.catalogIntent && rawInput.assignments.some(day => day.kind === "OFF")) assertNoNewManualHolidayRest(current.input, await withMunicipalHolidays(actor.tenantId, rawInput, tx));
     if (operatorChangedGeneration) {
       await requireEscalaCapability(actor, "workspace.save", current.input.branchCode, tx);
       await requireEscalaCapability(actor, "schedule.generate", current.input.branchCode, tx);

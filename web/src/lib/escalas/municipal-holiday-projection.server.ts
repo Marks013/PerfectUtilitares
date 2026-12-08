@@ -11,12 +11,13 @@ export async function withMunicipalHolidays(tenantId: string, input: EscalaInput
 }
 
 /** Compare the applied period and city, not the registry revision of unrelated dates. */
-export async function requireCurrentMunicipalHolidays(tenantId: string, input: EscalaInput, db?: Prisma.TransactionClient) {
+export async function requireCurrentMunicipalHolidays(tenantId: string, input: EscalaInput, db?: Prisma.TransactionClient, operationalScope?: readonly string[]) {
   const current = await withMunicipalHolidays(tenantId, input, db);
+  const scope = operationalScope && new Set(operationalScope);
   const dates = ({ policy }: EscalaInput) => [
     policy.holidayDates, policy.closedDates, policy.paidHolidayDates ?? [], policy.authorizedHolidayDates,
-  ].map(values => [...new Set(values)].sort());
+  ].map(values => [...new Set(values.filter(date => !scope || scope.has(date)))].sort());
   if (current !== input && JSON.stringify(dates(current)) !== JSON.stringify(dates(input))) {
-    throw new EscalaError(409, "ESCALA_MUNICIPAL_CALENDAR_CHANGED", "O calendário de feriados desta cidade mudou para este período. Gere e confira uma nova proposta. A grade salva não foi alterada.");
+    throw new EscalaError(409, "ESCALA_MUNICIPAL_CALENDAR_CHANGED", "O calendário mudou para estas datas. Abra «Conferir feriados» no rascunho e revise os dias afetados. A grade salva não foi alterada.");
   }
 }

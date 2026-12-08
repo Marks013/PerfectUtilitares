@@ -81,29 +81,42 @@ describe("configuração administrativa dos feriados globais", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("salva explicitamente a edição de Icaraíma sem alterar Umuarama", async () => {
+  it("confere o impacto e só então salva a edição de Icaraíma sem alterar Umuarama", async () => {
     state.simulated = true;
     const settings = emptyMunicipalHolidaySettings();
     settings.UMUARAMA.holidayDates.push("2027-06-26");
     request.mockResolvedValueOnce(Response.json({ revision: 8, settings, writesEnabled: true }));
     button("Consultar calendários")?.onClick?.();
-    await vi.waitFor(() => expect(button("Salvar calendários da empresa")).toBeDefined());
+    await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
     const html = renderToStaticMarkup(panel());
     expect(html).toContain("Umuarama-PR · todas as filiais, exceto 02");
     expect(html).toContain("Icaraíma-PR · filial 02");
     input("Município do calendário", "ICARAIMA");
-    input("Data do ajuste", "2027-07-25");
+    input("Data do ajuste", "2027-07-24");
     button("Adicionar data")?.onClick?.();
     expect(request).toHaveBeenCalledTimes(1);
-    const updated = { ...settings, ICARAIMA: { holidayDates: ["2027-07-25"], closedDates: [] } };
+    const updated = { ...settings, ICARAIMA: { holidayDates: ["2027-07-24"], closedDates: [] } };
+    const plan = { branchCode: "02", branchName: "Icaraíma", startDate: "2027-07-01", endDate: "2027-07-31", dates: ["2027-07-24"] };
+    request.mockResolvedValueOnce(Response.json({ revision: 8, drafts: [plan], publications: [plan], changes: [
+      { municipality: "ICARAIMA", date: "2027-07-24", name: "Feriado cadastrado", before: "NO_HOLIDAY", after: "OPEN_HOLIDAY" },
+    ] }));
+    expect(button("Salvar calendários da empresa")).toBeUndefined();
+    button("Conferir impacto")?.onClick?.();
+    await vi.waitFor(() => expect(button("Salvar calendários da empresa")).toBeDefined());
+    const impact = renderToStaticMarkup(panel());
+    expect(impact).toContain("Impacto das alterações");
+    expect(impact).toContain("Publicações preservadas");
+    expect(impact).toContain("Rascunhos a conferir");
     request.mockResolvedValueOnce(Response.json({ revision: 9, settings: updated, writesEnabled: true }));
     const save = button("Salvar calendários da empresa")?.onClick;
     save?.(); save?.();
     await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Calendários atualizados."));
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
     expect(request.mock.calls[1]?.[0]).toBe("/api/escalas/feriados");
-    expect(request.mock.calls[1]?.[1]?.method).toBe("PUT");
+    expect(request.mock.calls[1]?.[1]?.method).toBe("POST");
     expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ expectedRevision: 8, settings: updated });
+    expect(request.mock.calls[2]?.[1]?.method).toBe("PUT");
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({ expectedRevision: 8, settings: updated });
   });
 
   it("consulta os dois municípios em modo de somente leitura, sem ações de edição", async () => {
@@ -115,10 +128,12 @@ describe("configuração administrativa dos feriados globais", () => {
     button("Consultar calendários")?.onClick?.();
     await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Somente consulta"));
     input("Município do calendário", "ICARAIMA");
+    input("Ano do calendário", "2027");
     const html = renderToStaticMarkup(panel());
     expect(html).toContain("25/07/2027");
-    expect(html).toContain("Fechamento cadastrado");
-    for (const label of ["Adicionar data", "Remover", "Salvar calendários da empresa"]) expect(button(label)).toBeUndefined();
+    expect(html).toContain("Fundação de Icaraíma");
+    expect(html).toContain("Loja fechada");
+    for (const label of ["Adicionar data", "Remover ajuste", "Conferir impacto", "Salvar calendários da empresa"]) expect(button(label)).toBeUndefined();
     expect(request).toHaveBeenCalledOnce();
   });
 
@@ -127,16 +142,34 @@ describe("configuração administrativa dos feriados globais", () => {
     const settings = emptyMunicipalHolidaySettings();
     request.mockResolvedValueOnce(Response.json({ revision: 1, settings, writesEnabled: true }));
     button("Consultar calendários")?.onClick?.();
-    await vi.waitFor(() => expect(button("Salvar calendários da empresa")).toBeDefined());
+    await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
     input("Data do ajuste", "2027-06-26");
     button("Adicionar data")?.onClick?.();
     request.mockResolvedValueOnce(Response.json({ error: { message: "A revisão mudou." } }, { status: 409 }));
-    button("Salvar calendários da empresa")?.onClick?.();
+    button("Conferir impacto")?.onClick?.();
     await vi.waitFor(() => expect(button("Recarregar configuração e descartar edição local")).toBeDefined());
     expect(renderToStaticMarkup(panel())).toContain("26/06/2027");
     expect(renderToStaticMarkup(panel())).toContain("A revisão mudou.");
     button("Salvar calendários da empresa")?.onClick?.();
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("exige nova conferência após editar os dias de uma prévia aprovada", async () => {
+    state.simulated = true;
+    const settings = emptyMunicipalHolidaySettings();
+    request.mockResolvedValueOnce(Response.json({ revision: 2, settings, writesEnabled: true }));
+    button("Consultar calendários")?.onClick?.();
+    await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
+    input("Data do ajuste", "2027-06-28");
+    button("Adicionar data")?.onClick?.();
+    request.mockResolvedValueOnce(Response.json({ revision: 2, changes: [], drafts: [], publications: [] }));
+    button("Conferir impacto")?.onClick?.();
+    await vi.waitFor(() => expect(button("Salvar calendários da empresa")).toBeDefined());
+    input("Data do ajuste", "2027-06-29");
+    button("Adicionar data")?.onClick?.();
+    expect(button("Salvar calendários da empresa")).toBeUndefined();
+    expect(button("Conferir impacto")?.disabled).toBe(false);
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "POST"]);
   });
 
   it("remove somente um ajuste local e seu fechamento, preservando a outra cidade", () => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isDate } from "@/lib/escalas/dates";
+import { municipalHolidayCalendarEntries, type MunicipalHolidayPreview, municipalHolidayPreviewSchema } from "@/lib/escalas/municipal-holiday-admin-preview";
 import { municipalHolidaySettingsSchema, type MunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -18,6 +19,28 @@ type Municipality = keyof MunicipalHolidaySettings;
 type CalendarDraft = { revision: number; settings: MunicipalHolidaySettings };
 type CalendarView = CalendarDraft & { writesEnabled: boolean };
 type RequestResult = { data: CalendarView } | { error: string; conflict?: boolean; writePaused?: boolean };
+type PreviewResult = { data: MunicipalHolidayPreview } | Exclude<RequestResult, { data: CalendarView }>;
+
+async function calendarPreview(signal: AbortSignal, draft: CalendarDraft): Promise<PreviewResult> {
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
+  const response = await fetch(endpoint, {
+    method: "POST", cache: "no-store", signal: requestSignal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ expectedRevision: draft.revision, settings: draft.settings }),
+  });
+  const body = await response.json().catch(() => null);
+  requestSignal.throwIfAborted();
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
+    const writePaused = body?.error?.code === "ESCALA_HOLIDAY_SETTINGS_PAUSED";
+    return { error: typeof body?.error?.message === "string" ? body.error.message : "Não foi possível conferir o impacto. Tente novamente.",
+      conflict: !writePaused && response.status === 409, writePaused };
+  }
+  const result = municipalHolidayPreviewSchema.safeParse(body);
+  if (!result.success || result.data.revision !== draft.revision) {
+    return { error: "O servidor não confirmou a prévia do calendário. Consulte novamente antes de salvar." };
+  }
+  return { data: result.data };
+}
 
 async function calendarRequest(signal: AbortSignal, draft?: CalendarDraft): Promise<RequestResult> {
   const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(15_000)]);
@@ -70,34 +93,51 @@ function MunicipalHolidayEditor() {
   const [saved, setSaved] = useState<CalendarView>();
   const [draft, setDraft] = useState<MunicipalHolidaySettings>();
   const [municipality, setMunicipality] = useState<Municipality>("UMUARAMA");
+  const [year, setYear] = useState(new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", year: "numeric" }).format());
   const [date, setDate] = useState("");
   const [fieldError, setFieldError] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState<"load" | "save">();
+  const [busy, setBusy] = useState<"load" | "preview" | "save">();
+  const [preview, setPreview] = useState<MunicipalHolidayPreview>();
   const pending = useRef<AbortController | null>(null);
   const dateInput = useRef<HTMLInputElement>(null);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
 
-  async function request(action: "load" | "save") {
-    if (pending.current || (action === "save" && (!saved?.writesEnabled || !draft || conflict))) return;
+  async function request(action: "load" | "preview" | "save") {
+    if (pending.current || (action !== "load" && (!saved?.writesEnabled || !draft || conflict))
+      || (action === "save" && !preview)) return;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(action);
     setError("");
     setNotice("");
     try {
+      if (action === "preview" && saved && draft) {
+        const result = await calendarPreview(controller.signal, { revision: saved.revision, settings: draft });
+        if (controller.signal.aborted) return;
+        if ("error" in result) {
+          setError(result.error);
+          if (result.writePaused) setSaved({ ...saved, writesEnabled: false });
+          if (result.conflict) setConflict(true);
+        } else setPreview(result.data);
+        return;
+      }
       const result = await calendarRequest(controller.signal, action === "save" && saved && draft ? { revision: saved.revision, settings: draft } : undefined);
       if (controller.signal.aborted) return;
       if ("error" in result) {
         setError(result.error);
         if (result.writePaused && saved) setSaved({ ...saved, writesEnabled: false });
         if (result.conflict) setConflict(true);
+        if (result.conflict || result.writePaused) setPreview(undefined);
         return;
       }
       setSaved(result.data);
       setDraft(result.data.settings);
+      setPreview(undefined);
       setConflict(false);
       setFieldError("");
       setNotice(action === "save" ? "Calendários atualizados." : "");
@@ -105,7 +145,7 @@ function MunicipalHolidayEditor() {
       if (!controller.signal.aborted) {
         if (action === "save") setConflict(true);
         setError(action === "save" ? "Não foi possível confirmar o salvamento. Recarregue para verificar o que ficou salvo."
-          : "Não foi possível carregar os calendários. Tente novamente.");
+          : action === "preview" ? "Não foi possível conferir o impacto. Tente novamente." : "Não foi possível carregar os calendários. Tente novamente.");
       }
     } finally {
       if (pending.current === controller) {
@@ -120,54 +160,116 @@ function MunicipalHolidayEditor() {
     const result = changeMunicipalHoliday(draft, municipality, value, change);
     if ("error" in result) { setFieldError(result.error); dateInput.current?.focus(); return; }
     setDraft(result.settings);
+    setPreview(undefined);
     setFieldError("");
+    setError("");
     setNotice("");
-    if (change === "add") setDate("");
+    if (change === "add") { setYear(value.slice(0, 4)); setDate(""); }
     if (change === "remove") dateInput.current?.focus();
   }
   const editable = saved?.writesEnabled === true;
   const dirty = editable && saved && draft && JSON.stringify(saved.settings) !== JSON.stringify(draft);
-  const region = (editable ? draft : saved?.settings)?.[municipality];
+  const shownSettings = editable ? draft : saved?.settings;
+  const yearValid = /^(?:19|20)\d{2}$/.test(year);
+  const entries = shownSettings && yearValid ? municipalHolidayCalendarEntries(shownSettings, municipality, year) : [];
+
+  function createAutomaticClosure(value: string) {
+    if (!saved?.writesEnabled || !draft || pending.current || conflict) return;
+    const registered = changeMunicipalHoliday(draft, municipality, value, "add");
+    const closed = "error" in registered ? registered : changeMunicipalHoliday(registered.settings, municipality, value, "close");
+    if ("error" in closed) { setFieldError(closed.error); dateInput.current?.focus(); return; }
+    setDraft(closed.settings);
+    setPreview(undefined);
+    setFieldError("");
+    setNotice("");
+    setError("");
+  }
+
   return <details id={MUNICIPAL_HOLIDAYS_ID} className={panelClass}>
     <summary className={styles.disclosureTrigger}>Feriados globais por município</summary>
-    <p className={styles.muted}>O município define o calendário das filiais. Os ajustes entram no cálculo de uma nova proposta e não alteram grades publicadas.</p>
-    {editable && <p className={styles.muted}>Para fechar a loja em um feriado automático, adicione a data abaixo e marque o fechamento. Remover o ajuste não apaga o feriado automático.</p>}
+    <p className={styles.muted}>O município define o calendário das filiais. Salvar o calendário não modifica rascunhos nem grades publicadas.</p>
+    {editable && <p className={styles.muted}>Fechar a loja neste calendário não concede horas ou folgas. Tirar um ajuste manual mantém a regra automática, quando existir.</p>}
     {!saved && <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void request("load")}>
       {busy ? "Carregando calendários…" : "Consultar calendários"}</button>}
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
     {conflict && <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void request("load")}>
       Recarregar configuração e descartar edição local</button>}
     {saved && !editable && <p role="status">Somente consulta. A edição será liberada após a validação da recuperação.</p>}
-    {saved && region && <fieldset disabled={Boolean(busy) || conflict} className={styles.stackSmall}>
+    {saved && shownSettings && <fieldset disabled={Boolean(busy) || conflict} className={styles.stackSmall}>
       <legend>Ajustes de feriados e fechamentos</legend>
       <Field label="Município do calendário">{id => <select id={id} value={municipality} className={controlClass} onChange={event => {
         const selected = event.target.value;
         if (selected === "UMUARAMA" || selected === "ICARAIMA") setMunicipality(selected);
         setDate(""); setFieldError("");
       }}>{Object.entries(municipalities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}</Field>
+      <Field label="Ano do calendário" error={yearValid ? undefined : "Informe um ano de 1900 a 2099."}>{id => <input id={id} type="number" min={1900}
+        max={2099} value={year} className={controlClass} onChange={event => setYear(event.target.value)} />}</Field>
       {editable && <div className={styles.actions}>
         <Field label="Data do ajuste" error={fieldError}>{id => <input id={id} ref={dateInput} type="date" value={date} className={controlClass}
           onChange={event => { setDate(event.target.value); setFieldError(""); }} />}</Field>
         <button type="button" className={buttonClass} disabled={!date} onClick={() => changeDate(date, "add")}>Adicionar data</button>
       </div>}
-      {!region.holidayDates.length ? <p className={styles.muted}>Nenhum ajuste cadastrado para este município.</p>
-        : <ul className={styles.stackSmall}>{region.holidayDates.map(day => <li key={day} className={styles.actions}>
-          <time dateTime={day}>{displayDate(day)}</time>
-          {editable ? <>
-            <Check label={`Fechar em ${displayDate(day)}`} checked={region.closedDates.includes(day)}
-              onChange={checked => changeDate(day, checked ? "close" : "open")} />
-            <button type="button" className={buttonClass} aria-label={`Remover ajuste de ${displayDate(day)}`} onClick={() => changeDate(day, "remove")}>Remover</button>
-          </> : <span>{region.closedDates.includes(day) ? "Fechamento cadastrado" : "Sem fechamento adicional"}</span>}
+      {yearValid && <ul className={styles.stackSmall}>{entries.map(entry => <li key={entry.date} className={styles.stackSmall}>
+          <div className={styles.actions}>
+            <time dateTime={entry.date}>{displayDate(entry.date)}</time>
+            <strong>{entry.name}</strong>
+            <span>{entry.automatic ? entry.manual ? "Automático com ajuste manual" : "Automático" : "Ajuste manual"}</span>
+            <span>{entry.closed ? "Loja fechada" : "Sem fechamento no calendário"}</span>
+          </div>
+          {editable && entry.manual && <div className={styles.actions}>
+            {!entry.automaticClosure && <Check label={`Fechar em ${displayDate(entry.date)}`} checked={entry.closed}
+              onChange={checked => changeDate(entry.date, checked ? "close" : "open")} />}
+            <button type="button" className={buttonClass} aria-label={`Remover ajuste de ${displayDate(entry.date)}`} onClick={() => changeDate(entry.date, "remove")}>Remover ajuste</button>
+          </div>}
+          {editable && entry.automatic && !entry.manual && !entry.closed && <div className={styles.actions}>
+            <button type="button" className={buttonClass} aria-label={`Cadastrar fechamento em ${displayDate(entry.date)}`}
+              onClick={() => createAutomaticClosure(entry.date)}>Cadastrar fechamento</button>
+          </div>}
         </li>)}</ul>}
       {editable && <div className={styles.actions}>
-        <button type="button" className={primaryClass} disabled={!dirty} onClick={() => void request("save")}>Salvar calendários da empresa</button>
+        <button type="button" className={primaryClass} disabled={!dirty || Boolean(preview)} onClick={() => void request("preview")}>Conferir impacto</button>
         <button type="button" className={buttonClass} disabled={!dirty} onClick={() => {
-          setDraft(saved.settings); setFieldError(""); setNotice(""); setError("");
+          setDraft(saved.settings); setFieldError(""); setNotice(""); setError(""); setPreview(undefined);
         }}>Descartar alterações</button>
       </div>}
-      {dirty && <p className={styles.muted}>Há ajustes não salvos. O salvamento confirma as alterações dos dois municípios.</p>}
+      {dirty && <p className={styles.muted}>Há ajustes não salvos. Confira o impacto antes de confirmar o novo calendário.</p>}
+      {preview && <>
+        <h3 ref={previewHeading} tabIndex={-1}>Impacto das alterações</h3>
+        <MunicipalHolidayImpact preview={preview} />
+        <div className={styles.actions}>
+          <button type="button" className={primaryClass} disabled={!dirty} onClick={() => void request("save")}>Salvar calendários da empresa</button>
+          <button type="button" className={buttonClass} onClick={() => setPreview(undefined)}>Voltar aos ajustes</button>
+        </div>
+      </>}
     </fieldset>}
+    {busy === "preview" && <p role="status">Conferindo os planejamentos…</p>}
     {busy === "save" && <p role="status">Salvando calendários…</p>}
     {notice && <p role="status">{notice}</p>}
+  </details>;
+}
+
+const dayState = { NO_HOLIDAY: "Sem feriado", OPEN_HOLIDAY: "Feriado sem fechamento", CLOSED_HOLIDAY: "Feriado com loja fechada" } as const;
+
+function MunicipalHolidayImpact({ preview }: { preview: MunicipalHolidayPreview }) {
+  return <>
+    {preview.changes.length ? <ul className={styles.stackSmall}>{preview.changes.map(change =>
+      <li key={`${change.municipality}:${change.date}`}>
+        <strong>{change.municipality === "ICARAIMA" ? "Icaraíma" : "Umuarama"} · {displayDate(change.date)} · {change.name}</strong>
+        <div>{dayState[change.before]} → {dayState[change.after]}</div>
+      </li>)}</ul> : <p>O ajuste não muda abertura, fechamento ou dias de feriado na referência do município.</p>}
+    <p>Rascunhos a conferir: {preview.drafts.length}. Publicações preservadas: {preview.publications.length}.</p>
+    {preview.drafts.length > 0 && <PlanList label="Rascunhos a conferir" plans={preview.drafts} />}
+    {preview.publications.length > 0 && <PlanList label="Publicações preservadas" plans={preview.publications} />}
+    <p className={styles.muted}>Nada foi aplicado às grades. Depois de salvar, abra o rascunho para conferir as marcações e possíveis conflitos.</p>
+  </>;
+}
+
+function PlanList({ label, plans }: { label: string; plans: MunicipalHolidayPreview["drafts"] }) {
+  return <details>
+    <summary className={styles.disclosureTrigger}>{label} · {plans.length}</summary>
+    <ul className={styles.stackSmall}>{plans.map(plan =>
+      <li key={`${plan.branchCode}:${plan.startDate}:${plan.endDate}`}>
+        {plan.branchCode} · {plan.branchName} ({displayDate(plan.startDate)} a {displayDate(plan.endDate)}): {plan.dates.map(displayDate).join(", ")}
+      </li>)}</ul>
   </details>;
 }

@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "./access";
 import { EscalaError } from "./errors";
+import { municipalHolidayEditedDates } from "./municipal-holiday-admin-preview";
 import { emptyMunicipalHolidaySettings, type MunicipalHolidaySettings, municipalHolidaySettingsSchema } from "./municipal-holiday-settings";
 
 type HolidaySettingsDatabase = Pick<Prisma.TransactionClient, "escalaMunicipalHolidaySettings">;
@@ -65,7 +66,8 @@ export async function saveMunicipalHolidaySettings(actor: EscalaActor, expectedR
       if (updated.count !== 1) throw stale();
     }
     await tx.auditLog.create({ data: { userId: actor.userId, action: "UPDATE", entity: "EscalaMunicipalHolidaySettings",
-      entityId: actor.tenantId, metadata: { previousRevision: current.revision, revision } } });
+      entityId: actor.tenantId, metadata: { previousRevision: current.revision, revision,
+        changes: municipalHolidayEditedDates(current.settings, snapshot) } } });
     return { revision, settings: snapshot };
   });
 }
