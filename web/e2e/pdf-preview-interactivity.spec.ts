@@ -80,11 +80,15 @@ test("juntar keeps thumbnails near the viewport and allows deleting and undoing 
 });
 
 test("editar displays the final page after successive selections", async ({ page }) => {
+  // The release harness can compile the editor on demand. Keep a separate
+  // navigation budget so a slow first response does not consume the UI test.
+  test.setTimeout(75_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const file = await makePdf("edicao.pdf", PAGE_COUNT);
   const downloads = await mockPdfJobs(page, [file]);
-  await page.goto("/pdf/editar");
+  const response = await page.goto("/pdf/editar", { timeout: 45_000 });
+  expect(response?.ok(), "A abertura do editor deve responder com sucesso.").toBe(true);
   await page.locator('input[type="file"]').setInputFiles(file);
 
   const pages = page.locator(".pdf-editor-page");
