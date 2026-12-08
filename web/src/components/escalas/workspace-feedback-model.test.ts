@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EscalaRequestError, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
 
 it("explains the actionable conflict with a saved imported clock", () => {
   const detail = "Confira o horário de Pessoa sintética. A saída passa do fechamento de 20:00.";
@@ -8,6 +8,20 @@ it("explains the actionable conflict with a saved imported clock", () => {
 });
 
 describe("plain language planning recovery", () => {
+  it("distinguishes reports waiting on save from reports that need a next action", () => {
+    const ready = { saveState: "saved" as const, dirty: false, busy: false, recovery: false, canSaveDraft: true };
+    expect(reportSaveBlockReason(ready)).toBeUndefined();
+    expect(reportSaveBlockReason({ ...ready, busy: true })).toContain("Aguarde a operação");
+    expect(reportSaveBlockReason({ ...ready, saveState: "saving" })).toContain("Aguarde a operação");
+    expect(reportSaveBlockReason({ ...ready, saveState: "pending" })).toContain("Aguarde a confirmação");
+    expect(reportSaveBlockReason({ ...ready, recovery: true })).toContain("Escolha");
+    expect(reportSaveBlockReason({ ...ready, saveState: "conflict" })).toContain("resolva o conflito");
+    expect(reportSaveBlockReason({ ...ready, saveState: "invalid" })).toContain("Corrija os campos indicados");
+    expect(reportSaveBlockReason({ ...ready, saveState: "error" })).toContain("Tentar salvar");
+    expect(reportSaveBlockReason({ ...ready, saveState: "error", canSaveDraft: false })).not.toContain("Tentar salvar");
+    expect(reportSaveBlockReason({ ...ready, dirty: true, canSaveDraft: false })).toContain("Seu acesso não permite");
+  });
+
   it("shows the server's remaining time when generation is rate-limited", () => {
     const problem = toEscalaProblem(new EscalaRequestError("RATE_LIMITED", 429, "raw", 61));
     expect(problem.explanation).toContain("Tente novamente em 1 minuto e 1 segundo.");

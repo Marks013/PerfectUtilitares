@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
 import { analyzeOperational } from "./operational-analysis";
 import type { EscalaEmployee } from "./types";
@@ -26,6 +26,28 @@ describe("operational calendar projection", () => {
     expect(row.windows?.find(window => window.start === 560)).toMatchObject({ end: 580, counts: { presentTimed: 0, pause: 1, duty: 1 }, knownWorkPersonMinutes: 0, knownCreditedPersonMinutes: 20 });
     expect(row.shiftGroups).toMatchObject([{ shiftId: "clock", people: 1, knownWorkPersonMinutes: 40, knownCreditedPersonMinutes: 60 }]);
     expect(input).toEqual(before);
+  });
+  it("reuses scoped demand boundaries for daily and shift views without rescanning monthly demands", () => {
+    const input = fixture(), next = "2026-12-02";
+    input.demands = [
+      { id: "zero", date, sector: "Setor", start: 550, end: 555, minimum: 0 },
+      { id: "positive", date: next, sector: "Sem equipe", start: 700, end: 710, minimum: 1, estimated: true },
+      { id: "outside", date: "2026-12-03", sector: "Fora do recorte", start: 720, end: 730, minimum: 1 },
+    ];
+    const fullFilter = vi.spyOn(input.demands, "filter"), fullSome = vi.spyOn(input.demands, "some");
+    const report = analyzeOperational(input, { dates: [next, date, date], details: true });
+    const scans = [fullFilter.mock.calls.length, fullSome.mock.calls.length];
+    fullFilter.mockRestore();
+    fullSome.mockRestore();
+    expect(report.dates).toEqual([date, next]);
+    expect(report.days.map(row => [row.date, row.sector, row.status])).toEqual([
+      [date, "Sem equipe", "KNOWN"], [date, "Setor", "KNOWN"],
+      [next, "Sem equipe", "PARTIAL"], [next, "Setor", "PARTIAL"],
+    ]);
+    expect(report.days[1].windows?.map(window => window.start)).toEqual([0, 540, 550, 555, 560, 580, 600]);
+    expect(report.days[1].shiftGroups).toMatchObject([{ shiftId: "clock", people: 1, knownWorkPersonMinutes: 40, knownCreditedPersonMinutes: 60 }]);
+    expect(report.days[2].windows?.map(window => window.start)).toEqual([0, 700, 710]);
+    expect(scans).toEqual([1, 0]); // Only the administrative-sector eligibility pass needs a full filter.
   });
   it("clips the calendar to the visible month, deduplicates records and leaves missing days unknown", () => {
     const input = fixture(); input.assignments.push({ ...input.assignments[0] });

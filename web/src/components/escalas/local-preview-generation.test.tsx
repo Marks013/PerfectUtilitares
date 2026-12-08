@@ -153,7 +153,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
 
   it("opens the team vacation PDF directly under Files with branch PDF permission", () => {
     const state = model();
-    if (!state.input) throw new Error("Planning fixture missing");
+    if (!state.input || !state.workspace) throw new Error("Planning fixture missing");
     state.input.assignments = [{ employeeId: "synthetic-person", date: "2026-11-17", kind: "OFF" }];
     const access: EscalaClientAccess = { ...previewAccess, branches: previewAccess.branches.map(branch => ({
       ...branch, capabilities: [...branch.capabilities, "export.schedule.pdf"],
@@ -167,7 +167,12 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(markup(state, access)).toContain("Possíveis datas para iniciar férias");
     expect(markup(state, access)).toContain("Baixar PDF da equipe");
     expect(markup(state, access)).not.toContain("Dias corridos de férias");
-    expect(markup({ ...state, dirty: true }, access)).toContain("Salve as alterações da escala antes de baixar o PDF da equipe.");
+    expect(markup({ ...state, dirty: true }, access)).toContain("Seu acesso não permite salvar estas alterações.");
+    const editor = { ...access, branches: access.branches.map(branch => ({
+      ...branch, capabilities: [...branch.capabilities, "workspace.save" as const],
+    })) };
+    expect(markup({ ...state, workspace: { ...state.workspace, canEdit: true }, dirty: true }, editor))
+      .toContain("Salve as alterações do rascunho antes de gerar o PDF.");
     expect(markup(state, previewAccess)).not.toContain("Possíveis datas para iniciar férias");
   });
 

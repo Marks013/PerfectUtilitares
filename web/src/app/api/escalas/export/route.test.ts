@@ -130,6 +130,28 @@ describe("/api/escalas/export references without a roster", () => {
 });
 
 describe("/api/escalas/export", () => {
+  it("renders the stored published hours even after the live Validator or draft rules change", async () => {
+    const published = workspace();
+    published.status = "PUBLISHED";
+    published.input = { ...published.input, startDate: "2026-12-01", endDate: "2026-12-31",
+      planningWeekStartsOn: "SUNDAY", needsRegeneration: true };
+    published.input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
+    published.input.assignments = [{ employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "day" }];
+    mocks.get.mockResolvedValue(published);
+    mocks.jornada.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1198" }]);
+    const file = () => GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3&mode=hours"));
+    const first = await file();
+    expect(first.status).toBe(200);
+    const before = await readSheet(Buffer.from(await first.arrayBuffer()), "Horarios");
+    expect(before.flat().join(" ")).toContain("07:00-11:00");
+    mocks.cache = createEscalaExportCache();
+    mocks.jornada.mockResolvedValue([]);
+    const second = await file();
+    expect(second.status).toBe(200);
+    expect(await readSheet(Buffer.from(await second.arrayBuffer()), "Horarios")).toEqual(before);
+    expect(mocks.jornada).not.toHaveBeenCalled();
+  });
+
   it("filters registered reduced clocks in XLSX hours and the combined appendix, refreshing the cache when the Validador changes", async () => {
     const current = workspace();
     current.input.shifts.push(

@@ -2,8 +2,8 @@
 import copy
 import unittest
 
-from solver import days_between, solve
-from test_solver import fixture
+from solver import days_between, effective_weekly_minutes, solve
+from test_solver import authorize_transition, fixture
 
 
 def reduced_december(*, short_meal=True):
@@ -25,6 +25,41 @@ def reduced_december(*, short_meal=True):
 
 
 class OfficialReducedShiftTests(unittest.TestCase):
+    def test_real_schedule_keeps_confirmed_six_hours_and_full_shift_separate(self):
+        data = reduced_december()
+        data.update(simulation=False, generationMode="DAYS_AND_HOURS")
+        authorize_transition(data)
+        reduced = data["employees"][0]
+        reduced["sourceSchedule"]["weekday"] = "08:00-11:00 / 11:15-14:15"
+        data["shifts"][0]["segments"] = [
+            {"start": 480, "end": 660, "kind": "WORK"},
+            {"start": 660, "end": 675, "kind": "BREAK"},
+            {"start": 675, "end": 855, "kind": "WORK"},
+        ]
+        data["shifts"].append({**copy.deepcopy(fixture(42)["shifts"][0]), "id": "full"})
+        reduced["shiftIds"].append("full")
+        full = {**reduced, "id": "p1", "registration": "001", "fixedImportedShiftId": "full"}
+        full["sourceSchedule"] = {**reduced["sourceSchedule"], "weekday": "08:00-12:00 / 13:00-17:24"}
+        data["employees"].append(full)
+        saved_absence = {"employeeId": "p0", "date": "2026-12-28", "kind": "ABSENCE", "locked": True}
+        data["assignments"] = [saved_absence]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertIn(saved_absence, result["assignments"])
+        for person, shift in ((reduced, "day"), (full, "full")):
+            worked = [day for day in result["assignments"] if day["kind"] == "WORK"
+                      and day["employeeId"] == person["id"]]
+            self.assertEqual({day["shiftId"] for day in worked}, {shift})
+            self.assertFalse(any(day["date"] < "2026-12-13" for day in worked))
+            self.assertEqual(sum("2026-12-13" <= day["date"] <= "2026-12-19" for day in worked), 5)
+
+    def test_does_not_apply_real_reduced_cap_to_missing_or_untimed_clocks(self):
+        for mode in ("MISSING", "UNTIMED"):
+            with self.subTest(mode=mode):
+                person = {"weeklyHours": 42, "simulationDailyMinutes": 360, "scheduleMode": mode}
+                self.assertEqual(effective_weekly_minutes(person, "2026-12-19", confirmed_reduced=True), 2520)
+                self.assertEqual(effective_weekly_minutes(person, "2026-12-19", True), 1800)
+
     def test_fixed_weekend_keeps_reduced_official_clock_without_inventing_history(self):
         for marks, start in (("08:00-14:00", 480), ("08:00 - 14:00 / 00:00 - 00:00", 480),
                              ("00:00-00:00 / 13:00-19:00", 780)):

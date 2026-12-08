@@ -50,6 +50,12 @@ export function reducedClockMinutes(person: EscalaEmployee, shifts: ReadonlyMap<
     return shift ? [paidMinutes(shift)] : [];
   });
   const minutes = clocks[0];
-  return clocks.length === ids.length && minutes > 0 && minutes <= 360 && clocks.every(value => value === minutes)
-    ? minutes : undefined;
+  if (clocks.length === ids.length && minutes > 0 && minutes <= 360 && clocks.every(value => value === minutes)) return minutes;
+  // A previously prepared duration with a matching base clock is evidence even
+  // in a legacy mixed list. Do not let it override a newer official reference.
+  const prepared = person.simulationDailyMinutes;
+  const fixed = person.fixedImportedShiftId && shifts.get(person.fixedImportedShiftId);
+  if (!person.sourceSchedule && hasPreparedReducedClock(person) && prepared !== undefined
+    && clocks.includes(prepared) && (!fixed || paidMinutes(fixed) === prepared)) return prepared;
+  return undefined;
 }

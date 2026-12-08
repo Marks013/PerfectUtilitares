@@ -1,5 +1,6 @@
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
+import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { addDays, planningWeekDates, workbookHistoryDates } from "./dates";
 import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -237,10 +238,12 @@ export function materializeEscalaWorkforceDraft(
       employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault),
       preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours));
   }
+  const newEmployeeIds = new Set<string>();
   for (const source of sources) {
     if (!oldByRegistration.has(source.registration)) {
       employmentEnd(source.id, undefined, source.activeUntil);
       employees.push(structuredClone(source));
+      newEmployeeIds.add(source.id);
     }
   }
   const peopleById = new Map(employees.map(person => [person.id, person]));
@@ -345,6 +348,10 @@ export function materializeEscalaWorkforceDraft(
   }
 
   const nextAssignments = [...assignments.values()];
+  // Only the explicit draft sync seeds missing closures for the new team members.
+  if (preserveSavedWorkClocks && newEmployeeIds.size) {
+    nextAssignments.push(...missingClosedHolidayAssignments({ ...input, employees, shifts, assignments: nextAssignments }, newEmployeeIds));
+  }
   const changed = !same(input.employees, employees) || !same(input.shifts, shifts) || !same(input.assignments, nextAssignments);
   if (!changed) return { input, managedAbsenceKeys, managedEmploymentEnds, changed };
   const parsed = escalaInputSchema.safeParse({

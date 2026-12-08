@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildEscalaDiagnostics } from "./diagnostics";
 import type { EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
@@ -56,6 +56,44 @@ describe("actionable Escalas diagnostics", () => {
     const input = fixture();
     input.demands = [{ id: "a", date: "2026-11-02", sector: "Padaria", start: 480, end: 600, minimum: 3, estimated: true }, { id: "b", date: "2026-11-02", sector: "Padaria", start: 540, end: 600, minimum: 4, estimated: true }];
     expect(buildEscalaDiagnostics(input, []).coverage.map(row => [row.start, row.end, row.minimum, row.missing])).toEqual([[480, 540, 3, 1], [540, 600, 4, 2]]);
+  });
+
+  it("keeps exact coverage ordered across dates and sectors without rescanning all demands", () => {
+    const date = "2026-12-13", sector = "Padaria", role = "Padeiro";
+    const base = fixture();
+    const input: EscalaInput = {
+      ...base,
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+      visibleMonth: "2026-12",
+      scheduleWorkbookDates: Array.from({ length: 19 }, (_, index) => `2026-12-${index + 13}`),
+      assignments: base.assignments.map(assignment => ({ ...assignment, date })),
+    };
+    const demand = { date, sector, role, start: 480, end: 660, minimum: 2 };
+    input.demands = [
+      { ...demand, id: "later", date: "2026-12-14", end: 600 },
+      { ...demand, id: "estimated", end: 600, estimated: true },
+      { ...demand, id: "different-sector", sector: "Açougue", end: 600 },
+      { ...demand, id: "different-role", role: "Balconista", end: 600 },
+      { ...demand, id: "zero", start: 540, end: 570, minimum: 0 },
+      { ...demand, id: "confirmed" },
+      { ...demand, id: "outside-workbook", date: "2026-12-12" },
+      { ...demand, id: "administrative", sector: "Afastados" },
+    ];
+    const fullScan = vi.spyOn(input.demands, "filter");
+    const rows = buildEscalaDiagnostics(input, []).coverage;
+    const scans = fullScan.mock.calls.length;
+    fullScan.mockRestore();
+    expect(rows).toEqual([
+      { date, sector: "Açougue", role, start: 480, end: 600, present: 0, minimum: 2, missing: 2, estimated: false },
+      { date, sector, role: "Balconista", start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: false },
+      { date, sector, role, start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: false },
+      { date, sector, role, start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: true },
+      { date, sector, role, start: 600, end: 630, present: 0, minimum: 2, missing: 2, estimated: false },
+      { date, sector, role, start: 630, end: 660, present: 1, minimum: 2, missing: 1, estimated: false },
+      { date: "2026-12-14", sector, role, start: 480, end: 600, present: 0, minimum: 2, missing: 2, estimated: false },
+    ]);
+    expect(scans).toBe(0);
   });
 
   it("counts real overnight boundary work once, including prior published context", () => {

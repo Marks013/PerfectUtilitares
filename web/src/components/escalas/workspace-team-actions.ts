@@ -69,7 +69,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
       if (!isCurrent()) return;
       acceptWorkspace(result);
       confirmed = true;
-      setNotice(adding ? "Colaborador cadastrado e salvo. Gere uma nova proposta para conferir a escala."
+      setNotice(adding ? "Colaborador cadastrado e salvo. As marcações já existentes foram preservadas. Confira os dias que ainda precisam de definição na grade."
         : "Colaborador removido desta revisão. Confira a equipe e gere outra proposta para atualizar a escala.");
     });
     return confirmed;

@@ -48,6 +48,7 @@ export type TurnoSelectionOmission = TurnoFlowPersonKey & {
 export type TurnoSelectionBlocker = { reason: "DUPLICATE_REGISTRATION"; members: TurnoFlowPersonKey[]; message: string };
 export type TurnoEmployeeExportLine = TurnoFlowPersonKey & {
   registration: string; localShiftId: string; branchCode: string; code: number; markings: TurnoCatalogEntryDto["markings"];
+  fromValidator?: true;
 };
 export const TURNO_CATALOG_EXPORT_FORMATS = ["TXT2", "CADASTRO"] as const;
 export const TURNO_EMPLOYEE_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
@@ -76,6 +77,7 @@ export const turnoCatalogOptionsSchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(30),
 }).refine(value => value.effectiveUntil === undefined || value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
 export type TurnoCatalogOptionsRequest = z.infer<typeof turnoCatalogOptionsSchema>;
-export type TurnoCatalogOptionsDto = Omit<TurnoCatalogPageDto, "entries"> & { entries: TurnoCatalogOptionDto[]; context: {
+export type TurnoCatalogOptionsDto = Omit<TurnoCatalogPageDto, "entries"> & { entries: TurnoCatalogOptionDto[];
+  validatorEntries?: TurnoCatalogOptionDto[]; validatorSearchAvailable?: boolean; context: {
   workspaceId: string; revision: number; employeeId: string; effectiveFrom: string; effectiveUntil: string;
 } };

@@ -148,10 +148,15 @@ function signal(sector: string, slice: CoverageAnalysisSlice, ruler: CoverageMap
   return people > 0 || atLimit ? { ...window, people, roles } : null;
 }
 
+function compareSignals(a: CoverageMapSignal, b: CoverageMapSignal) {
+  return Number(b.people > 0) - Number(a.people > 0) || Number(a.ruler === "ESTIMATED") - Number(b.ruler === "ESTIMATED") || b.people - a.people
+    || (b.end - b.start) - (a.end - a.start) || a.start - b.start || compareSectors(a.sector, b.sector);
+}
+
 function strongest(values: (CoverageMapSignal | null)[]) {
-  return values.filter((value): value is CoverageMapSignal => value !== null).sort((a, b) =>
-    Number(b.people > 0) - Number(a.people > 0) || Number(a.ruler === "ESTIMATED") - Number(b.ruler === "ESTIMATED") || b.people - a.people
-      || (b.end - b.start) - (a.end - a.start) || a.start - b.start || compareSectors(a.sector, b.sector))[0] ?? null;
+  let best: CoverageMapSignal | null = null;
+  for (const value of values) if (value && (!best || compareSignals(value, best) < 0)) best = value;
+  return best;
 }
 
 function selectWindow(windows: CoverageMapWindow[], score: (window: CoverageMapWindow) => number) {

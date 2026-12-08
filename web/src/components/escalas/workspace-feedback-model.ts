@@ -2,6 +2,7 @@ import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } fro
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
+import type { SaveState } from "./draft-persistence";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster" | "select-plan";
 export type EscalaProblem = {
@@ -9,6 +10,23 @@ export type EscalaProblem = {
   action?: EscalaRecoveryAction; actionLabel?: string; conflicts?: EscalaGenerationConflict[]; outcome?: "not-generated";
   diagnostic?: { operation: string; code?: string; status?: number; stage?: string; workforce?: WorkforceConflictContext; restOnlyClock?: RestOnlyClockContext };
 };
+
+export const WORKFORCE_UPDATE_REQUIRES_ACCESS = "Peça a alguém com permissão para atualizar a equipe deste rascunho.";
+export const DRAFT_SAVE_REQUIRES_ACCESS = "Seu acesso não permite salvar estas alterações. Descarte as alterações locais para voltar à última revisão salva ou peça acesso de edição.";
+
+export function reportSaveBlockReason({ saveState, busy, dirty, recovery, canSaveDraft }: {
+  saveState: SaveState; busy: boolean; dirty: boolean; recovery: boolean; canSaveDraft: boolean;
+}): string | undefined {
+  if (busy || saveState === "saving") return "Aguarde a operação atual terminar.";
+  if (recovery) return "Escolha se quer restaurar o rascunho deste navegador ou manter a revisão salva antes de gerar o PDF.";
+  if (saveState === "conflict") return "Confira a revisão atual e resolva o conflito antes de gerar o PDF.";
+  if (dirty && !canSaveDraft) return DRAFT_SAVE_REQUIRES_ACCESS;
+  if (saveState === "invalid") return "Corrija os campos indicados e salve o rascunho antes de gerar o PDF.";
+  if (saveState === "error") return canSaveDraft ? "O rascunho não foi salvo. Use “Tentar salvar” em Montar escala antes de gerar o PDF."
+    : "O rascunho não foi salvo. Peça a alguém com permissão para salvá-lo antes de gerar o PDF.";
+  if (saveState === "pending") return "Aguarde a confirmação do salvamento.";
+  if (dirty) return "Salve as alterações do rascunho antes de gerar o PDF.";
+}
 
 export function generationBlockReason(workspace: EscalaWorkspace | null, options: {
   sessionLocked: boolean; revoked: boolean; allowed: boolean; busy: boolean; pending: boolean; unsavableEdit: boolean;

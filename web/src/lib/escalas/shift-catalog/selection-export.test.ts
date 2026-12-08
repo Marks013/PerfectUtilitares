@@ -163,16 +163,98 @@ describe("exact shift selections and HTTP files", () => {
     const response = await POST(http(command));
     expect(response.status).toBe(201);
     const manifest = await response.json();
-    expect(state.validator).toHaveBeenCalledWith({
-      where: { horariosNormalizado: { in: ["07:00 11:00 00:00 00:00", "07:00 11:00"] } },
-      select: { horariosNormalizado: true },
-    });
+    expect(state.validator).toHaveBeenCalledWith(expect.objectContaining({
+      where: { horariosNormalizado: { in: expect.arrayContaining(["07:00 11:00 00:00 00:00", "07:00 11:00"]) } },
+    }));
     expect(confirmManifest(manifest, command).omissions).toMatchObject([{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }]);
     expect(await (await download(manifest.manifestId, "TXT1", true)).text()).toBe("7,08:00,12:00,13:00,17:00\r\n");
     state.validator.mockResolvedValue([]);
     expect((await download(manifest.manifestId, "TXT1", true)).status).toBe(409);
     const newManifest = await createTurnoSelectionManifest(state.actor, command);
     expect(newManifest.rows).toMatchObject([{ code: 1501 }, { code: 1500 }]);
+  });
+  it.each([
+    { minutes: 240, horario: "07:00 11:00", shiftId: "s2" },
+    { minutes: 440, horario: "07:00 11:00 12:00 15:20", shiftId: "s2" },
+    { minutes: 480, horario: "07:00 11:00 12:00 16:00", shiftId: "s2" },
+  ])("usa o código real de $minutes minutos só no VÍNCULOS e reconfere antes de emitir", async ({ minutes, horario, shiftId }) => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    if (minutes > 240) source.shifts[1].segments.push({ start: 660, end: 720, kind: "BREAK" }, { start: 720, end: 720 + minutes - 240, kind: "WORK" });
+    source.employees[0].shiftIds = [shiftId];
+    const [a, b, c = "00:00", d = "00:00"] = horario.split(" ");
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Origem sintética",
+      weekday: `${a}-${b} / ${c}-${d}`, saturday: "00:00-00:00 / 00:00-00:00" };
+    const command = request();
+    command.members[0].localShiftId = shiftId;
+    state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: "1198" }]);
+    const response = await POST(http(command));
+    expect(response.status).toBe(201);
+    const preview = confirmManifest(await response.json(), command);
+    expect(preview).toMatchObject({
+      rows: [{ registration: "0007", code: 1198, fromValidator: true }, { registration: "7", code: 1500 }],
+      omissions: [], counts: { includedEmployees: 2, includedCodes: 2, txt1Lines: 1, txt2Lines: 1 },
+    });
+    expect(await (await download(preview.manifestId, "VINCULOS")).text()).toBe("0007;1198\r\n7;1500\r\n");
+    expect(await (await download(preview.manifestId, "TXT1")).text()).toBe("7,08:00,12:00,13:00,17:00\r\n");
+    for (const format of ["CADASTRO", "TXT2"]) {
+      const result = await download(preview.manifestId, format);
+      expect(result.status).toBe(200);
+      expect(await result.text()).not.toContain("1198");
+    }
+    state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: "1197" }]);
+    expect((await download(preview.manifestId, "VINCULOS")).status).toBe(409);
+  });
+  it("does not reuse a validator code associated with another geometry outside the selection", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].shiftIds = ["s2"];
+    const command = request();
+    command.members[0].localShiftId = "s2";
+    const match = { horariosNormalizado: "07:00 11:00", codigo: "1198" };
+    state.validator.mockImplementation(async ({ where }) => where.codigo ? [match, { ...match, horariosNormalizado: "08:00 12:00" }] : [match]);
+    const manifest = await createTurnoSelectionManifest(state.actor, command);
+    expect(manifest.rows).toMatchObject([{ registration: "7", code: 1500 }]);
+    expect(manifest.omissions).toMatchObject([{ employeeId: "e1", reason: "VALIDATOR_CODE_CONFLICT" }]);
+    expect((await download(manifest.manifestId, "VINCULOS")).status).toBe(409);
+  });
+  it("emits a validator-only link without sealing or recording a first local catalog export", async () => {
+    state.lifecycle = { sealedAt: null, firstIssuedAt: null };
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].shiftIds = ["s2"];
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Origem sintética",
+      weekday: "07:00-11:00", saturday: "00:00-00:00" };
+    const command = request();
+    command.members = [{ ...command.members[0], localShiftId: "s2" }];
+    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1198" }]);
+    const manifest = await createTurnoSelectionManifest(state.actor, command);
+    expect(manifest).not.toHaveProperty("catalogPreparation");
+    expect(await (await download(manifest.manifestId, "VINCULOS")).text()).toBe("0007;1198\r\n");
+    expect((await download(manifest.manifestId, "CADASTRO")).status).toBe(409);
+    const finalize = await POST(http({ action: "FINALIZE_CODES", manifestId: manifest.manifestId, confirm: true, acceptOmissions: false }));
+    expect(await finalize.json()).toMatchObject({ error: { code: "TURNO_CATALOG_NOT_USED" } });
+    expect(state.lifecycle).toEqual({ sealedAt: null, firstIssuedAt: null });
+  });
+  it("exports a confirmed partial swap by its validator code even with different imported marks", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    const person = source.employees[0];
+    const marks = ["07:00", "11:00", "00:00", "00:00"] as const;
+    person.shiftIds = ["s2"];
+    person.sourceSchedule = { report: "FPRE136", code: "1", description: "Jornada de 4h",
+      weekday: "08:00-12:00", saturday: "00:00-00:00" };
+    source.assignments = [{ employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s2" }];
+    const command = request();
+    command.members = [{ ...command.members[0], localShiftId: "s2" }];
+    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1198" }]);
+    const notLinked = await createTurnoSelectionManifest(state.actor, command);
+    expect(notLinked.rows).toEqual([]);
+
+    person.manualShiftOverrides = [{ shiftId: "s2", catalogCode: 1198, markings: marks, effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-31" }];
+    const linked = confirmManifest(await (await POST(http(command))).json(), command);
+    expect(linked.rows).toMatchObject([{ code: 1198, fromValidator: true }]);
+    expect(await (await download(linked.manifestId, "VINCULOS")).text()).toBe("0007;1198\r\n");
+    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1197" }]);
+    expect((await download(linked.manifestId, "VINCULOS")).status).toBe(409);
+    const stale = await createTurnoSelectionManifest(state.actor, command);
+    expect(stale.omissions).toMatchObject([{ reason: "VALIDATOR_CODE_CONFLICT" }]);
   });
   it.each(["USED", "ALL"] as const)("omits registered reduced catalog clocks in %s while preserving selected normal clocks", async scope => {
     const source = state.sources.get("w1")?.input as EscalaInput;
@@ -573,6 +655,48 @@ describe("exact shift selections and HTTP files", () => {
     expect(manifest.counts).toMatchObject({ selected: 2, includedEmployees: 1, omitted: 1 });
     expect((await download(manifest.manifestId)).status).toBe(409);
     const accepted = await download(manifest.manifestId, "TXT1", true); expect(accepted.status).toBe(200); expect(await accepted.text()).toBe("7,08:00,12:00,13:00,17:00\r\n");
+  });
+  it("does not export one clock as if it covered two different worked clocks", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.assignments = [
+      { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s1" },
+      { employeeId: "e1", date: "2026-12-15", kind: "WORK", shiftId: "s2" },
+    ];
+    const command = request();
+    const response = await POST(http(command));
+    expect(response.status).toBe(201);
+    const manifest = confirmManifest(await response.json(), command);
+    expect(manifest.omissions).toMatchObject([{ employeeId: "e1", reason: "DIVERGENT_WORK_CLOCKS" }]);
+    expect(manifest.rows).toMatchObject([{ registration: "7", code: 1500 }]);
+    expect((await download(manifest.manifestId, "VINCULOS")).status).toBe(409);
+    const partial = await download(manifest.manifestId, "VINCULOS", true);
+    expect(partial.status).toBe(200);
+    expect(await partial.text()).toBe("7;1500\r\n");
+  });
+  it("allows two local references with identical worked markings and reuses the single code", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.shifts.push({ ...source.shifts[0], id: "alias", name: "Mesmo relógio" });
+    source.assignments = [
+      { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s1" },
+      { employeeId: "e1", date: "2026-12-15", kind: "WORK", shiftId: "alias" },
+    ];
+    const manifest = await createTurnoSelectionManifest(state.actor, request());
+    expect(manifest.omissions).toEqual([]);
+    expect(manifest.rows).toMatchObject([{ registration: "0007", code: 1500 }, { registration: "7", code: 1500 }]);
+  });
+  it("routes an exact FPRE136 six-hour reference to partial-journey review, not shift creation", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.shifts[0].segments = [{ start: 480, end: 840, kind: "WORK" }];
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Jornada parcial",
+      weekday: "08:00-14:00 / 00:00-00:00", saturday: "00:00-00:00 / 00:00-00:00" };
+    const command = request();
+    command.members = [command.members[0]];
+    const manifest = confirmManifest(await (await POST(http(command))).json(), command);
+    expect(manifest.rows).toEqual([]);
+    expect(manifest.omissions).toMatchObject([{ employeeId: "e1", reason: "REDUCED_CLOCK_REVIEW" }]);
+    state.validator.mockResolvedValue([{ horariosNormalizado: "08:00 14:00" }]);
+    const registered = await createTurnoSelectionManifest(state.actor, command);
+    expect(registered.omissions).toMatchObject([{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }]);
   });
   it("rejects stale sources, foreign members, references outside filters and empty selections", async () => {
     for (const value of [{ ...request(), sources: [{ workspaceId: "w1", revision: 2 }] }, { ...request(), members: [{ workspaceId: "foreign", employeeId: "e1", localShiftId: "s1" }] },

@@ -42,9 +42,17 @@ const coverageCodes = new Set(["COVERAGE_DEFICIT", "ESTIMATED_COVERAGE_GAP"]);
 /** Recalculate exact slices instead of trying to recover an interval from a prose warning. */
 function coverageGaps(input: EscalaInput, visible: ReadonlySet<string>, index: CoveragePresence): CoverageGap[] {
   type Demand = EscalaInput["demands"][number];
+  const sectorDayKey = ({ date, sector }: Demand) => `${date}\0${sector}`;
   const groups = new Map<string, { demand: Demand; demands: Demand[] }>();
+  const demandsBySectorDay = new Map<string, Demand[]>();
   for (const demand of input.demands) {
-    if (!visible.has(demand.date) || demand.minimum <= 0) continue;
+    if (!visible.has(demand.date)) continue;
+    const sectorDay = sectorDayKey(demand);
+    const sectorDemands = demandsBySectorDay.get(sectorDay) ?? [];
+    sectorDemands.push(demand);
+    demandsBySectorDay.set(sectorDay, sectorDemands);
+    // Zero-minimum references still contribute endpoints to the timeline.
+    if (demand.minimum <= 0) continue;
     const key = JSON.stringify([demand.date, demand.sector, demand.role ?? "", demand.estimated === true]);
     const group = groups.get(key) ?? { demand, demands: [] };
     group.demands.push(demand); groups.set(key, group);
@@ -52,9 +60,13 @@ function coverageGaps(input: EscalaInput, visible: ReadonlySet<string>, index: C
   const gaps: CoverageGap[] = [];
   const timelineCache = new Map<string, ReturnType<typeof coverageTimeline>>();
   for (const { demand, demands } of groups.values()) {
-    const key = demand.date + "\0" + demand.sector;
+    const key = sectorDayKey(demand);
     let timeline = timelineCache.get(key);
-    if (!timeline) { timeline = coverageTimeline(input, demand.date, demand.sector, index); timelineCache.set(key, timeline); }
+    if (!timeline) {
+      const local = { ...input, demands: demandsBySectorDay.get(key) ?? [] };
+      timeline = coverageTimeline(local, demand.date, demand.sector, index);
+      timelineCache.set(key, timeline);
+    }
     let previous: CoverageGap | undefined;
     for (const slice of timeline) {
       const references = demands.filter(item => item.start <= slice.start && item.end >= slice.end);

@@ -32,7 +32,7 @@ function onlyUpdatesWorkShifts(previous: EscalaInput["assignments"], next: Escal
 
 /** Preservation check independent of permission to apply; generation previews must also preserve these records. */
 export function assertEscalaProtectedAssignments(previous: EscalaInput, next: EscalaInput,
-  trustedProposal = false, allowExplicitUnlock = false, manualEdits?: ReadonlySet<string>) {
+  trustedProposal = false, allowExplicitUnlock = false, manualEdits?: ReadonlySet<string>, trustedCalendar = previous) {
   const key = manualRosterKey;
   const previousAssignments = new Map(previous.assignments.map(entry => [key(entry), entry]));
   const nextAssignments = new Map(next.assignments.map(entry => [key(entry), entry]));
@@ -50,7 +50,7 @@ export function assertEscalaProtectedAssignments(previous: EscalaInput, next: Es
     if (!old && trustedProposal && entry.kind === "HOLIDAY") {
       // A signed proposal may project server-derived store closures. Never use
       // holiday data from the candidate to authorize a previously unknown date.
-      trustedHolidays ??= new Set([...previous.policy.holidayDates, ...closedHolidayDates(applyLocalHolidayCalendar(previous))]);
+      trustedHolidays ??= new Set([...trustedCalendar.policy.holidayDates, ...closedHolidayDates(applyLocalHolidayCalendar(trustedCalendar))]);
       if (trustedHolidays.has(entry.date)) continue;
     }
     const changedLock = old ? entry.locked !== old.locked : entry.locked !== false;
@@ -61,9 +61,9 @@ export function assertEscalaProtectedAssignments(previous: EscalaInput, next: Es
 /** Compare parsed raw input. Returns whether personal rest edits require a transactional grant check. */
 export function assertEscalaOperationalInput(previous: EscalaInput, next: EscalaInput,
   capabilities: readonly EscalaCapability[], trustedProposal = false, catalogIntent = false, allowExplicitUnlock = false,
-  manualEdits?: ReadonlySet<string>) {
+  manualEdits?: ReadonlySet<string>, trustedCalendar = previous) {
   const has = (capability: EscalaCapability) => capabilities.includes(capability);
-  assertEscalaProtectedAssignments(previous, next, trustedProposal, allowExplicitUnlock, manualEdits);
+  assertEscalaProtectedAssignments(previous, next, trustedProposal, allowExplicitUnlock, manualEdits, trustedCalendar);
   if (!same(previous.assignments, next.assignments) && !has("schedule.apply")) {
     // The catalog service computes the dated swap after checking the approved clock and preview.
     if (!catalogIntent || !has("shift.manage") || !has("workspace.save")

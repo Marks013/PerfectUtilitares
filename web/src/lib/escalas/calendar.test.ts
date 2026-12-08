@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newEmployee } from "@/components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { applyLocalHolidayCalendar, assertHolidayLocks, holidayCalendarFor, holidayLabel } from "./calendar";
+import { emptyMunicipalHolidaySettings, municipalHolidaySettingsSchema } from "./municipal-holiday-settings";
 import { prepareGeneration } from "./generation";
 import { validateEscala } from "./validation";
 import { interveningOffs, workJourney } from "./validation-time";
@@ -28,6 +29,64 @@ describe("local holiday calendar", () => {
     expect(icaraima.holidays.map(day => day.date)).not.toContain("2026-06-26");
     expect(icaraima.holidays.map(day => day.date)).not.toContain("2026-10-04");
     expect(umuarama.holidays.map(day => day.date)).toEqual(expect.arrayContaining(["2026-06-26", "2026-10-04"]));
+  });
+  it("shares dates across Umuarama while applying Icaraíma-only dates to branch 02", () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.UMUARAMA = { holidayDates: ["2027-06-03", "2027-07-10"], closedDates: ["2027-06-03"] };
+    settings.ICARAIMA = { holidayDates: ["2027-06-08"], closedDates: [] };
+    const branch = (branchCode: string) => applyLocalHolidayCalendar(newInput(branchCode, "Loja", "2027-06", 42), settings);
+    const big = branch("06"), matrix = branch("01"), icaraima = branch("02");
+    expect(big.policy.holidayDates).toEqual(matrix.policy.holidayDates);
+    expect(big.policy.holidayDates).toContain("2027-06-03");
+    expect(big.policy.holidayDates).not.toContain("2027-06-08");
+    expect(big.policy.closedDates).toContain("2027-06-03");
+    expect(big.policy.paidHolidayDates).not.toContain("2027-06-03");
+    expect(icaraima.policy.holidayDates).toContain("2027-06-08");
+    expect(icaraima.policy.holidayDates).not.toContain("2027-06-03");
+    expect(icaraima.policy.closedDates).not.toContain("2027-06-03");
+    expect(big.policy.calendarProvenance?.dates).not.toContain("2027-07-10");
+    expect(applyLocalHolidayCalendar(big)).toBe(big);
+    expect(prepareGeneration(big).input.policy.closedDates).toContain("2027-06-03");
+  });
+  it("does not activate automatic holidays in a manual draft of another city or month", () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.UMUARAMA = { holidayDates: ["2026-12-24"], closedDates: [] };
+    const manual = (branchCode: string, month: string) => {
+      const input = newInput(branchCode, "Loja", month, 42);
+      return { ...input, policy: { ...input.policy, calendarMode: "MANUAL" as const, holidayDates: [], closedDates: [] } };
+    };
+    const icaraima = manual("02", "2026-12"), january = manual("06", "2027-01");
+    expect(applyLocalHolidayCalendar(icaraima, settings)).toBe(icaraima);
+    expect(applyLocalHolidayCalendar(january, settings)).toBe(january);
+    expect(applyLocalHolidayCalendar(manual("06", "2026-12"), settings).policy.holidayDates).toContain("2026-12-24");
+  });
+  it("removes outdated shared dates but keeps legacy branch dates and protects recorded assignments", () => {
+    const input = week();
+    input.policy.holidayDates.push("2026-12-21");
+    const record = { employeeId: "p", date: "2026-12-22", kind: "WORK" as const, shiftId: "day", locked: true };
+    input.assignments.push(record);
+    const settings = emptyMunicipalHolidaySettings();
+    settings.UMUARAMA = { holidayDates: ["2026-12-21", "2026-12-22"], closedDates: ["2026-12-22"] };
+    const configured = applyLocalHolidayCalendar(input, settings);
+    configured.policy.authorizedHolidayDates = ["2026-12-22"];
+    const updated = applyLocalHolidayCalendar(configured, emptyMunicipalHolidaySettings());
+    expect(updated.policy.holidayDates).toEqual(["2026-12-21", "2026-12-25"]);
+    expect(updated.policy.closedDates).toEqual(["2026-12-25"]);
+    expect(updated.policy.authorizedHolidayDates).toEqual([]);
+    expect(updated.assignments).toEqual([record]);
+    expect(configured.policy.holidayDates).toContain("2026-12-22");
+  });
+  it("validates real dates, duplicates and holiday closure membership", () => {
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates = ["2027-02-29"];
+    expect(municipalHolidaySettingsSchema.safeParse(settings).success).toBe(false);
+    settings.ICARAIMA.holidayDates = ["2028-02-29", "2028-02-29"];
+    expect(municipalHolidaySettingsSchema.safeParse(settings).success).toBe(false);
+    settings.ICARAIMA.holidayDates.pop();
+    settings.ICARAIMA.closedDates = ["2028-02-28"];
+    expect(municipalHolidaySettingsSchema.safeParse(settings).success).toBe(false);
+    settings.ICARAIMA.closedDates = ["2028-02-29"];
+    expect(municipalHolidaySettingsSchema.safeParse(settings).success).toBe(true);
   });
   it.each([[2026, "04-03", "06-04"], [2027, "03-26", "05-27"]])("computes movable holidays for %i without discretionary public-service dates", (year, passion, corpus) => {
     const rows = holidayCalendarFor({ branchCode: "02", startDate: `${year}-01-01`, endDate: `${year}-12-31` }).holidays;

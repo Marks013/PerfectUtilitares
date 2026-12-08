@@ -3,6 +3,7 @@
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { effectiveSundayLimit, SUNDAY_RULE_START } from "@/lib/escalas/labor-rules";
+import { sortEmployees } from "@/lib/escalas/order";
 import styles from "./escalas.module.css";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -435,10 +436,16 @@ export function Employees({
     if (editor) revealRecoveryElement(editor);
   }, [editing, review]);
   const searchInput = useRef<HTMLInputElement>(null);
-  const employeeIndex = useMemo(() => indexEmployees(input.employees), [input.employees]);
-  const employees = useMemo(() => searchEmployees(employeeIndex, search), [employeeIndex, search]);
-  const included = employees.filter(isEscalaPlanningParticipant);
-  const excluded = employees.filter(employee => !isEscalaPlanningParticipant(employee));
+  const employeeIndex = useMemo(() => indexEmployees(sortEmployees(input.employees)), [input.employees]);
+  const { included, excluded } = useMemo(() => {
+    const included: EscalaEmployee[] = [], excluded: EscalaEmployee[] = [];
+    for (const employee of searchEmployees(employeeIndex, search)) {
+      (isEscalaPlanningParticipant(employee) ? included : excluded).push(employee);
+    }
+    return { included, excluded };
+  }, [employeeIndex, search]);
+  const matchCount = included.length + excluded.length;
+  const teamSize = input.employees.length;
   const shiftsById = useMemo(() => new Map(input.shifts.map(shift => [shift.id, shift])), [input.shifts]);
   const removingEmployee = showRemoval ? input.employees.find((employee) => employee.id === removing) : undefined;
   const protectedRemoval = removingEmployee && input.assignments.some(day => day.employeeId === removingEmployee.id &&
@@ -533,11 +540,11 @@ export function Employees({
         )}
       </Field>
       {search && <button type="button" className={buttonClass} onClick={() => { setSearch(""); searchInput.current?.focus(); }}>Limpar busca de colaboradores</button>}
-      <p role="status" className={styles.muted}>{employees.length} de {input.employees.length} colaborador(es) na consulta.</p>
-      {!input.employees.length && (
-        <p className="text-sm">{administrative ? "Nenhum colaborador cadastrado. Adicione a equipe ou importe o modelo abaixo." : "Nenhum colaborador cadastrado nesta filial."}</p>
-      )}
-      <section aria-label="Colaboradores incluídos" className="max-h-72 space-y-1 overflow-y-auto">
+      <p role="status" className={styles.muted}>{!teamSize
+        ? administrative ? "Nenhum colaborador cadastrado. Adicione a equipe ou importe o modelo abaixo." : "Nenhum colaborador cadastrado nesta filial."
+        : matchCount ? `${matchCount} de ${teamSize} ${teamSize === 1 ? "colaborador" : "colaboradores"} na consulta.`
+          : "Nenhum colaborador corresponde à busca. Tente parte do nome ou a matrícula."}</p>
+      {included.length > 0 && <section aria-label="Colaboradores incluídos" className="max-h-72 space-y-1 overflow-y-auto">
         {included.map((employee) => (
           <div
             key={employee.id}
@@ -594,8 +601,8 @@ export function Employees({
 
           </div>
         ))}
-      </section>
-      {!included.length && input.employees.length > 0 && <p className="text-sm">Nenhum colaborador incluído corresponde à busca. Confira a relação de não incluídos abaixo.</p>}
+      </section>}
+      {!included.length && excluded.length > 0 && <p className="text-sm">Os resultados da consulta estão na relação de não incluídos abaixo.</p>}
       <ExcludedEmployees employees={excluded} disabled={!canManage || removalPending} onEdit={!managedReadOnly || !openManagedEmployee ? setEditing : undefined}
         onEditManaged={openManagedEmployee} onRemove={showRemoval ? startRemoval : undefined} />
       {removingEmployee && <section className={styles.feedback} aria-labelledby={removalTitle}>

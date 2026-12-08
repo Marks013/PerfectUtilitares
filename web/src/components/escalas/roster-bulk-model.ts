@@ -1,0 +1,53 @@
+import { operationalDates } from "@/lib/escalas/dates";
+import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
+import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
+import { manualShiftAt } from "@/lib/escalas/shift-catalog/manual-override";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
+import { applyRosterChanges, inspectRosterChanges, isFixedRosterRest, rosterWorkShift } from "./roster-model";
+
+export type RosterBulkMode = "WORK" | "ABSENCE";
+
+export function canSelectRosterBulkDay({
+  input, person, date, assignment, mode, visible, protectedDates,
+}: {
+  input: EscalaInput;
+  person: EscalaEmployee;
+  date: string;
+  assignment?: EscalaAssignment;
+  mode: RosterBulkMode;
+  visible: ReadonlySet<string>;
+  protectedDates: ReadonlySet<string>;
+}): boolean {
+  if (input.generationMode === "HOURS_ONLY" || !isEscalaPlanningParticipant(person)
+    || !visible.has(date) || protectedDates.has(date)
+    || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
+    || isFixedRosterRest(input, person, date)) return false;
+  if (mode === "WORK") return !assignment;
+  if (person.manualShiftByDate?.[date] || manualShiftAt(person, date)) return false;
+  return !assignment || (assignment.locked === false
+    && (assignment.kind === "WORK" || assignment.kind === "DUTY"));
+}
+
+export function prepareRosterBulkWork(
+  input: EscalaInput, employeeId: string, dates: readonly string[],
+): { input: EscalaInput; impact: ReturnType<typeof inspectRosterChanges> } {
+  const chosen = [...new Set(dates)].sort();
+  if (chosen.length < 2) throw new Error("Selecione pelo menos dois dias diferentes para marcar trabalho.");
+  const person = input.employees.find(employee => employee.id === employeeId);
+  if (!person) throw new Error("Selecione um colaborador incluído no planejamento.");
+  const visible = new Set(operationalDates(input));
+  const protectedDates = manualCalendarProtection(input);
+  const existing = new Map(input.assignments.filter(day => day.employeeId === employeeId).map(day => [day.date, day]));
+  const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
+  const changes = chosen.map((date): EscalaAssignment => {
+    if (!canSelectRosterBulkDay({ input, person, date, assignment: existing.get(date), mode: "WORK", visible, protectedDates })) {
+      throw new Error("A seleção inclui um dia preenchido, protegido ou fora do período disponível. Nenhum dia foi alterado.");
+    }
+    if (untimed) return { employeeId, date, kind: "DUTY", locked: false };
+    const shiftId = rosterWorkShift(input, person, date);
+    if (!shiftId) throw new Error("Defina o horário vigente do colaborador antes de marcar trabalho nos dias selecionados.");
+    return { employeeId, date, kind: "WORK", shiftId, locked: false };
+  });
+  const proposed = applyRosterChanges(input, changes);
+  return { input: proposed, impact: inspectRosterChanges(input, proposed) };
+}

@@ -82,6 +82,17 @@ describe("materialized turn selection", () => {
     expect(chosenReference(person, { [person.key]: "s1" }, filters)).toBe("s1");
     expect(chosenReference(person, { [person.key]: "s2" }, filters)).toBeNull();
   });
+  it("keeps divergent worked clocks in the preview as an omission, even with an explicit choice", () => {
+    const plan = workspace();
+    plan.input.assignments = [
+      { employeeId: "alice", date: "2026-12-14", kind: "WORK", shiftId: "s1" },
+      { employeeId: "alice", date: "2026-12-15", kind: "WORK", shiftId: "s2" },
+    ];
+    const person = flowPeople([plan], entries)[0];
+    expect(person.conflictingWork).toBe(true);
+    const request = selectionRequest("EMPLOYEES", "ALL", "2026-12", [plan], entries, emptyFilters(), [person.key], { [person.key]: "s1" });
+    expect(request.mode === "EMPLOYEES" && request.members).toEqual([{ workspaceId: "a", employeeId: "alice", localShiftId: null }]);
+  });
 
   it("offers only references within the export month of a legacy week", () => {
     const plan = workspace();
@@ -129,6 +140,8 @@ describe("manifest and byte identity", () => {
       syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {}, files: {},
     } }));
     expect(html).toContain("Colaborador afastado");
+    expect(html).toContain("Seleção parcial");
+    expect(html).toContain("<summary>Colaborador afastado · 1 pessoa</summary>");
     expect(html).not.toContain("ABSENT");
   });
   it("exibe Cadastro como formato principal e mantém TXT2 e seu download sob compatibilidade", () => {

@@ -7,29 +7,37 @@ import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
 import filtersStyles from "./planning-controls.module.css";
-import { dayOfWeek, operationalDates } from "@/lib/escalas/dates";
+import { dateRange, dayOfWeek, operationalDates } from "@/lib/escalas/dates";
 import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { holidayLabel } from "@/lib/escalas/calendar";
+import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
 import { compareSectors, sortHoursEmployees, type EscalaDisplayOrder } from "@/lib/escalas/order";
 import { rosterCellColors, ROSTER_COLOR_LEGEND } from "@/lib/escalas/roster-colors";
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import { assignmentPresentation, buildEscalaSchedule, escalaShiftCodes, type EscalaExportMode } from "@/lib/escalas/presentation";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "@/lib/escalas/types";
-import { buttonClass, controlClass, Field, panelClass } from "./controls";
+import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { indexEmployees, searchEmployees } from "./employee-search";
 import type { EscalaRecoveryRequest } from "./recovery-navigation";
 import { ShiftSummary } from "./shift-summary";
-import { RosterCellAbsence } from "./roster-cell-absence";
+import { RosterBulkAbsence, RosterCellAbsence } from "./roster-cell-absence";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
 import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
+import { canSelectRosterBulkDay, prepareRosterBulkWork, type RosterBulkMode } from "./roster-bulk-model";
 import { VacationAdvisor } from "./vacation-advisor";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import type { AbsenceCommand } from "./workspace-team-actions";
 
 export { CellEditor } from "./roster-editor";
+
+const PAGE_SIZE = 20;
+type BulkSelection = {
+  source: EscalaInput; mode: RosterBulkMode; employeeId?: string; dates: string[];
+  review?: boolean; work?: ReturnType<typeof prepareRosterBulkWork>; error?: string;
+};
 
 export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
@@ -58,13 +66,19 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const fixedWeekend = usesFixedWeekendProfile(input);
   const canEditAttendance = canDisplayEscalaAction(access, "schedule.apply", input.branchCode)
     && canDisplayEscalaAction(access, "workspace.save", input.branchCode);
-  const canEditRosterDays = !disabled && !published && !workforceSyncRequired && !hoursOnly && canEditAttendance;
+  const canCompleteHolidays = !disabled && !published && !workforceSyncRequired && canEditAttendance;
+  const canEditRosterDays = canCompleteHolidays && !hoursOnly;
+  const canBulkAbsence = editAbsence && !published && !workforceSyncRequired
+    && (managedTeam ? Boolean(onGlobalAbsenceChanged) : Boolean(changeAbsence))
+    && canDisplayEscalaAction(access, "workspace.save", input.branchCode)
+    && canDisplayEscalaAction(access, "employee.manage", input.branchCode);
   const dayEditReason = published ? "Esta escala está publicada. Reabra um rascunho para mudar horários ou folgas."
     : workforceSyncRequired ? "Use “Atualizar somente o necessário” para liberar a edição das marcações."
     : !canEditAttendance ? "Sua conta não tem permissão para editar as marcações desta filial."
     : hoursOnly ? "Este rascunho é só de horários. Para marcar folgas, use um planejamento que inclua folgas."
     : disabled ? "A edição das marcações está indisponível nesta revisão. Confira o aviso do planejamento." : undefined;
   const protectedDates = useMemo(() => manualCalendarProtection(input), [input]);
+  const missingHolidays = useMemo(() => active && canCompleteHolidays ? missingClosedHolidayAssignments(input) : [], [active, canCompleteHolidays, input]);
   const canEditDay = (day: EscalaAssignment | undefined, date?: string) => canEditRosterDays
     && !protectedDates.has(date ?? day?.date ?? "") && canChangeRosterDay(day, administrative, managedTeam);
   const [localMode, setLocalMode] = useState<EscalaExportMode>(() => hoursOnly ? "hours" : input.generationMode === "REST_ONLY" ? "rest" : "both");
@@ -76,18 +90,32 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const [sector, setSector] = useState("");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RosterDay | null>(null);
+  const [bulkSelection, setBulkSelection] = useState<BulkSelection | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [shiftSummaryOpen, setShiftSummaryOpen] = useState(false);
+  const bulk = active && view !== "hours" && bulkSelection?.source === input
+    && (bulkSelection.mode === "WORK" ? canEditRosterDays : canBulkAbsence) ? bulkSelection : null;
+  const bulkPerson = bulk?.employeeId ? input.employees.find(person => person.id === bulk.employeeId) : undefined;
   const [vacationEmployeeId, setVacationEmployeeId] = useState<string | null>(null);
   const vacationOrigin = useRef<HTMLButtonElement | null>(null);
   const rosterElement = useRef<HTMLElement>(null);
   const rosterHeading = useRef<HTMLHeadingElement>(null);
+  const pageIndicator = useRef<HTMLSpanElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const coverageDetails = useRef<HTMLDetailsElement>(null);
   const editorOrigin = useRef<HTMLButtonElement | null>(null);
+  const bulkWorkToggle = useRef<HTMLButtonElement>(null);
+  const bulkAbsenceToggle = useRef<HTMLButtonElement>(null);
+  const bulkReviewButton = useRef<HTMLButtonElement>(null);
+  const bulkReviewHeading = useRef<HTMLHeadingElement>(null);
   const focusFrame = useRef(0);
   useEffect(() => () => window.cancelAnimationFrame(focusFrame.current), []);
   const [undo, setUndo] = useState<{ previous: EscalaInput; applied: EscalaInput } | null>(null);
   const [notice, setNotice] = useState("");
+  const shiftSummary = useMemo(() => active && shiftSummaryOpen ? <ShiftSummary input={input} usedOnly /> : null, [active, input, shiftSummaryOpen]);
   const dates = useMemo(() => operationalDates(input), [input]);
+  const visible = useMemo(() => new Set(dates), [dates]);
+  useEffect(() => { if (!active || view === "hours") setBulkSelection(null); }, [active, view]);
   const weeks = useMemo(() => {
     const firstWeekday = planningWeekStartsOn(input) === "SUNDAY" ? 6 : 0;
     const groups: string[][] = [];
@@ -132,35 +160,41 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     return { byDate, bySectorAndDate };
   }, [coverage]);
   const searchIndex = useMemo(() => indexEmployees(input.employees), [input.employees]);
-  const searchMatches = useMemo(() => new Set(searchEmployees(searchIndex, filter.replace(/\s+/g, " ")).map(person => person.id)), [searchIndex, filter]);
-  const matches = (person: EscalaInput["employees"][number]) => (!sector || person.sector === sector) && searchMatches.has(person.id);
+  const searchMatches = useMemo(() => filter.trim() ? new Set(searchEmployees(searchIndex, filter).map(person => person.id)) : null, [searchIndex, filter]);
+  const matches = (person: EscalaInput["employees"][number]) => (!sector || person.sector === sector) && (!searchMatches || searchMatches.has(person.id));
   const ordered = useMemo(() => sortHoursEmployees(input, order), [input, order]);
   const restByEmployee = useMemo(() => new Map(presentation.restPeople.map(({ employee }) => [employee.id, employee])), [presentation.restPeople]);
-  const restEmployees = (order ? ordered.flatMap(({ id }) => {
+  const restRoster = useMemo(() => order ? ordered.flatMap(({ id }) => {
     const employee = restByEmployee.get(id);
     return employee ? [employee] : [];
-  }) : [...restByEmployee.values()]).filter(matches);
-  const hoursEmployees = ordered.filter(person => person.planningEnabled !== false && scheduleByEmployee.has(person.id)).filter(matches);
+  }) : [...restByEmployee.values()], [order, ordered, restByEmployee]);
+  const hoursRoster = useMemo(() => ordered.filter(person => person.planningEnabled !== false && scheduleByEmployee.has(person.id)), [ordered, scheduleByEmployee]);
+  const restEmployees = restRoster.filter(matches);
+  const hoursEmployees = hoursRoster.filter(matches);
   const employees = view === "hours" ? hoursEmployees : restEmployees;
   const matchedCount = view === "both" ? new Set([...restEmployees, ...hoursEmployees].map(person => person.id)).size : employees.length;
   const hasFilters = Boolean(sector || filter.trim());
-  const pages = Math.max(1, Math.ceil((view === "both" ? Math.max(restEmployees.length, hoursEmployees.length) : employees.length) / 20));
+  const pages = Math.max(1, Math.ceil((view === "both" ? Math.max(restEmployees.length, hoursEmployees.length) : employees.length) / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
-  const displayed = restEmployees.slice(currentPage * 20, currentPage * 20 + 20);
-  const displayedHours = hoursEmployees.slice(currentPage * 20, currentPage * 20 + 20);
+  const pageStart = currentPage * PAGE_SIZE;
+  const displayed = restEmployees.slice(pageStart, pageStart + PAGE_SIZE);
+  const displayedHours = hoursEmployees.slice(pageStart, pageStart + PAGE_SIZE);
   const reviewedRequest = useRef(0);
   useEffect(() => {
     if (!active || !review?.employeeId || !review.date || reviewedRequest.current === review.request || !input.employees.some(person => person.id === review.employeeId && isEscalaPlanningParticipant(person))) return;
     if (!dates.includes(review.date)) return;
     reviewedRequest.current = review.request;
     editorOrigin.current = null;
+    setBulkSelection(null);
     setFilter("");
     setSector("");
     setWeek("");
+    const personIndex = (view === "hours" ? hoursRoster : restRoster).findIndex(person => person.id === review.employeeId);
+    setPage(Math.floor(Math.max(0, personIndex) / PAGE_SIZE));
     setSelected({ employeeId: review.employeeId, date: review.date });
     if (onHoursDateChange) onHoursDateChange(review.date);
     else setLocalHoursDate(review.date);
-  }, [review, input.employees, dates, active, onHoursDateChange]);
+  }, [review, input.employees, dates, active, onHoursDateChange, view, restRoster, hoursRoster]);
   const selectedEmployee = selected && dates.includes(selected.date)
     ? restByEmployee.get(selected.employeeId) ?? input.employees.find((person) => person.id === selected.employeeId)
     : undefined;
@@ -198,6 +232,14 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     setSelected(null);
     searchInput.current?.focus();
   }
+  function changePage(nextPage: number) {
+    if (nextPage < 0 || nextPage >= pages || nextPage === currentPage) return;
+    window.cancelAnimationFrame(focusFrame.current);
+    editorOrigin.current = null;
+    setSelected(null);
+    setPage(nextPage);
+    if (nextPage === 0 || nextPage === pages - 1) pageIndicator.current?.focus({ preventScroll: true });
+  }
   function closeEditor() {
     setSelected(null);
     window.cancelAnimationFrame(focusFrame.current);
@@ -222,6 +264,48 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     closeEditor();
     setNotice("Alteração feita no rascunho. Confira a confirmação do salvamento acima.");
   }
+  function startBulk(mode: RosterBulkMode) {
+    if (bulkBusy || (mode === "WORK" ? !canEditRosterDays : !canBulkAbsence)) return;
+    window.cancelAnimationFrame(focusFrame.current);
+    editorOrigin.current = null;
+    setSelected(null);
+    setBulkSelection(bulk?.mode === mode ? null : { source: input, mode, dates: [] });
+  }
+  function resetBulk(keepMode: boolean) {
+    if (!bulk || bulkBusy) return;
+    (bulk.mode === "WORK" ? bulkWorkToggle : bulkAbsenceToggle).current?.focus();
+    setBulkSelection(keepMode ? { source: input, mode: bulk.mode, dates: [] } : null);
+  }
+  function focusBulkStep(target: { current: HTMLElement | null }) {
+    window.cancelAnimationFrame(focusFrame.current);
+    focusFrame.current = window.requestAnimationFrame(() => {
+      const node = target.current;
+      if (node?.isConnected && !node.closest("[hidden], [inert]")) node.focus();
+    });
+  }
+  function toggleBulkDay(person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
+    if (!bulk || bulk.review || bulk.employeeId && bulk.employeeId !== person.id
+      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates })) return;
+    setBulkSelection(current => {
+      if (!current || current.source !== input || current.mode !== bulk.mode || current.review
+        || current.employeeId && current.employeeId !== person.id) return current;
+      const dates = current.dates.includes(date) ? current.dates.filter(day => day !== date) : [...current.dates, date].sort();
+      return { ...current, employeeId: dates.length ? person.id : undefined, dates, error: undefined };
+    });
+  }
+  function reviewBulk() {
+    if (!bulk || !bulkPerson || bulk.review || bulk.dates.length < 2) return;
+    try {
+      if (bulk.mode === "ABSENCE" && dateRange(bulk.dates[0], bulk.dates[bulk.dates.length - 1]).length !== bulk.dates.length) {
+        throw new Error("Para afastamento, selecione um período contínuo. Nenhuma data que você não selecionou será incluída.");
+      }
+      const work = bulk.mode === "WORK" ? prepareRosterBulkWork(input, bulkPerson.id, bulk.dates) : undefined;
+      setBulkSelection({ ...bulk, work, review: true, error: undefined });
+      focusBulkStep(bulkReviewHeading);
+    } catch (cause) {
+      setBulkSelection({ ...bulk, error: cause instanceof Error ? cause.message : "Não foi possível conferir os dias selecionados." });
+    }
+  }
   let lastSector = "";
   let lastHoursSector = "";
   const selectedScheduleStart = selected && selectedEmployee ? scheduleStart(selectedEmployee, selected.date) : undefined;
@@ -238,6 +322,63 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       ? "As novas propostas seguem folgas fixas aos sábados e domingos."
       : canEditRosterDays ? "Selecione um dia para consultar ou ajustar a folga." : "Selecione um dia para consultar sua situação."}
       {onSwap && canAssignShift && " Use Alterar horário para definir a partir de que dia ele vale."}</p>
+    {missingHolidays.length > 0 && !bulk && <div className={styles.stackSmall}>
+      <p className={styles.muted}>{missingHolidays.length === 1 ? "Há 1 célula vazia em feriado fechado." : `Há ${missingHolidays.length} células vazias em feriados fechados.`} As outras marcações não serão alteradas.</p>
+      <div className={styles.actions}><button type="button" className={buttonClass} onClick={() => {
+        setSelected(null);
+        onChange({ ...input, assignments: [...input.assignments, ...missingHolidays] });
+        rosterHeading.current?.focus({ preventScroll: true });
+        setNotice("Feriados preenchidos no rascunho, sem recalcular a grade. Confira a confirmação do salvamento.");
+      }}>Preencher feriados fechados</button></div>
+    </div>}
+    {active && view !== "hours" && (canEditRosterDays || canBulkAbsence) && <section className={styles.stackSmall} aria-label="Marcação em lote pela grade" aria-busy={bulkBusy}>
+      <div className={styles.actions}>
+        {canEditRosterDays && <button ref={bulkWorkToggle} type="button" className={buttonClass} disabled={bulkBusy} aria-pressed={bulk?.mode === "WORK"} onClick={() => startBulk("WORK")}>Selecionar dias de trabalho</button>}
+        {canBulkAbsence && <button ref={bulkAbsenceToggle} type="button" className={buttonClass} disabled={bulkBusy} aria-pressed={bulk?.mode === "ABSENCE"} onClick={() => startBulk("ABSENCE")}>Selecionar dias de afastamento</button>}
+      </div>
+      {bulk && <>
+        <p className={styles.muted}>{bulk.mode === "WORK" ? "Escolha células ainda sem marcação para usar o horário vigente do colaborador."
+          : "Escolha datas consecutivas do mesmo colaborador. Nenhum dia fora da seleção será incluído."} Folgas e dias protegidos ficam fora da alteração.</p>
+        <p role="status" aria-atomic="true">{bulkPerson ? `${bulkPerson.name} · ${bulk.dates.length} ${bulk.dates.length === 1 ? "dia selecionado" : "dias selecionados"}: ${bulk.dates.map(displayDate).join(", ")}.`
+          : "Selecione pelo menos dois dias para um colaborador na grade."}</p>
+        {bulk.error && <p role="alert" className={styles.errorText}>{bulk.error}</p>}
+        {!bulk.review && <div className={styles.actions}>
+          <button ref={bulkReviewButton} type="button" className={primaryClass} disabled={bulk.dates.length < 2} onClick={reviewBulk}>Conferir dias selecionados</button>
+          {bulk.dates.length > 0 && <button type="button" className={buttonClass} onClick={() => resetBulk(true)}>Limpar dias selecionados</button>}
+          <button type="button" className={buttonClass} onClick={() => resetBulk(false)}>Cancelar seleção</button>
+        </div>}
+        {bulk.review && <h3 ref={bulkReviewHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Confira os dias antes de aplicar</h3>}
+        {bulk.review && bulk.work && <div className={styles.stackSmall}>
+          {bulk.work.impact.newErrors.length ? <>
+            <p role="alert" className={styles.errorText}>Esta combinação cria conflitos. Nenhum dia foi aplicado.</p>
+            <ul className={styles.editorIssues}>{bulk.work.impact.newErrors.filter(issue => analytics
+              || (issue.code !== "COVERAGE_DEFICIT" && issue.code !== "ESTIMATED_COVERAGE_GAP")).map(issue =>
+              <li key={JSON.stringify([issue.code, issue.employeeId, issue.date, issue.periodStart, issue.message])}>
+                {issue.date ? `${displayDate(issue.date)} · ` : ""}{issue.message}
+              </li>)}</ul>
+          </> : <><p>O rascunho receberá {bulk.work.impact.changedDays} marcações. Os demais dias não serão alterados.</p>
+            <button type="button" className={primaryClass} onClick={() => {
+              if (!bulk.work || bulk.work.impact.newErrors.length || !canEditRosterDays) return;
+              apply(bulk.work.input);
+              setBulkSelection(null);
+            }}>Aplicar trabalho nos dias selecionados</button></>}
+        </div>}
+        {bulk.review && bulk.mode === "ABSENCE" && bulkPerson && <RosterBulkAbsence
+          input={input} person={bulkPerson} dates={bulk.dates} managed={managedTeam}
+          onLocalChange={changeAbsence} onGlobalChange={onGlobalAbsenceChanged} onBusyChange={setBulkBusy} onDone={() => {
+            setBulkSelection(null);
+            rosterHeading.current?.focus({ preventScroll: true });
+            setNotice(managedTeam ? "Afastamento registrado na Base Global. Confira a atualização da equipe neste rascunho."
+              : "Afastamento salvo nos dias selecionados deste rascunho.");
+          }} />}
+        {bulk.review && <button type="button" className={buttonClass} disabled={bulkBusy}
+          onClick={() => {
+            if (bulkBusy) return;
+            setBulkSelection({ ...bulk, review: false, work: undefined });
+            focusBulkStep(bulkReviewButton);
+          }}>Voltar à seleção</button>}
+      </>}
+    </section>}
     {(!mode || onModeChange) && <div className={filtersStyles.displayOptions}>
       <Field label="Visualização da escala">{(id) => <select id={id} className={controlClass} value={view} onChange={(event) => { const next = event.target.value as EscalaExportMode; setLocalMode(next); onModeChange?.(next); }}>
         {!hoursOnly && <option value="rest">Somente folgas</option>}<option value="hours">Somente horários</option>{!hoursOnly && <option value="both">Folgas e horários</option>}
@@ -267,13 +408,18 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       <div className={filtersStyles.rosterResults}>
         <p role="status" className={styles.muted}>{matchedCount > 0
           ? `${matchedCount} ${matchedCount === 1 ? "colaborador encontrado" : "colaboradores encontrados"}`
-          : hasFilters ? "Nenhum colaborador corresponde aos filtros." : "Nenhum colaborador nesta visualização."}</p>
+          : hasFilters ? "Nenhum colaborador corresponde aos filtros. Ajuste a busca ou limpe os filtros." : "Nenhum colaborador nesta visualização."}</p>
         {hasFilters && <button type="button" className={buttonClass} onClick={clearFilters}>Limpar filtros</button>}
       </div>
     </fieldset>
     {view !== "hours" && !!restOmissions?.length && <p className={styles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>}
     {analytics && (missingCoverage ? <p className={styles.muted}>Cobertura por horário não verificada: a necessidade deste setor ou período ainda não foi informada. Presença diária não equivale a cobertura horária.</p>
       : <p className="text-sm">{coverage.length ? `${coverage.length} faixa(s) de cobertura precisam de conferência. Os dias estão destacados na grade.` : "Nenhuma falta nas faixas de cobertura informadas."} Somente faixas declaradas são verificadas; estimativas não são mínimos confirmados.</p>)}
+    {pages > 1 && <nav className={styles.actions} aria-label="Páginas da grade">
+      <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)}>Anterior</button>
+      <span ref={pageIndicator} tabIndex={-1} role="status" className={`text-sm ${styles.feedbackFocus}`}>Página {currentPage + 1} de {pages}</span>
+      <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => changePage(currentPage + 1)}>Próxima</button>
+    </nav>}
     {view !== "hours" && displayed.length > 0 && <><h3 className={styles.sectionTitle}>Escala de folgas</h3>
     <section className={styles.rosterScroll}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The monthly table must remain keyboard-scrollable in read-only mode.
@@ -335,15 +481,23 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const description = mixedHours ? `${label.description}, ${mixedHours} horas de trabalho` : label.description;
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const gap = coverageIndex.bySectorAndDate.has(`${date}:${employee.sector}`);
-                const action = canEditDay(assignment, date) ? "Editar dia" : "Consultar dia";
+                const pressed = Boolean(bulk && bulk.employeeId === employee.id && bulk.dates.includes(date));
+                const unavailableInBulk = Boolean(bulk && (bulk.review || bulk.employeeId && bulk.employeeId !== employee.id
+                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates })));
+                const action = bulk ? unavailableInBulk ? "Indisponível nesta seleção" : "Selecionar para marcação em lote"
+                  : canEditDay(assignment, date) ? "Editar dia" : "Consultar dia";
                 return <td key={date} className={styles.dayCell}>
                   {employee.planningEnabled === false || inactive || assignment?.kind === "HOLIDAY" ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
-                    : <button type="button" onClick={event => openEditor({ employeeId: employee.id, date }, event.currentTarget)}
+                    : <button type="button" disabled={unavailableInBulk} onClick={event => {
+                      if (bulk) toggleBulkDay(employee, date, assignment);
+                      else openEditor({ employeeId: employee.id, date }, event.currentTarget);
+                    }}
                       className={styles.cellButton} style={rosterCellColors(label.code)} data-kind={assignment?.kind ?? "PENDING"} data-code={label.code} data-locked={Boolean(assignment?.locked)}
                       title={`${description}${gap ? ". Setor com cobertura a conferir" : ""}`}
-                      aria-expanded={selected?.employeeId === employee.id && selected.date === date}
+                      aria-expanded={bulk ? undefined : selected?.employeeId === employee.id && selected.date === date}
+                      aria-pressed={bulk ? pressed : undefined}
                       aria-label={`${employee.name}, ${displayDate(date)}: ${description}${assignment?.locked ? ", bloqueado" : ""}. ${action}`}>
-                      <span>{code}</span>{assignment?.locked && <span className="block text-[10px]" aria-hidden="true">fixo</span>}
+                      <span>{pressed ? "✓ " : ""}{code}</span>{assignment?.locked && <span className="block text-[10px]" aria-hidden="true">fixo</span>}
                     </button>}
                 </td>;
               })}
@@ -352,7 +506,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         })}</tbody>
       </table>
     </section></>}
-    {view !== "rest" && <details aria-labelledby="escala-hours-title" className={styles.disclosure} open={view === "hours" || undefined}>
+    {view !== "rest" && !bulk && <details aria-labelledby="escala-hours-title" className={styles.disclosure} open={view === "hours" || undefined}>
       <summary id="escala-hours-title" className={styles.disclosureTrigger}>Escala de horários</summary>
       <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
       {mode !== "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
@@ -398,14 +552,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {presentation.holidayNotes.length > 0 && <p className={styles.muted}>Feriados: {presentation.holidayNotes.join("; ")}</p>}
       </div>
     </details>
-    {pages > 1 && <div className={styles.actions}>
-      <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Anterior</button>
-      <span className="text-sm">Página {currentPage + 1} de {pages}</span>
-      <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>Próxima</button>
-    </div>}
     {vacationEmployee && <VacationAdvisor key={vacationEmployee.id} input={input} employee={vacationEmployee} initialDate={restDates[0]}
       onClose={() => { setVacationEmployeeId(null); vacationOrigin.current?.focus(); }} />}
-    <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos utilizados na escala</summary><ShiftSummary input={input} usedOnly /></details>
+    <details className={styles.disclosure} onToggle={event => setShiftSummaryOpen(event.currentTarget.open)}>
+      <summary className={styles.disclosureTrigger}>Turnos utilizados na escala</summary>{shiftSummary}
+    </details>
     {presentation.excluded.length > 0 && <details className="border-t border-[color:var(--app-border)] pt-3"><summary className={styles.disclosureTrigger}>{presentation.excluded.length} colaborador(es) não incluído(s) — relação separada</summary>
       <ul className="space-y-3 text-sm">{presentation.excluded.map(({ employee, code, reason, guidance }) => <li key={employee.id}><p><strong>{code} · {employee.registration} · {employee.name}</strong> · {employee.role} · {employee.sector}</p><p>Motivo: {reason}</p><p>{guidance}</p>{onReviewEmployee && <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>Conferir colaborador</button>}</li>)}</ul>
     </details>}

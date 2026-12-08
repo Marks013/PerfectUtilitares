@@ -10,7 +10,7 @@ import { importedShiftReference } from "./preparation";
 import { WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
 
-import { employeeReferenceShiftChoices } from "./shift-catalog/reference-choices";
+import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "./shift-catalog/reference-choices";
 const ESCALA_LEGEND = "F = Folga | FE = Feriado, loja fechada | T = Trabalho | ENC = Sem horário fixo | NP = Não processado | AF = Afastado | FV = Fora do vínculo | X = Não incluído ou não considerado";
 export const CARRIED_HOLIDAY_REST_LEGEND = "* na célula: feriado que coincide com folga mensal herdada";
 export type EscalaExportMode = "rest" | "hours" | "both";
@@ -83,14 +83,15 @@ function consultativeFpre136(employee: EscalaEmployee, dates: readonly string[])
 export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[], publishedSnapshot = false) {
   const input = operationalEscalaInput(raw);
   const referencesOnly = isHoursReferenceOnly(input);
-  const operational = operationalDates(input), dates = referencesOnly ? [] : operational, codes = escalaShiftCodes(input);
+  const references = indexEmployeeReferenceShifts(input);
+  const { dates: operational, shifts: byShift } = references;
+  const dates = referencesOnly ? [] : operational, codes = escalaShiftCodes(input);
   const calendarLabel = referencesOnly ? "" : input.policy.calendarMode !== "LOCAL" ? "Calendário: manual" : `Calendário: ${holidayCalendarFor(input).label}`;
   const holidayNotes = dates.flatMap(date => {
     const label = holidayLabel(input, date);
     return label ? [`${date.slice(8)}/${date.slice(5, 7)} ${label}${input.policy.closedDates?.includes(date) ? " (fechado)" : ""}`] : [];
   });
   const assignments = new Map(input.assignments.map((assignment) => [`${assignment.employeeId}\0${assignment.date}`, assignment]));
-  const byShift = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const employees = input.employees.map(employee => !publishedSnapshot && employee.planningEnabled === false && isEscalaPlanningParticipant(employee)
     ? applyRestEligibility(employee) : employee);
   const allPeople = sortEmployees(employees).map((employee) => {
@@ -109,7 +110,9 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
       const entry = variants.get(cell.shiftId) ?? { shiftId: cell.shiftId, code: cell.code, schedule: cell.schedule, interval: cell.interval, daily: cell.daily, dates: [] };
       entry.dates.push(cell.date); variants.set(cell.shiftId, entry);
     }
-    const choices = effectiveScheduleMode(employee) === "UNTIMED" ? [] : employeeReferenceShiftChoices(input, employee);
+    const untimed = effectiveScheduleMode(employee) === "UNTIMED";
+    const work = untimed ? [] : references.work(employee);
+    const choices = untimed ? [] : effectiveReferenceChoices(employee, references.activeDates(employee), work, byShift);
     if (!variants.size) {
       // A dedicated hours-only result shows its own options, rather than fallback clocks for a daily grid.
       const consultFpre136 = !referencesOnly && employee.sourceSchedule?.report === "FPRE136" && !choices.some(choice => choice.source === "WORK");
@@ -118,7 +121,7 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
         const shift = (byShift.get(choice.shiftId) as NonNullable<ReturnType<typeof byShift.get>>);
         const minutes = shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
         const annotated = employee.manualShiftOverrides?.length || employee.planningEnabled === false || !referencesOnly;
-        const actualDates = choice.source === "WORK" ? input.assignments.filter(day => day.employeeId === employee.id && day.kind === "WORK" && day.shiftId === shift.id && dates.includes(day.date) && day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil)).map(day => day.date) : [];
+        const actualDates = choice.source === "WORK" && !referencesOnly ? work.filter(day => day.shiftId === shift.id).map(day => day.date) : [];
         const label = consultFpre136 ? choice.label.replace(/ \| Referência base: .+$/, "") : choice.label;
         variants.set(shift.id, { shiftId: shift.id, code: codes.get(shift.id) ?? "", schedule: annotated ? label : scheduleText(shift, false),
           interval: scheduleText(shift, true) || "Sem intervalo informado", daily: escalaDuration(minutes), dates: actualDates });

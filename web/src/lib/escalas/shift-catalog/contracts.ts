@@ -6,6 +6,7 @@ export type TurnoCatalogEntryDto = {
   markings: TurnoClockMarks;
   name: string;
   archived?: true;
+  fromValidator?: true;
 };
 
 export type TurnoCatalogPageDto = {
@@ -102,7 +103,7 @@ export type TurnoExportOmissionDto = {
   workspaceId: string;
   employeeId: string;
   registration: string;
-  reason: "NO_REFERENCE" | "MISSING" | "UNTIMED" | "ABSENT" | "CATALOG_REQUIRED" | "ALREADY_IN_JOURNEY_VALIDATOR" | "ZERO_MARKINGS" | "PARTIAL" | "OVERNIGHT" | "PAID_BREAK" | "TOO_MANY_PERIODS" | "DUPLICATE_REGISTRATION";
+  reason: "NO_REFERENCE" | "MISSING" | "UNTIMED" | "ABSENT" | "CATALOG_REQUIRED" | "ALREADY_IN_JOURNEY_VALIDATOR" | "ZERO_MARKINGS" | "PARTIAL" | "OVERNIGHT" | "PAID_BREAK" | "TOO_MANY_PERIODS" | "DUPLICATE_REGISTRATION" | "DIVERGENT_WORK_CLOCKS" | "REDUCED_CLOCK_REVIEW" | "VALIDATOR_CODE_CONFLICT";
 };
 
 export type TurnoExportManifestDto = {

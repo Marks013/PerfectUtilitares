@@ -22,6 +22,7 @@ const id = z.string().min(1).max(100);
 const revision = z.number().int().min(1).max(2_000_000_000);
 const clockDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const catalogCode = z.number().int().min(1500).max(2_000_000_000);
+const assignableCode = z.union([catalogCode, z.number().int().min(1).max(1299)]);
 const clock = z.string().length(5);
 const createCatalog = z.object({ action: z.literal("CREATE_CATALOG"), markings: z.tuple([clock, clock, clock, clock]) }).strict();
 const changeCatalog = z.object({ action: z.literal("SET_CATALOG_ARCHIVED"), code: catalogCode, archived: z.boolean(), confirm: z.literal(true) }).strict();
@@ -42,7 +43,7 @@ const swapCore = {
   workspaceId: id,
   expectedRevision: revision,
   employeeId: id,
-  catalogCode,
+  catalogCode: assignableCode,
   effectiveFrom: clockDate,
   effectiveUntil: clockDate.optional(),
 };

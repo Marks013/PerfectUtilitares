@@ -19,7 +19,7 @@ import { GET, POST, HEAD } from "./route";
 const mocks = vi.hoisted(() => ({ access: vi.fn(), get: vi.fn(), limit: vi.fn(), capacity: vi.fn(), user: vi.fn(), policy: vi.fn(), branches: vi.fn(), afterRender: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.access }));
-vi.mock("@/lib/escalas/service", () => ({ getEscala: mocks.get }));
+vi.mock("@/lib/escalas/service", () => ({ getEscalaForOperationalReport: mocks.get }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.limit }));
 vi.mock("@/lib/system/resource-capacity", async original => ({ ...await original<typeof import("@/lib/system/resource-capacity")>(), assertResourceCapacity: mocks.capacity }));
 beforeEach(() => {
@@ -234,7 +234,7 @@ describe("GET optional operational PDF", () => {
     expect(response.status).toBe(200); expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="operacional-06-2026-12-r19.pdf"');
-    expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a" }), "synthetic");
+    expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a" }), "synthetic", 19);
     const bytes = new Uint8Array(await response.arrayBuffer()); expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs"), task = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
     const document = await task.promise;
@@ -242,6 +242,27 @@ describe("GET optional operational PDF", () => {
       expect(text).toContain("Pessoa sintética"); expect(text).toContain("08:00-12:00"); expect(text).toContain("19");
     } finally { await task.destroy(); }
     expect(await mocks.get()).toEqual(original);
+  });
+  it("does not require a new Solver run to consult a formerly published revision", async () => {
+    const current = await mocks.get();
+    const published = structuredClone(current);
+    published.revision = 18;
+    published.status = "PUBLISHED";
+    published.input.needsRegeneration = true;
+    published.validation.valid = false;
+    published.workforce = { needsSync: true };
+    mocks.get.mockImplementation(async (_actor, _id, revision) => revision === 18 ? published : current);
+    mocks.access.mockResolvedValue({ ok: true, actor: { tenantId: "tenant-a", userId: "user-a", admin: false } });
+    mocks.user.mockResolvedValue({ id: "user-a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR", securityVersion: 0 });
+    mocks.policy.mockResolvedValue({ mode: "SCOPED" });
+    mocks.branches.mockResolvedValue([{ tenantId: "tenant-a", userId: "user-a", branchCode: "06", role: "PLANNER" }]);
+    const response = await GET(new Request(request().url.replace("revision=19", "revision=18")));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="operacional-06-2026-12-r18.pdf"');
+    expect((await PDFDocument.load(new Uint8Array(await response.arrayBuffer()))).getPageCount()).toBeGreaterThan(0);
+    expect(current.status).toBe("DRAFT");
+    expect(mocks.afterRender).toHaveBeenCalledOnce();
   });
   it("blocks a desynchronized draft before rendering the operational report", async () => {
     const current = await mocks.get();

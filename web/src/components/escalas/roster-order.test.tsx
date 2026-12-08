@@ -9,15 +9,40 @@ import type { EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import { EscalaAccessProvider } from "./access-context";
+import type { EscalaRecoveryRequest } from "./recovery-navigation";
 
 // Exercise the existing filter/page render states without adding a browser or DOM runtime.
-const state = vi.hoisted(() => ({ filter: "", sector: "", page: 0, textState: 0 }));
+const state = vi.hoisted(() => ({
+  filter: "", sector: "", page: 0, textState: 0,
+  review: undefined as EscalaRecoveryRequest | undefined,
+  reviewEffect: undefined as (() => void) | undefined,
+  setPage: vi.fn(),
+  captureBulk: false, nullState: 0, bulk: null as unknown,
+  buttons: new Map<string, { disabled?: boolean; pressed?: boolean; click?: () => void }>(),
+}));
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return { ...actual, useState: (initial: unknown) => {
     const textIndex = initial === "" ? state.textState++ : -1;
     const value = textIndex === 2 ? state.filter : textIndex === 3 ? state.sector : initial === 0 ? state.page : initial;
-    return actual.useState(value);
+    const isBulk = state.captureBulk && initial === null && state.nullState++ === 1;
+    const [current, setCurrent] = actual.useState(isBulk ? state.bulk : value);
+    const setBulk = (next: unknown) => { state.bulk = typeof next === "function" ? next(state.bulk) : next; };
+    return [current, isBulk ? setBulk : initial === 0 && state.review ? state.setPage : setCurrent];
+  }, useEffect: (effect: Parameters<typeof actual.useEffect>[0], dependencies?: Parameters<typeof actual.useEffect>[1]) => {
+    if (state.review && dependencies?.[0] === state.review) state.reviewEffect = effect;
+    actual.useEffect(effect, dependencies);
+  } };
+});
+vi.mock("react/jsx-dev-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react/jsx-dev-runtime")>();
+  return { ...actual, jsxDEV(...args: Parameters<typeof actual.jsxDEV>) {
+    if (state.captureBulk && args[0] === "button") {
+      const props = args[1] as { "aria-label"?: string; "aria-pressed"?: boolean; children?: string; disabled?: boolean; onClick?: () => void };
+      const label = props["aria-label"] ?? (typeof props.children === "string" ? props.children : undefined);
+      if (label) state.buttons.set(label, { disabled: props.disabled, pressed: props["aria-pressed"], click: props.onClick });
+    }
+    return actual.jsxDEV(...args);
   } };
 });
 
@@ -51,15 +76,130 @@ function fixture() {
 
 function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest", order?: EscalaDisplayOrder) {
   state.textState = 0;
-  const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} mode={mode} order={order} onOrderChange={vi.fn()} />);
+  const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} mode={mode} order={order} onOrderChange={vi.fn()} review={state.review} />);
   const monthly = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
   const names = [...monthly.matchAll(/<th scope="row"[^>]*><span[^>]*>[^<]+? - ([^<]+)<\/span>/g)].map(match => match[1]);
   return { html, monthly, names };
 }
 
-beforeEach(() => { state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0; });
+beforeEach(() => {
+  state.filter = ""; state.sector = ""; state.page = 0; state.textState = 0;
+  state.review = undefined; state.reviewEffect = undefined; state.setPage.mockClear();
+  state.captureBulk = false; state.nullState = 0; state.bulk = null; state.buttons.clear();
+});
+
+function multiPageFixture() {
+  const input = fixture();
+  input.employees = Array.from({ length: 21 }, (_, index) => ({ ...newEmployee(42, "early"), id: `p${index}`, registration: String(index + 1), name: `Pessoa ${String(21 - index).padStart(2, "0")}`, sector: "Loja", role: "Operador" }));
+  input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-12-01", kind: "WORK", shiftId: "early" }));
+  return input;
+}
 
 describe("monthly roster presentation order", () => {
+  it("does not build shift summary rows before the disclosure is opened", () => {
+    const { html } = render(fixture());
+    expect(html).toContain(">Turnos utilizados na escala</summary>");
+    expect(html).not.toContain('aria-label="Turnos utilizados na escala"');
+    expect(html).not.toContain("Intervalos não contam como atendimento.");
+  });
+
+  it("previews multiple days for one employee without enabling folgas or writing before confirmation", () => {
+    const input = fixture();
+    const onChange = vi.fn(), changeAbsence = vi.fn(async () => true);
+    const editor: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.read", "workspace.save", "schedule.apply", "employee.manage"] }] };
+    const view = () => {
+      state.textState = 0; state.nullState = 0; state.buttons.clear();
+      return renderToStaticMarkup(<EscalaAccessProvider value={editor}>
+        <Roster input={input} validation={null} disabled={false} canUnlock={false} onChange={onChange}
+          mode="rest" changeAbsence={changeAbsence} absenceEditDisabled={false} />
+      </EscalaAccessProvider>);
+    };
+    const cell = (name: string, date: string) => [...state.buttons].find(([label]) => label.startsWith(`${name}, ${date}:`))?.[1];
+    const click = (label: string) => {
+      const button = state.buttons.get(label);
+      expect(button).toBeDefined();
+      expect(button?.disabled).not.toBe(true);
+      button?.click?.();
+    };
+    state.captureBulk = true;
+    vi.stubGlobal("window", { cancelAnimationFrame: vi.fn(), requestAnimationFrame: vi.fn() });
+    try {
+      view();
+      click("Selecionar dias de trabalho");
+      view();
+      expect(cell("Bia Manhã", "02/12/2026")?.disabled).toBe(true);
+      cell("Bia Manhã", "03/12/2026")?.click?.();
+      expect(view()).toContain("Bia Manhã · 1 dia selecionado");
+      expect(cell("Bia Manhã", "03/12/2026")?.pressed).toBe(true);
+      expect(cell("Ana Tarde", "03/12/2026")?.disabled).toBe(true);
+      click("Limpar dias selecionados");
+      expect(view()).not.toContain("Bia Manhã · 1 dia selecionado");
+      expect(state.buttons.get("Selecionar dias de trabalho")?.pressed).toBe(true);
+      expect(cell("Ana Tarde", "03/12/2026")?.disabled).toBe(false);
+      expect(onChange).not.toHaveBeenCalled();
+      cell("Bia Manhã", "03/12/2026")?.click?.();
+      view();
+      cell("Bia Manhã", "04/12/2026")?.click?.();
+      view();
+      click("Conferir dias selecionados");
+      const review = view();
+      expect(review).toContain("Confira os dias antes de aplicar");
+      expect(review).toContain("Aplicar trabalho nos dias selecionados");
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(1);
+      click("Voltar à seleção");
+      expect(view()).toContain("Bia Manhã · 2 dias selecionados");
+      expect(window.requestAnimationFrame).toHaveBeenCalledTimes(2);
+      click("Conferir dias selecionados");
+      view();
+      expect(onChange).not.toHaveBeenCalled();
+      click("Aplicar trabalho nos dias selecionados");
+      expect(onChange).toHaveBeenCalledOnce();
+      expect(onChange.mock.calls[0][0].assignments).toEqual([...input.assignments,
+        { employeeId: "4", date: "2026-12-03", kind: "WORK", shiftId: "early", locked: false },
+        { employeeId: "4", date: "2026-12-04", kind: "WORK", shiftId: "early", locked: false },
+      ]);
+      view();
+      click("Selecionar dias de afastamento");
+      view();
+      cell("Bia Manhã", "03/12/2026")?.click?.();
+      view();
+      cell("Bia Manhã", "05/12/2026")?.click?.();
+      view();
+      click("Conferir dias selecionados");
+      expect(view()).toContain("Nenhuma data que você não selecionou será incluída.");
+      expect(state.buttons.has("Confirmar afastamento")).toBe(false);
+      cell("Bia Manhã", "04/12/2026")?.click?.();
+      view();
+      click("Conferir dias selecionados");
+      expect(view()).toContain('aria-label="Confirmar afastamento em lote"');
+      expect(changeAbsence).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers closed-holiday completion only in an editable draft with missing cells", () => {
+    const input = fixture();
+    input.policy = { ...input.policy, holidayDates: ["2026-12-25"], closedDates: ["2026-12-25"], paidHolidayDates: ["2026-12-25"] };
+    input.assignments = input.assignments.filter(day => day.date !== "2026-12-25" || day.employeeId !== "7");
+    const render = (access: EscalaClientAccess, published = false) => {
+      state.textState = 0;
+      return renderToStaticMarkup(<EscalaAccessProvider value={access}>
+        <Roster input={input} validation={null} disabled={false} published={published} canUnlock={false} onChange={vi.fn()} mode="rest" />
+      </EscalaAccessProvider>);
+    };
+    const viewer: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.read"] }] };
+    const editor: EscalaClientAccess = { ...viewer, branches: [{ ...viewer.branches[0], capabilities: ["workspace.read", "workspace.save", "schedule.apply"] }] };
+    expect(render(editor)).toContain("Há 1 célula vazia em feriado fechado.");
+    expect(render(editor)).toContain("Preencher feriados fechados");
+    expect(render(viewer)).not.toContain("Preencher feriados fechados");
+    expect(render(editor, true)).not.toContain("Preencher feriados fechados");
+    input.assignments.push({ employeeId: "7", date: "2026-12-25", kind: "HOLIDAY" });
+    expect(render(editor)).not.toContain("Preencher feriados fechados");
+  });
+
   it("lets a read-only branch operator consult vacations from the rest roster", () => {
     const input = fixture();
     const viewer: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
@@ -383,19 +523,55 @@ describe("monthly roster presentation order", () => {
     expect(render(input).names).toEqual(["Bia Manhã", "Zélia Manhã"]);
     state.filter = "7";
     expect(render(input).names).toEqual(["Ana Tarde"]);
+    state.filter = "OPERADOR   Bia";
+    expect(render(input).names).toEqual(["Bia Manhã"]);
     state.filter = "Aprendiz";
     expect(render(input).names).toEqual([]);
     expect(input).toEqual(before);
   });
 
   it("retains the twenty-person page boundary after applying the display order", () => {
-    const input = fixture();
-    input.employees = Array.from({ length: 21 }, (_, index) => ({ ...newEmployee(42, "early"), id: `p${index}`, registration: String(index + 1), name: `Pessoa ${String(21 - index).padStart(2, "0")}`, sector: "Loja", role: "Operador" }));
-    input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-12-01", kind: "WORK", shiftId: "early" }));
+    const input = multiPageFixture();
     const before = structuredClone(input);
     expect(render(input).names).toEqual(Array.from({ length: 20 }, (_, index) => `Pessoa ${String(index + 1).padStart(2, "0")}`));
     state.page = 1;
     expect(render(input).names).toEqual(["Pessoa 21"]);
     expect(input).toEqual(before);
+  });
+
+  it("places page navigation before the grid and identifies the current page", () => {
+    const input = multiPageFixture();
+    const { html } = render(input);
+    const pager = (markup: string) => markup.match(/<nav[^>]*aria-label="Páginas da grade"[^>]*>[\s\S]*?<\/nav>/)?.[0];
+    expect(pager(html)).toMatch(/role="status"[^>]*>Página 1 de 2/);
+    expect(pager(html)).toMatch(/<button[^>]*disabled=""[^>]*>Anterior/);
+    expect(html.indexOf('aria-label="Páginas da grade"')).toBeLessThan(html.indexOf("<table"));
+    state.page = 1;
+    const lastPage = pager(render(input).html);
+    expect(lastPage).toMatch(/role="status"[^>]*>Página 2 de 2/);
+    expect(lastPage).toMatch(/<button[^>]*disabled=""[^>]*>Próxima/);
+    expect(render(fixture()).html).not.toContain('aria-label="Páginas da grade"');
+  });
+
+  it.each(["rest", "hours"] as const)("opens the requested person's page in %s even when filters hide the row", mode => {
+    const input = multiPageFixture();
+    state.filter = "Pessoa 01";
+    state.sector = "Padaria";
+    state.review = { target: "roster", request: 1, employeeId: "p0", date: "2026-12-01" };
+    render(input, mode, "name");
+    expect(state.reviewEffect).toBeTypeOf("function");
+    state.reviewEffect?.();
+    expect(state.setPage).toHaveBeenCalledOnce();
+    expect(state.setPage).toHaveBeenCalledWith(1);
+  });
+
+  it("does not change the page when the requested date is outside the visible range", () => {
+    const input = multiPageFixture();
+    input.scheduleWorkbookDates = Array.from({ length: 19 }, (_, index) => `2026-12-${13 + index}`);
+    state.review = { target: "roster", request: 1, employeeId: "p0", date: "2026-12-12" };
+    render(input);
+    expect(state.reviewEffect).toBeTypeOf("function");
+    state.reviewEffect?.();
+    expect(state.setPage).not.toHaveBeenCalled();
   });
 });

@@ -146,7 +146,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
     setSource: (branch: string, id: string) => { resetData(); setSources(previous => ({ ...previous, [branch]: id })); },
     setChoice: (key: string, id: string) => { invalidate(); setChoices(previous => ({ ...previous, [key]: id })); },
     setAcceptOmissions: (value: boolean) => { task.invalidate(); releaseFiles(); setAcceptOmissions(value); },
-    unavailableChoices: mode === "EMPLOYEES" && matchingPeople.some(person => selected.includes(person.key) && person.references.length > 1 && !chosenReference(person, choices, filters)),
+    unavailableChoices: mode === "EMPLOYEES" && matchingPeople.some(person => selected.includes(person.key) && !person.conflictingWork && person.references.length > 1 && !chosenReference(person, choices, filters)),
   };
 }
 

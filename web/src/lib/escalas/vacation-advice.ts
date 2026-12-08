@@ -2,7 +2,7 @@ import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, dayOfWeek, isDate, operationalDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
-import type { EscalaEmployee, EscalaInput } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 export type VacationAdviceDay = {
   date: string;
@@ -11,23 +11,46 @@ export type VacationAdviceDay = {
   rest?: "OFF" | "FIXED_REST" | "CARRIED_OPEN_HOLIDAY_REST" | "CARRIED_CLOSED_HOLIDAY_REST";
 };
 
-export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee): VacationAdviceDay[] {
+type AdviceCalendar = {
+  dates: readonly string[];
+  endDate: string;
+  nextBoundary: string;
+  holidays: ReadonlySet<string>;
+  closures: ReadonlySet<string>;
+  fixedWeekend: boolean;
+};
+
+export function buildTeamVacationAdvice(input: EscalaInput, employees: readonly EscalaEmployee[]) {
+  if (!employees.length) return [];
   const dates = operationalDates(input);
   const lastDate = dates.at(-1);
-  if (!lastDate) return [];
+  if (!lastDate) return employees.map(employee => ({ employee, days: [] as VacationAdviceDay[] }));
 
   const operational = new Set(dates);
-  const assignments = new Map(input.assignments.filter(day => day.employeeId === employee.id && operational.has(day.date))
-    .map(day => [day.date, day]));
-  const nextBoundary = addDays(lastDate, 2);
-  for (const day of employee.planningFuture ?? []) {
-    if (day.employeeId === employee.id && day.date > input.endDate && day.date <= nextBoundary) assignments.set(day.date, day);
+  const assignments = new Map(employees.map(employee => [employee.id, new Map<string, EscalaAssignment>()]));
+  for (const day of input.assignments) {
+    const personAssignments = assignments.get(day.employeeId);
+    if (personAssignments && operational.has(day.date)) personAssignments.set(day.date, day);
   }
+  const nextBoundary = addDays(lastDate, 2);
   const calendarEnd = nextBoundary > input.endDate && isDate(nextBoundary) ? nextBoundary : input.endDate;
   const { policy } = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...input, endDate: calendarEnd, demands: [] }));
-  const holidays = new Set(policy.holidayDates);
-  const closures = new Set(policy.closedDates);
-  const fixedRestDays = new Set(usesFixedWeekendProfile(input) ? [5, 6] : employee.fixedOffDays);
+  const calendar: AdviceCalendar = { dates, endDate: input.endDate, nextBoundary,
+    holidays: new Set(policy.holidayDates), closures: new Set(policy.closedDates), fixedWeekend: usesFixedWeekendProfile(input) };
+  return employees.map(employee => ({ employee, days: adviceForEmployee(calendar, employee, assignments.get(employee.id)) }));
+}
+
+export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee): VacationAdviceDay[] {
+  return buildTeamVacationAdvice(input, [employee])[0]?.days ?? [];
+}
+
+function adviceForEmployee({ dates, endDate, nextBoundary, holidays, closures, fixedWeekend }: AdviceCalendar,
+  employee: EscalaEmployee, assignments: ReadonlyMap<string, EscalaAssignment> | undefined): VacationAdviceDay[] {
+  const future = new Map<string, EscalaAssignment>();
+  for (const day of employee.planningFuture ?? []) {
+    if (day.employeeId === employee.id && day.date > endDate && day.date <= nextBoundary) future.set(day.date, day);
+  }
+  const fixedRestDays = new Set(fixedWeekend ? [5, 6] : employee.fixedOffDays);
   const participant = isEscalaPlanningParticipant(employee);
   const inEmployment = (date: string) => employee.activeFrom <= date && (!employee.activeUntil || date <= employee.activeUntil);
 
@@ -38,7 +61,7 @@ export function buildVacationAdvice(input: EscalaInput, employee: EscalaEmployee
     const reasons: VacationAdviceDay["reasons"] = [];
     for (let offset = 0; offset <= 2; offset++) {
       const checkedDate = addDays(date, offset);
-      const assignment = inEmployment(checkedDate) ? assignments.get(checkedDate) : undefined;
+      const assignment = inEmployment(checkedDate) ? future.get(checkedDate) ?? assignments?.get(checkedDate) : undefined;
       const kind = assignment?.kind;
       if (offset === 0 && assignment) {
         if (kind === "OFF") rest = assignment.carriedHolidayRest ? "CARRIED_OPEN_HOLIDAY_REST" : "OFF";

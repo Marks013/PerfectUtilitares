@@ -21,6 +21,14 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
   const manifest = flow.manifest;
   const [sealConfirmation, setSealConfirmation] = useState<string>();
   if (!manifest) return null;
+  const names = new Map(flow.people.map(person => [person.key, person.name]));
+  const validatorLinks = manifest.mode === "EMPLOYEES" ? manifest.rows.filter(row => row.fromValidator).length : 0;
+  const omissionsByReason = new Map<string, typeof manifest.omissions>();
+  for (const item of manifest.omissions) {
+    const items = omissionsByReason.get(item.reason);
+    if (items) items.push(item);
+    else omissionsByReason.set(item.reason, [item]);
+  }
   const linksBlocked = manifest.mode === "EMPLOYEES" && !supportsTurnoVinculos(manifest.rows);
   const formats: readonly TurnoExportFormat[] = manifest.formats;
   const primaryFormats = (["CADASTRO", "VINCULOS"] as const).filter(format => formats.includes(format));
@@ -34,13 +42,17 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
   return <section className={styles.stackSmall} aria-label="Conferência da seleção">
     <h3 className={styles.sectionTitle}>Confira antes de preparar o arquivo</h3>
     <p>{totals.join(" · ")}.</p>
+    {manifest.counts.omitted > 0 && <p>Seleção parcial: nem todos os itens escolhidos entrarão no arquivo.</p>}
+    {validatorLinks > 0 && <p>{count(validatorLinks, "vínculo reutiliza", "vínculos reutilizam")} códigos existentes do Validador. Eles saem apenas em “Baixar vínculos por matrícula”.</p>}
     <p className={styles.muted}>{flow.period} · {manifest.mode === "CATALOG" ? "Turnos cadastrados" : "Turnos por colaborador"}. Validade até {new Date(manifest.expiresAt).toLocaleTimeString("pt-BR")}. Identificação: {manifest.selectionDigest.slice(0, 12)}.</p>
     <section className={local.preview}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The preview must be keyboard-scrollable.
-      tabIndex={0} aria-label="Linhas conferidas para os arquivos"><table><thead><tr>{manifest.mode === "EMPLOYEES" && <th>Matrícula / pessoa</th>}<th>Código</th><th>Horário</th></tr></thead><tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>{manifest.mode === "EMPLOYEES" && "employeeId" in row && <td>{row.registration} · {flow.people.find(person => person.workspaceId === row.workspaceId && person.employeeId === row.employeeId)?.name ?? row.employeeId}</td>}<td>{row.code}</td><td>{row.markings.join(" / ")}</td></tr>)}</tbody></table></section>
-    {manifest.omissions.length > 0 && <div><h4>Selecionados que não entrarão no arquivo</h4><ul>{manifest.omissions.map(item => <li key={`${item.workspaceId}:${item.employeeId}:${item.reason}`}>{item.registration || "Sem matrícula"} · {flow.people.find(person => person.workspaceId === item.workspaceId && person.employeeId === item.employeeId)?.name ?? item.employeeId}: {omissionLabels[item.reason]}</li>)}</ul></div>}
-    {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários reduzidos já cadastrados no Validador de Jornadas ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
-    {manifest.blockers.map(blocker => <p key={`${blocker.reason}:${blocker.members.map(personKey).join("|")}`} role="alert" className={styles.errorText}>{blocker.message} {blocker.members.map(key => flow.people.find(person => person.workspaceId === key.workspaceId && person.employeeId === key.employeeId)?.name ?? key.employeeId).join(", ")}</p>)}
+      tabIndex={0} aria-label="Linhas conferidas para os arquivos"><table><thead><tr>{manifest.mode === "EMPLOYEES" && <th>Matrícula / pessoa</th>}<th>Código</th><th>Horário</th></tr></thead><tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>{manifest.mode === "EMPLOYEES" && "employeeId" in row && <td>{row.registration} · {names.get(personKey(row)) ?? row.employeeId}</td>}<td>{row.code}</td><td>{row.markings.join(" / ")}</td></tr>)}</tbody></table></section>
+    {omissionsByReason.size > 0 && <div><h4>Selecionados que não entrarão no arquivo</h4>{[...omissionsByReason].map(([reason, items]) =>
+      <details key={reason}><summary>{omissionLabels[reason]} · {count(items.length, "pessoa", "pessoas")}</summary><ul>{items.map(item =>
+        <li key={personKey(item)}>{item.registration || "Sem matrícula"} · {names.get(personKey(item)) ?? item.employeeId}</li>)}</ul></details>)}</div>}
+    {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários já cadastrados no Validador de Jornadas ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
+    {manifest.blockers.map(blocker => <p key={`${blocker.reason}:${blocker.members.map(personKey).join("|")}`} role="alert" className={styles.errorText}>{blocker.message} {blocker.members.map(key => names.get(personKey(key)) ?? key.employeeId).join(", ")}</p>)}
     {canDefine && manifest.omissions.some(item => item.reason === "CATALOG_REQUIRED") && <div className={styles.stackSmall}><label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.confirmSync} onChange={event => flow.setConfirmSync(event.target.checked)} />Confirmo o cadastro das referências selecionadas sem código no catálogo da empresa.</label><button type="button" className={buttonClass} disabled={disabled || Boolean(flow.task.busy) || !flow.confirmSync} onClick={() => void flow.syncMissing()}>Cadastrar referências confirmadas</button></div>}
     {manifest.omissions.length > 0 && <label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.acceptOmissions} onChange={event => flow.setAcceptOmissions(event.target.checked)} />Aceito exportar somente as linhas incluídas, com as omissões listadas.</label>}
     {linksBlocked && <p className={styles.errorText}>Corrija as matrículas com ponto e vírgula para preparar o arquivo de vínculos.</p>}

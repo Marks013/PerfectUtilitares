@@ -1,8 +1,10 @@
 import { canonicalBranchCode } from "./branch-code";
 import { addDays } from "./dates";
+import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";
 import type { EscalaInput } from "./types";
 
 const HOLIDAY_CALENDAR_VERSION = "local-2026-11-v1";
+export const SHARED_CALENDAR_VERSION = "municipal-shared-v1";
 type Holiday = { date: string; name: string; scope: "NATIONAL" | "MUNICIPAL"; closed: boolean };
 const national = [["01-01", "Ano Novo"], ["04-21", "Tiradentes"], ["05-01", "Dia do Trabalhador"],
   ["09-07", "Independência do Brasil"], ["10-12", "Nossa Senhora Aparecida"], ["11-02", "Finados"],
@@ -29,7 +31,7 @@ export function holidayCalendarFor(input: Pick<EscalaInput, "branchCode" | "star
   const label = municipality === "ICARAIMA" ? "Icaraíma-PR" : "Umuarama-PR";
   const holidays: Holiday[] = [];
   const startYear = Number(input.startDate.slice(0, 4)), endYear = Number(input.endDate.slice(0, 4));
-  if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear < 2000 || endYear > 2099 || endYear - startYear > 1) return { municipality, label, holidays };
+  if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear < 2000 || endYear > 9999 || endYear - startYear > 1) return { municipality, label, holidays };
   for (let year = startYear; year <= endYear; year++) {
     for (const [day, name] of national) if (day !== "11-20" || year >= 2024) holidays.push({ date: `${year}-${day}`, name, scope: "NATIONAL", closed: closed.has(day) });
     const paschal = easter(year);
@@ -49,18 +51,30 @@ export function holidayCalendarFor(input: Pick<EscalaInput, "branchCode" | "star
  * Store closure on Jan 1, May 1 and Dec 25 is this planning profile's rule;
  * it is not automatic proof that a collective agreement covers every branch.
  */
-export function applyLocalHolidayCalendar(input: EscalaInput): EscalaInput {
-  if (input.policy.calendarMode !== "LOCAL") return input;
+export function applyLocalHolidayCalendar(input: EscalaInput, settings?: MunicipalHolidaySettings): EscalaInput {
+  if (input.policy.calendarMode !== "LOCAL" && !settings) return input;
   const calendar = holidayCalendarFor(input), previous = input.policy.calendarProvenance;
   const manualHolidays = input.policy.holidayDates.filter(day => !previous?.dates.includes(day));
   const manualClosures = input.policy.closedDates.filter(day => !previous?.closedDates.includes(day));
-  const dates = calendar.holidays.map(day => day.date), closures = calendar.holidays.filter(day => day.closed).map(day => day.date);
+  const officialDates = calendar.holidays.map(day => day.date);
+  const officialClosures = calendar.holidays.filter(day => day.closed).map(day => day.date);
+  const savedShared = previous?.version === SHARED_CALENDAR_VERSION && previous.municipality === calendar.municipality;
+  const shared = settings?.[calendar.municipality];
+  const inPeriod = (date: string) => input.startDate <= date && date <= input.endDate;
+  if (input.policy.calendarMode !== "LOCAL" && !savedShared && !shared?.holidayDates.some(inPeriod)) return input;
   const union = (...lists: string[][]) => [...new Set(lists.flat())].sort();
+  // Keep the applied shared snapshot in pure consumers (browser/solver/report).
+  // Only the server, when given a new registry, replaces the previous projection.
+  const dates = union(officialDates, (shared?.holidayDates ?? (savedShared ? previous.dates : [])).filter(day => inPeriod(day) && !manualHolidays.includes(day)));
+  const closures = union(officialClosures, (shared?.closedDates ?? (savedShared ? previous.closedDates : [])).filter(day => inPeriod(day) && !manualClosures.includes(day)));
   const holidayDates = union(manualHolidays, dates), closedDates = union(manualClosures, closures);
-  const paidHolidayDates = [...closures];
-  const provenance = { version: HOLIDAY_CALENDAR_VERSION, municipality: calendar.municipality, dates: [...dates], closedDates: [...closures] };
-  if (JSON.stringify([input.policy.holidayDates, input.policy.closedDates, input.policy.paidHolidayDates, previous]) === JSON.stringify([holidayDates, closedDates, paidHolidayDates, provenance])) return input;
-  return { ...input, policy: { ...input.policy, holidayDates, closedDates, paidHolidayDates, calendarProvenance: provenance },
+  const paidHolidayDates = officialClosures;
+  const authorizedHolidayDates = settings ? input.policy.authorizedHolidayDates.filter(day => holidayDates.includes(day)) : input.policy.authorizedHolidayDates;
+  const provenance = { version: settings || savedShared ? SHARED_CALENDAR_VERSION : HOLIDAY_CALENDAR_VERSION,
+    municipality: calendar.municipality, dates, closedDates: closures };
+  if (input.policy.calendarMode === "LOCAL" && JSON.stringify([input.policy.holidayDates, input.policy.closedDates, input.policy.paidHolidayDates,
+    input.policy.authorizedHolidayDates, previous]) === JSON.stringify([holidayDates, closedDates, paidHolidayDates, authorizedHolidayDates, provenance])) return input;
+  return { ...input, policy: { ...input.policy, calendarMode: "LOCAL", holidayDates, closedDates, paidHolidayDates, authorizedHolidayDates, calendarProvenance: provenance },
     // Automatic demand is rebuilt; real positive demand on a closed date stays as an explicit conflict.
     demands: input.demands.filter(demand => !(demand.estimated === true && closedDates.includes(demand.date))) };
 }

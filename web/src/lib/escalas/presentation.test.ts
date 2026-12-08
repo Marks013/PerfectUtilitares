@@ -62,6 +62,34 @@ describe("exact schedule and separate exclusions", () => {
     expect(model.excluded[0]).toEqual(expect.objectContaining({ code: "X", reason: "Decisão manual de não incluir", guidance: expect.stringContaining("cadastro") }));
     expect(source).toEqual(before);
   });
+  it("limits applied references for an excluded employee to visible work within the employment period", () => {
+    const source = input(), employee = source.employees[1];
+    source.endDate = "2026-11-05";
+    source.scheduleWorkbookDates = ["2026-11-02", "2026-11-04", "2026-11-05"];
+    employee.activeFrom = "2026-11-03";
+    employee.activeUntil = "2026-11-04";
+    source.assignments.push(
+      { employeeId: employee.id, date: "2026-11-03", kind: "WORK", shiftId: "c" },
+      { employeeId: employee.id, date: "2026-11-04", kind: "WORK", shiftId: "b" },
+      { employeeId: employee.id, date: "2026-11-05", kind: "WORK", shiftId: "c" },
+    );
+    const before = structuredClone(source);
+    const variant = buildEscalaSchedule(source).hoursPeople.find(row => row.employee.id === employee.id)?.proposedVariants;
+    expect(variant).toEqual([expect.objectContaining({
+      shiftId: "b", schedule: "09:36-14:00 / 16:00-20:00 — Aplicado: 04/11/2026", dates: ["2026-11-04"],
+    })]);
+    expect(source).toEqual(before);
+  });
+  it("does not attach attendance dates to references shown without a schedule", () => {
+    const source = input(), employee = source.employees[1];
+    source.generationMode = "HOURS_ONLY";
+    source.assignments = source.assignments.filter(day => day.employeeId === employee.id);
+    const model = buildEscalaSchedule(source);
+    expect(model.dates).toEqual([]);
+    expect(model.hoursPeople.find(row => row.employee.id === employee.id)?.proposedVariants).toEqual([
+      expect.objectContaining({ shiftId: "b", dates: [] }),
+    ]);
+  });
   it("does not infer exemption from a job title, a missing clock, or a stale timed assignment", () => {
     const source = input(); source.employees[0] = { ...person, role: "Gerente", scheduleMode: "MISSING" };
     const model = buildEscalaSchedule(source);

@@ -13,6 +13,7 @@ import { isInformationalCoverageIssue } from "@/lib/escalas/validation-coverage"
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, responseMessage } from "./workspace-model";
 import { ProcessingBar } from "./workspace-feedback";
+import { DRAFT_SAVE_REQUIRES_ACCESS, WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { hasHourReferences } from "./generation-mode-option";
 import styles from "./escalas.module.css";
@@ -71,7 +72,7 @@ function ApprovalBlockers({ issues, workspace }: {
   </div>;
 }
 
-export function Publication({ workspace, validation, dirty, busy, outdated = false, mode, order, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate }: {
+export function Publication({ workspace, validation, dirty, busy, outdated: draftOutdated = false, mode, order, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate }: {
   workspace: EscalaWorkspace; validation: EscalaValidation | null; dirty: boolean; busy: boolean; outdated?: boolean; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void;
   order?: EscalaDisplayOrder;
   onPublish: () => void; onReopen?: () => void; onRegenerate?: () => void; onPrepare?: () => Promise<EscalaWorkspace | null>; isCurrent?: (workspace: EscalaWorkspace) => boolean;
@@ -89,10 +90,13 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const allowedFormats = (["pdf", "xlsx"] as const).filter(canDownload);
   const draftPdfAvailable = allowedFormats.includes("pdf") && canExportSavedDraftPdf(workspace);
   const published = workspace.status === "PUBLISHED";
+  const outdated = !published && draftOutdated;
   const needsSync = !published && workspace.workforce?.needsSync === true;
+  const canSaveDraft = !published && workspace.canEdit && canDisplayEscalaAction(access, "workspace.save", branchCode);
+  const unsavableChanges = dirty && !canSaveDraft;
   const canRegenerate = !published && onRegenerate
     && canDisplayEscalaAction(access, "schedule.generate", branchCode)
-    && (!dirty || workspace.canEdit && canDisplayEscalaAction(access, "workspace.save", branchCode));
+    && (!dirty || canSaveDraft);
   const canApplyCandidate = canUseCandidate && Boolean(onUseCandidate);
   const canPublish = canDisplayEscalaAction(access, "workspace.publish", branchCode) && workspace.canPublish;
   const canReopen = canDisplayEscalaAction(access, "workspace.reopen", branchCode) && Boolean(onReopen);
@@ -118,7 +122,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   const unavailable = busy || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
   const blocked = unavailable || outdated;
   const isDraftPdf = (format: Format) => format === "pdf" && draftPdfAvailable;
-  const exportBlocked = (format: Format) => unavailable || outdated && !isDraftPdf(format);
+  const exportBlocked = (format: Format) => unavailable || unsavableChanges || outdated && !isDraftPdf(format);
   const ready = !referencesOnly && canPublish && !dirty && !blocked && Boolean(validation?.readyToPublish) && !published;
   const readyToReopen = published && canReopen && !dirty && !busy && !exporting;
   const blockers = !published && !referencesOnly && !dirty && !blocked && validation?.readyToPublish === false
@@ -129,7 +133,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
   // Explain existing publication gates without changing eligibility or pretending that estimates are approved.
   const approvalGuidance = published
     ? canReopen ? "Esta revisão publicada permanece congelada. A reabertura cria um rascunho separado; as mudanças só valem após nova publicação." : "Esta é a revisão publicada da filial."
-    : needsSync ? "Use “Atualizar somente o necessário” antes de confirmar a revisão."
+    : needsSync ? (canSaveDraft ? "Use “Atualizar somente o necessário” antes de confirmar a revisão." : WORKFORCE_UPDATE_REQUIRES_ACCESS)
     : referencesOnly ? "Os horários foram salvos, mas ainda não há uma escala diária para publicar."
     : outdated ? "A grade está desatualizada. Gere e aplique uma proposta atualizada antes de publicar."
     : dirty ? "Há alterações ainda não salvas. Salve a grade antes de confirmar esta revisão."
@@ -148,7 +152,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
     inFlight.current = true; setExporting(format); setError("");
     const capturedMode = selectedMode;
     try {
-      const snapshot = onPrepare ? await onPrepare() : dirty ? null : workspace;
+      const snapshot = published ? workspace : onPrepare ? await onPrepare() : dirty ? null : workspace;
       if (!snapshot) throw new Error("O rascunho ainda não foi salvo. Use Tentar salvar e gere o arquivo após a confirmação.");
       if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Use “Atualizar somente o necessário” antes de gerar arquivos.");
       if (snapshot.input.branchCode !== branchCode || !canDisplayEscalaAction(latest.current.access, `export.schedule.${format}`, branchCode)) throw new Error("A filial ou o acesso mudou. Confira a revisão antes de gerar o arquivo.");
@@ -192,7 +196,10 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
       ? `${displayDate(workspace.input.startDate)} a ${displayDate(workspace.input.endDate)}` : workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p>
       {order && <p className={styles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>}
     </div>
-    <p role="status" className={styles.muted}>{needsSync ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
+    <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
+      ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
+      : WORKFORCE_UPDATE_REQUIRES_ACCESS)
+      : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
       : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
     {candidatePending && <section className={styles.stackSmall} aria-label="Proposta candidata pendente">
@@ -217,7 +224,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated = fal
         ? "A grade está desatualizada. Gere uma nova proposta. Os arquivos ficarão disponíveis depois que a grade for atualizada e salva."
         : "A grade está desatualizada. Aguarde que uma pessoa autorizada atualize e salve a grade para gerar os arquivos."}</p>
       {canRegenerate && <button type="button" className={buttonClass} disabled={busy || Boolean(exporting)} onClick={onRegenerate}>Ir para montar escala</button>}
-    </div> : !needsSync && dirty && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
+    </div> : !needsSync && dirty && canSaveDraft && <p className="text-sm">Ao gerar o arquivo, o salvamento será confirmado primeiro. Uma falha não descarta suas edições.</p>}
     {exporting && <ProcessingBar label={"Preparando " + exporting.toUpperCase() + " da revisão correta"} />}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}

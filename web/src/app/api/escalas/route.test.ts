@@ -17,7 +17,7 @@ vi.mock("@/lib/prisma", () => {
   const db = { escalaWorkspace: { findFirst: candidateDb.row, findMany: candidateDb.peers, updateMany: candidateDb.updateWorkspace }, escalaRevision: { findUnique: candidateDb.revision, create: candidateDb.appendRevision },
     auditLog: { create: candidateDb.appendAudit }, escalaBranchAccess: { findMany: candidateDb.grants }, escalaWorkforce: { findUnique: candidateDb.workforce },
     user: { findFirst: candidateDb.user }, escalaModuleAccessPolicy: { findUnique: candidateDb.policy }, escalaBranchPolicyVersion: { findFirst: candidateDb.approval },
-    escalaModuleSession: { findFirst: candidateDb.moduleSession },
+    escalaModuleSession: { findFirst: candidateDb.moduleSession }, escalaMunicipalHolidaySettings: { findUnique: vi.fn(async () => null) },
     escalaSolveOperation: { findFirst: candidateDb.findOperation, findUniqueOrThrow: candidateDb.findOperation, updateMany: candidateDb.updateOperation,
       create: candidateDb.createOperation, count: candidateDb.countOperation, findMany: vi.fn(async () => []), deleteMany: vi.fn() },
     $executeRaw: vi.fn(), $queryRaw: vi.fn() };
@@ -66,12 +66,15 @@ beforeEach(() => {
 });
 
 describe("/api/escalas", () => {
-  it("persists declared sex and admission when registering from an approved model", async () => {
+  it("persists admission, declared sex and the new employee's closed holiday without altering saved days", async () => {
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
     const value = newInput("02", "Filial sintética", "2026-12", 42);
     const seed = { ...newEmployee(42), id: "seed", registration: "0012", name: "Pessoa modelo",
       activeFrom: "2024-06-01", sex: "F" as const, role: "Caixa", sector: "Frente de Caixa", scheduleMode: "UNTIMED" as const };
     value.employees = [seed];
+    value.policy = { ...value.policy, holidayDates: ["2026-12-25"], closedDates: ["2026-12-25"], paidHolidayDates: ["2026-12-25"] };
+    const protectedDay = { employeeId: seed.id, date: "2026-12-10", kind: "OFF" as const, locked: true };
+    value.assignments = [protectedDay];
     const now = new Date("2026-12-01");
     const candidate = buildEscalaApprovedPolicy({ input: value, version: 1, selectedSeedAssignments: [],
       provenance: { tenantId: "t1", approvedById: "u1", approvedAt: now.toISOString(), origin: null },
@@ -91,14 +94,17 @@ describe("/api/escalas", () => {
     const add = { action: "ADD_EMPLOYEE", id: current.id, expectedRevision: 1, regimeModelId: "model", name: "Nova pessoa", registration: "0034" };
     expect((await POST(command({ ...add, sex: "M" }))).status).toBe(400);
     expect(candidateDb.appendRevision).not.toHaveBeenCalled();
-    const saved = await POST(command({ ...add, sex: "M", activeFrom: "2026-11-03" }));
-    const person = { registration: "0034", sex: "M", activeFrom: "2026-11-03", weeklyHours: 42, role: "Caixa" };
+    const saved = await POST(command({ ...add, sex: "M", activeFrom: "2026-12-03" }));
+    const person = { registration: "0034", sex: "M", activeFrom: "2026-12-03", weeklyHours: 42, role: "Caixa" };
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toMatchObject({ revision: 2, approvedPolicyVersionId: approval.id, input: {
+    const result = await saved.json();
+    const holiday = { employeeId: result.input.employees[1].id, date: "2026-12-25", kind: "HOLIDAY" };
+    expect(result).toMatchObject({ revision: 2, approvedPolicyVersionId: approval.id, input: {
       employees: [expect.objectContaining(seed), expect.objectContaining(person)],
+      assignments: [protectedDay, holiday],
     } });
     expect(candidateDb.appendRevision).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: approval.id,
-      input: expect.objectContaining({ employees: [expect.objectContaining(seed), expect.objectContaining(person)] }),
+      input: expect.objectContaining({ employees: [expect.objectContaining(seed), expect.objectContaining(person)], assignments: [protectedDay, holiday] }),
     }) });
     expect(candidateDb.appendAudit.mock.calls.at(-1)?.[0].data.metadata).not.toHaveProperty("sex");
     expect(candidateDb.appendAudit.mock.calls.at(-1)?.[0].data.metadata).not.toHaveProperty("activeFrom");

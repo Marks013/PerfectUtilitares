@@ -17,8 +17,11 @@ def effective_weekly_hours(person, week_end):
     return min(person["weeklyHours"], legal_weekly_hours(week_end))
 
 
-def effective_weekly_minutes(person, week_end, simulation=False):
+def effective_weekly_minutes(person, week_end, simulation=False, *, confirmed_reduced=False):
     target = effective_weekly_hours(person, week_end) * 60
-    if simulation and person.get("simulationDailyMinutes") is not None:
-        target = min(target, person["simulationDailyMinutes"] * 5)
+    duration = person.get("simulationDailyMinutes")
+    confirmed = (confirmed_reduced and type(duration) is int and 0 < duration <= 360
+                 and person.get("scheduleMode") not in ("MISSING", "UNTIMED"))
+    if (simulation or confirmed) and duration is not None:
+        target = min(target, duration * 5)
     return target

@@ -7,7 +7,7 @@ import { EscalaError } from "./errors";
 import { sortEmployees } from "./order";
 import { buildEscalaSchedule } from "./presentation";
 import type { EscalaEmployee, EscalaWorkspace } from "./types";
-import { buildVacationAdvice, type VacationAdviceDay } from "./vacation-advice";
+import { buildTeamVacationAdvice, type VacationAdviceDay } from "./vacation-advice";
 
 const width = 595, height = 842, margin = 34, contentWidth = width - margin * 2;
 const textColor = rgb(0.12, 0.18, 0.26);
@@ -70,9 +70,11 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
     throw new EscalaError(409, "ESCALA_VACATION_ROSTER_REQUIRED", "Abra uma escala salva com equipe e dias de folga para gerar a consulta de férias.");
   }
   const sectors = new Map<string, PersonAdvice[]>();
-  for (const employee of sortEmployees(roster.restPeople.map(person => person.employee))) {
+  const employees = sortEmployees(roster.restPeople.map(person => person.employee));
+  for (const advice of buildTeamVacationAdvice(input, employees)) {
+    const { employee } = advice;
     const group = sectors.get(employee.sector) ?? [];
-    group.push({ employee, days: buildVacationAdvice(input, employee) });
+    group.push(advice);
     sectors.set(employee.sector, group);
   }
   const summary: [number, string][] = [[0, "Com data sugerida"], [0, "Sem sugestão, a conferir"], [0, "Só datas a evitar"]];

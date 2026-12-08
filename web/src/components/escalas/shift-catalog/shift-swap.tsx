@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EscalaEmployee, EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
-import { clockMinutes } from "@/lib/escalas/shift-catalog/domain";
+import { clockMinutes, isValidatorIntegrationCode, readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { turnoCatalogOptionsSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
@@ -26,7 +26,12 @@ type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];
 const choiceKey = (entry: ShiftChoice) => `code:${entry.code}`;
 const choiceTarget = (entry: ShiftChoice) => ({ catalogCode: entry.code });
 function validShiftChoice(entry: ShiftChoice) {
-  return validCatalogEntry(entry) && (entry.unavailableReason === undefined || typeof entry.unavailableReason === "string");
+  const valid = entry?.fromValidator === true
+    ? isValidatorIntegrationCode(entry.code) && typeof entry.name === "string" && Array.isArray(entry.markings)
+      && entry.markings.length === 4 && entry.markings.every(mark => typeof mark === "string")
+      && Boolean(readTurnoClockMarks(entry.markings.join(" ")))
+    : validCatalogEntry(entry);
+  return valid && (entry.unavailableReason === undefined || typeof entry.unavailableReason === "string");
 }
 
 function shiftTimeLabel([start, firstEnd, secondStart, end]: TurnoClockMarks) {
@@ -68,6 +73,18 @@ export function ShiftSwapReviewFeedback({ validationIssues, canApply, hasRemaini
   </>;
 }
 
+export function ShiftSwapSearchFeedback({ validatorSearchAvailable, empty, searching }: {
+  validatorSearchAvailable?: boolean; empty: boolean; searching: boolean;
+}) {
+  return <>
+    {validatorSearchAvailable === false && <p className={styles.muted}>Os horários do Validador ainda não estão liberados para troca. A busca consulta o catálogo global.</p>}
+    {validatorSearchAvailable === true && <p className={styles.muted}>A busca também consulta horários do Validador com a mesma duração da jornada.</p>}
+    {empty && <p role="status">{searching ? "Nenhum turno encontrado. Tente outro código ou horário."
+      : validatorSearchAvailable ? "Não há turnos ativos no catálogo global nem horários de mesma duração disponíveis no Validador."
+        : "Não há turnos ativos no catálogo global."}</p>}
+  </>;
+}
+
 export function ShiftSwap(props: Props) {
   const access = useEscalaClientAccess();
   return <CatalogScope allowed={canDisplayEscalaAction(access, "shift.manage", props.workspace.input.branchCode)}><SwapSession key={`${props.workspace.id}:${props.workspace.revision}:${props.employee.id}:${props.initialDate ?? ""}`} {...props} /></CatalogScope>;
@@ -80,7 +97,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const dates = activeDates.filter(date => !protectedDates.has(date));
   const minDate = dates[0] ?? "", until = activeDates.at(-1) ?? "";
   const [search, setSearch] = useState(""), [from, setFrom] = useState(() => initialDate && dates.includes(initialDate) ? initialDate : minDate), [retry, setRetry] = useState(0);
-  const [page, setPage] = useState<{ key: string; entries: ShiftChoice[]; cursor: string | null; effectiveUntil: string } | null>(null);
+  const [page, setPage] = useState<{ key: string; entries: ShiftChoice[]; cursor: string | null; effectiveUntil: string; validatorSearchAvailable?: boolean } | null>(null);
   const [selection, setSelection] = useState<string | null>(null), [preview, setPreview] = useState<{ key: string; value: TurnoSwapPreviewDto } | null>(null);
   const task = useCatalogTask();
   const fromRef = useRef<HTMLInputElement>(null), searchRef = useRef<HTMLInputElement>(null);
@@ -131,19 +148,26 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       const result = await catalogRequest<TurnoCatalogOptionsDto>("/api/escalas/turnos/opcoes?" + query, { signal });
       const ctx = result.context;
       const next = result.nextCursor;
+      const validatorEntries = result.validatorEntries ?? [];
       const invalidCursor = next !== null && (typeof next !== "string" || next === currentCursor
         || !turnoCatalogOptionsSchema.safeParse({ ...request.data, cursor: next }).success
         || /^\d+$/.test(currentCursor) && /^\d+$/.test(next) && Number(next) <= Number(currentCursor));
       if (!ctx || ctx.workspaceId !== workspace.id || ctx.revision !== workspace.revision || ctx.employeeId !== employee.id || ctx.effectiveFrom !== from
         || !isDate(ctx.effectiveUntil) || ctx.effectiveUntil < from || ctx.effectiveUntil > until || !Array.isArray(result.entries)
-        || result.entries.some(entry => !validShiftChoice(entry)) || new Set(result.entries.map(choiceKey)).size !== result.entries.length
+        || result.entries.some(entry => !validShiftChoice(entry) || entry.fromValidator) || new Set(result.entries.map(choiceKey)).size !== result.entries.length
+        || !Array.isArray(validatorEntries) || (currentCursor !== "0" && validatorEntries.length > 0)
+        || (result.validatorSearchAvailable !== undefined && typeof result.validatorSearchAvailable !== "boolean")
+        || (result.validatorSearchAvailable === false && validatorEntries.length > 0)
+        || validatorEntries.some(entry => !validShiftChoice(entry) || entry.fromValidator !== true)
+        || new Set(validatorEntries.map(choiceKey)).size !== validatorEntries.length
         || invalidCursor) throw new Error("A lista não corresponde à pessoa, ao período ou à revisão atual. Consulte novamente.");
-      return result;
+      return { ...result, entries: [...validatorEntries, ...result.entries] };
   }, [workspace.id, workspace.revision, employee.id, from, until, search]);
   async function loadMore() {
     if (!enabled || !cursor || !page) return;
     await runTask("Consultando turnos permitidos…", signal => requestOptions(cursor, signal), result => {
-      if (page.effectiveUntil !== result.context.effectiveUntil || result.entries.some(entry => entries.some(known => choiceKey(known) === choiceKey(entry)))) throw new Error("A lista mudou durante a paginação. Consulte novamente.");
+      if (page.effectiveUntil !== result.context.effectiveUntil || page.validatorSearchAvailable !== result.validatorSearchAvailable
+        || result.entries.some(entry => entries.some(known => choiceKey(known) === choiceKey(entry)))) throw new Error("A lista mudou durante a paginação. Consulte novamente.");
       setPage({ ...page, entries: [...entries, ...result.entries], cursor: result.nextCursor });
     });
   }
@@ -151,7 +175,8 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     invalidateTask(); setSelection(null); setPreview(null); setPage(null);
     if (!enabled || !validOptions) return invalidateTask;
     const load = () => { void runTask("Consultando turnos permitidos…", signal => requestOptions("0", signal),
-      result => setPage({ key: queryKey, entries: result.entries, cursor: result.nextCursor, effectiveUntil: result.context.effectiveUntil })); };
+      result => setPage({ key: queryKey, entries: result.entries, cursor: result.nextCursor, effectiveUntil: result.context.effectiveUntil,
+        validatorSearchAvailable: result.validatorSearchAvailable })); };
     if (!search.trim()) { load(); return invalidateTask; }
     const timer = window.setTimeout(load, 180);
     return () => { window.clearTimeout(timer); invalidateTask(); };
@@ -193,8 +218,10 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     <p className={styles.muted}><strong>{savedDay ? "Horário salvo na data inicial:" : "Horário de referência na data inicial:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
     <div className={styles.stackSmall} hidden={!enabled || showReview}>
       <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={until} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setFrom(event.target.value); }} />}</Field>
-      <p className={styles.muted}>Escolha no catálogo global. Uma folga pode ser a data de início e fica preservada. O novo horário permanece até a próxima alteração ou o fim do vínculo.</p>
+      <p className={styles.muted}>Escolha no catálogo global. Uma folga pode ser a data de início e fica preservada. O novo horário permanece até a próxima alteração, respeitando o fim do vínculo.</p>
       <Field label="Buscar horário pelo código ou pelas horas" error={fieldErrors.search}>{id => <input id={id} ref={searchRef} type="search" maxLength={48} className={controlClass} value={search} disabled={!enabled} onChange={event => { invalidateChoice(); setSearch(event.target.value); }} />}</Field>
+      {page?.key === queryKey && !task.busy && !task.error && <ShiftSwapSearchFeedback
+        validatorSearchAvailable={page.validatorSearchAvailable} empty={!entries.length} searching={Boolean(search.trim())} />}
       {entries.length > 0 && <fieldset className={local.filterOptions}>
         <legend className={styles.fieldLabel}>Novo turno</legend>
         <ul className={local.rows}>{entries.map(entry => {
@@ -202,11 +229,10 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           return <li key={choiceKey(entry)}><label className={styles.check}>
             <input type="radio" className={styles.checkInput} name={`permitted-${employee.id}`} disabled={!enabled || Boolean(task.busy) || Boolean(unavailable)}
               checked={selection === choiceKey(entry)} onChange={() => { setSelection(choiceKey(entry)); setPreview(null); }} />
-            <span>{entry.code} · {shiftTimeLabel(entry.markings)}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
+            <span>{entry.code} · {shiftTimeLabel(entry.markings)}{entry.fromValidator && " · Validador de Jornadas"}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
           </label></li>;
         })}</ul>
       </fieldset>}
-      {page?.key === queryKey && !entries.length && !task.busy && !task.error && <p role="status">{search ? "Nenhum turno encontrado. Tente outro código ou horário." : "Não há turnos ativos no catálogo global."}</p>}
       {cursor && <button type="button" className={buttonClass} disabled={!enabled || Boolean(task.busy)} onClick={() => void loadMore()}>Carregar mais turnos</button>}
       <div className={styles.actions}>
         {task.error && page?.key !== queryKey && <button type="button" className={buttonClass} disabled={!enabled || Boolean(task.busy)} onClick={() => { if (!validateFields()) return; invalidateChoice(); setRetry(value => value + 1); }}>Consultar turnos permitidos novamente</button>}

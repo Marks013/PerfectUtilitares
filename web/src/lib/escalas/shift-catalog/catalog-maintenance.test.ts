@@ -66,6 +66,20 @@ describe("provisional global catalog maintenance", () => {
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
+  it("protects published markings even without an explicit code and imported two-mark schedules from deletion", async () => {
+    tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 540), row(1501, 480), row(1504, 600), row(1505, 660)]);
+    const imported = { ...person("other"), sourceSchedule: { report: "FPRE136" as const, code: "1", description: "",
+      weekday: "10:00-14:00", saturday: "00:00-00:00" } };
+    tx.escalaRevision.findMany.mockResolvedValue([
+      { ...revision([shift(480, "published")], [person("published")]), status: "PUBLISHED" },
+      { ...revision([shift(540, "other")], [imported]), id: "another-revision" },
+    ]);
+    const reorder = await previewCatalogMaintenance(actor, "BY_TIME");
+    expect(reorder.changes.map(change => change.code)).toEqual([1504, 1505]);
+    const remove = await previewCatalogMaintenance(actor, "DELETE_UNUSED");
+    expect(remove.changes.map(change => change.code)).toEqual([1505]);
+  });
+
   it("permutes real codes under deferred uniqueness, with no change to times or sequence", async () => {
     const rows = [row(1500, 540), row(1501, 480), row(1503, 600, archived)];
     const live = structuredClone(rows);

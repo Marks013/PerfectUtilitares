@@ -28,6 +28,29 @@ function selected(hours: 42 | 44 = 42) {
   return materializeManualShiftOverrides(value);
 }
 describe("dated catalog selection on real-shaped CSV references", () => {
+  it.each([
+    { mode: "HOURS_ONLY", hours: "05h", marks: ["08:00", "10:30", "10:45", "13:15"], valid: false },
+    { mode: "DAYS_AND_HOURS", hours: "08h24", marks: ["08:00", "12:00", "13:00", "17:24"], valid: false },
+    { mode: "HOURS_ONLY", hours: "06h", marks: ["08:00", "11:00", "11:15", "14:15"], valid: true },
+  ] as const)("preserva jornada reduzida de 6h mesmo na transição: $hours em $mode", ({ mode, marks, valid }) => {
+    const value = fixture();
+    value.startDate = "2026-12-01"; value.endDate = "2026-12-31";
+    value.planningWeekStartsOn = "SUNDAY"; value.policy.allowSingleRestDec2026Transition = true;
+    value.policy.minMealMinutes = 15; value.generationMode = mode;
+    value.shifts[0].segments = [{ start: 420, end: 780, kind: "WORK" }];
+    const person = value.employees[0];
+    if (!person.sourceSchedule) throw new Error("FPRE136 fixture");
+    person.sourceSchedule.weekday = "07:00-13:00 / 00:00-00:00";
+    value.employees[0] = withManualShiftOverride(person, { ...choice, effectiveFrom: "2026-12-14",
+      effectiveUntil: "2026-12-14", markings: marks });
+    const prepared = materializeManualShiftOverrides(value);
+    expect(prepared.assignments).toEqual([]);
+    if (valid) expect(manualShiftIssues(prepared)).toEqual([]);
+    else expect(manualShiftIssues(prepared)).toContainEqual(expect.objectContaining({
+      code: "MANUAL_SHIFT_WEEKLY_HOURS", date: "2026-12-14", referenceMinutes: 360,
+    }));
+  });
+
   it("looks up protected assignments without rescanning the full roster for each selected day", () => {
     const value = fixture();
     value.startDate = "2026-12-01"; value.endDate = "2026-12-31";

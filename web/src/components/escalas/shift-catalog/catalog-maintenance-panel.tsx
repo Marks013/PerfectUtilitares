@@ -105,8 +105,8 @@ export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChan
     <summary className={styles.disclosureTrigger}>Preparar códigos e horários</summary>
     {sealed ? <p role="status"><strong>Códigos definitivos.</strong> Este catálogo não permite mais renumerar nem excluir horários.
       Você ainda pode cadastrar novos horários, arquivar ou restaurar pelo mesmo código.</p> : <>
-      <p className={styles.muted}>A preparação abrange todas as empresas. Ela termina quando os códigos são fixados ou quando sai o primeiro TXT oficial.
-        Horários em uso ou protegidos pelo sistema são preservados. Nada muda até você confirmar.</p>
+      <p className={styles.muted}>A preparação vale apenas para o catálogo global de Escalas, a partir do código 1500. Ela termina quando essa numeração é fixada.
+        Códigos do Validador e referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.</p>
       {!ready ? <button type="button" className={buttonClass} disabled={busy} onClick={() => void checkStatus()}>Consultar situação dos códigos</button> :
         <div className={styles.actions}>
           {CATALOG_MAINTENANCE_OPERATIONS.map(operation => <button key={operation} type="button" className={buttonClass}

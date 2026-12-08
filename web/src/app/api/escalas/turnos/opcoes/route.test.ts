@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listTurnoCatalogOptions } from "@/lib/escalas/shift-catalog/catalog-options";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { GET, POST } from "./route";
+afterEach(() => vi.unstubAllEnvs());
 
-const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), workforce: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
+const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), validator: vi.fn(), workforce: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
   actor: { userId: null as string | null, tenantId: "t", admin: false, moduleSessionId: "session" }, limit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: state.guard }));
@@ -13,7 +14,7 @@ vi.mock("@/lib/api/security", async original => ({ ...await original<typeof impo
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: state.workforce },
   escalaModuleAccessPolicy: { findUnique: state.policy }, escalaModuleSession: { findFirst: state.session }, user: { findFirst: state.user },
-  escalaBranchPolicyVersion: { findFirst: state.approval }, $queryRaw: state.catalog } }));
+  escalaBranchPolicyVersion: { findFirst: state.approval }, $queryRaw: state.catalog, codigoJornada: { findMany: state.validator } } }));
 function fixture(): EscalaInput {
   return { schemaVersion: 1, branchCode: "01", branchName: "Filial sintética", startDate: "2026-11-30", endDate: "2027-01-03", visibleMonth: "2026-12",
     defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
@@ -42,6 +43,7 @@ beforeEach(() => {
     operator: { id: "o", tenantId: "t", active: true, permissionVersion: 1, branchGrants: [{ tenantId: "t", operatorId: "o", branchCode: "01", active: true, capabilities: ["workspace.read", "shift.manage"] }] } });
   state.catalog.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
   state.workforce.mockResolvedValue(null);
+  state.validator.mockResolvedValue([]);
 });
 describe("contextual catalog options with real access and services", () => {
   it("lists a code absent from the approved plan and never exposes an uncoded shift", async () => {
@@ -76,6 +78,42 @@ describe("contextual catalog options with real access and services", () => {
     state.catalog.mockClear();
     expect((await GET(request())).status).toBe(403);
     expect(state.catalog).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("reports Validator availability and returns only matching unambiguous clocks for reduced journeys (enabled=%s)", async enabled => {
+    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", enabled ? "1" : "0");
+    const revision = await state.revision();
+    const input = revision.input as EscalaInput;
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "src", description: "Reduzido",
+      weekday: "08:00-11:00 / 12:00-15:00", saturday: "08:00-12:00" };
+    state.revision.mockResolvedValue({ ...revision, approvedPolicyVersionId: null });
+    state.validator.mockResolvedValue([
+      { codigo: "1201", horariosNormalizado: "08:00 11:00 12:00 15:00" },
+      { codigo: "1200", horariosNormalizado: "09:00 12:00 13:00 16:00" },
+      { codigo: "1199", horariosNormalizado: "08:00 12:00 13:00 17:00" },
+      { codigo: "1198", horariosNormalizado: "10:00 13:00 14:00 17:00" },
+      { codigo: "1198", horariosNormalizado: "11:00 14:00 15:00 18:00" },
+    ]);
+    const result = await GET(request());
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.validatorSearchAvailable).toBe(enabled);
+    if (!enabled) {
+      expect(body).not.toHaveProperty("validatorEntries");
+      expect(body.entries).toMatchObject([{ code: 1500 }]);
+      expect(state.validator).not.toHaveBeenCalled();
+      return;
+    }
+    expect(body.validatorEntries).toMatchObject([{ code: 1201, fromValidator: true }, { code: 1200, fromValidator: true }]);
+    expect(body.pageSize).toBe(1);
+    expect((await (await GET(request("&search=09%3A00"))).json()).validatorEntries).toMatchObject([{ code: 1200 }]);
+    state.catalog.mockResolvedValueOnce([]);
+    const miss = await GET(request("&search=sem-correspondencia"));
+    expect(miss.status).toBe(200);
+    const noMatch = await miss.json();
+    expect(noMatch).toMatchObject({ validatorSearchAvailable: true, entries: [] });
+    expect(noMatch).not.toHaveProperty("validatorEntries");
+    expect(await (await GET(request("&cursor=1500"))).json()).not.toHaveProperty("validatorEntries");
   });
 
   it("paginates by stable codes, keeps an incompatible match visible, and consults only active entries", async () => {

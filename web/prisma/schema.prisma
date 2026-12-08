@@ -225,6 +225,7 @@ model Tenant {
   escalaWorkspaces        EscalaWorkspace[]
   escalaImportedTeams     EscalaImportedTeam[]
   escalaWorkforce         EscalaWorkforce?
+  escalaMunicipalHolidaySettings EscalaMunicipalHolidaySettings?
   escalaApprovedPolicies  EscalaBranchPolicyVersion[]
   escalaAccesses          EscalaBranchAccess[]
   shiftCatalogSequence    ShiftCatalogSequence?
@@ -248,6 +249,14 @@ model EscalaImportedTeam {
 }
 
 model EscalaWorkforce {
+  tenantId  String   @id
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  revision  Int
+  snapshot  Json
+  updatedAt DateTime @updatedAt
+}
+
+model EscalaMunicipalHolidaySettings {
   tenantId  String   @id
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   revision  Int

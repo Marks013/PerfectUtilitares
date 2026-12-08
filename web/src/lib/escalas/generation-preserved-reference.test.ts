@@ -139,6 +139,32 @@ describe("imported clocks already compatible with the chosen 5x2 journey", () =>
     expect(input).toEqual(before);
   });
 
+  it.each(["DAYS_AND_HOURS", "HOURS_ONLY", "REST_ONLY"] as const)("mantém as 6h confirmadas entre opções mistas em %s", generationMode => {
+    const full = fixture(), input = newCivilInput("01", "Loja", "2026-12", 42);
+    const person = { ...full.employees[0], sourceSchedule: undefined, simulationDailyMinutes: 360, shiftIds: ["short", "imported"] };
+    input.employees = [person]; input.generationMode = generationMode;
+    input.shifts = [...full.shifts, { id: "short", name: "Jornada reduzida", segments: [
+      { start: 480, end: 660, kind: "WORK" }, { start: 660, end: 675, kind: "BREAK" }, { start: 675, end: 855, kind: "WORK" },
+    ] }];
+    expect(escalaInputSchema.safeParse(input).success).toBe(true);
+    expect(prepareRoster(input, 42).employees[0]).toMatchObject({ simulationDailyMinutes: 360, fixedImportedShiftId: "short", shiftIds: ["short"] });
+    const prepared = prepareGeneration(input).input;
+    expect(prepared.employees[0]).toMatchObject({ simulationDailyMinutes: 360, fixedImportedShiftId: "short" });
+    expect(matchesRestOnlyReferences(prepared, [{ employeeId: person.id, date: "2026-12-14", kind: "WORK", shiftId: "imported" }])).toBe(false);
+    const withOfficial = prepareGeneration({ ...input, employees: [{ ...person, sourceSchedule: full.employees[0].sourceSchedule }] }).input;
+    expect(withOfficial.employees[0].simulationDailyMinutes).toBeUndefined();
+    expect(withOfficial.employees[0].shiftIds).toContain("imported");
+  });
+
+  it("não ressuscita um marcador de 6h sem opção correspondente", () => {
+    const full = fixture(), input = newCivilInput("01", "Loja", "2026-12", 42);
+    input.employees = [{ ...full.employees[0], sourceSchedule: undefined, simulationDailyMinutes: 360 }];
+    input.shifts = full.shifts;
+    const result = prepareGeneration(input).input;
+    expect(result.employees[0].simulationDailyMinutes).toBeUndefined();
+    expect(result.employees[0].shiftIds.map(id => paid(result.shifts.find(shift => shift.id === id) as EscalaShift))).toEqual([504]);
+  });
+
   it("does not restore an old imported clock over an explicitly edited manual reference", () => {
     const input = fixture(), manual = input.shifts[0];
     manual.id = "manual-selected";

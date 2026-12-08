@@ -19,7 +19,9 @@ export type TurnoTxtRow = {
   branchCode?: string;
   code: number;
   markings: TurnoClockMarks;
+  fromValidator?: true;
 };
+export const isValidatorIntegrationCode = (code: number): boolean => Number.isInteger(code) && code > 0 && code < 1300;
 
 export const TURNO_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
 export type TurnoExportFormat = typeof TURNO_EXPORT_FORMATS[number];
@@ -183,10 +185,11 @@ export function compareTurnoEmployeeRows(
 }
 
 export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTxtRow[]): Uint8Array {
+  const eligible = format === "VINCULOS" ? rows : rows.filter(row => !row.fromValidator);
   let lines: string[];
   switch (format) {
     case "TXT1":
-      lines = rows.map(row => [row.registration, ...row.markings].map(csvField).join(","));
+      lines = eligible.map(row => [row.registration, ...row.markings].map(csvField).join(","));
       break;
     case "VINCULOS":
       if (!supportsTurnoVinculos(rows)) return new Uint8Array();
@@ -195,7 +198,7 @@ export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTx
       break;
     case "TXT2":
     case "CADASTRO": {
-      const definitions = [...new Map(rows.map(row => [row.code, row])).values()].sort((left, right) => left.code - right.code);
+      const definitions = [...new Map(eligible.map(row => [row.code, row])).values()].sort((left, right) => left.code - right.code);
       lines = definitions.map(row => {
         const fields = [String(row.code), row.markings.join(" "), ...row.markings];
         return format === "CADASTRO" ? fields.join(";") : fields.map(csvField).join(",");

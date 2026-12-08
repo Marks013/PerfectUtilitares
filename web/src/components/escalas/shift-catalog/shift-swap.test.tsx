@@ -4,7 +4,7 @@ import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "../access-context";
 import { newEmployee, newInput } from "../workspace-model";
-import { ShiftSwap, ShiftSwapReviewFeedback } from "./shift-swap";
+import { ShiftSwap, ShiftSwapReviewFeedback, ShiftSwapSearchFeedback } from "./shift-swap";
 
 const administrator: EscalaClientAccess = {
   channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [],
@@ -31,6 +31,19 @@ function render(access: EscalaClientAccess, initialDate?: string) {
 }
 
 describe("alteração de horário a partir de uma data", () => {
+  it("distingue opções do Validador indisponíveis de uma busca sem correspondência", () => {
+    const unavailable = renderToStaticMarkup(<ShiftSwapSearchFeedback validatorSearchAvailable={false} empty={false} searching={false} />);
+    expect(unavailable).toContain("ainda não estão liberados para troca");
+    expect(unavailable).toContain("A busca consulta o catálogo global");
+    expect(unavailable).not.toContain("Nenhum turno encontrado");
+    const noMatch = renderToStaticMarkup(<ShiftSwapSearchFeedback validatorSearchAvailable empty searching />);
+    expect(noMatch).toContain("mesma duração da jornada");
+    expect(noMatch).toContain('role="status">Nenhum turno encontrado');
+    expect(noMatch).not.toContain("não estão liberados");
+    const noAvailability = renderToStaticMarkup(<ShiftSwapSearchFeedback empty searching={false} />);
+    expect(noAvailability).not.toContain("Validador");
+  });
+
   it("avisa sobre pendências anteriores sem apresentar um impedimento de troca", () => {
     const html = renderToStaticMarkup(<ShiftSwapReviewFeedback canApply hasRemainingPlanErrors validationIssues={[]} />);
     expect(html).toContain("pendências anteriores à troca");

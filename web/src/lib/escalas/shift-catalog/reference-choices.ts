@@ -59,6 +59,7 @@ export function indexEmployeeReferenceShifts(input: EscalaInput) {
   }
   return {
     shifts, dates,
+    activeDates: (employee: EscalaEmployee) => activeReferenceDates(dates, employee),
     work(employee: EscalaEmployee) {
       return (workByEmployee.get(employee.id) ?? []).filter(day =>
         day.date >= employee.activeFrom && (!employee.activeUntil || day.date <= employee.activeUntil));

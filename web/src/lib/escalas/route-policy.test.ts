@@ -27,6 +27,20 @@ const command = (action: string): EscalaRouteRequest => ({ route: root, method: 
 const shift = (action: string): EscalaRouteRequest => ({ route: `${root}/turnos`, method: "POST", action });
 
 describe("Escalas route authorization contract, before handler integration", () => {
+  it("limits shared municipal holiday settings to the tenant administrator", () => {
+    const route = `${root}/feriados`;
+    for (const method of ["GET", "PUT"]) {
+      const request = { route, method };
+      expect(policy(request)).toMatchObject({ scope: "tenant", allOf: ["settings.manage"],
+        requiredChecks: expect.arrayContaining(["administrator"]) });
+      expect(hasCapabilities(request)).toBe(false);
+      expect(hasCapabilities(request, administrator)).toBe(true);
+      expect(classifyEscalaRoute({ ...request, branchCode: "02" })).toMatchObject({ kind: "denied" });
+    }
+    expect(policy({ route, method: "PUT" }).requiredChecks).toEqual(expect.arrayContaining(["authorization-recheck", "current-revision"]));
+    expect(classifyEscalaRoute({ route, method: "DELETE" })).toEqual({ kind: "denied", reason: "UNKNOWN_METHOD" });
+  });
+
   it("keeps session entry and own-session revocation separate from workspace permissions", () => {
     expect(classifyEscalaRoute({ route: `${root}/access/session`, method: "POST" })).toEqual({
       kind: "session", operation: "enter", requiredChecks: ["active-operator", "scoped-mode"],

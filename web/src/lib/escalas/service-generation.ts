@@ -33,6 +33,7 @@ import { withBranchPlanningDefaults } from "./rest-configuration";
 import { assertGenerationRosterReady } from "./generation-readiness";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { prepareWithWorkforceClockRecovery } from "./workforce-clock-recovery.server";
+import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./municipal-holiday-projection.server";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -80,19 +81,26 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   assertGenerationRosterReady(current.input, officialFpre136EmployeeIds);
   const protectionMode = actor.admin ? "NONE" : "OPERATOR";
   const hoursProtection = { officialFpre136EmployeeIds, protectedDays: protectedRestFrom(current.input, protectionMode).lockedDays };
-  const qualityReference = structuredClone(current.input);
+  const calendarInput = await withMunicipalHolidays(actor.tenantId, current.input);
+  const preserveDraftAssignments = (proposal: EscalaInput) => {
+    preserveLockedAssignments(current.input, proposal);
+    preserveManualAbsences(current.input, proposal);
+    if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposal, true, false, undefined, calendarInput);
+  };
+  const qualityReference = structuredClone(calendarInput);
   const scope = { tenantId: actor.tenantId, owner: JSON.stringify([actor.userId, actor.moduleSessionId, actor.accountSessionId]), workspaceId: id, revision: expectedRevision };
-  const configured = actor.admin ? withBranchPlanningDefaults(current.input) : current.input;
+  const configured = actor.admin ? withBranchPlanningDefaults(calendarInput) : calendarInput;
   const prepared = await prepareWithWorkforceClockRecovery(prisma, scope, configured, officialFpre136EmployeeIds,
     currentInput => prepareWithMonthlyCarry(currentInput, input => prepareGeneration(input, { officialFpre136EmployeeIds, preserveImplicitLocks: !actor.admin })));
   if (isHoursReferenceOnly(prepared.input)) {
     const proposalInput = parseEscalaInput({ ...prepared.input, needsRegeneration: false, generationBasis: generationScenarioBasis(prepared.input) });
-    try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
+    try { preserveDraftAssignments(proposalInput); }
     catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
     if (!matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
     const validation = validateEscalaProposal(proposalInput);
     if (!validation.valid) { logSolverRejection("service-validation", "RULES_INVALID", { issues: validation.issues }); throw new EscalaError(422, "ESCALA_HOURS_REFERENCE_INVALID", "Alguns horários não atendem às regras do cenário. Confira entrada, intervalo, saída e fechamento; nenhum dia de trabalho ou folga foi criado."); }
     const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
+    await requireCurrentMunicipalHolidays(actor.tenantId, proposalInput);
     const admission = admitCandidateReference(comparisonReference, scope, qualityReference, prepared.input, undefined, protectedRestFrom(prepared.input, protectionMode), officialFpre136EmployeeIds);
     return { result: { status: "FEASIBLE" as const, outcome: { kind: "NEW_PROPOSAL" as const }, assignments: proposalInput.assignments, wallTimeSeconds: 0,
       message: "Referências de horários preparadas. Nenhuma presença diária, folga ou cobertura foi gerada." }, proposalInput, validation, preparation: prepared.preparation,
@@ -154,7 +162,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
       throw new EscalaSolverError("SOLVER_INVALID_RESPONSE");
     }
   }
-  try { preserveLockedAssignments(current.input, proposalInput); preserveManualAbsences(current.input, proposalInput); if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true); }
+  try { preserveDraftAssignments(proposalInput); }
   catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
   if (!matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
   let validation = result.status === "FEASIBLE" || result.status === "OPTIMAL" ? validateEscalaProposal(proposalInput, restProtection) : validateEscala(proposalInput, { restProtection });
@@ -172,10 +180,8 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     comparison = selected.comparison;
     if (comparison.selection === "REFERENCE_RETAINED") {
       proposalInput = parseEscalaInput(retainMonthlyCarry(contextual, selected.input));
-      preserveLockedAssignments(current.input, proposalInput);
-      preserveManualAbsences(current.input, proposalInput);
       // Admission authenticates comparison; it does not replace operational protection.
-      if (!actor.admin) assertEscalaProtectedAssignments(current.input, proposalInput, true);
+      preserveDraftAssignments(proposalInput);
       validation = validateEscalaProposal(proposalInput, restProtection);
       if (!isOperationallyReusable(validation) || !matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)
         || !matchesRestOnlyReferences(contextual, proposalInput.assignments, restProtection.lockedDays, officialFpre136EmployeeIds)
@@ -190,6 +196,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     && !preservesInheritedOpenHolidayRests(inheritedHolidayRests, proposalInput.assignments)) throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
   // Recheck after selection, even for a terminal result with no proposal proof.
   const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
+  await requireCurrentMunicipalHolidays(actor.tenantId, proposalInput);
   const extra: EscalaCandidateResponse = { comparison };
   if ((result.status === "FEASIBLE" || result.status === "OPTIMAL") && isOperationallyReusable(validation)) {
     extra.candidateReceipt = issueCandidateReceipt(scope, qualityReference, contextual, proposalInput);

@@ -155,11 +155,24 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
     .mockResolvedValueOnce(Response.json({ error: { message: "O turno foi retirado do catálogo." } }, { status: 422 }))
     .mockImplementationOnce(previewResponse);
   const onApplied = vi.fn();
+  const importControl = {}, otherAreaControl = {};
+  const panel = { open: true, contains: (element: unknown) => element === importControl };
+  const previewHeading = {
+    closest: (selector: string) => selector === "details" ? panel : null,
+    ownerDocument: { activeElement: importControl, body: {} },
+    focus: vi.fn(), scrollIntoView: vi.fn(),
+  };
   vi.stubGlobal("fetch", fetcher);
   const paint = () => {
     hooks = state;
     state.cursor = 0;
     tree = ScheduleWorkbookImport({ workspace, disabled: false, onApplied });
+    const anchor = nodes(tree).find(node => node.type === "h3" && text(node) === "Prévia da importação");
+    const props = anchor?.props as (ControlProps & { ref?: { current: unknown }; tabIndex?: number }) | undefined;
+    if (props?.ref) {
+      props.ref.current = previewHeading;
+      expect(props.tabIndex).toBe(-1);
+    }
     for (const effect of state.effects.splice(0)) effect();
     changed = false;
   };
@@ -173,15 +186,20 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
   button("Conferir mudanças")?.onClick?.();
   await settleWorkbook();
   expect(button("Aplicar ao rascunho")).toBeDefined();
+  expect(previewHeading.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  expect(previewHeading.scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center" });
   button("Aplicar ao rascunho")?.onClick?.();
   await settleWorkbook();
   expect(button("Aplicar ao rascunho")).toBeUndefined();
   expect(button("Conferir mudanças")?.disabled).toBe(false);
   expect(onApplied).not.toHaveBeenCalled();
+  previewHeading.ownerDocument.activeElement = otherAreaControl;
   button("Conferir mudanças")?.onClick?.();
   await settleWorkbook();
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(button("Aplicar ao rascunho")).toBeDefined();
+  expect(previewHeading.focus).toHaveBeenCalledTimes(1);
+  expect(previewHeading.scrollIntoView).toHaveBeenCalledTimes(1);
 });
 function deferred<T>() {
   let resolve!: (value: T) => void;

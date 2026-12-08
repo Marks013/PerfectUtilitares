@@ -64,7 +64,7 @@ const shift = z.strictObject({
 });
 
 const manualShiftOverride = z.strictObject({
-  catalogCode: z.number().int().min(1500).max(2_000_000_000).nullable(), shiftId: identifier,
+  catalogCode: z.union([z.number().int().min(1500).max(2_000_000_000), z.number().int().min(1).max(1299)]).nullable(), shiftId: identifier,
   markings: z.tuple([z.string().max(5), z.string().max(5), z.string().max(5), z.string().max(5)]), effectiveFrom: date, effectiveUntil: date,
   continues: z.literal(true).optional(),
 }).superRefine((value, context) => {

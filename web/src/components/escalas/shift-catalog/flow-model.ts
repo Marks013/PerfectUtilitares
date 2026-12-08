@@ -1,43 +1,50 @@
 import { isAdministrativeEscalaSector } from "@/lib/escalas/eligibility";
-import { operationalDates } from "@/lib/escalas/dates";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto } from "@/lib/escalas/shift-catalog/contracts";
 import type { TurnoFlowFilters, TurnoSelectionManifestDto, TurnoSelectionManifestRequest } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoSelectionManifestSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
-import { employeeReferenceShiftChoices } from "@/lib/escalas/shift-catalog/reference-choices";
+import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "@/lib/escalas/shift-catalog/reference-choices";
 import { turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "@/lib/escalas/shift-catalog/export-period";
-import { clockMinutes, markingKey, markingsFromShift, renderTurnoTxt, type TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
+import { hasConflictingWorkedClocks } from "@/lib/escalas/shift-catalog/export-clock-integrity";
+import { clockMinutes, isValidatorIntegrationCode, markingKey, markingsFromShift, renderTurnoTxt, type TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
 import { planPeriod } from "../plan-selector";
 
 export const personKey = (value: { workspaceId: string; employeeId: string }) => JSON.stringify([value.workspaceId, value.employeeId]);
 export const sectorKey = (value: { workspaceId: string; value: string }) => JSON.stringify([value.workspaceId, value.value]);
 export const emptyFilters = (): TurnoFlowFilters => ({ branchCodes: [], employeeKeys: [], sectors: [], catalogCodes: [], registrations: [] });
 function validClockRow(value: unknown): value is Pick<TurnoCatalogEntryDto, "code" | "markings"> {
-  return Boolean(value && typeof value === "object" && "code" in value && typeof value.code === "number" && Number.isInteger(value.code) && value.code >= 1500 && value.code <= 2_147_483_647
+  return Boolean(value && typeof value === "object" && "code" in value && typeof value.code === "number" && Number.isInteger(value.code)
+    && ("fromValidator" in value ? value.fromValidator === true && isValidatorIntegrationCode(value.code) : value.code >= 1500 && value.code <= 2_147_483_647)
     && "markings" in value && Array.isArray(value.markings) && value.markings.length === 4 && value.markings.every((mark: unknown) => typeof mark === "string" && clockMinutes(mark) !== null));
 }
 export function validCatalogEntry(value: unknown): value is TurnoCatalogEntryDto {
-  return validClockRow(value) && "name" in value && typeof value.name === "string";
+  return validClockRow(value) && !("fromValidator" in value) && "name" in value && typeof value.name === "string";
 }
 type PersonReference = { shiftId: string; label: string; source: "BASE" | "MANUAL" | "WORK"; code: number | null; problem: string | null };
-export type FlowPerson = { key: string; workspaceId: string; employeeId: string; branchCode: string; branchName: string; name: string; registration: string; sector: string; references: PersonReference[]; referenceProblem: "MISSING" | "UNTIMED" | "NO_REFERENCE" };
+export type FlowPerson = { key: string; workspaceId: string; employeeId: string; branchCode: string; branchName: string; name: string; registration: string; sector: string; references: PersonReference[]; referenceProblem: "MISSING" | "UNTIMED" | "NO_REFERENCE"; conflictingWork?: boolean };
 
 export function flowPeople(workspaces: readonly EscalaWorkspace[], entries: readonly TurnoCatalogEntryDto[]): FlowPerson[] {
   const codes = new Map(entries.map(entry => [markingKey(entry.markings), entry.code]));
   const today = turnoExportToday();
   return workspaces.flatMap(workspace => {
     const input = turnoExportPeriodInput(workspace.input);
-    const days = operationalDates(input);
+    const index = indexEmployeeReferenceShifts(input);
     const absent = turnoExportRosterAbsenceIds(input, today);
-    return input.employees.filter(person => !isAdministrativeEscalaSector(person.sector) && !absent.has(person.id)
-      && days.some(date => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date))).map(person => {
-      const references = employeeReferenceShiftChoices(input, person).map(choice => {
-        const shift = input.shifts.find(item => item.id === choice.shiftId);
+    const { branch } = planPeriod(workspace);
+    return input.employees.flatMap(person => {
+      if (isAdministrativeEscalaSector(person.sector) || absent.has(person.id)) return [];
+      const dates = index.activeDates(person);
+      if (!dates.length) return [];
+      const work = index.work(person);
+      const references = effectiveReferenceChoices(person, dates, work, index.shifts).map(choice => {
+        const shift = index.shifts.get(choice.shiftId);
         const marks = shift && markingsFromShift(shift);
         return { ...choice, code: marks?.ok ? codes.get(markingKey(marks.markings)) ?? null : null, problem: marks?.ok ? null : marks?.reason ?? "STALE_REFERENCE" };
       });
-      return { key: personKey({ workspaceId: workspace.id, employeeId: person.id }), workspaceId: workspace.id, employeeId: person.id,
-        branchCode: planPeriod(workspace).branch, branchName: workspace.input.branchName, name: person.name, registration: person.registration, sector: person.sector, references, referenceProblem: person.scheduleMode === "MISSING" ? "MISSING" as const : person.scheduleMode === "UNTIMED" ? "UNTIMED" as const : "NO_REFERENCE" as const };
+      return [{ key: personKey({ workspaceId: workspace.id, employeeId: person.id }), workspaceId: workspace.id, employeeId: person.id,
+        branchCode: branch, branchName: workspace.input.branchName, name: person.name, registration: person.registration, sector: person.sector, references,
+        conflictingWork: hasConflictingWorkedClocks(work, index.shifts),
+        referenceProblem: person.scheduleMode === "MISSING" ? "MISSING" as const : person.scheduleMode === "UNTIMED" ? "UNTIMED" as const : "NO_REFERENCE" as const }];
     });
   }).sort((a, b) => a.branchCode.localeCompare(b.branchCode) || a.name.localeCompare(b.name, "pt-BR") || a.key.localeCompare(b.key));
 }
@@ -60,6 +67,7 @@ export function intersectSelection(selected: readonly string[], available: reado
 }
 
 export function chosenReference(person: FlowPerson, choices: Readonly<Record<string, string>>, filters: TurnoFlowFilters): string | null {
+  if (person.conflictingWork) return null;
   const id = person.references.length === 1 ? person.references[0].shiftId : choices[person.key];
   const ref = person.references.find(item => item.shiftId === id);
   return ref && (!filters.catalogCodes.length || ref.code !== null && filters.catalogCodes.includes(ref.code)) ? ref.shiftId : null;
@@ -108,12 +116,14 @@ export function confirmManifest(manifest: TurnoSelectionManifestDto, request: Tu
   for (const row of manifest.rows) {
     if (!validClockRow(row) || manifest.mode === "CATALOG" && !validCatalogEntry(row)) throw new Error("A conferência contém uma linha de turno inválida.");
     const tuple = markingKey(row.markings), known = catalogue?.find(entry => entry.code === row.code);
-    if (tupleByCode.has(row.code) && tupleByCode.get(row.code) !== tuple || catalogue && (!known || markingKey(known.markings) !== tuple)) throw new Error("Um código da conferência não corresponde às marcações consultadas. Atualize e confira novamente.");
+    if (tupleByCode.has(row.code) && tupleByCode.get(row.code) !== tuple
+      || catalogue && !("fromValidator" in row) && (!known || markingKey(known.markings) !== tuple)) throw new Error("Um código da conferência não corresponde às marcações consultadas. Atualize e confira novamente.");
     tupleByCode.set(row.code, tuple);
   }
   const codes = new Set(manifest.rows.map(row => row.code));
+  const localRows = manifest.rows.filter(row => !("fromValidator" in row));
   const omittedCodes = manifest.mode === "CATALOG" ? manifest.omittedCatalogCodes ?? [] : [];
-  if (!Array.isArray(omittedCodes) || manifest.counts.includedCodes !== codes.size || manifest.counts.txt2Lines !== codes.size
+  if (!Array.isArray(omittedCodes) || manifest.counts.includedCodes !== codes.size || manifest.counts.txt2Lines !== new Set(localRows.map(row => row.code)).size
     || manifest.counts.omitted !== manifest.omissions.length + omittedCodes.length || manifest.counts.blockers !== manifest.blockers.length) throw new Error("As quantidades da conferência não foram confirmadas.");
   if (manifest.mode === "CATALOG") {
     const represented = [...codes, ...omittedCodes];
@@ -121,7 +131,7 @@ export function confirmManifest(manifest: TurnoSelectionManifestDto, request: Tu
       || codes.size !== manifest.rows.length || new Set(represented).size !== represented.length
       || represented.length !== request.codes.length || represented.some(code => !request.codes.includes(code))) throw new Error("As definições da conferência não correspondem à seleção.");
   } else {
-    if (request.mode !== "EMPLOYEES" || manifest.counts.txt1Lines !== manifest.rows.length || manifest.counts.includedEmployees !== manifest.rows.length) throw new Error("As pessoas da conferência não foram confirmadas.");
+    if (request.mode !== "EMPLOYEES" || manifest.counts.txt1Lines !== localRows.length || manifest.counts.includedEmployees !== manifest.rows.length) throw new Error("As pessoas da conferência não foram confirmadas.");
     const members = new Map(request.members.map(member => [personKey(member), member]));
     const rowKeys = manifest.rows.map(personKey), omittedKeys = manifest.omissions.map(personKey);
     const blockedKeys = manifest.blockers.flatMap(blocker => blocker.members.map(personKey));
@@ -138,4 +148,7 @@ export function expectedBytes(manifest: TurnoSelectionManifestDto, format: Turno
   return renderTurnoTxt(format, manifest.mode === "EMPLOYEES" ? manifest.rows : manifest.rows.map(row => ({ ...row, registration: "" })));
 }
 
-export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", ABSENT: "Colaborador afastado", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências" };
+export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", ABSENT: "Colaborador afastado", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências",
+  DIVERGENT_WORK_CLOCKS: "Foram usados horários diferentes no período. O arquivo não tem datas para indicar quando cada horário vale.",
+  REDUCED_CLOCK_REVIEW: "Jornada parcial da equipe importada. Confira o horário no Validador de Jornadas antes de exportar.",
+  VALIDATOR_CODE_CONFLICT: "Há códigos ou horários conflitantes no Validador de Jornadas. Confira o cadastro antes de exportar." };

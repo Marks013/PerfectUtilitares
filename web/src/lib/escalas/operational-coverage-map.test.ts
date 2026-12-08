@@ -49,6 +49,21 @@ describe("daily operating coverage map", () => {
     });
   });
 
+  it("keeps confirmed risks first, then prefers the longest and earliest equal signal", () => {
+    const input = make();
+    input.demands = [
+      { ...reference, id: "short", start: 480, end: 510, minimum: 4 },
+      { ...reference, id: "first-long", start: 515, end: 560, minimum: 4 },
+      { ...reference, id: "second-long", start: 565, end: 610, minimum: 4 },
+      { ...reference, id: "estimate", start: 615, end: 705, minimum: 9, estimated: true },
+    ];
+    input.coverageBasis = coverageBasis(input);
+    expect(map(input)).toMatchObject({
+      critical: { start: 515, end: 560, ruler: "CONFIRMED", present: 3, people: 1 },
+      demandPeak: { start: 515, end: 560, ruler: "CONFIRMED", people: 4 },
+    });
+  });
+
   it("keeps work in the first period after a paid pause and only starts the second after the unpaid interval", () => {
     const input = make();
     const parts: EscalaInput["shifts"][number]["segments"] = [

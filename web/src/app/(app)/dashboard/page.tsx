@@ -54,15 +54,24 @@ export default async function DashboardPage() {
 function ToolLinks({ tools }: { tools: typeof publicTools }) {
   return (
     <ul className={styles.tools}>
-      {tools.map(({ href, title, description, icon: Icon }) => (
-        <li key={href}>
-          <Link href={href} className={styles.tool} aria-label={title}>
-            <Icon className={styles.icon} aria-hidden="true" />
-            <span><strong>{title}</strong><span className={styles.description}>{description}</span></span>
-            <ArrowUpRight className={styles.arrow} aria-hidden="true" />
-          </Link>
-        </li>
-      ))}
+      {tools.map(({ href, title, description, icon: Icon }) => {
+        const descriptionId = `dashboard-tool${href.replaceAll("/", "-")}-description`;
+        return (
+          <li key={href}>
+            <Link href={href} className={styles.tool} aria-label={title} aria-describedby={descriptionId}>
+              <Icon className={styles.icon} aria-hidden="true" />
+              <span>
+                <strong>{title}</strong>
+                <span id={descriptionId} className={styles.description}>
+                  {description}
+                  {href === "/escala" && <span className="block font-semibold">Acesso restrito</span>}
+                </span>
+              </span>
+              <ArrowUpRight className={styles.arrow} aria-hidden="true" />
+            </Link>
+          </li>
+        );
+      })}
     </ul>
   );
 }

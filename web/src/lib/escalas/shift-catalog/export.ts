@@ -21,7 +21,8 @@ import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoMani
 import { downloadTurnoSelection } from "./selection-export";
 import { turnoExportCompetence, turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "./export-period";
 import { currentTurnoWorkforceAbsences } from "./export-workforce";
-import { registeredReducedClockKeys } from "./validator-registered-clocks";
+import { hasConflictingWorkedClocks, needsReducedClockReview } from "./export-clock-integrity";
+import { registeredValidatorClocks } from "./validator-registered-clocks";
 import { turnoPayrollFileSuffix } from "./flow-contracts";
 
 type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection; absentIds: ReadonlySet<string> };
@@ -114,7 +115,7 @@ async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
     });
     for (const row of rows) codes.set([row.firstIn, row.firstOut, row.secondIn, row.secondOut].join("|"), row.code);
   }
-  return { codes, registered: await registeredReducedClockKeys(geometry) };
+  return { codes, registered: await registeredValidatorClocks(geometry) };
 }
 
 async function buildExportRows(actor: EscalaActor, month: number, year: number, selections: readonly TurnoExportSelection[]) {
@@ -162,8 +163,13 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
       }
       const shift = shifts.get(localShiftId);
       const activeDates = dates.filter(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil));
-      if (!shift || !effectiveReferenceChoices(person, activeDates, references.work(person), shifts).some(choice => choice.shiftId === localShiftId)) {
+      const work = references.work(person);
+      if (!shift || !effectiveReferenceChoices(person, activeDates, work, shifts).some(choice => choice.shiftId === localShiftId)) {
         omissions.push(omission(workspace.id, person.id, person.registration, "NO_REFERENCE"));
+        continue;
+      }
+      if (hasConflictingWorkedClocks(work, shifts)) {
+        omissions.push(omission(workspace.id, person.id, person.registration, "DIVERGENT_WORK_CLOCKS"));
         continue;
       }
       const markings = markingsFromShift(shift);
@@ -178,7 +184,8 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
       const tuple = markings.markings.map(value => (clockMinutes(value) as number)).join("|");
       const code = codes.get(tuple);
       if (!code) {
-        omissions.push(omission(workspace.id, person.id, person.registration, "CATALOG_REQUIRED"));
+        const reason = needsReducedClockReview(person, markings.markings) ? "REDUCED_CLOCK_REVIEW" : "CATALOG_REQUIRED";
+        omissions.push(omission(workspace.id, person.id, person.registration, reason));
         continue;
       }
       rows.push({ registration: person.registration, code, markings: markings.markings });
@@ -217,15 +224,21 @@ export async function createTurnoExportManifest(actor: EscalaActor, request: Tur
 
 export async function downloadTurnoExport(actor: EscalaActor, manifestId: string, format: TurnoExportFormat, acceptOmissions: boolean) {
   const payload = await readTurnoManifest(actor, manifestId);
-  // The irreversible seal must precede any reads used to render the file.
-  if (!await isTurnoCatalogSealed()) {
-    throw new EscalaError(409, "TURNO_CATALOG_PREPARATION", "Fixe a numeração ao conferir a seleção da primeira emissão.");
-  }
+  // Read before resolving the bytes: if the local catalog is used, it must
+  // already be sealed. A file that only borrows codes below 1300 never seals it.
+  const sealed = await isTurnoCatalogSealed();
+  const requireSeal = () => {
+    if (!sealed) throw new EscalaError(409, "TURNO_CATALOG_PREPARATION", "Fixe a numeração ao conferir a seleção da primeira emissão.");
+  };
   if (payload.version === 2) {
     const result = await downloadTurnoSelection(actor, payload, format, acceptOmissions);
-    await admitTurnoFile(actor, payload.request.mode !== "CATALOG" || payload.request.scope === "USED");
+    if (result.usesGlobalCodes) {
+      requireSeal();
+      await admitTurnoFile(actor, payload.request.mode !== "CATALOG" || payload.request.scope === "USED");
+    }
     return result;
   }
+  requireSeal();
   if (format !== "TXT1" && format !== "TXT2") {
     throw new EscalaError(400, "TURNO_FORMAT_FORBIDDEN", "Confira a seleção atual para gerar este formato.");
   }

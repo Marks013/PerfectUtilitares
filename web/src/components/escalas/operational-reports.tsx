@@ -7,11 +7,16 @@ import { operationalReportContext } from "@/lib/escalas/operational-report-conte
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 
 const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
+const reportDateLabel = (day: string) => day.split("-").reverse().join("/");
 
-export function OperationalReports({ workspace, disabled }: { workspace: EscalaWorkspace; disabled: boolean }) {
+export function OperationalReports({ workspace, blockedReason, canUpdateTeam = false }: {
+  workspace: EscalaWorkspace; blockedReason?: string; canUpdateTeam?: boolean;
+}) {
   const needsSync = workspace.status === "DRAFT" && workspace.workforce?.needsSync === true;
+  const disabled = Boolean(blockedReason);
   const input = workspace.input;
   const reportContext = useMemo(() => {
     try { return operationalReportContext(workspace); }
@@ -33,10 +38,14 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
   const [selectedSectors, setSelectedSectors] = useState<string[]>([]);
   const [mapSectors, setMapSectors] = useState<string[] | null>(null);
   const mapSectorId = useId();
+  const sectionStatusId = useId();
   const [date, setDate] = useState("");
   const [stage, setStage] = useState<"ready" | "processing" | "done" | "warning" | "error">("ready");
   const [message, setMessage] = useState("");
   const selected = sections.filter(section => available.includes(section));
+  const sectionStatus = selected.length === 0 ? "Marque ao menos uma seção em Outros relatórios e seções."
+    : selected.length === 1 ? "1 seção selecionada." : `${selected.length} seções selecionadas.`;
+  const firstDate = dates[0], lastDate = dates.at(-1);
   const selectedValidSectors = selectedSectors.filter(sector => sectors.includes(sector));
   const usesDate = reportDateRequired(selected);
   const isMap = selected.includes("coverage-map");
@@ -96,8 +105,13 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
     <h2 id="operational-reports-title" className={styles.sectionTitle}>Relatórios e gráficos PDF</h2>
     <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
       <p className={styles.muted}>Filial {input.branchCode} · {payroll ? "competência 21 a 20" : "mês"} {month || "não informado"} · revisão salva {workspace.revision}.</p>
+      {firstDate && lastDate && <p className={styles.muted}>Dias disponíveis no relatório: {reportDateLabel(firstDate)}{firstDate !== lastDate ? ` a ${reportDateLabel(lastDate)}` : ""}.</p>}
       {!hasRoster && month && <p role="status" className={styles.muted}>Sem grade calculada: estão disponíveis apenas jornadas e variantes.</p>}
       {!month && <p role="alert" className={styles.errorText}>Este planejamento não informa o mês visível. Atualize o planejamento antes de gerar o relatório.</p>}
+      {needsSync ? <p role="status" className={styles.muted}>{canUpdateTeam
+        ? <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a>
+        : WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
+        : blockedReason && <p role="status" className={styles.muted}>{blockedReason}</p>}
       <fieldset disabled={disabled || needsSync || stage === "processing"} className={styles.stackSmall}>
         <div>
           <h3 className={styles.sectionTitle}>{chosenPreset?.label ?? "Relatório personalizado"}</h3>
@@ -106,8 +120,8 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
         {(usesDate || selected.includes("coverage")) && <Field label={isMap ? "Dia do mapa de cobertura" : usesDate ? "Data do mapa diário (obrigatória)" : "Data da cobertura (opcional)"}
           hint={dates.length ? undefined : "Este planejamento não tem dias disponíveis para o relatório."}>
           {id => <select id={id} className={controlClass} required={usesDate} value={selectedDate} disabled={!dates.length} onChange={event => { setDate(event.target.value); setStage("ready"); setMessage(""); }}>
-            {!usesDate && <option value="">Mês inteiro</option>}
-            {dates.map(day => <option key={day} value={day}>{day.split("-").reverse().join("/")}</option>)}
+            {!usesDate && <option value="">Todo o período disponível</option>}
+            {dates.map(day => <option key={day} value={day}>{reportDateLabel(day)}</option>)}
           </select>}
         </Field>}
         {isMap && sectors.length > 0 && <fieldset className={styles.stackSmall} aria-describedby={`${mapSectorId}-hint`}>
@@ -145,10 +159,10 @@ export function OperationalReports({ workspace, disabled }: { workspace: EscalaW
           <summary className={styles.disclosureTrigger}>Filtrar setores{selectedValidSectors.length ? ` (${selectedValidSectors.length} selecionado${selectedValidSectors.length === 1 ? "" : "s"})` : " (opcional)"}</summary>
           <fieldset className={`${styles.disclosureBody} ${styles.stackSmall}`}><legend className="sr-only">Setores do relatório</legend><p className={styles.muted}>Sem seleção, inclui todos os setores.</p>{sectors.map(sector => <label key={sector} className={styles.check}><input className={styles.checkInput} type="checkbox" checked={selectedValidSectors.includes(sector)} onChange={event => { setSelectedSectors(previous => event.target.checked ? [...previous, sector] : previous.filter(value => value !== sector)); setStage("ready"); setMessage(""); }} /> {sector}</label>)}</fieldset>
         </details>}
-        <div className={styles.actions}><button type="button" className={primaryClass} disabled={!month || !selected.length || (usesDate && !selectedDate) || mapSectorsMissing} onClick={download}>{isMap ? "Gerar PDF do mapa" : "Gerar PDF operacional"}</button></div>
+        <p id={sectionStatusId} role="status" className={selected.length ? styles.muted : styles.errorText}>{sectionStatus}</p>
+        <div className={styles.actions}><button type="button" className={primaryClass} disabled={!month || !selected.length || (usesDate && !selectedDate) || mapSectorsMissing}
+          onClick={download} aria-describedby={sectionStatusId}>{isMap ? "Gerar PDF do mapa" : "Gerar PDF operacional"}</button></div>
       </fieldset>
-      {needsSync ? <p className={styles.muted}><a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a></p>
-        : disabled && <p className={styles.muted}>Aguarde o salvamento e a conclusão da operação atual.</p>}
       {stage !== "ready" && <p role={stage === "error" ? "alert" : "status"} className={stage === "error" || stage === "warning" ? styles.errorText : styles.muted}><strong>{labels[stage]}.</strong> {message}</p>}
     </div>
   </section>;

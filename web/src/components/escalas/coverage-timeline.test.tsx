@@ -21,6 +21,8 @@ it("keeps exact time and count labels outside the scaled SVG on narrow screens",
   expect(html).toContain("Entradas ou retornos");
   expect(html).toMatch(/<title id="escala-coverage-chart-title">Presença por horário em Loja,/);
   expect(html).toContain("pessoa(s), mínimo");
+  expect(html).toMatch(/<span role="status" aria-atomic="true"><span class="sr-only">Loja · [^<]+<\/span>09:36–14:00: 1 trabalhando<\/span><\/h3>/);
+  expect(html).toContain("<strong>1 — Pessoa</strong>");
   expect(errors).not.toHaveBeenCalled();
 });
 

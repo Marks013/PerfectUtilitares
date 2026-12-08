@@ -50,6 +50,23 @@ describe("read-only operational report adapter", () => {
     workspace.input.demands[0].estimated = true;
     expect(buildOperationalReport(workspace, options).calendar.days[0]).toMatchObject({ minimum: null, balance: null });
   });
+  it("counts each day independently and includes hidden absence rows in daily totals", () => {
+    const workspace = fixture();
+    workspace.workforce = { needsSync: false, openEndedAbsenceEmployeeIds: ["b"] };
+    workspace.input.assignments.push(
+      { employeeId: "a", date: "2026-12-02", kind: "OFF" },
+      { employeeId: "b", date: "2026-12-02", kind: "ABSENCE" },
+      { employeeId: "b", date: "2026-12-03", kind: "HOLIDAY" },
+    );
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["calendar"] });
+    const { calendar } = buildOperationalReport(workspace, options);
+    expect(calendar.people.map(person => person.employeeId)).toEqual(["a"]);
+    expect(calendar.days.slice(0, 3)).toMatchObject([
+      { date: "2026-12-01", working: 2, knownWorking: 2, duty: 1, off: 0, knownOff: 0, absence: 0, holiday: 0, unassigned: 0 },
+      { date: "2026-12-02", working: 0, knownWorking: 0, duty: 0, off: 1, knownOff: 1, absence: 1, holiday: 0, unassigned: 0 },
+      { date: "2026-12-03", working: null, knownWorking: 0, duty: 0, off: null, knownOff: 0, absence: 0, holiday: 1, unassigned: 1 },
+    ]);
+  });
   it.each([["MONDAY", "2026-11-30"], ["SUNDAY", "2026-12-01"]] as const)("counts %s civil-week groups and actual DUTY without fabricating clock hours", (weekStartsOn, firstWeek) => {
     const workspace = fixture();
     const period = planningMonthPeriod("2026-12", { planningWeekStartsOn: weekStartsOn });
@@ -204,5 +221,21 @@ describe("read-only operational report adapter", () => {
     if (!row?.peak) throw new Error("Expected a known role-limited peak");
     expect(coverageObservation(row)).toContain("Outra função");
     expect(coverageObservation(row)).not.toMatch(/remanejar|contratar/i);
+  });
+  it("keeps coverage findings in order and prioritizes incomplete data over a zero target", () => {
+    const workspace = fixture();
+    workspace.input.demands = [{ id: "role", date: "2026-12-01", sector: "Setor A", start: 540, end: 600, minimum: 1, estimated: false }];
+    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["coverage"], date: "2026-12-01" });
+    const coverage = buildOperationalReport(workspace, options).coverage;
+    if (!coverage?.rows.length) throw new Error("Expected coverage data");
+    const [base] = coverage.rows;
+    const zero = { ...base, requiredPersonMinutes: 0, status: "NO_REFERENCE" as const };
+    const unknownZero = { ...zero, sector: "Setor B", status: "UNKNOWN" as const };
+    const unknownTarget = { ...zero, requiredPersonMinutes: null, status: "UNKNOWN" as const };
+    const firstZero = { ...zero, sector: "Setor C" };
+    const rows = [zero, { ...zero, sector: "Setor B" }, firstZero, base, unknownZero, unknownTarget, { ...firstZero }];
+    const result = coverageReportRows({ ...coverage, rows });
+    expect(result).toHaveLength(4);
+    [firstZero, base, unknownZero, unknownTarget].forEach((row, i) => { expect(result[i]).toBe(row); });
   });
 });

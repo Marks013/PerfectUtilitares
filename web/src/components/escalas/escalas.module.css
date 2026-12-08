@@ -177,6 +177,8 @@
 .dayCell { border-inline-end: 1px solid var(--app-border); border-block-end: 1px solid var(--app-border); padding: .1875rem; vertical-align: top; }
 .cellButton { font-variant-numeric: tabular-nums; min-inline-size: 2.75rem; min-block-size: 2.75rem; inline-size: 100%; border: 1px solid var(--app-border); border-radius: .5rem; padding: .625rem .25rem; background: var(--app-surface); color: var(--app-fg); font-size: .8125rem; line-height: 1.4; text-align: center; cursor: pointer; touch-action: manipulation; }
 .cellButton:hover:not(:disabled) { border-color: var(--app-action-blue); outline: 1px solid var(--app-action-blue); }
+.cellButton[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--app-action-blue); }
+.cellButton[aria-pressed]:disabled { cursor: not-allowed; }
 .gapCell { border-color: var(--app-danger-border); }
 .offCell { font-weight: 700; }
 .inactiveCell { display: block; min-block-size: 2.75rem; padding: .75rem .25rem; border: 1px solid var(--app-border); border-radius: .5rem; font-size: .8125rem; text-align: center; }

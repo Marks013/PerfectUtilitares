@@ -48,12 +48,13 @@ export async function GET(request: Request) {
     if (parsed.data.projection === "ADMIN_FULL") {
       await requireEscalaCapability(guard.actor, "report.analytics");
     }
-    if (workspace.status === "DRAFT") checkWorkforceReady(workspace);
+    const isDraft = workspace.status === "DRAFT";
+    if (isDraft) checkWorkforceReady(workspace);
     if (isHoursReferenceOnly(workspace.input) && parsed.data.mode !== "hours") return jsonError(409, "ESCALA_HOURS_REFERENCES_ONLY", "Este planejamento contém somente referências de horários. Selecione o relatório de jornadas ou gere também as folgas antes de exportar uma escala completa.");
-    if (isHoursReferenceOnly(workspace.input) && !workspace.validation.valid) return jsonError(409, "ESCALA_HOURS_REFERENCE_INVALID", "Confira os horários indicados antes de exportar as referências.");
+    if (isDraft && isHoursReferenceOnly(workspace.input) && !workspace.validation.valid) return jsonError(409, "ESCALA_HOURS_REFERENCE_INVALID", "Confira os horários indicados antes de exportar as referências.");
     const requiresDraftPdf = pdf && projection === "BASIC_SCHEDULE" && canExportSavedDraftPdf(workspace);
     if (draftForReview && !requiresDraftPdf) return jsonError(409, "ESCALA_DRAFT_PDF_UNAVAILABLE", "Esta revisão não está disponível como PDF para conferência. Confira a revisão salva da grade.");
-    if (workspace.input.policy.maxConsecutiveWorkDays > 5 || workspace.input.needsRegeneration && !draftForReview) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");
+    if (isDraft && (workspace.input.policy.maxConsecutiveWorkDays > 5 || workspace.input.needsRegeneration && !draftForReview)) return jsonError(409, "ESCALA_SCENARIO_OUTDATED", "Gere e aplique uma nova proposta, depois salve a revisão para exportar o cenário atualizado.");
     if (requiresDraftPdf && !draftForReview) return jsonError(409, "ESCALA_DRAFT_PDF_REQUIRED", "Use “Gerar PDF do rascunho” para baixar a revisão salva com o aviso de pendências.");
     const separateSectors = pdf && parsed.data.separateSectors === "true";
     // Authorization and stale-scenario checks deliberately precede all cache access.
@@ -62,13 +63,13 @@ export async function GET(request: Request) {
       format: parsed.data.format, projection: parsed.data.projection, separateSectors, order: parsed.data.order });
     if (!descriptor) return jsonError(400, "ESCALA_INVALID_EXPORT", "Projeção inválida.");
     const restOmissions = parsed.data.mode === "hours" ? [] : [...(workspace.workforce?.openEndedAbsenceEmployeeIds ?? [])].sort();
-    const clocks = parsed.data.mode === "rest" ? [] : workspace.input.shifts.flatMap(shift => {
+    const clocks = !isDraft || parsed.data.mode === "rest" ? [] : workspace.input.shifts.flatMap(shift => {
       const result = markingsFromShift(shift);
       return result.ok ? [{ id: shift.id, markings: result.markings }] : [];
     });
     const registered = await registeredReducedClockKeys(clocks.map(({ markings }) => markings));
     const omittedHourShifts = new Set(clocks.filter(({ markings }) => registered.has(markingKey(markings))).map(({ id }) => id).sort());
-    // A change to the Validador can change this projection without a new Escalas revision.
+    // A live registry can affect a draft view, but not an already published file's hours.
     const key = JSON.stringify([descriptor.cacheKey, owner, restOmissions, [...omittedHourShifts], draftForReview]);
     const content = await escalaExportCache.get(key, async () => {
       await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 4 });

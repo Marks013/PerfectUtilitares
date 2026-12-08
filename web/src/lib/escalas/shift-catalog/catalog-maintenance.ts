@@ -13,6 +13,7 @@ import { lockGlobalTurnoCatalog } from "./catalog";
 import type { CatalogMaintenanceOperation, CatalogMaintenancePreview, CatalogMaintenanceResult } from "./catalog-maintenance-contracts";
 import type { TurnoClockMarks } from "./contracts";
 import { markingKey, markingsFromShift, minutesClock, readTurnoClockMarks } from "./domain";
+import { readImportedClockMarks } from "./export-clock-integrity";
 import { z } from "zod";
 
 const FIRST_CODE = 1500;
@@ -29,6 +30,7 @@ const importedTeam = z.strictObject({ version: z.literal(1), employees: escalaIn
 
 type CatalogRow = { id: string; code: number; markings: TurnoClockMarks; archivedAt: string | null };
 type Pins = { codes: Set<number>; markings: Set<string> };
+type ReferencePins = Pins & { publishedMarkings: Set<string> };
 type Change = CatalogMaintenancePreview["changes"][number] & { id: string };
 
 async function requireAdministrator(actor: EscalaActor, tx: Prisma.TransactionClient) {
@@ -38,7 +40,7 @@ async function requireAdministrator(actor: EscalaActor, tx: Prisma.TransactionCl
 
 function pinId(pins: Pins, id: string | undefined) {
   const match = /^catalog-(\d+)(?:$|[-_.:])/.exec(id ?? "");
-  if (match) pins.codes.add(Number(match[1]));
+  if (match && Number(match[1]) >= FIRST_CODE) pins.codes.add(Number(match[1]));
 }
 
 function pinUsedShifts(pins: Pins, shifts: readonly EscalaShift[], ids: ReadonlySet<string>) {
@@ -61,13 +63,13 @@ function pinPeopleAndAssignments(pins: Pins, shifts: readonly EscalaShift[], emp
   for (const day of assignments) if (day.kind === "WORK" && day.shiftId) ids.add(day.shiftId);
   for (const employee of employees) {
     for (const choice of employee.manualShiftOverrides ?? []) {
-      if (choice.catalogCode !== null) pins.codes.add(choice.catalogCode);
+      if (choice.catalogCode !== null && choice.catalogCode >= FIRST_CODE) pins.codes.add(choice.catalogCode);
       pins.markings.add(markingKey(choice.markings));
       ids.add(choice.shiftId);
     }
     for (const source of [employee.sourceSchedule?.weekday, employee.sourceSchedule?.saturday]) {
       if (!source) continue;
-      const marks = readTurnoClockMarks(source.trim().replace(/\s*[-/]\s*/g, " "));
+      const marks = readImportedClockMarks(source);
       if (marks) pins.markings.add(markingKey(marks));
     }
     for (const id of [...employee.shiftIds, ...employee.originalShiftIds ?? [], ...employee.manualShiftBaseIds ?? [],
@@ -86,12 +88,14 @@ function referenceKey(workspaceId: string, revision: number) {
   return JSON.stringify([workspaceId, revision]);
 }
 
-function maintenancePlan(rows: readonly CatalogRow[], pins: Pins, operation: CatalogMaintenanceOperation) {
+function maintenancePlan(rows: readonly CatalogRow[], pins: ReferencePins, operation: CatalogMaintenanceOperation) {
   const changes: Change[] = [];
   const movable: CatalogRow[] = [];
   const reserved = new Set<number>();
   for (const row of rows) {
-    const used = pins.codes.has(row.code) || operation === "DELETE_UNUSED" && pins.markings.has(markingKey(row.markings));
+    const geometry = markingKey(row.markings);
+    const used = pins.codes.has(row.code) || pins.publishedMarkings.has(geometry)
+      || operation === "DELETE_UNUSED" && pins.markings.has(geometry);
     if (used || (row.archivedAt && operation !== "DELETE_UNUSED")) reserved.add(row.code);
     else movable.push(row);
   }
@@ -119,7 +123,7 @@ async function readReferences(tx: Prisma.TransactionClient) {
   const digest = createHash("sha256");
   let bytes = 0;
   let count = 0;
-  const pins: Pins = { codes: new Set(), markings: new Set() };
+  const pins: ReferencePins = { codes: new Set(), markings: new Set(), publishedMarkings: new Set() };
   const revisionKeys = new Set<string>();
   async function scan<Row>(source: string, load: (page: { take: number; skip: number }) => Promise<Row[]>,
     visit: (row: Row) => string | undefined) {
@@ -145,8 +149,9 @@ async function readReferences(tx: Prisma.TransactionClient) {
     const parsed = escalaInputSchema.safeParse(row.input);
     if (!parsed.success) return UNVERIFIED;
     revisionKeys.add(referenceKey(row.workspaceId, row.revision));
-    const ids = pinPeopleAndAssignments(pins, parsed.data.shifts, parsed.data.employees, parsed.data.assignments);
-    return pinUsedShifts(pins, parsed.data.shifts, ids);
+    const target: Pins = row.status === "PUBLISHED" ? { codes: pins.codes, markings: pins.publishedMarkings } : pins;
+    const ids = pinPeopleAndAssignments(target, parsed.data.shifts, parsed.data.employees, parsed.data.assignments);
+    return pinUsedShifts(target, parsed.data.shifts, ids);
   }) ?? await scan("workspaces", page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page,
     select: { id: true, revision: true, workforceState: true } }), row => {
     if (!revisionKeys.has(referenceKey(row.id, row.revision))) return UNVERIFIED;

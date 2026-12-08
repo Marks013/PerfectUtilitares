@@ -3,6 +3,9 @@ import type { EscalaActor } from "./access";
 import { EscalaError } from "./errors";
 import { assignmentKey } from "./manual-absence";
 import { manualRosterKey } from "./manual-roster-edit";
+import { isValidatorIntegrationCode } from "./shift-catalog/domain";
+import { getValidatorTurnoClock } from "./shift-catalog/validator-registered-clocks";
+import { lockValidatorShiftRegistry, requireValidatorShiftWrites, savedValidatorShiftCovers } from "./shift-catalog/validator-swap";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
 /** Server-created intent only; no HTTP SAVE command accepts this object or its callback. */
@@ -20,6 +23,7 @@ export async function assertManualCatalogSelections(actor: EscalaActor, input: E
     && JSON.stringify(person.manualShiftOverrides) !== JSON.stringify(oldPeople.get(person.id)?.manualShiftOverrides));
   if (!changed.length) return;
   const checked = new Map<number, readonly string[]>();
+  let validatorLocked = false;
   let catalog: typeof import("./shift-catalog/catalog") | undefined;
   for (const person of changed) for (const choice of person.manualShiftOverrides ?? []) {
     if (choice.catalogCode === null) {
@@ -30,6 +34,20 @@ export async function assertManualCatalogSelections(actor: EscalaActor, input: E
       if (workbook || existing.some(reference => reference.effectiveFrom <= choice.effectiveFrom
         && reference.effectiveUntil >= choice.effectiveUntil)) continue;
       throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Importe a planilha para criar um horário local sem código permanente.");
+    }
+    if (isValidatorIntegrationCode(choice.catalogCode)) {
+      if (savedValidatorShiftCovers(oldPeople.get(person.id)?.manualShiftOverrides, choice)) continue;
+      requireValidatorShiftWrites();
+      if (!validatorLocked) {
+        await lockValidatorShiftRegistry(tx);
+        validatorLocked = true;
+      }
+      const validatorMarks = checked.get(choice.catalogCode) ?? (await getValidatorTurnoClock(choice.catalogCode, tx))?.markings;
+      if (!validatorMarks || validatorMarks.join("|") !== choice.markings.join("|")) {
+        throw new EscalaError(409, "TURNO_VALIDATOR_CHANGED", "O código ou as marcações do Validador mudaram. Faça uma nova conferência.");
+      }
+      checked.set(choice.catalogCode, validatorMarks);
+      continue;
     }
     let markings = checked.get(choice.catalogCode);
     if (!markings) {

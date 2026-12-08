@@ -3,16 +3,19 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, isDate, operationalDates } from "@/lib/escalas/dates";
 import { holidayRestDates } from "@/lib/escalas/holiday-rest";
+import { manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { escalaAbsenceReasonLabels, type EscalaAssignment, type EscalaEmployee, type EscalaInput } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { absencePeriods } from "./absence-import";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import { canSelectRosterBulkDay } from "./roster-bulk-model";
 import { changeWorkforce, readWorkforce, type WorkforceChange, type WorkforceSnapshot } from "./workforce-panel-client";
 import { displayDate } from "./workspace-model";
 import type { AbsenceCommand } from "./workspace-team-actions";
 
 type Period = { startDate: string; endDate: string | null };
+type ClosedPeriod = { startDate: string; endDate: string };
 type LocalChange = (command: AbsenceCommand) => Promise<boolean>;
 
 function mayEditRosterAbsence(input: EscalaInput, person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
@@ -56,6 +59,35 @@ export function RosterCellAbsence({ input, person, date, assignment, administrat
   </details>;
 }
 
+function selectedAbsencePeriod(input: EscalaInput, person: EscalaEmployee, dates: readonly string[]): ClosedPeriod | undefined {
+  const current = input.employees.find(employee => employee.id === person.id && employee.registration === person.registration);
+  if (!current || dates.length < 2 || dates.some(date => !isDate(date))) return;
+  const selected = [...dates].sort();
+  const savedDays = new Map(input.assignments.filter(day => day.employeeId === current.id).map(day => [day.date, day]));
+  const visible = new Set(operationalDates(input));
+  const protectedDates = manualCalendarProtection(input);
+  if (selected.some((date, index) => index > 0 && addDays(selected[index - 1], 1) !== date
+    || !canSelectRosterBulkDay({ input, person: current, date, assignment: savedDays.get(date), mode: "ABSENCE", visible, protectedDates }))) return;
+  return { startDate: selected[0], endDate: selected[selected.length - 1] };
+}
+
+export function RosterBulkAbsence({ input, person, dates, managed, onLocalChange, onGlobalChange, onDone, onBusyChange }: {
+  input: EscalaInput; person: EscalaEmployee; dates: readonly string[]; managed: boolean;
+  onLocalChange?: LocalChange; onGlobalChange?: () => void; onDone: () => void; onBusyChange?: (busy: boolean) => void;
+}) {
+  const access = useEscalaClientAccess();
+  if (!canDisplayEscalaAction(access, "workspace.save", input.branchCode)
+    || !canDisplayEscalaAction(access, "employee.manage", input.branchCode)) return null;
+  const period = selectedAbsencePeriod(input, person, dates);
+  if (!period) return <p role="alert">Selecione dias consecutivos e editáveis, sem incluir marcações protegidas.</p>;
+  const key = JSON.stringify([input.branchCode, person.id, period.startDate, period.endDate]);
+  if (managed && onGlobalChange) return <BranchAbsence key={key} branchCode={input.branchCode} person={person}
+    date={period.startDate} existing={false} bulk={{ period, days: dates.length, onDone, onBusyChange }} onChanged={onGlobalChange} />;
+  if (managed || !onLocalChange) return null;
+  return <ConfirmBulkAbsence key={key} person={person} period={period} days={dates.length} managed={false}
+    save={() => onLocalChange({ action: "ADD_ABSENCE", employeeId: person.id, ...period })} onDone={onDone} onBusyChange={onBusyChange} />;
+}
+
 function DraftAbsence({ input, person, date, assignment, administrator, legacyDays, onChanged }: {
   input: EscalaInput; person: EscalaEmployee; date: string; assignment?: EscalaAssignment;
   administrator: boolean; legacyDays?: readonly [string, string][]; onChanged: LocalChange;
@@ -85,8 +117,9 @@ function DraftAbsence({ input, person, date, assignment, administrator, legacyDa
     remove={period ? () => onChanged({ action: "REMOVE_ABSENCE", employeeId: person.id, startDate: period.startDate, endDate: period.endDate }) : undefined} />;
 }
 
-function BranchAbsence({ branchCode, person, date, existing, onChanged }: {
+function BranchAbsence({ branchCode, person, date, existing, onChanged, bulk }: {
   branchCode: string; person: EscalaEmployee; date: string; existing: boolean; onChanged: () => void;
+  bulk?: { period: ClosedPeriod; days: number; onDone: () => void; onBusyChange?: (busy: boolean) => void };
 }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loadError, setLoadError] = useState("");
@@ -112,7 +145,7 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged }: {
   const member = snapshot.people.find(entry => entry.employee.registration === registration && entry.branchCode === branchCode);
   if (!member) return <p role="status" className={styles.muted}>A matrícula não consta mais nesta filial. Atualize a equipe para continuar.</p>;
   const covering = snapshot.absences.filter(item => item.registration === registration && item.startDate <= date && (!item.endDate || date <= item.endDate));
-  if (covering.length > 1 || existing && covering.length === 0) {
+  if (!bulk && (covering.length > 1 || existing && covering.length === 0)) {
     return <p role="status" className={styles.muted}>O afastamento exibido não corresponde a um único período da base. Confira os registros na área da equipe antes de editar.</p>;
   }
   const period = covering[0];
@@ -124,21 +157,81 @@ function BranchAbsence({ branchCode, person, date, existing, onChanged }: {
       const result = await changeWorkforce(branchCode, snapshot.revision, command, controller.signal);
       if (controller.signal.aborted) return false;
       // Re-read instead of inventing a new snapshot. A concurrent edit will still be rejected by CAS.
-      if (result.changed) {
+      if (result.changed && !bulk) {
         setSnapshot(undefined);
         setAttempt(current => current + 1);
         onChanged();
       }
-      return true;
+      return !bulk || result.changed;
     } finally {
       if (writer.current === controller) writer.current = null;
     }
   }
   const hint = "A base da filial será atualizada. Rascunhos usam o novo período e escalas publicadas ficam preservadas.";
+  if (bulk) {
+    const { period, days, onDone } = bulk;
+    if ((member.employee.activeFrom && period.startDate < member.employee.activeFrom) ||
+      (member.dismissedFrom && period.endDate >= member.dismissedFrom)) {
+      return <p role="alert">O colaborador não está vinculado à filial durante todo o período selecionado.</p>;
+    }
+    if (snapshot.absences.some(item => item.registration === registration && item.startDate <= period.endDate
+      && (!item.endDate || item.endDate >= period.startDate))) {
+      return <p role="alert">Já existe um afastamento que coincide com o período selecionado. Confira o registro na Base Global.</p>;
+    }
+    return <ConfirmBulkAbsence person={person} period={period} days={days} managed
+      onDone={() => { onDone(); onChanged(); }} onBusyChange={bulk.onBusyChange}
+      save={() => mutate(branchAbsenceChange(registration, period))} />;
+  }
   return <AbsencePeriodForm initial={period} date={date} allowOpen min={member.employee.activeFrom || person.activeFrom}
     hint={period?.reason ? `${escalaAbsenceReasonLabels[period.reason]}. ${hint}` : hint}
     save={next => mutate(branchAbsenceChange(registration, next, period))}
     remove={period ? () => mutate({ action: "REMOVE_ABSENCE", registration, startDate: period.startDate }) : undefined} />;
+}
+
+function ConfirmBulkAbsence({ person, period, days, managed, save, onDone, onBusyChange }: {
+  person: EscalaEmployee; period: ClosedPeriod; days: number; managed: boolean;
+  save: () => Promise<boolean>; onDone: () => void; onBusyChange?: (busy: boolean) => void;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const busy = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy.current) return;
+    busy.current = true;
+    setPending(true);
+    setError("");
+    let saved = false;
+    try {
+      onBusyChange?.(true);
+      saved = await save();
+      if (!mounted.current) return;
+      if (saved) onDone();
+      else setError("O afastamento não foi confirmado. Confira o planejamento e tente novamente.");
+    } catch (cause) {
+      if (mounted.current && !saved) setError(cause instanceof Error ? cause.message : "Não foi possível salvar o afastamento.");
+    } finally {
+      onBusyChange?.(false);
+      if (!saved) {
+        busy.current = false;
+        if (mounted.current) setPending(false);
+      }
+    }
+  }
+  return <form className={styles.stackSmall} aria-label="Confirmar afastamento em lote" onSubmit={confirm}>
+    <p><strong>{person.name}</strong>: {days} dias, de {displayDate(period.startDate)} a {displayDate(period.endDate)}.</p>
+    <p className={styles.muted}>{managed
+      ? "O afastamento será lançado na Base Global da filial e refletirá nos rascunhos vinculados. Escalas publicadas ficam preservadas."
+      : "O afastamento será lançado somente neste rascunho. Escalas publicadas ficam preservadas."}</p>
+    <div className={styles.actions}><button type="submit" className={primaryClass} disabled={pending}>Confirmar afastamento</button></div>
+    {pending && <p role="status">Salvando afastamento…</p>}
+    {error && <p role="alert" className={styles.errorText}>{error}</p>}
+  </form>;
 }
 
 function AbsencePeriodForm({ initial, date, min, max, allowOpen, removeOnly, hint, save, remove }: {

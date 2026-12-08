@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dayOfWeek, operationalDates } from "./dates";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import type { EscalaAssignment, EscalaEmployee } from "./types";
-import { buildVacationAdvice } from "./vacation-advice";
+import { buildTeamVacationAdvice, buildVacationAdvice } from "./vacation-advice";
 
 const employee: EscalaEmployee = {
   id: "person", registration: "01", name: "Pessoa", sector: "Atendimento", role: "Operador",
@@ -20,6 +20,34 @@ function fixture(offDays: number[] = [], month = "2027-02") {
 }
 
 describe("vacation start advice", () => {
+  it("shares a team's calendar without mixing assignments, employment or confirmed future days", () => {
+    const input = fixture();
+    input.policy.calendarMode = "MANUAL";
+    input.scheduleWorkbookDates = ["2027-02-26", "2027-02-27", "2027-02-28"];
+    const people: EscalaEmployee[] = [
+      { ...employee, planningFuture: [{ employeeId: employee.id, date: "2027-03-01", kind: "OFF" }] },
+      { ...employee, id: "short", activeUntil: "2027-02-27" },
+      { ...employee, id: "other", planningFuture: [{ employeeId: employee.id, date: "2027-03-01", kind: "OFF" }] },
+    ];
+    input.employees = people;
+    for (const person of people.slice(1)) {
+      input.assignments.push(...input.scheduleWorkbookDates.map(date => ({
+        employeeId: person.id, date, kind: "DUTY" as const,
+      })));
+    }
+    input.assignments.push({ employeeId: "short", date: "2027-02-27", kind: "OFF" });
+    const before = structuredClone(input);
+    const team = buildTeamVacationAdvice(input, people);
+    expect(team).toEqual(people.map(person => ({ employee: person, days: buildVacationAdvice(input, person) })));
+    expect(team.map(({ days }) => days.at(-1))).toEqual([
+      { date: "2027-02-28", status: "avoid", reasons: [{ type: "OFF", date: "2027-03-01" }] },
+      { date: "2027-02-28", status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-02-28" }] },
+      { date: "2027-02-28", status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-03-01" }, { type: "UNKNOWN", date: "2027-03-02" }] },
+    ]);
+    expect(team[1].days[1]).toMatchObject({ date: "2027-02-27", status: "avoid", rest: "OFF" });
+    expect(input).toEqual(before);
+  });
+
   it("suggests Monday through Wednesday when Saturday and Sunday are days off", () => {
     const days = buildVacationAdvice(fixture([5, 6]), employee).slice(0, 7);
     expect(days.filter(day => day.status === "suggested").map(day => day.date))

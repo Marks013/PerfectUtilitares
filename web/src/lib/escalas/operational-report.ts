@@ -18,12 +18,19 @@ export { operationalReportContext } from "./operational-report-context";
 /** Zero targets are not gaps. Keep one informative row only when no positive ruler exists. */
 export function coverageReportRows(report: CoverageReport | null): CoverageReport["rows"] {
   if (!report) return [];
-  return report.rows.filter(row => {
-    const siblings = report.rows.filter(other => other.sector === row.sector);
-    if (siblings.some(other => other.requiredPersonMinutes === null || other.requiredPersonMinutes > 0)) {
-      return row.requiredPersonMinutes === null || row.requiredPersonMinutes > 0;
+  const sectors = new Map<string, { hasReference: boolean; fallback: CoverageReport["rows"][number] }>();
+  const keep = (row: CoverageReport["rows"][number]) => row.requiredPersonMinutes === null || row.requiredPersonMinutes > 0;
+  for (const row of report.rows) {
+    const sector = sectors.get(row.sector);
+    if (!sector) sectors.set(row.sector, { hasReference: keep(row), fallback: row });
+    else {
+      sector.hasReference ||= keep(row);
+      if (sector.fallback.status !== "UNKNOWN" && row.status === "UNKNOWN") sector.fallback = row;
     }
-    return row === (siblings.find(other => other.status === "UNKNOWN") ?? siblings[0]);
+  }
+  return report.rows.filter(row => {
+    const sector = sectors.get(row.sector);
+    return sector?.hasReference ? keep(row) : row === sector?.fallback;
   });
 }
 
@@ -129,19 +136,27 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   });
   const dates = referencesOnly ? [] : presentation.dates;
   const restOmissions = new Set(workspace.workforce?.openEndedAbsenceEmployeeIds);
+  const dailyCounts = new Map(dates.map(date => [date, {
+    knownWorking: 0, duty: 0, knownOff: 0, absence: 0, holiday: 0, withoutClock: 0, unassigned: 0,
+  }]));
   // Omit only named rest rows; daily totals still represent the full selected roster.
+  for (const person of calendarPeople) for (const cell of person.cells) {
+    const counts = dailyCounts.get(cell.date);
+    if (!counts) continue;
+    if (cell.kind === "WORK" || cell.kind === "DUTY") counts.knownWorking++;
+    if (cell.kind === "DUTY") counts.duty++;
+    if (cell.kind === "OFF") counts.knownOff++;
+    if (cell.kind === "ABSENCE") counts.absence++;
+    if (cell.kind === "HOLIDAY") counts.holiday++;
+    if (cell.code === "ENC" || cell.code === "SH") counts.withoutClock++;
+    if (cell.code === "NP") counts.unassigned++;
+  }
   const calendar = { people: calendarPeople.filter(row => !restOmissions.has(row.employeeId)), weeks: [...new Set(dates.map(date => weekStart(date, input)))].map(start => ({ start, dates: dates.filter(date => weekStart(date, input) === start) })),
-    days: dates.map(date => {
-      const cells = calendarPeople.flatMap(person => person.cells.filter(cell => cell.date === date));
-      const count = (kind: typeof cells[number]["kind"]) => cells.filter(cell => cell.kind === kind).length;
-      const unassigned = cells.filter(cell => cell.code === "NP").length;
-      return { date, working: unassigned ? null : count("WORK") + count("DUTY"), knownWorking: count("WORK") + count("DUTY"),
-        duty: count("DUTY"), off: unassigned ? null : count("OFF"), knownOff: count("OFF"), absence: count("ABSENCE"), holiday: count("HOLIDAY"),
-        withoutClock: cells.filter(cell => cell.code === "ENC" || cell.code === "SH").length,
-        unassigned,
-        // Demands are simultaneous interval constraints, never distinct people per civil day.
-        minimum: null, balance: null };
-    }) };
+    days: [...dailyCounts].map(([date, counts]) => ({ date, ...counts, working: counts.unassigned ? null : counts.knownWorking,
+      off: counts.unassigned ? null : counts.knownOff,
+      // Demands are simultaneous interval constraints, never distinct people per civil day.
+      minimum: null, balance: null,
+    })) };
   const points = [...new Set([0, 1440, ...presence.flatMap(row => row.segments.flatMap(segment => [segment.start, segment.end]))])].sort((a, b) => a - b);
   const presenceWindows = presence.length ? points.slice(0, -1).map((start, index) => ({ start, end: points[index + 1],
     present: presence.filter(row => row.segments.some(segment => segment.kind === "WORK" && segment.start <= start && segment.end > start)).length,

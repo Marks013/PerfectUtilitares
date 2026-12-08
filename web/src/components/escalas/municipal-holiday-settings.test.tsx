@@ -1,0 +1,151 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EscalaClientAccess } from "@/lib/escalas/access-view";
+import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
+import { EscalaAccessProvider } from "./access-context";
+import { Field } from "./controls";
+import { changeMunicipalHoliday, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";
+
+const state = vi.hoisted(() => ({ simulated: false, cursor: 0, slots: [] as unknown[], access: null as EscalaClientAccess | null }));
+vi.mock("react", async original => {
+  const react = await original<typeof import("react")>();
+  return {
+    ...react,
+    useContext<T>(context: import("react").Context<T>) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: Preserve the real hook in SSR; handlers use isolated slots.
+      return state.simulated ? state.access as T : react.useContext(context);
+    },
+    useEffect(effect: import("react").EffectCallback, deps: import("react").DependencyList | undefined) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: Preserve the real hook in SSR; handlers use isolated slots.
+      if (!state.simulated) react.useEffect(effect, deps);
+    },
+    useRef<T>(initial: T) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: Preserve the real hook in SSR; handlers use isolated slots.
+      if (!state.simulated) return react.useRef(initial);
+      const slot = state.cursor++;
+      if (!(slot in state.slots)) state.slots[slot] = { current: initial };
+      return state.slots[slot] as { current: T };
+    },
+    useState<T>(initial: T) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: Preserve the real hook in SSR; handlers use isolated slots.
+      if (!state.simulated) return react.useState(initial);
+      const slot = state.cursor++;
+      if (!(slot in state.slots)) state.slots[slot] = initial;
+      return [state.slots[slot] as T, (value: T) => { state.slots[slot] = value; }] as const;
+    },
+  };
+});
+
+const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+const operator: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+  branches: [{ code: "02", label: "Icaraíma", capabilities: ["workspace.read"] }] };
+const request = vi.fn<typeof fetch>();
+
+type Props = { children?: ReactNode; disabled?: boolean; label?: string; onClick?: () => void;
+  onChange?: (event: { target: { value: string } }) => void };
+function panel() {
+  state.cursor = 0;
+  const editor = MunicipalHolidaySettingsPanel();
+  if (!editor || typeof editor.type !== "function") throw new Error("Painel administrativo ausente.");
+  return Reflect.apply(editor.type, undefined, [editor.props]) as ReactNode;
+}
+function nodes(tree: ReactNode): ReactElement<Props>[] {
+  if (Array.isArray(tree)) return tree.flatMap(nodes);
+  if (!isValidElement<Props>(tree)) return [];
+  return [tree, ...nodes(tree.props.children)];
+}
+function button(label: string) {
+  return nodes(panel()).find(node => node.type === "button" && node.props.children === label)?.props;
+}
+function input(label: string, value: string) {
+  const field = nodes(panel()).find(node => node.type === Field && node.props.label === label);
+  if (!field || typeof field.props.children !== "function") throw new Error("Campo ausente.");
+  const rendered = Reflect.apply(field.props.children, undefined, ["field-id", {}]) as ReactElement<Props>;
+  rendered.props.onChange?.({ target: { value } });
+}
+
+beforeEach(() => {
+  state.simulated = false; state.slots = []; state.access = admin; request.mockReset();
+  vi.stubGlobal("fetch", request);
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("configuração administrativa dos feriados globais", () => {
+  it("fica disponível apenas para o administrador, sem buscar ou editar automaticamente", () => {
+    const render = (access: EscalaClientAccess) => renderToStaticMarkup(<EscalaAccessProvider value={access}><MunicipalHolidaySettingsPanel /></EscalaAccessProvider>);
+    expect(render(admin)).toContain("Feriados globais por município");
+    expect(render(admin)).toContain("Consultar calendários");
+    expect(render(admin)).not.toContain("Salvar calendários da empresa");
+    expect(render(operator)).toBe("");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("salva explicitamente a edição de Icaraíma sem alterar Umuarama", async () => {
+    state.simulated = true;
+    const settings = emptyMunicipalHolidaySettings();
+    settings.UMUARAMA.holidayDates.push("2027-06-26");
+    request.mockResolvedValueOnce(Response.json({ revision: 8, settings, writesEnabled: true }));
+    button("Consultar calendários")?.onClick?.();
+    await vi.waitFor(() => expect(button("Salvar calendários da empresa")).toBeDefined());
+    const html = renderToStaticMarkup(panel());
+    expect(html).toContain("Umuarama-PR · todas as filiais, exceto 02");
+    expect(html).toContain("Icaraíma-PR · filial 02");
+    input("Município do calendário", "ICARAIMA");
+    input("Data do ajuste", "2027-07-25");
+    button("Adicionar data")?.onClick?.();
+    expect(request).toHaveBeenCalledTimes(1);
+    const updated = { ...settings, ICARAIMA: { holidayDates: ["2027-07-25"], closedDates: [] } };
+    request.mockResolvedValueOnce(Response.json({ revision: 9, settings: updated, writesEnabled: true }));
+    const save = button("Salvar calendários da empresa")?.onClick;
+    save?.(); save?.();
+    await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Calendários atualizados."));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[0]).toBe("/api/escalas/feriados");
+    expect(request.mock.calls[1]?.[1]?.method).toBe("PUT");
+    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ expectedRevision: 8, settings: updated });
+  });
+
+  it("consulta os dois municípios em modo de somente leitura, sem ações de edição", async () => {
+    state.simulated = true;
+    const settings = emptyMunicipalHolidaySettings();
+    settings.ICARAIMA.holidayDates.push("2027-07-25");
+    settings.ICARAIMA.closedDates.push("2027-07-25");
+    request.mockResolvedValueOnce(Response.json({ revision: 3, settings, writesEnabled: false }));
+    button("Consultar calendários")?.onClick?.();
+    await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Somente consulta"));
+    input("Município do calendário", "ICARAIMA");
+    const html = renderToStaticMarkup(panel());
+    expect(html).toContain("25/07/2027");
+    expect(html).toContain("Fechamento cadastrado");
+    for (const label of ["Adicionar data", "Remover", "Salvar calendários da empresa"]) expect(button(label)).toBeUndefined();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("preserva a edição local e bloqueia repetição cega se a revisão mudou", async () => {
+    state.simulated = true;
+    const settings = emptyMunicipalHolidaySettings();
+    request.mockResolvedValueOnce(Response.json({ revision: 1, settings, writesEnabled: true }));
+    button("Consultar calendários")?.onClick?.();
+    await vi.waitFor(() => expect(button("Salvar calendários da empresa")).toBeDefined());
+    input("Data do ajuste", "2027-06-26");
+    button("Adicionar data")?.onClick?.();
+    request.mockResolvedValueOnce(Response.json({ error: { message: "A revisão mudou." } }, { status: 409 }));
+    button("Salvar calendários da empresa")?.onClick?.();
+    await vi.waitFor(() => expect(button("Recarregar configuração e descartar edição local")).toBeDefined());
+    expect(renderToStaticMarkup(panel())).toContain("26/06/2027");
+    expect(renderToStaticMarkup(panel())).toContain("A revisão mudou.");
+    button("Salvar calendários da empresa")?.onClick?.();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("remove somente um ajuste local e seu fechamento, preservando a outra cidade", () => {
+    const settings = { UMUARAMA: { holidayDates: ["2027-04-21"], closedDates: ["2027-04-21"] },
+      ICARAIMA: { holidayDates: ["2027-04-21"], closedDates: [] } };
+    expect(changeMunicipalHoliday(settings, "UMUARAMA", "2027-04-21", "remove")).toEqual({
+      settings: { UMUARAMA: { holidayDates: [], closedDates: [] }, ICARAIMA: settings.ICARAIMA },
+    });
+    expect(changeMunicipalHoliday(settings, "UMUARAMA", "2027-04-21", "add")).toHaveProperty("error");
+    expect(changeMunicipalHoliday(settings, "UMUARAMA", "2027-04-22", "close")).toHaveProperty("error");
+  });
+});

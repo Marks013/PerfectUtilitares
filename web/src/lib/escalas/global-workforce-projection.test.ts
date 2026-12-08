@@ -106,6 +106,45 @@ describe("projeção da base global no rascunho", () => {
     expect(workspace.input.employees[0].sex).toBeUndefined();
   });
 
+  it("inclui apenas o feriado fechado do novo cadastro na sincronização de dezembro sem alterar a grade existente", () => {
+    const savedDays = [off(23, true), work(24), absence(26)];
+    const { workspace, snapshot } = fixture(savedDays);
+    workspace.input.policy.calendarMode = "LOCAL";
+    workspace.input.policy.holidayDates = [day(16), day(25)]; // A filial permanece aberta no dia 16.
+    workspace.input.policy.closedDates = [day(25)];
+    workspace.input.policy.paidHolidayDates = [day(25)];
+    workspace.input.policy.limitContinuousWorkBlocks = false;
+    const admission = { ...snapshot.people[0].employee, id: "novo", registration: "0012", activeFrom: day(10) };
+    const laterAdmission = { ...admission, id: "posterior", registration: "0013", activeFrom: day(26) };
+    snapshot.people.push({ branchCode: "01", dismissedFrom: null, employee: admission },
+      { branchCode: "01", dismissedFrom: null, employee: laterAdmission });
+    snapshot.absences.push({ registration: admission.registration, startDate: day(24), endDate: day(26), source: "FPHI105" });
+
+    const options = { preserveSavedWorkClocks: true };
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, options);
+    expect(projected.input.assignments.slice(0, savedDays.length)).toEqual(savedDays);
+    expect(projected.input.assignments.slice(savedDays.length)).toMatchObject([
+      { employeeId: admission.id, date: day(24), kind: "ABSENCE" },
+      { employeeId: admission.id, date: day(26), kind: "ABSENCE" },
+      { employeeId: admission.id, date: day(25), kind: "HOLIDAY" },
+    ]);
+    expect(projected.managedAbsenceKeys).toEqual(new Set([`${admission.id}\0${day(24)}`, `${admission.id}\0${day(26)}`]));
+    expect(projected.input.needsRegeneration).toBe(true);
+    expect(workspace.input.assignments).toEqual(savedDays);
+    expect(projected.input.policy).toEqual(workspace.input.policy);
+    expect(materializeEscalaWorkforceDraft(workspace, snapshot).input.assignments).not.toContainEqual(
+      expect.objectContaining({ kind: "HOLIDAY" }),
+    );
+    const cropped = { ...workspace, input: { ...workspace.input, scheduleWorkbookDates: [day(24), day(26)] } };
+    expect(materializeEscalaWorkforceDraft(cropped, snapshot, undefined, undefined, options).input.assignments).not.toContainEqual(
+      expect.objectContaining({ kind: "HOLIDAY" }),
+    );
+    const unconfirmed = { ...workspace, input: { ...workspace.input, policy: { ...workspace.input.policy, paidHolidayDates: [] } } };
+    expect(materializeEscalaWorkforceDraft(unconfirmed, snapshot, undefined, undefined, options).input.assignments).not.toContainEqual(
+      expect.objectContaining({ kind: "HOLIDAY" }),
+    );
+  });
+
   it("não projeta outras filiais nem materializa uma filial sem origem confirmada", () => {
     const { workspace, snapshot } = fixture();
     snapshot.people.push({

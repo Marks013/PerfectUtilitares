@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyTurnoSwap, previewTurnoSwap } from "./shift-catalog/swap";
 import type { EscalaInput } from "./types";
-import { createEscala, createEscalaApproved, createEscalaMonth, addEscalaEmployee, changeEscalaAbsence, rebaseEscalaApproval, generateEscala, getEscala, getEscalaForRead, listEscalas, parseEscalaInput, saveEscala, upgradeEscalaCalendar, recheckEscalaGeneration, validateEscalaOperational } from "./service";
+import { createEscala, createEscalaApproved, createEscalaMonth, addEscalaEmployee, changeEscalaAbsence, rebaseEscalaApproval, generateEscala, getEscala, getEscalaForOperationalReport, getEscalaForRead, listEscalas, parseEscalaInput, saveEscala, upgradeEscalaCalendar, recheckEscalaGeneration, validateEscalaOperational } from "./service";
 import { preserveLockedAssignments } from "./draft-save-policy";
 import { removeEscalaEmployee } from "./service";
 import { reopenEscalaPublication } from "./reopen-publication";
@@ -28,11 +28,11 @@ const mocks = vi.hoisted(() => ({
   workspace: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   revision: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() }, grants: { findUnique: vi.fn(), findMany: vi.fn() },
   audit: { create: vi.fn(), findFirst: vi.fn() }, importedTeam: { findUnique: vi.fn(), upsert: vi.fn() }, transaction: vi.fn(), solve: vi.fn(), peers: vi.fn(), advisory: vi.fn(), catalogEntry: vi.fn(),
-  policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(),
+  policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(), municipalHolidays: vi.fn(),
   solverSecretPath: undefined as string | undefined, solverSecretDescriptor: undefined as number | undefined,
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
-  escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, user: { findFirst: mocks.user },
+  escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user },
   escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, findMany: mocks.periodApprovals } } }));
 vi.mock("node:fs", async original => {
   const fs = await original<typeof import("node:fs")>();
@@ -119,18 +119,79 @@ beforeEach(() => {
   mocks.revision.findMany.mockResolvedValue([]);
   mocks.grants.findMany.mockResolvedValue([]);
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-service-proposal-test-material-00000");
+  vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "0");
   mocks.policy.mockResolvedValue({ tenantId: "company-a", mode: "SCOPED", version: 1 });
   mocks.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: where.tenantId, status: "ACTIVE", role: where.id === "operator-a" ? "OPERATOR" : "ADMIN" }));
   mocks.peers.mockResolvedValue([]);
   mocks.workforce.mockResolvedValue(null);
+  mocks.municipalHolidays.mockResolvedValue(null);
   mocks.advisory.mockResolvedValue(1);
   mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: mocks.peers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
-    escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
+    escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
     escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval }, $queryRaw: vi.fn() }));
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("canonical scheduling branch service", () => {
+  it("reads a published holiday snapshot without consulting newer shared settings", async () => {
+    const published = input();
+    published.policy.holidayDates = ["2026-10-30"];
+    useCurrent(published, "PUBLISHED");
+    mocks.municipalHolidays.mockResolvedValue({ revision: 2, snapshot: {
+      UMUARAMA: { holidayDates: [], closedDates: [] },
+      ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: [] },
+    } });
+    expect((await getEscala(actor, "w1", 1)).input.policy.holidayDates).toEqual(["2026-10-30"]);
+    expect(mocks.municipalHolidays).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
+  it.each([["01", "2026-10-30", "2026-10-31"], ["02", "2026-10-31", "2026-10-30"]])("saves new drafts with only the shared calendar of branch %s", async (branchCode, retained, otherCity) => {
+    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "1");
+    const value = { ...input(), branchCode };
+    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
+      UMUARAMA: { holidayDates: ["2026-10-30"], closedDates: [] },
+      ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: [] },
+    } });
+    const saved = await createEscala(actor, value);
+    expect(saved.input.policy.holidayDates).toContain(retained);
+    expect(saved.input.policy.holidayDates).not.toContain(otherCity);
+    expect(value.policy.holidayDates).not.toContain(retained);
+    expect(mocks.municipalHolidays).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: actor.tenantId } }));
+  });
+  it.each(["ICARAIMA", "UMUARAMA"] as const)("rechecks a signed proposal after the %s calendar changes", async municipality => {
+    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "1");
+    const value = { ...input(), generationMode: "HOURS_ONLY" as const, assignments: [], demands: [] };
+    useCurrent(value);
+    const proposal = await generateEscala(actor, "w1", 1);
+    expect(proposal.proposalProof).toEqual(expect.any(String));
+    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
+      UMUARAMA: { holidayDates: municipality === "UMUARAMA" ? ["2026-10-29"] : [], closedDates: [] },
+      ICARAIMA: { holidayDates: municipality === "ICARAIMA" ? ["2026-10-29"] : [], closedDates: [] },
+    } });
+    const apply = saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
+    if (municipality === "ICARAIMA") {
+      await expect(apply).rejects.toMatchObject({ code: "ESCALA_MUNICIPAL_CALENDAR_CHANGED", status: 409 });
+      expect(mocks.revision.create).not.toHaveBeenCalled();
+    } else {
+      await expect(apply).resolves.toMatchObject({ revision: 2 });
+    }
+  });
+
+  it("blocks generation with affected municipal dates while paused without touching the saved schedule", async () => {
+    const saved = input();
+    useCurrent(saved);
+    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
+      UMUARAMA: { holidayDates: [], closedDates: [] },
+      ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: ["2026-10-31"] },
+    } });
+    await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_HOLIDAY_SETTINGS_PAUSED", status: 409 });
+    expect(mocks.solve).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+    expect((await getEscala(actor, "w1", 1)).input.policy.holidayDates).toEqual(saved.policy.holidayDates);
+  });
+
   it("freezes generic edits to a published revision", async () => {
     const published = input();
     useCurrent(published, "PUBLISHED");
@@ -1072,6 +1133,26 @@ describe("Escalas revision service", () => {
     expect((await listEscalas(actor)).map(workspace => workspace.id)).toEqual([draft.id, publishedWithoutApproval.id, approved.id]);
     await expect(getEscala(actor, draft.id)).resolves.toMatchObject({ id: draft.id, revision: 3, approvedPolicyVersionId: null, canEdit: true });
   });
+  it("allows branch consultation of its unapproved archived publication but never reports a superseded draft", async () => {
+    const { scoped, baseline, session } = scopedSavedFixture();
+    mocks.workspace.findFirst.mockResolvedValue(row({ revision: 3, status: "DRAFT" }));
+    mocks.revision.findUnique.mockImplementation(async ({ where }) => {
+      const { revision } = where.tenantId_workspaceId_revision;
+      return revision > 3 ? null
+        : { ...version(baseline, revision, revision === 2 ? "PUBLISHED" : "DRAFT"), approvedPolicyVersionId: revision === 2 ? null : "approval" };
+    });
+    await expect(getEscala(scoped, "w1", 2)).resolves.toMatchObject({ revision: 2, status: "PUBLISHED", approvedPolicyVersionId: null, canEdit: false, canPublish: false });
+    await expect(getEscalaForOperationalReport(scoped, "w1", 2)).resolves.toMatchObject({ revision: 2, status: "PUBLISHED", input: baseline });
+    await expect(getEscalaForOperationalReport(scoped, "w1", 3)).resolves.toMatchObject({ revision: 3, status: "DRAFT" });
+    for (const revision of [1, 4]) await expect(getEscalaForOperationalReport(scoped, "w1", revision)).rejects
+      .toMatchObject({ status: 409, code: "ESCALA_INVALID_OPERATIONAL_SELECTION" });
+    await expect(saveEscala(scoped, "w1", 2, baseline)).rejects.toMatchObject({ status: 409, code: "ESCALA_STALE_REVISION" });
+    session.operator.branchGrants[0].branchCode = "07";
+    mocks.revision.findUnique.mockClear();
+    await expect(getEscalaForOperationalReport(scoped, "w1", 2)).rejects.toMatchObject({ status: 403, code: "ESCALA_BRANCH_FORBIDDEN" });
+    expect(mocks.revision.findUnique).not.toHaveBeenCalled();
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
   it("does not disclose a workspace belonging to another company", async () => {
     mocks.workspace.findFirst.mockResolvedValue(null);
     await expect(getEscala(actor, "foreign-id")).rejects.toMatchObject({ status: 404 });
@@ -1925,6 +2006,52 @@ function scopedSavedFixture(withDemands = false, baseline = input()) {
   return { scoped, baseline, approval, session };
 }
 
+describe("closed holiday completion without regeneration", () => {
+  const christmas = "2026-12-25";
+  const newAssignment = { employeeId: "e1", date: christmas, kind: "HOLIDAY" as const };
+  function savedDecember() {
+    const seed = newInput("02", "Filial sintética", "2026-12", 42);
+    seed.policy = { ...seed.policy, holidayDates: ["2026-12-24", christmas], closedDates: [christmas], paidHolidayDates: [christmas] };
+    seed.employees = [{ ...input().employees[0], activeFrom: "2026-12-01", shiftIds: [seed.shifts[0].id] }];
+    const saved = scopedSavedFixture(false, seed);
+    seed.assignments = [
+      { employeeId: "e1", date: "2026-12-07", kind: "OFF", locked: true },
+      { employeeId: "e1", date: "2026-12-08", kind: "WORK", shiftId: seed.shifts[0].id, locked: false },
+      { employeeId: "e1", date: "2026-12-09", kind: "ABSENCE", absenceSource: "MANUAL" },
+    ];
+    return saved;
+  }
+
+  it("validates and saves only the closed holiday with the same approval and manual decisions", async () => {
+    const { scoped, baseline } = savedDecember();
+    const submitted = { ...baseline, assignments: [...baseline.assignments, newAssignment] };
+    const validation = await validateEscalaOperational(scoped, "w1", 1, submitted);
+    expect(validation.issues).not.toContainEqual(expect.objectContaining({ code: "HOLIDAY_INVALID" }));
+    const saved = await saveEscala(scoped, "w1", 1, submitted);
+    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval" });
+    expect(saved.input.assignments).toEqual([...baseline.assignments, newAssignment]);
+    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ input: saved.input }) });
+    expect(mocks.audit.create).toHaveBeenCalledWith({ data: expect.objectContaining({ metadata: expect.objectContaining({ filledClosedHolidays: 1 }) }) });
+    expect(mocks.solve).not.toHaveBeenCalled();
+  });
+
+  it("does not allow the convenience action to bypass the authorization to edit the roster", async () => {
+    const { scoped, baseline, session } = savedDecember();
+    const { branchGrants } = session.operator;
+    branchGrants[0].capabilities = branchGrants[0].capabilities.filter(action => action !== "schedule.apply");
+    const submitted = { ...baseline, assignments: [...baseline.assignments, newAssignment] };
+    await expect(saveEscala(scoped, "w1", 1, submitted)).rejects.toMatchObject({ status: 403 });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects the same action for a holiday without a store closure", async () => {
+    const { scoped, baseline } = savedDecember();
+    const submitted = { ...baseline, assignments: [...baseline.assignments, { ...newAssignment, date: "2026-12-24" }] };
+    await expect(saveEscala(scoped, "w1", 1, submitted)).rejects.toMatchObject({ code: "ESCALA_MANUAL_HOLIDAY" });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+});
+
 describe("personal rest settings in a branch draft", () => {
   const fixed = (value: EscalaInput) => parseEscalaInput({ ...value,
     employees: [withFixedRestSlots(value.employees[0], [{ weekday: 1, enabled: true }, { weekday: 3, enabled: true }])],
@@ -2624,6 +2751,37 @@ describe("account grant revalidation on save", () => {
   });
 });
 describe("approved operational write boundary", () => {
+  it.each([false, true])("applies a newly projected holiday only when recognized by the server (forged=%s)", async forged => {
+    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "1");
+    const holiday = "2026-05-01", eve = "2026-04-30";
+    const baseline = period("2026-04-27");
+    baseline.policy.calendarMode = "MANUAL";
+    const assignments: EscalaInput["assignments"] = baseline.assignments.map(day => {
+      if (day.date === holiday || (forged && day.date === eve)) return { employeeId: day.employeeId, date: day.date, kind: "HOLIDAY" };
+      if (day.date === eve) return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
+      if (day.date === "2026-05-02") return { ...day, kind: "WORK", shiftId: "day", locked: false };
+      return { ...day, locked: false };
+    });
+    baseline.assignments = baseline.assignments.filter(day => day.date !== holiday && day.date !== eve);
+    const { scoped } = scopedSavedFixture(false, baseline);
+    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
+      UMUARAMA: { holidayDates: [], closedDates: [] },
+      ICARAIMA: { holidayDates: [holiday], closedDates: [holiday] },
+    } });
+    mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments, wallTimeSeconds: 0.1, message: "Synthetic" });
+    const operation = generateEscala(scoped, "w1", 1);
+    if (forged) {
+      await expect(operation).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
+      expect(mocks.revision.create).not.toHaveBeenCalled();
+      return;
+    }
+    const proposal = await operation;
+    expect(proposal.proposalProof).toBeTypeOf("string");
+    expect(proposal.proposalInput.assignments).toContainEqual({ employeeId: "e1", date: holiday, kind: "HOLIDAY" });
+    expect((await saveEscala(scoped, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof })).revision).toBe(2);
+    expect(mocks.revision.create).toHaveBeenCalledOnce();
+  });
+
   it("sends the authorized manual clock to the solver without enforcing an unused longer reference", async () => {
     let value = input();
     value.branchCode = "08"; value.branchName = "Loja de teste";

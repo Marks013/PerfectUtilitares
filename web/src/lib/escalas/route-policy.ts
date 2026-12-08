@@ -6,7 +6,7 @@ export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report",
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
-  "/api/escalas/workforce",
+  "/api/escalas/workforce", "/api/escalas/feriados",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -184,6 +184,12 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     if (typeof request.action !== "string" || !["CREATE_PERSON", "UPDATE_PERSON", "SET_ABSENCE", "REMOVE_ABSENCE", "SET_RETURN_DATE", "DISMISS_PERSON"].includes(request.action)) return denied("UNKNOWN_ACTION");
     return resource("workforce.edit", ["employee.manage"], "branch-context",
       ["canonical-resource", "current-revision", "authorization-recheck"]);
+  }
+  if (request.route === "/api/escalas/feriados") {
+    if (request.method === "GET") return resource("holiday-settings.read", ["settings.manage"], "tenant", ["administrator", "current-session"]);
+    if (request.method === "PUT") return resource("holiday-settings.write", ["settings.manage"], "tenant",
+      ["administrator", "current-revision", "authorization-recheck", "atomic-transaction"]);
+    return denied("UNKNOWN_METHOD");
   }
   if (request.route === "/api/escalas/turnos/opcoes") return request.method === "GET"
     ? resource("shift.catalog-options", ["workspace.read", "shift.manage"], "workspace",

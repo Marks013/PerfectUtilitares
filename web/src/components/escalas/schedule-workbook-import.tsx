@@ -276,6 +276,16 @@ function absenceConfirmation(item: ScheduleWorkbookAbsenceRequest, draft: Absenc
   if (validated.success) return validated.data;
 }
 
+function focusWorkbookHeading(heading: HTMLHeadingElement | null) {
+  const panel = heading?.closest("details");
+  if (!heading || !panel?.open || heading.closest("[hidden], [inert]")) return;
+  const { activeElement, body } = heading.ownerDocument;
+  // Async previews must not interrupt a control the user moved to while waiting.
+  if (activeElement && activeElement !== body && !panel.contains(activeElement)) return;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "center" });
+}
+
 function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange }: {
   requests: ScheduleWorkbookAbsenceRequest[];
   drafts: Record<string, AbsenceDraft>;
@@ -285,10 +295,10 @@ function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange 
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, []);
+  useEffect(() => { focusWorkbookHeading(heading.current); }, []);
   return <section className={styles.workbookPreview} aria-labelledby={headingId}>
     <div>
-      <h3 id={headingId} ref={heading} tabIndex={-1} className={styles.sectionTitle}>Novos afastamentos na planilha</h3>
+      <h3 id={headingId} ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Novos afastamentos na planilha</h3>
       <p className={styles.muted}>{reviewed
         ? "Os dados conferidos serão salvos ao aplicar. Se mudar algum campo, confira a planilha novamente."
         : "Preencha o motivo e a previsão de retorno de cada afastamento. Depois selecione Conferir mudanças."}</p>
@@ -334,6 +344,7 @@ function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange 
 export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props) {
   const id = useId();
   const request = useRef<AbortController | null>(null);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
   const [file, setFile] = useState<File>();
   const [preview, setPreview] = useState<ScheduleWorkbookPreview>();
   const [confirmed, setConfirmed] = useState(false);
@@ -353,6 +364,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
   const errorId = `${id}-error`;
   const previewTitleId = `${id}-preview-title`;
   useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => { if (preview) focusWorkbookHeading(previewHeading.current); }, [preview]);
 
   function editAbsence(item: ScheduleWorkbookAbsenceRequest, patch: Partial<AbsenceDraft>) {
     const key = absenceKey(item);
@@ -486,7 +498,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       {!preview && absenceReview && <WorkbookRosterNotices absences={absenceReview.warnings} missingPeople={absenceReview.missingPeople} />}
       {preview && <section className={styles.workbookPreview} aria-labelledby={previewTitleId}>
         <div>
-          <h3 id={previewTitleId} className={styles.sectionTitle}>Prévia da importação</h3>
+          <h3 id={previewTitleId} ref={previewHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Prévia da importação</h3>
           <WorkbookPreviewPeriod dateRanges={preview.dateRanges} legacyPrefix={preview.legacyPrefix} singleRestTransition={preview.singleRestTransition} />
         </div>
         <dl className={styles.workbookCounts}>

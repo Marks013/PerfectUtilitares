@@ -221,7 +221,26 @@ describe("publication accessibility guidance", () => {
     const published = render({ workspace: frozen });
     expect(published).not.toContain("Atualizar somente o necessário");
     expect(published).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
-    expect(render({ workspace: frozen, outdated: true })).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
+    expect(render({ workspace: frozen, outdated: true })).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
+  });
+
+  it("guides a branch operator who can export but cannot update the draft team", () => {
+    const workspace = fixture();
+    workspace.workforce = { needsSync: true };
+    const access: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.read", "export.schedule.pdf"] }],
+    };
+    const html = render({ workspace, access });
+    expect(html).toContain("Peça a alguém com permissão para atualizar a equipe deste rascunho.");
+    expect(html).not.toContain('href="#escala-workforce-sync"');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
+    workspace.workforce = { needsSync: false };
+    const pending = render({ workspace, access, dirty: true });
+    expect(pending).toContain("Seu acesso não permite salvar estas alterações.");
+    expect(pending).not.toContain("o salvamento será confirmado");
+    expect(pending).toMatch(/<button[^>]*disabled=""[^>]*>Gerar PDF<\/button>/);
+    expect(render({ workspace, access })).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
+    expect(render({ workspace, dirty: true })).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
   });
 
   it.each([true, false])("offers a marked draft PDF with a weekly hours error regardless of the regeneration flag (%s)", needsRegeneration => {

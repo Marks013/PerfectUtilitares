@@ -57,8 +57,11 @@ export function CoverageTimeline({ input, review }: { input: EscalaInput; review
         <figcaption className={styles.timelineLegend}><span>Barras: pessoas trabalhando</span><span>Linha contínua: mínimo informado</span><span>Linha tracejada: estimativa automática, não garantia</span></figcaption>
       </figure>
       <Field label="Faixa de horário e colaboradores">{id => <select id={id} className={controlClass} value={selected?.start ?? ""} onChange={event => setSelectedStart(Number(event.target.value))}>{timeline.map(slice => <option key={slice.start} value={slice.start}>{escalaDuration(slice.start)}–{escalaDuration(slice.end)} · {slice.present} trabalhando{slice.minimum ? " · mínimo " + slice.minimum : ""}{slice.estimate ? " · estimativa " + slice.estimate : ""}{slice.present === 0 ? " · sem presença" : ""}</option>)}</select>}</Field>
-      {selected && <div aria-live="polite" aria-atomic="true" className={styles.stackSmall}>
-        <h3 className={styles.sectionTitle}>{escalaDuration(selected.start)}–{escalaDuration(selected.end)}: {selected.present} trabalhando</h3>
+      {selected && <div className={styles.stackSmall}>
+        <h3 className={styles.sectionTitle}><span role="status" aria-atomic="true">
+          <span className="sr-only">{sector} · {escalaDateLabel(date)} · </span>
+          {escalaDuration(selected.start)}–{escalaDuration(selected.end)}: {selected.present} trabalhando
+        </span></h3>
         {!selected.people.length ? <p className={styles.muted}>Nenhum colaborador com trabalho efetivo nesta faixa.</p> : <ul className={styles.stackSmall}>{selected.people.map(person => <li key={person.id}><strong>{person.registration} — {person.name}</strong> — {person.role}<span className="block">Horário proposto: {schedules.get(person.id)?.schedule}. Intervalo: {schedules.get(person.id)?.interval}.</span>{/gerent|encarregad|supervisor|lider|líder/i.test(person.role) ? " · liderança identificada, sem substituição automática de outras funções" : ""}</li>)}</ul>}
       </div>}
       <details className={styles.disclosure}><summary className={styles.disclosureTrigger}>Consultar todas as faixas e transições</summary>

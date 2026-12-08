@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyTurnoSwap, previewTurnoSwap } from "./swap";
 import type { EscalaAssignment, EscalaInput } from "../types";
 import { assertEscalaOperationalInput } from "../operational-input-policy";
@@ -6,11 +6,12 @@ import { escalaInputSchema } from "../schema";
 import { buildEscalaSchedule } from "../presentation";
 vi.mock("../access", async original => ({ ...await original<typeof import("../access")>(), requireEscalaCapability: async () => undefined }));
 
-const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn() }));
+const state = vi.hoisted(() => ({ get: vi.fn(), parse: vi.fn(), save: vi.fn(), approval: vi.fn(), entry: vi.fn(), oldCode: vi.fn(), validate: vi.fn(), validator: vi.fn() }));
 vi.mock("../service", () => ({ getEscala: state.get, parseEscalaInput: state.parse, saveEscala: state.save }));
 vi.mock("../approved-policy-service", () => ({ loadEscalaApproval: state.approval }));
 vi.mock("../validation", () => ({ validateEscala: state.validate }));
 vi.mock("./catalog", () => ({ getActiveTurnoCatalogEntry: state.entry, findTurnoCatalogCode: state.oldCode }));
+vi.mock("./validator-registered-clocks", () => ({ getValidatorTurnoClock: state.validator }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const request = {
@@ -53,9 +54,68 @@ beforeEach(() => {
   state.get.mockResolvedValue(current());
   state.entry.mockResolvedValue({ code: 1500, markings: ["09:00", "13:00", "14:00", "18:00"], name: "09:00 13:00 14:00 18:00" });
   state.oldCode.mockResolvedValue(null);
+  state.validator.mockResolvedValue(null);
   state.validate.mockReturnValue({ valid: true, issues: [] });
   state.parse.mockImplementation(value => value);
   state.save.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
+});
+
+describe("validator reuse for a reduced journey", () => {
+  beforeEach(() => vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "1"));
+  afterEach(() => vi.unstubAllEnvs());
+  const command = { ...request, catalogCode: 1200 };
+  const entry = { code: 1200, markings: ["09:00", "12:00", "12:15", "15:15"], name: "Jornada reduzida", fromValidator: true };
+  const source = { report: "FPRE136", code: "X", description: "Short", weekday: "07:00-11:00 / 12:00-14:00", saturday: "07:00-11:00" };
+  function reduced(assignments: EscalaAssignment[]) {
+    const value = current(source, assignments);
+    value.input.shifts[0].segments[2].end = 900;
+    return value;
+  }
+
+  it("applies the existing code, leaves rests and absences intact, and passes the server recheck intent", async () => {
+    const days = [
+      { employeeId: "e1", date: "2026-12-01", kind: "WORK", shiftId: "old" },
+      { employeeId: "e1", date: "2026-12-02", kind: "OFF", locked: true },
+      { employeeId: "e1", date: "2026-12-03", kind: "ABSENCE", locked: true },
+      { employeeId: "e1", date: "2026-12-04", kind: "HOLIDAY", locked: true },
+    ] satisfies EscalaAssignment[];
+    state.get.mockResolvedValue(reduced(days));
+    state.validator.mockResolvedValue(entry);
+    state.parse.mockImplementation(input => escalaInputSchema.parse(input));
+    const preview = await previewTurnoSwap(actor, command);
+    expect(preview).toMatchObject({ canApply: true, target: entry, affected: [{ date: days[0].date, nextCatalogCode: 1200 }] });
+    await applyTurnoSwap(actor, { ...command, previewId: preview.previewId, confirm: true });
+    expect(state.entry).not.toHaveBeenCalled();
+    expect(state.save.mock.lastCall?.[3]).toMatchObject({
+      assignments: [{ ...days[0], shiftId: "validator-1200" }, ...days.slice(1)],
+      employees: [{ sourceSchedule: source, manualShiftOverrides: [{ catalogCode: 1200, shiftId: "validator-1200", markings: entry.markings }] }],
+    });
+    expect(state.save.mock.lastCall?.[5]).toEqual({ catalogIntent: true, assignedValidatorClock: { employeeId: "e1", code: 1200, markings: entry.markings } });
+  });
+
+  it("rejects a forged code for a normal journey, wrong duration, and changed marks after the preview", async () => {
+    await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_VALIDATOR_REDUCED_ONLY" });
+    expect(state.validator).not.toHaveBeenCalled();
+    state.get.mockResolvedValue(reduced([]));
+    state.validator.mockResolvedValue({ ...entry, markings: ["09:00", "12:00", "12:15", "15:20"] });
+    await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_VALIDATOR_DURATION" });
+    state.validator.mockResolvedValue(entry);
+    const preview = await previewTurnoSwap(actor, command);
+    state.validator.mockResolvedValue({ ...entry, markings: ["10:00", "13:00", "13:15", "16:15"] });
+    await expect(applyTurnoSwap(actor, { ...command, previewId: preview.previewId, confirm: true })).rejects.toMatchObject({ code: "TURNO_PREVIEW_STALE" });
+    expect(state.save).not.toHaveBeenCalled();
+  });
+
+  it("keeps work locked and does not apply the Validator change on a published schedule", async () => {
+    const draft = reduced([{ employeeId: "e1", date: "2026-12-01", kind: "WORK", shiftId: "old", locked: true }]);
+    state.get.mockResolvedValue(draft);
+    state.validator.mockResolvedValue(entry);
+    expect(await previewTurnoSwap(actor, command)).toMatchObject({
+      preserved: [{ date: "2026-12-01", reason: "LOCKED" }], affected: [], canApply: false,
+    });
+    state.get.mockResolvedValue({ ...draft, status: "PUBLISHED" });
+    await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_PUBLISHED_IMMUTABLE" });
+  });
 });
 
 it("assigns a global code that is not in the approved branch clocks, preserving attendance and provenance", async () => {

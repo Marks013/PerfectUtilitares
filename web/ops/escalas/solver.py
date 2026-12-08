@@ -553,6 +553,10 @@ def _solve(data, control=None, started=None):
         changed = []
         reference_shifts = person["shiftIds"]
         fixed_import = person.get("fixedImportedShiftId")
+        # A duration marker alone is only a simulation hint. Outside simulation
+        # it must agree with the person's actual fixed clock.
+        confirmed_reduced = (fixed_import in reference_shifts and fixed_import in metrics
+                             and metrics[fixed_import][0] == person.get("simulationDailyMinutes"))
         manual_by_date = person.get("manualShiftByDate", {})
         preserved_period = _preserved_fpre136_work_period(person, shifts.get(fixed_import)) if fixed_import in reference_shifts else None
 
@@ -677,6 +681,8 @@ def _solve(data, control=None, started=None):
             group = [d for d in week['dates'] if d in active[pid]]
             if group and all(day in workbook_history for day in group):
                 continue
+            weekly_target = effective_weekly_minutes(person, week['endDate'], policy["_simulation"],
+                                                     confirmed_reduced=confirmed_reduced)
             absences = [d for d in group if baseline.get((pid, d), {}).get("kind") == "ABSENCE"]
             holidays_in_group = {d for d in group if baseline.get((pid, d), {}).get('kind') == 'HOLIDAY'
                                  or d in paid_holidays and data.get('generationMode') != 'HOURS_ONLY'}
@@ -698,7 +704,7 @@ def _solve(data, control=None, started=None):
                 available_weekdays = [d for d in group if date.fromisoformat(d).weekday() < 5 and d not in unavailable]
                 if complete_week and len(available_weekdays) == 5 and not untimed:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
-                                    == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
+                                    == weekly_target), "WEEKLY_MINUTES")
             elif (complete_week or first_cutover_week) and not absences:
                 if single_rest_december_transition_week(policy, person, group, holidays_in_group,
                                                          mixed=week['startDate'] in mixed_days):
@@ -712,7 +718,7 @@ def _solve(data, control=None, started=None):
                     conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays)), "DAYS_WORKED")
                 if complete_week and not untimed and not closed_weekdays:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
-                                    == effective_weekly_minutes(person, week['endDate'], policy["_simulation"])), "WEEKLY_MINUTES")
+                                    == weekly_target), "WEEKLY_MINUTES")
             else:
                 conflicts.track(model.add(sum(work[pid, d] for d in group) <= max(0, 5 - len(boundary_work))), "DAYS_WORKED")
             if group and week['startDate'] in mixed_days:
@@ -722,8 +728,7 @@ def _solve(data, control=None, started=None):
                                               if s in mixed_long_shifts) <= max(0, 2 - boundary_long)), "WEEKLY_MINUTES")
             if not untimed:
                 conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
-                                <= max(0, min(effective_weekly_minutes(person, week['endDate'], policy["_simulation"]),
-                                              policy["weeklyLimit"] * 60) - boundary_minutes)), "WEEKLY_MINUTES")
+                                <= max(0, min(weekly_target, policy["weeklyLimit"] * 60) - boundary_minutes)), "WEEKLY_MINUTES")
         add_variable_rest_constraints(model, person, dates, off, baseline, policy, conflicts)
         rest_start = len(model.proto.constraints)
         _streaks(model, person, dates, work, off, boundary, active[pid], policy, baseline=baseline)

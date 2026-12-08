@@ -168,13 +168,17 @@ export function manualShiftIssues(input: EscalaInput, flexibleDays = false): Esc
         }
         // This clock is conditional WORK, never attendance. Non-work records stay intact.
         if (old && ["ABSENCE", "HOLIDAY", "OFF"].includes(old.kind)) continue;
+        if (reduced !== undefined && paid !== reduced) {
+          issue("MANUAL_SHIFT_WEEKLY_HOURS", `O novo horário soma ${escalaDuration(paid)}. Mude as marcações sem alterar a duração da jornada reduzida de ${escalaDuration(reduced)}.`, date, reduced);
+          continue;
+        }
         if (input.generationMode !== "HOURS_ONLY" && (!old || flexibleDays && !old.locked)) continue;
         if (!fitsStoreClosing(shift, closing)) issue("STORE_CLOSING_EXCEEDED", storeClosingIssueMessage(input, shift), date);
         const weeklyHours = effectiveWeeklyHours({ weeklyHours: hours }, addDays(weekStart(date, input), 6), input);
         const expected = weeklyHours * 12;
         const mixedWeek = !fixedForty && reduced === undefined && usesMixed42Week(input, person, date);
         const required = Math.min(expected, reduced ?? person.simulationDailyMinutes ?? Infinity);
-        const sixDays = !mixedWeek && paid !== required && required * 5 % 6 === 0 && choice.continues !== true
+        const sixDays = reduced === undefined && !mixedWeek && paid !== required && required * 5 % 6 === 0 && choice.continues !== true
           && transitionDays.includes(choice.effectiveFrom) && transitionDays.includes(choice.effectiveUntil)
           && canUseSingleRestDecemberWeek(input, person, transitionDays, day => {
             const kind = assignments?.get(`${person.id}\0${day}`)?.kind;
