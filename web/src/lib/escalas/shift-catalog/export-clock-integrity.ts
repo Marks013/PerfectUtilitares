@@ -1,4 +1,5 @@
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "../types";
+import { dayOfWeek } from "../dates";
 import { shortFpre136Minutes } from "../eligibility";
 import type { TurnoClockMarks } from "./contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, readTurnoClockMarks } from "./domain";
@@ -28,14 +29,17 @@ export function readImportedClockMarks(value: string): TurnoClockMarks | null {
     ? [...marks.slice(2), "00:00", "00:00"] : marks).join(" "));
 }
 
-export function matchesImportedClockMarks(person: EscalaEmployee, marks: TurnoClockMarks): boolean {
+export function matchesImportedClockMarks(person: EscalaEmployee, marks: TurnoClockMarks, workedDates: readonly string[]): boolean {
   const source = person.sourceSchedule;
   if (source?.report !== "FPRE136") return false;
   const key = markingKey(marks);
-  return [source.weekday, source.saturday].some(clock => {
-    const normalized = readImportedClockMarks(clock);
-    return normalized !== null && markingKey(normalized) === key;
-  });
+  const weekday = readImportedClockMarks(source.weekday);
+  const matchesWeekday = weekday !== null && markingKey(weekday) === key;
+  // A reference without saved WORK is the regular weekday clock, never a Saturday-only clock.
+  if (!workedDates.length) return matchesWeekday;
+  const saturday = readImportedClockMarks(source.saturday);
+  const matchesSaturday = saturday !== null && markingKey(saturday) === key;
+  return workedDates.every(date => dayOfWeek(date) === 5 ? matchesSaturday : matchesWeekday);
 }
 
 /** Guide a recorded partial journey to its own review; do not create a regular shift by inference. */

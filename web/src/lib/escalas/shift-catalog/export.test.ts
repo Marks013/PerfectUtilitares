@@ -109,20 +109,24 @@ describe("turn TXT manifest", () => {
     expect(result.periodSuffix).toBe("-21-a-20");
     expect(new TextDecoder().decode(result.bytes)).toBe("0007,07:00,11:00,12:00,16:00\r\n0008,08:00,12:00,14:00,18:24\r\n");
   });
-  it("omits an already registered 05:50 clock from older manifests and invalidates its download if eligibility changes", async () => {
+  it.each([
+    { label: "05:50", firstOut: 600, secondIn: 615, secondOut: 785, markings: "07:00 10:00 10:15 13:05" },
+    { label: "07:00", firstOut: 660, secondIn: 720, secondOut: 900, markings: "07:00 11:00 12:00 15:00" },
+    { label: "09:00", firstOut: 660, secondIn: 720, secondOut: 1020, markings: "07:00 11:00 12:00 17:00" },
+  ])("omits an already registered $label clock from older manifests and invalidates its download if eligibility changes", async ({ label, firstOut, secondIn, secondOut, markings }) => {
     const source = workspace();
-    source.input.shifts.push({ id: "s2", name: "05:50", segments: [
-      { start: 420, end: 600, kind: "WORK" }, { start: 600, end: 615, kind: "BREAK" },
-      { start: 615, end: 785, kind: "WORK" },
+    source.input.shifts.push({ id: "s2", name: label, segments: [
+      { start: 420, end: firstOut, kind: "WORK" }, { start: firstOut, end: secondIn, kind: "BREAK" },
+      { start: secondIn, end: secondOut, kind: "WORK" },
     ] });
     source.input.employees[0].shiftIds = ["s2"];
     const selected = [{ ...selections[0], employees: [{ ...selections[0].employees[0], localShiftId: "s2" }, selections[0].employees[1]] }];
     state.getEscala.mockResolvedValue(source);
     state.catalogFind.mockResolvedValue([
       { code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 },
-      { code: 1501, firstIn: 420, firstOut: 600, secondIn: 615, secondOut: 785 },
+      { code: 1501, firstIn: 420, firstOut, secondIn, secondOut },
     ]);
-    state.validator.mockResolvedValue([{ markings: "07:00 10:00 10:15 13:05", code: 1180 }]);
+    state.validator.mockResolvedValue([{ markings, code: 1180 }]);
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: selected });
     expect(manifest).toMatchObject({ rowCount: 1, omissions: [{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }] });
     const output = await downloadTurnoExport(actor, manifest.manifestId, "TXT2", true);

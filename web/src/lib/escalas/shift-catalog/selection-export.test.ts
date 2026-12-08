@@ -177,8 +177,11 @@ describe("exact shift selections and HTTP files", () => {
     { minutes: 240, horario: "07:00 11:00", shiftId: "s2", codeText: "1198" },
     { minutes: 360, horario: "07:00 13:00", shiftId: "s2", codeText: "0993", start: 420 },
     { minutes: 360, horario: "13:00 19:00 00:00 00:00", shiftId: "s2", codeText: "0003", start: 780 },
+    { minutes: 420, horario: "07:00 11:00 12:00 15:00", shiftId: "s2", codeText: "0414" },
     { minutes: 440, horario: "07:00 11:00 12:00 15:20", shiftId: "s2", codeText: "1198" },
     { minutes: 480, horario: "07:00 11:00 12:00 16:00", shiftId: "s2", codeText: "1198" },
+    { minutes: 504, horario: "07:00 11:00 12:00 16:24", shiftId: "s2", codeText: "0855" },
+    { minutes: 540, horario: "07:00 11:00 12:00 17:00", shiftId: "s2", codeText: "0703" },
   ])("usa $codeText de $minutes minutos só no VÍNCULOS e reconfere antes de emitir", async ({ minutes, horario, shiftId, codeText, start }) => {
     const source = state.sources.get("w1")?.input as EscalaInput;
     if (start !== undefined) source.shifts[1].segments = [{ start, end: start + minutes, kind: "WORK" }];
@@ -190,6 +193,12 @@ describe("exact shift selections and HTTP files", () => {
     const command = request();
     command.members[0].localShiftId = shiftId;
     const normalized = [a, b, c, d].join(" ");
+    useCatalogRows(minutes === 504
+      ? [...rows, { code: 1503, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 984, archivedAt: null }] : rows);
+    if (minutes === 504) {
+      source.employees[0].manualShiftOverrides = [{ shiftId, catalogCode: 1503, markings: [a, b, c, d],
+        effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31" }];
+    }
     state.validator.mockResolvedValue([{ markings: normalized, code: Number(codeText) }]);
     const response = await POST(http(command));
     expect(response.status).toBe(201);
@@ -205,8 +214,38 @@ describe("exact shift selections and HTTP files", () => {
       expect(result.status).toBe(200);
       expect(await result.text()).not.toContain(`${codeText}${format === "CADASTRO" ? ";" : ","}`);
     }
+    if (minutes === 504) {
+      expect(await (await download(preview.manifestId, "CADASTRO")).text()).not.toContain("1503;");
+      expect(source.employees[0].manualShiftOverrides?.[0].catalogCode).toBe(1503);
+    }
     state.validator.mockResolvedValue([{ markings: normalized, code: 1197 }]);
     expect((await download(preview.manifestId, "VINCULOS")).status).toBe(409);
+  });
+  it.each([
+    { scope: "sem trabalho salvo", dates: [], weekday: "08:00-12:00", canLink: false },
+    { scope: "em dia útil", dates: ["2026-12-14"], weekday: "08:00-12:00", canLink: false },
+    { scope: "só no sábado", dates: ["2026-12-19"], weekday: "08:00-12:00", canLink: true },
+    { scope: "em dia útil e no sábado", dates: ["2026-12-14", "2026-12-19"], weekday: "08:00-12:00", canLink: false },
+    { scope: "quando ambos foram importados com a mesma marcação", dates: ["2026-12-14", "2026-12-19"], weekday: "07:00-11:00", canLink: true },
+  ])("confere a origem do código da folha $scope", async ({ dates, weekday, canLink }) => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].shiftIds = ["s2"];
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Origem sintética",
+      weekday, saturday: "07:00-11:00 / 00:00-00:00" };
+    source.assignments = dates.map(date => ({ employeeId: "e1", date, kind: "WORK", shiftId: "s2" }));
+    const command = request();
+    command.members[0].localShiftId = "s2";
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 993 }]);
+
+    const manifest = await createTurnoSelectionManifest(state.actor, command);
+    if (canLink) {
+      expect(manifest.omissions).toEqual([]);
+      expect(await (await download(manifest.manifestId, "VINCULOS")).text()).toBe("0007;0993\r\n7;1500\r\n");
+    } else {
+      expect(manifest.omissions).toMatchObject([{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }]);
+      expect((await download(manifest.manifestId, "VINCULOS")).status).toBe(409);
+      expect(await (await download(manifest.manifestId, "VINCULOS", true)).text()).toBe("7;1500\r\n");
+    }
   });
   it("emits a validator-only link without sealing or recording a first local catalog export", async () => {
     state.lifecycle = { sealedAt: null, firstIssuedAt: null };

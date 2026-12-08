@@ -35,27 +35,27 @@ export async function listValidatorTurnoClocks(duration: number, db: Database = 
   return rows.map(definition).filter(entry => turnoClockWorkMinutes(entry.markings).reduce((sum, minutes) => sum + minutes, 0) === duration);
 }
 
-export async function registeredValidatorClocks(clocks: readonly TurnoClockMarks[]): Promise<Map<string, ValidatorClock>> {
+export async function registeredValidatorClocks(clocks: readonly TurnoClockMarks[], context: "OPTIONS" | "EXPORT" = "OPTIONS"): Promise<Map<string, ValidatorClock>> {
   requirePayrollReferenceCutoverComplete();
-  return readPayrollClocks(clocks, true);
+  return readPayrollClocks(clocks, context);
 }
 
 /** Existing PDF/XLSX behavior: hide only registered reduced clocks. */
 export async function registeredReducedClockKeys(clocks: readonly TurnoClockMarks[]): Promise<Set<string>> {
-  return new Set((await readPayrollClocks(clocks, false)).keys());
+  return new Set((await readPayrollClocks(clocks, "REDUCED")).keys());
 }
 
-async function readPayrollClocks(clocks: readonly TurnoClockMarks[], integration: boolean): Promise<Map<string, ValidatorClock>> {
+async function readPayrollClocks(clocks: readonly TurnoClockMarks[], context: "OPTIONS" | "EXPORT" | "REDUCED"): Promise<Map<string, ValidatorClock>> {
   const candidates = new Set<string>();
   for (const marks of clocks) {
     const [first, second] = turnoClockWorkMinutes(marks), total = first + second;
-    if (total > 0 && (total <= 360 || integration && (total === 440 || total === 480))) candidates.add(marks.join(" "));
+    if (total > 0 && (context === "EXPORT" || total <= 360 || context === "OPTIONS" && (total === 440 || total === 480))) candidates.add(marks.join(" "));
   }
   if (candidates.size === 0) return new Map();
-  if (!integration) requirePayrollReferenceCutoverComplete();
+  if (context === "REDUCED") requirePayrollReferenceCutoverComplete();
   const entries = await prisma.escalaPayrollShiftReference.findMany({ where: { markings: { in: [...candidates] } }, select: columns });
   return new Map(entries.map(row => {
     const entry = definition(row);
-    return [markingKey(entry.markings), integration ? { code: entry.code, ...(entry.validatorCodeText ? { validatorCodeText: entry.validatorCodeText } : {}) } : {}];
+    return [markingKey(entry.markings), context === "REDUCED" ? {} : { code: entry.code, ...(entry.validatorCodeText ? { validatorCodeText: entry.validatorCodeText } : {}) }];
   }));
 }

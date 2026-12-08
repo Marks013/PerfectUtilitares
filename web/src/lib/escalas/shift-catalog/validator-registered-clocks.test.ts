@@ -32,6 +32,20 @@ describe("Escalas-owned payroll references", () => {
     expect(state.legacy).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { code: 414, marks: ["07:00", "11:00", "12:00", "15:00"] as const },
+    { code: 855, marks: ["08:00", "12:00", "13:00", "17:24"] as const },
+    { code: 703, marks: ["07:00", "11:00", "12:00", "17:00"] as const },
+  ])("reusa o código exato $code no TXT sem alterar as opções nem ocultá-lo nos relatórios", async ({ code, marks }) => {
+    state.findMany.mockResolvedValue([{ code, markings: marks.join(" "), linkOnly: true }]);
+    expect(await registeredValidatorClocks([marks])).toEqual(new Map());
+    expect(await registeredReducedClockKeys([marks])).toEqual(new Set());
+    expect(state.findMany).not.toHaveBeenCalled();
+    expect((await registeredValidatorClocks([marks], "EXPORT")).get(markingKey(marks))).toEqual({ code, validatorCodeText: String(code).padStart(4, "0") });
+    expect(state.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { markings: { in: [marks.join(" ")] } } }));
+    expect(state.legacy).not.toHaveBeenCalled();
+  });
+
   it("preserva o identificador da folha só para exportação e o exclui da consulta de horários elegíveis", async () => {
     const link = { ...morning, linkOnly: true };
     state.findUnique.mockResolvedValue(link);

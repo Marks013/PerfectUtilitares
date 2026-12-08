@@ -115,7 +115,7 @@ async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
     });
     for (const row of rows) codes.set([row.firstIn, row.firstOut, row.secondIn, row.secondOut].join("|"), row.code);
   }
-  return { codes, registered: await registeredValidatorClocks(geometry) };
+  return { codes, registered: await registeredValidatorClocks(geometry, "EXPORT") };
 }
 
 async function buildExportRows(actor: EscalaActor, month: number, year: number, selections: readonly TurnoExportSelection[]) {
