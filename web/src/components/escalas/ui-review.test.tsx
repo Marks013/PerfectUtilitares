@@ -108,7 +108,9 @@ describe("Escalas readable operational review", () => {
     expect(rules).toContain("limite antigo de 6 dias");
     expect(rules).toMatch(/Sequência máxima<\/dt><dd[^>]*>5 dias<\/dd>/);
     expect(rules).not.toContain('type="number"');
-    expect(rules).toContain("Feriados do período");
+    expect(rules).toContain('aria-label="Feriados e fechamentos"');
+    expect(rules).toContain("Feriados registrados neste planejamento");
+    expect(rules).toContain("Fechamentos específicos da filial fora de feriados");
     expect(input.policy.maxConsecutiveWorkDays).toBe(6);
     const shifts = renderToStaticMarkup(<Shifts input={input} disabled={false} onChange={vi.fn()} />);
     expect(shifts).toContain("Turnos disponíveis para a proposta");
