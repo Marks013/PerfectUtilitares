@@ -22,6 +22,7 @@ vi.mock("@/lib/prisma", () => {
     user: { findFirst: db.user },
     escalaWorkforce: { findUnique: db.find, updateMany: db.update },
     globalShiftCatalogEntry: { findUnique: db.catalogFind, findMany: db.catalogList, create: db.catalogCreate },
+    escalaPayrollShiftReference: { findFirst: async () => null },
     globalShiftCatalogSequence: { findUnique: db.sequenceRead, upsert: db.sequenceInit, update: db.sequenceUpdate },
     auditLog: { create: db.audit },
   };

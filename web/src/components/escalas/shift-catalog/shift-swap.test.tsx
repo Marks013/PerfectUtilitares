@@ -37,8 +37,8 @@ function render(access: EscalaClientAccess, initialDate?: string, closedSunday =
 describe("alteração de horário a partir de uma data", () => {
   it("distingue opções do Validador indisponíveis de uma busca sem correspondência", () => {
     const unavailable = renderToStaticMarkup(<ShiftSwapSearchFeedback validatorSearchAvailable={false} empty={false} searching={false} />);
-    expect(unavailable).toContain("ainda não estão liberados para troca");
-    expect(unavailable).toContain("A busca consulta o catálogo global");
+    expect(unavailable).toContain("códigos da folha estão pausadas");
+    expect(unavailable).toContain("A busca consulta os turnos próprios de Escalas");
     expect(unavailable).not.toContain("Nenhum turno encontrado");
     const noMatch = renderToStaticMarkup(<ShiftSwapSearchFeedback validatorSearchAvailable empty searching />);
     expect(noMatch).toContain("mesma duração da jornada");

@@ -90,7 +90,7 @@ describe("criação e preparo das próximas competências civis", () => {
 
 describe("herança mensal de um código do Validador", () => {
   beforeEach(() => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "1");
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0");
     vi.resetAllMocks();
     mocks.validator.mockResolvedValue(alternate);
     tx.$executeRaw.mockResolvedValue(0);
@@ -98,7 +98,7 @@ describe("herança mensal de um código do Validador", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it.each(["0", "1"])("herda a escolha persistida com flag %s, sem copiar presença nem usar catálogo 1500+", async flag => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", flag);
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", flag);
     const input = draft("2027-01");
     const result = await inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-12"));
     expect(result.employees[0].manualShiftOverrides).toEqual([{ catalogCode: 1160, shiftId: "validator-1160",
@@ -122,7 +122,7 @@ describe("herança mensal de um código do Validador", () => {
     ["changed-marks", "TURNO_VALIDATOR_CHANGED"],
     ["removed-code", "TURNO_VALIDATOR_CHANGED"],
   ] as const)("diagnostica vínculo incompatível com flag desligada: %s", async (scenario, code) => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
     const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
     if (scenario === "modified-registration") {
       const record = input.employees[0].sourceSchedule;
@@ -148,7 +148,7 @@ describe("herança mensal de um código do Validador", () => {
   });
 
   it("não herda de outra filial, de competência não adjacente nem sem aprovação nominal", async () => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
     const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
     await expect(inheritMonthlyCatalogClocks(db, actor, input, { ...previous, branchCode: "07" })).resolves.toBe(input);
     await expect(inheritMonthlyCatalogClocks(db, actor, input, previousWithValidatorClock("2026-11"))).resolves.toBe(input);
@@ -157,7 +157,7 @@ describe("herança mensal de um código do Validador", () => {
   });
 
   it.each(["explicit-default", "updated-fpre136"] as const)("preserva a nova base confirmada sem herdar o código anterior: %s", async scenario => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "0");
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "1");
     const input = draft("2027-01"), previous = previousWithValidatorClock("2026-12");
     for (const person of [input.employees[0], previous.employees[0]]) {
       person.originalShiftIds = [baseClock.id];

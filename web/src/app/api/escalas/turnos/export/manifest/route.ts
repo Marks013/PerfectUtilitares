@@ -14,6 +14,7 @@ import { escalaFailure, escalaJson } from "../../../http";
 import { createTurnoExportManifest } from "@/lib/escalas/shift-catalog/export";
 import { turnoSelectionManifestSchema } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { createTurnoSelectionManifest, finalizeTurnoSelection } from "@/lib/escalas/shift-catalog/selection-export";
+import { requirePayrollReferenceCutoverComplete } from "@/lib/escalas/shift-catalog/payroll-reference-cutover";
 
 export const runtime = "nodejs";
 const id = z.string().min(1).max(100);
@@ -44,6 +45,7 @@ export async function POST(request: Request) {
   if (!parsed.success && !selection.success && !finalize.success) return jsonError(400, "TURNO_INVALID_MANIFEST", "Informe o mês, os planejamentos e as referências de colaborador válidos.");
   try {
     await requireEscalaCapability(guard.actor, "export.integration");
+    requirePayrollReferenceCutoverComplete();
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-turnos-manifest", limit: 12, windowMs: 60_000 });
     if (limited) return limited;
     let manifest: Awaited<ReturnType<typeof createTurnoSelectionManifest>> | Awaited<ReturnType<typeof createTurnoExportManifest>>;

@@ -424,6 +424,14 @@ model GlobalShiftCatalogEntry {
   @@unique([firstIn, firstOut, secondIn, secondOut], map: "global_shift_catalog_clocks_key")
 }
 
+model EscalaPayrollShiftReference {
+  code      Int      @id
+  markings  String   @unique
+  source    String
+  linkOnly  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
 model TurnoExportManifest {
   id                        String   @id @default(cuid())
   tenantId                  String

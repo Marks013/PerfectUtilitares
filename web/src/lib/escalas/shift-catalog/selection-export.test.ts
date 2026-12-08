@@ -26,7 +26,7 @@ vi.mock("@/lib/prisma", () => {
   escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: state.workforce },
   globalShiftCatalogEntry: { findMany: state.catalog, count: state.count }, turnoExportManifest: { create: state.create, findFirst: state.read },
-  codigoJornada: { findMany: state.validator },
+  escalaPayrollShiftReference: { findMany: state.validator },
   globalShiftCatalogSequence: { findUnique: async () => ({ ...state.lifecycle }),
     updateMany: async ({ where, data }: { where: Partial<typeof state.lifecycle>; data: Partial<typeof state.lifecycle> }) => {
       if ("sealedAt" in where && where.sealedAt !== state.lifecycle.sealedAt
@@ -154,17 +154,17 @@ describe("exact shift selections and HTTP files", () => {
     expect(await usedResponse.json()).toMatchObject({ rows: [{ code: 1500 }], counts: { found: 1 } });
     expect((await POST(http({ ...used, codes: [1501] }))).status).toBe(400);
   });
-  it.each(["07:00 11:00", "07:00 11:00 00:00 00:00"])("omits an employee clock registered as %s and emits the other rows", async horariosNormalizado => {
+  it("omits a payroll clock that is not the employee's confirmed reference and emits the other rows", async () => {
     const source = state.sources.get("w1")?.input as EscalaInput;
     source.employees[0].shiftIds = ["s2"];
     const command = request();
     command.members[0].localShiftId = "s2";
-    state.validator.mockResolvedValue([{ horariosNormalizado }]);
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const response = await POST(http(command));
     expect(response.status).toBe(201);
     const manifest = await response.json();
     expect(state.validator).toHaveBeenCalledWith(expect.objectContaining({
-      where: { horariosNormalizado: { in: expect.arrayContaining(["07:00 11:00 00:00 00:00", "07:00 11:00"]) } },
+      where: { markings: { in: expect.arrayContaining(["07:00 11:00 00:00 00:00"]) } },
     }));
     expect(confirmManifest(manifest, command).omissions).toMatchObject([{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }]);
     expect(await (await download(manifest.manifestId, "TXT1", true)).text()).toBe("7,08:00,12:00,13:00,17:00\r\n");
@@ -189,7 +189,8 @@ describe("exact shift selections and HTTP files", () => {
       weekday: `${a}-${b} / ${c}-${d}`, saturday: "00:00-00:00 / 00:00-00:00" };
     const command = request();
     command.members[0].localShiftId = shiftId;
-    state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: codeText }]);
+    const normalized = [a, b, c, d].join(" ");
+    state.validator.mockResolvedValue([{ markings: normalized, code: Number(codeText) }]);
     const response = await POST(http(command));
     expect(response.status).toBe(201);
     const preview = confirmManifest(await response.json(), command);
@@ -204,20 +205,8 @@ describe("exact shift selections and HTTP files", () => {
       expect(result.status).toBe(200);
       expect(await result.text()).not.toContain(`${codeText}${format === "CADASTRO" ? ";" : ","}`);
     }
-    state.validator.mockResolvedValue([{ horariosNormalizado: horario, codigo: "1197" }]);
+    state.validator.mockResolvedValue([{ markings: normalized, code: 1197 }]);
     expect((await download(preview.manifestId, "VINCULOS")).status).toBe(409);
-  });
-  it("does not reuse a validator code associated with another geometry outside the selection", async () => {
-    const source = state.sources.get("w1")?.input as EscalaInput;
-    source.employees[0].shiftIds = ["s2"];
-    const command = request();
-    command.members[0].localShiftId = "s2";
-    const match = { horariosNormalizado: "07:00 11:00", codigo: "1198" };
-    state.validator.mockImplementation(async ({ where }) => where.codigo ? [match, { ...match, horariosNormalizado: "08:00 12:00" }] : [match]);
-    const manifest = await createTurnoSelectionManifest(state.actor, command);
-    expect(manifest.rows).toMatchObject([{ registration: "7", code: 1500 }]);
-    expect(manifest.omissions).toMatchObject([{ employeeId: "e1", reason: "VALIDATOR_CODE_CONFLICT" }]);
-    expect((await download(manifest.manifestId, "VINCULOS")).status).toBe(409);
   });
   it("emits a validator-only link without sealing or recording a first local catalog export", async () => {
     state.lifecycle = { sealedAt: null, firstIssuedAt: null };
@@ -227,7 +216,7 @@ describe("exact shift selections and HTTP files", () => {
       weekday: "07:00-11:00", saturday: "00:00-00:00" };
     const command = request();
     command.members = [{ ...command.members[0], localShiftId: "s2" }];
-    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1198" }]);
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const manifest = await createTurnoSelectionManifest(state.actor, command);
     expect(manifest).not.toHaveProperty("catalogPreparation");
     expect(await (await download(manifest.manifestId, "VINCULOS")).text()).toBe("0007;1198\r\n");
@@ -246,7 +235,7 @@ describe("exact shift selections and HTTP files", () => {
     source.assignments = [{ employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s2" }];
     const command = request();
     command.members = [{ ...command.members[0], localShiftId: "s2" }];
-    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1198" }]);
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const notLinked = await createTurnoSelectionManifest(state.actor, command);
     expect(notLinked.rows).toEqual([]);
 
@@ -254,7 +243,7 @@ describe("exact shift selections and HTTP files", () => {
     const linked = confirmManifest(await (await POST(http(command))).json(), command);
     expect(linked.rows).toMatchObject([{ code: 1198, fromValidator: true }]);
     expect(await (await download(linked.manifestId, "VINCULOS")).text()).toBe("0007;1198\r\n");
-    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1197" }]);
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1197 }]);
     expect((await download(linked.manifestId, "VINCULOS")).status).toBe(409);
     const stale = await createTurnoSelectionManifest(state.actor, command);
     expect(stale.omissions).toMatchObject([{ reason: "VALIDATOR_CODE_CONFLICT" }]);
@@ -262,7 +251,7 @@ describe("exact shift selections and HTTP files", () => {
   it.each(["USED", "ALL"] as const)("omits registered reduced catalog clocks in %s while preserving selected normal clocks", async scope => {
     const source = state.sources.get("w1")?.input as EscalaInput;
     source.employees[0].shiftIds = ["s2"];
-    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 11:00" }]);
+    state.validator.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const command: TurnoSelectionManifestRequest = { selectionVersion: 2, mode: "CATALOG", scope, year: 2026, month: 12,
       sources: scope === "USED" ? [{ workspaceId: "w1", revision: 1 }] : [], filters: filters(), codes: [1500, 1501] };
     const manifest = await createTurnoSelectionManifest(state.actor, command);
@@ -697,9 +686,9 @@ describe("exact shift selections and HTTP files", () => {
     const manifest = confirmManifest(await (await POST(http(command))).json(), command);
     expect(manifest.rows).toEqual([]);
     expect(manifest.omissions).toMatchObject([{ employeeId: "e1", reason: "REDUCED_CLOCK_REVIEW" }]);
-    state.validator.mockResolvedValue([{ horariosNormalizado: "08:00 14:00" }]);
+    state.validator.mockResolvedValue([{ markings: "08:00 14:00 00:00 00:00", code: 1198 }]);
     const registered = await createTurnoSelectionManifest(state.actor, command);
-    expect(registered.omissions).toMatchObject([{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }]);
+    expect(registered.rows).toMatchObject([{ employeeId: "e1", code: 1198, fromValidator: true }]);
   });
   it("rejects stale sources, foreign members, references outside filters and empty selections", async () => {
     for (const value of [{ ...request(), sources: [{ workspaceId: "w1", revision: 2 }] }, { ...request(), members: [{ workspaceId: "foreign", employeeId: "e1", localShiftId: "s1" }] },

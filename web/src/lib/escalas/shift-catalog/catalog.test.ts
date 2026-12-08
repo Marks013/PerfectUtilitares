@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   getEscala: vi.fn(),
 }));
 const tx = {
+  escalaPayrollShiftReference: { findFirst: vi.fn(async (): Promise<{ code: number } | null> => null) },
   $executeRaw: vi.fn(async () => 0),
   $queryRaw: vi.fn(async (strings?: TemplateStringsArray) => {
     if (strings?.join("").includes('"EscalaWorkspace"')) {

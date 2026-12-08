@@ -6,6 +6,7 @@ import { fitsTurnoWorkBlockLimit, minutesClock, readTurnoClockMarks, TURNO_WORK_
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
 import { CatalogMaintenancePanel, readCatalogPreparationSeal } from "./catalog-maintenance-panel";
+import { PayrollReferencePanel } from "./payroll-reference-panel";
 import local from "./flow.module.css";
 import { catalogPost, catalogRequest } from "./client";
 import { useCatalogTask } from "./use-catalog-task";
@@ -161,6 +162,7 @@ export function CatalogManagement({ disabled, onChange }: { disabled: boolean; o
       setPending(null);
       onChange();
     }} />
+    <PayrollReferencePanel disabled={disabled} task={task} onChanged={onChange} />
     {task.busy && <p role="status">{task.busy}</p>}
   </>;
 }

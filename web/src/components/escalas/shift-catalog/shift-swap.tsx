@@ -78,10 +78,10 @@ export function ShiftSwapSearchFeedback({ validatorSearchAvailable, empty, searc
   validatorSearchAvailable?: boolean; empty: boolean; searching: boolean;
 }) {
   return <>
-    {validatorSearchAvailable === false && <p className={styles.muted}>Os horários do Validador ainda não estão liberados para troca. A busca consulta o catálogo global.</p>}
-    {validatorSearchAvailable === true && <p className={styles.muted}>A busca também consulta horários do Validador com a mesma duração da jornada.</p>}
+    {validatorSearchAvailable === false && <p className={styles.muted}>Novas escolhas de códigos da folha estão pausadas. A busca consulta os turnos próprios de Escalas.</p>}
+    {validatorSearchAvailable === true && <p className={styles.muted}>A busca também mostra horários da folha salvos em Escalas que têm a mesma duração da jornada.</p>}
     {empty && <p role="status">{searching ? "Nenhum turno encontrado. Tente outro código ou horário."
-      : validatorSearchAvailable ? "Não há turnos ativos no catálogo global nem horários de mesma duração disponíveis no Validador."
+      : validatorSearchAvailable ? "Escalas não tem turnos ativos nem horários da folha com essa duração."
         : "Não há turnos ativos no catálogo global."}</p>}
   </>;
 }
@@ -241,7 +241,7 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
           return <li key={choiceKey(entry)}><label className={styles.check}>
             <input type="radio" className={styles.checkInput} name={`permitted-${employee.id}`} disabled={!enabled || Boolean(task.busy) || Boolean(unavailable)}
               checked={selection === choiceKey(entry)} onChange={() => { setSelection(choiceKey(entry)); setPreview(null); }} />
-            <span>{entry.validatorCodeText ?? entry.code} · {shiftTimeLabel(entry.markings)}{entry.fromValidator && " · Validador de Jornadas"}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
+            <span>{entry.validatorCodeText ?? entry.code} · {shiftTimeLabel(entry.markings)}{entry.fromValidator && " · Código da folha"}{unavailable && <span className={`block ${styles.muted}`}>{unavailable}</span>}</span>
           </label></li>;
         })}</ul>
       </fieldset>}

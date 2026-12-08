@@ -151,6 +151,21 @@ test("one deploy consumes proof before config/build/up and preserves service rev
   assert.equal(f.events.some(event => event[0] === "npm"), false);
 });
 
+test("first payroll registry release requires cutover pause before building, even with a valid receipt", () => {
+  const f = releaseFixture();
+  const oldRevision = "e".repeat(40);
+  f.state.tuneConfig = config => { config.services.app.environment = { ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED: "0" }; };
+  const execute = (command, args, options) => {
+    if (command === "docker" && args[0] === "inspect" && args.at(-1) === "app" && args[args.indexOf("--format") + 1].startsWith("{{index")) return oldRevision;
+    if (command === "git" && args[0] === "ls-tree") return args[2] === revision ? args.at(-1) : "";
+    return f.execute(command, args, options);
+  };
+  assert.throws(() => releaseProduction("deploy", { ...f, execute }), /ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED=1/);
+  assert.ok(f.events.every(event => event[2] !== "build" && event[2] !== "up"));
+  f.state.tuneConfig = config => { config.services.app.environment = { ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED: "1" }; };
+  assert.doesNotThrow(() => releaseProduction("deploy", { ...f, execute }));
+});
+
 test("local PostgreSQL release applies the pinned migrator without pulling or recreating the database", () => {
   const f = releaseFixture();
   f.state.tuneConfig = config => { config.services.db.image = databaseImage; };

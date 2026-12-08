@@ -106,7 +106,7 @@ export function CatalogMaintenancePanel({ disabled, sealed, task, onSeal, onChan
     {sealed ? <p role="status"><strong>Códigos definitivos.</strong> Este catálogo não permite mais renumerar nem excluir horários.
       Você ainda pode cadastrar novos horários, arquivar ou restaurar pelo mesmo código.</p> : <>
       <p className={styles.muted}>A preparação vale apenas para o catálogo global de Escalas, a partir do código 1500. Ela termina quando essa numeração é fixada.
-        Códigos do Validador e referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.</p>
+        Códigos da folha e referências de publicações não mudam. Nenhuma exclusão ou renumeração acontece antes da confirmação.</p>
       {!ready ? <button type="button" className={buttonClass} disabled={busy} onClick={() => void checkStatus()}>Consultar situação dos códigos</button> :
         <div className={styles.actions}>
           {CATALOG_MAINTENANCE_OPERATIONS.map(operation => <button key={operation} type="button" className={buttonClass}

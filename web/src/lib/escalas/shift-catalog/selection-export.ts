@@ -295,7 +295,7 @@ export async function createTurnoSelectionManifest(actor: EscalaActor, value: Tu
     if (snapshot.request.mode === "CATALOG" && snapshot.request.scope === "ALL") {
       return error("TURNO_INITIAL_USED_ONLY", "Para a primeira emissão, selecione apenas turnos usados ou prepare o arquivo por colaborador.", 422);
     }
-    if (snapshot.rows.length && !usesGlobalCodes) return error("TURNO_CATALOG_NOT_USED", "O arquivo contém apenas códigos do Validador. Não há numeração de Escalas para fixar.", 422);
+    if (snapshot.rows.length && !usesGlobalCodes) return error("TURNO_CATALOG_NOT_USED", "O arquivo contém apenas códigos da folha. Não há numeração de Escalas para fixar.", 422);
     if (snapshot.blockers.length || !snapshot.rows.length) return error("TURNO_EXPORT_BLOCKED", "Resolva os bloqueios e confira ao menos uma linha válida antes de fixar os códigos.", 409);
     if (snapshot.omissions.length && !seal.acceptOmissions) return error("TURNO_EXPORT_OMISSIONS", "Confira as omissões e confirme o arquivo parcial.", 409);
     if (snapshot.request.mode === "EMPLOYEES" && !supportsTurnoVinculos(snapshot.rows as TurnoEmployeeExportLine[])) {
@@ -338,7 +338,7 @@ export async function downloadTurnoSelection(actor: EscalaActor, payload: TurnoS
     return error("TURNO_REGISTRATION_UNSUPPORTED", "Corrija as matrículas com ponto e vírgula antes de preparar os vínculos.", 422);
   }
   const bytes = renderTurnoTxt(format, rows);
-  if (!bytes.length) return error("TURNO_EXPORT_EMPTY", "Não há linhas neste formato. Os códigos do Validador saem apenas no arquivo de vínculos.", 409);
+  if (!bytes.length) return error("TURNO_EXPORT_EMPTY", "Não há linhas neste formato. Os códigos da folha saem apenas no arquivo de vínculos.", 409);
   await requireEscalaCapability(actor, "export.integration");
   return { bytes, omissions: snapshot.omissions, month: snapshot.request.month, year: snapshot.request.year,
     periodSuffix: snapshot.periodSuffix, usesGlobalCodes: rows.some(row => !("fromValidator" in row)) };

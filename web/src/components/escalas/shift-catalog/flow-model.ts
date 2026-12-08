@@ -150,5 +150,5 @@ export function expectedBytes(manifest: TurnoSelectionManifestDto, format: Turno
 
 export const omissionLabels: Record<string, string> = { NO_REFERENCE: "Sem referência selecionada", MISSING: "Horário não informado", UNTIMED: "Sem horário fixo", ABSENT: "Colaborador afastado", CATALOG_REQUIRED: "Turno ainda não cadastrado", ALREADY_IN_JOURNEY_VALIDATOR: "Horário reduzido já cadastrado no Validador de Jornadas", ZERO_MARKINGS: "Marcações zeradas", PARTIAL: "Horário incompleto", OVERNIGHT: "Horário no dia seguinte: formato não comporta", PAID_BREAK: "Pausa remunerada: formato não comporta", TOO_MANY_PERIODS: "Mais períodos que o formato aceita", DUPLICATE_REGISTRATION: "Matrícula duplicada", REGISTRATION_MISSING: "Matrícula não informada", STALE_REFERENCE: "Referência indisponível nesta revisão", AMBIGUOUS_REFERENCE: "Escolha uma das referências",
   DIVERGENT_WORK_CLOCKS: "Foram usados horários diferentes no período. O arquivo não tem datas para indicar quando cada horário vale.",
-  REDUCED_CLOCK_REVIEW: "Jornada parcial da equipe importada. Confira o horário no Validador de Jornadas antes de exportar.",
-  VALIDATOR_CODE_CONFLICT: "Há códigos ou horários conflitantes no Validador de Jornadas. Confira o cadastro antes de exportar." };
+  REDUCED_CLOCK_REVIEW: "Jornada parcial da equipe importada. Confira o código da folha em Escalas antes de exportar.",
+  VALIDATOR_CODE_CONFLICT: "O código da folha não corresponde ao horário salvo em Escalas. Confira a referência antes de exportar." };

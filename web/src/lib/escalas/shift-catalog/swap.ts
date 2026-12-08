@@ -87,12 +87,15 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   if (fromValidator) requireValidatorShiftWrites();
   const duration = fromValidator ? reducedClockMinutes(employee, currentShiftMap) : undefined;
   if (fromValidator && duration === undefined) {
-    throw new EscalaError(422, "TURNO_VALIDATOR_REDUCED_ONLY", "Códigos do Validador só podem ser escolhidos para jornadas reduzidas confirmadas.");
+    throw new EscalaError(422, "TURNO_VALIDATOR_REDUCED_ONLY", "Códigos da folha só podem ser escolhidos para jornadas reduzidas confirmadas.");
   }
   const target = fromValidator ? await getValidatorTurnoClock(request.catalogCode) : await getActiveTurnoCatalogEntry(actor, request.catalogCode);
-  if (!target) throw new EscalaError(409, "TURNO_VALIDATOR_UNAVAILABLE", "O código do Validador não existe mais ou deixou de ser único. Consulte novamente.");
+  if (!target) throw new EscalaError(409, "TURNO_VALIDATOR_UNAVAILABLE", "O código selecionado não está disponível em Escalas. Consulte a lista novamente.");
+  if (fromValidator && target.payrollLinkOnly) {
+    throw new EscalaError(409, "TURNO_PAYROLL_LINK_ONLY", "Este código é apenas para exportação. Para alterar o horário, use o turno que já existe em Escalas.");
+  }
   if (fromValidator && turnoClockWorkMinutes(target.markings).reduce((sum, period) => sum + period, 0) !== duration) {
-    throw new EscalaError(422, "TURNO_VALIDATOR_DURATION", "O horário do Validador precisa manter a duração da jornada reduzida.");
+    throw new EscalaError(422, "TURNO_VALIDATOR_DURATION", "O horário da folha precisa manter a duração da jornada reduzida.");
   }
   const candidate = manualCatalogShift({ catalogCode: target.code, shiftId: `${fromValidator ? "validator" : "catalog"}-${target.code}`, markings: target.markings, ...window });
   const signature = stableEscalaJson(candidate.segments);

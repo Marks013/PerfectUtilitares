@@ -87,6 +87,10 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["current-session", "canonical-resource", "current-revision", "approved-period-policy", "preview-hash", "authorization-recheck"])],
 ]);
 const shiftCommands = new Map<string, EscalaResourcePolicy>([
+  ["PREVIEW_PAYROLL_REFERENCES", resource("catalog.preview-payroll-references", ["settings.manage"], "global-catalog",
+    ["administrator", "authorization-recheck"])],
+  ["APPLY_PAYROLL_REFERENCES", resource("catalog.apply-payroll-references", ["settings.manage"], "global-catalog",
+    ["administrator", "locked-global-references", "preview-hash", "authorization-recheck", "atomic-transaction"])],
   ["CREATE_CATALOG", resource("catalog.create", ["settings.manage"], "global-catalog", ["canonical-resource", "authorization-recheck"])],
   ["SET_CATALOG_ARCHIVED", resource("catalog.set-archived", ["settings.manage"], "global-catalog", ["canonical-resource", "authorization-recheck"])],
   ["PREVIEW_CATALOG_MAINTENANCE", resource("catalog.preview-maintenance", ["settings.manage"], "global-catalog",

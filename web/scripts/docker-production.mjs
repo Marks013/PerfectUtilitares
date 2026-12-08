@@ -185,6 +185,20 @@ function verifiedLocalDatabase(image, env, execute) {
   return ids[0] + " " + startedAt;
 }
 
+function assertPayrollCutoverWindow(config, revision, env, execute) {
+  const flag = config.services?.app?.environment?.ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED;
+  if (flag === "1") return;
+  const migration = "web/prisma/migrations/20261208130000_escalas_payroll_shift_reference/migration.sql";
+  const containsMigration = sha => execute("git", ["ls-tree", "--name-only", sha, "--", migration], { capture: true }) === migration;
+  if (!containsMigration(revision)) return;
+  const ids = execute("docker", ["compose", "ps", "--all", "--quiet", "app"], { env, capture: true }).split(/\r?\n/).filter(Boolean);
+  if (ids.length === 0) return; // Fresh installation has no legacy registry to reconcile.
+  const active = runningAppRevision(env, execute, ids);
+  if (!containsMigration(active)) {
+    throw new Error("A primeira troca do catálogo da folha exige ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED=1 antes de implantar.");
+  }
+}
+
 export function releaseProduction(mode, { execute = run, environment = process.env, quality = assertReleaseQuality } = {}) {
   if (mode !== "build" && mode !== "deploy") throw new Error(usage);
   const revision = execute("git", ["rev-parse", "HEAD"], { capture: true });
@@ -203,6 +217,7 @@ export function releaseProduction(mode, { execute = run, environment = process.e
   const localDatabase = imageIdPattern.test(dbImage);
   let databaseIdentity;
   if (mode === "deploy") {
+    assertPayrollCutoverWindow(config, revision, env, execute);
     if (localDatabase) {
       if (config.services.migrate?.command != null || config.services.migrate?.entrypoint != null) {
         throw new Error("Use a composição de migração do release. O comando ou entrypoint do migrador foi substituído.");
@@ -272,8 +287,7 @@ function runningContainers(service, env, execute) {
     .split(/\r?\n/).filter(Boolean);
 }
 
-function runningAppRevision(env, execute) {
-  const ids = runningContainers("app", env, execute);
+function runningAppRevision(env, execute, ids = runningContainers("app", env, execute)) {
   if (!ids.length) throw new Error("A implantação emergencial exige o app de produção em execução.");
   const revisions = execute("docker", [
     "inspect", "--type", "container", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', ...ids,

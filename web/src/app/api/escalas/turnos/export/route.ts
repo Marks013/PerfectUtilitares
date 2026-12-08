@@ -5,6 +5,7 @@ import { enforcePersistentRateLimit, jsonError, methodNotAllowed } from "@/lib/a
 import { escalaFailure } from "../../http";
 import { downloadTurnoExport } from "@/lib/escalas/shift-catalog/export";
 import { TURNO_EXPORT_FORMATS } from "@/lib/escalas/shift-catalog/domain";
+import { requirePayrollReferenceCutoverComplete } from "@/lib/escalas/shift-catalog/payroll-reference-cutover";
 
 export const runtime = "nodejs";
 const querySchema = z.object({
@@ -25,6 +26,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return jsonError(400, "TURNO_INVALID_EXPORT", "Informe um manifesto e formato TXT válidos.");
   try {
     await requireEscalaCapability(guard.actor, "export.integration");
+    requirePayrollReferenceCutoverComplete();
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-turnos-download", limit: 12, windowMs: 60_000 });
     if (limited) return limited;
     const result = await downloadTurnoExport(guard.actor, parsed.data.manifestId, parsed.data.format, parsed.data.acceptOmissions === "true");

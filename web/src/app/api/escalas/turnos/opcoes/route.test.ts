@@ -14,7 +14,7 @@ vi.mock("@/lib/api/security", async original => ({ ...await original<typeof impo
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
   escalaWorkforce: { findUnique: state.workforce },
   escalaModuleAccessPolicy: { findUnique: state.policy }, escalaModuleSession: { findFirst: state.session }, user: { findFirst: state.user },
-  escalaBranchPolicyVersion: { findFirst: state.approval }, $queryRaw: state.catalog, codigoJornada: { findMany: state.validator } } }));
+  escalaBranchPolicyVersion: { findFirst: state.approval }, $queryRaw: state.catalog, escalaPayrollShiftReference: { findMany: state.validator } } }));
 function fixture(): EscalaInput {
   return { schemaVersion: 1, branchCode: "01", branchName: "Filial sintética", startDate: "2026-11-30", endDate: "2027-01-03", visibleMonth: "2026-12",
     defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
@@ -81,18 +81,16 @@ describe("contextual catalog options with real access and services", () => {
   });
 
   it.each([false, true])("reports Validator availability and returns only matching unambiguous clocks for reduced journeys (enabled=%s)", async enabled => {
-    vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", enabled ? "1" : "0");
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", enabled ? "0" : "1");
     const revision = await state.revision();
     const input = revision.input as EscalaInput;
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "src", description: "Reduzido",
       weekday: "08:00-11:00 / 12:00-15:00", saturday: "08:00-12:00" };
     state.revision.mockResolvedValue({ ...revision, approvedPolicyVersionId: null });
     state.validator.mockResolvedValue([
-      { codigo: "1201", horariosNormalizado: "08:00 11:00 12:00 15:00" },
-      { codigo: "1200", horariosNormalizado: "09:00 12:00 13:00 16:00" },
-      { codigo: "1199", horariosNormalizado: "08:00 12:00 13:00 17:00" },
-      { codigo: "1198", horariosNormalizado: "10:00 13:00 14:00 17:00" },
-      { codigo: "1198", horariosNormalizado: "11:00 14:00 15:00 18:00" },
+      { code: 1201, markings: "08:00 11:00 12:00 15:00" },
+      { code: 1200, markings: "09:00 12:00 13:00 16:00" },
+      { code: 1199, markings: "08:00 12:00 13:00 17:00" },
     ]);
     const result = await GET(request());
     expect(result.status).toBe(200);

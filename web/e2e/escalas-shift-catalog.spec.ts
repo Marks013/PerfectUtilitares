@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { downloadBytes, ownedAccountScope } from "./escalas-access-fixtures";
+import { downloadBytes, nominalEntry, ownedAccountScope } from "./escalas-access-fixtures";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
@@ -21,6 +21,48 @@ const catalogTest = test.extend<{ catalogScope: Awaited<ReturnType<typeof ownedA
       await scope.cleanup();
     }
   }, { timeout: 90_000 }],
+});
+
+test.describe("cópia administrativa das referências da folha", () => {
+  // A confirmação grava no catálogo global do banco descartável. Não repetir a escrita.
+  test.describe.configure({ retries: 0 });
+  catalogTest("confere, grava e relê um código independente sem liberar a operação ao operador", async ({ catalogScope: scope }) => {
+    catalogTest.setTimeout(120_000);
+    const branchCode = "07";
+    const includeValidator = false;
+    const supplements = [{ code: "1298", markings: "06:13 12:13" }];
+    const requestPreview = { action: "PREVIEW_PAYROLL_REFERENCES", includeValidator, supplements };
+    const request = (data: object) => scope.admin.request.post("/api/escalas/turnos", { headers: scope.headers, data });
+    await scope.setMode("SCOPED");
+    const operator = await scope.createOperator([{ branchCode, active: true, capabilities: ["workspace.read", "employee.manage", "shift.manage"] }]);
+    const nominal = await scope.newContext("payroll-reference-operator");
+    try {
+      const page = await nominal.newPage();
+      await nominalEntry(page, operator.username);
+      const denied = await page.request.post("/api/escalas/turnos", { headers: scope.headers, data: requestPreview });
+      expect(denied.status()).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
+
+      const preview = await request(requestPreview);
+      expect(preview.status()).toBe(200);
+      const payload = await preview.json();
+      expect(payload).toMatchObject({ cutoverPaused: false, rejected: [], additions: [
+        { code: 1298, markings: "06:13 12:13 00:00 00:00", source: "ADMIN_CONFIRMED", linkOnly: false },
+      ] });
+      const apply = { ...requestPreview, action: "APPLY_PAYROLL_REFERENCES", previewId: payload.previewId, confirm: true };
+      const forbiddenApply = await page.request.post("/api/escalas/turnos", { headers: scope.headers, data: apply });
+      expect(forbiddenApply.status()).toBe(403);
+      const result = await request(apply);
+      expect(result.status()).toBe(200);
+      expect(await result.json()).toEqual({ copied: 1, skipped: 0 });
+      const stale = await request(apply);
+      expect(stale.status()).toBe(409);
+      expect(await stale.json()).toMatchObject({ error: { code: "TURNO_PAYROLL_COPY_STALE" } });
+      const persisted = await request(requestPreview);
+      expect(persisted.status()).toBe(200);
+      expect(await persisted.json()).toMatchObject({ existing: payload.existing + 1, additions: [], rejected: [] });
+    } finally { await nominal.close(); }
+  });
 });
 
 async function queryReferences(panel: Locator, workspaces: EscalaWorkspace[]) {

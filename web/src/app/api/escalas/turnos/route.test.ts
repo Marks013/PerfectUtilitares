@@ -24,6 +24,12 @@ const mocks = vi.hoisted(() => ({
   previewMaintenance: vi.fn(),
   applyMaintenance: vi.fn(),
   seal: vi.fn(),
+  sourceCodes: vi.fn(),
+  ownCodes: vi.fn(),
+  normalCodes: vi.fn(),
+  createPayroll: vi.fn(),
+  payrollAudit: vi.fn(),
+  lockTable: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: mocks.guard }));
@@ -34,6 +40,7 @@ vi.mock("@/lib/escalas/shift-catalog/catalog", () => ({
   listTurnoCatalog: mocks.list, syncTurnoCatalog: mocks.sync,
   createTurnoCatalogEntry: mocks.create, setTurnoCatalogArchived: mocks.archive,
   getActiveTurnoCatalogEntry: mocks.activeClock, findTurnoCatalogCode: async () => null,
+  lockGlobalTurnoCatalog: async () => undefined,
 }));
 vi.mock("@/lib/escalas/service", () => ({
   getEscala: mocks.current, parseEscalaInput: (input: EscalaInput) => escalaInputSchema.parse(input), saveEscala: mocks.saveDraft,
@@ -42,6 +49,12 @@ vi.mock("@/lib/escalas/shift-catalog/swap", () => ({ previewTurnoSwap: mocks.pre
 vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
   previewCatalogMaintenance: mocks.previewMaintenance, applyCatalogMaintenance: mocks.applyMaintenance, getTurnoCatalogSeal: mocks.seal,
 }));
+vi.mock("@/lib/prisma", () => {
+  const tx = { codigoJornada: { findMany: mocks.sourceCodes }, escalaPayrollShiftReference: {
+    findMany: mocks.ownCodes, createMany: mocks.createPayroll,
+  }, globalShiftCatalogEntry: { findMany: mocks.normalCodes }, auditLog: { create: mocks.payrollAudit }, $executeRaw: mocks.lockTable };
+  return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
+});
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 const post = (body: unknown, origin = "http://localhost") => new Request("http://localhost/api/escalas/turnos", {
@@ -61,9 +74,55 @@ beforeEach(() => {
   mocks.preview.mockResolvedValue({ previewId: "a".repeat(64), workspaceId: "w1", expectedRevision: 3, employeeId: "e1", registration: "0001", target: { code: 1500, markings: ["08:00", "12:00", "14:00", "18:24"], name: "08:00 12:00 14:00 18:24" }, affected: [], preserved: [], validationIssues: [], validationLevel: "FULL_SCHEDULE", canApply: true });
   mocks.apply.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
   mocks.seal.mockResolvedValue(null);
+  mocks.sourceCodes.mockResolvedValue([]);
+  mocks.ownCodes.mockResolvedValue([]);
+  mocks.normalCodes.mockResolvedValue([]);
+  mocks.createPayroll.mockResolvedValue({ count: 2 });
 });
 
 describe("/api/escalas/turnos", () => {
+  it("a administração pré-visualiza e copia referências sem editar a origem ou reaproveitar prévia vencida", async () => {
+    mocks.sourceCodes.mockResolvedValue([{ codigo: "0993", horariosNormalizado: "07:00 13:00" }]);
+    const supplements = [{ code: "0003", markings: "13:00 19:00" }];
+    const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", supplements }));
+    expect(before.status).toBe(200);
+    const preview = await before.json();
+    expect(preview).toMatchObject({ existing: 0, rejected: [], additions: [
+      { code: 3, source: "ADMIN_CONFIRMED", markings: "13:00 19:00 00:00 00:00" },
+      { code: 993, source: "VALIDATOR_COPY", markings: "07:00 13:00 00:00 00:00" },
+    ] });
+    expect(mocks.createPayroll).not.toHaveBeenCalled();
+    const apply = { action: "APPLY_PAYROLL_REFERENCES", previewId: preview.previewId, confirm: true, supplements };
+    const stale = await POST(post({ ...apply, supplements: [{ code: "0003", markings: "12:00 18:00" }] }));
+    expect(stale.status).toBe(409);
+    expect(mocks.createPayroll).not.toHaveBeenCalled();
+    const result = await POST(post(apply));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ copied: 2, skipped: 0 });
+    expect(mocks.createPayroll).toHaveBeenCalledExactlyOnceWith({ data: preview.additions });
+    expect(mocks.payrollAudit).toHaveBeenCalledOnce();
+  });
+
+  it.each(["PREVIEW_PAYROLL_REFERENCES", "APPLY_PAYROLL_REFERENCES"])("impede operação nominal em %s antes da leitura da origem", async action => {
+    mocks.guard.mockResolvedValueOnce({ ok: true, actor: { tenantId: "t1", userId: null, admin: false } });
+    const response = await POST(post(action.startsWith("APPLY") ? { action, previewId: "a".repeat(64), confirm: true } : { action }));
+    expect(response.status).toBe(403);
+    expect(mocks.sourceCodes).not.toHaveBeenCalled();
+  });
+
+  it("aceita prévia e cadastro manual sem o Validador disponível", async () => {
+    mocks.sourceCodes.mockRejectedValue(new Error("Validador indisponível"));
+    mocks.createPayroll.mockResolvedValueOnce({ count: 1 });
+    const fields = { includeValidator: false, supplements: [{ code: "0003", markings: "13:00 19:00" }] };
+    const first = await POST(post({ ...fields, action: "PREVIEW_PAYROLL_REFERENCES" }));
+    expect(first.status).toBe(200);
+    const preview = await first.json();
+    const result = await POST(post({ ...fields, action: "APPLY_PAYROLL_REFERENCES", confirm: true, previewId: preview.previewId }));
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ copied: 1, skipped: 0 });
+    expect(mocks.sourceCodes).not.toHaveBeenCalled();
+    expect(mocks.lockTable.mock.calls.flatMap(([sql]) => [...sql]).join(" ")).not.toContain("CodigoJornada");
+  });
   it("lists searchable global catalog entries for administration", async () => {
     const response = await GET(new Request("http://localhost/api/escalas/turnos?search=08%3A00&cursor=1499&limit=10"));
     expect(response.status).toBe(200);

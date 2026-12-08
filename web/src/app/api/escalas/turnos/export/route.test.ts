@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/escalas/access", async original => {
   const actual = await original<typeof import("@/lib/escalas/access")>();
   return { ...actual, requireEscalaCapability: vi.fn(async (actor: { admin: boolean }) => {
     if (!actor.admin) throw new actual.EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Ação administrativa não permitida.");
   }) };
 });
+afterEach(() => vi.unstubAllEnvs());
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ guard: vi.fn(), rate: vi.fn(), download: vi.fn() }));
@@ -22,6 +23,13 @@ beforeEach(() => {
 });
 
 describe("/api/escalas/turnos/export", () => {
+  it("não baixa um manifesto anterior enquanto o catálogo está em conferência", async () => {
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "1");
+    const response = await GET(new Request("http://localhost/api/escalas/turnos/export?manifestId=m1&format=VINCULOS"));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "TURNO_PAYROLL_CUTOVER_PAUSED" } });
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
   it.each(["TXT1", "TXT2"] as const)("downloads %s as private UTF-8 text with CRLF", async format => {
     const response = await GET(new Request(`http://localhost/api/escalas/turnos/export?manifestId=m1&format=${format}`));
     expect(response.status).toBe(200);

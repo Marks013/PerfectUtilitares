@@ -10,6 +10,7 @@ import type { EscalaInput } from "../types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest, TurnoCatalogSyncSource, TurnoCatalogSyncResult } from "./contracts";
 import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
 import type { TurnoSelectionPayload } from "./selection-export";
+import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
 
 type CatalogRow = {
   code: number;
@@ -152,6 +153,15 @@ async function writeCatalogMarkings(
     const known = existingByKey.get(key);
     if (known?.archived) throw new EscalaError(409, "TURNO_ARCHIVED", `Estas marcações pertencem ao turno arquivado ${known.code}. Restaure esse código no catálogo.`);
     if (known && options.rejectExisting) throw new EscalaError(409, "TURNO_DUPLICATE", `Estas marcações já existem no turno ${known.code}.`);
+  }
+  const newMarkings = [...candidates].filter(([key]) => !existingByKey.has(key)).map(([, value]) => value.join(" "));
+  if (newMarkings.length) {
+    requirePayrollReferenceCutoverComplete();
+    const existingPayrollReference = await tx.escalaPayrollShiftReference.findFirst({
+      where: { markings: { in: newMarkings } }, select: { code: true },
+    });
+    if (existingPayrollReference) throw new EscalaError(409, "TURNO_PAYROLL_REFERENCE_EXISTS",
+      `Estas marcações já têm o código da folha ${String(existingPayrollReference.code).padStart(4, "0")} em Escalas. Não cadastre um código novo.`);
   }
   const all = isInitial ? allocateInitialCatalog([...candidates.values()])
     : appendCatalogEntries(existing, [...candidates.values()], nextCode);

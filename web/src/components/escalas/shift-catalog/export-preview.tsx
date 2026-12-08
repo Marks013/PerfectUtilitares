@@ -43,7 +43,7 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
     <h3 className={styles.sectionTitle}>Confira antes de preparar o arquivo</h3>
     <p>{totals.join(" · ")}.</p>
     {manifest.counts.omitted > 0 && <p>Seleção parcial: nem todos os itens escolhidos entrarão no arquivo.</p>}
-    {validatorLinks > 0 && <p>{count(validatorLinks, "vínculo reutiliza", "vínculos reutilizam")} códigos existentes do Validador. Eles saem apenas em “Baixar vínculos por matrícula”.</p>}
+    {validatorLinks > 0 && <p>{count(validatorLinks, "vínculo reutiliza", "vínculos reutilizam")} códigos da folha já registrados em Escalas. Eles saem apenas em “Baixar vínculos por matrícula”.</p>}
     <p className={styles.muted}>{flow.period} · {manifest.mode === "CATALOG" ? "Turnos cadastrados" : "Turnos por colaborador"}. Validade até {new Date(manifest.expiresAt).toLocaleTimeString("pt-BR")}. Identificação: {manifest.selectionDigest.slice(0, 12)}.</p>
     <section className={local.preview}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The preview must be keyboard-scrollable.
@@ -51,7 +51,7 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
     {omissionsByReason.size > 0 && <div><h4>Selecionados que não entrarão no arquivo</h4>{[...omissionsByReason].map(([reason, items]) =>
       <details key={reason}><summary>{omissionLabels[reason]} · {count(items.length, "pessoa", "pessoas")}</summary><ul>{items.map(item =>
         <li key={personKey(item)}>{item.registration || "Sem matrícula"} · {names.get(personKey(item)) ?? item.employeeId}</li>)}</ul></details>)}</div>}
-    {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários já cadastrados no Validador de Jornadas ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
+    {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários já cadastrados na folha ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
     {manifest.blockers.map(blocker => <p key={`${blocker.reason}:${blocker.members.map(personKey).join("|")}`} role="alert" className={styles.errorText}>{blocker.message} {blocker.members.map(key => names.get(personKey(key)) ?? key.employeeId).join(", ")}</p>)}
     {canDefine && manifest.omissions.some(item => item.reason === "CATALOG_REQUIRED") && <div className={styles.stackSmall}><label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.confirmSync} onChange={event => flow.setConfirmSync(event.target.checked)} />Confirmo o cadastro das referências selecionadas sem código no catálogo da empresa.</label><button type="button" className={buttonClass} disabled={disabled || Boolean(flow.task.busy) || !flow.confirmSync} onClick={() => void flow.syncMissing()}>Cadastrar referências confirmadas</button></div>}
     {manifest.omissions.length > 0 && <label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.acceptOmissions} onChange={event => flow.setAcceptOmissions(event.target.checked)} />Aceito exportar somente as linhas incluídas, com as omissões listadas.</label>}

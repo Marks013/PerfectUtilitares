@@ -4,7 +4,7 @@ import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";
 import type { EscalaInput } from "./types";
 
 const HOLIDAY_CALENDAR_VERSION = "local-2026-11-v1";
-export const SHARED_CALENDAR_VERSION = "municipal-shared-v1";
+const SHARED_CALENDAR_VERSION = "municipal-shared-v1";
 type Holiday = { date: string; name: string; scope: "NATIONAL" | "MUNICIPAL"; closed: boolean };
 const national = [["01-01", "Ano Novo"], ["04-21", "Tiradentes"], ["05-01", "Dia do Trabalhador"],
   ["09-07", "Independência do Brasil"], ["10-12", "Nossa Senhora Aparecida"], ["11-02", "Finados"],

@@ -114,7 +114,7 @@ it("permite vigência no domingo fechado sem converter a folga em trabalho", asy
 });
 
 describe("validator reuse for a reduced journey", () => {
-  beforeEach(() => vi.stubEnv("ESCALAS_VALIDATOR_SHIFT_WRITES", "1"));
+  beforeEach(() => vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0"));
   afterEach(() => vi.unstubAllEnvs());
   const command = { ...request, catalogCode: 1200 };
   const entry = { code: 1200, markings: ["09:00", "12:00", "12:15", "15:15"], name: "Jornada reduzida", fromValidator: true };
@@ -168,6 +168,13 @@ describe("validator reuse for a reduced journey", () => {
     });
     state.get.mockResolvedValue({ ...draft, status: "PUBLISHED" });
     await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_PUBLISHED_IMMUTABLE" });
+  });
+
+  it("não permite selecionar manualmente um código exclusivo de vínculos", async () => {
+    state.get.mockResolvedValue(reduced([]));
+    state.validator.mockResolvedValue({ ...entry, payrollLinkOnly: true });
+    await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_PAYROLL_LINK_ONLY" });
+    expect(state.save).not.toHaveBeenCalled();
   });
 });
 

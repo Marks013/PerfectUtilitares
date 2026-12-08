@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   user: vi.fn(), policy: vi.fn(), workforce: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalogFind },
-  codigoJornada: { findMany: state.validator },
+  escalaPayrollShiftReference: { findMany: state.validator },
   user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy }, escalaWorkforce: { findUnique: state.workforce } } }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: { userId: "u1", tenantId: "t1", admin: true } }) }));
@@ -122,7 +122,7 @@ describe("turn TXT manifest", () => {
       { code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 },
       { code: 1501, firstIn: 420, firstOut: 600, secondIn: 615, secondOut: 785 },
     ]);
-    state.validator.mockResolvedValue([{ horariosNormalizado: "07:00 10:00 10:15 13:05" }]);
+    state.validator.mockResolvedValue([{ markings: "07:00 10:00 10:15 13:05", code: 1180 }]);
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: selected });
     expect(manifest).toMatchObject({ rowCount: 1, omissions: [{ employeeId: "e1", reason: "ALREADY_IN_JOURNEY_VALIDATOR" }] });
     const output = await downloadTurnoExport(actor, manifest.manifestId, "TXT2", true);

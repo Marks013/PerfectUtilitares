@@ -4,18 +4,20 @@ import type { EscalaInput, EscalaManualShiftOverride } from "../types";
 import type { TurnoClockMarks } from "./contracts";
 import { isValidatorIntegrationCode, markingKey } from "./domain";
 import { getValidatorTurnoClock } from "./validator-registered-clocks";
+import { payrollReferenceCutoverPaused, requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
 
 export type ValidatorShiftIntent = { employeeId: string; code: number; markings: TurnoClockMarks };
 
 // Gate new selections only; compatible return must keep saved choices and verified monthly continuity readable.
 export function validatorShiftWritesEnabled() {
-  return process.env.ESCALAS_VALIDATOR_SHIFT_WRITES === "1";
+  return !payrollReferenceCutoverPaused() && process.env.ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED !== "1";
 }
 
 export function requireValidatorShiftWrites() {
+  requirePayrollReferenceCutoverComplete();
   if (!validatorShiftWritesEnabled()) {
     throw new EscalaError(409, "TURNO_VALIDATOR_SWAP_DISABLED",
-      "A troca para um horário do Validador ainda não está liberada. O horário atual foi preservado.");
+      "Novas escolhas de códigos da folha estão pausadas. O horário atual foi preservado.");
   }
 }
 
@@ -37,18 +39,17 @@ export function assertValidatorShiftIntent(previous: EscalaInput | undefined, ne
       continue;
     }
     if (savedValidatorShiftCovers(known.get(person.id), choice)) continue;
-    throw new EscalaError(403, "TURNO_VALIDATOR_INTENT_REQUIRED", "Use Alterar horário para conferir as novas atribuições do Validador antes de salvar.");
+    throw new EscalaError(403, "TURNO_VALIDATOR_INTENT_REQUIRED", "Use Alterar horário para conferir as novas atribuições da folha antes de salvar.");
   }
 }
 
 export async function lockValidatorShiftRegistry(tx: Prisma.TransactionClient) {
-  // The Validator does not have a uniqueness constraint on its textual code.
-  // Freeze its writers until the checked marks and draft are saved together.
-  try { await tx.$executeRaw`LOCK TABLE "CodigoJornada" IN SHARE MODE NOWAIT`; }
+  // Serialize against a copy into the Escalas-owned registry, not the source.
+  try { await tx.$executeRaw`LOCK TABLE "EscalaPayrollShiftReference" IN SHARE MODE NOWAIT`; }
   catch (error) {
     const reason = error as { code?: unknown; meta?: { code?: unknown } } | null;
     if (reason?.code === "55P03" || reason?.meta?.code === "55P03") {
-      throw new EscalaError(409, "TURNO_VALIDATOR_BUSY", "Há uma atualização em andamento no Validador. Faça uma nova conferência.");
+      throw new EscalaError(409, "TURNO_VALIDATOR_BUSY", "Há uma cópia de códigos em andamento em Escalas. Faça uma nova conferência.");
     }
     throw error;
   }
@@ -58,6 +59,6 @@ export async function verifyValidatorShiftIntent(tx: Prisma.TransactionClient, i
   await lockValidatorShiftRegistry(tx);
   const entry = await getValidatorTurnoClock(intent.code, tx);
   if (!entry || markingKey(entry.markings) !== markingKey(intent.markings)) {
-    throw new EscalaError(409, "TURNO_VALIDATOR_CHANGED", "O código ou as marcações do Validador mudaram. Faça uma nova conferência.");
+    throw new EscalaError(409, "TURNO_VALIDATOR_CHANGED", "O código ou as marcações da folha mudaram. Faça uma nova conferência.");
   }
 }

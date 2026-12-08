@@ -17,7 +17,7 @@ import { GET, POST } from "./route";
 const mocks = vi.hoisted(() => ({ session: null as AppSession | null, get: vi.fn(), limit: vi.fn(), capacity: vi.fn(),
   user: vi.fn(), policy: vi.fn(), grants: vi.fn(), jornada: vi.fn(), cache: null as unknown as ReturnType<typeof createEscalaExportCache> }));
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
-  escalaBranchAccess: { findMany: mocks.grants }, codigoJornada: { findMany: mocks.jornada } } }));
+  escalaBranchAccess: { findMany: mocks.grants }, escalaPayrollShiftReference: { findMany: mocks.jornada } } }));
 vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSession: vi.fn(async () => null) }));
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => mocks.session) }));
 vi.mock("next/headers", async (original) => ({
@@ -138,7 +138,7 @@ describe("/api/escalas/export", () => {
     published.input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
     published.input.assignments = [{ employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "day" }];
     mocks.get.mockResolvedValue(published);
-    mocks.jornada.mockResolvedValue([{ horariosNormalizado: "07:00 11:00", codigo: "1198" }]);
+    mocks.jornada.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const file = () => GET(new Request("http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3&mode=hours"));
     const first = await file();
     expect(first.status).toBe(200);
@@ -146,9 +146,14 @@ describe("/api/escalas/export", () => {
     expect(before.flat().join(" ")).toContain("07:00-11:00");
     mocks.cache = createEscalaExportCache();
     mocks.jornada.mockResolvedValue([]);
-    const second = await file();
-    expect(second.status).toBe(200);
-    expect(await readSheet(Buffer.from(await second.arrayBuffer()), "Horarios")).toEqual(before);
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "1");
+    try {
+      const second = await file();
+      expect(second.status).toBe(200);
+      expect(await readSheet(Buffer.from(await second.arrayBuffer()), "Horarios")).toEqual(before);
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(mocks.jornada).not.toHaveBeenCalled();
   });
 
@@ -170,7 +175,7 @@ describe("/api/escalas/export", () => {
       { employeeId: "learner", date: "2026-10-27", kind: "WORK", shiftId: "new" },
     ];
     mocks.get.mockResolvedValue(current);
-    mocks.jornada.mockResolvedValue([{ horariosNormalizado: "07:00 11:00" }]);
+    mocks.jornada.mockResolvedValue([{ markings: "07:00 11:00 00:00 00:00", code: 1198 }]);
     const url = "http://localhost/api/escalas/export?id=w1&format=xlsx&revision=3";
     const combined = await GET(new Request(url + "&mode=both"));
     expect(combined.status).toBe(200);

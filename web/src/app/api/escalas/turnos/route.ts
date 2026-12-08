@@ -15,6 +15,8 @@ import { escalaFailure, escalaJson } from "../http";
 import { createTurnoCatalogEntry, listTurnoCatalog, setTurnoCatalogArchived, syncTurnoCatalog } from "@/lib/escalas/shift-catalog/catalog";
 import { applyCatalogMaintenance, getTurnoCatalogSeal, previewCatalogMaintenance } from "@/lib/escalas/shift-catalog/catalog-maintenance";
 import { CATALOG_MAINTENANCE_OPERATIONS } from "@/lib/escalas/shift-catalog/catalog-maintenance-contracts";
+import { applyPayrollReferencesCommand, previewPayrollReferencesCommand } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
+import { applyPayrollReferences, previewPayrollReferences } from "@/lib/escalas/shift-catalog/payroll-reference-copy";
 import { applyTurnoSwap, previewTurnoSwap } from "@/lib/escalas/shift-catalog/swap";
 
 export const runtime = "nodejs";
@@ -49,7 +51,8 @@ const swapCore = {
 };
 const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict();
 const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict();
-const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance]);
+const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance,
+  previewPayrollReferencesCommand, applyPayrollReferencesCommand]);
 
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
@@ -103,6 +106,8 @@ export async function POST(request: Request) {
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-turnos-write", limit: 20, windowMs: 60_000 });
     if (limited) return limited;
     const data = parsed.data;
+    if (data.action === "PREVIEW_PAYROLL_REFERENCES") return escalaJson(await previewPayrollReferences(guard.actor, data.supplements, data.includeValidator));
+    if (data.action === "APPLY_PAYROLL_REFERENCES") return escalaJson(await applyPayrollReferences(guard.actor, data.supplements, data.includeValidator, data.previewId));
     if (data.action === "CREATE_CATALOG") return escalaJson(await createTurnoCatalogEntry(guard.actor, data.markings), 201);
     if (data.action === "SET_CATALOG_ARCHIVED") return escalaJson(await setTurnoCatalogArchived(guard.actor, data.code, data.archived));
     if (data.action === "PREVIEW_CATALOG_MAINTENANCE" || data.action === "APPLY_CATALOG_MAINTENANCE") {

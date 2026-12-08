@@ -8,6 +8,7 @@ export type TurnoCatalogEntryDto = {
   archived?: true;
   fromValidator?: true;
   validatorCodeText?: string;
+  payrollLinkOnly?: true;
 };
 
 export type TurnoCatalogPageDto = {
