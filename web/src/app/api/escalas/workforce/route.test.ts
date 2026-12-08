@@ -3,13 +3,14 @@ import { GET, POST } from "./route";
 
 const calls = vi.hoisted(() => ({ guard: vi.fn(), limit: vi.fn(), user: vi.fn(), policy: vi.fn(), session: vi.fn(),
   lock: vi.fn(), find: vi.fn(), create: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(),
-  catalogList: vi.fn(), catalogCreate: vi.fn() }));
+  catalogList: vi.fn(), catalogCreate: vi.fn(), payrollReferenceFind: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: calls.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: calls.limit }));
 vi.mock("@/lib/prisma", () => {
   const db = { $executeRaw: calls.lock, $queryRaw: vi.fn(), user: { findFirst: calls.user }, escalaModuleAccessPolicy: { findUnique: calls.policy },
     escalaModuleSession: { findFirst: calls.session }, escalaWorkforce: { findUnique: calls.find, create: calls.create, updateMany: calls.update },
+    escalaPayrollShiftReference: { findFirst: calls.payrollReferenceFind },
     globalShiftCatalogEntry: { findUnique: calls.catalogFind, findMany: calls.catalogList, create: calls.catalogCreate },
     globalShiftCatalogSequence: { findUnique: async () => ({ nextCode: 1510 }), upsert: vi.fn(), update: vi.fn() },
     auditLog: { create: calls.audit } };
@@ -59,6 +60,7 @@ beforeEach(() => {
   calls.session.mockResolvedValue(nominalSession());
   calls.find.mockResolvedValue(null);
   calls.catalogList.mockResolvedValue([]);
+  calls.payrollReferenceFind.mockResolvedValue(null);
   calls.create.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return data; });
   calls.update.mockImplementation(async ({ data }) => { calls.find.mockResolvedValue(data); return { count: 1 }; });
 });
@@ -135,12 +137,16 @@ describe("base global de Escalas por HTTP", () => {
     calls.session.mockResolvedValue(nominalSession(["employee.manage", "shift.manage"]));
     expect((await POST(manual({ ...command, branchCode: "03" }))).status).toBe(403);
     expect((await POST(manual(command))).status).toBe(403);
+    expect(calls.payrollReferenceFind).not.toHaveBeenCalled();
     expect(calls.catalogCreate).not.toHaveBeenCalled();
     calls.guard.mockResolvedValue({ ok: true, actor: admin });
     const result = await POST(manual(command));
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ revision: 2, changed: true, clockRegistration: "CREATED",
       catalogEntry: { code: 1510, markings: command.markings } });
+    expect(calls.payrollReferenceFind).toHaveBeenCalledExactlyOnceWith({
+      where: { markings: { in: [command.markings.join(" ")] } }, select: { code: true },
+    });
     expect(calls.catalogCreate).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
       code: 1510, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080,
     }) });
@@ -149,6 +155,7 @@ describe("base global de Escalas por HTTP", () => {
     expect(duplicate.status).toBe(200);
     expect(await duplicate.json()).toMatchObject({ revision: 2, changed: false, clockRegistration: "ALREADY_AVAILABLE",
       catalogEntry: { code: 1510, markings: command.markings } });
+    expect(calls.payrollReferenceFind).toHaveBeenCalledOnce();
     expect(calls.catalogCreate).toHaveBeenCalledOnce();
     calls.guard.mockResolvedValue({ ok: true, actor: operator });
     const after = await (await GET(new Request(`${url}?branchCode=02`))).json();
