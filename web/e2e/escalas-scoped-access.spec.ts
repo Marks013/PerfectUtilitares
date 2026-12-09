@@ -308,7 +308,9 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
     await expect(page.getByText(/^Alternar dias de 8h e 9h/)).toHaveCount(0);
     await openEscalasArea(page, "files");
-    await expect(page.locator("#escala-area-files #escala-area-reports > summary")).toHaveText("Relatórios e gráficos PDF");
+    const reports = page.locator("#escala-area-files").getByRole("region", { name: "Relatórios e gráficos PDF", exact: true });
+    await expect(reports).toBeVisible();
+    await expect(page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true })).toHaveCount(0);
     await expect(page.getByText("Turnos e arquivos de integração", { exact: true })).toHaveCount(0);
     await openEscalasArea(page, "team");
     await expect(page.getByText("Importar ou atualizar arquivos da equipe", { exact: true })).toHaveCount(0);
