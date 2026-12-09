@@ -32,6 +32,9 @@ test("the E2E PDF worker mounts temporary storage, heartbeat and a read-only Off
   assert.ok(values("--env").includes("DATABASE_URL"));
   assert.ok(values("--env").includes("PASSWORD_RECOVERY_SECRET_FILE"));
   assert.ok(values("--env").includes("RESEND_API_BASE_URL"));
+  assert.deepEqual(values("--env").filter(name => name.startsWith("STORAGE_")), [
+    "STORAGE_BLOCK_USED_PERCENT", "STORAGE_MIN_FREE_BYTES",
+  ]);
   assert.ok(!values("--env").includes("AUTH_SECRET"));
   assert.deepEqual(values("--env").filter(value => value.includes("=")), ["PDF_OFFICE_SOCKET=/run/pdf-office/convert.sock"]);
   assert.deepEqual(values("--mount"), [
