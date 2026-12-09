@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { selectEscalasWorkspace } from "./escalas-selection";
+import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 
@@ -19,9 +19,7 @@ test("two personal fixed-rest controls save independently and retain disabled we
   async function openEditor() {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
-    const team = page.locator('button[aria-controls="escala-area-team"]');
-    if (!await team.isVisible()) await page.getByText("Ferramentas e ajustes opcionais", { exact: true }).click();
-    await team.click();
+    await openEscalasArea(page, "team");
     const restrictions = page.locator("#escala-team-restrictions");
     if (await restrictions.getAttribute("open") === null) await restrictions.locator(":scope > summary").click();
     await page.getByRole("button", { name: "Editar Pessoa sintética de folgas", exact: true }).click();

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { EscalaInput } from "../types";
+import type { EscalaEmployee, EscalaInput, EscalaManualShiftOverride, EscalaShift } from "../types";
 import { getEscala, parseEscalaInput, saveEscala } from "../service";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "../access";
 import { canAssignCatalogShift } from "./reference-choices";
@@ -11,7 +11,7 @@ import { reducedClockMinutes } from "../reduced-clock";
 import { getValidatorTurnoClock } from "./validator-registered-clocks";
 import { requireValidatorShiftWrites } from "./validator-swap";
 
-import { manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues, resolveCatalogShiftWindow, withManualShiftOverride } from "./manual-override";
+import { manualCatalogShift, manualShiftIssues, materializeManualShiftOverrides, newDraftManualShiftIssues, resolveCatalogShiftWindow, restoreManualShiftReference, withManualShiftOverride } from "./manual-override";
 import { generationScenarioBasis } from "../hours-reference";
 import { escalaDuration, operationalDates } from "../dates";
 import { loadEscalaApproval } from "../approved-policy-service";
@@ -61,29 +61,11 @@ function compareScheduleErrors(before: EscalaInput, after: EscalaInput) {
   return { errors, hasRemainingPlanErrors };
 }
 
-async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promise<SwapComputation> {
-  const workspace = await getEscala(actor, request.workspaceId);
-  await requireEscalaCapability(actor, "shift.manage", workspace.input.branchCode);
-  if (workspace.revision !== request.expectedRevision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize a prévia antes de confirmar.");
-  if (workspace.status !== "DRAFT") throw new EscalaError(409, "TURNO_PUBLISHED_IMMUTABLE", "A publicação não pode ser alterada por esta ação. Crie uma proposta em rascunho pelo fluxo autorizado.");
-  checkWorkforceReady(workspace);
-  const employee = workspace.input.employees.find(person => person.id === request.employeeId);
-  if (!employee) throw new EscalaError(404, "TURNO_EMPLOYEE_NOT_FOUND", "O colaborador não pertence a esta revisão.");
-  if (!canAssignCatalogShift(employee)) {
-    throw new EscalaError(422, "MANUAL_SHIFT_SCHEDULE_MODE", "A troca exige uma referência de horário controlado incluída no planejamento. Não foi criado horário para ENC ou pessoa excluída.");
-  }
-
-  const window = resolveCatalogShiftWindow(workspace.input, employee, request.effectiveFrom, request.effectiveUntil);
-  const visible = new Set(operationalDates(workspace.input));
-  const protectedDates = manualCalendarProtection(workspace.input);
-  if (!actor.admin && workspace.approvedPolicyVersionId) {
-    await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, workspace.input);
-  }
+async function assignedShift(actor: EscalaActor, request: TurnoSwapRequest, employee: EscalaEmployee, existingShifts: EscalaShift[],
+  currentShiftMap: Map<string, EscalaShift>, window: Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil" | "continues">) {
   if (request.catalogCode === undefined || request.branchShiftId !== undefined) {
     throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Escolha um horário com código no catálogo global. Um horário sem código precisa ser cadastrado antes de uma nova atribuição.");
   }
-  const existingShifts = workspace.input.shifts;
-  const currentShiftMap = new Map(existingShifts.map(shift => [shift.id, shift]));
   const fromValidator = isValidatorIntegrationCode(request.catalogCode);
   if (fromValidator) requireValidatorShiftWrites();
   const duration = fromValidator ? reducedClockMinutes(employee, currentShiftMap) : undefined;
@@ -106,12 +88,47 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   }
   // Four clock marks can describe shifts with different internal break segments.
   const reusableShift = catalogShift ?? existingShifts.find(shift => stableEscalaJson(shift.segments) === signature);
-  const targetShift = reusableShift ?? candidate;
+  return { target, targetShift: reusableShift ?? candidate, shifts: reusableShift ? existingShifts : [...existingShifts, candidate] };
+}
 
+async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promise<SwapComputation> {
+  const workspace = await getEscala(actor, request.workspaceId);
+  await requireEscalaCapability(actor, "shift.manage", workspace.input.branchCode);
+  if (workspace.revision !== request.expectedRevision) throw new EscalaError(409, "TURNO_REVISION_CONFLICT", "A revisão mudou. Atualize a prévia antes de confirmar.");
+  if (workspace.status !== "DRAFT") throw new EscalaError(409, "TURNO_PUBLISHED_IMMUTABLE", "A publicação não pode ser alterada por esta ação. Crie uma proposta em rascunho pelo fluxo autorizado.");
+  checkWorkforceReady(workspace);
+  const { input } = workspace;
+  const employee = input.employees.find(person => person.id === request.employeeId);
+  if (!employee) throw new EscalaError(404, "TURNO_EMPLOYEE_NOT_FOUND", "O colaborador não pertence a esta revisão.");
+  if (!canAssignCatalogShift(employee)) {
+    throw new EscalaError(422, "MANUAL_SHIFT_SCHEDULE_MODE", "A troca exige uma referência de horário controlado incluída no planejamento. Não foi criado horário para ENC ou pessoa excluída.");
+  }
+  const visible = new Set(operationalDates(input)), protectedDates = manualCalendarProtection(input);
+  if (!actor.admin && workspace.approvedPolicyVersionId) {
+    await loadEscalaApproval(actor, workspace.approvedPolicyVersionId, undefined, input);
+  }
+  const currentShiftMap = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const restoration = request.restoreReference ? (() => {
+    if (!request.effectiveUntil || request.catalogCode !== undefined || request.branchShiftId !== undefined) {
+      throw new EscalaError(400, "TURNO_RESTORE_SELECTION", "Informe apenas a vigência exata da alteração manual.");
+    }
+    const restored = restoreManualShiftReference(input, employee, request.effectiveFrom, request.effectiveUntil);
+    const markings = markingsFromShift(restored.baseShift);
+    if (!markings.ok) {
+      throw new EscalaError(422, "TURNO_RESTORE_BASE_INVALID", "Não foi possível conferir as marcações do horário de referência original.");
+    }
+    return { ...restored, target: { code: null, name: restored.baseShift.name || markings.markings.join(" "), markings: markings.markings } };
+  })() : undefined;
+  const window = restoration ? { effectiveFrom: restoration.removed.effectiveFrom, effectiveUntil: restoration.removed.effectiveUntil, continues: undefined }
+    : resolveCatalogShiftWindow(input, employee, request.effectiveFrom, request.effectiveUntil);
+  const { target, targetShift, shifts }: { target: TurnoSwapPreviewDto["target"]; targetShift: EscalaShift; shifts: EscalaShift[] } = restoration
+    ? { target: restoration.target, targetShift: restoration.baseShift, shifts: input.shifts }
+    : await assignedShift(actor, request, employee, input.shifts, currentShiftMap, window);
+  const fromValidator = target.fromValidator === true;
   const affected: TurnoSwapAffectedDayDto[] = [];
   const preserved: TurnoSwapPreservedDayDto[] = [];
   const previousCodesByShiftId = new Map<string, number | null>();
-  for (const assignment of workspace.input.assignments) {
+  for (const assignment of restoration ? [] : input.assignments) {
     if (assignment.employeeId !== employee.id || assignment.date < window.effectiveFrom || assignment.date > window.effectiveUntil
       || !visible.has(assignment.date) || protectedDates.has(assignment.date) || !assignment.shiftId || previousCodesByShiftId.has(assignment.shiftId)) continue;
     const previousShift = currentShiftMap.get(assignment.shiftId);
@@ -120,8 +137,18 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
       ? await findTurnoCatalogCode(actor, previousMarkings.markings)
       : null);
   }
-  const assignments = workspace.input.assignments.map(assignment => {
-    if (assignment.employeeId !== employee.id || assignment.date < window.effectiveFrom || assignment.date > window.effectiveUntil || !visible.has(assignment.date)) return assignment;
+  const blockedByPreserved: TurnoSwapPreviewDto["validationIssues"] = [];
+  const assignments = input.assignments.map(assignment => {
+    if (assignment.employeeId !== employee.id || assignment.date < window.effectiveFrom || assignment.date > window.effectiveUntil) return assignment;
+    if (!restoration && !visible.has(assignment.date)) return assignment;
+    const restoreProtection = restoration && assignment.kind === "WORK" && assignment.shiftId !== targetShift.id
+      && (assignment.locked !== false || protectedDates.has(assignment.date) || !visible.has(assignment.date) || assignment.shiftId !== restoration.removed.shiftId);
+    if (restoreProtection) {
+      preserved.push({ date: assignment.date, reason: protectedDates.has(assignment.date) ? "HOLIDAY" : assignment.locked !== false ? "LOCKED" : "MANUAL" });
+      blockedByPreserved.push({ code: "TURNO_RESTORE_PROTECTED", date: assignment.date,
+        message: "Este dia depende de um horário diferente da referência original e foi preservado. Confira a marcação antes de remover a alteração." });
+      return assignment;
+    }
     if (assignment.kind === "ABSENCE") {
       preserved.push({ date: assignment.date, reason: "ABSENCE" });
       return assignment;
@@ -142,6 +169,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
       preserved.push({ date: assignment.date, reason: "LOCKED" });
       return assignment;
     }
+    if (restoration && assignment.shiftId === targetShift.id) return assignment;
     const oldShift = currentShiftMap.get(assignment.shiftId);
     const oldMarkings = oldShift && markingsFromShift(oldShift);
     const previousChoice = employee.manualShiftOverrides?.find(choice => choice.shiftId === assignment.shiftId
@@ -164,16 +192,16 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     catalogCode: target.code, shiftId: targetShift.id, markings: target.markings,
     ...window,
   };
-  const nextEmployee = withManualShiftOverride(employee, selection);
+  const nextEmployee = restoration?.employee ?? withManualShiftOverride(employee, selection);
   // A global catalog selection never changes the source of the employee's imported schedule.
   if (!actor.admin) {
     if (employee.originalShiftIds === undefined) delete nextEmployee.originalShiftIds;
     if (employee.scheduleMode === undefined) delete nextEmployee.scheduleMode;
   }
   const nextInput = materializeManualShiftOverrides({
-    ...workspace.input,
-    employees: workspace.input.employees.map(person => person.id === employee.id ? nextEmployee : person),
-    shifts: reusableShift ? existingShifts : [...existingShifts, targetShift],
+    ...input,
+    employees: input.employees.map(person => person.id === employee.id ? nextEmployee : person),
+    shifts,
     assignments,
   });
   const validationLevel = assignments.some(day => ["WORK", "OFF", "DUTY"].includes(day.kind)) ? "FULL_SCHEDULE" as const : "NO_SCHEDULE" as const;
@@ -182,8 +210,8 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     employees: [{ ...nextEmployee, manualShiftOverrides: [selection] }],
   });
   const clockIssues: TurnoSwapPreviewDto["validationIssues"] = [];
-  if (!fitsTurnoWorkBlockLimit(target.markings)) clockIssues.push({ code: "TURNO_WORK_BLOCK_LIMIT", message: `O novo horário deve ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK} em cada período de trabalho.` });
-  const mealIssue = turnoClockMealIssue(target.markings);
+  if (!restoration && !fitsTurnoWorkBlockLimit(target.markings)) clockIssues.push({ code: "TURNO_WORK_BLOCK_LIMIT", message: `O novo horário deve ter no máximo ${TURNO_WORK_BLOCK_LIMIT_CLOCK} em cada período de trabalho.` });
+  const mealIssue = restoration ? undefined : turnoClockMealIssue(target.markings);
   if (mealIssue) clockIssues.push({ code: "MEAL_INTERVAL", message: mealIssue });
   const manualEdits = draftManualRosterEdits(workspace.input, nextInput);
   const assignmentIssues = newDraftManualShiftIssues(workspace.input, nextInput, manualEdits);
@@ -196,7 +224,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     if (!(error instanceof EscalaError)) throw error;
     trainingIssues.push({ code: error.code, message: error.message });
   }
-  const validationIssues = [...new Map([...referenceIssues, ...clockIssues, ...errors, ...assignmentIssues, ...trainingIssues].map(issue => {
+  const validationIssues = [...new Map([...referenceIssues, ...clockIssues, ...errors, ...assignmentIssues, ...trainingIssues, ...blockedByPreserved].map(issue => {
     const detail = { code: issue.code, message: issue.message, ...(issue.date ? { date: issue.date } : {}) };
     return [stableEscalaJson(detail), detail];
   })).values()];
@@ -206,6 +234,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     employeeId: employee.id,
     registration: employee.registration,
     target,
+    ...(restoration ? { restoresReference: true } as const : {}),
     effectiveFrom: window.effectiveFrom,
     effectiveUntil: window.effectiveUntil,
     continues: window.continues === true,
@@ -216,7 +245,7 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
     validationLevel,
     canApply: workspace.canEdit && !validationIssues.length,
   };
-  const intent = [request.workspaceId, request.expectedRevision, request.employeeId, request.catalogCode, request.branchShiftId, request.effectiveFrom, request.effectiveUntil];
+  const intent = [request.workspaceId, request.expectedRevision, request.employeeId, request.catalogCode, request.branchShiftId, request.effectiveFrom, request.effectiveUntil, request.restoreReference];
   const previewId = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, intent, previewCore, generationScenarioBasis(nextInput)])).digest("hex");
   await requireEscalaCapability(actor, "shift.manage", workspace.input.branchCode);
   return { preview: { previewId, ...previewCore }, nextInput };
@@ -231,7 +260,7 @@ export async function applyTurnoSwap(actor: EscalaActor, request: Omit<TurnoSwap
   if (preview.previewId !== request.previewId) throw new EscalaError(409, "TURNO_PREVIEW_STALE", "A prévia mudou. Revise novamente antes de confirmar.");
   if (!preview.canApply) throw new EscalaError(422, "TURNO_VALIDATION_FAILED", "Revise os impedimentos da troca no rascunho antes de salvar.");
   return saveEscala(actor, request.workspaceId, request.expectedRevision, parseEscalaInput(nextInput), false, {
-    catalogIntent: true, ...(preview.target.fromValidator
+    catalogIntent: true, ...(preview.target.code === null ? {} : preview.target.fromValidator
       ? { assignedValidatorClock: { employeeId: preview.employeeId, code: preview.target.code, markings: preview.target.markings } }
       : { assignedCatalogCode: preview.target.code }),
   });

@@ -13,6 +13,18 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 const previousPayroll = { report: "FPRE136" as const, code: "0026", description: "Referência anterior sintética",
   weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
 
+async function openIntegrationFiles(page: Page) {
+  const company = page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true });
+  await revealEscalasControl(company);
+  await company.click();
+  const area = page.getByRole("region", { name: "TXT da folha", exact: true });
+  const summary = area.locator("summary").filter({ hasText: /^Turnos e arquivos de integração$/ });
+  const panel = summary.locator("..");
+  await revealEscalasControl(summary);
+  await expect(panel).toHaveAttribute("open", "");
+  return panel;
+}
+
 const catalogTest = test.extend<{ catalogScope: Awaited<ReturnType<typeof ownedAccountScope>> }>({
   catalogScope: [async ({ browser }, use, info) => {
     info.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated E2E database");
@@ -209,9 +221,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     await openEscalasArea(page, "hours");
     await expect(page.getByRole("region", { name: "Grade mensal da filial", exact: true })).toHaveCount(0);
     await expect(page.getByText("Nenhum dia de trabalho ou folga foi criado", { exact: false })).toBeVisible();
-    await openEscalasArea(page, "files");
-    const exportPanel = page.getByText("Turnos e arquivos de integração", { exact: true }).locator("..");
-    await exportPanel.locator(":scope > summary").click();
+    const exportPanel = await openIntegrationFiles(page);
     const initialCatalog = await catalogFilePreview(page, exportPanel, firstCode);
     const sealButton = exportPanel.getByRole("button", { name: "Fixar códigos e liberar arquivos", exact: true });
     const tooEarly = await directCatalogDownload(page, initialCatalog);
@@ -276,7 +286,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     await expectTxt(page, exportPanel, catalogManifest, "CADASTRO");
     const unchanged: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
     expect(unchanged.input.assignments).toEqual(input.assignments);
-    await page.locator('button[aria-controls="escala-area-team"]').click();
+    await openEscalasArea(page, "team");
     const team = page.locator("#escala-team-restrictions");
     const teamToggle = team.locator(":scope > summary").filter({ hasText: /^Ver colaboradores e ajustar cadastro$/ });
     await expect(teamToggle).toHaveCount(1);
@@ -337,8 +347,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     expect(afterSwap.input.assignments.some(day => day.kind === "WORK")).toBe(false);
     const swappedScenario = page.getByRole("region", { name: `Filial ${afterSwap.input.branchCode} · ${afterSwap.input.branchName}`, exact: true });
     await expect(swappedScenario.getByText(new RegExp(`· revisão ${afterSwap.revision}$`))).toBeVisible();
-    await openEscalasArea(page, "files");
-    await revealEscalasControl(exportPanel.getByLabel("O que deseja exportar?", { exact: true }));
+    await openIntegrationFiles(page);
     await queryReferences(exportPanel, [afterSwap]);
     const manualChoice = exportPanel.getByLabel("Referência para 0001", { exact: true });
     await expect(manualChoice.locator("option")).toHaveCount(4);
@@ -401,9 +410,7 @@ test("global catalog adds references atomically and stale pagination cannot poll
       expect(response.status()).toBe(201); workspaces.push(scope.trackWorkspace(await response.json() as EscalaWorkspace));
     }
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspaces[0]);
-    await openEscalasArea(page, "files");
-    const panel = page.getByText("Turnos e arquivos de integração", { exact: true }).locator("..");
-    await panel.locator(":scope > summary").click();
+    const panel = await openIntegrationFiles(page);
     await queryReferences(panel, [...workspaces].reverse());
     await panel.getByRole("button", { name: "Selecionar todos os 32 resultados", exact: true }).click();
     const manifest = await conferFile(page, panel); expect(manifest.omissions).toHaveLength(32);

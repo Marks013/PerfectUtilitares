@@ -226,6 +226,7 @@ model Tenant {
   escalaImportedTeams     EscalaImportedTeam[]
   escalaWorkforce         EscalaWorkforce?
   escalaMunicipalHolidaySettings EscalaMunicipalHolidaySettings?
+  escalaHolidayWorkDenials EscalaHolidayWorkDenial[]
   escalaApprovedPolicies  EscalaBranchPolicyVersion[]
   escalaAccesses          EscalaBranchAccess[]
   shiftCatalogSequence    ShiftCatalogSequence?
@@ -262,6 +263,15 @@ model EscalaMunicipalHolidaySettings {
   revision  Int
   snapshot  Json
   updatedAt DateTime @updatedAt
+}
+
+model EscalaHolidayWorkDenial {
+  tenantId     String
+  tenant       Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  municipality String
+  date         String
+
+  @@id([tenantId, municipality, date])
 }
 
 model EscalaWorkspace {
@@ -329,11 +339,28 @@ model EscalaRevision {
   approvedPolicyVersionId String?
   approvedPolicyVersion EscalaBranchPolicyVersion? @relation("EscalaRevisionPolicy", fields: [tenantId, approvedPolicyVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   policyOrigins EscalaBranchPolicyVersion[] @relation("EscalaPolicyOrigin")
+  holidayWorkHours EscalaHolidayWorkHours[]
   createdAt   DateTime @default(now())
 
   @@unique([tenantId, workspaceId, revision])
   @@index([tenantId, workspaceId, createdAt])
   @@index([tenantId, approvedPolicyVersionId], map: "EscalaRevision_approved_policy_idx")
+}
+
+model EscalaHolidayWorkHours {
+  tenantId      String
+  workspaceId   String
+  revision      Int
+  source        EscalaRevision @relation(fields: [tenantId, workspaceId, revision], references: [tenantId, workspaceId, revision], onDelete: Cascade, map: "EscalaHolidayWorkHours_revision_fkey")
+  employeeId    String
+  date          String
+  version       Int
+  category      String
+  workedMinutes Int?
+  removed       Boolean @default(false)
+  punches       String[]
+
+  @@id([tenantId, workspaceId, revision, employeeId, date], map: "EscalaHolidayWorkHours_pkey")
 }
 
 // SQL checks and immutable-content trigger: migration 20261114072100_escalas_scoped_access.

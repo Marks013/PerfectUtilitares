@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { EscalaEmployee, EscalaWorkspace } from "@/lib/escalas/types";
-import type { TurnoClockMarks, TurnoSwapPreviewDto } from "@/lib/escalas/shift-catalog/contracts";
+import type { EscalaEmployee, EscalaManualShiftOverride, EscalaWorkspace } from "@/lib/escalas/types";
+import type { TurnoClockMarks, TurnoSwapPreviewDto, TurnoSwapRequest } from "@/lib/escalas/shift-catalog/contracts";
 import { clockMinutes, isValidatorIntegrationCode, readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
 import { canAssignCatalogShift } from "@/lib/escalas/shift-catalog/reference-choices";
 import type { TurnoCatalogOptionsDto } from "@/lib/escalas/shift-catalog/flow-contracts";
@@ -24,16 +24,46 @@ import { validCatalogEntry } from "./flow-model";
 type Props = { workspace: EscalaWorkspace; employee: EscalaEmployee; initialDate?: string; disabled: boolean; onApplied: (saved: EscalaWorkspace, date: string) => void; onClose: () => void };
 type ShiftChoice = TurnoCatalogOptionsDto["entries"][number];
 type CurrentPayrollReference = { code: string; markings: TurnoClockMarks };
+type RestoreRange = Pick<EscalaManualShiftOverride, "effectiveFrom" | "effectiveUntil">;
+type RestorePreview = TurnoSwapPreviewDto & { restoresReference: true };
+type SwapReview =
+  | { kind: "swap"; key: string; value: TurnoSwapPreviewDto }
+  | { kind: "restore"; range: RestoreRange; value: RestorePreview };
 
 const choiceKey = (entry: ShiftChoice) => `code:${entry.code}`;
 const choiceTarget = (entry: ShiftChoice) => ({ catalogCode: entry.code });
-function validShiftChoice(entry: ShiftChoice) {
-  const valid = entry?.fromValidator === true
-    ? isValidatorIntegrationCode(entry.code) && typeof entry.name === "string" && Array.isArray(entry.markings)
-      && entry.markings.length === 4 && entry.markings.every(mark => typeof mark === "string")
-      && Boolean(readTurnoClockMarks(entry.markings.join(" ")))
-    : validCatalogEntry(entry);
-  return valid && (entry.unavailableReason === undefined || typeof entry.unavailableReason === "string");
+const sameRange = (left: RestoreRange, right: RestoreRange) =>
+  left.effectiveFrom === right.effectiveFrom && left.effectiveUntil === right.effectiveUntil;
+const rangeLabel = ({ effectiveFrom, effectiveUntil }: RestoreRange) => effectiveFrom === effectiveUntil
+  ? displayDate(effectiveFrom) : `${displayDate(effectiveFrom)} a ${displayDate(effectiveUntil)}`;
+const restoreTarget = ({ effectiveFrom, effectiveUntil }: RestoreRange) =>
+  ({ restoreReference: true, effectiveFrom, effectiveUntil } as const);
+
+function validPreview(result: TurnoSwapPreviewDto, request: Pick<TurnoSwapRequest, "workspaceId" | "expectedRevision" | "employeeId" | "effectiveFrom">, expectedUntil: string | undefined) {
+  return /^[a-f0-9]{64}$/.test(result.previewId) && result.workspaceId === request.workspaceId
+    && result.expectedRevision === request.expectedRevision && result.employeeId === request.employeeId
+    && result.effectiveFrom === request.effectiveFrom && result.effectiveUntil === expectedUntil && typeof result.continues === "boolean"
+    && Array.isArray(result.affected) && Array.isArray(result.preserved) && Array.isArray(result.validationIssues)
+    && (result.hasRemainingPlanErrors === undefined || typeof result.hasRemainingPlanErrors === "boolean")
+    && typeof result.canApply === "boolean" && ["FULL_SCHEDULE", "NO_SCHEDULE"].includes(result.validationLevel);
+}
+
+function validRestoreTarget(target: RestorePreview["target"]) {
+  return target && typeof target.name === "string" && Boolean(target.name.trim())
+    && (target.code === null || Number.isInteger(target.code) && target.code > 0)
+    && Array.isArray(target.markings) && target.markings.length === 4
+    && target.markings.every(mark => typeof mark === "string") && Boolean(readTurnoClockMarks(target.markings.join(" ")));
+}
+
+function validShiftChoice(entry: unknown): entry is ShiftChoice {
+  if (!entry || typeof entry !== "object") return false;
+  const candidate = entry as Partial<ShiftChoice>;
+  const valid = candidate.fromValidator === true
+    ? typeof candidate.code === "number" && isValidatorIntegrationCode(candidate.code) && typeof candidate.name === "string"
+      && Array.isArray(candidate.markings) && candidate.markings.length === 4 && candidate.markings.every(mark => typeof mark === "string")
+      && Boolean(readTurnoClockMarks(candidate.markings.join(" ")))
+    : validCatalogEntry(candidate);
+  return valid && (candidate.unavailableReason === undefined || typeof candidate.unavailableReason === "string");
 }
 function validCurrentPayrollReference(reference: unknown): reference is CurrentPayrollReference {
   return typeof reference === "object" && reference !== null && "code" in reference && "markings" in reference
@@ -119,11 +149,12 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const effectiveUntil = closedStart ? rangeEnd ?? until : undefined;
   const [page, setPage] = useState<{ key: string; entries: ShiftChoice[]; cursor: string | null; effectiveUntil: string;
     validatorSearchAvailable?: boolean; currentPayrollReference?: CurrentPayrollReference } | null>(null);
-  const [selection, setSelection] = useState<string | null>(null), [preview, setPreview] = useState<{ key: string; value: TurnoSwapPreviewDto } | null>(null);
+  const [selection, setSelection] = useState<string | null>(null), [preview, setPreview] = useState<SwapReview | null>(null);
   const task = useCatalogTask();
   const fromRef = useRef<HTMLInputElement>(null), endRef = useRef<HTMLInputElement>(null), searchRef = useRef<HTMLInputElement>(null);
   const heading = useRef<HTMLHeadingElement>(null), reviewHeading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const restoreOpener = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!opener.current && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
     heading.current?.scrollIntoView?.({ block: "nearest" });
@@ -157,9 +188,14 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
   const invalidateTask = task.invalidate, runTask = task.run;
   const queryKey = JSON.stringify([workspace.id, workspace.revision, employee.id, from, effectiveUntil, until, search, retry]);
   const entries = page?.key === queryKey ? page.entries : [], cursor = page?.key === queryKey ? page.cursor : null;
-  const chosen = entries.find(entry => choiceKey(entry) === selection && !entry.unavailableReason), currentPreview = preview?.key === `${queryKey}:${selection}` ? preview.value : null;
-  const enabled = !disabled && workspace.canEdit && workspace.status === "DRAFT" && canAssignCatalogShift(employee) && dates.length > 0;
-  const showReview = enabled && currentPreview !== null;
+  const chosen = entries.find(entry => choiceKey(entry) === selection && !entry.unavailableReason);
+  const editable = !disabled && workspace.canEdit && workspace.status === "DRAFT" && canAssignCatalogShift(employee);
+  const enabled = editable && dates.length > 0;
+  const savedRanges = workspace.input.employees.find(item => item.id === employee.id)?.manualShiftOverrides ?? [];
+  const restoreReview = editable && preview?.kind === "restore" && savedRanges.some(range => sameRange(range, preview.range)) ? preview : null;
+  const swapReview = enabled && preview?.kind === "swap" && preview.key === `${queryKey}:${selection}` ? preview : null;
+  const currentPreview = restoreReview?.value ?? swapReview?.value;
+  const showReview = currentPreview !== undefined;
   useEffect(() => {
     if (!showReview) return;
     reviewHeading.current?.focus({ preventScroll: true });
@@ -212,23 +248,37 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
     return () => { window.clearTimeout(timer); invalidateTask(); };
   }, [queryKey, enabled, validOptions, invalidateTask, runTask, requestOptions, search]);
   function invalidateChoice() { task.invalidate(); setSelection(null); setPreview(null); }
+  const context = { workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id };
   async function requestPreview() {
     if (!enabled || !validateFields() || !chosen) return;
     setPreview(null);
+    const request = { ...context, ...choiceTarget(chosen), effectiveFrom: from, effectiveUntil };
     await task.run("Conferindo efeito da atribuição…", async signal => {
-      const result = await catalogPost<TurnoSwapPreviewDto>("/api/escalas/turnos", { action: "PREVIEW_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, ...choiceTarget(chosen), effectiveFrom: from, effectiveUntil }, signal);
-      if (!/^[a-f0-9]{64}$/.test(result.previewId) || result.workspaceId !== workspace.id || result.expectedRevision !== workspace.revision || result.employeeId !== employee.id || !validShiftChoice(result.target) || choiceKey(result.target) !== choiceKey(chosen) || JSON.stringify(result.target.markings) !== JSON.stringify(chosen.markings)
-        || result.effectiveFrom !== from || result.effectiveUntil !== page?.effectiveUntil || typeof result.continues !== "boolean"
-        || !Array.isArray(result.affected) || !Array.isArray(result.preserved) || !Array.isArray(result.validationIssues)
-        || result.hasRemainingPlanErrors !== undefined && typeof result.hasRemainingPlanErrors !== "boolean"
-        || typeof result.canApply !== "boolean" || !["FULL_SCHEDULE", "NO_SCHEDULE"].includes(result.validationLevel)) throw new Error("A prévia não corresponde à atribuição escolhida. Confira novamente.");
+      const result = await catalogPost<TurnoSwapPreviewDto>("/api/escalas/turnos", { action: "PREVIEW_SWAP", ...request }, signal);
+      if (!validPreview(result, request, page?.effectiveUntil) || result.restoresReference === true
+        || !validShiftChoice(result.target) || choiceKey(result.target) !== choiceKey(chosen)
+        || JSON.stringify(result.target.markings) !== JSON.stringify(chosen.markings)) throw new Error("A prévia não corresponde à atribuição escolhida. Confira novamente.");
       return result;
-    }, value => setPreview({ key: `${queryKey}:${selection}`, value }), { focusOnError: true });
+    }, value => setPreview({ kind: "swap", key: `${queryKey}:${selection}`, value }), { focusOnError: true });
+  }
+  async function requestRestore(range: RestoreRange) {
+    if (!editable || !savedRanges.some(saved => sameRange(saved, range))) return;
+    setPreview(null);
+    const request = { ...context, ...restoreTarget(range) };
+    await task.run("Conferindo a volta ao horário de referência…", async signal => {
+      const result = await catalogPost<RestorePreview>("/api/escalas/turnos", { action: "PREVIEW_SWAP", ...request }, signal);
+      if (!validPreview(result, request, range.effectiveUntil) || result.restoresReference !== true
+        || !validRestoreTarget(result.target)) throw new Error("A prévia não corresponde à alteração manual escolhida. Confira novamente.");
+      return result;
+    }, value => setPreview({ kind: "restore", range, value }), { focusOnError: true });
   }
   async function apply() {
-    if (!enabled || !validateFields() || !currentPreview?.canApply || !chosen) return;
-    await task.run("Salvando atribuição…", async signal => {
-      const result = await catalogPost<EscalaWorkspace>("/api/escalas/turnos", { action: "APPLY_SWAP", workspaceId: workspace.id, expectedRevision: workspace.revision, employeeId: employee.id, ...choiceTarget(chosen), effectiveFrom: from, effectiveUntil, previewId: currentPreview.previewId, confirm: true }, signal);
+    if (!currentPreview?.canApply) return;
+    const target = restoreReview ? restoreTarget(restoreReview.range) : chosen && validateFields()
+      ? { ...choiceTarget(chosen), effectiveFrom: from, effectiveUntil } : null;
+    if (!target) return;
+    const applied = await task.run(restoreReview ? "Removendo alteração manual…" : "Salvando atribuição…", async signal => {
+      const result = await catalogPost<EscalaWorkspace>("/api/escalas/turnos", { action: "APPLY_SWAP", ...context, ...target, previewId: currentPreview.previewId, confirm: true }, signal);
       if (result.id !== workspace.id || result.revision !== workspace.revision + 1 || result.input?.branchCode !== workspace.input.branchCode) throw new Error("A gravação não foi confirmada. Atualize o planejamento antes de repetir.");
       return result;
     }, saved => {
@@ -236,16 +286,29 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       restoreFocus();
       onApplied(saved, currentPreview.affected.map(day => day.date).sort()[0] ?? currentPreview.effectiveFrom);
     }, { focusOnError: true });
+    if (!applied && restoreReview) setPreview(current => current === restoreReview ? null : current);
   }
   const savedDay = workspace.input.assignments.find(day => day.employeeId === employee.id && day.date === from && day.kind === "WORK");
   const originalId = savedDay?.shiftId ?? (from && rosterWorkShift(workspace.input, employee, from));
   const original = employeeClockGroups(originalId ? workspace.input.shifts.filter(shift => shift.id === originalId)
     : rosterShiftOptions(workspace.input.shifts, employee, from));
-  const details = chosen ? shiftTimeDetails(chosen.markings) : null;
+  const details = currentPreview ? shiftTimeDetails(currentPreview.target.markings) : null;
   return <section className={panelClass} aria-label={`Atribuir turno cadastrado a ${employee.name}`}>
     <div className={styles.header}><div><h3 ref={heading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Alterar horário</h3><p className={styles.muted}>{employee.registration} - {employee.name}</p></div><button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => { restoreFocus(); onClose(); }}>Fechar</button></div>
     {task.error && <div ref={task.errorRef} role="alert" tabIndex={-1} aria-label="Problemas na atribuição de turno" className={`${styles.errorText} ${styles.feedbackFocus}`}><p><strong>Confira a atribuição de turno</strong></p><p>{task.error}</p></div>}
     <p className={styles.muted}><strong>{savedDay ? "Horário salvo na data inicial:" : "Horário de referência na data inicial:"}</strong> {original.map(group => group.title).join(" · ") || "Sem horário informado"}</p>
+    {savedRanges.length > 0 && <div hidden={showReview} className={styles.stackSmall}>
+      <div><h4>Alterações manuais salvas</h4>
+        <p className={styles.muted}>Remova uma vigência para voltar ao horário de referência, sem cadastrar ou atribuir outro código. Confira o efeito antes de salvar.</p>
+      </div>
+      <ul className={local.rows}>{savedRanges.map(range => <li key={range.effectiveFrom}>
+        <p>{rangeLabel(range)} · {shiftTimeLabel(range.markings)}{range.continues && " · Vigência contínua"}</p>
+        <button type="button" className={buttonClass} disabled={!editable || Boolean(task.busy)} onClick={event => {
+          restoreOpener.current = event.currentTarget;
+          void requestRestore(range);
+        }}>Conferir remoção de {rangeLabel(range)}</button>
+      </li>)}</ul>
+    </div>}
     <div className={styles.stackSmall} hidden={!enabled || showReview}>
       <Field label="Aplicar a partir de" error={fieldErrors.effectiveFrom}>{id => <input id={id} ref={fromRef} type="date" min={minDate} max={until} className={controlClass} value={from} disabled={!enabled} onChange={event => { invalidateChoice(); setRangeEnd(null); setFrom(event.target.value); }} />}</Field>
       {closedStart && <Field label="Aplicar até" error={fieldErrors.effectiveUntil}>{id => <input id={id} ref={endRef} type="date" min={activeDates.find(date => date > from)} max={until} className={controlClass} value={effectiveUntil} disabled={!enabled} onChange={event => { invalidateChoice(); setRangeEnd(event.target.value); }} />}</Field>}
@@ -272,22 +335,27 @@ function SwapSession({ workspace, employee, initialDate, disabled, onApplied, on
       </div>
     </div>
     {showReview && <div className={styles.stackSmall}>
-      <h4 ref={reviewHeading} tabIndex={-1} className={styles.feedbackFocus}>Conferir troca de turno</h4>
-      <p>{currentPreview.validationLevel === "NO_SCHEDULE" ? "Altera a referência de horário; não cria dias de trabalho nem folgas." : "Confira os dias afetados e preservados antes de salvar."}</p>
-      <p><strong>Novo horário:</strong> {shiftTimeLabel(currentPreview.target.markings)}{details?.interval && ` · Intervalo ${details.interval}`}{details && ` · Total do dia ${details.total}`}</p>
-      <p><strong>Nesta grade:</strong> {displayDate(from)} a {displayDate(currentPreview.effectiveUntil ?? until)}. {currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}</p>
+      <h4 ref={reviewHeading} tabIndex={-1} className={styles.feedbackFocus}>{restoreReview ? "Conferir remoção da alteração manual" : "Conferir troca de turno"}</h4>
+      <p>{restoreReview ? "O horário de referência volta a valer nas datas editáveis desta vigência. Dias protegidos são preservados."
+        : currentPreview.validationLevel === "NO_SCHEDULE" ? "Altera a referência de horário; não cria dias de trabalho nem folgas." : "Confira os dias afetados e preservados antes de salvar."}</p>
+      <p><strong>{restoreReview ? "Horário de referência:" : "Novo horário:"}</strong> {shiftTimeLabel(currentPreview.target.markings)}{details?.interval && ` · Intervalo ${details.interval}`}{details && ` · Total do dia ${details.total}`}</p>
+      <p><strong>Nesta grade:</strong> {restoreReview ? rangeLabel(restoreReview.range)
+        : `${displayDate(from)} a ${displayDate(currentPreview.effectiveUntil ?? until)}. ${currentPreview.continues ? "O horário segue vigente para os próximos planejamentos compatíveis." : "A vigência respeita o fim do vínculo e as trocas já programadas."}`}</p>
       <p>{currentPreview.affected.length} {currentPreview.affected.length === 1 ? "dia" : "dias"} com troca · {currentPreview.preserved.length} {currentPreview.preserved.length === 1 ? "dia mantido" : "dias mantidos"}.</p>
       <ShiftSwapReviewFeedback {...currentPreview} />
       {!currentPreview.affected.length && currentPreview.validationLevel === "FULL_SCHEDULE" && currentPreview.canApply &&
-        <p>Nenhum dia trabalhado pode ser alterado nessa vigência. O novo horário ficará como referência para os dias editáveis.</p>}
+        <p>{restoreReview ? "Nenhum dia trabalhado será alterado; apenas a vigência manual será removida."
+          : "Nenhum dia trabalhado pode ser alterado nessa vigência. O novo horário ficará como referência para os dias editáveis."}</p>}
       {currentPreview.affected.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias afetados</summary><ul>{currentPreview.affected.map(day => <li key={day.date}>{displayDate(day.date)} · {day.previousCatalogCode ?? "Referência local"} → {day.nextCatalogCode ?? "Horário da filial"}</li>)}</ul></details>}
       {currentPreview.preserved.length > 0 && <details><summary className={styles.disclosureTrigger}>Dias preservados</summary><ul>{currentPreview.preserved.map(day => <li key={`${day.date}:${day.reason}`}>{displayDate(day.date)} · {({ LOCKED: "Bloqueado", MANUAL: "Ajuste manual", ABSENCE: "Afastamento", OFF: "Folga", HOLIDAY: "Feriado", NO_SHIFT: "Sem turno" } as const)[day.reason]}</li>)}</ul></details>}
       <div className={styles.actions}>
-        <button type="button" className={primaryClass} disabled={Boolean(task.busy) || !currentPreview.canApply} onClick={() => void apply()}>Salvar troca de turno</button>
+        <button type="button" className={primaryClass} disabled={Boolean(task.busy) || !currentPreview.canApply} onClick={() => void apply()}>
+          {restoreReview ? "Confirmar remoção da alteração manual" : "Salvar troca de turno"}
+        </button>
         <button type="button" className={buttonClass} disabled={Boolean(task.busy)} onClick={() => {
           task.invalidate();
           setPreview(null);
-          requestAnimationFrame(() => searchRef.current?.focus());
+          requestAnimationFrame(() => (restoreReview ? restoreOpener.current : searchRef.current)?.focus());
         }}>Voltar à escolha</button>
       </div>
     </div>}

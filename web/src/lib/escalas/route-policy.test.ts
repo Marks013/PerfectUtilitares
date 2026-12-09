@@ -237,6 +237,19 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(hasCapabilities(request, operator(), "07")).toBe(false);
   });
 
+  it("requires both canonical revisions and equivalent branch capabilities for period reports", () => {
+    const request = { route: `${root}/period-report`, method: "GET", format: "pdf", action: "schedule" };
+    expect(policy(request)).toMatchObject({ scope: "workspace-selection", projection: "BASIC_SCHEDULE",
+      requiredChecks: expect.arrayContaining(["selection-revisions", "authorization-recheck"]) });
+    expect(hasCapabilities(request, operator(["workspace.read", "export.schedule.pdf"]))).toBe(true);
+    expect(hasCapabilities(request, operator(["export.schedule.pdf"]))).toBe(false);
+    expect(hasCapabilities(request, operator(["workspace.read", "export.schedule.pdf"]), "07")).toBe(false);
+    expect(hasCapabilities({ ...request, action: "operational" }, operator(["workspace.read", "schedule.generate"]))).toBe(true);
+    expect(hasCapabilities({ ...request, action: "operational" }, operator(["workspace.read", "export.schedule.pdf"]))).toBe(false);
+    expect(classifyEscalaRoute({ ...request, action: "operational", format: "xlsx" }).kind).toBe("denied");
+    expect(classifyEscalaRoute({ ...request, projection: "ADMIN_FULL" }).kind).toBe("denied");
+  });
+
   it("requires administration and an owned, checked manifest to make codes permanent", () => {
     const command = { route: `${root}/turnos/export/manifest`, method: "POST", action: "FINALIZE_CODES" };
     expect(hasCapabilities(command)).toBe(false);
@@ -345,11 +358,13 @@ describe("closed inventory of the current route files and literal action schemas
       ["import", ["GET", "POST"], ["DELETE"]],
       ["workforce", ["GET", "POST"], ["DELETE"]],
       ["workforce/training-preview", ["POST"], ["GET"]],
+      ["holiday-work-hours", ["GET", "POST"], ["HEAD", "PUT", "PATCH", "DELETE"]],
       ["turnos", ["GET", "POST"], ["PATCH", "DELETE"]],
       ["turnos/opcoes", ["GET"], ["POST", "PATCH", "DELETE"]],
       ["export", ["GET"], ["POST"]],
       ["operational-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["vacation-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
+      ["period-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["turnos/export/manifest", ["POST"], ["GET", "PATCH", "DELETE"]],
       ["turnos/export", ["GET"], ["POST", "PATCH", "DELETE"]],
     ];

@@ -200,6 +200,7 @@ function ReviewNotice({ notice, input, onResolve }: { notice: EscalaDiagnosticNo
   const title = simple?.title ?? (["Atenção", "Informação", "Impedimento"].includes(notice.label) ? guidance?.title : notice.label);
   const message = simple?.message ?? notice.message;
   if (notice.code === "ABSENCE_OCCUPIED" && context.date) context.date = addDate(context.date, -1);
+  if (notice.code === "COVERAGE_DEFICIT") context.coverageView = "minima";
   const informationOnly = isReviewInformation(notice.code, notice.severity);
   return <li className={styles.reviewNotice} data-severity={notice.severity}>
     <h4 className="font-semibold">{title || "Revisão da proposta"}</h4>

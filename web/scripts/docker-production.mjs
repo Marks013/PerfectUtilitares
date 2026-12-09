@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assertReleaseQuality } from "./release-quality.mjs";
 
@@ -14,6 +17,7 @@ const releaseImageVariables = {
 export const productionServices = [...applicationServices, officeService];
 const revisionPattern = /^[0-9a-f]{40}$/;
 const imageIdPattern = /^sha256:[0-9a-f]{64}$/;
+const managedReleasesRoot = "/home/ubuntu/perfectutilitares-releases";
 const extendedSnapshotWritesFlag = "ESCALAS_EXTENDED_SNAPSHOT_WRITES";
 const usage = "Uso: node scripts/docker-production.mjs <build|deploy> ou deploy-emergency <sha> <motivo>.";
 
@@ -323,6 +327,68 @@ export function releaseProduction(mode, { execute = run, environment = process.e
   }
 }
 
+export function withQualityLock(directory, action) {
+  const marker = join(directory, "quality.lock");
+  const fd = openSync(marker, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+  try {
+    const info = fstatSync(fd, { bigint: true });
+    if (!info.isFile() || info.nlink !== 1n) throw new Error("A trava de validação deve ser um arquivo regular.");
+    const lock = spawnSync("/usr/bin/flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", fd] });
+    const current = lstatSync(marker, { bigint: true });
+    if (lock.error) throw lock.error;
+    if (lock.status !== 0 || current.dev !== info.dev || current.ino !== info.ino) {
+      throw new Error("A validação ou a limpeza deste release está em andamento. Tente o build após a conclusão.");
+    }
+    return action();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function runStandaloneBuild({
+  cwd = process.cwd(),
+  platform = process.platform,
+  releasesRoot = managedReleasesRoot,
+  build = () => releaseProduction("build"),
+  withLock = withQualityLock,
+} = {}) {
+  const [name, source, web, ...extra] = relative(releasesRoot, cwd).split(sep);
+  if (platform !== "linux" || !/^[A-Za-z0-9_.-]+$/.test(name) || name === ".."
+    || source !== "source" || web !== "web" || extra.length) {
+    build();
+    return;
+  }
+  const directory = join(releasesRoot, name);
+  const marker = join(directory, "build.exit");
+  function releaseDirectoryIdentity() {
+    const info = lstatSync(directory, { bigint: true });
+    if (!info.isDirectory() || realpathSync.native(cwd) !== cwd) {
+      throw new Error("O diretório do build gerenciado deve ser canônico e não pode usar links simbólicos.");
+    }
+    return `${info.dev}:${info.ino}`;
+  }
+  const identity = releaseDirectoryIdentity();
+  withLock(directory, () => {
+    const previous = lstatSync(marker, { throwIfNoEntry: false });
+    if (previous) {
+      if (!previous.isFile()) throw new Error("O marcador build.exit existente deve ser um arquivo regular.");
+      unlinkSync(marker);
+    }
+
+    build();
+
+    if (releaseDirectoryIdentity() !== identity) throw new Error("O diretório do build gerenciado mudou durante a execução.");
+    const temporary = `${marker}.${randomUUID()}.tmp`;
+    writeFileSync(temporary, "0\n", { flag: "wx", mode: 0o644 });
+    try {
+      // Publish atomically without replacing a destination created during the build.
+      linkSync(temporary, marker);
+    } finally {
+      unlinkSync(temporary);
+    }
+  });
+}
+
 function runningContainers(service, env, execute) {
   return execute("docker", ["compose", "ps", "--quiet", "--status", "running", service], { env, capture: true })
     .split(/\r?\n/).filter(Boolean);
@@ -418,7 +484,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       releaseEmergency(revision, reason);
     } else {
       if (process.argv.length !== 3) throw new Error(usage);
-      releaseProduction(mode);
+      if (mode === "build") runStandaloneBuild();
+      else releaseProduction(mode);
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

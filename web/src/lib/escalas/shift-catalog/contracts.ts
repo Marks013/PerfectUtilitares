@@ -44,6 +44,8 @@ export type TurnoSwapRequest = {
   employeeId: string;
   catalogCode?: number;
   branchShiftId?: string;
+  /** Remove exactly one saved manual period and recover its admitted base clock. */
+  restoreReference?: true;
   effectiveFrom: string;
   /** Omit to keep the new clock in force until another change. */
   effectiveUntil?: string;
@@ -76,7 +78,8 @@ export type TurnoSwapPreviewDto = {
   expectedRevision: number;
   employeeId: string;
   registration: string;
-  target: TurnoCatalogEntryDto;
+  target: Omit<TurnoCatalogEntryDto, "code"> & { code: number | null };
+  restoresReference?: true;
   effectiveFrom?: string;
   effectiveUntil?: string;
   continues?: boolean;

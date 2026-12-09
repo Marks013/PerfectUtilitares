@@ -1,4 +1,4 @@
-import { closedHolidayDates } from "./calendar";
+import { operationalClosedHolidayDates } from "./calendar";
 import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { precedesMonthlyPeriod } from "./monthly-creation";
 import { isEscalaPlanningParticipant } from "./eligibility";
@@ -131,7 +131,7 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
     ? new Set(planningWeeks(source).filter(week => week.dates.length === 7).flatMap(week => week.dates))
     : undefined;
   const generatedRestContext = applyBranchRestCalendar({ ...target, restRulesVersion: 3 });
-  const closed = new Set(generatedRestContext.policy.closedDates), closedHolidays = closedHolidayDates(target);
+  const closed = new Set(generatedRestContext.policy.closedDates), closedHolidays = operationalClosedHolidayDates(target);
   const holidays = new Set(target.policy.holidayDates), authorizedHolidays = new Set(target.policy.authorizedHolidayDates);
   const closing = storeClosingMinutes(target);
   const additions: EscalaAssignment[] = [], marked = new Set<EscalaAssignment>();

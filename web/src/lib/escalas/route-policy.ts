@@ -3,10 +3,10 @@ import { TURNO_EXPORT_FORMATS } from "./shift-catalog/domain";
 
 export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas", "/api/escalas/access/session", "/api/escalas/import", "/api/escalas/turnos",
-  "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report",
+  "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report", "/api/escalas/period-report",
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
-  "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho",
+  "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho", "/api/escalas/holiday-work-hours",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -115,6 +115,7 @@ function expectedSelectors(request: EscalaRouteRequest): readonly typeof selecto
   if (request.route === "/api/escalas/workforce" && request.method === "POST") return ["action", "purpose"];
   if (request.route === "/api/escalas/workforce/training-preview" && request.method === "POST") return ["action"];
   if (request.route === "/api/escalas/export" && request.method === "GET") return ["format", "projection"];
+  if (request.route === "/api/escalas/period-report" && request.method === "GET") return ["format", "action"];
   if (request.route === "/api/escalas/turnos/export" && request.method === "GET") return ["format"];
   if (request.route === "/api/escalas/turnos/export/manifest" && request.method === "POST") return ["action"];
   if (request.route === "/api/escalas/feriados/rascunho" && request.method === "POST") return ["action"];
@@ -207,6 +208,13 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
       ["administrator", "current-revision", "authorization-recheck", "atomic-transaction"]);
     return denied("UNKNOWN_METHOD");
   }
+  if (request.route === "/api/escalas/holiday-work-hours") {
+    if (request.method === "GET") return resource("holiday-work.read", ["workspace.read"], "workspace",
+      ["canonical-resource", "current-revision"]);
+    if (request.method === "POST") return resource("holiday-work.write", ["workspace.read", "workspace.save", "schedule.apply"], "workspace",
+      ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck", "atomic-transaction"]);
+    return denied("UNKNOWN_METHOD");
+  }
   if (request.route === "/api/escalas/feriados/rascunho") {
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");
     if (request.action === "PREVIEW") return resource("holiday-draft.preview", ["workspace.read"], "workspace", ["canonical-resource", "current-revision"]);
@@ -246,6 +254,17 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     ? resource("report.vacation-advice", ["workspace.read", "export.schedule.pdf"], "workspace",
       ["canonical-resource", "current-revision", "hours-only-state", "authorization-recheck"])
     : denied("UNKNOWN_METHOD");
+  if (request.route === "/api/escalas/period-report") {
+    if (request.method !== "GET") return denied("UNKNOWN_METHOD");
+    const checks = ["canonical-resource", "selection-revisions", "hours-only-state", "authorization-recheck"] as const;
+    if (request.action === "schedule" && (request.format === "pdf" || request.format === "xlsx")) {
+      return resource("schedule.export-period", ["workspace.read", `export.schedule.${request.format}`], "workspace-selection", checks, "BASIC_SCHEDULE");
+    }
+    if (request.action === "operational" && request.format === "pdf") {
+      return resource("report.analytics-period", ["workspace.read", "schedule.generate"], "workspace-selection", checks);
+    }
+    return denied("INVALID_SELECTOR");
+  }
   if (request.route === "/api/escalas/turnos/export/manifest") {
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");
     if (request.action !== undefined && request.action !== "FINALIZE_CODES") return denied("UNKNOWN_ACTION");

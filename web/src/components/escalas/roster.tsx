@@ -7,7 +7,8 @@ import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context"
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
 import filtersStyles from "./planning-controls.module.css";
-import { dateRange, dayOfWeek, operationalDates } from "@/lib/escalas/dates";
+import { dateRange, dayOfWeek, escalaDuration, operationalDates } from "@/lib/escalas/dates";
+import { eligibleHolidayWork, holidayWorkKey, type HolidayWorkCategory, type HolidayWorkEntry } from "@/lib/escalas/holiday-work-hours";
 import { planningWeekStartsOn } from "@/lib/escalas/planning-calendar";
 import { holidayLabel } from "@/lib/escalas/calendar";
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
@@ -22,6 +23,7 @@ import { indexEmployees, searchEmployees } from "./employee-search";
 import type { EscalaRecoveryRequest } from "./recovery-navigation";
 import { ShiftSummary } from "./shift-summary";
 import { RosterBulkAbsence, RosterCellAbsence } from "./roster-cell-absence";
+import { HolidayWorkHours } from "./holiday-work-hours";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
 import { canStartShiftOnClosedSunday, manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
 import { isCurrentRosterChange, type RosterDay } from "./roster-model";
@@ -39,7 +41,7 @@ type BulkSelection = {
   review?: boolean; work?: ReturnType<typeof prepareRosterBulkWork>; error?: string;
 };
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged, workspaceId, revision, holidayHoursEditDisabled }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
   canSetFixedRest?: boolean; managedTeam?: boolean; published?: boolean; workforceSyncRequired?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
@@ -52,6 +54,9 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   legacyAbsenceDays?: readonly [employeeId: string, date: string][];
   absenceEditDisabled?: boolean;
   onGlobalAbsenceChanged?: () => void;
+  workspaceId?: string;
+  revision?: number;
+  holidayHoursEditDisabled?: boolean;
 }) {
   const input = useActiveSnapshot(nextInput, active);
   const restOmissions = useActiveSnapshot(openEndedAbsenceEmployeeIds, active);
@@ -91,6 +96,43 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const rosterOptionsId = useId();
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RosterDay | null>(null);
+  const holidayScope = workspaceId && revision ? `${workspaceId}:${revision}` : "";
+  const holidayEligible = useMemo(() => new Map(eligibleHolidayWork({ input }).flatMap(({ date, employees }) =>
+    employees.map(person => [holidayWorkKey(person.id, date), person.category] as const))), [input]);
+  const hasHolidayWork = holidayEligible.size > 0;
+  type HolidayCellEntry = Pick<HolidayWorkEntry, "workedMinutes" | "category">;
+  const [holidayData, setHolidayData] = useState<{ scope: string; values: Map<string, HolidayCellEntry>; saved: Map<string, HolidayCellEntry | null>; denied: Set<string> }>();
+  const holidayEntry = (employeeId: string, date: string) => holidayData?.scope === holidayScope
+    ? holidayData.values.get(holidayWorkKey(employeeId, date)) : undefined;
+  const holidayDenied = (date: string) => holidayData?.scope === holidayScope && holidayData.denied.has(date);
+  useEffect(() => {
+    if (!active || !workspaceId || !revision || !hasHolidayWork) return;
+    const abort = new AbortController();
+    const query = new URLSearchParams({ id: workspaceId, revision: String(revision) });
+    void fetch(`/api/escalas/holiday-work-hours?${query}`, { signal: abort.signal, cache: "no-store" })
+      .then(async response => response.ok ? await response.json() as { entries?: HolidayWorkEntry[]; days?: { date: string; entryAllowed: boolean }[] } : null)
+      .then(data => {
+        if (!abort.signal.aborted && Array.isArray(data?.entries)) {
+          setHolidayData(previous => {
+            const saved = previous?.scope === holidayScope ? previous.saved : new Map();
+            const values = new Map<string, HolidayCellEntry>(data.entries?.map(row => [holidayWorkKey(row.employeeId, row.date), row]));
+            for (const [key, entry] of saved) if (entry === null) values.delete(key); else values.set(key, entry);
+            return { scope: holidayScope, values, saved, denied: new Set(data.days?.filter(day => !day.entryAllowed).map(day => day.date)) };
+          });
+        }
+      }).catch(() => { /* O editor da célula apresenta a falha e permite tentar novamente. */ });
+    return () => abort.abort();
+  }, [active, holidayScope, hasHolidayWork, revision, workspaceId]);
+  const canOpenHoliday = (employeeId: string, date: string) => Boolean(holidayScope && !restOmissions?.includes(employeeId)
+    && holidayEligible.has(holidayWorkKey(employeeId, date)) && (canCompleteHolidays || holidayEntry(employeeId, date)));
+  const holidayHeading = useRef<HTMLHeadingElement>(null);
+  const holidayEditorKey = selected && canOpenHoliday(selected.employeeId, selected.date) ? holidayWorkKey(selected.employeeId, selected.date) : "";
+  useEffect(() => { if (active && holidayEditorKey) holidayHeading.current?.focus(); }, [active, holidayEditorKey]);
+  function holidayCellAction(category: HolidayWorkCategory | undefined, date: string, entry?: HolidayCellEntry) {
+    const who = (entry?.category ?? category) === "ENC" ? "ENC" : "colaborador";
+    return entry ? `Conferir trabalho no feriado · ${who}`
+      : holidayDenied(date) ? "Consultar restrição de lançamento" : `Lançar trabalho no feriado · ${who}`;
+  }
   const [bulkSelection, setBulkSelection] = useState<BulkSelection | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [shiftSummaryOpen, setShiftSummaryOpen] = useState(false);
@@ -460,24 +502,31 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const code = scheduleByEmployee.get(employee.id)?.cells[dateIndexes.get(date) ?? -1]?.restCode ?? label.code;
                 const mixedHours = code === "T8h" ? 8 : code === "T9h" ? 9 : undefined;
                 const description = mixedHours ? `${label.description}, ${mixedHours} horas de trabalho` : label.description;
+                const holiday = !bulk && canOpenHoliday(employee.id, date);
+                const holidayRecord = holiday ? holidayEntry(employee.id, date) : undefined;
+                const category = holidayRecord?.category === "ENC" ? "ENC" : "T";
+                const holidayDuration = holidayRecord?.workedMinutes != null ? escalaDuration(holidayRecord.workedMinutes) : undefined;
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const pressed = Boolean(bulk && bulk.employeeId === employee.id && bulk.dates.includes(date));
                 const unavailableInBulk = Boolean(bulk && (bulk.review || bulk.employeeId && bulk.employeeId !== employee.id
                   || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates })));
                 const action = bulk ? unavailableInBulk ? "Indisponível nesta seleção" : "Selecionar para marcação em lote"
-                  : canEditDay(assignment, date) ? "Editar dia" : "Consultar dia";
+                  : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, date)), date, holidayRecord)
+                    : canEditDay(assignment, date) ? "Editar dia" : "Consultar dia";
                 return <td key={date} className={styles.dayCell}>
-                  {employee.planningEnabled === false || inactive || training || assignment?.kind === "HOLIDAY" ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
+                  {employee.planningEnabled === false || inactive || training || assignment?.kind === "HOLIDAY" && !holiday ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
                     : <button type="button" disabled={unavailableInBulk} onClick={event => {
                       if (bulk) toggleBulkDay(employee, date, assignment);
                       else openEditor({ employeeId: employee.id, date }, event.currentTarget);
                     }}
-                      className={styles.cellButton} style={rosterCellColors(label.code)} data-kind={assignment?.kind ?? "PENDING"} data-code={label.code} data-locked={Boolean(assignment?.locked)}
-                      title={description}
+                      className={styles.cellButton} style={rosterCellColors(holiday ? "FE" : label.code)} data-kind={assignment?.kind ?? "PENDING"} data-code={holiday ? "FE" : label.code} data-locked={Boolean(assignment?.locked)}
+                      title={holiday ? action : description}
                       aria-expanded={bulk ? undefined : selected?.employeeId === employee.id && selected.date === date}
                       aria-pressed={bulk ? pressed : undefined}
-                      aria-label={`${employee.name}, ${displayDate(date)}: ${description}${assignment?.locked ? ", bloqueado" : ""}. ${action}`}>
-                      <span>{pressed ? "✓ " : ""}{code}</span>{assignment?.locked && <span className="block text-[10px]" aria-hidden="true">fixo</span>}
+                      aria-label={`${employee.name}, ${displayDate(date)}: ${holiday ? "feriado fechado" : description}${holidayRecord ? `, ${category} ${holidayDuration ?? "trabalho registrado"}` : ""}${assignment?.locked ? ", bloqueado" : ""}. ${action}`}>
+                      <span>{pressed ? "✓ " : ""}{holiday ? "FE" : code}</span>
+                      {holidayRecord ? <span className="block text-xs">{category}{holidayDuration ? ` · ${holidayDuration}` : ""}</span>
+                        : assignment?.locked && <span className="block text-[10px]" aria-hidden="true">fixo</span>}
                     </button>}
                 </td>;
               })}
@@ -501,11 +550,13 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
           const training = trainingDays.get(`${employee.id}:${currentDate}`);
           const workingAway = training && (training.day.kind === "WORK" || training.day.kind === "DUTY");
           const unavailable = cell?.code === "FV" || cell?.code === "FE" || cell?.code === "FE*";
+          const holiday = canOpenHoliday(employee.id, currentDate);
+          const record = holidayEntry(employee.id, currentDate);
           const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`), currentDate) ? "Editar dia" : "Consultar dia";
             return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
-              {!unavailable && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
-                {action}<span className="sr-only"> · {employee.name}, {displayDate(currentDate)}</span>
+              {(!unavailable || holiday) && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
+                {holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, currentDate)), currentDate, record) : action}<span className="sr-only"> · {employee.name}, {displayDate(currentDate)}</span>
               </button>}
               {hoursOnly && !disabled && onReviewEmployee && !scheduleStart(employee, currentDate) && <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>Conferir horários do colaborador</button>}
             </div>}</th>
@@ -516,7 +567,25 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       </table></section>}
       </div>
     </details>}
-    {selected && selectedEmployee && <div className={styles.stackSmall}>
+    {selected && selectedEmployee && workspaceId && revision && canOpenHoliday(selected.employeeId, selected.date) ?
+      <div className={`${panelClass} ${styles.stackSmall}`}>
+        <h3 className={styles.sectionTitle} ref={holidayHeading} tabIndex={-1}>Feriado fechado · {selectedEmployee.name} · {displayDate(selected.date)}</h3>
+        {!published && holidayHoursEditDisabled
+          ? <p role="status" className={styles.muted}>Salve as alterações da grade antes de lançar as horas do feriado.</p>
+          : <HolidayWorkHours key={`${holidayScope}:${selected.employeeId}:${selected.date}`} workspaceId={workspaceId} revision={revision}
+            employeeId={selected.employeeId} date={selected.date} onSaved={entry => {
+              const key = holidayWorkKey(selected.employeeId, selected.date);
+              setHolidayData(previous => {
+                const current = previous?.scope === holidayScope ? previous : undefined;
+                const values = new Map(current?.values);
+                const saved = new Map(current?.saved);
+                saved.set(key, entry);
+                if (entry === null) values.delete(key); else values.set(key, entry);
+                return { scope: holidayScope, values, saved, denied: current?.denied ?? new Set() };
+              });
+            }} />}
+        <button type="button" className={buttonClass} onClick={closeEditor}>Voltar à grade</button>
+      </div> : selected && selectedEmployee && <div className={styles.stackSmall}>
       <CellEditor key={`${selected.employeeId}:${selected.date}:${selectedAssignment?.locked}`} employee={selectedEmployee} date={selected.date}
         assignment={selectedAssignment} input={input} canUnlock={canUnlock} canSetFixedRest={canSetFixedRest} managedTeam={managedTeam}
         readOnly={!canEditRosterDays} dayEditReason={dayEditReason} editScheduleDisabled={swapDisabled} dedicatedAbsences={dedicatedAbsences}
@@ -532,6 +601,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       <div className={styles.stackSmall}>
         <p className="text-sm">{presentation.legend}</p>
         <p className={styles.muted}>{ROSTER_COLOR_LEGEND}</p>
+        {hasHolidayWork && <p className={styles.muted}>FE indica feriado fechado. ENC mostra trabalho com horas registradas; T indica trabalho confirmado, sem lançar horário.</p>}
         <p className={styles.muted}>{presentation.calendarLabel}</p>
         {presentation.holidayNotes.length > 0 && <p className={styles.muted}>Feriados: {presentation.holidayNotes.join("; ")}</p>}
       </div>

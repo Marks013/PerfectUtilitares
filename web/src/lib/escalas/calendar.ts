@@ -1,7 +1,7 @@
 import { canonicalBranchCode } from "./branch-code";
-import { addDays } from "./dates";
+import { addDays, dayOfWeek } from "./dates";
 import type { MunicipalHolidaySettings } from "./municipal-holiday-settings";
-import type { EscalaInput } from "./types";
+import type { EscalaAssignment, EscalaInput } from "./types";
 
 const HOLIDAY_CALENDAR_VERSION = "local-2026-11-v1";
 const SHARED_CALENDAR_VERSION = "municipal-shared-v1";
@@ -85,13 +85,28 @@ export function holidayLabel(input: EscalaInput, date: string): string | undefin
   return holidayCalendarFor(input).holidays.find(day => day.date === date)?.name ?? "Feriado cadastrado";
 }
 
-/** No attendance, payroll credit or makeup hours are inferred from a closure. */
+/** Official dates preserve the existing Sunday rest treatment; this is not payroll. */
 export function closedHolidayDates(input: EscalaInput): Set<string> {
   return new Set((input.policy.paidHolidayDates ?? []).filter(day => isPlanningClosedHoliday(day) && input.policy.closedDates.includes(day) && input.policy.holidayDates.includes(day)));
 }
 
+/** A holiday that is operationally closed, regardless of whether it is in the official fixed set. */
+export function operationalClosedHolidayDates(input: EscalaInput): Set<string> {
+  const holidays = new Set(input.policy.holidayDates);
+  return new Set(input.policy.closedDates.filter(day => holidays.has(day)));
+}
+
+/** Clock-only calculations retain a previously valid Sunday rest from a legacy grid. */
+export function preservesLegacyClosedSundayRest(mode: EscalaInput["generationMode"], day: EscalaAssignment,
+  closures: ReadonlySet<string>, official: ReadonlySet<string>): boolean {
+  return mode === "HOURS_ONLY" && day.kind === "OFF" && dayOfWeek(day.date) === 6
+    && closures.has(day.date) && !official.has(day.date);
+}
+
 export function assertHolidayLocks(input: EscalaInput): string | undefined {
-  const holidays = closedHolidayDates(input);
-  return input.assignments.find(day => day.locked && holidays.has(day.date) && day.kind !== "ABSENCE" && day.kind !== "HOLIDAY")?.date;
+  const holidays = operationalClosedHolidayDates(input);
+  const official = closedHolidayDates(input);
+  return input.assignments.find(day => day.locked && holidays.has(day.date) && day.kind !== "ABSENCE" && day.kind !== "HOLIDAY"
+    && !preservesLegacyClosedSundayRest(input.generationMode, day, holidays, official))?.date;
 }
 

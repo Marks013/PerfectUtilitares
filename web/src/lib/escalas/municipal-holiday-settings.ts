@@ -13,6 +13,13 @@ const municipality = z.strictObject({ holidayDates: dates, closedDates: dates })
 export const municipalHolidaySettingsSchema = z.strictObject({ UMUARAMA: municipality, ICARAIMA: municipality });
 export type MunicipalHolidaySettings = z.infer<typeof municipalHolidaySettingsSchema>;
 
+export const holidayWorkDenialsSchema = z.strictObject({ UMUARAMA: z.array(day), ICARAIMA: z.array(day) });
+export type HolidayWorkDenials = z.infer<typeof holidayWorkDenialsSchema>;
+export const holidayWorkChangesSchema = z.array(z.strictObject({
+  municipality: z.enum(["UMUARAMA", "ICARAIMA"]), date: day, allowed: z.boolean(),
+})).max(400).refine(changes => new Set(changes.map(change => `${change.municipality}:${change.date}`)).size === changes.length);
+export type HolidayWorkChanges = z.infer<typeof holidayWorkChangesSchema>;
+
 export function emptyMunicipalHolidaySettings(): MunicipalHolidaySettings {
   return { UMUARAMA: { holidayDates: [], closedDates: [] }, ICARAIMA: { holidayDates: [], closedDates: [] } };
 }

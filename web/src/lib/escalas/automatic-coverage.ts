@@ -1,5 +1,5 @@
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
-import { closedHolidayDates } from "./calendar";
+import { operationalClosedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
 import { allowsSingleRestDecemberTransition, effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, TRANSITION_42_DATE, usesMixed42Week } from "./labor-rules";
 import { storeClosingMinutes } from "./store-hours";
@@ -206,7 +206,7 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
   }
   const historyByEmployee = new Map<string, Map<string, EscalaAssignment>>();
   const closed = new Set(input.policy.closedDates);
-  const closedHolidays = closedHolidayDates(input);
+  const closedHolidays = operationalClosedHolidayDates(input);
   const weeks = new Map<string, string[]>();
   for (const day of dateRange(input.startDate, input.endDate)) {
     const monday = weekStart(day, input);

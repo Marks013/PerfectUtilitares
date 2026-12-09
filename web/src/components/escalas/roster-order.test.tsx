@@ -96,6 +96,23 @@ function multiPageFixture() {
 }
 
 describe("monthly roster presentation order", () => {
+  it("offers distinct holiday entries for ENC and the team only to an authorized branch editor", () => {
+    const input = fixture();
+    input.policy.closedDates = ["2026-12-25"];
+    input.policy.holidayDates = ["2026-12-25"];
+    const operator: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code: "06", label: "Filial 06", capabilities: ["workspace.read", "workspace.save", "schedule.apply"] }] };
+    const grade = (access: EscalaClientAccess, published = false) => renderToStaticMarkup(<EscalaAccessProvider value={access}>
+      <Roster input={input} workspaceId="grade-06" revision={2} validation={null} disabled={false}
+        published={published} canUnlock={false} onChange={vi.fn()} mode="rest" />
+    </EscalaAccessProvider>);
+    const editable = grade(operator);
+    expect(editable).toContain("Zoe Encarregada, 25/12/2026: feriado fechado. Lançar trabalho no feriado · ENC");
+    expect(editable).toContain("Bia Manhã, 25/12/2026: feriado fechado. Lançar trabalho no feriado · colaborador");
+    expect(grade({ ...operator, branches: [{ ...operator.branches[0], code: "07" }] })).not.toContain("Lançar trabalho no feriado");
+    expect(grade(operator, true)).not.toContain("Lançar trabalho no feriado");
+  });
+
   it("shows an outbound training day instead of a local work shift, without hiding the adjacent rest", () => {
     const input = fixture();
     input.trainingTransfers = [{

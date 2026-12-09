@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
 import { emptyMunicipalHolidaySettings } from "@/lib/escalas/municipal-holiday-settings";
 import { EscalaAccessProvider } from "./access-context";
-import { Field } from "./controls";
+import { Check, Field } from "./controls";
 import { changeMunicipalHoliday, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";
 
 const state = vi.hoisted(() => ({ simulated: false, cursor: 0, slots: [] as unknown[], access: null as EscalaClientAccess | null }));
@@ -32,7 +32,9 @@ vi.mock("react", async original => {
       if (!state.simulated) return react.useState(initial);
       const slot = state.cursor++;
       if (!(slot in state.slots)) state.slots[slot] = initial;
-      return [state.slots[slot] as T, (value: T) => { state.slots[slot] = value; }] as const;
+      return [state.slots[slot] as T, (value: import("react").SetStateAction<T>) => {
+        state.slots[slot] = typeof value === "function" ? Reflect.apply(value, undefined, [state.slots[slot]]) : value;
+      }] as const;
     },
   };
 });
@@ -41,6 +43,7 @@ const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrado
 const operator: EscalaClientAccess = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
   branches: [{ code: "02", label: "Icaraíma", capabilities: ["workspace.read"] }] };
 const request = vi.fn<typeof fetch>();
+const emptyDenials = { UMUARAMA: [], ICARAIMA: [] };
 
 type Props = { children?: ReactNode; disabled?: boolean; label?: string; onClick?: () => void;
   onChange?: (event: { target: { value: string } }) => void };
@@ -90,7 +93,7 @@ describe("configuração administrativa dos feriados globais", () => {
     state.simulated = true;
     const settings = emptyMunicipalHolidaySettings();
     settings.UMUARAMA.holidayDates.push("2027-06-26");
-    request.mockResolvedValueOnce(Response.json({ revision: 8, settings, writesEnabled: true }));
+    request.mockResolvedValueOnce(Response.json({ revision: 8, settings, writesEnabled: true, holidayWorkDenials: emptyDenials }));
     button("Consultar calendários")?.onClick?.();
     await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
     const html = renderToStaticMarkup(panel());
@@ -113,7 +116,7 @@ describe("configuração administrativa dos feriados globais", () => {
     expect(impact).toContain("Impacto das alterações");
     expect(impact).toContain("Publicações preservadas");
     expect(impact).toContain("Rascunhos a conferir");
-    request.mockResolvedValueOnce(Response.json({ revision: 9, settings: updated, writesEnabled: true }));
+    request.mockResolvedValueOnce(Response.json({ revision: 9, settings: updated, writesEnabled: true, holidayWorkDenials: emptyDenials }));
     const save = button("Salvar calendários da empresa")?.onClick;
     save?.(); save?.();
     await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Calendários atualizados."));
@@ -130,7 +133,7 @@ describe("configuração administrativa dos feriados globais", () => {
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates.push("2027-07-25");
     settings.ICARAIMA.closedDates.push("2027-07-25");
-    request.mockResolvedValueOnce(Response.json({ revision: 3, settings, writesEnabled: false }));
+    request.mockResolvedValueOnce(Response.json({ revision: 3, settings, writesEnabled: false, holidayWorkDenials: emptyDenials }));
     button("Consultar calendários")?.onClick?.();
     await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Somente consulta"));
     input("Município do calendário", "ICARAIMA");
@@ -146,7 +149,7 @@ describe("configuração administrativa dos feriados globais", () => {
   it("preserva a edição local e bloqueia repetição cega se a revisão mudou", async () => {
     state.simulated = true;
     const settings = emptyMunicipalHolidaySettings();
-    request.mockResolvedValueOnce(Response.json({ revision: 1, settings, writesEnabled: true }));
+    request.mockResolvedValueOnce(Response.json({ revision: 1, settings, writesEnabled: true, holidayWorkDenials: emptyDenials }));
     button("Consultar calendários")?.onClick?.();
     await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
     input("Data do ajuste", "2027-06-26");
@@ -163,7 +166,7 @@ describe("configuração administrativa dos feriados globais", () => {
   it("exige nova conferência após editar os dias de uma prévia aprovada", async () => {
     state.simulated = true;
     const settings = emptyMunicipalHolidaySettings();
-    request.mockResolvedValueOnce(Response.json({ revision: 2, settings, writesEnabled: true }));
+    request.mockResolvedValueOnce(Response.json({ revision: 2, settings, writesEnabled: true, holidayWorkDenials: emptyDenials }));
     button("Consultar calendários")?.onClick?.();
     await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
     input("Data do ajuste", "2027-06-28");
@@ -186,5 +189,36 @@ describe("configuração administrativa dos feriados globais", () => {
     });
     expect(changeMunicipalHoliday(settings, "UMUARAMA", "2027-04-21", "add")).toHaveProperty("error");
     expect(changeMunicipalHoliday(settings, "UMUARAMA", "2027-04-22", "close")).toHaveProperty("error");
+  });
+
+  it("exibe a permissão ligada só no feriado fechado e confirma bloqueio por município antes de gravar", async () => {
+    state.simulated = true;
+    const settings = emptyMunicipalHolidaySettings();
+    request.mockResolvedValueOnce(Response.json({ revision: 1, settings, writesEnabled: true, holidayWorkDenials: emptyDenials }));
+    button("Consultar calendários")?.onClick?.();
+    await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
+    input("Município do calendário", "ICARAIMA");
+    input("Ano do calendário", "2027");
+    const label = "Permitir lançar trabalho em 25/12/2027";
+    const controls = () => nodes(panel()).filter(node => node.type === Check);
+    const days = () => controls().find(node => node.props.label === label);
+    expect(controls().some(node => node.props.label === "Permitir lançar trabalho em 21/04/2027")).toBe(false);
+    expect(days()?.props).toMatchObject({ checked: true });
+    const toggle = days()?.props.onChange;
+    if (!toggle) throw new Error("Permissão de lançamento ausente.");
+    Reflect.apply(toggle, undefined, [false]);
+    expect(days()?.props).toMatchObject({ checked: false });
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockResolvedValueOnce(Response.json({ revision: 1, changes: [], drafts: [], publications: [] }));
+    button("Conferir impacto")?.onClick?.();
+    await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("bloquear lançamento de trabalho"));
+    request.mockResolvedValueOnce(Response.json({ revision: 1, settings, writesEnabled: true,
+      holidayWorkDenials: { ...emptyDenials, ICARAIMA: ["2027-12-25"] } }));
+    button("Salvar calendários da empresa")?.onClick?.();
+    await vi.waitFor(() => expect(renderToStaticMarkup(panel())).toContain("Calendários atualizados."));
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({ expectedRevision: 1, settings,
+      holidayWorkChanges: [{ municipality: "ICARAIMA", date: "2027-12-25", allowed: false }] });
+    input("Município do calendário", "UMUARAMA");
+    expect(days()?.props).toMatchObject({ checked: true });
   });
 });

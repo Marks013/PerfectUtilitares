@@ -1,6 +1,6 @@
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "./dates";
 import { regularRestQuality } from "./rest-spacing";
-import { closedHolidayDates } from "./calendar";
+import { closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates, preservesLegacyClosedSundayRest } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
 import { canUseSingleRestDecemberWeek, decemberWorkbookRotationStart, effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
@@ -35,13 +35,16 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
-  const closedHolidays = closedHolidayDates(input);
+  const closedHolidays = operationalClosedHolidayDates(input);
+  const officialClosed = closedHolidayDates(input);
+  const holidayUsesSundayRest = (date: string) => dayOfWeek(date) === 6
+    && (officialClosed.has(date) || !closedHolidays.has(date) && isPlanningClosedHoliday(date)
+      && (date < input.startDate || date > input.endDate));
   const rotationStart = decemberWorkbookRotationStart(input);
   const isRegularRest = (date: string) => {
     if (rotationStart && date < rotationStart) return false;
     const kind = byDate.get(date)?.kind;
-    return kind === "OFF" || kind === "HOLIDAY" && dayOfWeek(date) === 6
-      && (date < input.startDate || date > input.endDate || closedHolidays.has(date));
+    return kind === "OFF" || kind === "HOLIDAY" && holidayUsesSundayRest(date);
   };
   const closedDates = new Set(input.policy.closedDates);
   const fixedWeekend = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
@@ -151,7 +154,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const fixedWeekendException = fixedWeekend && (weekday === 5 || closedDates.has(day));
     if (assignment.kind === "OFF" && weekday !== 6 && !fixedWeekendException && !input.policy.holidayRestAllowed && input.policy.holidayDates.includes(day)) issue("HOLIDAY_REST", "Este feriado aberto não deve substituir a folga semanal. Escolha outro dia; domingos continuam permitidos.", day);
     if (assignment.kind === "HOLIDAY" && !closedHolidays.has(day)) issue("HOLIDAY_INVALID", "Feriado fechado informado fora do calendário de fechamento. Confira a data.", day);
-    if (closedHolidays.has(day) && assignment.kind !== "ABSENCE" && assignment.kind !== "HOLIDAY") issue("HOLIDAY_CLOSURE", "A loja fecha neste feriado. Gere a proposta para marcar FE, sem usar a folga semanal nem inventar horas trabalhadas.", day);
+    if (closedHolidays.has(day) && assignment.kind !== "ABSENCE" && assignment.kind !== "HOLIDAY"
+      && !preservesLegacyClosedSundayRest(input.generationMode, assignment, closedHolidays, officialClosed))
+      issue("HOLIDAY_CLOSURE", "A loja fecha neste feriado. Gere a proposta para marcar FE, sem usar a folga semanal nem inventar horas trabalhadas.", day);
     if (assignment.kind === "HOLIDAY" && allWork.some(journey => journey.occupiedDates.includes(day))) issue("HOLIDAY_OCCUPIED", "Há uma jornada anterior entrando no feriado fechado. Ajuste o dia anterior antes de aplicar.", day);
     if (assignment.kind === "OFF" && allWork.some((journey) => journey.assignment.date !== day && journey.occupiedDates.includes(day))) issue("OFF_OCCUPIED", "O dia marcado como folga ainda contém trabalho de uma jornada anterior.", day);
     if (assignment.kind === "ABSENCE" && allWork.some((journey) => journey.occupiedDates.includes(day))) issue("ABSENCE_OCCUPIED", "O afastamento coincide com trabalho de uma jornada que atravessa a meia-noite. Ajuste o horário ou o dia anterior; o afastamento deve permanecer preservado.", day);
@@ -287,8 +292,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     }).length;
     const closedWeekdays = fixedWeekend
       ? active.filter(day => dayOfWeek(day) < 5 && (closedDates.has(day) || byDate.get(day)?.kind === "HOLIDAY")).length
-      : entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) !== 6).length;
-    const closedSundays = entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && dayOfWeek(entry.date) === 6).length;
+      : entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && !holidayUsesSundayRest(entry.date)).length;
+    const closedSundays = entries.filter(entry => entry?.kind === "HOLIDAY" && holidayUsesSundayRest(entry.date)).length;
     const firstCutoverWeek = cutover && start === input.startDate;
     const expectedWork = Math.max(0, (firstCutoverWeek ? 3 : 5) - closedWeekdays), expectedOff = Math.max(0, 2 - closedSundays);
     const absence = entries.some((entry) => entry?.kind === "ABSENCE");
@@ -324,7 +329,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta, folga semanal nem horas a repor; a ferramenta não calcula folha de pagamento.", start, "WARNING");
     const regularRests = activeWeek.filter(day => {
       const kind = byDate.get(day)?.kind;
-      return kind === "OFF" || kind === "HOLIDAY" && closedHolidays.has(day) && dayOfWeek(day) === 6;
+      return kind === "OFF" || kind === "HOLIDAY" && holidayUsesSundayRest(day);
     });
     if (!fixedWeekend && person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
       for (const off of regularRests.filter(day => !outsideWorkbook(day))) {

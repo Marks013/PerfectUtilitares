@@ -1,13 +1,13 @@
-import { closedHolidayDates } from "./calendar";
+import { operationalClosedHolidayDates } from "./calendar";
 import { addDays, operationalDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import type { EscalaAssignment, EscalaInput } from "./types";
 
 const key = (employeeId: string, date: string) => `${employeeId}\0${date}`;
 
-/** Only official closed holidays with an empty cell, never a rest or absence rewrite. */
+/** Only closed holidays with an empty cell, never a rest or absence rewrite. */
 export function missingClosedHolidayAssignments(input: EscalaInput, employeeIds?: ReadonlySet<string>): EscalaAssignment[] {
-  const closed = closedHolidayDates(input);
+  const closed = operationalClosedHolidayDates(input);
   if (!closed.size || employeeIds?.size === 0) return [];
   const dates = operationalDates(input).filter(date => closed.has(date));
   if (!dates.length) return [];

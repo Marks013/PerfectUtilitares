@@ -2,9 +2,11 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { strToU8, zipSync } from "fflate";
 import { holidayLabel } from "./calendar";
 import { effectiveScheduleMode } from "./fpre136-schedule";
-import { decemberTransitionRestNotice, EXCLUDED_HOURS_LABEL, HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
+import type { HolidayWorkCategory } from "./holiday-work-hours";
+import { decemberTransitionRestNotice, HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
+import { orderPdfRosterGroups, pdfRosterGroupTitle, type PdfRosterGroup, safePdfText, samePdfRosterGroup, wrapText } from "./export-pdf-layout";
 import { operationalEscalaInput } from "./eligibility";
-import type { EscalaInput, EscalaWorkspace } from "./types";
+import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "./types";
 import { compareSectors, sortHoursEmployees, sortScheduleEntries, type EscalaDisplayOrder } from "./order";
 import { analyzeCoverage, type CoverageAnalysis, type CoverageSectorAnalysis } from "./coverage-analysis";
 import { buildCoverageReport } from "./coverage-report";
@@ -196,6 +198,31 @@ function displayRank(input: EscalaInput, order?: EscalaDisplayOrder) {
   return order ? new Map(sortHoursEmployees(input, order).map((employee, index) => [employee.id, index])) : undefined;
 }
 
+export type HolidayWorkReportRow = { date: string; workedMinutes: number | null; category: HolidayWorkCategory; employee: Pick<EscalaEmployee, "sector" | "registration" | "name"> };
+export const HOLIDAY_WORK_CATEGORY_LABELS: Record<HolidayWorkCategory, string> = { ENC: "ENC", EMPLOYEE: "Colaborador" };
+export const holidayWorkDurationLabel = (minutes: number | null) => minutes === null ? "Trabalho registrado" : escalaDuration(minutes);
+
+export type EscalaExportView = {
+  model: ReturnType<typeof buildEscalaPresentation>;
+  hourly: ReturnType<typeof hourEntries>;
+  sources: string;
+  referencesOnly: boolean;
+  holidays: ReadonlySet<string>;
+  holidayWorkRows: readonly HolidayWorkReportRow[];
+};
+
+export function escalaExportSource(raw: EscalaWorkspace, dates: readonly string[], format: "pdf" | "xlsx") {
+  const input = operationalEscalaInput(raw.input);
+  const model = buildEscalaPresentation({ ...raw, input }, dates);
+  return { model, hourly: hourEntries(model, input, format), mixedNotice: mixed42ExportNotice(input) };
+}
+
+function exportDay(date: string, input: EscalaInput, view?: EscalaExportView) {
+  const day = view ? date.slice(8) + "/" + date.slice(5, 7) : date.slice(8);
+  const holiday = view?.holidays.has(date) ?? Boolean(holidayLabel(input, date));
+  return day + (holiday ? "*" : "");
+}
+
 function mixed42ExportNotice(input: EscalaInput): string {
   if (input.defaultWeeklyHours !== 42 || !input.mixed42Sectors?.length) {
     return "";
@@ -216,14 +243,14 @@ function scheduleForExport(workspace: EscalaWorkspace, omittedHourShifts?: Reado
   return { ...model, hoursPeople };
 }
 
-export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>, order?: EscalaDisplayOrder): Uint8Array {
+export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>, order?: EscalaDisplayOrder, view?: EscalaExportView): Uint8Array {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
-  const referencesOnly = isHoursReferenceOnly(workspace.input);
+  const referencesOnly = view?.referencesOnly ?? isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
-  const model = scheduleForExport(workspace, omittedHourShifts);
+  const model = view?.model ?? scheduleForExport(workspace, omittedHourShifts);
   const rank = displayRank(workspace.input, order);
   const restIds = new Set(model.restPeople.map(({ employee }) => employee.id));
-  const hourly = mode === "rest" ? [] : hourEntries(model, workspace.input, "xlsx", rank)
+  const hourly = mode === "rest" ? [] : view?.hourly ?? hourEntries(model, workspace.input, "xlsx", rank)
     .filter(row => mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak || row.importedReference);
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
@@ -232,10 +259,12 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const transitionNotice = referencesOnly ? "" : decemberTransitionRestNotice(workspace.input);
   const legend = reportLegend(model);
   const metadata = (title: string, description = ""): SpreadsheetCell[][] => [[model.branch],
-    [title + ". " + reportPeriod(model.period) + ". Jornada escolhida: " + workspace.input.defaultWeeklyHours + "h. Revisão " + workspace.revision + ". " + model.state + simulation],
-    [[`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel, model.holidayNotes.length ? "* Feriados: " + model.holidayNotes.join("; ") : "", mixedNotice, transitionNotice, description].filter(Boolean).join(" | ")]];
-  const main = [...metadata("Escala de folgas", `${legend} | ${SCHEDULE_WORKBOOK_FORMAT}`),
-    ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário proposto", ...model.dates.map(date => date.slice(8) + (holidayLabel(workspace.input, date) ? "*" : "") + "\n" + escalaDateLabel(date).split(" ")[1])]];
+    [title + ". " + reportPeriod(model.period) + ". " + (view?.sources ?? ("Jornada escolhida: " + workspace.input.defaultWeeklyHours + "h. Revisão " + workspace.revision + ". " + model.state + simulation))],
+    [[...(view ? [] : [`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`]),
+      model.calendarLabel, model.holidayNotes.length ? "* Feriados: " + model.holidayNotes.join("; ") : "",
+      ...(view ? [] : [mixedNotice, transitionNotice]), description].filter(Boolean).join(" | ")]];
+  const main = [...metadata("Escala de folgas", view ? `${legend} | Relatório para consulta; não importar como escala mensal.` : `${legend} | ${SCHEDULE_WORKBOOK_FORMAT}`),
+    ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário proposto", ...model.dates.map(date => exportDay(date, workspace.input, view) + "\n" + escalaDateLabel(date).split(" ")[1])]];
   const hours = [...metadata(referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Código", "Horário", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
   const restPeople = rank ? [...model.restPeople].sort((left, right) => compareDisplayRank(rank, left, right)) : model.restPeople;
@@ -244,25 +273,26 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   let hasClockMetadata = false;
   for (const person of restPeople) {
     const { employee, cells, proposedVariants, hasUndatedWorkbookVariants, workbookProposedSchedule: reference } = person;
-    const options = hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
+    const options = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
       .map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
     const display = [...new Set(options)].join("\n") || reference;
     const row = [employee.sector, employee.registration, employee.name, employee.role, display, ...cells.map(cell => cell.restCode)];
     // A ordenação das colunas visíveis pode mover a linha sem mover os metadados.
-    if (options.length > 1 || options.length === 1 && employee.manualShiftOverrides?.length || reference.includes(WORKBOOK_PAID_BREAK_MARKER)) {
+    if (!view && (options.length > 1 || options.length === 1 && employee.manualShiftOverrides?.length || reference.includes(WORKBOOK_PAID_BREAK_MARKER))) {
       hasClockMetadata = true;
       row.push(SCHEDULE_WORKBOOK_CLOCK_METADATA + JSON.stringify({ registration: employee.registration, display, reference }));
     }
     main.push(row);
   }
   const filterRows = main.length;
-  if (mode === "both" && hourly.length) main.push([SCHEDULE_WORKBOOK_HOURS_APPENDIX], [...SCHEDULE_WORKBOOK_HOURS_HEADERS]);
+  const useMonthlyHoursAppendix = mode === "both" && !view;
+  if (useMonthlyHoursAppendix && hourly.length) main.push([SCHEDULE_WORKBOOK_HOURS_APPENDIX], [...SCHEDULE_WORKBOOK_HOURS_HEADERS]);
   for (const row of hourly) {
     const { employee } = row;
     const identity = [employee.sector, employee.registration, employee.name, employee.role];
     const schedule = !referencesOnly && row.baseReferenceOnly && !row.importedReference
       ? `${row.schedule} · Desconsiderado no planejamento` : row.schedule;
-    if (mode === "both") {
+    if (useMonthlyHoursAppendix) {
       const prefix = restIds.has(employee.id) && !row.dates.length && !row.baseReferenceOnly ? "Sem aplicação na grade: " : "";
       main.push([...identity, [row.importedReference ? schedule : `${prefix}${row.code} · ${schedule}`, `Intervalo: ${row.interval}`, `Jornada: ${row.daily}`,
         row.paidBreak && !row.schedule.includes(" — Aplicado: ") ? row.dateLabel : "", row.application].filter(Boolean).join("\n")]);
@@ -274,15 +304,21 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     excluded.push([code, employee.sector, employee.registration, employee.name, employee.role, reason]);
   }
   const sheets: Worksheet[] = [
-    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => 5.1), ...(hasClockMetadata ? [1] : [])],
+    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => view ? 7.2 : 5.1), ...(hasClockMetadata ? [1] : [])],
       grid: true, filterRows, hiddenLastColumn: hasClockMetadata }] : []),
-    ...(mode === "hours" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
+    ...(mode === "hours" || view && mode === "both" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
     ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
   ];
-  const training = trainingReportRows(workspace.input);
+  const training = view ? [] : trainingReportRows(workspace.input);
   if (training.length) sheets.push({ name: "Treinamentos", identityColumns: 2, grid: false, widths: [11, 30, 11, 11, 15, 18, 25, 13],
     rows: [...metadata("Realocações temporárias", "Somente consulta. Treinamento conta para a jornada, não para a cobertura."),
       ["Matrícula", "Colaborador", "Origem", "Destino", "Data", "Marcação", "Horário", "Jornada"], ...training] });
+  if (view?.holidayWorkRows.length) sheets.push({ name: "Trabalho em feriados", identityColumns: 3, grid: false, widths: [22, 12, 34, 16, 16, 20],
+    rows: [...metadata("Trabalho em feriado fechado", "Lançamentos separados da grade e da cobertura. Não é apuração da folha."),
+      ["Setor", "Matrícula", "Nome", "Categoria", "Data", "Horas trabalhadas"],
+      ...view.holidayWorkRows.map(({ employee, category, date, workedMinutes }) =>
+        [employee.sector, employee.registration, employee.name, HOLIDAY_WORK_CATEGORY_LABELS[category], reportPeriod(date),
+          durationCell(holidayWorkDurationLabel(workedMinutes))])] });
   // Spreadsheet filters and sorting need contiguous records.
   // Each record already retains its sector; PDF keeps the visual sector bands.
   const definedNames = sheets.map((entry, index) => {
@@ -345,62 +381,24 @@ function coverageReportCells(row: CoverageReportRow): SpreadsheetCell[] {
     duration(peak?.durationMinutes ?? null), row.daysWithGap ?? "—", duration(row.deficitPersonMinutes), duration(row.minutesWithGap), coverageObservation(row).replace("Pausa:", "Intervalo:").replace("OFF:", "Folga:").replace("Sem relógio:", "Sem horário definido:")];
 }
 
-function safePdfText(text: string, font: PDFFont) {
-  return [...text.replace(/[\r\n\t]+/g, " ")].map((character) => {
-    try { font.encodeText(character); return character; } catch { return "?"; }
-  }).join("");
-}
+type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string>; order?: EscalaDisplayOrder; draftForReview?: boolean; view?: EscalaExportView };
 
-/** Wrap, including long tokens, rather than discarding names or schedule details. */
-function wrapText(text: string, width: number, font: PDFFont, size: number): string[] {
-  const result: string[] = [];
-  let current = "";
-  for (const word of safePdfText(text, font).split(/\s+/).filter(Boolean)) {
-    if (current && font.widthOfTextAtSize(`${current} ${word}`, size) > width) { result.push(current); current = ""; }
-    let remainder = word;
-    while (font.widthOfTextAtSize(remainder, size) > width) {
-      let count = 1;
-      while (count < remainder.length && font.widthOfTextAtSize(remainder.slice(0, count + 1), size) <= width) count++;
-      result.push(remainder.slice(0, count)); remainder = remainder.slice(count);
-    }
-    current = current ? `${current} ${remainder}` : remainder;
-  }
-  if (current || !result.length) result.push(current);
-  return result;
-}
-
-type PdfLayout = { separateSectors?: boolean; projection?: "BASIC_SCHEDULE" | "ADMIN_FULL"; omittedHourShifts?: ReadonlySet<string>; order?: EscalaDisplayOrder; draftForReview?: boolean };
-type PdfRosterGroup = Pick<ReportPerson, "employee" | "baseReferenceOnly">;
-
-function orderPdfRosterGroups<T extends PdfRosterGroup>(rows: readonly T[]): T[] {
-  return [...rows].sort((left, right) => compareSectors(left.employee.sector, right.employee.sector)
-    || Number(left.baseReferenceOnly) - Number(right.baseReferenceOnly));
-}
-
-function pdfRosterGroupTitle({ employee, baseReferenceOnly }: PdfRosterGroup) {
-  const sector = employee.sector || "Setor não informado";
-  return baseReferenceOnly ? `${sector} · ${EXCLUDED_HOURS_LABEL} (somente consulta)` : sector;
-}
-
-function samePdfRosterGroup(previous: PdfRosterGroup | undefined, row: PdfRosterGroup) {
-  return previous?.employee.sector === row.employee.sector && previous.baseReferenceOnly === row.baseReferenceOnly;
-}
-
-export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts, order, draftForReview = false }: PdfLayout = {}): Promise<Uint8Array> {
+export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMode = "both", { separateSectors = true, projection = "ADMIN_FULL", omittedHourShifts, order, draftForReview = false, view }: PdfLayout = {}): Promise<Uint8Array> {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
-  const referencesOnly = isHoursReferenceOnly(workspace.input);
+  const referencesOnly = view?.referencesOnly ?? isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
   const document = await PDFDocument.create();
   const font = await document.embedFont(StandardFonts.Helvetica), bold = await document.embedFont(StandardFonts.HelveticaBold);
-  const model = scheduleForExport(workspace, omittedHourShifts);
+  const model = view?.model ?? scheduleForExport(workspace, omittedHourShifts);
   const rank = displayRank(workspace.input, order);
   if (rank) model.restPeople = [...model.restPeople].sort((left, right) => compareDisplayRank(rank, left, right));
   const dates = workspace.input.scheduleWorkbookDates;
-  const analysis = projection === "BASIC_SCHEDULE" || referencesOnly || mode === "rest" ? null : analyzeCoverage(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", details: true, dates });
+  const analysis = view || projection === "BASIC_SCHEDULE" || referencesOnly || mode === "rest" ? null : analyzeCoverage(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", details: true, dates });
   const coverage = coverageReport(analysis ? buildCoverageReport(workspace.input, workspace.input, { referenceOrigin: "PERSISTED", dates, context: { revision: workspace.revision, kind: "SAVED" } }) : null, workspace.input);
   const reportPeople = mode === "rest" ? model.restPeople : mode === "hours" ? model.hoursPeople : [...model.restPeople, ...model.hoursPeople];
   const sectors = [...new Set([...reportPeople.map(({ employee }) => employee.sector),
-    ...model.excluded.map(({ employee }) => employee.sector), ...coverage.map(row => row.sector)])].sort(compareSectors);
+    ...model.excluded.map(({ employee }) => employee.sector), ...coverage.map(row => row.sector),
+    ...(view?.holidayWorkRows.map(({ employee }) => employee.sector) ?? [])])].sort(compareSectors);
   if (separateSectors && sectors.length) {
     for (const sector of sectors) {
       renderPdfSection(document, font, bold, workspace, mode, {
@@ -408,10 +406,10 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
         hoursPeople: model.hoursPeople.filter(({ employee }) => employee.sector === sector),
         restPeople: model.restPeople.filter(({ employee }) => employee.sector === sector),
         excluded: model.excluded.filter(({ employee }) => employee.sector === sector),
-      }, coverage.filter(row => row.sector === sector), analysis, draftForReview, rank, sector);
+      }, coverage.filter(row => row.sector === sector), analysis, draftForReview, rank, sector, view);
     }
-  } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis, draftForReview, rank);
-  appendTrainingReport(document, font, bold, workspace.input);
+  } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis, draftForReview, rank, undefined, view);
+  if (!view) appendTrainingReport(document, font, bold, workspace.input);
   const pages = document.getPages();
   pages.forEach((item, index) => { item.drawText(`PerfectUtilitares | Filial ${safePdfText(workspace.input.branchCode, font)} | ${index + 1}/${pages.length}`, { x: 26, y: 16, size: 8, font }); });
   document.setTitle(`${referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : "Escala"} - Filial ${workspace.input.branchCode} - ${model.dates[0] ?? workspace.input.startDate}`);
@@ -457,14 +455,15 @@ function appendTrainingReport(document: PDFDocument, font: PDFFont, bold: PDFFon
 
 function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, workspace: EscalaWorkspace, mode: EscalaExportMode,
   model: ReturnType<typeof buildEscalaPresentation>, coverage: CoverageReportRow[], analysis: CoverageAnalysis | null,
-  draftForReview: boolean, rank?: ReadonlyMap<string, number>, sectionSector?: string) {
+  draftForReview: boolean, rank?: ReadonlyMap<string, number>, sectionSector?: string, view?: EscalaExportView) {
   const grouped = sectionSector !== undefined;
-  const referencesOnly = isHoursReferenceOnly(workspace.input);
-  const hourly = hourEntries(model, workspace.input, "pdf", rank, draftForReview);
+  const referencesOnly = view?.referencesOnly ?? isHoursReferenceOnly(workspace.input);
+  const hourly = view ? view.hourly.filter(row => !grouped || row.employee.sector === sectionSector)
+    : hourEntries(model, workspace.input, "pdf", rank, draftForReview);
   const weekly = hourly.some(row => row.application);
   const capacities = new Map((analysis?.sectors ?? []).map(row => [row.sector, row]));
-  const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
-  const transitionNotice = referencesOnly ? "" : decemberTransitionRestNotice(workspace.input);
+  const mixedNotice = referencesOnly || view ? "" : mixed42ExportNotice(workspace.input);
+  const transitionNotice = referencesOnly || view ? "" : decemberTransitionRestNotice(workspace.input);
   const hasRest = mode !== "hours" && (!grouped || model.restPeople.length > 0);
   let reportTitle = referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : hasRest ? "Escala de folgas" : mode !== "rest" && model.hoursPeople.length ? "Escala de horários"
     : grouped && coverage.length ? "Desfalques de cobertura" : mode === "hours" ? "Escala de horários" : "Escala de folgas";
@@ -479,11 +478,17 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     if (grouped) for (const line of wrapText("Setor: " + (sectionSector || "Não informado"), width - 2 * margin, bold, 10)) {
       write(line, margin, y, 10, true); y -= 14;
     }
-    write(`${reportTitle}${referencesOnly ? "" : " | 5x2"} | Jornada ${workspace.input.defaultWeeklyHours}h | ${reportPeriod(model.period)} | Versão ${workspace.revision} | ${model.state}`, margin, y, 9); y -= 15;
+    const title = `${reportTitle} | ${reportPeriod(model.period)}`;
+    write(view ? title : `${reportTitle}${referencesOnly ? "" : " | 5x2"} | Jornada ${workspace.input.defaultWeeklyHours}h | ${reportPeriod(model.period)} | Versão ${workspace.revision} | ${model.state}`, margin, y, 9); y -= 15;
+    if (view) for (const line of wrapText(view.sources, width - 2 * margin, font, 8)) { write(line, margin, y, 8); y -= 12; }
     if (draftForReview) {
       write("Rascunho para conferência. Há pendências de revisão. Uso interno.", margin, y, 9, true); y -= 14;
     }
-    write([`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel].filter(Boolean).join(" | "), margin, y, 8); y -= 12;
+    if (view) {
+      for (const line of wrapText(model.calendarLabel, width - 2 * margin, font, 8)) { write(line, margin, y, 8); y -= 12; }
+    } else {
+      write([`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`, model.calendarLabel].filter(Boolean).join(" | "), margin, y, 8); y -= 12;
+    }
     if (model.holidayNotes.length) for (const line of wrapText("* Feriados: " + model.holidayNotes.join("; "), width - 2 * margin, font, 7.5)) {
       write(line, margin, y, 7.5); y -= 11;
     }
@@ -493,7 +498,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       }
     }
     if (grid) for (const line of wrapText(reportLegend(model), width - 2 * margin, font, 8)) { write(line, margin, y, 8); y -= 12; }
-    if (workspace.input.simulation && workspace.input.policy.allowShortMealSimulation) { write("Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h.", margin, y, 8); y -= 13; }
+    if (!view && workspace.input.simulation && workspace.input.policy.allowShortMealSimulation) { write("Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h.", margin, y, 8); y -= 13; }
     y -= 5;
     if (grid) {
       write("Escala de folgas", margin, y, 11, true); y -= 20;
@@ -504,7 +509,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
         const sunday = new Date(date + "T00:00:00Z").getUTCDay() === 0;
         page.drawRectangle({ x, y: y - 20, width: cellWidth, height: 33, color: rgb(0.94, 0.96, 0.98), borderColor: rgb(0.79, 0.83, 0.88), borderWidth: 0.4 });
         if (sunday) page.drawRectangle({ x, y: y + 11, width: cellWidth, height: 2, color: rgb(0.14, 0.23, 0.33) });
-        write(date.slice(8) + (holidayLabel(workspace.input, date) ? "*" : ""), x + 2, y, 8, true);
+        write(exportDay(date, workspace.input, view), x + 2, y, view ? 6 : 8, true);
         write(escalaDateLabel(date).split(" ")[1], x + 2, y - 12, 7);
       });
       y -= 30;
@@ -564,7 +569,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     }
   };
   let restGroup: PdfRosterGroup | undefined;
-  for (const person of mode === "hours" ? [] : orderPdfRosterGroups(model.restPeople)) {
+  for (const person of mode === "hours" ? [] : view ? model.restPeople : orderPdfRosterGroups(model.restPeople)) {
     const { employee, cells } = person;
     const names = wrapText(`${employee.registration} - ${employee.name}`, labelWidth - 12, bold, 9);
     const roles = wrapText(employee.role, labelWidth - 12, font, 7.5);
@@ -665,6 +670,14 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
       paginatedRow(lines, widths, 8.5, index => index === 0, () => {
         newPage(false); section(title + " (continuação)"); hoursHeader();
       });
+    }
+  }
+  const holidayWorkRows = view?.holidayWorkRows.filter(row => !grouped || row.employee.sector === sectionSector) ?? [];
+  if (holidayWorkRows.length) {
+    section("Trabalho em feriado fechado");
+    paragraph("Horas trabalhadas informadas. Não alteram a grade nem a cobertura e não apuram a folha.");
+    for (const { employee, date, workedMinutes, category } of holidayWorkRows) {
+      paragraph(`${reportPeriod(date)} | ${employee.registration} - ${employee.name} | ${HOLIDAY_WORK_CATEGORY_LABELS[category]} | ${holidayWorkDurationLabel(workedMinutes)}`);
     }
   }
   if (model.excluded.length) {

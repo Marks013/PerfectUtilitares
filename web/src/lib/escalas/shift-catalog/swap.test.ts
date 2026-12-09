@@ -82,6 +82,33 @@ it("nega na prévia a troca de turno comum que mudaria a jornada de treinamento 
   expect(workspace.input.assignments[0]).toMatchObject({ shiftId: "old", locked: true });
 });
 
+it("preserva um trabalho protegido que impede restaurar a referência e não grava", async () => {
+  const initial = current(undefined, [
+    { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "catalog-1500", locked: true },
+  ]);
+  const input = initial.input as EscalaInput;
+  const command = { workspaceId: request.workspaceId, expectedRevision: request.expectedRevision,
+    employeeId: request.employeeId, restoreReference: true as const, effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-15" };
+  input.shifts.push({ id: "catalog-1500", name: "Alteração manual", segments: [
+    { start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" }, { start: 840, end: 1080, kind: "WORK" },
+  ] });
+  input.employees[0].manualShiftBaseIds = ["old"];
+  input.employees[0].manualShiftOverrides = [{ shiftId: "catalog-1500", catalogCode: 1500, markings: ["09:00", "13:00", "14:00", "18:00"],
+    effectiveFrom: command.effectiveFrom, effectiveUntil: command.effectiveUntil }];
+  input.employees[0].manualShiftByDate = { "2026-12-14": "catalog-1500", "2026-12-15": "catalog-1500" };
+  state.get.mockResolvedValue(initial);
+  const preview = await previewTurnoSwap(actor, command);
+  expect(preview).toMatchObject({ restoresReference: true, canApply: false, affected: [],
+    preserved: [{ date: "2026-12-14", reason: "LOCKED" }],
+    validationIssues: expect.arrayContaining([expect.objectContaining({ code: "TURNO_RESTORE_PROTECTED" })]) });
+  await expect(applyTurnoSwap(actor, { ...command, previewId: preview.previewId, confirm: true }))
+    .rejects.toMatchObject({ code: "TURNO_VALIDATION_FAILED" });
+  expect(input.assignments[0]).toMatchObject({ shiftId: "catalog-1500", locked: true });
+  expect(state.save).not.toHaveBeenCalled();
+  input.employees[0].manualShiftBaseIds.push("another-reference");
+  await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_RESTORE_BASE_AMBIGUOUS" });
+});
+
 it("permite vigência no domingo fechado sem converter a folga em trabalho", async () => {
   const off: EscalaAssignment = { employeeId: "e1", date: "2026-12-13", kind: "OFF", locked: false };
   const monday: EscalaAssignment = { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "old", locked: false };

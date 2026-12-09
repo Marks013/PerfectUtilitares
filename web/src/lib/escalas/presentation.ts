@@ -80,12 +80,12 @@ function consultativeFpre136(employee: EscalaEmployee, dates: readonly string[])
 }
 
 /** Exact schedule interpretation shared by screen, PDF and Excel; no clock rounding or role inference. */
-export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[], publishedSnapshot = false) {
+export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeIds?: readonly string[], publishedSnapshot = false, selectedDates?: readonly string[]) {
   const input = operationalEscalaInput(raw);
   const referencesOnly = isHoursReferenceOnly(input);
   const references = indexEmployeeReferenceShifts(input);
   const { dates: operational, shifts: byShift } = references;
-  const dates = referencesOnly ? [] : operational, codes = escalaShiftCodes(input);
+  const dates = referencesOnly ? [] : selectedDates ?? operational, codes = escalaShiftCodes(input);
   const calendarLabel = referencesOnly ? "" : input.policy.calendarMode !== "LOCAL" ? "Calendário: manual" : `Calendário: ${holidayCalendarFor(input).label}`;
   const holidayNotes = dates.flatMap(date => {
     const label = holidayLabel(input, date);
@@ -172,9 +172,10 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
 }
 
 /** One immutable interpretation for screen cells, PDF and Excel. Technical boundary days remain in input. */
-export function buildEscalaPresentation(workspace: EscalaWorkspace) {
-  const { input } = workspace, base = buildEscalaSchedule(input, workspace.workforce?.openEndedAbsenceEmployeeIds, workspace.status === "PUBLISHED");
-  const dates = operationalDates(input);
+export function buildEscalaPresentation(workspace: EscalaWorkspace, selectedDates?: readonly string[]) {
+  const { input } = workspace;
+  const base = buildEscalaSchedule(input, workspace.workforce?.openEndedAbsenceEmployeeIds, workspace.status === "PUBLISHED", selectedDates);
+  const dates = selectedDates ? [...selectedDates] : operationalDates(input);
   return { ...base,
     branch: `Filial ${input.branchCode} - ${input.branchName}`, period: `${dates[0] ?? input.startDate} a ${dates.at(-1) ?? input.endDate}`,
     state: workspace.status === "PUBLISHED" ? "PUBLICADA" : "RASCUNHO" };

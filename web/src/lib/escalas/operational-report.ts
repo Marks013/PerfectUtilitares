@@ -5,6 +5,7 @@ import { buildCoveragePresence } from "./coverage-presence";
 import { dayOfWeek, weekStart } from "./dates";
 import { applyRestEligibility, operationalEscalaInput } from "./eligibility";
 import { EscalaError } from "./errors";
+import { effectiveScheduleMode } from "./fpre136-schedule";
 import { sortScheduleEntries } from "./order";
 import { buildEscalaPresentation, escalaDuration } from "./presentation";
 import { operationalReportOptionsSchema, validateOperationalReportSelection, type OperationalReportOptions } from "./operational-report-contracts";
@@ -55,21 +56,32 @@ export type OperationalPresenceRow = {
   segments: OperationalClockBand[];
 };
 
-export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: OperationalReportOptions) {
+type OperationalReportSlice = { dates: readonly string[]; encOnly: boolean };
+
+export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: OperationalReportOptions, slice?: OperationalReportSlice) {
   const options = operationalReportOptionsSchema.parse(rawOptions), context = operationalReportContext(workspace);
-  const issues = validateOperationalReportSelection(options, context);
+  const issues = validateOperationalReportSelection(options, context)
+    .filter(issue => !slice || issue.field !== "sectors"); // A sector may belong to just one source in the cycle.
   if (issues.length) throw new EscalaError(issues.some(issue => issue.field === "revision") ? 409 : 400,
     "ESCALA_INVALID_OPERATIONAL_SELECTION", issues.map(issue => issue.message).join(". "));
   const operational = operationalEscalaInput(workspace.input);
-  const input = { ...operational, employees: operational.employees.map(applyRestEligibility) };
+  const employees = operational.employees.map(applyRestEligibility);
+  const scopedPeople = slice ? employees.filter(person => slice.dates.some(day =>
+    person.activeFrom <= day && (!person.activeUntil || person.activeUntil >= day))) : employees;
+  const input = { ...operational, employees: slice?.encOnly ? scopedPeople
+    .filter(person => effectiveScheduleMode(person) === "UNTIMED")
+    .map(person => ({ ...person, scheduleMode: "UNTIMED" as const })) : employees };
   const referencesOnly = !context.hasRoster;
   const sectors = context.sectors.filter(sector => !options.sectors.length || options.sectors.includes(sector));
   const selected = new Set(sectors);
   const coverageDay = !referencesOnly && options.sections.includes("coverage-map") ? options.date : undefined;
   const coverageMap = coverageDay ? buildOperationalCoverageMaps(workspace.input, coverageDay, sectors) : null;
   // A reference-only view never turns configured clocks into attendance, in any generation mode.
-  const presentation = buildEscalaPresentation({ ...workspace, input: referencesOnly ? { ...input, generationMode: "HOURS_ONLY",
-    assignments: input.assignments.filter(day => day.kind === "ABSENCE" || day.kind === "HOLIDAY") } : input });
+  // The canonical roster can be valid even if the selected dates or cohort contain no clocked work.
+  const rosterInput = slice && !referencesOnly && input.generationMode === "HOURS_ONLY" ? { ...input, generationMode: "DAYS_AND_HOURS" as const } : input;
+  const presentationInput = slice ? { ...rosterInput, employees: slice.encOnly ? input.employees : scopedPeople, scheduleWorkbookDates: [...slice.dates] } : input;
+  const presentation = buildEscalaPresentation({ ...workspace, input: referencesOnly ? { ...presentationInput, generationMode: "HOURS_ONLY",
+    assignments: input.assignments.filter(day => day.kind === "ABSENCE" || day.kind === "HOLIDAY") } : presentationInput });
   const reportPeople = options.sections.some(section => section === "journeys" || section === "variants")
     ? [...new Map([...presentation.people, ...presentation.hoursPeople].map(person => [person.employee.id, person])).values()]
     : presentation.people;
@@ -78,11 +90,14 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   const empty: OperationalAnalysis = { status: "UNAVAILABLE", branchCode: input.branchCode, visibleMonth: context.visibleMonth, dates: [], omittedDates: [],
     technicalPeriod: { startDate: input.startDate, endDate: input.endDate }, limitations: ["NO_ROSTER_OR_SECTION_NOT_SELECTED"], days: [] };
   const operations = !referencesOnly && options.sections.some(section => section === "summary" || section === "presence")
-    ? analyzeOperational(input, coverageMap ? {
+    ? analyzeOperational(rosterInput, slice ? {
+      dates: options.date && !options.sections.includes("summary") ? [options.date] : slice.dates,
+      details: options.sections.includes("presence") && !coverageMap,
+    } : coverageMap ? {
     ...(options.sections.includes("summary") || !coverageDay ? {} : { dates: [coverageDay] }),
     } : { details: options.sections.includes("presence") }) : empty;
   const coverage = !referencesOnly && options.sections.includes("coverage")
-    ? buildCoverageReport(input, input, { referenceOrigin: "PERSISTED", dates: options.date ? [options.date] : input.scheduleWorkbookDates, context: { revision: workspace.revision, kind: "SAVED" } }) : null;
+    ? buildCoverageReport(input, input, { referenceOrigin: "PERSISTED", dates: options.date ? [options.date] : slice?.dates ?? input.scheduleWorkbookDates, context: { revision: workspace.revision, kind: "SAVED" } }) : null;
   const coverageDates = new Set(coverage?.context.dates ?? []);
   const targeted = new Set(input.demands.filter(demand => coverageDates.has(demand.date)).map(demand => demand.sector));
   const presence: OperationalPresenceRow[] = [];
@@ -121,7 +136,7 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
       const validClock = !!shift?.segments.length && shift.segments.every(segment => Number.isInteger(segment.start)
         && Number.isInteger(segment.end) && segment.start >= 0 && segment.end <= 2880 && segment.end > segment.start);
       const code = kind === "OFF" ? person.employee.offMode !== "VARIABLE" && person.employee.fixedOffDays.includes(dayOfWeek(cell.date)) ? "FF" : "FM"
-        : kind === "DUTY" ? "PL" : kind === "WORK" && !validClock ? person.employee.scheduleMode === "UNTIMED" ? "ENC" : "SH" : cell.code;
+        : kind === "DUTY" ? "PL" : kind === "WORK" && !validClock ? (slice ? effectiveScheduleMode(person.employee) : person.employee.scheduleMode) === "UNTIMED" ? "ENC" : "SH" : cell.code;
       return { date: cell.date, code, kind, timedWorkMinutes: validClock ? shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0) : 0 };
     });
     const count = (predicate: (cell: typeof cells[number]) => boolean) => cells.filter(predicate).length;

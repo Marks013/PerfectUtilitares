@@ -45,12 +45,15 @@ const swapCore = {
   workspaceId: id,
   expectedRevision: revision,
   employeeId: id,
-  catalogCode: assignableCode,
+  catalogCode: assignableCode.optional(),
+  restoreReference: z.literal(true).optional(),
   effectiveFrom: clockDate,
   effectiveUntil: clockDate.optional(),
 };
-const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict();
-const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict();
+const validSwapSelection = (value: { restoreReference?: true; catalogCode?: number; effectiveUntil?: string }) => value.restoreReference
+  ? value.catalogCode === undefined && value.effectiveUntil !== undefined : value.catalogCode !== undefined;
+const preview = z.object({ action: z.literal("PREVIEW_SWAP"), ...swapCore }).strict().refine(validSwapSelection);
+const apply = z.object({ action: z.literal("APPLY_SWAP"), ...swapCore, previewId, confirm: z.literal(true) }).strict().refine(validSwapSelection);
 const command = z.discriminatedUnion("action", [sync, preview, apply, createCatalog, changeCatalog, previewMaintenance, applyMaintenance,
   previewPayrollReferencesCommand, applyPayrollReferencesCommand]);
 

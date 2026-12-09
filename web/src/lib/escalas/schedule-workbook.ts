@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readSheet } from "read-excel-file/node";
 import { prepareXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { canonicalBranchCode } from "./branch-code";
-import { closedHolidayDates } from "./calendar";
+import { operationalClosedHolidayDates } from "./calendar";
 import { dayOfWeek, visibleDates, weekStart } from "./dates";
 import { applyRestEligibility, isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
@@ -381,7 +381,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const fullWeeks = planningWeeks(input).filter(week => week.dates.length === 7 && week.dates.every(day => visible.has(day)));
   const activeWeeks = new Set(fullWeeks.flatMap(week => week.dates));
   const closed = new Set(effectiveCalendar.policy.closedDates), holidays = new Set(input.policy.holidayDates);
-  const closedHolidays = closedHolidayDates(effectiveCalendar);
+  const closedHolidays = operationalClosedHolidayDates(effectiveCalendar);
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day])), employees = new Map(input.employees.map(person => [person.registration, person]));
   const local = new Map<string, EscalaInput["shifts"]>();
   const legacyPaidClocks = new Map<string, Set<string>>();

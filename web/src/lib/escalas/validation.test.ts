@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { assertHolidayLocks } from "./calendar";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaInput, WeeklyHours } from "./types";
@@ -38,6 +39,35 @@ function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
 function codes(input: EscalaInput) { return validateEscala(input).issues.map((issue) => issue.code); }
 
 describe("independent Escalas validation", () => {
+  it.each(["2026-10-30", "2026-11-01"])("treats an additional closed holiday %s as neither work nor ordinary rest", date => {
+    const input = fixture();
+    input.demands = [];
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date],
+      paidHolidayDates: [], holidayRestAllowed: false };
+    input.assignments = input.assignments.map(assignment => assignment.date === date
+      ? { employeeId: assignment.employeeId, date, kind: "HOLIDAY" }
+      : date.endsWith("01") && assignment.date === "2026-10-28"
+        ? { employeeId: assignment.employeeId, date: assignment.date, kind: "OFF" } : assignment);
+    const result = validateEscalaProposal(input);
+    expect(result.issues.filter(issue => ["HOLIDAY_INVALID", "FIVE_BY_TWO", "WEEKLY_MINUTES"].includes(issue.code))).toEqual([]);
+    expect(result.summaries[0]).toMatchObject({ workedMinutes: 2016, workDays: 4, offDays: 2 });
+  });
+
+  it("retains a saved Sunday rest for hours-only without opening the holiday or allowing a locked shift", () => {
+    const input = fixture();
+    const date = "2026-11-01", sunday = input.assignments.at(-1);
+    if (!sunday) throw new Error("Dia de teste ausente.");
+    sunday.locked = true;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date], paidHolidayDates: [] };
+    input.generationMode = "HOURS_ONLY";
+    expect(assertHolidayLocks(input)).toBeUndefined();
+    expect(codes(input)).not.toContain("HOLIDAY_CLOSURE");
+    sunday.kind = "WORK";
+    sunday.shiftId = "day";
+    expect(assertHolidayLocks(input)).toBe(date);
+    expect(codes(input)).toContain("HOLIDAY_CLOSURE");
+  });
+
   it("accepts recorded 6×1 Sundays in the workbook without changing the rules for new proposals", () => {
     const input = fixture();
     Object.assign(input, { branchCode: "08", startDate: "2026-12-01", endDate: "2026-12-31", demands: [] });

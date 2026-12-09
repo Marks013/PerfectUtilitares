@@ -1,34 +1,27 @@
-import { describe, expect, it, vi } from "vitest";
-import { dateRange, dayOfWeek } from "./dates";
-import { observedFixedRest } from "./schedule-workbook-planning-rules";
+import { describe, expect, it } from "vitest";
+import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { dateRange } from "./dates";
+import { retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
 
-vi.mock("./dates", async original => {
-  const actual = await original<typeof import("./dates")>();
-  return { ...actual, dayOfWeek: vi.fn(actual.dayOfWeek) };
-});
-
-const dates = dateRange("2027-01-04", "2027-01-31");
-const weeks = Array.from({ length: 4 }, (_, index) => ({ dates: dates.slice(index * 7, index * 7 + 7) }));
-type Observation = Parameters<typeof observedFixedRest>[1][number];
-
-describe("observações de folga fixa do XLSX", () => {
-  it("agrupa quatro semanas em uma leitura por data e conserva a troca de folga fixa", () => {
-    const observations = dates.map((date, index): Observation => ({ date, status: index % 7 === 0 ? "OFF" : "WORK" }));
-    vi.mocked(dayOfWeek).mockClear();
-    expect(observedFixedRest([3], observations, false, weeks)).toEqual([0]);
-    expect(dayOfWeek).toHaveBeenCalledTimes(dates.length);
-  });
-
-  it("só reconhece dois dias fixos partindo de semanas inteiras com trabalho e folgas explícitos", () => {
-    const observations = dates.map((date, index): Observation => ({ date, status: [0, 3].includes(index % 7) ? "OFF" : "WORK" }));
-    expect(observedFixedRest([], observations, false, weeks)).toEqual([0, 3]);
-    const incomplete = observations.map((day, index): Observation => index % 7 === 1 ? { ...day, status: "UNKNOWN" } : day);
-    expect(observedFixedRest([], incomplete, false, weeks)).toEqual([]);
-  });
-
-  it("rejeita uma data de calendário inválida em meio às observações válidas", () => {
-    const observations = dates.map((date, index): Observation => ({ date, status: index % 7 === 0 ? "OFF" : "WORK" }));
-    observations.splice(5, 0, { date: "2027-02-30", status: "OFF" });
-    expect(() => observedFixedRest([3], observations, false, weeks)).toThrow("Data inválida");
+describe("dedicated rest preservation at closed holidays", () => {
+  it.each([
+    { from: "2027-08-09", holiday: "2027-08-15", official: false },
+    { from: "2027-12-20", holiday: "2027-12-26", official: false },
+    { from: "2022-12-19", holiday: "2022-12-25", official: true },
+  ])("preserves an identifiable saved rest only when $holiday does not replace Sunday rest", ({ from, holiday, official }) => {
+    const calendar = newInput("02", "Filial sintética", holiday.slice(0, 7), 42);
+    calendar.policy.holidayDates = [holiday];
+    calendar.policy.closedDates = [holiday];
+    calendar.policy.paidHolidayDates = official ? [holiday] : [];
+    const dates = dateRange(from, holiday);
+    const person = { ...newEmployee(42, calendar.shifts[0].id), activeFrom: from };
+    const rest = dates[1];
+    const saved = retainRestOnClosedHoliday({
+      calendar, person, fullWeeks: [{ dates }], importedDates: dates,
+      requestedRests: new Set([holiday, dates[3]]), closedHolidays: new Set([holiday]), fixed: [],
+      plannedKind: date => date === holiday ? "HOLIDAY" : date === dates[3] ? "OFF" : "WORK",
+      savedDay: date => date === rest ? { date, employeeId: person.id, kind: "OFF" } : undefined,
+    });
+    expect([...saved]).toEqual(official ? [] : [[rest, holiday]]);
   });
 });

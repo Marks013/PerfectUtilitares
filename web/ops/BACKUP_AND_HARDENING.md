@@ -49,6 +49,27 @@ banco temporário e remove os temporários ao terminar.
 sudo /usr/local/sbin/perfectutilitares-backup-verify --remote latest
 ```
 
+## Limpeza após validação e rebuild
+
+`perfectutilitares-completed-release-cleanup.timer` reconcilia a cada dois
+minutos os comprovantes de qualidade e marcadores terminais dos releases
+gerenciados. A rotina usa a mesma trava de builds e implantações. Se a
+trava estiver em uso, tenta novamente na próxima rodada. Antes de aplicar,
+também adquire o `quality.lock` já existente no release. Os launchers abrem
+essa trava antes de instalar dependências e a mantêm até o resultado final.
+
+Após um comprovante ou rebuild, só entram na limpeza rápida os subdiretórios
+de compilação do E2E anteriores ao evento, ignorados pelo Git e sem montagem
+ou consumidor ativo. Um rebuild separado sinaliza sucesso com `build.exit`
+na raiz do release, fora do checkout. A execução mantém diagnósticos,
+manifestos e recibos e não remove contêineres ou imagens.
+
+O recibo usa o lockfile instalado em `web/node_modules`. Essas dependências
+permanecem disponíveis durante a validade do recibo. A conciliação periódica
+também remove instalações npm regeneráveis de testes antigos, quando a
+retenção de 24 horas venceu e o checkout está desocupado e sem proteção de
+publicação ou reversão. O cache do scanner continua sob a rotina diária.
+
 ## Limpeza diária de validações encerradas
 
 A manutenção padrão do host (`server-maintenance-cleanup.timer`) pode remover

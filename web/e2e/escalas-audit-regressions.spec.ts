@@ -48,23 +48,20 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
 
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
-    await openEscalasArea(page, "files");
-    const confirmation = page.getByRole("checkbox", { name: "Conferi esta revisão da filial " + branch, exact: true, includeHidden: true });
-    const approval = page.getByRole("button", { name: "Publicar proposta", exact: true });
+    await openEscalasArea(page, "review");
+    const reviewArea = page.locator("#escala-area-review");
+    const confirmation = reviewArea.getByLabel("Conferi esta revisão da filial " + branch, { exact: true });
+    const approval = reviewArea.getByRole("button", { name: "Publicar proposta", exact: true });
     await revealEscalasControl(confirmation);
     await expect(approval).toBeDisabled();
     await confirmation.check(); await expect(approval).toBeEnabled();
 
-    const review = async () => {
-      await openEscalasArea(page, "review");
-    };
-    await review();
-    const gapView = page.getByRole("button", { name: /^Desfalques \(/ });
+    const gapView = reviewArea.getByRole("button", { name: /^Desfalques \(/ });
     await gapView.click();
     await openEscalasArea(page, "generate");
     await expect(page.locator("#escala-area-review")).toBeHidden();
-    await review(); await expect(gapView).toHaveAttribute("aria-pressed", "true");
-    await openEscalasArea(page, "files");
+    await openEscalasArea(page, "review");
+    await expect(gapView).toHaveAttribute("aria-pressed", "true");
     await expect(confirmation).toBeChecked();
 
     await openEscalasArea(page, "roster");
@@ -88,7 +85,7 @@ test("revision confirmation, inactive panels, canonical identity and excluded-pe
     expect(revised.input.assignments.find(day => day.employeeId === "audit-active" && day.date === "2026-11-07")).toMatchObject({ kind: "OFF", locked: true });
     expect(revised.validation.readyToPublish).toBe(true);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
-    await openEscalasArea(page, "files");
+    await openEscalasArea(page, "review");
     await revealEscalasControl(confirmation);
     await expect(confirmation).not.toBeChecked(); await expect(approval).toBeDisabled();
 

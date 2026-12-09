@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { assertRunningRevision, productionServices, releaseEmergency, releaseProduction } from "./docker-production.mjs";
+import { assertRunningRevision, productionServices, releaseEmergency, releaseProduction, runStandaloneBuild, withQualityLock } from "./docker-production.mjs";
 
 const revision = "a".repeat(40);
 const imageId = "sha256:" + "d".repeat(64);
@@ -126,6 +128,123 @@ function releaseFixture() {
     setDirty: value => { dirty = value; }, setRevision: value => { current = value; },
     setDocker: value => { onDocker = value; } };
 }
+
+function standaloneBuildFixture(t) {
+  const releasesRoot = realpathSync.native(mkdtempSync(join(
+    process.env.PERFECTUTILITARES_TEST_TMP ?? tmpdir(), "perfectutilitares-build-",
+  )));
+  t.after(() => rmSync(releasesRoot, { recursive: true, force: true }));
+  const directory = join(releasesRoot, "candidate.123");
+  const cwd = join(directory, "source", "web");
+  mkdirSync(cwd, { recursive: true });
+  return { cwd, platform: "linux", releasesRoot, directory, marker: join(directory, "build.exit"), withLock: (_, action) => action() };
+}
+
+test("managed builds hold the quality lock through publication", { skip: process.platform !== "linux" }, (t) => {
+  const files = standaloneBuildFixture(t);
+  runStandaloneBuild({
+    ...files,
+    withLock: withQualityLock,
+    build: () => {
+      assert.throws(() => withQualityLock(files.directory, () => assert.fail("lock must be held")), /em andamento/);
+      assert.equal(existsSync(files.marker), false);
+    },
+  });
+  withQualityLock(files.directory, () => assert.equal(readFileSync(files.marker, "utf8"), "0\n"));
+});
+
+test("the standalone build removes stale success before quality and records only completed builds", (t) => {
+  const files = standaloneBuildFixture(t);
+  writeFileSync(files.marker, "0\n");
+  const f = releaseFixture();
+  runStandaloneBuild({
+    ...files,
+    build: () => releaseProduction("build", {
+      ...f,
+      quality: () => {
+        assert.equal(existsSync(files.marker), false);
+        f.quality();
+      },
+      execute: (...args) => {
+        assert.equal(existsSync(files.marker), false);
+        return f.execute(...args);
+      },
+    }),
+  });
+  assert.equal(readFileSync(files.marker, "utf8"), "0\n");
+  assert.deepEqual(readdirSync(files.directory).sort(), ["build.exit", "source"]);
+  assert.ok(f.events.some(event => event[0] === "node" && event[1] === "scripts/audit-container-images.mjs"));
+});
+
+test("a failed standalone build preserves its error and cannot leave an old success marker", (t) => {
+  const files = standaloneBuildFixture(t);
+  writeFileSync(files.marker, "0\n");
+  const f = releaseFixture();
+  const failure = new Error("scan failed");
+  f.state.scanError = failure;
+  assert.throws(() => runStandaloneBuild({
+    ...files, build: () => releaseProduction("build", f),
+  }), error => error === failure);
+  assert.deepEqual(readdirSync(files.directory), ["source"]);
+});
+
+test("standalone builds outside the exact managed Linux layout leave files alone", (t) => {
+  const files = standaloneBuildFixture(t);
+  writeFileSync(files.marker, "existing\n");
+  let builds = 0;
+  const build = () => { builds++; };
+  runStandaloneBuild({ ...files, platform: "win32", build });
+  runStandaloneBuild({ ...files, cwd: join(files.directory, "copy", "source", "web"), build });
+  runStandaloneBuild({ ...files, cwd: join(files.releasesRoot, "..", "copy", "source", "web"), build });
+  assert.equal(builds, 3);
+  assert.equal(readFileSync(files.marker, "utf8"), "existing\n");
+});
+
+test("standalone builds refuse a directory or symbolic link at the marker path", (t) => {
+  const files = standaloneBuildFixture(t);
+  const build = () => assert.fail("unsafe marker must be detected before build");
+  mkdirSync(files.marker);
+  assert.throws(() => runStandaloneBuild({ ...files, build }), /arquivo regular/);
+  rmdirSync(files.marker);
+  const source = join(files.directory, "source");
+  symlinkSync(source, files.marker, "junction");
+  assert.throws(() => runStandaloneBuild({ ...files, build }), /arquivo regular/);
+  assert.equal(realpathSync.native(files.marker), source);
+  assert.ok(existsSync(files.cwd));
+});
+
+test("standalone builds refuse a symbolic release path and never replace a newly created marker", (t) => {
+  const files = standaloneBuildFixture(t);
+  const alias = join(files.releasesRoot, "alias");
+  symlinkSync(files.directory, alias, "junction");
+  assert.throws(() => runStandaloneBuild({
+    ...files,
+    cwd: join(alias, "source", "web"),
+    build: () => assert.fail("symbolic release path must be detected before build"),
+  }), /canônico/);
+  assert.equal(existsSync(files.marker), false);
+
+  assert.throws(() => runStandaloneBuild({
+    ...files,
+    build: () => mkdirSync(files.marker),
+  }), { code: "EEXIST" });
+  assert.deepEqual(readdirSync(files.directory).sort(), ["build.exit", "source"]);
+  assert.deepEqual(readdirSync(files.marker), []);
+});
+
+test("a completed build cannot mark a different release directory at the same path", (t) => {
+  const files = standaloneBuildFixture(t);
+  const original = join(files.releasesRoot, "original");
+  assert.throws(() => runStandaloneBuild({
+    ...files,
+    build: () => {
+      renameSync(files.directory, original);
+      mkdirSync(files.cwd, { recursive: true });
+    },
+  }), /mudou durante a execução/);
+  assert.equal(existsSync(files.marker), false);
+  assert.equal(existsSync(join(original, "build.exit")), false);
+});
 
 test("absent, failed, partial, stale and changed proof denies before ANY Docker command", () => {
   for (const reason of ["absent", "failed", "partial", "stale", "content-change"]) {

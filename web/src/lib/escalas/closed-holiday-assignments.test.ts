@@ -34,7 +34,8 @@ describe("closed holiday completion on the saved calendar", () => {
     expect(input).toEqual(before);
     expect(missingClosedHolidayAssignments({ ...input, assignments: [...input.assignments, ...missing] })).toEqual([]);
     expect(missingClosedHolidayAssignments({ ...input, scheduleWorkbookDates: [eve] })).toEqual([]);
-    expect(missingClosedHolidayAssignments({ ...input, policy: { ...input.policy, paidHolidayDates: [] } })).toEqual([]);
+    expect(missingClosedHolidayAssignments({ ...input, policy: { ...input.policy, paidHolidayDates: [] } })).toEqual([mark]);
+    expect(missingClosedHolidayAssignments({ ...input, policy: { ...input.policy, paidHolidayDates: [], closedDates: [] } })).toEqual([]);
   });
 
   it("adds a closed holiday only for people newly enrolled by the normal registration flow", () => {

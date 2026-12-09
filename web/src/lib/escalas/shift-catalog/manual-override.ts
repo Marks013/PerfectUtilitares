@@ -100,6 +100,32 @@ export function manualShiftAt(person: EscalaEmployee, date: string): string | un
   return manualShiftSelectionAt(person, date)?.shiftId;
 }
 
+/** An exact saved interval is removed, never a substring or another change with the same clock. */
+export function restoreManualShiftReference(input: EscalaInput, person: EscalaEmployee, from: string, until: string) {
+  const selections = person.manualShiftOverrides ?? [];
+  const matching = selections.filter(choice => choice.effectiveFrom === from && choice.effectiveUntil === until);
+  if (matching.length !== 1) {
+    throw new EscalaError(409, "TURNO_RESTORE_PERIOD_CHANGED", "A alteração manual não tem essa vigência. Abra novamente os horários do colaborador.");
+  }
+  const removed = matching[0];
+  const remaining = selections.filter(choice => choice !== removed);
+  if (remaining.some(choice => choice.effectiveFrom <= until && choice.effectiveUntil >= from)) {
+    throw new EscalaError(409, "TURNO_RESTORE_PERIOD_CHANGED", "Há alterações manuais sobrepostas. Confira as vigências antes de remover.");
+  }
+  resolveManualShiftWindow({ ...input, scheduleWorkbookDates: operationalDates(input) }, person, from, until);
+  const manualIds = new Set(selections.map(choice => choice.shiftId));
+  const baseIds = [...new Set(person.manualShiftBaseIds ?? person.originalShiftIds ?? person.shiftIds.filter(id => !manualIds.has(id)))];
+  if (baseIds.length !== 1) {
+    throw new EscalaError(422, "TURNO_RESTORE_BASE_AMBIGUOUS", "Não há um único horário de referência para restaurar. Confira o horário padrão deste colaborador.");
+  }
+  const baseShift = input.shifts.find(shift => shift.id === baseIds[0]);
+  if (!baseShift) throw new EscalaError(422, "TURNO_RESTORE_BASE_MISSING", "O horário de referência original não está disponível nesta revisão.");
+  const { manualShiftOverrides: _overrides, manualShiftBaseIds: _base, manualShiftByDate: _dates, ...rest } = person;
+  const employee: EscalaEmployee = { ...rest, shiftIds: baseIds,
+    ...(remaining.length ? { manualShiftOverrides: remaining, manualShiftBaseIds: baseIds } : {}) };
+  return { employee, baseShift, removed };
+}
+
 export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const history = workbookHistoryDates(input);

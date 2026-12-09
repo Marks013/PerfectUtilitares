@@ -1,4 +1,4 @@
-import { applyLocalHolidayCalendar, closedHolidayDates, holidayCalendarFor } from "./calendar";
+import { applyLocalHolidayCalendar, operationalClosedHolidayDates, holidayCalendarFor } from "./calendar";
 import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { addDays, dateRange, operationalDates } from "./dates";
 import { generationScenarioBasis, matchesGenerationScenarioBasis } from "./hours-reference";
@@ -19,11 +19,11 @@ export function compareMunicipalHolidayDraft(saved: EscalaInput, projected: Esca
   const after = projected.policy;
   const oldDates = new Set(before.holidayDates), newDates = new Set(after.holidayDates);
   const oldClosed = new Set(before.closedDates), newClosed = new Set(after.closedDates);
-  const oldCredits = closedHolidayDates({ ...saved, policy: before }), newCredits = closedHolidayDates(projected);
+  const oldMarks = operationalClosedHolidayDates({ ...saved, policy: before }), newMarks = operationalClosedHolidayDates(projected);
   const authorizedBefore = new Set(before.authorizedHolidayDates), authorizedAfter = new Set(after.authorizedHolidayDates);
   const dates = dateRange(saved.startDate, saved.endDate).flatMap(date => {
     const initial = state(oldDates, oldClosed, date), target = state(newDates, newClosed, date);
-    return initial !== target || oldCredits.has(date) !== newCredits.has(date) || authorizedBefore.has(date) !== authorizedAfter.has(date)
+    return initial !== target || oldMarks.has(date) !== newMarks.has(date) || authorizedBefore.has(date) !== authorizedAfter.has(date)
       ? [{ date, before: initial, after: target }] : [];
   });
   const operational = new Set(operationalDates(saved));
@@ -34,12 +34,12 @@ export function compareMunicipalHolidayDraft(saved: EscalaInput, projected: Esca
     date, name: names.get(date) ?? "Feriado cadastrado",
     state: newClosed.has(date) ? "CLOSED" as const : "OPEN" as const,
   }));
-  return { after, calendar, dates, municipality, newClosed, newCredits, oldCredits, operational };
+  return { after, calendar, dates, municipality, newClosed, newMarks, oldMarks, operational };
 }
 
 /** No payload-supplied assignments, hours, absences, or closures can enter this operation. */
 export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType<typeof compareMunicipalHolidayDraft>, context: EscalaInput = saved) {
-  const { after, calendar, dates, newClosed, newCredits, oldCredits, operational } = impact;
+  const { after, calendar, dates, newClosed, newMarks, oldMarks, operational } = impact;
   const conflicts: { date: string; reason: string }[] = [];
   if (!dates.length) return { calendar, dates, conflicts, changedAssignments: 0, input: saved, changed: false };
 
@@ -68,10 +68,10 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType
             ? "Há trabalho protegido neste dia. Revise a marcação sem remover a proteção automaticamente."
             : "Há trabalho salvo neste dia. Confira a marcação antes de fechar a loja.");
         }
-        if (target === "CLOSED" && mark.kind === "OFF" && newCredits.has(date) && !oldCredits.has(date)) {
+        if (target === "CLOSED" && mark.kind === "OFF" && newMarks.has(date) && !oldMarks.has(date)) {
           conflict(date, "Há folga salva neste dia. Confira a coincidência; a folga não foi substituída.");
         }
-        if ((initial === "CLOSED" && target !== "CLOSED" || oldCredits.has(date) && !newCredits.has(date)) && mark.kind === "HOLIDAY") {
+        if ((initial === "CLOSED" && target !== "CLOSED" || oldMarks.has(date) && !newMarks.has(date)) && mark.kind === "HOLIDAY") {
           conflict(date, "Há feriado fechado marcado na grade. Revise o dia antes de reabrir; nenhum horário será presumido.");
         }
     }
@@ -80,8 +80,8 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType
       conflict(date, "Uma jornada do dia anterior entra neste fechamento. Confira a virada de dia.");
     }
   }
-  // Paid calendar marks can fill empty operational cells only, never replace an assignment.
-  const additions = dates.some(({ date }) => operational.has(date) && newCredits.has(date))
+  // Closed holidays fill empty cells only; these marks never create hours or pay.
+  const additions = dates.some(({ date }) => operational.has(date) && newMarks.has(date))
     ? missingClosedHolidayAssignments({ ...context, policy: after }).filter(day => affected.has(day.date) && !marks.has(key(day)))
     : [];
   const demands = saved.demands.filter(demand => !(demand.estimated && affected.has(demand.date) && newClosed.has(demand.date)));

@@ -28,7 +28,10 @@ export function WorkspaceFeedback({ busy, notice, error, problem, onAction, admi
     {problem?.explanation && <p className={styles.feedbackText}>{problem.explanation}</p>}
     {problem?.conflicts?.length ? <ol className="mt-3 space-y-3" aria-label="Condições que impedem a proposta">{problem.conflicts.map((conflict, index) => <li key={JSON.stringify([conflict.code, conflict.employeeId, conflict.date, conflict.sector, conflict.role, index])} className="border-t border-[color:var(--app-border)] pt-3">
       <p className={styles.feedbackText}>{conflict.message}</p>
-      {onAction && <button type="button" className={buttonClass} onClick={() => onAction(conflict.target, { employeeId: conflict.employeeId, date: conflict.date, sector: conflict.sector, role: conflict.role })}>{recoveryActionLabel(conflict.target)}</button>}
+      {onAction && <button type="button" className={buttonClass} onClick={() => onAction(conflict.target, {
+        employeeId: conflict.employeeId, date: conflict.date, sector: conflict.sector, role: conflict.role,
+        ...(conflict.code === "COVERAGE_WEEKLY_CAPACITY" ? { coverageView: "minima" } : {}),
+      })}>{recoveryActionLabel(conflict.target)}</button>}
     </li>)}</ol> : null}
     {problem?.action && !problem.conflicts?.length && <div className={styles.feedbackActions}>
       {onAction && <button type="button" className={buttonClass} onClick={() => { if (problem.action) onAction(problem.action, clock ? { employeeId: clock.employeeId } : undefined); }}>{clock ? "Conferir horário do colaborador" : problem.actionLabel ?? "Conferir dados"}</button>}

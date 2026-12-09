@@ -66,7 +66,7 @@ class CleanerTests(unittest.TestCase):
             "web/node_modules": "web/package-lock.json\x00",
         }
         tracked_files = patch.object(
-            cleaner, "git", side_effect=lambda _source, *args: "".join(self.tracked.get(path, "") for path in args[3:])
+            cleaner, "git", side_effect=lambda _source, *args: "".join(self.tracked.get(path, "") for path in args[args.index("--") + 1:])
         )
         self.addCleanup(tracked_files.stop)
         self.git = tracked_files.start()
@@ -155,6 +155,96 @@ class CleanerTests(unittest.TestCase):
         self.tracked[key] = f"{key}/tracked.js\0"
 
         self.assertEqual(set(self.planned_paths()), {self.database, self.node, cache})
+
+    def test_fresh_receipt_reclaims_only_completed_test_build_parts(self):
+        dev = self.next_e2e_dev()
+        disposable = dev / "node_modules"
+        disposable.mkdir()
+        trace = dev / "trace"
+        trace.write_text("preserve diagnostic evidence", encoding="ascii")
+        latest = time.time()
+        (self.git_dir / "release-quality.json").write_text(json.dumps({
+            "version": 1, "status": "PASSED", "completedAt": int(latest * 1000),
+            "snapshot": {"revision": REVISION},
+        }), encoding="ascii")
+        now = time.time() + 1
+        result = cleaner.plan_completed_artifacts(self.releases(now), cleaner.Inventory(), now)
+        self.assertEqual(result, [disposable])
+        for reference in (self.source, self.source / "web", self.run, disposable):
+            with self.subTest(reference=reference):
+                inventory = cleaner.Inventory(paths={reference})
+                self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), inventory, now), [])
+        self.assertTrue(self.node.is_dir())
+        self.assertTrue(trace.is_file())
+        artifact = disposable.relative_to(self.source).as_posix()
+        self.tracked[artifact] = artifact + "/unexpected-source.js\0"
+        self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), cleaner.Inventory(), now), [])
+
+    def test_expired_run_does_not_bypass_compilation_rules_for_nested_dependencies(self):
+        disposable = self.next_e2e_dev() / "node_modules"
+        disposable.mkdir()
+        now = time.time() + 1
+        with patch.object(cleaner, "plan_paths", return_value=[self.node, disposable]):
+            self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), cleaner.Inventory(), now), [self.node])
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux flock required")
+    def test_completed_cleanup_requires_the_exact_available_quality_lock(self):
+        import fcntl
+
+        with cleaner.hold_quality_lock(self.run) as held:
+            self.assertFalse(held)
+        marker = self.run / "quality.lock"
+        with marker.open("x+") as stream:
+            fcntl.flock(stream, fcntl.LOCK_EX)
+            with cleaner.hold_quality_lock(self.run) as held:
+                self.assertFalse(held)
+            fcntl.flock(stream, fcntl.LOCK_UN)
+            with cleaner.hold_quality_lock(self.run) as held:
+                self.assertTrue(held)
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        marker.unlink()
+        marker.symlink_to(self.status)
+        with self.assertRaises(OSError):
+            with cleaner.hold_quality_lock(self.run):
+                self.fail("a symbolic link cannot become the quality lock")
+
+    def test_finished_rebuild_excludes_newer_test_artifacts_and_live_mounts(self):
+        self.status.unlink()
+        dev = self.next_e2e_dev()
+        cache = dev / "cache"
+        cache.mkdir()
+        marker = self.run / "build.exit"
+        marker.write_text("0\n", encoding="ascii")
+        now = time.time() + 2
+        self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), cleaner.Inventory(), now), [cache])
+        inventory = cleaner.Inventory(mounts={dev})
+        self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), inventory, now), [])
+        os.utime(dev / "build-manifest.json", (now, now))
+        self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), cleaner.Inventory(), now), [])
+
+    def test_failed_rebuild_or_receipt_from_other_revision_cannot_trigger_cleanup(self):
+        self.status.unlink()
+        dev = self.next_e2e_dev()
+        (dev / "cache").mkdir()
+        (self.run / "build.exit").write_text("1\n", encoding="ascii")
+        (self.git_dir / "release-quality.json").write_text(json.dumps({
+            "version": 1, "status": "PASSED", "completedAt": int(time.time() * 1000),
+            "snapshot": {"revision": "f" * 40},
+        }), encoding="ascii")
+        now = time.time() + 1
+        self.assertEqual(cleaner.plan_completed_artifacts(self.releases(now), cleaner.Inventory(), now), [])
+
+    def test_completed_mode_does_not_scan_images_or_delete_shared_scanner_cache(self):
+        with (
+            patch.object(cleaner, "collect_processes"),
+            patch.object(cleaner.time, "time", return_value=self.now),
+            patch.object(cleaner, "collect_inventory", return_value=self.image_inventory()) as inventory,
+            patch.object(cleaner, "plan_images") as images,
+        ):
+            self.assertEqual(cleaner.snapshot(self.base, completed_only=True), ([self.node], [], None))
+        inventory.assert_called_once_with(self.base, set(), confirm_tags=False)
+        images.assert_not_called()
 
     def test_next_e2e_ignores_unknown_roots_and_invalid_output_layouts(self):
         for name in (".next", ".next-e2e-custom-mxdu5nb2-fb20de20f1a965b2", ".next-e2e-nominal-mxdu5nb2-invalid"):

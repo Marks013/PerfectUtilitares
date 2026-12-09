@@ -5,6 +5,7 @@ import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-con
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Scheduling writes require the disposable isolated E2E database");
@@ -12,17 +13,25 @@ test.beforeEach(async ({ page }) => {
   await loginAsAdmin(page);
 });
 
+async function openCreatePlanning(page: Page) {
+  const switchPlanning = page.getByRole("button", { name: "Trocar planejamento", exact: true });
+  if (await switchPlanning.isVisible() && await switchPlanning.getAttribute("aria-expanded") !== "true") await switchPlanning.click();
+  await page.getByRole("button", { name: "Criar planejamento", exact: true }).click();
+  const branch = page.getByLabel("Código da filial", { exact: true });
+  await revealEscalasControl(branch);
+  return branch;
+}
+
 test("opens the civil and payroll drafts for one closing month without duplicating either", async ({ page }) => {
   const branch = `E2E-CYCLE-${Date.now().toString(36)}`, month = "2027-02";
   const created = new Set<string>();
   await page.goto("/escala");
-  const branchControl = page.getByLabel("Código da filial", { exact: true });
   const periodType = page.getByLabel("Tipo de período", { exact: true });
   const scenario = page.getByRole("region", { name: `Filial ${branch} · Filial sintética do calendário`, exact: true });
   const payrollDates = "21/01/2027 a 20/02/2027", civilDates = "01/02/2027 a 28/02/2027";
 
   async function createMonth(periodMode: "CALENDAR_MONTH" | "PAYROLL_21_20", expectedStatus: 200 | 201) {
-    await revealEscalasControl(branchControl);
+    const branchControl = await openCreatePlanning(page);
     await branchControl.fill(branch);
     await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética do calendário");
     await periodType.selectOption(periodMode);
@@ -98,9 +107,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
   const suffix = Date.now().toString(36);
   const branch = `E2E-${suffix}`;
   await page.goto("/escala");
-  await page.getByLabel("Código da filial", { exact: true }).waitFor({ state: "attached" });
-  await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
-  await page.getByLabel("Código da filial", { exact: true }).fill(branch);
+  await (await openCreatePlanning(page)).fill(branch);
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética E2E");
   await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
   const creating = page.waitForResponse(response => {
@@ -245,9 +252,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const branch = Array.from({ length: 90 }, (_, index) => String(index + 10)).find(code => !used.has(code));
   if (!branch) throw new Error("No unused two-digit branch is available for the isolated FPRE136 fixture");
   await page.goto("/escala");
-  await page.getByLabel("Código da filial", { exact: true }).waitFor({ state: "attached" });
-  await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
-  await page.getByLabel("Código da filial", { exact: true }).fill(branch);
+  await (await openCreatePlanning(page)).fill(branch);
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Supermercado sintético E2E");
   await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
   const creating = page.waitForResponse(response => {
@@ -260,9 +265,9 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   expect(createResponse.status()).toBe(201);
   const created: EscalaWorkspace = await createResponse.json();
   try {
+  await openEscalasArea(page, "generate");
   const journey = page.getByLabel("Jornada semanal", { exact: true });
   await expect(journey).toHaveCount(1);
-  await page.locator('button[aria-controls="escala-area-generate"]').click();
   await journey.selectOption("44");
   const rows: string[][] = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"], [`${branch}.01 , ICARAIMA, LOJA`], ["Horário:", "0026", "-", "07:00 11:00 13:00 16:20"]];
   for (const [registration, name, role, zero, short] of [
@@ -278,7 +283,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\r\n");
   await ensureSyntheticFpre136Clock(page, ["07:00", "11:00", "13:00", "16:20"]);
   await ensureSyntheticFpre136Clock(page, ["07:00", "11:00", "00:00", "00:00"]);
-  await page.locator('button[aria-controls="escala-area-team"]').click();
+  await openEscalasArea(page, "team");
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136-sintetico.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   expect(reviewed.preview.layout).toBe("FPRE136");
@@ -369,7 +374,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
     } finally { await download.delete(); }
     await expect(page.getByRole("article", { name: `Arquivo ${format}`, exact: true }).getByText("Pronto para baixar", { exact: true })).toBeVisible();
   }
-  await page.locator('button[aria-controls="escala-area-generate"]').click();
+  await openEscalasArea(page, "generate");
   await journey.selectOption("40");
   await openEscalasArea(page, "roster");
   await expect(page.getByText("Proposta desatualizada.", { exact: true }).first()).toBeVisible();
@@ -377,7 +382,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Gerar PDF do rascunho", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Gerar XLSX", exact: true })).toBeDisabled();
-  await page.locator('button[aria-controls="escala-area-generate"]').click();
+  await openEscalasArea(page, "generate");
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

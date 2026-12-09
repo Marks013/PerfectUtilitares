@@ -130,17 +130,18 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
       await download.delete();
     }
     await openEscalasArea(page, "review");
-    await expect(page.getByRole("heading", { name: "Central de revisão", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /^Desfalques \(/ }).click();
-    await expect(page.getByRole("heading", { name: "Capacidade e desfalques por setor", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /^Consultar dias e horários/ }).first().click();
-    await expect(page.getByRole("combobox", { name: /^Dia para conferir em/ })).toBeVisible();
-    const correction = page.getByRole("button", { name: "Conferir este setor e horário", exact: true }).first();
+    const review = page.getByRole("region", { name: "Conferência da escala", exact: true });
+    await expect(review.getByRole("heading", { name: "Conferência da escala", exact: true })).toBeVisible();
+    await review.getByRole("button", { name: /^Desfalques \(/ }).click();
+    await expect(review.getByRole("heading", { name: "Capacidade e desfalques por setor", exact: true })).toBeVisible();
+    await review.getByRole("button", { name: /^Consultar dias e horários/ }).first().click();
+    await expect(review.getByRole("combobox", { name: /^Dia para conferir em/ })).toBeVisible();
+    const correction = review.getByRole("button", { name: "Conferir este setor e horário", exact: true }).first();
     await expect(correction).toBeVisible();
     await correction.click();
-    await expect(page.getByLabel("Data da cobertura", { exact: true })).toBeVisible();
-    await expect(page.getByLabel("Setor no gráfico", { exact: true })).toHaveValue(/Açougue|Zeladoria/);
-    await expect(page.getByLabel("Faixa de horário e colaboradores", { exact: true })).toBeVisible();
+    await expect(review.getByLabel("Data da cobertura", { exact: true })).toBeVisible();
+    await expect(review.getByLabel("Setor no gráfico", { exact: true })).toHaveValue(/Açougue|Zeladoria/);
+    await expect(review.getByLabel("Faixa de horário e colaboradores", { exact: true })).toBeVisible();
   } finally {
     const current: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(response => response.json());
     expect((await page.request.delete("/api/escalas", { headers: { origin }, data: { workspaceId: current.id, expectedRevision: current.revision } })).status()).toBe(200);

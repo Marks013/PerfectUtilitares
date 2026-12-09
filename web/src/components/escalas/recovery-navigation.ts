@@ -1,9 +1,10 @@
 import type { ReviewTarget } from "./validation-guidance";
 
-export type EscalaRecoveryContext = { employeeId?: string; date?: string; sector?: string; role?: string; start?: number };
+export type EscalaRecoveryContext = { employeeId?: string; date?: string; sector?: string; role?: string; start?: number; coverageView?: "minima" | "timeline" };
 export type EscalaRecoveryRequest = EscalaRecoveryContext & { target: ReviewTarget; request: number };
 
-export function recoveryArea(target: ReviewTarget): "team" | "coverage" | "roster" | "adjustments" {
+export function recoveryArea(target: ReviewTarget, context: EscalaRecoveryContext = {}): "team" | "coverage" | "roster" | "adjustments" {
+  if (target === "coverage" && context.coverageView === "minima") return "adjustments";
   return target === "team" || target === "coverage" || target === "roster" ? target : "adjustments";
 }
 
@@ -27,7 +28,8 @@ export function revealRecoveryTarget(target: ReviewTarget, document: Pick<Docume
   };
   const direct = target === "team" && context.employeeId ? "escala-employee-editor"
     : target === "roster" && context.employeeId && context.date ? "escala-day-editor"
-    : target === "coverage" && context.start !== undefined ? "escala-coverage-timeline"
+    : target === "coverage" && context.coverageView === "minima" ? "escala-coverage-required"
+    : target === "coverage" && (context.coverageView === "timeline" || context.start !== undefined) ? "escala-coverage-timeline"
     : target === "intervals" ? "escala-short-meal" : "";
   if (direct) {
     const destination = available(direct);

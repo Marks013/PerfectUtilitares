@@ -29,6 +29,7 @@ import { ContinuousWorkOption, HoursProposal } from "./hours-proposal";
 import { Mixed42Option } from "./mixed-42-option";
 import { StoreClosingOption } from "./store-closing-option";
 import { OperationalReports } from "./operational-reports";
+import { PeriodReport } from "./period-report";
 import { Proposals, Publication, ValidationResults, type ReviewSection } from "./results";
 import { PlanSelector } from "./plan-selector";
 import { Roster } from "./roster";
@@ -240,7 +241,7 @@ export function EscalasWorkspace() {
   }, [definitionTarget, workspace?.id, readable, manageSettings, area, visited]);
   useEffect(() => { if (model.generated) setArea(hoursOnly ? "hours" : "roster"); }, [model.generated, hoursOnly]);
   useEffect(() => {
-    if (!pendingReview || !visited.has(area) || area !== recoveryArea(pendingReview.target)) return;
+    if (!pendingReview || !visited.has(area) || area !== recoveryArea(pendingReview.target, pendingReview)) return;
     let frame = 0;
     let attempts = 0;
     const reveal = () => {
@@ -254,10 +255,12 @@ export function EscalasWorkspace() {
   function resolve(target: ReviewTarget, context: EscalaRecoveryContext = {}) {
     if (target === "generate") { if (generate) model.generate(); return; }
     if (target === "intervals" && !manageSettings || target === "coverage" && !canReadReports) { setArea("review"); return; }
-    const review = { ...context, target, request: ++reviewSequence.current };
+    const coverageView = target === "coverage"
+      ? context.coverageView === "minima" && manageSettings && model.canEdit ? "minima" : "timeline" : undefined;
+    const review = { ...context, coverageView, target, request: ++reviewSequence.current } satisfies EscalaRecoveryRequest;
     setReviewContext(review);
     setPendingReview(review);
-    setArea(recoveryArea(target));
+    setArea(recoveryArea(target, review));
   }
   function recover(action: EscalaRecoveryAction, context?: EscalaRecoveryContext) {
     if (model.busy) return;
@@ -363,6 +366,12 @@ export function EscalasWorkspace() {
   const canImportWorkbook = workspace?.status === "DRAFT" && workspace.canEdit && can("import.schedule.xlsx")
     && can("workspace.save") && can("schedule.apply") && can("shift.manage") && can("employee.manage");
   const exportInProgress = [...activeExports.values()].includes(workspace?.id ?? "");
+  const onExportStateChange = (request: symbol, active: boolean) => setActiveExports(previous => {
+    const next = new Map(previous);
+    if (active && workspace) next.set(request, workspace.id);
+    else next.delete(request);
+    return next;
+  });
   return <div className={styles.workspace}>
     <header className={styles.moduleHeader}>
       <div className={styles.brand}>
@@ -630,6 +639,8 @@ export function EscalasWorkspace() {
             canSetFixedRest={editTeam} canUnlock={can("workspace.unlock")} onUndo={model.undoRoster} onChange={model.update}
             swapDisabled={swapDisabled} onSwap={canSwapShift ? (person, date) => setSwap({ id: person.id, area: "roster", date }) : undefined}
             changeAbsence={model.changeAbsence} legacyAbsenceDays={workspace.workforce?.legacyAbsenceDays}
+            workspaceId={workspace.id} revision={workspace.revision}
+            holidayHoursEditDisabled={Boolean(model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             absenceEditDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             onGlobalAbsenceChanged={() => { setWorkforceRefresh(previous => previous + 1); refreshCurrentDraft(); }} /> : !model.generated && <div className={`${panelClass} ${styles.emptyState}`}><h2 className={styles.sectionTitle}>Seu resultado aparecerá aqui</h2><p className="mt-2 text-sm text-[color:var(--app-muted)]">{included ? "Gere uma proposta com as regras deste planejamento." : emptyTeamHelp}</p>{!included && (canImportTeam || canAddApprovedEmployee) && <button type="button" className={`${buttonClass} mt-4`} onClick={() => setArea("team")}>{canImportTeam ? "Importar equipe" : "Cadastrar colaboradores"}</button>}</div>}
           {swap?.area === "roster" && shiftEditor}
@@ -642,18 +653,16 @@ export function EscalasWorkspace() {
         <div className={styles.sectionList}>
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="files" workforceUpdateInWorkspace key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onRegenerate={generate ? () => setArea("generate") : undefined} onPrepare={model.flushDraft} isCurrent={model.isCurrentRevision} candidatePending={Boolean(model.generated)} canUseCandidate={editRoster && Boolean(model.generated?.validation.valid)} onUseCandidate={model.applyGenerated}
-              onExportStateChange={(request, active) => setActiveExports(previous => {
-                const next = new Map(previous);
-                if (active) next.set(request, workspace.id);
-                else next.delete(request);
-                return next;
-              })} />}
-          {(can("export.schedule.pdf") || canReadReports && !approvalRevoked) && <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
+              onExportStateChange={onExportStateChange} />}
+          {(can("export.schedule.pdf") || !approvalRevoked && (canReadReports || can("export.schedule.xlsx"))) && <section id="escala-area-reports" aria-labelledby="escala-reports-title" className={styles.stackSmall}>
             <h3 id="escala-reports-title" className={styles.sectionTitle}>Relatórios</h3>
             {area === "files" && can("export.schedule.pdf") && <VacationReportDownload key={workspace.id} workspace={workspace}
               blockedReason={vacationReportBlockedReason} isCurrent={model.isCurrentRevision} />}
             {canReadReports && !approvalRevoked && <OperationalReports key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
               blockedReason={reportBlockedReason} canUpdateTeam={canSaveDraft} workforceUpdateInWorkspace />}
+            {area === "files" && !approvalRevoked && (canReadReports ? ["schedule", "operational"] as const : ["schedule"] as const).map(kind =>
+              <PeriodReport key={`${kind}:${workspace.id}:${workspace.revision}`} workspace={workspace} plans={allowedPlans}
+                kind={kind} disabled={Boolean(reportBlockedReason)} onExportStateChange={onExportStateChange} />)}
           </section>}
           {canImportWorkbook && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
             <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
@@ -674,7 +683,7 @@ export function EscalasWorkspace() {
             onToggle={event => { if (event.currentTarget.open) setCoverageVisited(true); }}>
             <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>
             {(coverageVisited || area === "coverage") && <CoverageTimeline key={workspace.id} input={input} review={reviewContext?.target === "coverage" ? reviewContext : undefined} />}
-            {manageSettings && <button type="button" className={buttonClass} onClick={() => setArea("adjustments")}>Ajustar mínimos e prioridades</button>}
+            {manageSettings && model.canEdit && <button type="button" className={buttonClass} onClick={() => resolve("coverage", { coverageView: "minima" })}>Ajustar mínimos e prioridades</button>}
           </details>}
           <DraftHolidayUpdate workspace={workspace}
             applyDisabledReason={!canSaveDraft || !can("schedule.apply") ? "Seu acesso permite consultar, mas não atualizar os feriados deste rascunho."
@@ -694,7 +703,7 @@ export function EscalasWorkspace() {
         <ApprovalAdministration key={workspace.id + ":" + workspace.revision} workspace={workspace} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated)} prepare={model.flushDraft} rebase={model.rebaseApproved} />
         {canReadReports && !referencesOnly && <details className={panelClass}>
           <summary className={styles.disclosureTrigger}>Cobertura obrigatória e prioridades</summary>
-          <Coverage input={input} disabled={!model.canEdit} onChange={model.update} />
+          <Coverage input={input} disabled={!model.canEdit} onChange={model.update} review={reviewContext?.coverageView === "minima" ? reviewContext : undefined} />
         </details>}
         <details className={panelClass}>
           <summary className={styles.disclosureTrigger}>Calendário da revisão, regras e exceções da filial</summary>

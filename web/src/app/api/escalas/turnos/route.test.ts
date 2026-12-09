@@ -242,6 +242,55 @@ describe("/api/escalas/turnos", () => {
     expect(mocks.saveDraft).toHaveBeenCalledTimes(1);
   });
 
+  it("removes exactly one manual period through the real swap, without selecting a new code", async () => {
+    const swap = await vi.importActual<typeof import("@/lib/escalas/shift-catalog/swap")>("@/lib/escalas/shift-catalog/swap");
+    const { manualCatalogShift } = await import("@/lib/escalas/shift-catalog/manual-override");
+    mocks.preview.mockImplementation(swap.previewTurnoSwap);
+    mocks.apply.mockImplementation(swap.applyTurnoSwap);
+    const input = newInput("07", "Filial sintética", "2026-12", 42);
+    const baseShift = input.shifts[0];
+    const override = { catalogCode: 1500, shiftId: "catalog-1500", markings: ["06:36", "11:00", "13:00", "17:00"] as const,
+      effectiveFrom: "2026-12-14", effectiveUntil: "2026-12-16" };
+    input.shifts.push(manualCatalogShift(override));
+    input.employees = [{ ...newEmployee(42, baseShift.id), id: "e1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: "2026-12-01", manualShiftBaseIds: [baseShift.id], manualShiftOverrides: [override],
+      manualShiftByDate: { "2026-12-14": override.shiftId, "2026-12-15": override.shiftId, "2026-12-16": override.shiftId } }];
+    input.assignments = [
+      { employeeId: "e1", date: "2026-12-14", kind: "WORK", locked: false, shiftId: override.shiftId },
+      { employeeId: "e1", date: "2026-12-15", kind: "OFF", locked: true },
+      { employeeId: "e1", date: "2026-12-16", kind: "ABSENCE", locked: true },
+    ];
+    const workspace = { id: "w1", canEdit: true, revision: 3, input, status: "DRAFT" };
+    mocks.current.mockResolvedValue(workspace);
+    mocks.saveDraft.mockImplementationOnce(async (_actor, _id, _revision, next) => ({ ...workspace, revision: 4, input: next }));
+    const selection = { workspaceId: "w1", expectedRevision: 3, employeeId: "e1", restoreReference: true,
+      effectiveFrom: override.effectiveFrom, effectiveUntil: override.effectiveUntil };
+    for (const invalid of [{ ...selection, catalogCode: 1500 }, { ...selection, effectiveUntil: undefined }, { ...selection, branchShiftId: baseShift.id }]) {
+      expect((await POST(post({ action: "PREVIEW_SWAP", ...invalid }))).status).toBe(400);
+    }
+    expect((await POST(post({ action: "PREVIEW_SWAP", ...selection, effectiveFrom: "2026-12-15" }))).status).toBe(409);
+    const response = await POST(post({ action: "PREVIEW_SWAP", ...selection }));
+    expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
+    const preview = await response.json();
+    expect(preview).toMatchObject({ restoresReference: true, target: { code: null }, canApply: true,
+      affected: [{ date: "2026-12-14", nextShiftId: baseShift.id, nextCatalogCode: null }],
+      preserved: [{ date: "2026-12-15", reason: "OFF" }, { date: "2026-12-16", reason: "ABSENCE" }] });
+    expect(mocks.activeClock).not.toHaveBeenCalled();
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
+    const stale = await POST(post({ action: "APPLY_SWAP", ...selection, previewId: "b".repeat(64), confirm: true }));
+    expect(stale.status).toBe(409);
+    expect(mocks.saveDraft).not.toHaveBeenCalled();
+    const applied = await POST(post({ action: "APPLY_SWAP", ...selection, previewId: preview.previewId, confirm: true }));
+    expect(applied.status, applied.ok ? "" : await applied.clone().text()).toBe(200);
+    const saved = await applied.json();
+    expect(saved.revision).toBe(4);
+    expect(saved.input.assignments).toEqual([{ ...input.assignments[0], shiftId: baseShift.id }, ...input.assignments.slice(1)]);
+    expect(saved.input.employees[0].manualShiftOverrides).toBeUndefined();
+    expect(saved.input.employees[0].manualShiftByDate).toBeUndefined();
+    expect(saved.input.employees[0].shiftIds).toEqual([baseShift.id]);
+    expect(mocks.saveDraft.mock.lastCall?.[5]).toEqual({ catalogIntent: true });
+  });
+
   it.each(["KEEP_ORDER", "BY_TIME", "DELETE_UNUSED"])("previews and applies confirmed provisional maintenance: %s", async operation => {
     const previewId = "b".repeat(64);
     mocks.previewMaintenance.mockResolvedValueOnce({ operation, previewId, changes: [], protectedCount: 0, blockedReason: null });

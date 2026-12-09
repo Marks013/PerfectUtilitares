@@ -11,10 +11,9 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 
 async function openOperationalReports(page: Page) {
   await openEscalasArea(page, "files");
-  const reports = page.locator("#escala-area-files #escala-area-reports");
-  if (!await reports.evaluate(element => (element as HTMLDetailsElement).open)) {
-    await reports.locator(":scope > summary").click();
-  }
+  const reports = page.locator("#escala-area-files").getByRole("region", { name: "Relatórios e gráficos PDF", exact: true });
+  await expect(reports).toBeVisible();
+  return reports;
 }
 
 async function downloadedBytes(file: Download) {
@@ -99,8 +98,7 @@ test("the coverage map sends all, several or one sector for the same day", async
     await page.route("**/api/escalas/operational-report?*", route => route.fulfill({ contentType: "application/pdf", body: bytes }));
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
-    await openOperationalReports(page);
-    const panel = page.getByRole("region", { name: "Área de relatórios e gráficos PDF", exact: true });
+    const panel = await openOperationalReports(page);
     const generate = panel.getByRole("button", { name: "Gerar PDF do mapa" });
     await panel.getByLabel("Dia do mapa de cobertura").selectOption(date);
     await expect(panel.getByRole("radio", { name: "Todos os setores" })).toBeChecked();
@@ -156,9 +154,7 @@ for (const mode of ["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const) {
       expect(workspace.input.assignments).toEqual(input.assignments);
       await page.goto("/escala");
       await selectEscalasWorkspace(page, workspace);
-      await openOperationalReports(page);
-      const panel = page.getByRole("region", { name: "Área de relatórios e gráficos PDF", exact: true });
-      await expect(panel).toBeVisible();
+      const panel = await openOperationalReports(page);
       await expect(panel.getByText("Sem grade calculada", { exact: false })).toBeVisible();
       await panel.getByText("Outros relatórios e seções", { exact: true }).click();
       await expect(panel.getByLabel("Jornadas e turnos")).toBeChecked();
@@ -212,9 +208,7 @@ test("missing saved references keep their 409 and show the reference guidance", 
   expect(created.status()).toBe(201); const workspace: EscalaWorkspace = await created.json();
   try {
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspace);
-    await openOperationalReports(page);
-    const panel = page.getByRole("region", { name: "Área de relatórios e gráficos PDF", exact: true });
-    await expect(panel).toBeVisible();
+    const panel = await openOperationalReports(page);
     const pending = page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/operational-report");
     await panel.getByRole("button", { name: "Gerar PDF operacional" }).click();
     const response = await pending;
@@ -243,9 +237,7 @@ test("a delayed PDF from the previous workspace never starts a download", async 
       expect(response.status()).toBe(201); workspaces.push(await response.json());
     }
     await page.goto("/escala"); await selectEscalasWorkspace(page, workspaces[0]);
-    await openOperationalReports(page);
-    const panel = page.getByRole("region", { name: "Área de relatórios e gráficos PDF", exact: true });
-    await expect(panel).toBeVisible();
+    const panel = await openOperationalReports(page);
     let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
     let captured!: (response: APIResponse) => void; const pending = new Promise<APIResponse>(resolve => { captured = resolve; });
     await page.route("**/api/escalas/operational-report?*", async route => {

@@ -1,7 +1,8 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import type { EscalaWorkspace } from "@/lib/escalas/types";
+import type { EscalaEmployee, EscalaManualShiftOverride, EscalaWorkspace } from "@/lib/escalas/types";
 import { EscalaAccessProvider } from "../access-context";
 import { newEmployee, newInput } from "../workspace-model";
 import { ShiftSwap, ShiftSwapReviewFeedback, ShiftSwapSearchFeedback } from "./shift-swap";
@@ -14,11 +15,51 @@ const operator: EscalaClientAccess = {
   branches: [{ code: "07", label: "Filial 07", capabilities: ["workspace.read", "workspace.save", "shift.manage"] }],
 };
 
-function render(access: EscalaClientAccess, initialDate?: string, closedSunday = false) {
+const hooks = vi.hoisted(() => ({ interactive: false, cursor: 0, slots: [] as unknown[] }));
+vi.mock("react", async original => {
+  const react = await original<typeof import("react")>();
+  return {
+    ...react,
+    useState<T>(initial: T | (() => T)) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: SSR uses real React; handlers use stable slots in isolation.
+      if (!hooks.interactive) return react.useState(initial);
+      const index = hooks.cursor++;
+      if (!(index in hooks.slots)) hooks.slots[index] = typeof initial === "function" ? (initial as () => T)() : initial;
+      return [hooks.slots[index] as T, (value: T | ((previous: T) => T)) => {
+        hooks.slots[index] = typeof value === "function" ? (value as (previous: T) => T)(hooks.slots[index] as T) : value;
+      }] as const;
+    },
+    useRef<T>(initial: T) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: simulated renders retain the request ref; SSR uses real React.
+      if (!hooks.interactive) return react.useRef(initial);
+      const index = hooks.cursor++;
+      if (!(index in hooks.slots)) hooks.slots[index] = { current: initial };
+      return hooks.slots[index] as { current: T };
+    },
+    useCallback<T extends (...args: never[]) => unknown>(callback: T, deps: import("react").DependencyList) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: isolated handlers do not need dependency scheduling.
+      return hooks.interactive ? callback : react.useCallback(callback, deps);
+    },
+    useEffect(effect: import("react").EffectCallback, deps: import("react").DependencyList) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: omit browser effects and option GET in the focused handler simulation.
+      if (!hooks.interactive) react.useEffect(effect, deps);
+    },
+    useLayoutEffect(effect: import("react").EffectCallback, deps: import("react").DependencyList) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: no DOM nodes exist during the handler simulation.
+      if (!hooks.interactive) react.useLayoutEffect(effect, deps);
+    },
+    useContext<T>(context: import("react").Context<T>) {
+      // biome-ignore lint/correctness/useHookAtTopLevel: the administrative context is injected only in the handler simulation.
+      return hooks.interactive ? administrator as T : react.useContext(context);
+    },
+  };
+});
+
+function fixture(initialDate?: string, closedSunday = false, manualShiftOverrides?: EscalaManualShiftOverride[]) {
   const input = newInput("07", "Filial 07", "2026-12", 42);
-  const employee = {
+  const employee: EscalaEmployee = {
     ...newEmployee(42, input.shifts[0].id), id: "employee", registration: "007", name: "Pessoa de teste",
-    activeFrom: "2026-12-08", activeUntil: "2026-12-20",
+    activeFrom: "2026-12-08", activeUntil: "2026-12-20", manualShiftOverrides,
   };
   if (closedSunday) {
     input.policy.closedDates.push("2026-12-13");
@@ -29,10 +70,57 @@ function render(access: EscalaClientAccess, initialDate?: string, closedSunday =
     input: { ...input, employees: [employee] },
     validation: { valid: true, readyToPublish: true, issues: [], summaries: [], minimumCoverageMargin: null },
   };
+  return { workspace, employee, initialDate, disabled: false, onApplied: vi.fn(), onClose: vi.fn() };
+}
+
+function render(access: EscalaClientAccess, initialDate?: string, closedSunday = false, manualShiftOverrides?: EscalaManualShiftOverride[]) {
   return renderToStaticMarkup(<EscalaAccessProvider value={access}>
-    <ShiftSwap workspace={workspace} employee={employee} initialDate={initialDate} disabled={false} onApplied={vi.fn()} onClose={vi.fn()} />
+    <ShiftSwap {...fixture(initialDate, closedSunday, manualShiftOverrides)} />
   </EscalaAccessProvider>);
 }
+
+const override: EscalaManualShiftOverride = {
+  catalogCode: 1512, shiftId: "manual", effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-20", continues: true,
+  markings: ["09:00", "13:00", "14:00", "18:24"],
+};
+const savedRequest = { workspaceId: "workspace", expectedRevision: 3, employeeId: "employee", restoreReference: true,
+  effectiveFrom: override.effectiveFrom, effectiveUntil: override.effectiveUntil };
+const restorePreview = {
+  ...savedRequest, restoresReference: true, previewId: "a".repeat(64), registration: "007", continues: false,
+  target: { code: null, name: "Referência", markings: ["08:00", "12:00", "13:00", "17:24"] },
+  affected: [{ date: "2026-12-15", previousShiftId: "manual", previousCatalogCode: 1512, nextShiftId: "base", nextCatalogCode: null }],
+  preserved: [{ date: "2026-12-13", reason: "OFF" }], validationIssues: [], validationLevel: "FULL_SCHEDULE", canApply: true,
+};
+type ButtonProps = { children?: ReactNode; disabled?: boolean; onClick?: (event: { currentTarget: { focus: () => void } }) => void };
+function tree(node: ReactNode): ReactElement<ButtonProps>[] {
+  if (Array.isArray(node)) return node.flatMap(tree);
+  if (!isValidElement<ButtonProps>(node)) return [];
+  return [node, ...tree(node.props.children)];
+}
+function labelOf(value: ReactNode): string {
+  return Array.isArray(value) ? value.map(labelOf).join("") : typeof value === "string" ? value : "";
+}
+function testEditor(props = fixture("2026-12-17", true, [override])) {
+  hooks.slots = [];
+  const body = () => {
+    hooks.cursor = 0;
+    hooks.interactive = true;
+    try {
+      const child = ShiftSwap(props).props.children satisfies ReactElement;
+      return Reflect.apply(child.type, undefined, [child.props]) as ReactNode;
+    } finally { hooks.interactive = false; }
+  };
+  return {
+    props, markup: () => renderToStaticMarkup(body()),
+    click(label: string) {
+      const button = tree(body()).find(node => node.type === "button" && labelOf(node.props.children).trim() === label);
+      expect(button?.props.disabled).toBe(false);
+      button?.props.onClick?.({ currentTarget: { focus: vi.fn() } });
+    },
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("alteração de horário a partir de uma data", () => {
   it("distingue opções do Validador indisponíveis de uma busca sem correspondência", () => {
@@ -108,5 +196,66 @@ describe("alteração de horário a partir de uma data", () => {
   it("não mostra o formulário a operador sem acesso à filial", () => {
     const [grant] = operator.branches;
     expect(render({ ...operator, branches: [{ ...grant, code: "08" }] })).toBe("");
+  });
+
+  it("mostra remoção somente para uma vigência salva e descreve o retorno à referência", () => {
+    expect(render(administrator)).not.toContain("Alterações manuais salvas");
+    const html = render(operator, "2026-12-17", true, [override]);
+    expect(html).toContain("Alterações manuais salvas");
+    expect(html).toContain("Conferir remoção de 13/12/2026 a 20/12/2026");
+    expect(html).toContain("sem cadastrar ou atribuir outro código");
+    expect(html).not.toContain("Confirmar remoção da alteração manual");
+    const props = fixture("2026-12-17", true, [override]);
+    expect(renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
+      <ShiftSwap {...props} workspace={{ ...props.workspace, status: "PUBLISHED" }} />
+    </EscalaAccessProvider>)).toMatch(/<button[^>]+disabled=""[^>]*>Conferir remoção de 13\/12\/2026 a 20\/12\/2026<\/button>/);
+  });
+
+  it("confere e confirma a vigência exata, sem código novo e com CAS e token", async () => {
+    const editor = testEditor();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(restorePreview));
+    vi.stubGlobal("fetch", fetcher);
+    editor.click("Conferir remoção de 13/12/2026 a 20/12/2026");
+    await vi.waitFor(() => expect(editor.markup()).toContain("Confirmar remoção da alteração manual"));
+    expect(editor.markup()).toContain("Horário de referência:</strong> 08:00–12:00 / 13:00–17:24");
+    expect(editor.markup()).toContain("Dias preservados");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(editor.props.onApplied).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenLastCalledWith("/api/escalas/turnos", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ action: "PREVIEW_SWAP", ...savedRequest }),
+    }));
+    const workspace = { ...editor.props.workspace, revision: 4 };
+    fetcher.mockResolvedValueOnce(Response.json(workspace));
+    editor.click("Confirmar remoção da alteração manual");
+    await vi.waitFor(() => expect(editor.props.onApplied).toHaveBeenCalledExactlyOnceWith(workspace, "2026-12-15"));
+    expect(fetcher).toHaveBeenLastCalledWith("/api/escalas/turnos", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ action: "APPLY_SWAP", ...savedRequest, previewId: restorePreview.previewId, confirm: true }),
+    }));
+  });
+
+  it("não oferece confirmação se a prévia veio com outra vigência", async () => {
+    const editor = testEditor();
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ ...restorePreview, effectiveFrom: "2026-12-14" }));
+    vi.stubGlobal("fetch", fetcher);
+    editor.click("Conferir remoção de 13/12/2026 a 20/12/2026");
+    await vi.waitFor(() => expect(editor.markup()).toContain("A prévia não corresponde à alteração manual escolhida."));
+    expect(editor.markup()).not.toContain("Confirmar remoção da alteração manual");
+    expect(editor.props.onApplied).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("descarta a prévia quando a revisão muda e exige nova conferência", async () => {
+    const editor = testEditor();
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(restorePreview))
+      .mockResolvedValueOnce(Response.json({ error: { code: "TURNO_REVISION_CONFLICT", message: "A revisão mudou." } }, { status: 409 }));
+    vi.stubGlobal("fetch", fetcher);
+    editor.click("Conferir remoção de 13/12/2026 a 20/12/2026");
+    await vi.waitFor(() => expect(editor.markup()).toContain("Confirmar remoção da alteração manual"));
+    editor.click("Confirmar remoção da alteração manual");
+    await vi.waitFor(() => expect(editor.markup()).toContain("A revisão mudou. Atualize a revisão e confira novamente."));
+    expect(editor.markup()).not.toContain("Confirmar remoção da alteração manual");
+    expect(editor.props.onApplied).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 });

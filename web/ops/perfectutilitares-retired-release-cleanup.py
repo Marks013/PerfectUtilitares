@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,7 +36,8 @@ VETO = re.compile(
     r"(?P<security_scan>trivy(?:\.exe)?)|"
     r"(?P<validation>(?:run-)?quality(?:[.:-][^ ]*)?|"
     r"release-quality\.mjs|run-isolated-e2e\.mjs|qualify(?:-[^\s/\\]+)?\.sh)|"
-    r"(?P<image_build>docker(?:-compose|\s+compose)?\s+build|"
+    r"(?P<image_build>docker-production\.mjs\s+(?:build|deploy(?:-emergency)?)|"
+    r"docker(?:-compose|\s+compose)?\s+build|"
     r"docker\s+buildx\s+(?:build|bake)|buildctl\s+build))(?:\s|$)",
     re.IGNORECASE,
 )
@@ -209,7 +210,7 @@ def inspect_release(run, now):
     # Do not delete artifacts from any deployed run, even if its
     # active/rollback identity is not exposed by a container anymore.
     deployed = any(
-        path.name == "deploy.exit"
+        path.name in {"deploy.exit", "emergency.exit"}
         or (path.name.startswith("deploy-") and path.name.endswith(".exit"))
         or is_rollback_image_manifest(path.name)
         for path in run.iterdir()
@@ -258,6 +259,67 @@ def next_e2e_compilation_paths(source):
             path = dev / name
             if exact_directory(path):
                 yield path
+
+
+def completion_time(release, now):
+    run = release.source.parent
+    completed = []
+    for item in run.iterdir():
+        if item.name not in {"quality.exit", "build.exit", "deploy.exit", "emergency.exit"} and not re.fullmatch(r"deploy-[a-z0-9][a-z0-9._-]*\.exit", item.name):
+            continue
+        marker = read_regular(item, 32)
+        if not marker:
+            continue
+        code, info = marker
+        value = code.strip()
+        if info.st_mtime <= now and (value == b"0" or (
+            item.name == "quality.exit" and release.exit_code is not None
+        )):
+            completed.append(info.st_mtime)
+    if release.has_receipt:
+        receipt = read_regular(release.source / ".git" / "release-quality.json", 128 * 1024)
+        if receipt and receipt[1].st_mtime <= now:
+            completed.append(receipt[1].st_mtime)
+    return max(completed, default=0)
+
+
+def finished_compilation_paths(release, inventory, now):
+    source = release.source
+    if os.name == "posix" and (source.lstat().st_mode | (source / ".git").lstat().st_mode) & 0o022:
+        return []
+    candidates = list(next_e2e_compilation_paths(source))
+    if not candidates or not (cutoff := completion_time(release, now)):
+        return []
+    paths = {
+        path.relative_to(source).as_posix(): path for path in candidates
+        if path.lstat().st_mtime <= cutoff and (path.parent / "build-manifest.json").lstat().st_mtime <= cutoff
+        and not any(within(ref, path) or (within(ref, source.parent.parent) and within(path, ref))
+                    for ref in inventory.paths)
+        and not any(mount != Path("/") and (within(path, mount) or within(mount, path)) for mount in inventory.mounts)
+    }
+    if not paths:
+        return []
+    # A live receipt fingerprints tracked and unignored source files alike.
+    source_entries = git(source, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths).split("\0")
+    if source_entries.pop() != "" or any(not any(name == path or name.startswith(path + "/") for path in paths) for name in source_entries):
+        raise UnsafeInventory("unexpected Git listing for completed test artifacts")
+    return [target for path, target in paths.items() if not any(name == path or name.startswith(path + "/") for name in source_entries)]
+
+
+def plan_completed_artifacts(releases, inventory, now, retained=None):
+    paths = {}
+    sources = set()
+    for release in releases:
+        if release.source in sources:
+            continue
+        sources.add(release.source)
+        for path in finished_compilation_paths(release, inventory, now):
+            paths[path] = None
+    installs = {release.source / package / "node_modules" for release in releases for package in NPM_PACKAGE_PATHS}
+    for path in plan_paths(releases, inventory, retained):
+        if path in installs:
+            paths[path] = None
+    return list(paths)
 
 
 def path_candidates(source):
@@ -730,7 +792,7 @@ def remove_tree(target, expected):
         os.rmdir(name, dir_fd=parent)
 
 
-def snapshot(base, target_run=None, target_tag=None, *, retained=None):
+def snapshot(base, target_run=None, target_tag=None, *, retained=None, completed_only=False):
     if sys.platform == "linux":
         preflight = Inventory()
         collect_processes(preflight, include_refs=False)
@@ -739,6 +801,11 @@ def snapshot(base, target_run=None, target_tag=None, *, retained=None):
     now = time.time()
     releases = (discover_releases(base, now) if target_run is None
                 else inspect_release(target_run, now))
+    if completed_only:
+        inventory = collect_inventory(base, set(), confirm_tags=False)
+        if inventory.blocking_activity:
+            return [], [], inventory.blocking_activity
+        return plan_completed_artifacts(releases, inventory, now, retained), [], None
     if target_run is not None:
         if not any(release.eligible for release in releases):
             return [], [], None
@@ -770,12 +837,39 @@ def available_root_bytes():
         return None
 
 
+@contextmanager
+def hold_quality_lock(target_run):
+    """Use the same inode as managed quality launchers without creating it."""
+    import fcntl
+
+    marker = target_run / "quality.lock"
+    if not exact_directory(target_run):
+        yield False
+        return
+    try:
+        fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        yield False
+        return
+    with ExitStack() as opened:
+        opened.callback(os.close, fd)
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise UnsafeInventory("invalid release quality lock")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield os.path.samestat(info, marker.lstat())
+
+
 def live_process_blocker(target_run=None):
     inventory = Inventory()
     collect_processes(inventory, include_refs=target_run is not None)
     if inventory.blocking_activity:
         return inventory.blocking_activity
-    if target_run is not None and any(within(path, target_run) for path in inventory.paths):
+    if target_run is not None and any(path == target_run.parent or within(path, target_run) for path in inventory.paths):
         return "live_reference"
     return None
 
@@ -787,6 +881,7 @@ def main(argv=None):
     mode.add_argument("--apply", action="store_true")
     parser.add_argument("--lock-file", type=Path, required=True)
     parser.add_argument("--lock-fd", type=int, required=True)
+    parser.add_argument("--completed-paths-only", action="store_true")
     args = parser.parse_args(argv)
     started = time.monotonic()
     deadline = started + APPLY_WINDOW
@@ -822,7 +917,10 @@ def main(argv=None):
         for retrying in (False, True):
             retained = Counter()
             try:
-                plan = snapshot(BASE, **(selection or {"retained": retained}))
+                arguments = selection or {"retained": retained}
+                if args.completed_paths_only:
+                    arguments["completed_only"] = True
+                plan = snapshot(BASE, **arguments)
             except DockerInventoryChanged:
                 if retrying:
                     return [], [], "docker_inventory_changed"
@@ -853,19 +951,23 @@ def main(argv=None):
                 return defer("window_limit")
             require_lock(args.lock_file, args.lock_fd)
             target_run = BASE / path.relative_to(BASE).parts[0]
-            current_paths, _, activity = read_snapshot(target_run=target_run)
-            if activity:
-                return defer(activity)
-            if path not in current_paths:
-                result["retained_on_recheck"] += 1
-                continue
-            blocker = mutation_blocker(target_run)
-            if blocker == "live_reference":
-                result["retained_on_recheck"] += 1
-                continue
-            if blocker:
-                return defer(blocker)
-            remove_tree(path, expected)
+            with ExitStack() as locks:
+                if args.completed_paths_only and not locks.enter_context(hold_quality_lock(target_run)):
+                    result["retained_on_recheck"] += 1
+                    continue
+                current_paths, _, activity = read_snapshot(target_run=target_run)
+                if activity:
+                    return defer(activity)
+                if path not in current_paths:
+                    result["retained_on_recheck"] += 1
+                    continue
+                blocker = mutation_blocker(target_run)
+                if blocker == "live_reference":
+                    result["retained_on_recheck"] += 1
+                    continue
+                if blocker:
+                    return defer(blocker)
+                remove_tree(path, expected)
             result["removed_paths"] += 1
             print(f"retired-release-cleanup: removed {path}")
         for tag, image_id in images:

@@ -1,4 +1,5 @@
 import { addDays, dayOfWeek } from "./dates";
+import { closedHolidayDates } from "./calendar";
 import { generationScenarioBasis } from "./hours-reference";
 import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "./labor-rules";
 import { regularRestQuality } from "./rest-spacing";
@@ -14,7 +15,7 @@ export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: 
   return row.works.has(date) && !!marks && (!manual || markingKey(marks) === markingKey(manual));
 }
 
-export function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[],
+function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[],
   partial: boolean, completeWeeks: readonly { dates: string[] }[], transitionWorkWeekdays?: ReadonlySet<number>) {
   const byDay = Array.from({ length: 7 }, (): typeof observations => []);
   for (const day of observations) byDay[dayOfWeek(day.date)]?.push(day);
@@ -75,6 +76,7 @@ export function retainRestOnClosedHoliday({
   if (calendar.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
     || !importedDates.some(date => requestedRests.has(date) && closedHolidays.has(date))) return retained;
   const imported = new Set(importedDates);
+  const officialClosures = closedHolidayDates(calendar);
   // A closed holiday cannot replace a regular rest. Retain a unique saved rest
   // the sheet would displace, but never introduce a new run of three rests.
   for (const week of fullWeeks) {
@@ -82,7 +84,8 @@ export function retainRestOnClosedHoliday({
     const daily = week.dates.map(date => ({ date, kind: plannedKind(date) }));
     const holidays = daily.filter(day => day.kind === "HOLIDAY");
     const holiday = holidays[0]?.date;
-    if (!holiday || holidays.length !== 1 || dayOfWeek(holiday) === 6 || !requestedRests.has(holiday) || !closedHolidays.has(holiday)) continue;
+    if (!holiday || holidays.length !== 1 || dayOfWeek(holiday) === 6 && officialClosures.has(holiday)
+      || !requestedRests.has(holiday) || !closedHolidays.has(holiday)) continue;
     if (daily.filter(day => day.kind === "OFF").length !== 1) continue;
     const work = daily.filter(day => day.kind === "WORK" || day.kind === "DUTY");
     if (work.length !== 5) continue;

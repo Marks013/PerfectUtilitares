@@ -1,5 +1,7 @@
 node_modules
 .next
+/.next-e2e-general-*/
+/.next-e2e-nominal-*/
 dist
 public/vendor/pdfjs
 coverage
