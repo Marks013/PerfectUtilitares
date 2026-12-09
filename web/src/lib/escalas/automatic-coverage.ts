@@ -1,5 +1,5 @@
 import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
-import { operationalClosedHolidayDates } from "./calendar";
+import { isPlanningClosedHoliday, operationalClosedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
 import { allowsSingleRestDecemberTransition, effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, TRANSITION_42_DATE, usesMixed42Week } from "./labor-rules";
 import { storeClosingMinutes } from "./store-hours";
@@ -228,10 +228,15 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       const opening = isDecember2026Cutover(input) && monday === input.startDate;
       const absence = active.some(day => assignments.get(JSON.stringify([person.id, day]))?.kind === "ABSENCE");
       const limitedAvailability = active.length < (opening ? days.length : 7) || absence;
-      const closedWeekdays = active.filter(day => dayOfWeek(day) !== 6 && (opening && assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY"
-        || closedHolidays.has(day) && (input.generationMode !== "HOURS_ONLY" || assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY"))).length;
+      const holidayWorkdayReduction = active.filter(day => {
+        const marked = assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY";
+        const sunday = dayOfWeek(day) === 6;
+        return opening && marked && !sunday
+          || closedHolidays.has(day) && (!sunday || !isPlanningClosedHoliday(day))
+            && (input.generationMode !== "HOURS_ONLY" || marked);
+      }).length;
       // The optional extra day does not increase the weekly load; keep the five-day demand estimate.
-      const weeklyOpportunities = limitedAvailability ? 5 : Math.max(0, (opening ? days.length - 2 : 5) - closedWeekdays);
+      const weeklyOpportunities = limitedAvailability ? 5 : Math.max(0, (opening ? days.length - 2 : 5) - holidayWorkdayReduction);
       const referencesByDate = new Map(days.map(day => {
         const item = assignments.get(JSON.stringify([person.id, day]));
         const manual = manualShiftAt(person, day);

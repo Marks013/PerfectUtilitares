@@ -21,32 +21,36 @@ def _calendar_blocks(dates, policy):
     return [dates[index:index + 7] for index in range(0, len(dates), 7)]
 
 
+_OFFICIAL_CLOSURE_MONTH_DAYS = ("01-01", "05-01", "12-25")
+
+
 def closed_holiday_dates(policy):
-    """Operational closure, including local holidays without paid-day status."""
+    """Additional closures use their calendar; official dates need confirmation."""
     result = set()
+    confirmed_official = set(policy.get("paidHolidayDates", ()))
     for day in set(policy.get("closedDates", ())).intersection(policy.get("holidayDates", ())):
         try:
             parsed = date.fromisoformat(day)
         except (ValueError, TypeError):
             continue
-        if parsed.isoformat() == day:
+        if parsed.isoformat() == day and (day[5:] not in _OFFICIAL_CLOSURE_MONTH_DAYS or day in confirmed_official):
             result.add(day)
     return result
 
 
 def paid_holiday_dates(policy):
     """Official closed holidays, a strict subset of operational closures."""
-    return closed_holiday_dates(policy).intersection(policy.get("paidHolidayDates", ()))
+    return {day for day in closed_holiday_dates(policy) if day[5:] in _OFFICIAL_CLOSURE_MONTH_DAYS}
 
 
 def _additional_holiday(policy, day):
     return (day in policy["closedDates"] and day in policy["holidayDates"]
-            and day not in policy.get("paidHolidayDates", ()))
+            and day[5:] not in _OFFICIAL_CLOSURE_MONTH_DAYS)
 
 
 def historical_holiday_uses_sunday_rest(day):
     """Match calendar.ts when the neighboring month's policy is not transported."""
-    return day[5:] in ("01-01", "05-01", "12-25") and date.fromisoformat(day).weekday() == 6
+    return day[5:] in _OFFICIAL_CLOSURE_MONTH_DAYS and date.fromisoformat(day).weekday() == 6
 
 
 def holiday_rest_forbidden(policy, day):

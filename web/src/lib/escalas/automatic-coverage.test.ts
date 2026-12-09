@@ -88,6 +88,16 @@ describe("versioned calendar and effective manual coverage references", () => {
     input.policy.paidHolidayDates = ["2026-12-25"]; input.policy.holidayDates = [];
     expect(estimatedMinutes(proposeAutomaticCoverage(input))).toBe(14 * 5 * 480);
   });
+  it.each(["2026-12-23", "2026-12-27"])("reduces presence opportunities for additional closure %s without marking it as official", localClosure => {
+    const input = christmasFixture();
+    input.policy.closedDates = [localClosure];
+    input.policy.holidayDates = [localClosure];
+    input.policy.paidHolidayDates = [];
+    const result = proposeAutomaticCoverage(input);
+    expect(estimatedMinutes(result)).toBe(14 * 4 * 480);
+    expect(result.demands.some(demand => demand.date === localClosure)).toBe(false);
+    expect(result.policy.paidHolidayDates).toEqual([]);
+  });
   it("keeps partial employment and AF bounded by actual availability, without imposing full-week equality", () => {
     const input = christmasFixture(1); input.employees[0].activeFrom = "2026-12-23"; input.employees[0].activeUntil = "2026-12-26";
     const proposal = proposeAutomaticCoverage(input);

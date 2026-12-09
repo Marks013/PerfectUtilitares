@@ -90,10 +90,12 @@ export function closedHolidayDates(input: EscalaInput): Set<string> {
   return new Set((input.policy.paidHolidayDates ?? []).filter(day => isPlanningClosedHoliday(day) && input.policy.closedDates.includes(day) && input.policy.holidayDates.includes(day)));
 }
 
-/** A holiday that is operationally closed, regardless of whether it is in the official fixed set. */
+/** An additional closure is neutral; fixed official dates still require their saved marker. */
 export function operationalClosedHolidayDates(input: EscalaInput): Set<string> {
   const holidays = new Set(input.policy.holidayDates);
-  return new Set(input.policy.closedDates.filter(day => holidays.has(day)));
+  const confirmedOfficial = closedHolidayDates(input);
+  return new Set(input.policy.closedDates.filter(day => confirmedOfficial.has(day)
+    || !isPlanningClosedHoliday(day) && holidays.has(day)));
 }
 
 /** Clock-only calculations retain a previously valid Sunday rest from a legacy grid. */

@@ -266,11 +266,14 @@ class HolidayTests(unittest.TestCase):
         self.assertEqual(paid_holiday_dates(policy), {"2026-12-25"})
 
     def test_operational_holidays_exclude_ordinary_closures_and_unclosed_holidays(self):
-        policy = {"paidHolidayDates": ["2026-12-25"],
+        policy = {"paidHolidayDates": ["2026-12-25", "2026-11-20"],
                   "closedDates": ["2026-02-30", "2026-11-20", "2026-12-24", "2026-12-25"],
                   "holidayDates": ["2026-02-30", "2026-11-20", "2026-12-25", "2027-01-01"]}
         self.assertEqual(closed_holiday_dates(policy), {"2026-11-20", "2026-12-25"})
         self.assertEqual(paid_holiday_dates(policy), {"2026-12-25"})
+        policy["paidHolidayDates"] = []
+        self.assertEqual(closed_holiday_dates(policy), {"2026-11-20"})
+        self.assertEqual(paid_holiday_dates(policy), set())
 
     def test_holiday_weeks_skip_the_ordinary_five_day_hint(self):
         data = holiday_data()
