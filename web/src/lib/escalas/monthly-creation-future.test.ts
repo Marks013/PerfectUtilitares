@@ -194,7 +194,7 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
     const inherited = await precedingSchedules(db, actor, january());
     expect(inherited).toMatchObject({
       configuration: { revision: 4 }, clockSource: { revision: 3 },
-      publishedPattern: { revision: 3 }, pattern: { assignments: published.assignments },
+      patternSource: { revision: 3, status: "PUBLISHED", input: { assignments: published.assignments } },
     });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ tenantId: actor.tenantId, branchCode: "06" }),
@@ -207,7 +207,7 @@ describe("precedência da versão publicada ao abrir outra competência", () => 
     const db = { escalaWorkspace: { findMany: vi.fn().mockResolvedValue([{ id: "month", revision: 2, status: "DRAFT", revisions: [] }]) },
       escalaRevision: { findUnique: vi.fn().mockResolvedValue({ input: previous, approvedPolicyVersionId: null }) } } as unknown as Prisma.TransactionClient;
     expect(await precedingSchedules(db, actor, january())).toMatchObject({
-      clockSource: { revision: 2 }, publishedPattern: undefined, pattern: { assignments: previous.assignments },
+      clockSource: { revision: 2 }, patternSource: { revision: 2, status: "DRAFT", input: { assignments: previous.assignments } },
     });
   });
 });

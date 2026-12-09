@@ -14,6 +14,7 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   DISTRIBUTION_DAILY_LIMIT: { source: "RULE", title: "Duração diária acima do limite", action: "Ajuste as marcações na coluna “Horário proposto”. A pausa não entra no total trabalhado." },
   MANUAL_SHIFT_WEEKLY_HOURS: { source: "RULE", title: "Horário diferente da jornada cadastrada", action: "Confira a carga desta pessoa e escolha, na coluna “Horário proposto”, um horário com a duração indicada." },
   WEEKLY_LIMIT: { source: "RULE", title: "Carga semanal acima do limite", action: "Ajuste os dias trabalhados ou os horários dessa semana. Se o cadastro da jornada estiver errado, solicite a conferência da configuração aprovada." },
+  DECEMBER_TRANSITION_EXTRA_HOURS: { source: "RULE", title: "Semana de transição com um dia a mais", action: "Para publicar, confira a carga com a administração. Se o horário diário permanecer igual, ajuste a segunda folga em um dia permitido." },
   WEEKLY_MINUTES: { source: "RULE", title: "Carga semanal diferente do cadastro", action: "Confira a quantidade de dias trabalhados e a duração dos horários dessa semana." },
   MEAL_INTERVAL: { source: "RULE", title: "Intervalo menor que o mínimo", action: "Ajuste a saída para a pausa e o retorno na coluna “Horário proposto”." },
   MEAL_INTERVAL_EXCESSIVE: { source: "RULE", title: "Intervalo acima do permitido", action: "Ajuste a duração da pausa na coluna “Horário proposto” ou confira o acordo cadastrado com o administrador." },
@@ -132,7 +133,7 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
       const weekly = notes.get(clockGroup(issue));
       if (weekly?.length) message += ` ${weekly.join(" ")}`;
     }
-    if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES"].includes(issue.code)) {
+    if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES", "DECEMBER_TRANSITION_EXTRA_HOURS"].includes(issue.code)) {
       message = `De ${dateLabel(issue.date)} a ${dateLabel(issue.periodEnd)}. ${message}`;
     }
     if (issue.periodStart && issue.date && ["INTER_SHIFT_REST", "WEEKLY_REST"].includes(issue.code)) {
@@ -150,7 +151,11 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
       ...(line !== undefined && !historyDate && (clockColumns.has(issue.code) || calendarColumns.has(issue.code))
         ? { column: clockColumns.has(issue.code) ? "Horário proposto" : "Dias da escala" } : {}),
       ...(retained.length ? { source: "DRAFT" as const, action: "Preencha as células indicadas com a marcação pretendida e confira as folgas e os dias de trabalho na semana." } : {}),
-      ...(historyDate ? { source: "HISTORY", action: "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
+      ...(historyDate ? { source: "HISTORY", action: issue.code === "WORK_STREAK"
+        ? "Mantenha o histórico. Marque uma folga (F) em um dos dias editáveis da sequência dentro da planilha."
+        : issue.code === "SUNDAY_ROTATION"
+          ? "Mantenha os domingos do histórico. Ajuste a folga em um domingo editável da planilha para interromper a sequência."
+          : "Confira o dia preservado no rascunho. Se o registro estiver correto, ajuste a folga ou o horário em uma data que será importada." } : {}),
       ...(dates ? { dates } : {}),
     };
     const group = byLine.get(line) ?? new Map<string, ScheduleWorkbookConflict>();

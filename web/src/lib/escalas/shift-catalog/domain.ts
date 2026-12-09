@@ -68,14 +68,14 @@ export function exceedsShiftWorkBlock(shift: Pick<EscalaShift, "segments">): boo
   return false;
 }
 
-export function turnoMealMinimum(paid: number, simulation = false): number {
-  return paid <= 240 || shortMealExemptInSimulation(paid, simulation) ? 0 : paid <= 360 ? 15 : 60;
+export function turnoMealMinimum(paid: number, simulation = false, allowShortMealSimulation = false): number {
+  return paid <= 240 || shortMealExemptInSimulation(paid, simulation, allowShortMealSimulation) ? 0 : paid <= 360 ? 15 : 60;
 }
 
-export function turnoMealIssue(paid: number, interval: number, simulation = false): string | undefined {
+export function turnoMealIssue(paid: number, interval: number, simulation = false, allowShortMealSimulation = false): string | undefined {
+  const minimum = turnoMealMinimum(paid, simulation, allowShortMealSimulation);
   // Jornada > Validar defines a 15-minute interval for the 05:50 pattern.
-  if (paid === 350 && interval !== 15) return "Para 05:50 de trabalho, informe um intervalo não remunerado de 00:15.";
-  const minimum = turnoMealMinimum(paid, simulation);
+  if (paid === 350 && (interval > 15 || interval < minimum)) return "Para 05:50 de trabalho, informe um intervalo não remunerado de 00:15.";
   if (interval < minimum) return `Para ${minutesClock(paid)} de trabalho, informe pelo menos ${minutesClock(minimum)} de intervalo não remunerado.`;
 }
 

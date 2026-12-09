@@ -117,8 +117,9 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
     : { contextual: context, origin: undefined };
   const closingConflict = workAfterStoreClosing(contextual).find(day => day.locked);
   if (closingConflict) throw new EscalaError(409, "ESCALA_CLOSING_PUBLISHED_CONFLICT", `Um dia já publicado em ${closingConflict.date} termina após o fechamento atual (${storeClosingLabel(contextual)}). Corrija o horário na escala publicada de origem ou ajuste o fechamento deste planejamento antes de gerar. O dia publicado foi preservado.`);
-  const monthlyHints = prior?.pattern && prior.pattern.policy.planningProfile === context.policy.planningProfile
-    ? monthlySolverHints(current.input, prior.pattern) : undefined;
+  const priorPattern = prior?.patternSource?.input;
+  const monthlyHints = priorPattern && priorPattern.policy.planningProfile === context.policy.planningProfile
+    ? monthlySolverHints(current.input, priorPattern) : undefined;
   const inheritedHolidayRests = inheritedOpenHolidayRestKeys(contextual);
   const restProtection = protectedRestFrom(contextual, protectionMode);
   const offeredReference = admitCandidateReference(comparisonReference, scope, qualityReference, contextual, undefined, restProtection, officialFpre136EmployeeIds);

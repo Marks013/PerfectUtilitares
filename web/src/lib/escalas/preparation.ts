@@ -197,7 +197,7 @@ export function refreshProposedWorkBlocks(person: EscalaEmployee, proposal: Esca
   if (!source) return proposal;
   const referenceMeal = Math.max(0, ...proposal.segments.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start));
   const candidates = (["PRESERVE_START", "PRESERVE_END"] as const)
-    .flatMap(strategy => adjustedShifts(source, minutes(proposal), strategy, true, closing, referenceMeal, maximumMeal));
+    .flatMap(strategy => adjustedShifts(source, minutes(proposal), strategy, true, closing, Math.max(referenceMeal, minimumMeal), maximumMeal));
   // Closing can give both anchors equal endpoints but different meals. Preserve an unchanged complete geometry first.
   if (candidates.some(candidate => preparedShiftSignature(candidate) === preparedShiftSignature(proposal))) return proposal;
   // A changed block preference may require another geometry with the same saved arrival and departure.
@@ -265,12 +265,12 @@ function fitAutomaticMealClock(shift: EscalaShift, anchor: "arrival" | "departur
 }
 
 /** Candidate proposals only: bound unpaid meals without changing paid minutes or imported evidence. */
-function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", simulation = false, closing = 1320, minimumMeal = 0, maximumMeal = Infinity, deferSelection = false, existing?: ReadonlyMap<string, EscalaShift>): EscalaShift[] {
+function adjustedShifts(source: EscalaShift, target: number, strategy: "BOTH" | "PRESERVE_START" | "PRESERVE_END", simulation = false, closing = 1320, minimumMeal?: number, maximumMeal = Infinity, deferSelection = false, existing?: ReadonlyMap<string, EscalaShift>): EscalaShift[] {
   const delta = target - minutes(source);
   const positions = source.segments.flatMap((segment, index) => segment.kind === "WORK" ? [index] : []);
   if (!positions.length || (!simulation && source.segments.some((segment) => segment.kind !== "BREAK" && segment.start < 300))) return [];
   const results: EscalaShift[] = [];
-  minimumMeal = Math.max(turnoMealMinimum(target, simulation), minimumMeal);
+  minimumMeal = Math.max(target > 360 ? 60 : 0, minimumMeal ?? turnoMealMinimum(target, simulation));
   if (target === 350) maximumMeal = Math.min(15, maximumMeal);
   if (minimumMeal > maximumMeal) return results;
   for (const anchor of ["arrival", "departure"] as const) {
@@ -347,7 +347,7 @@ function adjustFirstEntry(source: EscalaShift, target: number, input: EscalaInpu
   if (!fitsStoreClosing(candidate, closing) || exceedsShiftWorkBlock(candidate)
     || civilNightWorkMinutes(candidate) > civilNightWorkMinutes(source)) return [];
   const meal = Math.max(0, ...remaining.filter(segment => segment.kind === "BREAK").map(segment => segment.end - segment.start));
-  const minimum = Math.max(turnoMealMinimum(target, input.simulation), minimumMealMinutes(input.policy, target, input.simulation));
+  const minimum = Math.max(turnoMealMinimum(target, input.simulation, input.policy.allowShortMealSimulation), minimumMealMinutes(input.policy, target, input.simulation));
   const maximum = maximumMealMinutes(input.policy, input.startDate);
   if (meal < minimum || (mixedLong ? !isMixed42LongShift(candidate)
     : (target > input.policy.dailyLimitMinutes || meal > (target === 350 ? Math.min(15, maximum) : maximum)))) return [];

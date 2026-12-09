@@ -14,7 +14,7 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
   const inheritance = saved.monthlyInheritance;
   if (!inheritance || saved.openedExisting || saved.status !== "DRAFT") return saved;
   const review = { ...saved, monthlyInheritance: { ...inheritance, status: "REVIEW" as const } };
-  if (!saved.canEdit || saved.input.generationMode === "HOURS_ONLY" || request.signal.aborted) return review;
+  if (inheritance.sourceStatus !== "PUBLISHED" || !saved.canEdit || saved.input.generationMode === "HOURS_ONLY" || request.signal.aborted) return review;
 
   try {
     const context = await requireEscalaCapability(actor, "schedule.generate", saved.input.branchCode);

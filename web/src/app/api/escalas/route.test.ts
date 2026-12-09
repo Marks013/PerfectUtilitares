@@ -678,16 +678,16 @@ it("creates a payroll period using the requested closing month and scoped approv
 
 describe("automatic completion of a new month with observed inheritance", () => {
   const data = { action: "CREATE_MONTH", branchCode: "07", month: "2027-01" };
-  const inheritance = { sourceMonth: "2026-12", clocks: 2, fixedRest: 1, restPreferences: 1 };
+  const inheritance = { sourceMonth: "2026-12", sourceStatus: "PUBLISHED" as const, clocks: 2, fixedRest: 1, restPreferences: 1 };
   const draft = { ...workspace, input: newInput("07", "Filial sintética", "2027-01", 42), status: "DRAFT",
     monthlyInheritance: inheritance };
   const proof = "server-signed-monthly-proposal";
   const validation = { valid: true, issues: [], summaries: [], minimumCoverageMargin: null, readyToPublish: false };
 
-  function mockAdministrator() {
+  function mockAdministrator(sourceStatus: "PUBLISHED" | "DRAFT" = "PUBLISHED") {
     candidateDb.user.mockResolvedValueOnce({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN" });
     candidateDb.policy.mockResolvedValueOnce({ tenantId: "t1", mode: "SCOPED", version: 1 });
-    mocks.create.mockResolvedValueOnce(draft);
+    mocks.create.mockResolvedValueOnce({ ...draft, monthlyInheritance: { ...inheritance, sourceStatus } });
   }
 
   it("saves a verified inherited schedule in a second draft revision using the signed proposal", async () => {
@@ -713,6 +713,16 @@ describe("automatic completion of a new month with observed inheritance", () => 
     const response = await POST(command(data));
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ revision: 1, status: "DRAFT", monthlyInheritance: { ...inheritance, status: "REVIEW" } });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("returns inherited settings from an unpublished predecessor without generating or applying a grade", async () => {
+    mockAdministrator("DRAFT");
+    const response = await POST(command(data));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ revision: 1, status: "DRAFT",
+      monthlyInheritance: { ...inheritance, sourceStatus: "DRAFT", status: "REVIEW" } });
+    expect(mocks.startOperation).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
   });
 

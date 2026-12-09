@@ -74,7 +74,7 @@ it("adota apenas a nova revisão do mesmo rascunho após atualizar feriados", ()
 });
 
 describe("monthly draft creation feedback", () => {
-  const inheritance = { clocks: 93, fixedRest: 25, restPreferences: 57, sourceMonth: "2026-12" };
+  const inheritance = { clocks: 93, fixedRest: 25, restPreferences: 57, sourceMonth: "2026-12", sourceStatus: "PUBLISHED" } as const;
   const ready = { ...inheritance, status: "READY" } as const;
 
   it("sends the selected payroll period and its approval to monthly creation", async () => {
@@ -90,6 +90,8 @@ describe("monthly draft creation feedback", () => {
     ["complete inherited grade", true, ready,
       "Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho."],
     ["inheritance that needs review", true, { ...inheritance, status: "REVIEW" } as const,
+      "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento."],
+    ["inherited from an unpublished draft", true, { ...inheritance, sourceStatus: "DRAFT", status: "REVIEW" } as const,
       "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento."],
     ["inheritance with no generation status", true, inheritance,
       "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento."],

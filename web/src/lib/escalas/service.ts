@@ -228,8 +228,8 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision: 1, employeeCount: input.employees.length,
         ...(importedFrom ? { importedTeamOrigin: importedFrom } : {}),
         ...(derived && prior ? { inheritedConfiguration: { workspaceId: prior.workspaceId, revision: prior.revision, policyId: derived.id } } : {}),
-        ...(inherited.monthlyInheritance && previous?.publishedPattern ? { monthlyInheritance: { ...inherited.monthlyInheritance,
-          workspaceId: previous.publishedPattern.workspaceId, revision: previous.publishedPattern.revision } } : {}) } } });
+        ...(inherited.monthlyInheritance && previous?.patternSource ? { monthlyInheritance: { ...inherited.monthlyInheritance,
+          workspaceId: previous.patternSource.workspaceId, revision: previous.patternSource.revision } } : {}) } } });
     return { kind: "created", row: created, monthlyInheritance: inherited.monthlyInheritance } as const;
   }).catch((error: unknown) => {
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {

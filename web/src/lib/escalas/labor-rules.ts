@@ -13,15 +13,14 @@ export function effectiveWorkDayLimit(policy: Pick<EscalaPolicy, "maxConsecutive
 
 const SHORT_CONTINUOUS_SIMULATION_MAX = reference.mealMinutes.shortContinuousSimulationMaximum;
 
-export function shortMealExemptInSimulation(paidMinutes: number, simulation = false): boolean {
-  return simulation && paidMinutes <= SHORT_CONTINUOUS_SIMULATION_MAX;
+export function shortMealExemptInSimulation(paidMinutes: number, simulation = false, allowShortMealSimulation = false): boolean {
+  return simulation && paidMinutes <= (allowShortMealSimulation ? 360 : SHORT_CONTINUOUS_SIMULATION_MAX);
 }
 
 /** Accept short draft scenarios without changing the minimum for a publishable schedule. */
 export function minimumMealMinutes(policy: Pick<EscalaPolicy, "minMealMinutes" | "allowShortMealSimulation">, paidMinutes: number, simulation = false): number {
   if (paidMinutes > 360) return policy.minMealMinutes;
-  if (paidMinutes <= 240 || shortMealExemptInSimulation(paidMinutes, simulation)) return 0;
-  return simulation && policy.allowShortMealSimulation === true ? 0 : 15;
+  return paidMinutes <= 240 || shortMealExemptInSimulation(paidMinutes, simulation, policy.allowShortMealSimulation) ? 0 : 15;
 }
 
 /** An unrelated collective agreement never authorizes a longer meal interval implicitly. */
@@ -99,7 +98,8 @@ export function canUseSingleRestDecemberWeek(input: EscalaInput, person: EscalaE
   unavailable: (day: string) => boolean): boolean {
   const first = days[0], last = days.at(-1);
   return days.length === 7 && Boolean(first && last && first === planningWeekStart(first, input)
-    && allowsSingleRestDecemberTransition(input, first) && person.offMode !== "FIXED"
+    && allowsSingleRestDecemberTransition(input, first)
+    && (person.offMode !== "FIXED" || days.every(day => input.scheduleWorkbookDates?.includes(day)))
     && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING"
     && !usesMixed42Week(input, person, first) && person.activeFrom <= first
     && (!person.activeUntil || person.activeUntil >= last) && !days.some(unavailable));

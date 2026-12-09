@@ -94,24 +94,24 @@ function recurringRest(rows: readonly EscalaAssignment[], weeks: readonly Planni
     && [earlier, latest].every(week => week.dates.some(date => dayOfWeek(date) === weekday && rests.has(date)))).sort((a, b) => a - b);
 }
 
-/** Copy observed settings from the preceding publication without creating dated assignments. */
-export function inheritObservedMonthlySetup(target: EscalaInput, published: EscalaInput,
+/** Copy compatible settings from the preceding usable schedule without creating dated assignments. */
+export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaInput,
   canUseClock?: (person: EscalaEmployee, shift: EscalaShift) => boolean, canUseRest = true) {
   const inherited = { clocks: 0, fixedRest: 0, restPreferences: 0 };
-  if (published.needsRegeneration || target.branchCode !== published.branchCode
-    || !precedesMonthlyPeriod(published, target)
-    || target.policy.planningProfile !== published.policy.planningProfile
-    || planningWeekStartsOn(target) !== planningWeekStartsOn(published)
+  if (source.needsRegeneration || target.branchCode !== source.branchCode
+    || !precedesMonthlyPeriod(source, target)
+    || target.policy.planningProfile !== source.policy.planningProfile
+    || planningWeekStartsOn(target) !== planningWeekStartsOn(source)
     || usesFixedWeekendProfile(target)) return { input: target, inherited };
 
-  const sourceDates = new Set(operationalDates(published).filter(date => !isLegacyWorkbookDate(date)));
-  const exceptional = new Set([...published.policy.holidayDates, ...published.policy.closedDates, ...(published.policy.paidHolidayDates ?? [])]);
-  const sourceWeeks = planningWeeks(published);
+  const sourceDates = new Set(operationalDates(source).filter(date => !isLegacyWorkbookDate(date)));
+  const exceptional = new Set([...source.policy.holidayDates, ...source.policy.closedDates, ...(source.policy.paidHolidayDates ?? [])]);
+  const sourceWeeks = planningWeeks(source);
   const weekByDate = new Map(sourceWeeks.flatMap(week => week.dates.map(date => [date, week.startDate] as const)));
   const recentCompleteWeeks = sourceWeeks.filter(week => week.dates.length === 7 && week.dates.every(date => sourceDates.has(date))).slice(-2);
-  const prior = uniquePeople(published), wanted = uniquePeople(target);
-  const priorDays = byPerson(published.assignments), targetDays = byPerson(target.assignments);
-  const sourceShifts = new Map(published.shifts.map(shift => [shift.id, shift]));
+  const prior = uniquePeople(source), wanted = uniquePeople(target);
+  const priorDays = byPerson(source.assignments), targetDays = byPerson(target.assignments);
+  const sourceShifts = new Map(source.shifts.map(shift => [shift.id, shift]));
   const shifts = new Map(target.shifts.map(shift => [shift.id, shift]));
   const existingClocks = new Map<string, EscalaShift>();
   for (const shift of shifts.values()) {

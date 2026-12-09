@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
-import { dateRange } from "./dates";
+import { addDays, dateRange } from "./dates";
 import { findGenerationConflicts } from "./generation-conflicts";
 import { prepareGeneration } from "./generation";
 import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek } from "./labor-rules";
+import { scheduleWorkbookConflictDetails } from "./schedule-workbook-diagnostics";
 import { manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import type { EscalaEmployee, EscalaInput, EscalaManualShiftOverride, EscalaShift } from "./types";
 import { validateEscala } from "./validation";
@@ -47,13 +48,43 @@ describe("folga opcional na semana de 13 a 19 de dezembro de 2026", () => {
     expect(errors({ ...input, assignments: allWork }, true)).toEqual(expect.arrayContaining(["FIVE_BY_TWO", "WORK_STREAK"]));
   });
 
-  it("não troca o teto de 42h nem o máximo de cinco dias seguidos", () => {
+  it("não troca o teto de 42h sem a opção nem o máximo de cinco dias seguidos", () => {
     const input = inputFor();
     const longer = input.shifts[0];
     input.employees[0].shiftIds = [longer.id];
     input.assignments = input.assignments.map(item => item.kind === "WORK" ? { ...item, shiftId: longer.id } : item);
-    expect(errors(input)).toContain("WEEKLY_LIMIT");
+    expect(errors({ ...input, policy: { ...input.policy, allowSingleRestDec2026Transition: false } })).toContain("WEEKLY_LIMIT");
     expect(errors(inputFor(true, dates[0], dates[0]))).toContain("WORK_STREAK");
+  });
+
+  it("explica por que seis dias ENC não entram na exceção ao importar", () => {
+    const input = inputFor(true, dates[0], "2026-12-18");
+    input.employees[0].scheduleMode = "UNTIMED";
+    input.employees[0].shiftIds = [];
+    input.assignments = input.assignments.map(day => day.kind === "OFF" ? day : { employeeId: "p", date: day.date, kind: "DUTY" });
+    const issues = validateEscala(input, { workbookReview: true }).issues.filter(issue => issue.severity === "ERROR");
+    expect(issues).toContainEqual(expect.objectContaining({ code: "FIVE_BY_TWO" }));
+    const [row] = scheduleWorkbookConflictDetails(input, issues, new Map([["p", 26]])).issues;
+    expect(row.checks).toContainEqual(expect.objectContaining({ title: "Distribuição da semana 5×2",
+      message: expect.stringMatching(/ENC.+conta como trabalho.+sem horário definido/) }));
+  });
+
+  it("aceita 6 × 8h24 no rascunho da transição e exige conferência antes da publicação", () => {
+    const input = inputFor(), shift = input.shifts[0];
+    shift.segments = [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
+      { start: 780, end: 1044, kind: "WORK" }];
+    input.simulation = true;
+    input.employees[0].shiftIds = [shift.id];
+    input.assignments = input.assignments.map(day => day.kind === "WORK" ? { ...day, shiftId: shift.id } : day);
+    input.scheduleWorkbookDates = dates;
+    const result = validateEscala(input, { workbookReview: true });
+    expect(result).toMatchObject({ valid: true, readyToPublish: false });
+    expect(result.issues).toContainEqual(expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "PENDING",
+      actualMinutes: 3024, referenceMinutes: 2520 }));
+    expect(errors({ ...input, policy: { ...input.policy, allowSingleRestDec2026Transition: false } }, true)).toContain("WEEKLY_LIMIT");
+    expect(errors({ ...input, scheduleWorkbookDates: undefined,
+      assignments: input.assignments.map(day => ({ ...day, date: addDays(day.date, 7) })),
+      employees: [{ ...input.employees[0], activeFrom: "2026-12-20", activeUntil: "2026-12-26" }] })).toContain("WEEKLY_LIMIT");
   });
 
   it("não aplica a exceção a pessoas sem horário, duas folgas fixas, férias ou fechamento", () => {

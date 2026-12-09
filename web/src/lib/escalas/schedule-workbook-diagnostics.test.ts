@@ -44,8 +44,10 @@ describe("diagnóstico da importação de Escalas", () => {
     ];
     const checks = scheduleWorkbookConflictDetails(input, issues, line).issues[0].checks;
     expect(checks).toEqual([
-      expect.objectContaining({ source: "HISTORY", title: "Domingos trabalhados seguidos", message: expect.stringContaining("06/12/2026") }),
-      expect.objectContaining({ source: "HISTORY", title: "Dias de trabalho seguidos", message: expect.stringMatching(/Sete.+10\/12\/2026/) }),
+      expect.objectContaining({ source: "HISTORY", title: "Domingos trabalhados seguidos", message: expect.stringContaining("06/12/2026"),
+        action: expect.stringContaining("domingo editável") }),
+      expect.objectContaining({ source: "HISTORY", title: "Dias de trabalho seguidos", message: expect.stringMatching(/Sete.+10\/12\/2026/),
+        action: expect.stringContaining("folga (F)") }),
     ]);
   });
 

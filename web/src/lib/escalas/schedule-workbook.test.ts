@@ -133,6 +133,42 @@ describe("round trip do XLSX de planejamento", () => {
     expect(current.input.employees[0].fixedOffDays).toEqual([]);
   });
 
+  it("não infere uma folga fixa em duas semanas posteriores se esse dia é trabalhado na transição", async () => {
+    const current = fixture("11"), source = structuredClone(current);
+    for (const workspace of [source, current]) workspace.input.policy.allowSingleRestDec2026Transition = true;
+    source.input.scheduleWorkbookDates = visibleDates(source.input).filter(date => date >= "2026-12-13");
+    source.input.assignments = source.input.assignments.map(day => ["2026-12-22", "2026-12-29"].includes(day.date)
+      ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
+    const file = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const rows = await readScheduleWorkbook(file, current.input);
+    expect(rows[0].works.has("2026-12-15")).toBe(true);
+    const result = planScheduleWorkbook(current.input, rows, new Map());
+    expect(result.stats.fixed).toEqual([]);
+    expect(result.input.employees[0].fixedOffDays).toEqual([]);
+    expect(result.input.assignments.find(day => day.date === "2026-12-15")?.kind).toBe("WORK");
+  });
+
+  it("importa uma troca pontual sem apagar a preferência fixa nem editar o horário escolhido", async () => {
+    const target = fixture("11"), first = "2026-12-14", next = "2026-12-15", future = "2026-12-21";
+    const [shift] = target.input.shifts;
+    const beforePerson = { ...target.input.employees[0], offMode: "MIXED" as const, fixedOffDays: [0] };
+    target.input.employees = [withManualShiftOverride(beforePerson, { shiftId: shift.id, catalogCode: 1510,
+      markings: ["08:00", "12:00", "13:00", "17:24"], effectiveFrom: next, effectiveUntil: next })];
+    const source = structuredClone(target);
+    source.input.scheduleWorkbookDates = [first, next];
+    source.input.assignments = [{ employeeId: beforePerson.id, date: first, kind: "WORK", shiftId: shift.id },
+      { employeeId: beforePerson.id, date: next, kind: "OFF" }];
+    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "rest")), target.input);
+    const { input } = planScheduleWorkbook(target.input, rows, new Map());
+    expect(input.employees[0].fixedOffDays).toEqual([0]);
+    expect(manualShiftAt(input.employees[0], next)).toBe(shift.id);
+    expect(input.assignments.find(day => day.date === first)).toMatchObject({ kind: "WORK", shiftId: shift.id });
+    expect(input.assignments.find(day => day.date === next)?.kind).toBe("OFF");
+    expect(input.assignments.find(day => day.date === future)).toEqual(target.input.assignments.find(day => day.date === future));
+    expect(validateSavedEscala(input).issues.some(issue => issue.code === "FIXED_OFF")).toBe(false);
+    expect(validateEscala({ ...input, scheduleWorkbookDates: undefined }).issues).toContainEqual(expect.objectContaining({ code: "FIXED_OFF", date: first }));
+  });
+
   it("não cadastra nem vincula horário informado sobre afastamento bloqueado no mês inteiro", async () => {
     const target = fixture(), source = structuredClone(target), date = "2026-12-10";
     const clock = { id: "novo", name: "Outro horário", segments: [
@@ -969,7 +1005,8 @@ describe("round trip do XLSX de planejamento", () => {
     const result = planScheduleWorkbook(target.input, rows, catalog);
     const keepsFixedRest = locked || mode === "legacy-bare";
     expect(result.input.employees[0].fixedOffDays).toEqual(keepsFixedRest ? [0] : [1]);
-    expect(result.input.assignments.filter(day => mondays.includes(day.date)).every(day => day.kind === (keepsFixedRest ? "OFF" : "WORK"))).toBe(true);
+    expect(result.input.assignments.filter(day => mondays.includes(day.date)).map(day => day.kind))
+      .toEqual(mode === "legacy-bare" ? ["OFF", "OFF", "OFF"] : [locked ? "OFF" : "WORK", "WORK", "WORK"]);
     expect(result.input.assignments.filter(day => tuesdays.includes(day.date)).every(day => day.kind === "OFF")).toBe(true);
     expect(result.input.assignments.find(day => day.date === mondays[0])?.locked).toBe(locked);
   });

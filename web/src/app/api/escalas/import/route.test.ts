@@ -313,6 +313,34 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(current.input).toEqual(original);
   });
 
+  it("confere e grava 6 × 8h24 como rascunho, sem confirmar essa carga para publicação", async () => {
+    const { current, source, days } = transitionWorkbookFixture("2026-12-13", true);
+    const standard = current.input.shifts[0];
+    Object.assign(current.input.employees[0], { offMode: "FIXED", fixedOffDays: [1, 2] });
+    source.input.employees[0].shiftIds = [standard.id];
+    source.input.assignments = source.input.assignments.map(day => day.kind === "WORK" ? { ...day, shiftId: standard.id } : day);
+    await useRealWorkbookSave(current);
+    mocks.catalog.mockResolvedValue({ code: 1510, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044, archivedAt: null });
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    const reviewed = await POST(scheduleUpload(file, command));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview).toMatchObject({ singleRestTransition: true, publicationIssues: { issues: [
+      expect.objectContaining({ line: 5, checks: expect.arrayContaining([expect.objectContaining({
+        title: "Semana de transição com um dia a mais", message: expect.stringContaining("50h24"),
+      })]) }),
+    ] } });
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace).toMatchObject({ status: "DRAFT", validation: { valid: true, readyToPublish: false } });
+    expect(workspace.input.assignments.filter((day: EscalaAssignment) => days.includes(day.date) && day.kind === "WORK")).toHaveLength(6);
+    expect(workspace.input.defaultWeeklyHours).toBe(42);
+    expect(workspace.input.employees[0]).toMatchObject({ offMode: "FIXED", fixedOffDays: [1, 2] });
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
   it.each([["2026-12-13", false], ["2026-12-20", true]] as const)("recusa uma folga fora da exceção de 13 a 19/12 (%s, opção %s)", async (start, enabled) => {
     const { current, source } = transitionWorkbookFixture(start, enabled);
     mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });

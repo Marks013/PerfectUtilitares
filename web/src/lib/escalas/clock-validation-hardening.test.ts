@@ -5,6 +5,7 @@ import { generationScenarioBasis, validateHoursReferences } from "./hours-refere
 import { matchesRestOnlyReferences } from "./generation-references";
 import { validateJourney, workJourney } from "./validation-time";
 import { validateEscalaProposal } from "./validation";
+import { turnoClockMealIssue, turnoMealIssue } from "./shift-catalog/domain";
 
 function fixture() {
   const input = newInput("08", "Filial sintética", "2027-01", 42);
@@ -23,6 +24,23 @@ function fixture() {
 }
 
 describe("clock validation hardening", () => {
+  it("aligns proposal preparation with the explicit short-meal simulation, without authorizing catalog changes", () => {
+    const input = fixture(), date = "2027-01-12";
+    input.simulation = true;
+    input.policy.allowShortMealSimulation = true;
+    const shift = { ...input.shifts[0], segments: [{ kind: "WORK" as const, start: 480, end: 780 }] };
+    const day = { employeeId: "p", date, kind: "WORK" as const, shiftId: shift.id };
+    expect(turnoMealIssue(300, 0, true, true)).toBeUndefined();
+    expect(turnoMealIssue(300, 0, true, false)).toContain("00:15");
+    expect(turnoMealIssue(350, 10, true, true)).toBeUndefined();
+    expect(turnoClockMealIssue(["08:00", "13:00", "00:00", "00:00"])).toContain("00:15");
+    expect(validateJourney(input, workJourney(day, shift))).toContainEqual(expect.objectContaining({
+      code: "SIMULATION_SHORT_MEAL_FLEX", severity: "PENDING",
+    }));
+    const tooLong = { ...shift, segments: [{ kind: "WORK" as const, start: 480, end: 840 }] };
+    expect(validateJourney(input, workJourney(day, tooLong)).map(issue => issue.code)).toContain("TURNO_WORK_BLOCK_LIMIT");
+  });
+
   it("preserves only the exact recorded partial FPRE136 clock without relaxing pause or publication rules", () => {
     const input = fixture();
     input.branchCode = "01";

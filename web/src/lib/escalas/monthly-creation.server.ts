@@ -22,6 +22,7 @@ import type { EscalaInput } from "./types";
 import { workforceClock } from "./workforce-clock";
 
 type MonthlySource = { input: EscalaInput; approvedPolicyVersionId: string | null; workspaceId: string; revision: number };
+type MonthlyPatternSource = MonthlySource & { status: EscalaMonthlyInheritance["sourceStatus"] };
 type MonthlyApproval = Awaited<ReturnType<typeof loadEscalaApproval>>["snapshot"];
 
 /** The first payroll cycle can reuse recurring settings, without adopting civil dates or approval. */
@@ -227,8 +228,10 @@ export async function precedingSchedules(db: Prisma.TransactionClient, actor: Es
   const configuration = configurationDraft ?? configurationPublished?.source ?? (forCreation ? await firstPayrollConfiguration(db, actor, target) : undefined);
   // Draft settings can initialize a new configuration. Operational clocks and
   // solver hints prefer the last official revision, even after a draft reopens.
-  return { configuration, clockSource: configurationPublished?.source ?? configuration,
-    pattern: (patternPublished?.source ?? patternDraft)?.input, publishedPattern: patternPublished?.source };
+  const patternSource: MonthlyPatternSource | undefined = patternPublished
+    ? { ...patternPublished.source, status: "PUBLISHED" }
+    : patternDraft && { ...patternDraft, status: "DRAFT" };
+  return { configuration, clockSource: configurationPublished?.source ?? configuration, patternSource };
 }
 
 /** Read only the public calendar metadata from the exact authorized revisions. */
@@ -274,14 +277,14 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
   if (branchDefaults) input = withBranchPlanningDefaults(input);
 
   let monthlyInheritance: EscalaMonthlyInheritance | undefined;
-  const published = scopedMonth ? previous?.publishedPattern?.input : undefined;
-  const sourceMonth = published && scheduledMonth(published);
-  if (published && sourceMonth) {
+  const source = previous?.patternSource;
+  const sourceMonth = scopedMonth && source && scheduledMonth(source.input);
+  if (source && sourceMonth) {
     const canAssign = decideEscalaPermission(context, "shift.manage").allowed;
     const canAdjustRest = decideEscalaPermission(context, "employee.manage").allowed;
     const approved = new Map(approval?.seed.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
     const scheduled = new Map(input.shifts.map(shift => [shift.id, stableEscalaJson(shift.segments)]));
-    const inherited = inheritObservedMonthlySetup(applyLocalHolidayCalendar(input), published, (person, shift) => {
+    const inherited = inheritObservedMonthlySetup(applyLocalHolidayCalendar(input), source.input, (person, shift) => {
       if (!canAssign) return false;
       if (!approval && actor.admin) return true;
       const geometry = stableEscalaJson(shift.segments);
@@ -290,9 +293,9 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
     }, canAdjustRest);
     input = inherited.input;
     const evidence = inherited.inherited;
-    if (evidence.clocks || evidence.fixedRest || evidence.restPreferences) monthlyInheritance = { sourceMonth, ...evidence };
+    if (evidence.clocks || evidence.fixedRest || evidence.restPreferences) monthlyInheritance = { sourceMonth, sourceStatus: source.status, ...evidence };
   }
-  const pattern = published ?? previous?.pattern;
+  const pattern = source?.input;
   if (pattern && pattern.policy.planningProfile === input.policy.planningProfile)
     input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern);
   return { input: applyFixedWeekendProfile(input), monthlyInheritance };

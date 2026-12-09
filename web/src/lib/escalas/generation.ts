@@ -155,7 +155,8 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const invalidAutomaticMeal = (shift: EscalaShift, date = input.startDate) => {
     if (!isAutomaticPreparedShift(shift)) return false;
     const paid = paidMinutes(shift), interval = mealMinutes(shift);
-    return Boolean(turnoMealIssue(paid, interval, input.simulation)) || interval < minimumMealMinutes(input.policy, paid, input.simulation)
+    return Boolean(turnoMealIssue(paid, interval, input.simulation, input.policy.allowShortMealSimulation))
+      || interval < minimumMealMinutes(input.policy, paid, input.simulation)
       || interval > maximumMealMinutes(input.policy, date);
   };
   const adjustedEmployeeIds: string[] = [];
@@ -383,7 +384,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
     const refreshed = entryOnly ? allowed : allowed.map(shift => {
       const paid = paidMinutes(shift), maximum = maximumMealMinutes(input.policy, input.startDate);
       return refreshProposedWorkBlocks(person, shift, true, closing,
-        Math.max(turnoMealMinimum(paid, input.simulation), minimumMealMinutes(input.policy, paid, input.simulation)),
+        Math.max(turnoMealMinimum(paid, input.simulation, input.policy.allowShortMealSimulation), minimumMealMinutes(input.policy, paid, input.simulation)),
         paid === 350 ? Math.min(15, maximum) : maximum);
     });
     const needsBlockBalance = refreshed.some((shift, index) => shift.id !== allowed[index].id);

@@ -1,6 +1,6 @@
 import { addDays, dayOfWeek } from "./dates";
 import { generationScenarioBasis } from "./hours-reference";
-import { isLegacyWorkbookDate } from "./labor-rules";
+import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "./labor-rules";
 import { regularRestQuality } from "./rest-spacing";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
@@ -15,10 +15,11 @@ export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: 
 }
 
 export function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[],
-  partial: boolean, completeWeeks: readonly { dates: string[] }[]) {
+  partial: boolean, completeWeeks: readonly { dates: string[] }[], transitionWorkWeekdays?: ReadonlySet<number>) {
   const byDay = Array.from({ length: 7 }, (): typeof observations => []);
   for (const day of observations) byDay[dayOfWeek(day.date)]?.push(day);
   const candidates = byDay.flatMap((days, weekday) => weekday < 5 && !existing.includes(weekday)
+    && !transitionWorkWeekdays?.has(weekday)
     && days.length >= (partial ? 2 : 3) && days.every(day => day.status === "OFF") ? [weekday] : []);
   // Infer a pair only from whole, explicitly marked weeks. Partial fragments
   // do not declare two fixed days or replace an existing FIXED/MIXED choice.
@@ -33,6 +34,22 @@ export function observedFixedRest(existing: number[], observations: { date: stri
   const replacing = existing.filter(day => byDay[day].length >= 2 && byDay[day].every(item => item.status === "WORK"));
   if (replacing.length > 1 || existing.length && !replacing.length) return existing;
   return [...existing.filter(day => !replacing.includes(day)), candidates[0]].sort((a, b) => a - b);
+}
+
+export function inferWorkbookFixedRest(input: EscalaInput, existing: number[], dates: string[], partial: boolean,
+  weeks: readonly { dates: string[] }[], observe: (date: string) => "OFF" | "WORK" | "UNKNOWN" | undefined) {
+  if (input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY") return existing;
+  const observations: Parameters<typeof observedFixedRest>[1] = [];
+  const transitionWorkWeekdays = new Set<number>();
+  for (const date of dates) {
+    const status = observe(date);
+    if (!status) continue;
+    if (allowsSingleRestDecemberTransition(input, date)) {
+      // A transition rest is not proof of recurrence, but work vetoes a new contradictory preference.
+      if (status === "WORK") transitionWorkWeekdays.add(dayOfWeek(date));
+    } else observations.push({ date, status });
+  }
+  return observedFixedRest(existing, observations, partial, weeks, transitionWorkWeekdays);
 }
 
 export function clockRangeCanContinue(from: string, to: string, isNeutral: (date: string) => boolean,

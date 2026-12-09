@@ -57,6 +57,7 @@ export type EscalaOperationalCommand =
 export type EscalaWorkspaceAccessMetadata = { approvedPolicyVersionId: string | null; approvedPolicyRevoked?: true };
 export type EscalaMonthlyInheritance = {
   sourceMonth: string;
+  sourceStatus: "DRAFT" | "PUBLISHED";
   clocks: number;
   fixedRest: number;
   restPreferences: number;

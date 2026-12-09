@@ -1786,7 +1786,7 @@ describe("Shared operational provenance", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  function mockPublishedWorkbookWithWorkforce() {
+  function mockPriorWorkbookWithWorkforce(source: "PUBLISHED" | "DRAFT" | "STALE_DRAFT" = "PUBLISHED") {
     const seed = input();
     const december = scopedMonthDraft("02", "2026-12");
     december.defaultWeeklyHours = 42;
@@ -1821,11 +1821,13 @@ describe("Shared operational provenance", () => {
       assignments: [{ employeeId: employee.id, date: "2026-12-14", kind: "WORK", shiftId: imported.id }] };
     mocks.workspace.findFirst.mockResolvedValue(null);
     mocks.workspace.create.mockResolvedValue(row({ startDate: "2027-01-01", endDate: "2027-01-31" }));
-    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" }, { id: "dec-published", revision: 7, status: "PUBLISHED" }]);
-    mocks.revision.findUnique.mockImplementation(async ({ where }) => ({
-      ...(where.tenantId_workspaceId_revision.workspaceId === "dec-draft" ? version(draft, 8) : version(published, 7, "PUBLISHED")),
-      approvedPolicyVersionId: null,
-    }));
+    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" },
+      ...(source === "PUBLISHED" ? [{ id: "dec-published", revision: 7, status: "PUBLISHED" }] : [])]);
+    mocks.revision.findUnique.mockImplementation(async ({ where }) => {
+      const current = where.tenantId_workspaceId_revision.workspaceId === "dec-draft";
+      const draftInput = source === "PUBLISHED" ? draft : { ...published, needsRegeneration: source === "STALE_DRAFT" };
+      return { ...(current ? version(draftInput, 8) : version(published, 7, "PUBLISHED")), approvedPolicyVersionId: null };
+    });
     mocks.workforce.mockResolvedValue({ revision: 1, snapshot: {
       version: 1, people: [{ branchCode: "02", dismissedFrom: null, employee: { ...employee, id: "global-e1" } }],
       catalogs: [{ branchCode: "02", shifts: [imported] }],
@@ -1834,10 +1836,16 @@ describe("Shared operational provenance", () => {
     return { clock, imported };
   }
 
-  it("prepares a new January draft from the published partial workbook even when a newer December draft exists", async () => {
-    const { clock } = mockPublishedWorkbookWithWorkforce();
+  it.each(["PUBLISHED", "DRAFT"] as const)("prepares January from a compatible partial workbook with status %s", async source => {
+    const { clock } = mockPriorWorkbookWithWorkforce(source);
     const created = await createEscalaMonth(actor, "02", "2027-01");
-    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", clocks: 1, fixedRest: 1, restPreferences: 1 });
+    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: source, clocks: 1, fixedRest: 1, restPreferences: 1 });
+    expect(mocks.audit.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      metadata: expect.objectContaining({ monthlyInheritance: expect.objectContaining({
+        sourceStatus: source, workspaceId: source === "PUBLISHED" ? "dec-published" : "dec-draft",
+        revision: source === "PUBLISHED" ? 7 : 8,
+      }) }),
+    }) }));
     const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
     const [person] = saved.employees;
     expect(person).toMatchObject({ fixedOffDays: [0], preferredOffDays: [2] });
@@ -1851,8 +1859,15 @@ describe("Shared operational provenance", () => {
     expect(saved.assignments.some(day => day.kind === "WORK")).toBe(false);
   });
 
+  it("does not infer individual settings from a draft that needs recalculation", async () => {
+    const { imported } = mockPriorWorkbookWithWorkforce("STALE_DRAFT");
+    const created = await createEscalaMonth(actor, "02", "2027-01");
+    expect(created.monthlyInheritance).toBeUndefined();
+    expect(created.input.employees[0]).toMatchObject({ fixedOffDays: [], preferredOffDays: [], fixedImportedShiftId: imported.id });
+  });
+
   it("opens a monthly draft without importing protected settings for an operator with only create and read access", async () => {
-    const { imported } = mockPublishedWorkbookWithWorkforce();
+    const { imported } = mockPriorWorkbookWithWorkforce("DRAFT");
     mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
       accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
       operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
