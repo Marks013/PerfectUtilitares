@@ -4,7 +4,7 @@ import { buildCoveragePresence, coverageAt, coverageTimeline } from "./coverage-
 import { addDays, dateRange, isDate, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
-import { manualShiftAt } from "./shift-catalog/manual-override";
+import { matchesTrainingManualShift, trainingManualShiftConflict } from "./training-assignment-plan";
 import type { EscalaInput } from "./types";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
@@ -84,6 +84,7 @@ export function reviewTrainingPlacement(command: TrainingPreviewCommand, snapsho
     }
     if (!local.length) continue;
     const worker = local[0];
+    const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
     const overnight = new Set(input.shifts.filter(shift => shift.segments.some(segment => segment.kind !== "BREAK" && segment.end > 1440))
       .map(shift => shift.id));
     const removed = new Set<EscalaInput["assignments"][number]>();
@@ -111,8 +112,12 @@ export function reviewTrainingPlacement(command: TrainingPreviewCommand, snapsho
       }
       if (!origin || entry.kind === "HOLIDAY") continue;
       if (entry.kind === "OFF" && entry.locked !== false && visible.has(entry.date)) continue;
-      if (entry.date !== relevantDay || !visible.has(entry.date) || entry.locked !== false || manualShiftAt(worker, entry.date)) {
+      if (entry.date !== relevantDay || !visible.has(entry.date) || entry.locked !== false) {
         report("TRAINING_PROTECTED_DAY", "Há uma marcação protegida ou um turno que atravessa o início do treinamento. Confira a grade de origem.", relevantDay);
+        continue;
+      }
+      if (!matchesTrainingManualShift(worker, entry, shifts.get(entry.shiftId ?? ""))) {
+        report("TRAINING_MANUAL_SHIFT_MISMATCH", trainingManualShiftConflict, entry.date);
         continue;
       }
       editableAssignments++;

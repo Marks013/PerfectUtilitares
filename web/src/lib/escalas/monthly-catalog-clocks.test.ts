@@ -62,6 +62,27 @@ describe("monthly catalog clock continuity", () => {
     expect(await inheritMonthlyCatalogClocks(db, admin, january, december)).toEqual(january);
   });
 
+  it("uses a published clock by default only with consistent observed work at the end of the month", async () => {
+    const prior = fixture("2026-12"), january = fixture("2027-01");
+    prior.employees[0] = withManualShiftOverride(prior.employees[0], { ...selection, continues: undefined });
+    prior.scheduleWorkbookDates = ["2026-12-23", "2026-12-30", "2026-12-31"];
+    prior.assignments = [
+      { date: "2026-12-23", employeeId: "e1", kind: "WORK", shiftId: selection.shiftId },
+      { date: "2026-12-30", employeeId: "e1", kind: "WORK", shiftId: selection.shiftId },
+      { date: "2026-12-31", employeeId: "e1", kind: "OFF" },
+    ];
+    const published = materializeManualShiftOverrides(prior), before = structuredClone(published);
+    catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
+    const inherited = await inheritMonthlyCatalogClocks(db, admin, january, published, undefined, true);
+    expect(inherited.employees[0].manualShiftOverrides).toEqual([{ ...selection, effectiveFrom: "2027-01-01", effectiveUntil: "2027-01-31" }]);
+    expect(inherited.assignments).toEqual(january.assignments);
+    expect(published).toEqual(before);
+    const mixed = structuredClone(published);
+    mixed.assignments[1].shiftId = "base";
+    expect(await inheritMonthlyCatalogClocks(db, admin, january, mixed, undefined, true)).toBe(january);
+    expect(await inheritMonthlyCatalogClocks(db, admin, january, published)).toBe(january);
+  });
+
   it("carries a valid global code for an authorized next month even if the code was not in the policy seed", async () => {
     const december = fixture("2026-12"), calendar = newInput("07", "Synthetic", "2027-01", 42);
     const january = fixture("2027-01");

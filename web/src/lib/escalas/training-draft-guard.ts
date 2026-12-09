@@ -3,8 +3,10 @@ import { addDays, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { assertExtendedEscalaSnapshotWritable } from "./extended-snapshot-writes";
 import { stableEscalaJson } from "./operational-input-policy";
+import { manualShiftSelectionAt } from "./shift-catalog/manual-override";
+import { matchesTrainingManualShift } from "./training-assignment-plan";
 import { trainingJourneyIssues } from "./training-journey-guard";
-import type { EscalaInput, EscalaTrainingTransfer } from "./types";
+import type { EscalaEmployee, EscalaInput, EscalaTrainingTransfer } from "./types";
 
 export function assertNoTrainingOnCreation(input: EscalaInput) {
   if (hasTrainingTransfers(input)) throw new EscalaError(409, "ESCALA_TRAINING_PROTECTED", "Vincule a realocação pelo fluxo de treinamento depois de criar o rascunho.");
@@ -32,6 +34,11 @@ function trainingPolicy(input: EscalaInput, link: EscalaTrainingTransfer) {
   return { rules, closed: relevant(closedDates), holidays: relevant(holidayDates), authorized: relevant(authorizedHolidayDates), paid: relevant(paidHolidayDates) };
 }
 
+function manualClockOnDay(person: EscalaEmployee | undefined, date: string) {
+  const selection = person && manualShiftSelectionAt(person, date);
+  return selection && [selection.shiftId, selection.catalogCode, selection.markings];
+}
+
 /** Ordinary updates, even as administrator, cannot change either side of a realocação. */
 export function assertTrainingDraftUnchanged(previous: EscalaInput, next: EscalaInput) {
   assertExtendedEscalaSnapshotWritable(next, previous);
@@ -49,7 +56,7 @@ export function assertTrainingDraftUnchanged(previous: EscalaInput, next: Escala
   const indexed = (input: EscalaInput) => new Map(input.assignments.map(day => [JSON.stringify([day.employeeId, day.date]), day]));
   const oldDays = indexed(previous), newDays = indexed(next);
   const oldShifts = new Map(previous.shifts.map(shift => [shift.id, shift.segments]));
-  const newShifts = new Map(next.shifts.map(shift => [shift.id, shift.segments]));
+  const newShifts = new Map(next.shifts.map(shift => [shift.id, shift]));
   const visible = new Set(operationalDates(next));
   for (const transfer of previous.trainingTransfers ?? []) {
     if (transfer.days.some(day => !visible.has(day.date))) denied();
@@ -70,8 +77,12 @@ export function assertTrainingDraftUnchanged(previous: EscalaInput, next: Escala
     for (const day of transfer.days) {
       const key = JSON.stringify([transfer.employeeId, day.date]);
       const before = oldDays.get(key), after = newDays.get(key);
+      const shift = newShifts.get(before?.shiftId ?? "");
       if (!before || after?.locked !== true || !same(before, after)
-        || before.shiftId && !same(oldShifts.get(before.shiftId), newShifts.get(before.shiftId))) denied();
+        || before.shiftId && !same(oldShifts.get(before.shiftId), shift?.segments)) denied();
+      if (before?.kind === "WORK" && employee
+        && (!same(manualClockOnDay(old, day.date), manualClockOnDay(employee, day.date))
+          || !matchesTrainingManualShift(employee, before, shift))) denied();
     }
   }
 }

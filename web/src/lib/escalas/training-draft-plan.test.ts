@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { dateRange } from "./dates";
+import { materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 import { buildTrainingDraftPlan, type TrainingDraft } from "./training-draft-plan";
 import { trainingWeeklyIssues } from "./training-weekly-continuity";
@@ -65,6 +66,58 @@ describe("planejamento de realocação e virada do mês", () => {
     const employee = { ...origin.employees[0], shiftIds: [destination.shifts[0].id] };
     expect(() => assertTrainingDraftUnchanged(destination, { ...destination, employees: [employee],
       assignments: [{ employeeId: employee.id, date: "2026-12-31", kind: "WORK", shiftId: destination.shifts[0].id }] })).toThrow(/realocação/);
+  });
+
+  it("protege a seleção e as batidas manuais nos dias de treinamento, sem bloquear ajustes fora deles", () => {
+    const drafts = boundaryFixture();
+    const december = drafts[0].input;
+    december.employees[0].scheduleMode = "TIMED";
+    december.employees[0].manualShiftOverrides = [{
+      shiftId: "manual-dez", catalogCode: 1500, markings: ["09:00", "13:00", "15:00", "19:24"],
+      effectiveFrom: "2026-12-30", effectiveUntil: "2026-12-31",
+    }];
+    drafts[0].input = materializeManualShiftOverrides(december);
+    for (const day of drafts[0].input.assignments) {
+      if (day.kind === "WORK" && day.date >= "2026-12-30") day.shiftId = "manual-dez";
+    }
+    const { input } = buildTrainingDraftPlan("training-1", command, drafts)[0];
+    expect(input.trainingTransfers?.[0].days[0]).toMatchObject({ paidMinutes: 504, clockLabel: "09:00–13:00 / 15:00–19:24" });
+    const removed = structuredClone(input);
+    delete removed.employees[0].manualShiftOverrides;
+    delete removed.employees[0].manualShiftByDate;
+    expect(() => assertTrainingDraftUnchanged(input, removed)).toThrow(/realocação/);
+    const recoded = structuredClone(input);
+    const recodedSelection = recoded.employees[0].manualShiftOverrides?.[0];
+    if (!recodedSelection) throw new Error("Seleção manual de teste ausente");
+    recodedSelection.catalogCode = 1501;
+    expect(() => assertTrainingDraftUnchanged(input, recoded)).toThrow(/realocação/);
+    const mismatched = structuredClone(input);
+    const map = mismatched.employees[0].manualShiftByDate;
+    if (!map) throw new Error("Projeção manual de teste ausente");
+    map["2026-12-31"] = "turno-inicial";
+    expect(() => assertTrainingDraftUnchanged(input, mismatched)).toThrow(/realocação/);
+    const unrelated = structuredClone(input);
+    const selection = unrelated.employees[0].manualShiftOverrides?.[0];
+    if (!selection) throw new Error("Seleção manual de teste ausente");
+    selection.effectiveFrom = "2026-12-31";
+    delete unrelated.employees[0].manualShiftByDate?.["2026-12-30"];
+    expect(() => assertTrainingDraftUnchanged(input, unrelated)).not.toThrow();
+  });
+
+  it("recusa madrugada de uma marcação histórica que entra no primeiro dia de treinamento", () => {
+    const drafts = boundaryFixture();
+    const source = drafts[2].input;
+    source.storeClosingMinutes = drafts[3].input.storeClosingMinutes = 1320;
+    source.shifts.push({ id: "anterior", name: "Noturno histórico", segments: [{ start: 1320, end: 1445, kind: "WORK" }] },
+      { id: "posterior", name: "Treinamento", segments: [
+        { start: 690, end: 930, kind: "WORK" }, { start: 930, end: 990, kind: "BREAK" }, { start: 990, end: 1254, kind: "WORK" },
+      ] });
+    source.employees[0].history = [{ employeeId: source.employees[0].id, date: "2026-12-31", kind: "WORK", shiftId: "anterior" }];
+    source.employees[0].shiftIds.push("posterior");
+    for (const day of source.assignments) if (day.date === "2027-01-01") day.shiftId = "posterior";
+    drafts[0].input.assignments = drafts[0].input.assignments.filter(day => day.date !== "2026-12-31");
+    expect(() => buildTrainingDraftPlan("training-1", { ...command, startDate: "2027-01-01" }, drafts))
+      .toThrow(/troca de filial do treinamento/);
   });
 
   it("revê a semana inteira depois de editar um dia que não é de treinamento", () => {

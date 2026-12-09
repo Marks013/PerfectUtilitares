@@ -55,15 +55,17 @@ function learnPattern(person: EscalaEmployee, dates: readonly string[], rows: Re
   const workingKinds = new Set<PatternDay>();
   const clocks = new Set<string>();
   for (const [offset, date] of dates.entries()) {
-    if (!active(person, date) || holidays.has(date) || manualShiftAt(person, date)) continue;
+    if (!active(person, date) || holidays.has(date)) continue;
     const assignment = rows.get(date);
     if (!assignment || assignment.kind === "ABSENCE" || assignment.kind === "HOLIDAY") continue;
-    if (assignment.kind !== "OFF") workingKinds.add(assignment.kind);
     if (assignment.kind === "WORK") {
+      const manual = manualShiftAt(person, date);
+      if (manual && assignment.shiftId !== manual) continue;
       const clock = assignment.shiftId && shifts.get(assignment.shiftId);
       if (!clock) return undefined;
       clocks.add(clock);
     }
+    if (assignment.kind !== "OFF") workingKinds.add(assignment.kind);
     evidence.push({ offset, kind: assignment.kind });
   }
   if (workingKinds.size !== 1 || clocks.size > 1 || !evidence.some(day => day.kind === "OFF")) return undefined;

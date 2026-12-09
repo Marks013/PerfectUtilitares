@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
 import { dateRange } from "@/lib/escalas/dates";
+import { materializeManualShiftOverrides } from "@/lib/escalas/shift-catalog/manual-override";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { POST } from "./route";
 
@@ -77,6 +78,20 @@ function draftFixtures() {
   return { source, destination };
 }
 
+function draftWithManualShift() {
+  const { source, destination } = draftFixtures();
+  const shiftId = "turno-manual-teste";
+  source.employees[0].scheduleMode = "TIMED";
+  source.employees[0].manualShiftOverrides = [{
+    shiftId, catalogCode: 1550, markings: ["09:00", "13:00", "15:00", "19:24"],
+    effectiveFrom: "2027-01-03", effectiveUntil: "2027-01-09",
+  }];
+  const prepared = materializeManualShiftOverrides(source);
+  prepared.assignments = prepared.assignments.map(day => day.kind === "WORK" ? { ...day, shiftId } : day);
+  configure([prepared, destination]);
+  return { source: prepared, destination, shiftId };
+}
+
 describe("POST treinamento entre filiais", () => {
   it("pausa novos vínculos e invalida a escrita mesmo com uma prévia emitida antes do corte", async () => {
     draftFixtures();
@@ -138,6 +153,59 @@ describe("POST treinamento entre filiais", () => {
     expect(mocks.create.mock.calls[2][0].data.input.trainingTransfers).toBeUndefined();
     expect(mocks.create.mock.calls[3][0].data.input.trainingTransfers).toBeUndefined();
     expect(mocks.audit.mock.calls.map(([value]) => value.data.action)).toEqual(["CONFIRM_TRAINING", "CANCEL_TRAINING"]);
+  });
+
+  it("confirma e desfaz um treinamento mantendo as quatro batidas, a vigência manual e a folga", async () => {
+    const { source, destination, shiftId } = draftWithManualShift();
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    const review = await response.json();
+    expect(review).toMatchObject({ conflicts: [], editableAssignments: 2, confirmationToken: expect.any(String) });
+    expect(mocks.create).not.toHaveBeenCalled();
+    const confirmed = await POST(request({ ...command, action: "CONFIRM", confirmationToken: review.confirmationToken }));
+    expect(confirmed.status).toBe(200);
+    const { transferId, updatedDrafts } = await confirmed.json();
+    expect(updatedDrafts).toBe(2);
+    const stored: EscalaInput[] = mocks.create.mock.calls.map(([value]) => value.data.input);
+    expect(stored[0].employees[0].manualShiftOverrides).toEqual(source.employees[0].manualShiftOverrides);
+    expect(stored[0].employees[0].manualShiftByDate).toEqual(source.employees[0].manualShiftByDate);
+    expect(stored[0].assignments.find(day => day.date === command.startDate)).toMatchObject({ kind: "WORK", shiftId, locked: true });
+    expect(stored[1]).toMatchObject({ employees: destination.employees, assignments: destination.assignments,
+      trainingTransfers: [{ id: transferId, direction: "INBOUND", days: [
+        expect.objectContaining({ date: "2027-01-06", kind: "WORK", clockLabel: "09:00–13:00 / 15:00–19:24", paidMinutes: 504 }),
+        expect.objectContaining({ date: "2027-01-07", kind: "WORK", paidMinutes: 504 }),
+        expect.objectContaining({ date: "2027-01-08", kind: "OFF" }),
+      ] }] });
+    configure(stored, 5);
+    const { cancellationToken } = await (await POST(request())).json();
+    const cancelled = await POST(request({ ...command, action: "CANCEL", transferId, confirmationToken: cancellationToken }));
+    expect(cancelled.status).toBe(200);
+    const restored = mocks.create.mock.calls[2][0].data.input as EscalaInput;
+    expect(restored.employees).toEqual(source.employees);
+    expect(restored.assignments).toEqual(source.assignments);
+    expect(restored.trainingTransfers).toBeUndefined();
+  });
+
+  it.each(["assignment", "clock", "locked"] as const)("não confirma horário manual divergente ou dia protegido: %s", async variant => {
+    const { source, destination, shiftId } = draftWithManualShift();
+    const assignment = source.assignments.find(day => day.date === command.startDate);
+    if (!assignment) throw new Error("Dia de teste ausente");
+    if (variant === "assignment") assignment.shiftId = source.shifts[0].id;
+    if (variant === "clock") {
+      const shift = source.shifts.find(day => day.id === shiftId);
+      if (!shift) throw new Error("Turno de teste ausente");
+      shift.segments[0].start -= 5;
+    }
+    if (variant === "locked") assignment.locked = true;
+    configure([source, destination]);
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    const review = await response.json();
+    expect(review.conflicts).toContainEqual(expect.objectContaining({
+      date: command.startDate, code: variant === "locked" ? "TRAINING_PROTECTED_DAY" : "TRAINING_MANUAL_SHIFT_MISMATCH",
+    }));
+    expect(review).not.toHaveProperty("confirmationToken");
+    expect(mocks.create).not.toHaveBeenCalled();
   });
 
   it("não emite cancelamento mesmo em rascunhos reabertos quando o vínculo consta de uma publicação", async () => {

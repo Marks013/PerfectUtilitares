@@ -10,7 +10,8 @@ import { referenceNotices } from "./reference-notices";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
-import { planTrainingWorkMark } from "./training-assignment-plan";
+import { matchesTrainingManualShift, planTrainingWorkMark, trainingManualShiftConflict } from "./training-assignment-plan";
+import { trainingJourneyIssues } from "./training-journey-guard";
 import type { TrainingPlacement } from "./training-placement";
 import type { TrainingPreviewCommand, TrainingPreviewWorkspace } from "./training-preview";
 import { trainingWeeklyIssues } from "./training-weekly-continuity";
@@ -100,8 +101,10 @@ export function buildTrainingDraftPlan(id: string, command: TrainingPreviewComma
     if (edge.link.employeeId !== worker.id || edge.link.days.length && addDays(edge.link.endDate, 1) !== date)
       failure("As datas deste par de rascunhos precisam ser contínuas.", date);
     if (assignment.kind === "WORK") {
+      if (assignment.locked !== false) failure("Há trabalho protegido na origem. Confira a marcação antes de realocar.", date);
       const shift = origin.input.shifts.find(candidate => candidate.id === assignment.shiftId);
       if (!shift) return failure("O turno registrado na origem não foi encontrado.", date);
+      if (!matchesTrainingManualShift(worker, assignment, shift)) failure(trainingManualShiftConflict, date);
       const mark = planTrainingWorkMark([placement], { registration: worker.registration, originBranchCode: command.branchCode,
         employeeId: worker.id }, { branchCode: command.destinationBranchCode, assignment, shift });
       if (mark.days.some(day => !visible.get(origin.id)?.has(day.date) || !visible.get(destination.id)?.has(day.date)))
@@ -149,7 +152,10 @@ export function buildTrainingDraftPlan(id: string, command: TrainingPreviewComma
   for (const draft of plan) if (origins.has(draft.id)) {
     const peers = drafts.filter(peer => peer.id !== draft.id && peer.input.branchCode === command.branchCode)
       .map(peer => updated.get(peer.id) ?? peer.input);
-    const issue = trainingWeeklyIssues(draft.input, peers)[0];
+    const subject = draft.input.employees.find(person => person.registration === command.registration);
+    const contextual = publishedPlanningContext(draft.input, peers);
+    const issue = trainingJourneyIssues(contextual, peers).find(issue => issue.employeeId === subject?.id)
+      ?? trainingWeeklyIssues(draft.input, peers)[0];
     if (issue) failure(issue.message, issue.date);
   }
   return plan;

@@ -2,8 +2,9 @@ import { canonicalBranchCode } from "./branch-code";
 import { addDays } from "./dates";
 import { EscalaError } from "./errors";
 import { escalaInputSchema } from "./schema";
+import { manualCatalogShift, manualShiftSelectionAt } from "./shift-catalog/manual-override";
 import { type TrainingPlacement, trainingPlacementOnDate } from "./training-placement";
-import type { EscalaAssignment, EscalaShift } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "./types";
 
 type TrainingSubject = {
   registration: string;
@@ -20,6 +21,29 @@ type TrainingDayPlan = { date: string; branchCode: string } & (
   | { kind: "ORIGIN"; allowSectorCoverage: true }
   | { kind: "TRAINING_DESTINATION"; placementId: string; allowSectorCoverage: false }
 );
+
+export const trainingManualShiftConflict =
+  "O turno de trabalho salvo não corresponde ao horário manual vigente. Confira as marcações na filial de origem antes de realocar.";
+
+/** A manual selection constrains the saved WORK clock; it is not attendance or a day lock. */
+export function matchesTrainingManualShift(person: EscalaEmployee, assignment: EscalaAssignment, shift?: EscalaShift) {
+  if (assignment.kind !== "WORK") return true;
+  const choice = manualShiftSelectionAt(person, assignment.date);
+  const materialized = person.manualShiftByDate?.[assignment.date];
+  if (!choice) return materialized === undefined;
+  if (!shift || shift.id !== choice.shiftId || assignment.shiftId !== choice.shiftId
+    || materialized !== undefined && materialized !== choice.shiftId) return false;
+  try {
+    const expected = manualCatalogShift(choice).segments;
+    return shift.segments.length === expected.length && expected.every((part, index) => {
+      const saved = shift.segments[index];
+      return part.start === saved.start && part.end === saved.end && part.kind === saved.kind;
+    });
+  } catch (error) {
+    if (!(error instanceof EscalaError)) throw error;
+    return false;
+  }
+}
 
 function canonicalRequiredBranch(value: string) {
   const code = canonicalBranchCode(value);

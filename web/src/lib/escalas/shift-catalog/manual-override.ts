@@ -92,8 +92,12 @@ export function withManualShiftOverride(person: EscalaEmployee, selection: Escal
     originalShiftIds: person.originalShiftIds ?? [...person.shiftIds], manualShiftByDate: undefined };
 }
 
+export function manualShiftSelectionAt(person: EscalaEmployee, date: string): EscalaManualShiftOverride | undefined {
+  return person.manualShiftOverrides?.find(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil);
+}
+
 export function manualShiftAt(person: EscalaEmployee, date: string): string | undefined {
-  return person.manualShiftOverrides?.find(choice => date >= choice.effectiveFrom && date <= choice.effectiveUntil)?.shiftId;
+  return manualShiftSelectionAt(person, date)?.shiftId;
 }
 
 export function materializeManualShiftOverrides(input: EscalaInput): EscalaInput {
