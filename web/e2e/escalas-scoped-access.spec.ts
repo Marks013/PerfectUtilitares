@@ -749,6 +749,9 @@ test("nominal operator configures branch generation and saves independent fixed 
 
 test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async ({ scenarioScope: scope }, testInfo) => {
   const { admin, headers } = scope;
+  // The API context already has a base URL; the page starts at about:blank.
+  // Enter the isolated app before a fixture verifies the page's actual origin.
+  await admin.goto("/escala");
   const branch = "90", outsideBranch = "91", registration = "900090";
   const workforce = "/api/escalas/workforce";
   const prior = await admin.request.get(`${workforce}?branchCode=${branch}`);
