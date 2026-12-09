@@ -3,7 +3,7 @@ import { regularRestQuality } from "./rest-spacing";
 import { closedHolidayDates } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
-import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek, effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
+import { canUseSingleRestDecemberWeek, decemberWorkbookRotationStart, effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, isLegacyWorkbookDate, isMixed42LongShift, SUNDAY_RULE_START, usesMixed42Week } from "./labor-rules";
 import { isMonthlyPlanningPeriod, isDecember2026Cutover, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 
 import { manualAssignmentIssues, manualShiftAt } from "./shift-catalog/manual-override";
@@ -36,7 +36,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
   const closedHolidays = closedHolidayDates(input);
+  const rotationStart = decemberWorkbookRotationStart(input);
   const isRegularRest = (date: string) => {
+    if (rotationStart && date < rotationStart) return false;
     const kind = byDate.get(date)?.kind;
     return kind === "OFF" || kind === "HOLIDAY" && dayOfWeek(date) === 6
       && (date < input.startDate || date > input.endDate || closedHolidays.has(date));
@@ -104,14 +106,15 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   if ((!person.sex || input.endDate < SUNDAY_RULE_START) && (!person.sundayRestRule || person.sundayRestRule === "UNREVIEWED") && person.maxConsecutiveSundays > 1) issue("SUNDAY_RULE_PENDING", "Dois domingos consecutivos exigem enquadramento conferido na regra geral do comércio. A regra quinzenal protetiva pode ser usada para toda a equipe.", undefined, "PENDING");
   const historyStart = person.activeFrom > addDays(input.startDate, -21) ? person.activeFrom : addDays(input.startDate, -21);
   const historyEnd = addDays(input.startDate, -1);
-  if (historyStart <= historyEnd) {
+  if (!rotationStart && historyStart <= historyEnd) {
     const required = dateRange(historyStart, historyEnd).filter((day) => isActive(person, day));
     const actualDates = new Set(person.history.map((assignment) => assignment.date));
     const missing = required.some((day) => !actualDates.has(day));
     if (required.length && (!person.historyKnown || missing)) issue("HISTORY_UNVERIFIED", "Continuidade anterior não conferida: o planejamento usa somente os dias e históricos informados. Nenhuma folga anterior foi presumida. O histórico é opcional e esta publicação não certifica a transição com o período anterior.", input.startDate, "WARNING");
   }
   for (const assignment of all) {
-    if (!isActive(person, assignment.date)) issue("OUTSIDE_EMPLOYMENT", "Atribuição fora do período de vínculo.", assignment.date);
+    if ((!rotationStart || assignment.date >= rotationStart) && !isActive(person, assignment.date))
+      issue("OUTSIDE_EMPLOYMENT", "Atribuição fora do período de vínculo.", assignment.date);
   }
   for (const day of days) {
     if (!isActive(person, day)) continue;
@@ -157,6 +160,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   let streak = 0;
   let previousDate: string | null = null;
   for (const assignment of all) {
+    if (rotationStart && assignment.date < rotationStart) continue;
     if (previousDate && addDays(previousDate, 1) !== assignment.date) streak = 0;
     streak = assignment.kind === "WORK" || assignment.kind === "DUTY" ? streak + 1 : 0;
     if (assignment.date >= input.startDate) {
@@ -187,7 +191,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     : visible;
   let sundayStreak = 0;
   const continuityEnd = all.reduce((end, assignment) => assignment.date > end ? assignment.date : end, input.endDate);
-  for (const day of dateRange(addDays(input.startDate, -21), continuityEnd).filter((day) => dayOfWeek(day) === 6)) {
+  for (const day of dateRange(rotationStart ?? addDays(input.startDate, -21), continuityEnd).filter((day) => dayOfWeek(day) === 6)) {
     const assignment = byDate.get(day);
     if (occupied.has(day)) sundayStreak++;
     else if (assignment?.kind === "OFF") sundayStreak = 0;
@@ -304,9 +308,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
         ? "Na transição de 13 a 19/12, são permitidos cinco dias de trabalho e duas folgas, ou seis dias de trabalho e uma folga. As demais regras continuam valendo."
         : wrongDistribution ? `Nesta semana 5×2, são previstos ${expectedWork} dias de trabalho e ${expectedOff} folgas regulares.${closedWeekdays || closedSundays ? " O feriado fechado é contado à parte." : ""}`
         : `Nesta semana, podem ser marcados até ${maxWork} dias de trabalho no período.`;
-      const enc = allowsSingleRestDecemberTransition(input, start) && person.scheduleMode === "UNTIMED" && work === 6 && offs.length === 1
-        ? " A marcação ENC conta como trabalho; a exceção de uma folga não se aplica a colaboradores sem horário definido." : "";
-      issue("FIVE_BY_TWO", `${actual}${saved} ${expected}${enc}`, start, "ERROR", weekPeriod);
+      issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }
     const fullWorkWeek = fixedWeekend
       ? active.length === 7 && !active.some(day => dayOfWeek(day) < 5 && byDate.get(day)?.kind === "ABSENCE")

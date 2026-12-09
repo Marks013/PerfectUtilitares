@@ -140,6 +140,14 @@ def optional_workbook_history_dates(data):
     return DECEMBER_OPTIONAL_HISTORY_DATES if data.get('scheduleWorkbookLegacyPrefixOmitted') is True else frozenset()
 
 
+def december_workbook_rotation_start(data):
+    workbook = data.get('scheduleWorkbookDates')
+    if (is_december_cutover(data) and isinstance(workbook, list) and workbook
+            and all(isinstance(day, str) and day in DECEMBER_WORKBOOK_DATES for day in workbook)):
+        return min(DECEMBER_WORKBOOK_DATES)
+    return None
+
+
 def _validate_service_protection(data, roles_by_sector):
     path = "_coverageServiceProtection"
     service = _object(data[path], path)

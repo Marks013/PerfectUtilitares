@@ -176,7 +176,7 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
     single_rest = single_rest_december_transition_week(policy, person, group, absent | holidays, mixed=mixed)
     untimed = person.get('scheduleMode') in ('UNTIMED', 'MISSING')
     six_day_clocks = {}
-    if single_rest:
+    if single_rest and not untimed:
         six_day_target = effective_weekly_minutes(person, group[-1], policy.get('_simulation', False))
         for day in group:
             old = baseline.get((pid, day), {})
@@ -216,7 +216,7 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
                 break
         if not valid:
             continue
-        if six_days and (
+        if six_days and not untimed and (
                 sum(metrics[entry['shiftId']][0] for entry in entries.values() if entry['kind'] == 'WORK') != six_day_target
                 or six_day_target > policy['weeklyLimit'] * 60):
             # This is only a warm start. CP-SAT can try other legal clock combinations.
@@ -584,6 +584,8 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
     lower = (date.fromisoformat(first) - timedelta(days=21)).isoformat()
     upper = max([last, *(day for day in prior if day > last)])
     timeline = [(date.fromisoformat(lower) + timedelta(days=offset)).isoformat() for offset in range((date.fromisoformat(upper) - date.fromisoformat(lower)).days + 1)]
+    rotation_start = policy.get('_workbookRotationStart')
+    rotation_days = [day for day in timeline if not rotation_start or day >= rotation_start]
     working = lambda day: known.get(day, {}).get("kind") in ("WORK", "DUTY")
     regular_rest = lambda day: (known.get(day, {}).get("kind") == "OFF"
                                 or known.get(day, {}).get("kind") == "HOLIDAY"
@@ -600,8 +602,8 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
     if person['offMode'] == 'VARIABLE':
         baseline = baseline or {}
         closed_holidays = paid_holiday_dates(policy)
-        for index in range(2, len(timeline)):
-            window = timeline[index - 2:index + 1]
+        for index in range(2, len(rotation_days)):
+            window = rotation_days[index - 2:index + 1]
             if not all(known.get(day, {}).get('kind') == 'OFF' for day in window):
                 continue
             mutable = any(day in editable and day not in policy['closedDates']
@@ -613,9 +615,9 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             if mutable:
                 return False
     streak = 0
-    for index, day in enumerate(timeline):
+    for index, day in enumerate(rotation_days):
         streak = streak + 1 if working(day) else 0
-        if streak > maximum and any(value in editable for value in timeline[index - maximum:index + 1]):
+        if streak > maximum and any(value in editable for value in rotation_days[index - maximum:index + 1]):
             return False
     timed = []
     occupied = set()
@@ -654,7 +656,8 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
                 # The last day's possible pair is checked once the next week is selected.
                 if day != last or final:
                     return False
-    sundays = sorted(day for day in set(timeline) | affected_civil_dates if date.fromisoformat(day).weekday() == 6)
+    sundays = sorted(day for day in set(rotation_days) | affected_civil_dates
+                     if (not rotation_start or day >= rotation_start) and date.fromisoformat(day).weekday() == 6)
     for index, day in enumerate(sundays):
         cap = sunday_limit(person, day)
         if index < cap:

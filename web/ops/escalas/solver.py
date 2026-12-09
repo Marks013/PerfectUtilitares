@@ -16,8 +16,8 @@ from diagnostics import ConflictRegistry
 from hints import (balanced_rest_hints, december_holiday_rest_forbidden, holiday_rest_forbidden,
                    paid_holiday_dates, saturday_rest_forbidden)
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
-from model_input import (coverage_advisory_estimate_dates, optional_workbook_history_dates, validate_fixed_rest_settings,
-                         validate_manual_shifts, validate_planning_horizon)
+from model_input import (coverage_advisory_estimate_dates, december_workbook_rotation_start, optional_workbook_history_dates,
+                         validate_fixed_rest_settings, validate_manual_shifts, validate_planning_horizon)
 from rest_configuration import (add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile,
                                 repeated_variable_pattern, single_rest_december_transition_week)
 from planning_calendar import (is_monthly_planning_period, is_december_cutover, planning_week_end,
@@ -496,6 +496,7 @@ def _solve(data, control=None, started=None):
               "_restRulesVersion": data.get('restRulesVersion', 1),
               "_generationMode": data.get('generationMode'),
               "_singleRestDec2026Transition": cutover and data["policy"].get("allowSingleRestDec2026Transition") is True,
+              "_workbookRotationStart": december_workbook_rotation_start(data),
               "_workbookHistoryDates": workbook_history}
     mixed_sectors = set(data.get("mixed42Sectors", [])) if data["defaultWeeklyHours"] == 42 else set()
     mixed_people = set()
@@ -734,7 +735,7 @@ def _solve(data, control=None, started=None):
         _streaks(model, person, dates, work, off, boundary, active[pid], policy, baseline=baseline)
         _rest(model, person, dates, active[pid], choices, off, boundary, metrics, policy)
         civil_weekends = _civil_rest(model, person, dates, active[pid], choices, work, off, boundary, shifts,
-                                     person_shift_calendar, workbook_history)
+                                     person_shift_calendar, workbook_history, policy['_workbookRotationStart'])
         conflicts.track_range(model, rest_start, "REST")
         for day in active[pid]:
             if control is not None:
@@ -1511,7 +1512,7 @@ def _variable_rest_streaks(model, person, dates, off, prior, active, baseline, p
     pid = person['id']
     active_set = set(active) - set(policy.get('_workbookHistoryDates', ()))
     closed_holidays = paid_holiday_dates(policy)
-    first = (date.fromisoformat(dates[0]) - timedelta(days=3)).isoformat()
+    first = policy.get('_workbookRotationStart') or (date.fromisoformat(dates[0]) - timedelta(days=3)).isoformat()
     last = (date.fromisoformat(dates[-1]) + timedelta(days=3)).isoformat()
     timeline = days_between(first, last)
     calendar = {'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')}
@@ -1536,7 +1537,7 @@ def _streaks(model, person, dates, work, off, prior, active, policy, baseline=No
     pid = person["id"]
     _variable_rest_streaks(model, person, dates, off, prior, active, baseline or {}, policy)
     mutable_dates = set(active) - set(policy.get('_workbookHistoryDates', ()))
-    first = (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
+    first = policy.get('_workbookRotationStart') or (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
     timeline = days_between(first, max([dates[-1], *prior]))
     maximum = min(5, policy["maxConsecutiveWorkDays"])
     for end in range(maximum, len(timeline)):
@@ -1707,7 +1708,7 @@ def _rest(model, person, dates, active_days, choices, off, prior, metrics, polic
 
 
 def _civil_rest(model, person, dates, active_days, choices, work, off, prior, shifts, shift_calendar,
-                workbook_history=frozenset()):
+                workbook_history=frozenset(), rotation_start=None):
     pid = person["id"]
     current_dates = set(dates) - workbook_history
     affected_civil_dates = set(current_dates)
@@ -1738,7 +1739,7 @@ def _civil_rest(model, person, dates, active_days, choices, work, off, prior, sh
                 weekend_terms.setdefault(occupied, []).append(1)
     first = (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
     timeline = days_between(first, max([dates[-1], *prior, *affected_civil_dates]))
-    sundays = [d for d in timeline if date.fromisoformat(d).weekday() == 6]
+    sundays = [d for d in timeline if (not rotation_start or d >= rotation_start) and date.fromisoformat(d).weekday() == 6]
     occupied_weekends = {}
     for day in timeline:
         if date.fromisoformat(day).weekday() not in (5, 6):

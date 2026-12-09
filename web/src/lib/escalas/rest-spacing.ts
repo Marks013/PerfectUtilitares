@@ -1,6 +1,7 @@
 import { addDays, dayOfWeek, weekStart } from "./dates";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 import { assignmentKey } from "./manual-absence";
+import { decemberWorkbookRotationStart } from "./labor-rules";
 
 /** Operational planning quality, not an assertion about legal rest entitlements. */
 export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
@@ -8,8 +9,9 @@ export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
   protectedDays?: ReadonlySet<string>) {
   const longWindows: string[] = [], boundaryTriples: string[] = [];
   if (person.planningEnabled === false || person.offMode !== "VARIABLE") return { adjacentPairs: 0, longWindows, boundaryTriples };
+  const rotationStart = decemberWorkbookRotationStart(input);
   const records = new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])]
-    .map(record => [record.date, record]));
+    .filter(record => !rotationStart || record.date >= rotationStart).map(record => [record.date, record]));
   const closed = new Set(input.policy.closedDates);
   const mutable = (day: string) => {
     const record = records.get(day);

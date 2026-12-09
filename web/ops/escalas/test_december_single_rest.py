@@ -91,17 +91,38 @@ class DecemberSingleRestTests(unittest.TestCase):
                 pin_week(data)
                 self.assert_impossible(data)
 
-    def test_missing_or_untimed_clock_keeps_two_rests(self):
-        for mode in ('MISSING', 'UNTIMED'):
-            with self.subTest(mode=mode):
-                data = scenario()
+    def test_only_explicit_untimed_can_use_one_rest_without_a_clock(self):
+        for mode, enabled, succeeds in (
+                ('MISSING', True, False), ('UNTIMED', False, False), ('UNTIMED', True, True)):
+            with self.subTest(mode=mode, enabled=enabled):
+                data = scenario(enabled)
                 data['employees'][0].update(scheduleMode=mode, shiftIds=[])
-                pin_week(data, rests=(15, 16),
-                         unavailable={day: 'DUTY' for day in (13, 14, 17, 18, 19)})
+                pin_week(data, rests=(16,), unavailable={day: 'DUTY' for day in (13, 14, 15, 17, 18, 19)})
+                if not succeeds:
+                    self.assert_impossible(data)
+                    continue
                 days = self.assignments(data)
-                self.assertEqual(days['2026-12-15']['kind'], 'OFF')
-                data['assignments'][2]['kind'] = 'DUTY'
-                self.assert_impossible(data)
+                self.assertEqual(days['2026-12-16']['kind'], 'OFF')
+                for day in DECEMBER_2026_SINGLE_REST_WEEK:
+                    self.assertNotIn('shiftId', days[day])
+                self.assertEqual(sum(days[day]['kind'] == 'DUTY' for day in DECEMBER_2026_SINGLE_REST_WEEK), 6)
+
+    def test_transition_workbook_excludes_legacy_duty_from_streak_and_sunday_caps(self):
+        data = scenario()
+        data['employees'][0].update(sex='F', scheduleMode='UNTIMED', shiftIds=[])
+        data['scheduleWorkbookDates'] = [f'2026-12-{day:02d}' for day in range(13, 32)]
+        data['scheduleWorkbookLegacyPrefixOmitted'] = True
+        pin_week(data, rests=(18,), unavailable={day: 'DUTY' for day in (13, 14, 15, 16, 17, 19)})
+        legacy = [{'employeeId': 'p0', 'date': f'2026-12-{day:02d}', 'kind': 'DUTY', 'locked': True}
+                  for day in (6, 9, 10, 11, 12)]
+        data['assignments'].extend(legacy)
+        after = self.assignments(data)
+        self.assertEqual(after['2026-12-13']['kind'], 'DUTY')
+        self.assertEqual(after['2026-12-18']['kind'], 'OFF')
+        for entry in legacy:
+            self.assertEqual(after[entry['date']]['kind'], 'DUTY')
+        data['assignments'].append({'employeeId': 'p0', 'date': '2026-12-20', 'kind': 'DUTY', 'locked': True})
+        self.assert_impossible(data)
 
     def test_preserves_sunday_rotation(self):
         data = scenario()

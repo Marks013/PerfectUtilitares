@@ -341,6 +341,27 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
+  it("confere e grava seis marcações ENC na transição sem criar horários", async () => {
+    const { current, source, days } = transitionWorkbookFixture("2026-12-13", true);
+    for (const { input } of [current, source]) {
+      Object.assign(input.employees[0], { scheduleMode: "UNTIMED", shiftIds: [] });
+      input.assignments = input.assignments.map(({ shiftId: _shiftId, ...day }) => day.kind === "WORK" ? { ...day, kind: "DUTY" } : day);
+    }
+    await useRealWorkbookSave(current);
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    const checked = await POST(scheduleUpload(file, command));
+    expect(checked.status, await checked.clone().text()).toBe(200);
+    const { preview } = await checked.json();
+    expect(preview).toMatchObject({ singleRestTransition: true, newShifts: [] });
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    const duty = workspace.input.assignments.filter((day: EscalaAssignment) => days.includes(day.date) && day.kind === "DUTY");
+    expect(duty).toHaveLength(6);
+    expect(duty.every((day: EscalaAssignment) => day.shiftId === undefined)).toBe(true);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
   it.each([["2026-12-13", false], ["2026-12-20", true]] as const)("recusa uma folga fora da exceção de 13 a 19/12 (%s, opção %s)", async (start, enabled) => {
     const { current, source } = transitionWorkbookFixture(start, enabled);
     mocks.catalog.mockResolvedValue({ code: 1511, archivedAt: null });

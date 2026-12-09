@@ -86,6 +86,12 @@ export function transitionWeeks(input: Pick<EscalaInput, "startDate" | "endDate"
 export const SUNDAY_RULE_START = "2026-12-13";
 export const isLegacyWorkbookDate = (date: string) => date >= "2026-12-01" && date < SUNDAY_RULE_START;
 
+/** A transition workbook does not use the old 6×1 days to count 5×2 sequences. */
+export function decemberWorkbookRotationStart(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "scheduleWorkbookDates">) {
+  const days = input.scheduleWorkbookDates;
+  return isDecember2026Cutover(input) && days?.length && days.every(day => day >= SUNDAY_RULE_START) ? SUNDAY_RULE_START : undefined;
+}
+
 /** One opt-in week of the December rollout, not a new recurring planning regime. */
 export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy">, date: string): boolean {
   return input.policy.allowSingleRestDec2026Transition === true && isDecember2026Cutover(input)
@@ -93,14 +99,14 @@ export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "sta
     && date >= SUNDAY_RULE_START && date < "2026-12-20";
 }
 
-/** Holidays, absences, individual 5×2 regimes and incomplete weeks keep their normal treatment. */
+/** Only complete available weeks; an explicit ENC counts as work without assigning hours. */
 export function canUseSingleRestDecemberWeek(input: EscalaInput, person: EscalaEmployee, days: readonly string[],
   unavailable: (day: string) => boolean): boolean {
   const first = days[0], last = days.at(-1);
   return days.length === 7 && Boolean(first && last && first === planningWeekStart(first, input)
     && allowsSingleRestDecemberTransition(input, first)
     && (person.offMode !== "FIXED" || days.every(day => input.scheduleWorkbookDates?.includes(day)))
-    && person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING"
+    && person.scheduleMode !== "MISSING"
     && !usesMixed42Week(input, person, first) && person.activeFrom <= first
     && (!person.activeUntil || person.activeUntil >= last) && !days.some(unavailable));
 }

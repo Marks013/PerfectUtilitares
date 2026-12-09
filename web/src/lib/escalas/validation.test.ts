@@ -81,6 +81,43 @@ describe("independent Escalas validation", () => {
     ]));
   });
 
+  it("starts workday streaks and Sunday rotation on the 13th for the December transition workbook only", () => {
+    const input = fixture();
+    Object.assign(input, { branchCode: "11", startDate: "2026-12-01", endDate: "2026-12-31",
+      planningWeekStartsOn: "SUNDAY", visibleMonth: "2026-12", demands: [], scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
+    const person = input.employees[0];
+    Object.assign(person, { sex: "F", scheduleMode: "UNTIMED", shiftIds: [], history: [] });
+    const duty = (date: string): EscalaAssignment => ({ employeeId: person.id, date, kind: "DUTY" });
+    input.assignments = ["2026-12-06", ...dateRange("2026-12-09", "2026-12-14")].map(duty);
+    const hasSequence = (issue: { code: string }) => ["WORK_STREAK", "SUNDAY_ROTATION"].includes(issue.code);
+    expect(validateSavedEscala(input).issues.filter(hasSequence)).toEqual([]);
+    expect(validateEscalaProposal(input).issues.filter(hasSequence)).toEqual([]);
+    expect(validateEscala({ ...input, scheduleWorkbookDates: undefined }).issues.map(issue => issue.code))
+      .toEqual(expect.arrayContaining(["WORK_STREAK", "SUNDAY_ROTATION"]));
+    input.assignments.push(...dateRange("2026-12-15", "2026-12-18").map(duty), duty("2026-12-20"));
+    expect(validateSavedEscala(input).issues.filter(hasSequence)).toEqual([
+      expect.objectContaining({ code: "WORK_STREAK", date: "2026-12-18", periodStart: "2026-12-13" }),
+      expect.objectContaining({ code: "SUNDAY_ROTATION", date: "2026-12-20", periodStart: "2026-12-13" }),
+    ]);
+  });
+
+  it("still detects a historical shift actually occupying an imported rest on December 13", () => {
+    const input = fixture();
+    Object.assign(input, { branchCode: "11", startDate: "2026-12-01", endDate: "2026-12-31",
+      planningWeekStartsOn: "SUNDAY", visibleMonth: "2026-12", demands: [], scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
+    const person = input.employees[0];
+    person.history = [];
+    input.shifts.push({ id: "night", name: "Referência histórica sintética", segments: [
+      { start: 1320, end: 1500, kind: "WORK" },
+    ] });
+    person.shiftIds.push("night");
+    input.assignments = [
+      { employeeId: person.id, date: "2026-12-12", kind: "WORK", shiftId: "night", locked: true },
+      { employeeId: person.id, date: "2026-12-13", kind: "OFF" },
+    ];
+    expect(validateSavedEscala(input).issues).toContainEqual(expect.objectContaining({ code: "OFF_OCCUPIED", date: "2026-12-13" }));
+  });
+
   it("honors a locked old clock only on its fixed-weekend workday", () => {
     const value = fixture();
     value.branchCode = "01";

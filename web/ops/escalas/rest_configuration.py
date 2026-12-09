@@ -14,7 +14,7 @@ def single_rest_december_transition_week(policy, person, days, unavailable, *, m
     return (policy.get('_singleRestDec2026Transition') is True
             and tuple(days) == DECEMBER_2026_SINGLE_REST_WEEK and not mixed
             and not fixed_weekend_profile(policy) and person['offMode'] in ('VARIABLE', 'MIXED')
-            and person.get('scheduleMode') not in ('MISSING', 'UNTIMED')
+            and person.get('scheduleMode') != 'MISSING'
             and not unavailable and not any(day in policy['closedDates'] for day in days))
 
 
