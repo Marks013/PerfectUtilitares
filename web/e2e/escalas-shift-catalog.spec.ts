@@ -193,6 +193,7 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
   const create = await page.request.post("/api/escalas", { headers, data: { action: "CREATE", input } });
   expect(create.status()).toBe(201);
   const workspace = scope.trackWorkspace(await create.json() as EscalaWorkspace);
+  expect(workspace.revision).toBe(1);
   await catalogTest.step("Conferir seleção, exportação e revisão", async () => {
     const sync = await page.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [
       { workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["first", "second", "manual", "after-closing"] },
@@ -340,13 +341,21 @@ catalogTest("catalog choices, two files and a revision conflict use real saved d
     expect((await chooseAndPreview(manualCode)).canApply).toBe(true);
     const applying = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "APPLY_SWAP");
     await swap.getByRole("button", { name: "Salvar troca de turno", exact: true }).click();
-    expect((await applying).status()).toBe(200);
-    await expect.poll(async () => (await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json()) as EscalaWorkspace).revision).toBeGreaterThan(workspace.revision);
-    const afterSwap: EscalaWorkspace = await page.request.get("/api/escalas?id=" + workspace.id).then(response => response.json());
+    const applied = await applying;
+    const nextRevision = workspace.revision + 1;
+    expect(applied.status()).toBe(200);
+    expect(await applied.json()).toMatchObject({ id: workspace.id, revision: nextRevision, status: "DRAFT" });
+    const reloaded = await page.request.get("/api/escalas?id=" + workspace.id);
+    expect(reloaded.status()).toBe(200);
+    const afterSwap: EscalaWorkspace = await reloaded.json();
+    expect(afterSwap.revision).toBe(nextRevision);
     expect(afterSwap.input.assignments).toEqual(input.assignments);
     expect(afterSwap.input.assignments.some(day => day.kind === "WORK")).toBe(false);
     const swappedScenario = page.getByRole("region", { name: `Filial ${afterSwap.input.branchCode} · ${afterSwap.input.branchName}`, exact: true });
-    await expect(swappedScenario.getByText(new RegExp(`· revisão ${afterSwap.revision}$`))).toBeVisible();
+    const savedStatus = swappedScenario.getByRole("status");
+    await expect(savedStatus).toBeVisible();
+    await expect(savedStatus).toHaveAttribute("data-state", "saved");
+    await expect(savedStatus).toHaveText(`Rascunho · revisão ${nextRevision} · Salvo`);
     await openIntegrationFiles(page);
     await queryReferences(exportPanel, [afterSwap]);
     const manualChoice = exportPanel.getByLabel("Referência para 0001", { exact: true });
