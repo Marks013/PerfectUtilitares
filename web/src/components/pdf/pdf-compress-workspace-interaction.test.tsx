@@ -224,27 +224,50 @@ describe("PDF compression workspace interaction regressions", () => {
     const root = PdfCompressWorkspaceView({ model: makeModel({ outputs: [output] }).model });
     expect(textContent(root)).not.toContain("já estavam bem otimizados");
     expect(textContent(root)).toContain("Nenhuma redução segura foi obtida");
-    const warning = findElement(root, (element) => element.props.role === "status" &&
-      textContent(element).includes("Tente o perfil Compacto"));
-    expect(textContent(warning)).toContain("original");
+    expect(textContent(root)).toContain("Original mantido: falha na verificação de integridade.");
+    expect(textContent(root)).not.toContain("experimente o perfil Compacto");
   });
 
   it.each([
-    { preset: "SCREEN", dpi: 120, lowerResolution: true },
-    { preset: null, dpi: 96, lowerResolution: true },
-    { preset: null, dpi: 72, lowerResolution: false },
-  ] as const)("offers a possible next step at $dpi DPI after an unchanged result", ({ preset, dpi, lowerResolution }) => {
-    const { model } = makeModel();
+    { preset: "BALANCED", dpi: 150, sourceDpi: 220, expected: "experimente o perfil Compacto" },
+    { preset: "SCREEN", dpi: 120, sourceDpi: 220, expected: "tente 96 DPI" },
+    { preset: null, dpi: 150, sourceDpi: 108, expected: "tente 96 DPI" },
+    { preset: null, dpi: 96, sourceDpi: 220, expected: "tente 72 DPI" },
+    { preset: null, dpi: 72, sourceDpi: 220, expected: null },
+    { preset: "AUTOMATIC", dpi: 150, sourceDpi: 220, expected: null },
+  ] as const)("uses the measured source and $preset's $dpi DPI when advising a retry", ({ preset, dpi, sourceDpi, expected }) => {
+    const output = makeOutput("UNCHANGED");
+    if (!output.metadata?.compression) throw new Error("Missing compression metadata");
+    output.metadata.compression.analysis = { contentKind: "SCANNED", sourceDpi };
+    const { model } = makeModel({ outputs: [output] });
     const root = PdfCompressWorkspaceView({
       model: { ...model, settings: { ...makeSettings(), preset, dpi } },
     });
-    const guidance = textContent(findElement(root, element => element.props.role === "status" &&
-      textContent(element).includes("O original está disponível")));
+    if (expected) expect(textContent(root)).toContain(expected);
+    else expect(textContent(root)).not.toContain("Se precisar reduzir mais");
+  });
 
-    expect(guidance).not.toContain("Tente o perfil Compacto");
-    expect(guidance).toContain("Confira o motivo nos detalhes de cada arquivo");
-    if (lowerResolution) expect(guidance).toContain("tente uma resolução menor");
-    else expect(guidance).not.toContain("tente uma resolução menor");
+  it("does not advise recompressing a signed or vector PDF without relevant image resolution", () => {
+    const signed = makeOutput("UNCHANGED", "signed");
+    const vector = makeOutput("UNCHANGED", "vector");
+    if (!signed.metadata?.compression || !vector.metadata?.compression) throw new Error("Missing compression metadata");
+    signed.metadata.compression.analysis = null;
+    signed.metadata.compression.planReason = "Original mantido para preservar a assinatura digital.";
+    vector.metadata.compression.analysis = { contentKind: "VECTOR", sourceDpi: 240 };
+    const root = PdfCompressWorkspaceView({ model: makeModel({ outputs: [signed, vector] }).model });
+    expect(textContent(root)).toContain("Original mantido para preservar a assinatura digital.");
+    expect(textContent(root)).toMatch(/Originais:\s*2/);
+    expect(textContent(root)).not.toContain("Se precisar reduzir mais");
+  });
+
+  it("prefers the requested DPI recorded with each file when building the retry hint", () => {
+    const output = makeOutput("UNCHANGED");
+    if (!output.metadata?.compression) throw new Error("Missing compression metadata");
+    output.metadata.compression.analysis = { contentKind: "SCANNED_OCR", sourceDpi: 200 };
+    output.metadata.compression.requested = { quality: "CUSTOM", dpi: 96 };
+    const root = PdfCompressWorkspaceView({ model: makeModel({ outputs: [output] }).model });
+    expect(textContent(root)).toContain("tente 72 DPI");
+    expect(textContent(root)).not.toContain("experimente o perfil Compacto");
   });
 
   it("keeps technical details closed and outside the download link", () => {
@@ -317,7 +340,7 @@ describe("PDF compression workspace interaction regressions", () => {
       "Nenhuma redução segura foi obtida",
     );
     expect(textContent(unchangedRoot)).toContain(
-      "Mantivemos o original para evitar perda de qualidade",
+      "original disponível",
     );
 
     const partialRoot = PdfCompressWorkspaceView({
@@ -327,8 +350,31 @@ describe("PDF compression workspace interaction regressions", () => {
       }).model,
     });
     expect(textContent(partialRoot)).toContain(
-      "Alguns arquivos foram compactados",
+      "Lote concluído com falhas",
     );
+  });
+
+  it("counts a mixed batch and distinguishes the available downloads from the whole lot", () => {
+    const { model } = makeModel({ phase: "PARTIAL", outputs: [makeOutput("COMPRESSED"), makeOutput("UNCHANGED", "kept")] });
+    const root = PdfCompressWorkspaceView({ model: { ...model, savedPercent: 25 } });
+    const status = findElement(root, panel => panel.props.role === "status" && textContent(panel).includes("Lote concluído com falhas"));
+    expect(textContent(status)).toMatch(/Com redução:\s*1\s*·\s*Originais:\s*1/);
+    expect(textContent(status)).toContain("25% menor nos arquivos disponíveis");
+    const kept = findElement(root, element => element.props.href === "/api/pdf/jobs/job-1/outputs/kept");
+    expect(textContent(kept)).toContain("Baixar arquivo original");
+    expect(textContent(root)).toContain("Baixar todos em ZIP");
+  });
+
+  it("does not claim reduced files or total savings for a failed batch returning only originals without source size", () => {
+    const original = makeOutput("UNCHANGED");
+    if (!original.metadata?.compression) throw new Error("Missing compression metadata");
+    delete original.metadata.compression.sourceSizeBytes;
+    const { model } = makeModel({ phase: "PARTIAL", outputs: [original] });
+    const root = PdfCompressWorkspaceView({ model: { ...model, savedPercent: 56 } });
+    expect(textContent(root)).toContain("Lote concluído com falhas");
+    expect(textContent(root)).toContain("comparação de tamanho indisponível");
+    expect(textContent(root)).not.toContain("Alguns arquivos foram compactados");
+    expect(textContent(root)).not.toContain("56% menor");
   });
 
   it("auto-downloads only when every successful output was compressed", () => {

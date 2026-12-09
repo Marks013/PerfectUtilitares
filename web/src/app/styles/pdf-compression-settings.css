@@ -8,7 +8,6 @@
   padding: 0.9rem;
 }
 
-.pdf-compress-settings > div:first-child,
 .pdf-compress-files > header > div {
   display: grid;
   gap: 0.2rem;
@@ -85,13 +84,16 @@
 
 .pdf-compress-settings > .pdf-compress-settings__heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.45rem 1rem;
 }
 
 .pdf-compress-settings__heading > div {
   display: grid;
+  flex: 1 1 13rem;
+  min-inline-size: 0;
   gap: 0.2rem;
 }
 
@@ -175,6 +177,10 @@
 @media (prefers-reduced-motion: reduce) {
   .pdf-compression-advanced__state svg {
     transition: none;
+  }
+
+  .pdf-compression-workspace .animate-spin {
+    animation: none;
   }
 }
 
@@ -379,4 +385,36 @@
 
 .pdf-compression-summary[data-method="LOSSLESS"] {
   background: color-mix(in srgb, var(--app-action-blue) 8%, transparent);
+}
+
+.pdf-compression-result h2 {
+  margin: 0;
+  color: var(--app-fg);
+  font-size: 0.85rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pdf-compression-result [data-partial="true"] > span {
+  background: var(--app-danger-soft);
+  color: var(--app-danger);
+}
+
+.pdf-compression-result__advice {
+  margin-block: 0.35rem 0;
+  color: var(--app-muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.pdf-compression-workspace :is(.pdf-compress-file-row, .pdf-output-row) strong {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.pdf-compression-workspace :is(.pdf-output-row, .pdf-output-panel summary, .pdf-alert button, .pdf-compress-file-row button):focus-visible {
+  outline: 2px solid var(--app-action-blue);
+  outline-offset: 2px;
 }

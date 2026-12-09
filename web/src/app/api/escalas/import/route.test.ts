@@ -13,7 +13,7 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { validateEscala } from "@/lib/escalas/validation";
 import { DELETE, GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn(), catalogBatch: vi.fn() }));
 const workbookDb = vi.hoisted(() => ({
   escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   escalaRevision: { findUnique: vi.fn(), create: vi.fn() },
@@ -42,7 +42,8 @@ vi.mock("next/headers", async (original) => ({
 }));
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/prisma", () => {
-  const db = { ...workbookDb, escalaBranchAccess: { findUnique: mocks.grant }, globalShiftCatalogEntry: { findUnique: mocks.catalog } };
+  const db = { ...workbookDb, escalaBranchAccess: { findUnique: mocks.grant },
+    globalShiftCatalogEntry: { findUnique: mocks.catalog, findMany: mocks.catalogBatch } };
   return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
 });
 vi.mock("@/lib/escalas/service", async original => ({
@@ -54,7 +55,16 @@ function upload(content: BlobPart = ESCALA_IMPORT_TEMPLATE, name = "base.csv", t
   body.set("file", new File([content], name, { type }));
   return new Request("http://localhost/api/escalas/import", { method: "POST", headers: { origin: "http://localhost" }, body });
 }
-beforeEach(() => { vi.resetAllMocks(); mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" }; mocks.rate.mockResolvedValue(null); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
+  mocks.rate.mockResolvedValue(null);
+  mocks.catalogBatch.mockImplementation(async ({ where: { OR } }: { where: { OR: Record<string, number>[] } }) =>
+    (await Promise.all(OR.map(async geometry => {
+      const row = await mocks.catalog({ where: { firstIn_firstOut_secondIn_secondOut: geometry } });
+      return row ? { ...row, ...geometry } : null;
+    }))).filter(row => row !== null));
+});
 
 const absenceFields = { purpose: "ABSENCES", branchCode: "2", startDate: "2026-10-26", endDate: "2026-12-06", visibleMonth: "2026-11", employees: JSON.stringify([{ id: "p1", registration: "0001" }]) };
 const absenceReport = 'Período,01/11/2026,a,30/11/2026\nEmpresa,Tipo,Cadastro,Nome,Função,Admissão,Afastamento,CID,Situação,Término,Dias\n0001,1,1,Pessoa sintética,Operador,01/01/2020,02/11/2026,MEDICAL-SECRET,MEDICAL-TEXT,2,Férias,04/11/2026,999';
@@ -982,7 +992,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.workspace.mockResolvedValue({ ...current, input: { ...current.input, branchCode: "08" } });
     const denied = await POST(scheduleUpload(file, command));
     expect(denied.status).toBe(403);
-    expect(mocks.catalog).not.toHaveBeenCalled();
+    expect(mocks.catalogBatch).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
     mocks.workspace.mockResolvedValue(current);
     const preview = await POST(scheduleUpload(file, command));
@@ -1000,7 +1010,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     const lock = vi.fn();
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
-        $executeRaw: lock, globalShiftCatalogEntry: { findUnique: mocks.catalog },
+        $executeRaw: lock, globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
         escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
       }, input),
     }));
@@ -1121,7 +1131,46 @@ describe("multipart SCHEDULE_XLSX", () => {
     const { workspace } = await applied.json();
     expect(workspace.input.assignments).toEqual([protectedDay]);
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
-    expect(mocks.catalog).toHaveBeenCalledTimes(2);
+    expect(mocks.catalogBatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("confere os dois códigos no mesmo lote e não grava se um for arquivado sob a trava", async () => {
+    const current = scheduleFixture(), shiftId = current.input.shifts[0].id, date = "2026-12-15";
+    current.input.employees = ["0001", "0002"].map((registration, index) => ({
+      ...newEmployee(42, shiftId), id: `p${index + 1}`, registration, name: `Pessoa sintética ${index + 1}`,
+      sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED",
+    }));
+    current.input.assignments = current.input.employees.map(person => ({
+      employeeId: person.id, date, kind: "WORK", shiftId, locked: false,
+    }));
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = [date];
+    const clocks = [540, 600].map((start, index) => ({
+      code: 1501 + index, firstIn: start, firstOut: start + 240, secondIn: start + 300, secondOut: start + 564, archivedAt: null,
+    }));
+    source.input.shifts = clocks.map(({ firstIn, firstOut, secondIn, secondOut }, index) => ({
+      id: `s${index + 1}`, name: `Horário ${index + 1}`, segments: [
+        { kind: "WORK", start: firstIn, end: firstOut }, { kind: "BREAK", start: firstOut, end: secondIn },
+        { kind: "WORK", start: secondIn, end: secondOut },
+      ],
+    }));
+    source.input.employees.forEach((person, index) => { person.shiftIds = [source.input.shifts[index].id]; });
+    source.input.assignments.forEach((day, index) => { day.shiftId = source.input.shifts[index].id; });
+    const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    await useRealWorkbookSave(current);
+    mocks.catalogBatch.mockResolvedValueOnce(clocks).mockResolvedValueOnce(clocks)
+      .mockResolvedValueOnce([clocks[0], { ...clocks[1], archivedAt: new Date("2026-12-20") }]);
+    const reviewed = await POST(scheduleUpload(file, command));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview.clockChanges).toBe(2);
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(409);
+    expect(await applied.json()).toMatchObject({ error: { code: "ESCALA_WORKBOOK_STALE" } });
+    expect(mocks.catalogBatch.mock.calls.map(([query]) => query.where.OR.length)).toEqual([2, 2, 2]);
+    expect(workbookDb.$executeRaw.mock.invocationCallOrder.at(-1)).toBeLessThan(mocks.catalogBatch.mock.invocationCallOrder.at(-1) as number);
+    expect(workbookDb.escalaWorkspace.updateMany).not.toHaveBeenCalled();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
   });
 
   it("rejects an archived workbook clock and restores the same permanent code after a new preview", async () => {
@@ -1140,9 +1189,9 @@ describe("multipart SCHEDULE_XLSX", () => {
     const before = await POST(scheduleUpload(file, command));
     expect(before.status, JSON.stringify(await before.clone().json())).toBe(200);
     const { preview } = await before.json();
-    expect(mocks.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: {
-      firstIn_firstOut_secondIn_secondOut: { firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
-    } }));
+    expect(mocks.catalogBatch).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }] },
+    }));
 
     mocks.catalog.mockResolvedValue({ code: 1501, archivedAt: new Date("2026-12-20") });
     const apply = { ...command, action: "APPLY", confirmNewShifts: false } as const;

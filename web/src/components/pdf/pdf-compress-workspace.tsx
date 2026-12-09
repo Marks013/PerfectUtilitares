@@ -165,6 +165,7 @@ export function usePdfCompressWorkspaceController() {
         nextFiles,
         2,
         async (file): Promise<PdfCompressionAnalysis | null> => {
+          if (analysisRunRef.current !== runId) return null;
           try {
             const key = getFileKey(file);
             const cached = analysisCacheRef.current.get(file);
@@ -206,10 +207,7 @@ export function usePdfCompressWorkspaceController() {
     }
   }
   const onDrop = (acceptedFiles: File[]) => {
-    setError(null);
-    setOutputs([]);
-    setJobId(null);
-    setWork({ phase: "IDLE", progress: 0, detail: "" });
+    if (!acceptedFiles.length || processingRef.current) return;
     const next = new Map(files.map((file) => [getFileKey(file), file]));
     acceptedFiles.forEach((file) => {
       next.set(getFileKey(file), file);
@@ -220,6 +218,9 @@ export function usePdfCompressWorkspaceController() {
       setError("O conjunto de arquivos ultrapassa o limite total de 500 MB.");
       return;
     }
+    setError(null);
+    setWarning(null);
+    invalidateResult();
     setFiles(nextFiles);
     void analyzeFiles(nextFiles);
   };
@@ -360,6 +361,7 @@ export function usePdfCompressWorkspaceController() {
 
       const uploadProgress = new Map<number, number>();
       await mapClientWithConcurrency(files, 3, async (file, index) => {
+        pollController.signal.throwIfAborted();
         uploadProgress.set(index, 0);
         setWork({
           phase: "UPLOADING",
@@ -370,6 +372,7 @@ export function usePdfCompressWorkspaceController() {
           detail: `Enviando ${file.name}`,
         });
         await uploadPdf(currentJobId, file, (fileProgress) => {
+          if (pollController.signal.aborted) return;
           uploadProgress.set(index, fileProgress);
           const totalProgress = [...uploadProgress.values()].reduce(
             (sum, value) => sum + value,
@@ -380,7 +383,10 @@ export function usePdfCompressWorkspaceController() {
             progress: Math.round(totalProgress / files.length),
             detail: `Enviando ${file.name}`,
           });
-        }, pollController.signal);
+        }, pollController.signal).catch((cause: unknown) => {
+          if (pollController.signal.aborted) throw cause;
+          throw new PdfWorkspaceError(cause instanceof Error ? cause.message : `Falha ao enviar ${file.name}.`);
+        });
         uploadProgress.set(index, 100);
       });
 
@@ -473,6 +479,8 @@ export function usePdfCompressWorkspaceController() {
       }
     } catch (caught) {
       if (pollController.signal.aborted) return;
+      // One rejected upload does not stop the other workers in Promise.all.
+      pollController.abort();
       setWork({ phase: "IDLE", progress: 0, detail: "" });
       setError(
         caught instanceof PdfWorkspaceError

@@ -7,13 +7,14 @@ import { municipalHolidaySettingsSchema, type MunicipalHolidaySettings } from "@
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import holidayLayout from "./municipal-holiday-layout.module.css";
 import { displayDate } from "./workspace-model";
 
 export const MUNICIPAL_HOLIDAYS_ID = "escala-feriados-municipais";
 const endpoint = "/api/escalas/feriados";
 const municipalities = {
-  UMUARAMA: "Umuarama-PR · todas as filiais, exceto 02",
-  ICARAIMA: "Icaraíma-PR · filial 02",
+  UMUARAMA: { label: "Umuarama-PR", scope: "Todas as filiais, exceto a filial 02." },
+  ICARAIMA: { label: "Icaraíma-PR", scope: "Apenas a filial 02." },
 } as const;
 type Municipality = keyof MunicipalHolidaySettings;
 type CalendarDraft = { revision: number; settings: MunicipalHolidaySettings };
@@ -195,33 +196,37 @@ function MunicipalHolidayEditor() {
     {conflict && <button type="button" className={buttonClass} disabled={Boolean(busy)} onClick={() => void request("load")}>
       Recarregar configuração e descartar edição local</button>}
     {saved && !editable && <p role="status">Somente consulta. A edição será liberada após a validação da recuperação.</p>}
-    {saved && shownSettings && <fieldset disabled={Boolean(busy) || conflict} className={styles.stackSmall}>
+    {saved && shownSettings && <fieldset disabled={Boolean(busy) || conflict} className={`${styles.stackSmall} ${holidayLayout.fields}`}>
       <legend>Ajustes de feriados e fechamentos</legend>
-      <Field label="Município do calendário">{id => <select id={id} value={municipality} className={controlClass} onChange={event => {
-        const selected = event.target.value;
-        if (selected === "UMUARAMA" || selected === "ICARAIMA") setMunicipality(selected);
-        setDate(""); setFieldError("");
-      }}>{Object.entries(municipalities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>}</Field>
-      <Field label="Ano do calendário" error={yearValid ? undefined : "Informe um ano de 1900 a 2099."}>{id => <input id={id} type="number" min={1900}
-        max={2099} value={year} className={controlClass} onChange={event => setYear(event.target.value)} />}</Field>
-      {editable && <div className={styles.actions}>
-        <Field label="Data do ajuste" error={fieldError}>{id => <input id={id} ref={dateInput} type="date" value={date} className={controlClass}
-          onChange={event => { setDate(event.target.value); setFieldError(""); }} />}</Field>
-        <button type="button" className={buttonClass} disabled={!date} onClick={() => changeDate(date, "add")}>Adicionar data</button>
-      </div>}
-      {yearValid && <ul className={styles.stackSmall}>{entries.map(entry => <li key={entry.date} className={styles.stackSmall}>
-          <div className={styles.actions}>
-            <time dateTime={entry.date}>{displayDate(entry.date)}</time>
+      <div className={holidayLayout.filters}>
+        <Field label="Município do calendário" hint={municipalities[municipality].scope}>{id => <select id={id} value={municipality} className={controlClass} onChange={event => {
+          const selected = event.target.value;
+          if (selected === "UMUARAMA" || selected === "ICARAIMA") setMunicipality(selected);
+          setDate(""); setFieldError("");
+        }}>{Object.entries(municipalities).map(([value, city]) => <option key={value} value={value}>{city.label}</option>)}</select>}</Field>
+        <Field label="Ano do calendário" error={yearValid ? undefined : "Informe um ano de 1900 a 2099."}>{id => <input id={id} type="number" min={1900}
+          max={2099} value={year} className={controlClass} onChange={event => setYear(event.target.value)} />}</Field>
+      </div>
+      {editable && <Field label="Data do ajuste" error={fieldError}>{(id, accessibility) => <>
+        <div className={holidayLayout.dateControls}>
+          <input {...accessibility} id={id} ref={dateInput} type="date" value={date} className={controlClass}
+            onChange={event => { setDate(event.target.value); setFieldError(""); }} />
+          <button type="button" className={buttonClass} disabled={!date} onClick={() => changeDate(date, "add")}>Adicionar data</button>
+        </div>
+      </>}</Field>}
+      {yearValid && <ul className={holidayLayout.entries}>{entries.map(entry => <li key={entry.date} className={holidayLayout.entry}>
+          <time dateTime={entry.date}>{displayDate(entry.date)}</time>
+          <div className={holidayLayout.entryTitle}>
             <strong>{entry.name}</strong>
-            <span>{entry.automatic ? entry.manual ? "Automático com ajuste manual" : "Automático" : "Ajuste manual"}</span>
-            <span>{entry.closed ? "Loja fechada" : "Sem fechamento no calendário"}</span>
+            <span className={styles.muted}>{entry.closed ? "Loja fechada" : "Sem fechamento no calendário"}{" · "}
+              {entry.automatic ? entry.manual ? "Automático com ajuste manual" : "Automático" : "Ajuste manual"}</span>
           </div>
-          {editable && entry.manual && <div className={styles.actions}>
+          {editable && entry.manual && <div className={`${styles.actions} ${holidayLayout.entryActions}`}>
             {!entry.automaticClosure && <Check label={`Fechar em ${displayDate(entry.date)}`} checked={entry.closed}
               onChange={checked => changeDate(entry.date, checked ? "close" : "open")} />}
             <button type="button" className={buttonClass} aria-label={`Remover ajuste de ${displayDate(entry.date)}`} onClick={() => changeDate(entry.date, "remove")}>Remover ajuste</button>
           </div>}
-          {editable && entry.automatic && !entry.manual && !entry.closed && <div className={styles.actions}>
+          {editable && entry.automatic && !entry.manual && !entry.closed && <div className={`${styles.actions} ${holidayLayout.entryActions}`}>
             <button type="button" className={buttonClass} aria-label={`Cadastrar fechamento em ${displayDate(entry.date)}`}
               onClick={() => createAutomaticClosure(entry.date)}>Cadastrar fechamento</button>
           </div>}
@@ -252,7 +257,7 @@ const dayState = { NO_HOLIDAY: "Sem feriado", OPEN_HOLIDAY: "Feriado sem fechame
 
 function MunicipalHolidayImpact({ preview }: { preview: MunicipalHolidayPreview }) {
   return <>
-    {preview.changes.length ? <ul className={styles.stackSmall}>{preview.changes.map(change =>
+    {preview.changes.length ? <ul className={`${styles.stackSmall} ${holidayLayout.impactList}`}>{preview.changes.map(change =>
       <li key={`${change.municipality}:${change.date}`}>
         <strong>{change.municipality === "ICARAIMA" ? "Icaraíma" : "Umuarama"} · {displayDate(change.date)} · {change.name}</strong>
         <div>{dayState[change.before]} → {dayState[change.after]}</div>
@@ -267,7 +272,7 @@ function MunicipalHolidayImpact({ preview }: { preview: MunicipalHolidayPreview 
 function PlanList({ label, plans }: { label: string; plans: MunicipalHolidayPreview["drafts"] }) {
   return <details>
     <summary className={styles.disclosureTrigger}>{label} · {plans.length}</summary>
-    <ul className={styles.stackSmall}>{plans.map(plan =>
+    <ul className={`${styles.stackSmall} ${holidayLayout.impactList}`}>{plans.map(plan =>
       <li key={`${plan.branchCode}:${plan.startDate}:${plan.endDate}`}>
         {plan.branchCode} · {plan.branchName} ({displayDate(plan.startDate)} a {displayDate(plan.endDate)}): {plan.dates.map(displayDate).join(", ")}
       </li>)}</ul>

@@ -98,8 +98,12 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     expect(html).toContain("Selecione a planilha baixada em Escalas.");
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
     expect(fetch).not.toHaveBeenCalled();
-    selectFile("folgas.xlsx");
-    expect(render(onApplied)).not.toContain('aria-invalid="true"');
+    const longName = `folgas-${"FILIALICARAIMA".repeat(10)}.xlsx`;
+    selectFile(longName);
+    const accepted = render(onApplied);
+    expect(accepted).not.toContain('aria-invalid="true"');
+    expect(accepted).toContain(`<bdi>${longName}</bdi>`);
+    expect(accepted).toContain('aria-describedby="workbook-test-help"');
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
   });
 

@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
@@ -23,12 +24,25 @@ export async function previewMunicipalHolidaySettings(tenantId: string, expected
   if (changedDates.length > 62) {
     throw new EscalaError(422, "ESCALA_HOLIDAY_PREVIEW_LIMIT", "Confira até 62 alterações de data por vez.");
   }
-  preview.changes = municipalHolidayChanges(current.settings, proposed);
-  const ranges = [...new Set(changedDates.map(change => change.date))].map(date => ({
+  preview.changes = municipalHolidayChanges(changedDates);
+  const rangeFor = (date: string) => ({
     startDate: { lte: date }, endDate: { gte: date },
-  }));
+  });
+  const scope = { tenantId, status: { in: ["DRAFT", "PUBLISHED"] } } satisfies Prisma.EscalaWorkspaceWhereInput;
+  // Keep stored aliases (such as "2" and "02") while filtering city and date
+  // together before counting workspaces against the safety limit.
+  const branches = await prisma.escalaWorkspace.groupBy({
+    by: ["branchCode"],
+    where: { ...scope, OR: [...new Set(changedDates.map(change => change.date))].map(rangeFor) },
+  });
+  const eligible = (["ICARAIMA", "UMUARAMA"] as const).flatMap(municipality => {
+    const dates = changedDates.filter(change => change.municipality === municipality).map(change => change.date);
+    const codes = branches.filter(({ branchCode }) => municipalityOf(branchCode) === municipality).map(({ branchCode }) => branchCode);
+    return dates.length && codes.length ? [{ branchCode: { in: codes }, OR: dates.map(rangeFor) }] : [];
+  });
+  if (!eligible.length) return preview;
   const plans = await prisma.escalaWorkspace.findMany({
-    where: { tenantId, status: { in: ["DRAFT", "PUBLISHED"] }, OR: ranges },
+    where: { ...scope, OR: eligible },
     select: { id: true, revision: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true },
     orderBy: [{ branchCode: "asc" }, { startDate: "asc" }, { endDate: "asc" }, { id: "asc" }],
     take: 251,
@@ -36,15 +50,13 @@ export async function previewMunicipalHolidaySettings(tenantId: string, expected
   if (plans.length > 250) {
     throw new EscalaError(422, "ESCALA_HOLIDAY_PREVIEW_LIMIT", "A alteração cruza muitos planejamentos. Confira menos datas de cada vez.");
   }
-  const relevant = plans.filter(plan => changedDates.some(change => change.municipality === municipalityOf(plan.branchCode)
-    && change.date >= plan.startDate && change.date <= plan.endDate));
-  const selected = relevant.filter(plan => plan.status === "DRAFT");
+  const selected = plans.filter(plan => plan.status === "DRAFT");
   const revisions = selected.length ? await prisma.escalaRevision.findMany({
     where: { tenantId, OR: selected.map(plan => ({ workspaceId: plan.id, revision: plan.revision })) },
     select: { workspaceId: true, input: true },
   }) : [];
   const snapshotById = new Map(revisions.map(row => [row.workspaceId, row.input]));
-  for (const { id, status, branchCode, branchName, startDate, endDate } of relevant) {
+  for (const { id, status, branchCode, branchName, startDate, endDate } of plans) {
     const code = canonicalBranchCode(branchCode);
     const municipality = municipalityOf(code);
     let dates: string[];

@@ -8,6 +8,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { useEscalaClientAccess } from "./access-context";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
+import importLayout from "./import-layout.module.css";
 import { ImportDiagnostics } from "./import-diagnostics";
 import { importReplacementFileSizeMessage, type ReplaceImport } from "./import-replacement-client";
 import styles from "./escalas.module.css";
@@ -68,6 +69,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
   const checkedDetails = useRef<EmployeeDetails>([]);
   const registrationRef = useRef<HTMLElement>(null);
   const detailsRef = useRef<HTMLElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null), startRef = useRef<HTMLInputElement>(null), endRef = useRef<HTMLInputElement>(null), fileRef = useRef<HTMLInputElement>(null), previewRef = useRef<HTMLElement>(null);
   const active = useRef<AbortController | null>(null), alive = useRef(true);
   const previewFocus = useRef<{ context: string; signal: AbortSignal } | null>(null);
@@ -168,13 +170,17 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
     ...workspace.input.employees.map(p => [p.id, labelPerson(p.id, p.registration)] as const),
     ...(preview ? Object.values(preview.impact.people).flat().map(p => [p.id, `${p.registration} · ${p.name}`] as const) : []),
   ]);
-  return <details className={`${panelClass} ${local.root}`} open={employees && !workspace.input.employees.length || undefined}>
+  return <details className={`${panelClass} ${local.root} ${importLayout.companyLayout}`} open={employees && !workspace.input.employees.length || undefined}>
     <summary className={styles.disclosureTrigger}>Importar e substituir {title}</summary>
     <p>Filial {workspace.input.branchCode} · {workspace.input.branchName} · revisão {workspace.revision}. Planejamento completo: {dateLabel(startDate)} a {dateLabel(endDate)}{hasMonthEdges ? ", incluindo bordas de outros meses" : ""}.</p>
     <p className={styles.muted}>{employees ? "O arquivo completo define a equipe deste período. Os registros do arquivo substituem os dados correspondentes, colaboradores removidos manualmente podem voltar e quem não estiver no arquivo poderá sair. A revisão anterior fica no histórico. A equipe confirmada será usada nos próximos planejamentos aprovados desta filial." : "O arquivo completo substitui os afastamentos no intervalo escolhido. Dias antigos ausentes no arquivo serão retirados e ficarão sem atribuição; não será inventado trabalho ou folga. Não classifica férias e não importa dados médicos."} Outras filiais e outros planejamentos existentes não serão alterados.</p>
     {pendingSave && <p role="status">Há alterações pendentes. <button type="button" className={buttonClass} disabled={disabled || Boolean(busy)} onClick={onSave}>Salvar alterações antes de conferir</button></p>}
     {disabled && <p className={styles.muted}>Conclua a operação, a proposta ou a recuperação pendente. Resolva conflitos antes de importar.</p>}
-    <Field label={employees ? "Arquivo de equipe CSV ou XLSX" : "Arquivo de afastamentos CSV"}>{id => <input ref={fileRef} id={id} className={controlClass} type="file" accept={employees ? ".csv,.xlsx" : ".csv"} disabled={disabled || Boolean(busy)} onChange={event => { invalidate(); resetRegistrations(); setCoverage(false); setFile(event.target.files?.[0] ?? null); }} />}</Field>
+    <Field label={employees ? "Arquivo de equipe CSV ou XLSX" : "Arquivo de afastamentos CSV"}>{id => <>
+      <input ref={fileRef} id={id} className={`${controlClass} ${importLayout.nativeFile}`} type="file" accept={employees ? ".csv,.xlsx" : ".csv"}
+        disabled={disabled || Boolean(busy)} onChange={event => { invalidate(); resetRegistrations(); setCoverage(false); setFile(event.target.files?.[0] ?? null); }} />
+      {file && <p className={importLayout.selectedFileName} aria-hidden="true">Selecionado: <bdi>{file.name}</bdi></p>}
+    </>}</Field>
     {employees ? <p>Será conferida a equipe de todo o intervalo acima.{hasMonthEdges ? " Relatório apenas do mês visível não autoriza excluir pessoas das bordas." : ""}</p> : <div className={styles.formGrid}>
       <Field label="Substituir afastamentos a partir de" error={dateErrors.start}>{id => <input ref={startRef} id={id} className={controlClass} type="date" min={workspace.input.startDate} max={workspace.input.endDate} value={start} disabled={disabled || Boolean(busy)} onChange={event => { invalidate(); setCoverage(false); setStart(event.target.value); }} />}</Field>
       <Field label="Substituir afastamentos até" error={dateErrors.end}>{id => <input ref={endRef} id={id} className={controlClass} type="date" min={workspace.input.startDate} max={workspace.input.endDate} value={end} disabled={disabled || Boolean(busy)} onChange={event => { invalidate(); setCoverage(false); setEnd(event.target.value); }} />}</Field>
@@ -219,8 +225,8 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
         </fieldset>;
       })}
     </section>}
-    <button type="button" className={buttonClass} disabled={disabled || pendingSave || Boolean(busy) || !file} onClick={() => void execute(false)}>
-      {detailRows.length ? "Conferir dados preenchidos" : `Conferir substituição de ${title}`}
+    <button ref={reviewButton} type="button" className={buttonClass} disabled={disabled || pendingSave || Boolean(busy) || !file} onClick={() => void execute(false)}>
+      {missingJourneys.length ? "Conferir arquivo novamente" : detailRows.length ? "Conferir dados preenchidos" : `Conferir substituição de ${title}`}
     </button>
     {busy && <p role="status">{busy} <button type="button" className={buttonClass} onClick={() => { const applying = busy.startsWith("Salvando"); invalidate(); setError(applying ? uncertain : "Espera cancelada. Confira novamente quando desejar continuar."); }}>Cancelar espera da importação</button></p>}
     {error && <div ref={errorRef} tabIndex={-1} role="alert" className={styles.feedbackFocus}><p>{error}</p></div>}
@@ -231,7 +237,7 @@ function ReplacementSession({ workspace, purpose, disabled: permanentlyDisabled,
       <p>{preview.coverage.sourcePeriod ? `Período identificado no relatório: ${dateLabel(preview.coverage.sourcePeriod.startDate)} a ${dateLabel(preview.coverage.sourcePeriod.endDate)}.` : employees ? "Confira se o arquivo contém toda a equipe da filial no intervalo. A prévia usa a declaração administrativa." : "Não foi possível confirmar o período completo no relatório de afastamentos."}</p>
       <ImportDiagnostics diagnostics={previewBlockers ?? []} blocking personLabel={id => reviewPeople.get(id) ?? "Colaborador não identificado na prévia"} />
       {missingJourneys.length > 0 && <Fpre136MissingJourneys missing={missingJourneys} creatable={preview.creatableJourneyCodes ?? []}
-        disabled={disabled || Boolean(busy) || pendingSave} onCancel={cancelFile} />}
+        disabled={disabled || Boolean(busy) || pendingSave} onCancel={cancelFile} reviewButton={reviewButton} />}
       <p>{employees ? `${quantity(preview.counts.addedPeople, "pessoa incluída", "pessoas incluídas")} · ${quantity(preview.counts.updatedPeople, "pessoa atualizada", "pessoas atualizadas")} · ${quantity(preview.counts.removedPeople, "pessoa retirada", "pessoas retiradas")} · ${quantity(preview.counts.unchangedPeople, "pessoa mantida", "pessoas mantidas")}.` : `${quantity(preview.counts.addedAbsenceDays, "dia de afastamento incluído", "dias de afastamento incluídos")} · ${quantity(preview.counts.removedAbsenceDays, "dia retirado", "dias retirados")} · ${quantity(preview.counts.unchangedAbsenceDays, "dia mantido", "dias mantidos")}.`} {quantity(preview.counts.assignmentChanges, "atribuição alterada", "atribuições alteradas")}.</p>
       {employees && ([ ["removed", "Pessoas retiradas"], ["added", "Pessoas incluídas"], ["updated", "Pessoas atualizadas"], ["unchanged", "Pessoas mantidas"] ] as const).filter(([key]) => preview.impact.people[key].length > 0).map(([key, label]) => <details key={key} open={key === "removed"} className={key === "removed" ? local.departures : undefined}>
         <summary className={styles.disclosureTrigger}>{label} ({preview.impact.people[key].length})</summary>

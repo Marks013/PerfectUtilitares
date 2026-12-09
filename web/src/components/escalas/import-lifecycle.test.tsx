@@ -7,6 +7,7 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
 import { ImportEmployees } from "./coverage-import";
 import { Field } from "./controls";
+import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { requestImportReplacement, type ImportReplacementResult, type ReplaceImport } from "./import-replacement-client";
 import { ScheduleWorkbookImport } from "./schedule-workbook-import";
@@ -267,6 +268,25 @@ afterEach(() => {
   for (const cleanup of parent.cleanup) cleanup?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("liga a pendência de código FPRE136 à conferência de novo, sem habilitar a substituição", async () => {
+  const markings = "08:00 12:00 13:00 17:24";
+  const replaceImport = replaceWith(async (_file, command) => ({ preview: {
+    ...preview(props.workspace, command, [{ code: "SOURCE_JOURNEY_CODE", message: "Sem código." }]),
+    layout: "FPRE136", missingJourneyCodes: [markings], creatableJourneyCodes: [markings],
+  } }));
+  await select();
+  await click(checkPreview());
+  const controls = nodes(tree);
+  const recheck = controls.find(node => node.type === "button" && text(node) === "Conferir arquivo novamente");
+  const blocker = controls.find(node => node.type === Fpre136MissingJourneys);
+  expect(recheck?.props).toMatchObject({ disabled: false, ref: expect.any(Object) });
+  expect(blocker?.props).toMatchObject({
+    reviewButton: (recheck?.props as { ref?: unknown } | undefined)?.ref, missing: [markings],
+  });
+  expect(apply()?.disabled).toBe(true);
+  expect(replaceImport).toHaveBeenCalledOnce();
 });
 
 describe.each([

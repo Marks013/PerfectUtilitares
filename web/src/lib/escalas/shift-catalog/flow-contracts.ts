@@ -41,6 +41,22 @@ export const turnoSelectionManifestSchema = z.union([
 export type TurnoSelectionManifestRequest = z.infer<typeof turnoSelectionManifestSchema>;
 export type TurnoFlowPersonKey = z.infer<typeof personKey>;
 export type TurnoFlowFilters = z.infer<typeof filters>;
+export function compileTurnoFlowFilters(filters: TurnoFlowFilters) {
+  const branches = new Set(filters.branchCodes);
+  const employees = new Set(filters.employeeKeys.map(key => JSON.stringify([key.workspaceId, key.employeeId])));
+  const sectors = new Set(filters.sectors.map(key => JSON.stringify([key.workspaceId, key.value])));
+  const registrations = new Set(filters.registrations);
+  const catalogCodes = new Set(filters.catalogCodes);
+  return {
+    hasCodeFilter: catalogCodes.size > 0,
+    matchesCode: (code: number | null | undefined) => !catalogCodes.size || code != null && catalogCodes.has(code),
+    matchesPerson: (person: TurnoFlowPersonKey, branch: string, sector: string, registration: string) =>
+      (!branches.size || branches.has(branch))
+      && (!employees.size || employees.has(JSON.stringify([person.workspaceId, person.employeeId])))
+      && (!sectors.size || sectors.has(JSON.stringify([person.workspaceId, sector])))
+      && (!registrations.size || registrations.has(registration)),
+  };
+}
 export type TurnoSelectionOmission = TurnoFlowPersonKey & {
   registration: string;
   reason: TurnoExportOmissionDto["reason"] | "REGISTRATION_MISSING" | "STALE_REFERENCE" | "AMBIGUOUS_REFERENCE"

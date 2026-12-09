@@ -1,22 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncResult } from "@/lib/escalas/shift-catalog/contracts";
 import type { TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
+import { turnoExportToday } from "@/lib/escalas/shift-catalog/export-period";
 import type { TurnoFlowFilters, TurnoSelectionManifestDto } from "@/lib/escalas/shift-catalog/flow-contracts";
 import type { WorkspaceSummary } from "../use-escalas-workspace";
 import { planPeriod } from "../plan-selector";
 import { useCatalogTask } from "./use-catalog-task";
-import { catalogBytes, catalogPost, catalogRequest } from "./client";
-import { chosenReference, confirmManifest, emptyFilters, expectedBytes, filteredCatalog, filterPeople, flowPeople, intersectSelection, selectionRequest, validCatalogEntry } from "./flow-model";
+import { catalogBytes, catalogError, catalogPost, catalogRequest, requiresNewExportReview } from "./client";
+import { appendConsultedCatalogPage, chosenReference, confirmManifest, emptyFilters, expectedBytes, filteredCatalog, filterPeople, flowPeople, intersectSelection, isCurrentTurnoReview, selectionRequest } from "./flow-model";
 
 type Format = TurnoExportFormat;
+const reviewExpired = "A conferência expirou. Use “Conferir seleção para arquivo” para liberar os downloads novamente.";
 export const EXPORT_PAGE_SIZE = 20;
 
 export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canDefine: boolean) {
   const task = useCatalogTask();
-  const cancelTask = task.invalidate, setError = task.setError;
+  const cancelTask = task.invalidate, reportError = task.reportError;
   const [mode, setMode] = useState<"CATALOG" | "EMPLOYEES">("CATALOG"), [scope, setScope] = useState<"ALL" | "USED">("ALL");
   const [period, setPeriod] = useState(() => plans[0] ? planPeriod(plans[0]).key : new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 7));
   const periodRef = useRef<HTMLInputElement>(null);
@@ -32,11 +34,21 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
   const groups = [...new Set(summaries.map(plan => planPeriod(plan).branch))].sort();
   const selectedPlans = summaries.filter(plan => sources[planPeriod(plan).branch] === plan.id);
   const sourceKey = JSON.stringify(plans.map(plan => [plan.id, plan.revision, planPeriod(plan).branch, planPeriod(plan).key]).sort());
-  const people = flowPeople(loaded, entries), matchingPeople = filterPeople(people, filters), matchingEntries = filteredCatalog(entries, people, filters, scope);
-  const keys = mode === "CATALOG" ? matchingEntries.map(entry => String(entry.code)) : matchingPeople.map(person => person.key);
+  // Status/consent/download state does not change eligibility; a new local date can.
+  const today = turnoExportToday();
+  const people = useMemo(() => flowPeople(loaded, entries, today), [loaded, entries, today]);
+  const matchingPeople = useMemo(() => filterPeople(people, filters), [people, filters]);
+  const matchingEntries = useMemo(() => filteredCatalog(entries, people, filters, scope), [entries, people, filters, scope]);
+  const keys = useMemo(() => mode === "CATALOG" ? matchingEntries.map(entry => String(entry.code)) : matchingPeople.map(person => person.key), [mode, matchingEntries, matchingPeople]);
+  const unavailableChoices = useMemo(() => {
+    if (mode !== "EMPLOYEES" || !selected.length) return false;
+    const selection = new Set(selected);
+    return matchingPeople.some(person => selection.has(person.key) && !person.conflictingWork && person.references.length > 1 && !chosenReference(person, choices, filters));
+  }, [mode, selected, matchingPeople, choices, filters]);
   const pages = Math.max(1, Math.ceil(keys.length / EXPORT_PAGE_SIZE)), currentPage = Math.min(page, pages - 1), visibleKeys = keys.slice(currentPage * EXPORT_PAGE_SIZE, (currentPage + 1) * EXPORT_PAGE_SIZE);
   const releaseFiles = useCallback(() => { Object.values(urls.current).forEach(url => { if (url) URL.revokeObjectURL(url); }); urls.current = {}; setFiles({}); }, []);
   const invalidate = useCallback(() => { cancelTask(); setManifest(null); setAcceptOmissions(false); setConfirmSync(false); releaseFiles(); }, [cancelTask, releaseFiles]);
+  const rejectReview = useCallback((message: string, focus = false) => { invalidate(); setNotice(""); reportError(message, focus); }, [invalidate, reportError]);
   const resetData = useCallback(() => { invalidate(); setComplete(false); setLoaded([]); setEntries([]); setSelected([]); setChoices({}); setFilters(emptyFilters()); setPage(0); setNotice(""); }, [invalidate]);
   const previousSources = useRef(sourceKey);
   useEffect(() => { if (previousSources.current !== sourceKey) { previousSources.current = sourceKey; resetData(); setSources({}); } }, [sourceKey, resetData]);
@@ -44,22 +56,34 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
   useEffect(() => () => { Object.values(urls.current).forEach(url => { if (url) URL.revokeObjectURL(url); }); }, []);
   useEffect(() => {
     if (!manifest) return;
-    const timer = setTimeout(() => { invalidate(); setError("A conferência expirou. Confira a seleção novamente."); }, Math.max(0, Date.parse(manifest.expiresAt) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [manifest, invalidate, setError]);
+    const expiresAt = Date.parse(manifest.expiresAt);
+    let timer: ReturnType<typeof setTimeout>;
+    const checkDeadline = () => {
+      clearTimeout(timer);
+      const delay = expiresAt - Date.now();
+      if (delay > 0) timer = setTimeout(checkDeadline, Math.min(delay, 2_147_483_647));
+      else rejectReview(reviewExpired);
+    };
+    checkDeadline();
+    window.addEventListener("pageshow", checkDeadline);
+    document.addEventListener("visibilitychange", checkDeadline);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pageshow", checkDeadline);
+      document.removeEventListener("visibilitychange", checkDeadline);
+    };
+  }, [manifest, rejectReview]);
 
   async function consult() {
     if (disabled || relational && (!selectedPlans.length || selectedPlans.length > 50)) return;
     if (periodError) { periodRef.current?.scrollIntoView({ block: "center" }); periodRef.current?.focus({ preventScroll: true }); return; }
     resetData();
     await task.run("Consultando catálogo e referências…", async signal => {
-      const catalogue: TurnoCatalogEntryDto[] = [], cursors = new Set<string>(); let cursor = "0";
+      const catalogue: TurnoCatalogEntryDto[] = [], codes = new Set<number>(), cursors = new Set<string>(); let cursor = "0";
       for (;;) {
         signal.throwIfAborted();
         const result = await catalogRequest<TurnoCatalogPageDto>("/api/escalas/turnos?" + new URLSearchParams({ limit: "100", cursor }), { signal });
-        if (!Array.isArray(result.entries) || result.entries.some(entry => !validCatalogEntry(entry) || entry.code <= Number(cursor)) || new Set(result.entries.map(entry => entry.code)).size !== result.entries.length) throw new Error("A lista de turnos não foi confirmada. Consulte novamente.");
-        if (result.entries.some(entry => catalogue.some(known => known.code === entry.code))) throw new Error("A paginação do catálogo mudou. Consulte novamente.");
-        catalogue.push(...result.entries);
+        appendConsultedCatalogPage(catalogue, codes, result.entries, Number(cursor));
         if (result.nextCursor === null) break;
         if (!/^\d+$/.test(result.nextCursor) || Number(result.nextCursor) <= Number(cursor) || cursors.has(result.nextCursor)) throw new Error("A paginação do catálogo não foi confirmada.");
         cursor = result.nextCursor; cursors.add(cursor);
@@ -76,10 +100,12 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
 
   function changeFilters(next: TurnoFlowFilters) {
     invalidate(); setFilters(next); setPage(0);
-    const nextKeys = mode === "CATALOG" ? filteredCatalog(entries, people, next, scope).map(entry => String(entry.code)) : filterPeople(people, next).map(person => person.key);
-    const retained = intersectSelection(selected, nextKeys); setSelected(retained);
     const filtered = filterPeople(people, next);
-    setChoices(previous => Object.fromEntries(Object.entries(previous).filter(([key, id]) => filtered.some(person => person.key === key && person.references.some(ref => ref.shiftId === id && (!next.catalogCodes.length || ref.code !== null && next.catalogCodes.includes(ref.code)))))));
+    const nextKeys = mode === "CATALOG" ? filteredCatalog(entries, people, next, scope).map(entry => String(entry.code)) : filtered.map(person => person.key);
+    const retained = intersectSelection(selected, nextKeys); setSelected(retained);
+    const byKey = new Map(filtered.map(person => [person.key, person])), codes = new Set(next.catalogCodes);
+    setChoices(previous => Object.fromEntries(Object.entries(previous).filter(([key, id]) => byKey.get(key)?.references
+      .some(ref => ref.shiftId === id && (!codes.size || ref.code !== null && codes.has(ref.code))))));
     setNotice(selected.length > retained.length ? `${selected.length - retained.length} item(ns) retirado(s) da seleção por incompatibilidade com os filtros. Confira novamente.` : "Filtros alterados. Confira a seleção novamente.");
   }
   function changeSelected(next: string[]) { invalidate(); setSelected(next); setNotice(""); }
@@ -91,13 +117,36 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       await task.run("Conferindo seleção e revisões…", async signal => confirmManifest(await catalogPost<TurnoSelectionManifestDto>("/api/escalas/turnos/export/manifest", request, signal), request, entries), value => { setManifest(value); if (value.blockers.length) task.reportError(value.blockers.map(blocker => blocker.message).join(" "), true); }, { focusOnError: true });
     } catch (cause) { task.reportError(cause instanceof Error ? cause.message : "Confira a seleção.", true); }
   }
+  function confirmReviewDeadline(reviewed: TurnoSelectionManifestDto) {
+    if (isCurrentTurnoReview(reviewed)) return true;
+    rejectReview(reviewExpired, true);
+    return false;
+  }
+
+  async function loadUnderReview<T>(signal: AbortSignal, load: () => Promise<T>): Promise<T> {
+    try { return await load(); }
+    catch (cause) {
+      if (!signal.aborted && requiresNewExportReview(cause)) rejectReview(catalogError(cause), true);
+      throw cause;
+    }
+  }
+
+  function canActivateFile(format: Format, url: string): boolean {
+    return Boolean(!disabled && manifest && !manifest.catalogPreparation && !manifest.blockers.length
+      && (!manifest.omissions.length || acceptOmissions) && urls.current[format] === url
+      && confirmReviewDeadline(manifest));
+  }
+
   async function prepareFile(format: Format) {
     if (disabled || !manifest || manifest.catalogPreparation || manifest.blockers.length || manifest.omissions.length && !acceptOmissions) return;
-    if (Date.parse(manifest.expiresAt) <= Date.now()) { invalidate(); task.reportError("A conferência expirou. Confira novamente.", true); return; }
+    if (!confirmReviewDeadline(manifest)) return;
     const expected = expectedBytes(manifest, format);
     const old = urls.current[format]; if (old) URL.revokeObjectURL(old);
     const remaining = { ...urls.current }; delete remaining[format]; urls.current = remaining; setFiles(remaining);
-    await task.run("Preparando arquivo conferido…", signal => catalogBytes("/api/escalas/turnos/export?" + new URLSearchParams({ manifestId: manifest.manifestId, format, acceptOmissions: String(acceptOmissions) }), signal), bytes => {
+    const query = new URLSearchParams({ manifestId: manifest.manifestId, format, acceptOmissions: String(acceptOmissions) });
+    await task.run("Preparando arquivo conferido…", signal => loadUnderReview(signal,
+      () => catalogBytes(`/api/escalas/turnos/export?${query}`, signal)), bytes => {
+      if (!confirmReviewDeadline(manifest)) return;
       if (!expected.length || bytes.length !== expected.length || bytes.some((value, i) => value !== expected[i])) throw new Error("O arquivo recebido difere das linhas conferidas. Nenhum download foi liberado; confira novamente.");
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "text/plain;charset=utf-8" }));
       urls.current = { ...urls.current, [format]: url }; setFiles(urls.current);
@@ -108,10 +157,11 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
       || manifest.mode === "CATALOG" && manifest.context.scope === "ALL"
       || manifest.omissions.length && !acceptOmissions) return;
     const reviewed = manifest;
+    if (!confirmReviewDeadline(reviewed)) return;
     await task.run("Fixando os códigos da primeira emissão…", async signal => {
-      const result = await catalogPost<TurnoSelectionManifestDto>("/api/escalas/turnos/export/manifest", {
+      const result = await loadUnderReview(signal, () => catalogPost<TurnoSelectionManifestDto>("/api/escalas/turnos/export/manifest", {
         action: "FINALIZE_CODES", manifestId: reviewed.manifestId, confirm: true, acceptOmissions,
-      }, signal);
+      }, signal));
       const value = confirmManifest(result, reviewed.context, entries);
       if (value.catalogPreparation || value.selectionDigest !== reviewed.selectionDigest) throw new Error("A emissão não corresponde à seleção conferida. Atualize antes de baixar.");
       return value;
@@ -122,7 +172,7 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
     }, { focusOnError: true });
   }
   async function syncMissing() {
-    if (!canDefine || !confirmSync || !manifest || manifest.mode !== "EMPLOYEES") return;
+    if (disabled || !canDefine || !confirmSync || !manifest || manifest.mode !== "EMPLOYEES" || !confirmReviewDeadline(manifest)) return;
     const bySource = new Map<string, Set<string>>();
     for (const omission of manifest.omissions.filter(item => item.reason === "CATALOG_REQUIRED")) {
       const person = people.find(row => row.workspaceId === omission.workspaceId && row.employeeId === omission.employeeId);
@@ -139,14 +189,14 @@ export function useExportFlow(plans: WorkspaceSummary[], disabled: boolean, canD
   }
   return { task, mode, scope, period, periodRef, periodError, sources, loaded, entries, complete, filters, selected, choices, manifest, acceptOmissions, confirmSync, files, notice,
     relational, summaries, groups, selectedPlans, people, matchingPeople, matchingEntries, keys, pages, currentPage, visibleKeys,
-    consult, preview, prepareFile, finalizeCodes, syncMissing, changeFilters, changeSelected, setPage, setConfirmSync,
+    consult, preview, prepareFile, canActivateFile, finalizeCodes, syncMissing, changeFilters, changeSelected, setPage, setConfirmSync,
     setMode: (value: "CATALOG" | "EMPLOYEES") => { resetData(); setMode(value); },
     setScope: (value: "ALL" | "USED") => { resetData(); setScope(value); },
     setPeriod: (value: string) => { resetData(); setSources({}); setPeriod(value); },
     setSource: (branch: string, id: string) => { resetData(); setSources(previous => ({ ...previous, [branch]: id })); },
     setChoice: (key: string, id: string) => { invalidate(); setChoices(previous => ({ ...previous, [key]: id })); },
     setAcceptOmissions: (value: boolean) => { task.invalidate(); releaseFiles(); setAcceptOmissions(value); },
-    unavailableChoices: mode === "EMPLOYEES" && matchingPeople.some(person => selected.includes(person.key) && !person.conflictingWork && person.references.length > 1 && !chosenReference(person, choices, filters)),
+    unavailableChoices,
   };
 }
 

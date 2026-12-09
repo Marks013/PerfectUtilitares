@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { parse } from "csv-parse/sync";
 import { EscalaError } from "./errors";
 import type { EscalaImportPreview, ImportOptions } from "./import";
 import { sortEmployees } from "./order";
@@ -39,12 +38,7 @@ export function isFpre136Rows(rows: unknown[][]) {
 }
 
 /** Discover complete-file branch scopes; the regular parser still validates each employee and page. */
-export function discoverFpre136Branches(file: Buffer) {
-  let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(file); }
-  catch { text = new TextDecoder("windows-1252").decode(file); }
-  if (!isFpre136Text(text)) throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", "Envie o relatório completo FPRE136 em CSV.");
-  const rows: unknown[][] = parse(text, { delimiter: ",", bom: true, skip_empty_lines: true, max_record_size: 8192, relax_column_count: true });
+export function discoverFpre136Branches(rows: unknown[][]) {
   const companies = new Set<string>(), branches = new Set<string>();
   for (const row of rows) {
     if (isPageHeader(row)) companies.add(cell(row[0]).replace(/^0+(?=\d)/, ""));

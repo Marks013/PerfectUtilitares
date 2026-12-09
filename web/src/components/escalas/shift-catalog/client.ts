@@ -1,5 +1,11 @@
 class CatalogRequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code: string | null = null) { super(message); }
+}
+
+/** Only conclusive invalidation retires all of the prepared formats. */
+export function requiresNewExportReview(error: unknown): boolean {
+  return error instanceof CatalogRequestError && (error.status === 403 || error.code === "TURNO_MANIFEST_NOT_FOUND"
+    || error.code === "TURNO_MANIFEST_STALE" || error.code === "TURNO_REVISION_CONFLICT");
 }
 
 export const CATALOG_REQUEST_TIMEOUT_MS = 15_000;
@@ -24,10 +30,10 @@ async function readJson<T>(response: Response, signal: AbortSignal): Promise<T> 
     const error = body && typeof body === "object" && "error" in body ? body.error : null;
     const message = error && typeof error === "object" && "message" in error && typeof error.message === "string"
       ? error.message : "Não foi possível concluir a solicitação. Confira os dados e tente novamente.";
-    const code = error && typeof error === "object" && "code" in error ? error.code : null;
+    const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : null;
     const catalogConflict = code === "TURNO_DUPLICATE" || code === "TURNO_ARCHIVED" || code === "TURNO_CODE_LIMIT"
       || code === "TURNO_PAYROLL_CUTOVER_PAUSED" || code === "TURNO_PAYROLL_LINK_ONLY" || code === "TURNO_PAYROLL_COPY_STALE";
-    throw new CatalogRequestError(response.status, response.status === 409 && !catalogConflict ? message + " Atualize a revisão e confira novamente." : message);
+    throw new CatalogRequestError(response.status, response.status === 409 && !catalogConflict ? `${message} Atualize a revisão e confira novamente.` : message, code);
   }
   if (!body || typeof body !== "object") throw new CatalogRequestError(response.status, "O servidor não confirmou a operação. Atualize e confira o resultado.");
   return body as T;

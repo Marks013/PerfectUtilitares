@@ -1,4 +1,4 @@
-import { applyLocalHolidayCalendar, closedHolidayDates, holidayLabel } from "./calendar";
+import { applyLocalHolidayCalendar, closedHolidayDates, holidayCalendarFor } from "./calendar";
 import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { addDays, dateRange, operationalDates } from "./dates";
 import { generationScenarioBasis, matchesGenerationScenarioBasis } from "./hours-reference";
@@ -13,8 +13,8 @@ const key = ({ employeeId, date }: { employeeId: string; date: string }) => JSON
 const issueKey = ({ code, employeeId, date, periodStart, periodEnd, message }: EscalaIssue) =>
   JSON.stringify([code, employeeId, date, periodStart, periodEnd, message]);
 
-/** No payload-supplied assignments, hours, absences, or closures can enter this operation. */
-export function planMunicipalHolidayDraft(saved: EscalaInput, projected: EscalaInput, context: EscalaInput = saved) {
+/** Compare effective dates before loading employees and adjacent planning periods. */
+export function compareMunicipalHolidayDraft(saved: EscalaInput, projected: EscalaInput) {
   const before = applyLocalHolidayCalendar(saved).policy;
   const after = projected.policy;
   const oldDates = new Set(before.holidayDates), newDates = new Set(after.holidayDates);
@@ -27,11 +27,22 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, projected: EscalaI
       ? [{ date, before: initial, after: target }] : [];
   });
   const operational = new Set(operationalDates(saved));
+  const { holidays, municipality } = holidayCalendarFor(projected);
+  const names = new Map<string, string>();
+  for (const { date, name } of holidays) if (!names.has(date)) names.set(date, name);
   const calendar = [...newDates].sort().filter(date => operational.has(date)).map(date => ({
-    date, name: holidayLabel(projected, date) ?? "Feriado cadastrado",
+    date, name: names.get(date) ?? "Feriado cadastrado",
     state: newClosed.has(date) ? "CLOSED" as const : "OPEN" as const,
   }));
+  return { after, calendar, dates, municipality, newClosed, newCredits, oldCredits, operational };
+}
+
+/** No payload-supplied assignments, hours, absences, or closures can enter this operation. */
+export function planMunicipalHolidayDraft(saved: EscalaInput, impact: ReturnType<typeof compareMunicipalHolidayDraft>, context: EscalaInput = saved) {
+  const { after, calendar, dates, newClosed, newCredits, oldCredits, operational } = impact;
   const conflicts: { date: string; reason: string }[] = [];
+  if (!dates.length) return { calendar, dates, conflicts, changedAssignments: 0, input: saved, changed: false };
+
   const identity = new Set<string>();
   function conflict(date: string, reason: string) {
     const id = JSON.stringify([date, reason]);
@@ -70,12 +81,13 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, projected: EscalaI
     }
   }
   // Paid calendar marks can fill empty operational cells only, never replace an assignment.
-  const additions = missingClosedHolidayAssignments({ ...context, policy: after })
-    .filter(day => affected.has(day.date) && !marks.has(key(day)));
+  const additions = dates.some(({ date }) => operational.has(date) && newCredits.has(date))
+    ? missingClosedHolidayAssignments({ ...context, policy: after }).filter(day => affected.has(day.date) && !marks.has(key(day)))
+    : [];
   const demands = saved.demands.filter(demand => !(demand.estimated && affected.has(demand.date) && newClosed.has(demand.date)));
   const input: EscalaInput = { ...saved, policy: after, demands,
     assignments: additions.length ? [...saved.assignments, ...additions] : saved.assignments };
-  if (dates.length && !conflicts.length) {
+  if (!conflicts.length) {
     const oldIssues = new Set(validateSavedEscala(context).issues.filter(issue => issue.severity !== "WARNING").map(issueKey));
     const checked = { ...context, policy: after, demands, assignments: [...context.assignments, ...additions] };
     for (const issue of validateSavedEscala(checked).issues) {
@@ -86,6 +98,6 @@ export function planMunicipalHolidayDraft(saved: EscalaInput, projected: EscalaI
     // affected input above. Never clear an older need to regenerate.
     if (!saved.needsRegeneration && matchesGenerationScenarioBasis(saved)) input.generationBasis = generationScenarioBasis(input);
   }
-  const changed = dates.length > 0 && stableEscalaJson(saved.policy) !== stableEscalaJson(after);
+  const changed = stableEscalaJson(saved.policy) !== stableEscalaJson(after);
   return { calendar, dates, conflicts, changedAssignments: additions.length, input, changed };
 }

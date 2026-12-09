@@ -30,17 +30,27 @@ export function readImportedClockMarks(value: string): TurnoClockMarks | null {
     ? [...marks.slice(2), "00:00", "00:00"] : marks).join(" "));
 }
 
+function workedDayTypes(dates: readonly string[]) {
+  // With no saved WORK, the export reference is the regular clock.
+  let weekday = dates.length === 0, saturday = false;
+  for (const date of dates) {
+    if (dayOfWeek(date) === 5) saturday = true;
+    else weekday = true;
+    if (weekday && saturday) break;
+  }
+  return { weekday, saturday };
+}
+
 export function matchesImportedClockMarks(person: EscalaEmployee, marks: TurnoClockMarks, workedDates: readonly string[]): boolean {
   const source = person.sourceSchedule;
   if (source?.report !== "FPRE136") return false;
   const key = markingKey(marks);
-  const weekday = readImportedClockMarks(source.weekday);
-  const matchesWeekday = weekday !== null && markingKey(weekday) === key;
-  // A reference without saved WORK is the regular weekday clock, never a Saturday-only clock.
-  if (!workedDates.length) return matchesWeekday;
-  const saturday = readImportedClockMarks(source.saturday);
-  const matchesSaturday = saturday !== null && markingKey(saturday) === key;
-  return workedDates.every(date => dayOfWeek(date) === 5 ? matchesSaturday : matchesWeekday);
+  const matches = (value: string) => {
+    const imported = readImportedClockMarks(value);
+    return imported !== null && markingKey(imported) === key;
+  };
+  const days = workedDayTypes(workedDates);
+  return (!days.weekday || matches(source.weekday)) && (!days.saturday || matches(source.saturday));
 }
 
 /** Compare the selected shift with the imported payroll reference, not with OFF/FE cells
@@ -50,15 +60,15 @@ export function importedPayrollComparison(person: EscalaEmployee, workedDates: r
   if (source?.report !== "FPRE136" || !/^\d{1,10}$/.test(source.code)) return undefined;
   const code = Number(source.code);
   if (code < 1 || code > 2_147_483_647) return undefined;
-  const weekday = readImportedClockMarks(source.weekday);
-  const saturday = readImportedClockMarks(source.saturday);
-  const compareDates = workedDates.length ? workedDates.map(dayOfWeek) : [0];
+  const days = workedDayTypes(workedDates);
+  // A missing/zero Saturday describes no scheduled work, not a different clock.
+  const hasSaturdayClock = days.saturday && !/^(?:00:00-00:00(?:\s*\/\s*00:00-00:00)?)?$/.test(source.saturday.trim());
+  const required = new Set<string>();
+  if (days.weekday || !hasSaturdayClock) required.add(source.weekday);
+  if (hasSaturdayClock) required.add(source.saturday);
   const clocks = new Map<string, TurnoClockMarks>();
-  for (const day of compareDates) {
-    // A missing/zero Saturday describes no scheduled work, not a different clock.
-    // Compare a newly worked Saturday to the normal reference in that case.
-    const marks = day === 5 && !/^(?:00:00-00:00(?:\s*\/\s*00:00-00:00)?)?$/.test(source.saturday.trim())
-      ? saturday : weekday;
+  for (const reference of required) {
+    const marks = readImportedClockMarks(reference);
     if (!marks) return undefined;
     clocks.set(markingKey(marks), marks);
   }

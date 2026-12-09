@@ -7,6 +7,7 @@ import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } 
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
+import importLayout from "./import-layout.module.css";
 import { ImportDiagnostics } from "./import-diagnostics";
 import {
   applyWorkforceImport, changeWorkforce, previewWorkforceImport, readWorkforce, WorkforceImportFeedbackError, WorkforceRequestFeedbackError,
@@ -18,7 +19,7 @@ import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
 type FocusRequest = { registration?: string };
 type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; focusRequest?: FocusRequest; onChanged?: () => void | Promise<void> };
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
-type ImportReview = { file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
+type ImportReview = { sequence: number; file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
 type Run = <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
 const describeError = (error: unknown) => error instanceof Error ? error.message : "Não foi possível acessar a base de pessoal.";
@@ -398,6 +399,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const errorRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const reviewSequence = useRef(0);
   const fileId = useId();
   const disabled = Boolean(busy);
   useEffect(() => () => requestRef.current?.abort(), []);
@@ -470,7 +473,9 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     const result = await run("Conferindo arquivo da empresa…", "Não foi possível conferir o arquivo. Tente novamente. Nenhuma alteração foi solicitada.", signal => previewWorkforceImport(file, purpose, submitted, signal,
       { sourceCompanyCode, employeeDetails: submittedDetails }));
     if (result) {
-      setReview({ file, purpose, corrections: submitted, employeeDetails: submittedDetails, sourceCompanyCode, preview: result });
+      reviewSequence.current += 1;
+      setReview({ sequence: reviewSequence.current, file, purpose, corrections: submitted, employeeDetails: submittedDetails,
+        sourceCompanyCode, preview: result });
       setDetailRows(previous => {
         const known = new Set(previous.map(employeeDetailsKey));
         return [...previous, ...(result.missingEmployeeDetails ?? []).filter(row => !known.has(employeeDetailsKey(row)))];
@@ -494,7 +499,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     catch { setNotice("A base foi atualizada. Recarregue o planejamento para conferir o rascunho."); }
   }
 
-  return <details id={COMPANY_IMPORTS_ID} className={panelClass} aria-busy={disabled}>
+  return <details id={COMPANY_IMPORTS_ID} className={`${panelClass} ${importLayout.companyLayout}`} aria-busy={disabled}>
     <summary className={styles.disclosureTrigger}>Importações da empresa · todas as filiais</summary>
     <div className={styles.stackSmall}>
     <p className={styles.muted}>Envie um relatório da empresa vinculada, com uma ou várias filiais, independentemente da filial aberta. Confira as filiais na prévia antes de confirmar. Escalas publicadas permanecem intactas. Para importar horários e folgas do Excel, abra o rascunho correspondente.</p>
@@ -506,7 +511,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     </div>}
     {notice && <p role="status" className={styles.muted}>{notice}</p>}
     <form className={styles.stackSmall} onSubmit={preview}>
-      <div className={styles.formGrid}>
+      <div className={`${styles.formGrid} ${importLayout.companyFields}`}>
         <Field label="Tipo de importação">{id => <select id={id} className={controlClass} value={purpose} disabled={disabled} onChange={event => {
           const selected = event.target.value;
           if (selected !== "EMPLOYEES" && selected !== "ABSENCES" && selected !== "DEMOGRAPHICS") return;
@@ -515,9 +520,11 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
         }}>
           <option value="EMPLOYEES">Colaboradores</option><option value="ABSENCES">Afastamentos</option><option value="DEMOGRAPHICS">Sexo cadastral da equipe</option>
         </select>}</Field>
-        <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <input key={`${fileId}:${purpose}`} ref={fileInput} id={id} {...a11y} type="file" className={controlClass} accept=".csv" required disabled={disabled} onChange={event => {
-          setFile(event.target.files?.[0]); reset();
-        }} />}</Field>
+        <Field label="Arquivo da base de pessoal" hint={reportHint[purpose]}>{(id, a11y) => <>
+          <input key={`${fileId}:${purpose}`} ref={fileInput} id={id} {...a11y} type="file" className={`${controlClass} ${importLayout.nativeFile}`} accept=".csv"
+            required disabled={disabled} onChange={event => { setFile(event.target.files?.[0]); reset(); }} />
+          {file && <p className={importLayout.selectedFileName} aria-hidden="true">Selecionado: <bdi>{file.name}</bdi></p>}
+        </>}</Field>
         {purpose === "EMPLOYEES" && <Field label="Código da empresa na origem" hint="Informe o código na primeira importação, incluindo os zeros à esquerda. Se a empresa já estiver vinculada, deixe em branco.">{id =>
           <input id={id} className={controlClass} inputMode="numeric" pattern="[0-9]{1,60}" maxLength={60} value={typedCompanyCode} disabled={disabled} onChange={event => {
             setTypedCompanyCode(event.target.value); resetDetails(); resetConfirmations(); setNeedsReview(true); setError(undefined);
@@ -527,8 +534,8 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
       {review && <div ref={previewRef} tabIndex={-1} className={styles.feedback}>
         <h3 className={styles.sectionTitle}>Prévia da importação</h3>
         <p>Revisão {review.preview.revision} · {review.preview.rowCount} {review.preview.rowCount === 1 ? "registro" : "registros"}{review.preview.openRowCount !== undefined ? ` · ${review.preview.openRowCount} sem retorno` : ""}.</p>
-        {missingJourneyCodes.length > 0 && <Fpre136MissingJourneys missing={missingJourneyCodes}
-          creatable={matchedReview?.preview.creatableJourneyCodes ?? []} disabled={disabled} onCancel={cancelPreview} />}
+        {missingJourneyCodes.length > 0 && <Fpre136MissingJourneys key={review.sequence} missing={missingJourneyCodes}
+          creatable={matchedReview?.preview.creatableJourneyCodes ?? []} disabled={disabled} onCancel={cancelPreview} reviewButton={reviewButton} />}
         {demographicsWithoutMatch && <ImportDiagnostics blocking diagnostics={[
           { message: "Nenhuma matrícula do relatório foi encontrada na mesma filial. Confira as filiais e matrículas na base de pessoal e exporte o FPRE129 novamente." },
         ]} />}
@@ -566,7 +573,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           {detailsForReview.map(row => {
             const key = employeeDetailsKey(row);
             const detail = employeeDetails[key];
-            return <fieldset key={key} className={styles.formGrid} disabled={disabled}>
+            return <fieldset key={key} className={`${styles.formGrid} ${importLayout.employeeFields}`} disabled={disabled}>
               <legend>{row.name} · Filial {row.branchCode} · Matrícula {row.registration}</legend>
               {row.needsSex && <Field label="Sexo cadastral" error={!detail?.sex ? "Informe o sexo cadastral registrado no RH." : undefined}>
                 {(id, a11y) => <select {...a11y} id={id} className={controlClass} required value={detail?.sex ?? ""}
@@ -585,8 +592,9 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           <p>Nenhuma alteração encontrada.</p>}
         {!hasRemovalImpact && <p role="alert">Não foi possível listar quem sairia da equipe em cada filial. Confira novamente antes de confirmar.</p>}
       </div>}
-      <div className={styles.actions}><button type="submit" className={buttonClass} disabled={disabled || !file}>
-        {detailsForReview.length ? "Conferir dados preenchidos" : purpose === "EMPLOYEES" ? "Conferir todas as filiais do arquivo" : "Conferir arquivo"}
+      <div className={styles.actions}><button ref={reviewButton} type="submit" className={buttonClass} disabled={disabled || !file}>
+        {missingJourneyCodes.length ? "Conferir arquivo novamente" : detailsForReview.length ? "Conferir dados preenchidos"
+          : purpose === "EMPLOYEES" ? "Conferir todas as filiais do arquivo" : "Conferir arquivo"}
       </button></div>
     </form>
     {canApply && <div className={styles.stackSmall}>

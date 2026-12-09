@@ -17,7 +17,7 @@ import { registeredValidatorClocks } from "./validator-registered-clocks";
 import { clockMinutes, compareTurnoEmployeeRows, isValidatorIntegrationCode, markingKey, markingsFromShift, minutesClock, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "./domain";
 import type { TurnoCatalogEntryDto } from "./contracts";
 import { isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp } from "./catalog";
-import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoPayrollFileSuffix, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
+import { compileTurnoFlowFilters, TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS, turnoPayrollFileSuffix, turnoSelectionManifestSchema, type TurnoSelectionManifestRequest, type TurnoSelectionManifestDto,
   type TurnoFlowPersonKey, type TurnoSelectionOmission, type TurnoEmployeeExportLine, type TurnoSelectionBlocker, type TurnoUnchangedEmployee } from "./flow-contracts";
 
 export type TurnoSelectionPayload = { version: 2; request: TurnoSelectionManifestRequest; selectionDigest: string };
@@ -49,7 +49,7 @@ function referenceChoices(index: ReturnType<typeof indexEmployeeReferenceShifts>
   const choices = effectiveReferenceChoices(employee, dates, work, shifts);
   // Missing WORK IDs remain diagnostics; never fall back to a base reference when WORK exists.
   const associated = work.length ? work.flatMap(day => day.shiftId ? [day.shiftId] : [])
-    : [...employee.shiftIds, ...(employee.manualShiftOverrides ?? []).filter(entry => dates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)).map(entry => entry.shiftId)];
+    : [...employee.shiftIds, ...(employee.manualShiftOverrides ?? []).map(entry => entry.shiftId)];
   const references: Reference[] = choices.map(choice => {
     const shift = shifts.get(choice.shiftId), result = shift && markingsFromShift(shift);
     return { id: choice.shiftId, source: choice.source, label: choice.label,
@@ -79,7 +79,6 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
     payrollSources.push(payroll);
     const input = turnoExportPeriodInput(saved);
     const index = indexEmployeeReferenceShifts(input);
-    const dates = index.dates;
     const rosterAbsences = turnoExportRosterAbsenceIds(input, today);
     workforce ??= await currentTurnoWorkforce(actor, today);
     for (const employee of input.employees) {
@@ -89,7 +88,7 @@ async function sourcePeople(actor: EscalaActor, request: TurnoSelectionManifestR
         administrativeKeys.add(employeeKey);
         continue;
       }
-      const activeDates = dates.filter(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
+      const activeDates = index.activeDates(employee);
       if (!activeDates.length) continue;
       const projectedEmployee = { ...employee,
         manualShiftOverrides: employee.manualShiftOverrides?.filter(entry => activeDates.some(date => date >= entry.effectiveFrom && date <= entry.effectiveUntil)) };
@@ -154,17 +153,6 @@ async function catalogEntries(people: Person[], explicitCodes: number[], activeO
   return entries;
 }
 
-function matchesPerson(person: Person, request: TurnoSelectionManifestRequest) {
-  const filter = request.filters;
-  return (!filter.branchCodes.length || filter.branchCodes.includes(person.branchCode))
-    && (!filter.employeeKeys.length || filter.employeeKeys.some(entry => key(entry) === key(person)))
-    && (!filter.sectors.length || filter.sectors.some(entry => entry.workspaceId === person.workspaceId && entry.value === person.employee.sector))
-    && (!filter.registrations.length || filter.registrations.includes(person.employee.registration));
-}
-function matchesReference(reference: Reference, request: TurnoSelectionManifestRequest) {
-  return !request.filters.catalogCodes.length || (reference.code !== undefined && !reference.reason && request.filters.catalogCodes.includes(reference.code));
-}
-
 async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManifestRequest) {
   const request = normalize(value);
   await requireEscalaCapability(actor, "export.integration");
@@ -185,9 +173,11 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
   request.filters = { ...request.filters, employeeKeys: operationalEmployeeKeys, sectors: operationalSectors };
   const entries = await catalogEntries(people, request.mode === "CATALOG" ? request.codes : [], request.mode === "CATALOG" && request.scope === "ALL");
   const selectedMemberKeys = new Set(request.mode === "EMPLOYEES" ? request.members.map(key) : []);
-  const filtered = people.filter(person => matchesPerson(person, request)
+  const filters = compileTurnoFlowFilters(request.filters);
+  const matchesReference = (reference: Reference) => filters.matchesCode(reference.reason ? undefined : reference.code);
+  const filtered = people.filter(person => filters.matchesPerson(person, person.branchCode, person.employee.sector, person.employee.registration)
     && (person.absent ? selectedMemberKeys.has(key(person))
-      : !request.filters.catalogCodes.length || person.references.some(reference => matchesReference(reference, request))));
+      : !filters.hasCodeFilter || person.references.some(matchesReference)));
   const byKey = new Map(filtered.map(person => [key(person), person]));
   const selectedMarks = request.mode === "CATALOG"
     ? request.codes.flatMap(code => {
@@ -201,15 +191,15 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     });
   const registered = await registeredValidatorClocks(selectedMarks, "EXPORT");
   const omissions: TurnoSelectionOmission[] = [], blockers: TurnoSelectionBlocker[] = [];
-  const unchanged: TurnoUnchangedEmployee[] = [];
-  const employeeRows: TurnoEmployeeExportLine[] = [], catalogRows: TurnoCatalogEntryDto[] = [];
+  let unchanged: TurnoUnchangedEmployee[] = [], employeeRows: TurnoEmployeeExportLine[] = [];
+  const catalogRows: TurnoCatalogEntryDto[] = [];
   const omittedCatalogCodes: number[] = [];
   let found = 0;
   if (request.mode === "CATALOG") {
-    const usedCodes = new Set(filtered.flatMap(person => person.references.filter(reference => !reference.reason && reference.code !== undefined && matchesReference(reference, request)).map(reference => reference.code as number)));
+    const usedCodes = new Set(filtered.flatMap(person => person.references.filter(reference => !reference.reason && reference.code !== undefined && matchesReference(reference)).map(reference => reference.code as number)));
     const available = request.scope === "ALL" ? new Set(entries.keys()) : usedCodes;
     for (const selected of request.codes) {
-      if (!available.has(selected) || (request.filters.catalogCodes.length && !request.filters.catalogCodes.includes(selected))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "Um código não pertence ao recorte conferido.");
+      if (!available.has(selected) || !filters.matchesCode(selected)) return error("TURNO_SELECTION_OUTSIDE_FILTER", "Um código não pertence ao recorte conferido.");
       const entry = entries.get(selected);
       if (!entry) return error("TURNO_NOT_FOUND", "O código não existe no catálogo de horários.", 404);
       if (registered.has(markingKey(entry.markings))) {
@@ -234,7 +224,7 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
       if (/[,"\u2028\u2029\p{Cc}]/u.test(registration)) return error("TURNO_REGISTRATION_UNSUPPORTED", "Corrija a matrícula na origem antes de emitir o arquivo.", 422);
       const mode = effectiveScheduleMode(person.employee);
       const reference = member.localShiftId === null ? undefined : person.references.find(entry => entry.id === member.localShiftId);
-      if (member.localShiftId !== null && (!reference || !matchesReference(reference, request))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "A referência escolhida não pertence à pessoa e ao recorte conferido.");
+      if (member.localShiftId !== null && (!reference || !matchesReference(reference))) return error("TURNO_SELECTION_OUTSIDE_FILTER", "A referência escolhida não pertence à pessoa e ao recorte conferido.");
       const validator = reference?.markings && registered.get(markingKey(reference.markings));
       const payrollPerson = { ...person.employee, sourceSchedule: person.payroll };
       const fromValidator = validator?.code !== undefined && reference?.markings !== undefined
@@ -270,22 +260,25 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     for (const member of request.members) {
       const person = byKey.get(key(member));
       const registration = person?.absent ? undefined : person?.employee.registration;
-      if (registration) registrations.set(registration, [...(registrations.get(registration) ?? []), { workspaceId: member.workspaceId, employeeId: member.employeeId }]);
+      if (registration) {
+        const byRegistration = registrations.get(registration);
+        const identity = { workspaceId: member.workspaceId, employeeId: member.employeeId };
+        if (byRegistration) byRegistration.push(identity);
+        else registrations.set(registration, [identity]);
+      }
     }
     for (const members of registrations.values()) if (members.length > 1) {
       blockers.push({ reason: "DUPLICATE_REGISTRATION", members, message: "Matrícula repetida. Corrija a origem ou retire explicitamente as pessoas da seleção." });
-      for (const member of members) {
-        const index = employeeRows.findIndex(row => key(row) === key(member));
-        if (index >= 0) {
-          const [row] = employeeRows.splice(index, 1);
-          omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration: row.registration, reason: "DUPLICATE_REGISTRATION" });
-        }
-        const unchangedIndex = unchanged.findIndex(row => key(row) === key(member));
-        if (unchangedIndex >= 0) {
-          const [row] = unchanged.splice(unchangedIndex, 1);
-          omissions.push({ workspaceId: member.workspaceId, employeeId: member.employeeId, registration: row.registration, reason: "DUPLICATE_REGISTRATION" });
-        }
-      }
+    }
+    if (blockers.length) {
+      const duplicated = new Set(blockers.flatMap(blocker => blocker.members.map(key)));
+      const keep = (row: TurnoFlowPersonKey & { registration: string }) => {
+        if (!duplicated.has(key(row))) return true;
+        omissions.push({ workspaceId: row.workspaceId, employeeId: row.employeeId, registration: row.registration, reason: "DUPLICATE_REGISTRATION" });
+        return false;
+      };
+      employeeRows = employeeRows.filter(keep);
+      unchanged = unchanged.filter(keep);
     }
   }
   employeeRows.sort(compareTurnoEmployeeRows);

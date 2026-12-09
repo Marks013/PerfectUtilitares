@@ -9,11 +9,12 @@ import { allowsSingleRestDecemberTransition } from "./labor-rules";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
-import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
+import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
 import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
+import { readWorkbookCatalog } from "./schedule-workbook-catalog";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import { scheduleWorkbookConflictDetails, type WorkbookPreservedMark } from "./schedule-workbook-diagnostics";
 import type { EscalaInput, EscalaIssue } from "./types";
@@ -148,11 +149,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     if (last && addDays(last.to, 1) === date) last.to = date;
     else dateRanges.push({ from: date, to: date });
   }
-  const catalog = new Map<string, { code: number; archived: boolean }>();
-  for (const [key, marks] of workbookClockKeys(rows)) {
-    const entry = await findTurnoCatalogMarkings(actor, marks);
-    if (entry) catalog.set(key, entry);
-  }
+  const catalog = await readWorkbookCatalog(workbookClockKeys(rows));
   const replaceManualClockLines = [...new Set(command.replaceManualClockLines)].sort((a, b) => a - b);
   const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
@@ -200,11 +197,11 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
         await requireCurrentMunicipalHolidays(actor.tenantId, candidate, tx, dates);
         await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();
-        for (const [key, marks] of plan.usedClocks) {
-          const expected = catalog.get(key);
-          if (!expected) continue;
-          const actual = await findTurnoCatalogMarkings(actor, marks, tx);
-          if (actual?.code !== expected.code || actual.archived) {
+        const existingClocks = new Map([...plan.usedClocks].filter(([key]) => catalog.has(key)));
+        const refreshed = await readWorkbookCatalog(existingClocks, tx);
+        for (const key of existingClocks.keys()) {
+          const actual = refreshed.get(key);
+          if (!actual || actual.code !== catalog.get(key)?.code || actual.archived) {
             throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "Um horário não está mais disponível. Confira a planilha novamente.");
           }
         }

@@ -4,7 +4,8 @@ import { isDate } from "./dates";
 const day = z.string().refine(isDate, "Informe uma data válida.");
 const dates = z.array(day).max(1000).refine(values => new Set(values).size === values.length, "Não repita datas.");
 const municipality = z.strictObject({ holidayDates: dates, closedDates: dates }).superRefine((value, context) => {
-  if (value.closedDates.some(date => !value.holidayDates.includes(date))) {
+  const registered = new Set(value.holidayDates);
+  if (value.closedDates.some(date => !registered.has(date))) {
     context.addIssue({ code: "custom", path: ["closedDates"], message: "Marque o fechamento apenas em um feriado cadastrado." });
   }
 });

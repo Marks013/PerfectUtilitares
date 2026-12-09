@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { planMunicipalHolidayDraft } from "./municipal-holiday-draft";
+import { compareMunicipalHolidayDraft, planMunicipalHolidayDraft as plan } from "./municipal-holiday-draft";
 import { emptyMunicipalHolidaySettings } from "./municipal-holiday-settings";
+import type { EscalaInput } from "./types";
+
+const planMunicipalHolidayDraft = (saved: EscalaInput, projected: EscalaInput) =>
+  plan(saved, compareMunicipalHolidayDraft(saved, projected));
 
 const date = "2027-07-20";
 const draft = (branch = "02") => applyLocalHolidayCalendar(newInput(branch, "Loja", "2027-07", 42));
@@ -20,7 +24,9 @@ describe("targeted municipal holiday updates", () => {
     expect(result).toMatchObject({ changed: true, dates: [{ date, before: "NONE", after: "OPEN" }], changedAssignments: 0, conflicts: [] });
     expect(result.input.assignments).toEqual(saved.assignments);
     for (const other of [draft("06"), newInput("02", "Loja", "2027-08", 42)]) {
-      expect(planMunicipalHolidayDraft(other, applyLocalHolidayCalendar(other, registry()))).toMatchObject({ dates: [], changed: false });
+      const noImpact = planMunicipalHolidayDraft(other, applyLocalHolidayCalendar(other, registry()));
+      expect(noImpact).toMatchObject({ dates: [], changed: false, changedAssignments: 0, conflicts: [] });
+      expect(noImpact.input).toBe(other);
     }
   });
 

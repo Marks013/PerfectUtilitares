@@ -53,6 +53,9 @@ function panel() {
 function nodes(tree: ReactNode): ReactElement<Props>[] {
   if (Array.isArray(tree)) return tree.flatMap(nodes);
   if (!isValidElement<Props>(tree)) return [];
+  if (tree.type === Field && typeof tree.props.children === "function") {
+    return [tree, ...nodes(Reflect.apply(tree.props.children, undefined, ["field-id", {}]) as ReactNode)];
+  }
   return [tree, ...nodes(tree.props.children)];
 }
 function button(label: string) {
@@ -62,7 +65,9 @@ function input(label: string, value: string) {
   const field = nodes(panel()).find(node => node.type === Field && node.props.label === label);
   if (!field || typeof field.props.children !== "function") throw new Error("Campo ausente.");
   const rendered = Reflect.apply(field.props.children, undefined, ["field-id", {}]) as ReactElement<Props>;
-  rendered.props.onChange?.({ target: { value } });
+  const control = nodes(rendered).find(node => node.type === "input" || node.type === "select");
+  if (!control?.props.onChange) throw new Error("Controle ausente.");
+  control.props.onChange({ target: { value } });
 }
 
 beforeEach(() => {
@@ -89,9 +94,10 @@ describe("configuração administrativa dos feriados globais", () => {
     button("Consultar calendários")?.onClick?.();
     await vi.waitFor(() => expect(button("Conferir impacto")).toBeDefined());
     const html = renderToStaticMarkup(panel());
-    expect(html).toContain("Umuarama-PR · todas as filiais, exceto 02");
-    expect(html).toContain("Icaraíma-PR · filial 02");
+    expect(html).toContain("Todas as filiais, exceto a filial 02.");
+    expect(html).toContain(">Icaraíma-PR</option>");
     input("Município do calendário", "ICARAIMA");
+    expect(renderToStaticMarkup(panel())).toContain("Apenas a filial 02.");
     input("Data do ajuste", "2027-07-24");
     button("Adicionar data")?.onClick?.();
     expect(request).toHaveBeenCalledTimes(1);

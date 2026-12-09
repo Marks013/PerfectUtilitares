@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CATALOG_REQUEST_TIMEOUT_MS, catalogBytes, catalogPost, catalogRequest } from "./client";
+import { CATALOG_REQUEST_TIMEOUT_MS, catalogBytes, catalogPost, catalogRequest, requiresNewExportReview } from "./client";
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe("catalog request lifetime", () => {
@@ -39,5 +39,19 @@ describe("catalog request lifetime", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("<html>error</html>", { headers: { "Content-Type": "text/html" } })).mockResolvedValueOnce(new Response("", { headers: { "Content-Type": "text/plain" } })).mockResolvedValueOnce(new Response("0007,08:00\r\n", { headers: { "Content-Type": "text/plain;charset=utf-8" } })));
     await expect(catalogBytes("/file", signal)).rejects.toThrow(/TXT válido/); await expect(catalogBytes("/file", signal)).rejects.toThrow(/TXT válido/);
     expect(new TextDecoder().decode(await catalogBytes("/file", signal))).toBe("0007,08:00\r\n");
+  });
+  it.each([
+    [404, "TURNO_MANIFEST_NOT_FOUND", true],
+    [409, "TURNO_MANIFEST_STALE", true],
+    [409, "TURNO_REVISION_CONFLICT", true],
+    [403, "ESCALA_ACTION_FORBIDDEN", true],
+    [409, "TURNO_EXPORT_EMPTY", false],
+    [429, "RATE_LIMITED", false],
+    [503, "HOST_RESOURCE_PRESSURE", false],
+  ])("classifies %d %s without treating temporary problems as stale selections", async (status, code, requiresReview) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code, message: "Detalhe do servidor" } }, { status })));
+    const error = await catalogBytes("/file", new AbortController().signal).then(() => undefined, (cause: unknown) => cause);
+    expect(error).toBeInstanceOf(Error);
+    expect(requiresNewExportReview(error)).toBe(requiresReview);
   });
 });

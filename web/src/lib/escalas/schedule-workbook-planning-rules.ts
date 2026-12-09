@@ -16,7 +16,8 @@ export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: 
 
 export function observedFixedRest(existing: number[], observations: { date: string; status: "OFF" | "WORK" | "UNKNOWN" }[],
   partial: boolean, completeWeeks: readonly { dates: string[] }[]) {
-  const byDay = Array.from({ length: 7 }, (_, weekday) => observations.filter(day => dayOfWeek(day.date) === weekday));
+  const byDay = Array.from({ length: 7 }, (): typeof observations => []);
+  for (const day of observations) byDay[dayOfWeek(day.date)]?.push(day);
   const candidates = byDay.flatMap((days, weekday) => weekday < 5 && !existing.includes(weekday)
     && days.length >= (partial ? 2 : 3) && days.every(day => day.status === "OFF") ? [weekday] : []);
   // Infer a pair only from whole, explicitly marked weeks. Partial fragments

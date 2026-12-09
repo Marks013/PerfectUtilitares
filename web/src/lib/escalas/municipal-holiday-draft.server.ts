@@ -3,10 +3,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability, requireEscalaPermission } from "./access";
 import { loadEscalaApproval } from "./approved-policy-service";
-import { holidayCalendarFor } from "./calendar";
 import { EscalaError } from "./errors";
 import { checkWorkforceWrite } from "./global-workforce-binding";
-import { planMunicipalHolidayDraft } from "./municipal-holiday-draft";
+import { compareMunicipalHolidayDraft, planMunicipalHolidayDraft } from "./municipal-holiday-draft";
 import { withMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
 import { planningContext } from "./planning-context.server";
@@ -24,9 +23,10 @@ async function readDraft(actor: EscalaActor, id: string, revision: number) {
 
 async function project(actor: EscalaActor, current: Awaited<ReturnType<typeof readDraft>>, tx?: Prisma.TransactionClient) {
   const projected = await withMunicipalHolidays(actor.tenantId, current.input, tx);
-  const context = projected === current.input ? current.input : await planningContext(actor, current.id, current.input, tx);
-  const { input, changed: relevant, ...details } = planMunicipalHolidayDraft(current.input, projected, context);
-  return { input, relevant, details: { ...details, municipality: holidayCalendarFor(current.input).municipality } };
+  const impact = compareMunicipalHolidayDraft(current.input, projected);
+  const context = impact.dates.length ? await planningContext(actor, current.id, current.input, tx) : current.input;
+  const { input, changed: relevant, ...details } = planMunicipalHolidayDraft(current.input, impact, context);
+  return { input, relevant, details: { ...details, municipality: impact.municipality } };
 }
 
 function fingerprint(actor: EscalaActor, workspaceId: string, revision: number, impact: Awaited<ReturnType<typeof project>>) {
@@ -38,7 +38,7 @@ function fingerprint(actor: EscalaActor, workspaceId: string, revision: number, 
 export async function previewMunicipalHolidayDraft(actor: EscalaActor, workspaceId: string, revision: number) {
   const current = await readDraft(actor, workspaceId, revision);
   const impact = await project(actor, current);
-  return { ...impact.details, ...(impact.relevant && !impact.details.conflicts.length
+  return { ...impact.details, ...(current.canEdit && impact.relevant && !impact.details.conflicts.length
     ? { impactToken: fingerprint(actor, workspaceId, revision, impact) } : {}) };
 }
 
@@ -54,9 +54,9 @@ export async function applyMunicipalHolidayDraft(actor: EscalaActor, workspaceId
     await requireEscalaCapability(actor, "schedule.apply", row.branchCode, tx);
     if (current.approvedPolicyVersionId) await loadEscalaApproval(actor, current.approvedPolicyVersionId, tx, current.input);
     const impact = await project(actor, current, tx);
+    if (!impact.relevant || impact.details.conflicts.length) throw changed();
     const expected = fingerprint(actor, workspaceId, revision, impact);
     if (!/^[a-f0-9]{64}$/.test(token) || !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(expected, "hex"))) throw changed();
-    if (!impact.relevant || impact.details.conflicts.length) throw changed();
     const input = escalaInputSchema.parse(impact.input);
     await checkWorkforceWrite(tx, actor.tenantId, current, input);
     const updatedAt = new Date();

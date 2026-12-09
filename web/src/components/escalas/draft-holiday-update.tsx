@@ -18,7 +18,7 @@ const previewSchema = z.object({
   changedAssignments: z.number().int().nonnegative(),
   conflicts: z.array(z.object({ date: z.iso.date(), reason: z.string().min(1) })),
   calendar: z.array(z.object({ date: z.iso.date(), name: z.string().min(1), state: z.enum(["OPEN", "CLOSED"]) })).optional(),
-  impactToken: z.string().min(1).optional(),
+  impactToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
 });
 type Preview = z.infer<typeof previewSchema>;
 const stateLabel: Record<z.infer<typeof holidayState>, string> = {
@@ -45,8 +45,11 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
   const [error, setError] = useState("");
   const request = useRef<AbortController | null>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
+  const errorMessage = useRef<HTMLParagraphElement>(null);
+  const calendarNames = new Map(preview?.calendar?.map(day => [day.date, day.name]));
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => { if (preview) previewHeading.current?.focus(); }, [preview]);
+  useEffect(() => { if (error) errorMessage.current?.focus(); }, [error]);
 
   async function review(action: "PREVIEW" | "APPLY") {
     const token = preview?.impactToken;
@@ -101,7 +104,7 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
           {pending === "PREVIEW" ? "Conferindo feriados…" : "Conferir feriados"}
         </button>
       </div>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      {error && <p className={styles.errorText} ref={errorMessage} tabIndex={-1} role="alert">{error}</p>}
       {preview && <div className={styles.stackSmall}>
         <h4 className={styles.sectionTitle} ref={previewHeading} tabIndex={-1}>Prévia dos feriados · {municipalityLabel[preview.municipality]}</h4>
         {preview.dates.length > 0 ? <>
@@ -111,7 +114,10 @@ function DraftHolidayPanel({ workspace, applyDisabledReason, onApplied }: Props)
               : `${preview.changedAssignments === 1 ? "1 marcação vazia pode ser preenchida" : `${preview.changedAssignments} marcações vazias podem ser preenchidas`}. As demais ficam como estão.`}
           </p>
           <ul className={styles.stackSmall}>
-            {preview.dates.map(day => <li key={day.date}><strong>{displayDate(day.date)}</strong> · {stateLabel[day.before]} → {stateLabel[day.after]}</li>)}
+            {preview.dates.map(day => {
+              const name = calendarNames.get(day.date);
+              return <li key={day.date}><strong>{displayDate(day.date)}{name && ` · ${name}`}</strong> · {stateLabel[day.before]} → {stateLabel[day.after]}</li>;
+            })}
           </ul>
         </> : <p role="status">O rascunho já segue o calendário deste período.</p>}
         {preview.conflicts.length > 0 && <div className={styles.stackSmall}>

@@ -22,11 +22,15 @@ export const municipalHolidayPreviewSchema = z.strictObject({
 });
 export type MunicipalHolidayPreview = z.infer<typeof municipalHolidayPreviewSchema>;
 
-export function municipalHolidayCalendarEntries(settings: MunicipalHolidaySettings, municipality: Municipality, year: string) {
-  const automatic = holidayCalendarFor({
+function automaticDates(municipality: Municipality, year: string) {
+  const { holidays } = holidayCalendarFor({
     branchCode: municipality === "ICARAIMA" ? "02" : "01", startDate: `${year}-01-01`, endDate: `${year}-12-31`,
-  }).holidays;
-  const builtIn = new Map(automatic.map(entry => [entry.date, entry]));
+  });
+  return new Map(holidays.map(entry => [entry.date, entry]));
+}
+
+export function municipalHolidayCalendarEntries(settings: MunicipalHolidaySettings, municipality: Municipality, year: string) {
+  const builtIn = automaticDates(municipality, year);
   const region = settings[municipality];
   const registered = new Set(region.holidayDates.filter(date => date.startsWith(`${year}-`)));
   const closed = new Set(region.closedDates);
@@ -40,25 +44,6 @@ export function municipalHolidayCalendarEntries(settings: MunicipalHolidaySettin
   });
 }
 
-export function municipalHolidayChanges(before: MunicipalHolidaySettings, after: MunicipalHolidaySettings): MunicipalHolidayPreview["changes"] {
-  return holidayMunicipalities.flatMap(municipality => {
-    const years = new Set([...before[municipality].holidayDates, ...after[municipality].holidayDates].map(date => date.slice(0, 4)));
-    const changes: MunicipalHolidayPreview["changes"] = [];
-    for (const year of [...years].sort()) {
-      const oldDays = new Map(municipalHolidayCalendarEntries(before, municipality, year).map(entry => [entry.date, entry]));
-      const newDays = new Map(municipalHolidayCalendarEntries(after, municipality, year).map(entry => [entry.date, entry]));
-      const effective = (entry: { closed: boolean } | undefined) =>
-        entry ? entry.closed ? "CLOSED_HOLIDAY" : "OPEN_HOLIDAY" : "NO_HOLIDAY";
-      for (const date of [...new Set([...oldDays.keys(), ...newDays.keys()])].sort()) {
-        const oldEntry = oldDays.get(date), newEntry = newDays.get(date);
-        if (effective(oldEntry) !== effective(newEntry)) changes.push({ municipality, date,
-          name: newEntry?.name ?? oldEntry?.name ?? "Feriado cadastrado", before: effective(oldEntry), after: effective(newEntry) });
-      }
-    }
-    return changes;
-  });
-}
-
 export function municipalHolidayEditedDates(before: MunicipalHolidaySettings, after: MunicipalHolidaySettings) {
   const registered = (days: Set<string>, closures: Set<string>, date: string) =>
     closures.has(date) ? "REGISTERED_CLOSED" : days.has(date) ? "REGISTERED_OPEN" : "NO_OVERRIDE";
@@ -68,5 +53,23 @@ export function municipalHolidayEditedDates(before: MunicipalHolidaySettings, af
     return [...new Set([...oldDays, ...newDays])].sort()
       .map(date => ({ municipality, date, before: registered(oldDays, oldClosures, date), after: registered(newDays, newClosures, date) }))
       .filter(change => change.before !== change.after);
+  });
+}
+
+/** Only dates whose registry entry changed can differ in the effective calendar. */
+export function municipalHolidayChanges(edited: ReturnType<typeof municipalHolidayEditedDates>): MunicipalHolidayPreview["changes"] {
+  const calendars = new Map<string, ReturnType<typeof automaticDates>>();
+  return edited.flatMap(({ municipality, date, before, after }) => {
+    const year = date.slice(0, 4), key = `${municipality}:${year}`;
+    let calendar = calendars.get(key);
+    if (!calendar) {
+      calendar = automaticDates(municipality, year);
+      calendars.set(key, calendar);
+    }
+    const automatic = calendar.get(date);
+    const effective = (value: typeof before) => automatic?.closed || value === "REGISTERED_CLOSED" ? "CLOSED_HOLIDAY"
+      : automatic || value === "REGISTERED_OPEN" ? "OPEN_HOLIDAY" : "NO_HOLIDAY";
+    const oldState = effective(before), newState = effective(after);
+    return oldState === newState ? [] : [{ municipality, date, name: automatic?.name ?? "Feriado cadastrado", before: oldState, after: newState }];
   });
 }

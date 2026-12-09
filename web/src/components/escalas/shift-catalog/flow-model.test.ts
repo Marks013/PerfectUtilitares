@@ -1,13 +1,15 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { TurnoCatalogEntryDto } from "@/lib/escalas/shift-catalog/contracts";
+import * as turnoDomain from "@/lib/escalas/shift-catalog/domain";
+import { turnoExportToday } from "@/lib/escalas/shift-catalog/export-period";
 import type { TurnoSelectionManifestDto, TurnoSelectionManifestRequest } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_EXPORT_FORMATS } from "@/lib/escalas/shift-catalog/flow-contracts";
 import { newEmployee, newInput } from "../workspace-model";
 import { ExportPreview } from "./export-preview";
-import { chosenReference, confirmManifest, emptyFilters, expectedBytes, filteredCatalog, filterPeople, flowPeople, intentKey, intersectSelection, personKey, selectionRequest } from "./flow-model";
+import { appendConsultedCatalogPage, chosenReference, confirmManifest, emptyFilters, expectedBytes, filteredCatalog, filterPeople, flowPeople, hasTurnoFileLines, intentKey, intersectSelection, isCurrentTurnoReview, personKey, selectionRequest } from "./flow-model";
 
 const entries: TurnoCatalogEntryDto[] = [
   { code: 1500, name: "08:00 12:00 14:00 18:24", markings: ["08:00", "12:00", "14:00", "18:24"] },
@@ -26,6 +28,35 @@ function catalogManifest(request: Extract<TurnoSelectionManifestRequest, { mode:
 }
 
 describe("materialized turn selection", () => {
+  it("checks the accumulated index once per code without changing catalog order or definitions", () => {
+    const all = Array.from({ length: 5000 }, (_, i) => ({ ...entries[i % entries.length], code: i + 1500 }));
+    const catalogue: TurnoCatalogEntryDto[] = [], seen = new Set<number>();
+    const indexLookups = vi.spyOn(seen, "has");
+    for (let i = 0; i < all.length; i += 100) appendConsultedCatalogPage(catalogue, seen, all.slice(i, i + 100), i ? all[i - 1].code : 0);
+    expect(indexLookups).toHaveBeenCalledTimes(5000);
+    expect(catalogue).toEqual(all);
+  });
+
+  it("does not extend a previously accepted prefix on repeated or malformed rows", () => {
+    const catalogue: TurnoCatalogEntryDto[] = [], seen = new Set<number>();
+    appendConsultedCatalogPage(catalogue, seen, [entries[0]], 0);
+    expect(() => appendConsultedCatalogPage(catalogue, seen, [entries[1], entries[0]], 1499)).toThrow(/paginação do catálogo mudou/);
+    expect(() => appendConsultedCatalogPage(catalogue, seen, [entries[1], entries[1]], 1500)).toThrow(/lista de turnos não foi confirmada/);
+    expect(() => appendConsultedCatalogPage(catalogue, seen, [entries[1], { ...entries[2], markings: ["--"] }], 1500)).toThrow(/lista de turnos não foi confirmada/);
+    expect(catalogue).toEqual([entries[0]]);
+    expect([...seen]).toEqual([1500]);
+    appendConsultedCatalogPage(catalogue, seen, entries.slice(1), 1500);
+    expect(catalogue).toEqual(entries);
+  });
+
+  it("reprojects daily absence on the São Paulo date boundary with unchanged source and catalog", () => {
+    const plan = workspace(), sources = [plan];
+    plan.input.assignments = [{ employeeId: "alice", date: "2026-12-15", kind: "ABSENCE" }];
+    const before = turnoExportToday(new Date("2026-12-15T02:59:59.000Z"));
+    const after = turnoExportToday(new Date("2026-12-15T03:00:00.000Z"));
+    expect(flowPeople(sources, entries, before).map(person => person.employeeId)).toEqual(["alice", "bob"]);
+    expect(flowPeople(sources, entries, after).map(person => person.employeeId)).toEqual(["bob"]);
+  });
   it("omits fully absent roster staff and their exclusive used clocks", () => {
     const plan = workspace();
     plan.input.scheduleWorkbookDates = ["2026-12-13", "2026-12-14"];
@@ -137,11 +168,11 @@ describe("manifest and byte identity", () => {
     }, context);
     const html = renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
       manifest, period: "2026-12", people, confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
-      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {}, files: {},
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, canActivateFile: () => true, finalizeCodes: async () => {}, files: {},
     } }));
     expect(html).toContain("Colaborador afastado");
     expect(html).toContain("Seleção parcial");
-    expect(html).toContain("<summary>Colaborador afastado · 1 pessoa</summary>");
+    expect(html).toMatch(/<summary\b[^>]*>Colaborador afastado · 1 pessoa<\/summary>/);
     expect(html).not.toContain("ABSENT");
   });
   it("exibe Cadastro como formato principal e mantém TXT2 e seu download sob compatibilidade", () => {
@@ -149,7 +180,7 @@ describe("manifest and byte identity", () => {
     const manifest = confirmManifest(catalogManifest(request), request);
     const html = renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
       manifest, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
-      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {},
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, canActivateFile: () => true, finalizeCodes: async () => {},
       files: { TXT2: "blob:http://127.0.0.1/legacy", CADASTRO: "blob:http://127.0.0.1/primary" },
     } }));
     const [primary, compatibility] = html.split("<details");
@@ -167,7 +198,7 @@ describe("manifest and byte identity", () => {
     const manifest = { ...catalogManifest(request), catalogPreparation: true as const };
     const preview = (value: typeof manifest) => renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
       manifest: value, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
-      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, finalizeCodes: async () => {}, files: {},
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, canActivateFile: () => true, finalizeCodes: async () => {}, files: {},
     } }));
     expect(preview(manifest)).toMatch(/<button[^>]+disabled[^>]*>Fixar códigos e liberar arquivos/);
     expect(preview(manifest)).toMatch(/<button[^>]+disabled[^>]*>Preparar cadastro em massa/);
@@ -216,5 +247,50 @@ describe("manifest and byte identity", () => {
     expect(() => confirmManifest({ ...manifest, unchanged: [] }, request)).toThrow();
     expect(() => confirmManifest({ ...manifest, unchanged: [...unchanged, ...unchanged] }, request)).toThrow();
     expect(() => confirmManifest({ ...manifest, unchanged: [{ ...unchanged[0], employeeId: "bob" }] }, request)).toThrow();
+  });
+
+  it("renders file actions without building TXT bytes and only enables links for payroll-only rows", () => {
+    const member = { workspaceId: "a", employeeId: "alice", localShiftId: "s1" };
+    const request: Extract<TurnoSelectionManifestRequest, { mode: "EMPLOYEES" }> = { selectionVersion: 2, mode: "EMPLOYEES",
+      year: 2026, month: 12, filters: emptyFilters(), sources: [{ workspaceId: "a", revision: 3 }], members: [member] };
+    const row = { ...member, registration: "0007", branchCode: "07", code: 3, fromValidator: true as const, validatorCodeText: "0003",
+      markings: ["13:00", "19:00", "00:00", "00:00"] as TurnoCatalogEntryDto["markings"] };
+    const manifest: TurnoSelectionManifestDto = { selectionVersion: 2, mode: "EMPLOYEES", manifestId: "payroll", selectionDigest: "a".repeat(64),
+      expiresAt: new Date(Date.now() + 60000).toISOString(), context: request, formats: TURNO_EMPLOYEE_EXPORT_FORMATS,
+      rows: [row], omissions: [], blockers: [],
+      counts: { found: 1, selected: 1, includedEmployees: 1, includedCodes: 1, txt1Lines: 0, txt2Lines: 0, omitted: 0, blockers: 0 } };
+    const confirmed = confirmManifest(manifest, request);
+    const buildBytes = vi.spyOn(turnoDomain, "renderTurnoTxt");
+    try {
+      const html = renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
+        manifest: confirmed, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
+        syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {}, canActivateFile: () => true, finalizeCodes: async () => {}, files: {},
+      } }));
+      expect(html).toMatch(/<button[^>]+disabled[^>]*>Preparar cadastro em massa/);
+      expect(html).not.toMatch(/<button[^>]+disabled[^>]*>Preparar alteração de jornadas/);
+      expect(buildBytes).not.toHaveBeenCalled();
+      for (const format of confirmed.formats) expect(hasTurnoFileLines(confirmed, format)).toBe(expectedBytes(confirmed, format).length > 0);
+      expect(hasTurnoFileLines({ ...manifest, rows: [{ ...row, registration: "0;007" }] }, "VINCULOS")).toBe(false);
+      expect(new TextDecoder().decode(expectedBytes(confirmed, "VINCULOS"))).toBe("0007;0003\r\n");
+    } finally { buildBytes.mockRestore(); }
+  });
+
+  it("does not expose ready links or allow preparation after the exact deadline", () => {
+    const request: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }> = { selectionVersion: 2,
+      mode: "CATALOG", scope: "ALL", month: 12, year: 2026, sources: [], filters: emptyFilters(), codes: [1500] };
+    const manifest = catalogManifest(request);
+    const html = (expiresAt: string) => renderToStaticMarkup(createElement(ExportPreview, { disabled: false, canDefine: false, flow: {
+      manifest: { ...manifest, expiresAt }, period: "2026-12", people: [], confirmSync: false, setConfirmSync: () => {}, task: { busy: "" },
+      syncMissing: async () => {}, acceptOmissions: false, setAcceptOmissions: () => {}, prepareFile: async () => {},
+      canActivateFile: () => true, finalizeCodes: async () => {}, files: { CADASTRO: "blob:old" },
+    } }));
+    const expiry = Date.parse(manifest.expiresAt);
+    expect(isCurrentTurnoReview(manifest, expiry - 1)).toBe(true);
+    expect(isCurrentTurnoReview(manifest, expiry)).toBe(false);
+    expect(isCurrentTurnoReview({ expiresAt: "inválida" })).toBe(false);
+    expect(html(manifest.expiresAt)).toContain('href="blob:old"');
+    const expired = html(new Date(Date.now() - 1).toISOString());
+    expect(expired).not.toContain('href="blob:old"');
+    expect(expired).toMatch(/<button[^>]+disabled[^>]*>Preparar cadastro em massa/);
   });
 });

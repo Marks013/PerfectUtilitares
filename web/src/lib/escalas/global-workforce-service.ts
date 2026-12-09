@@ -10,7 +10,6 @@ import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import { parseFphi105Report } from "./fphi105";
 import { parseFpre129Report } from "./fpre129";
-import { discoverFpre136Branches } from "./fpre136";
 import { reviewFpre136JourneyCodes } from "./fpre136-journey-codes";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import {
@@ -24,7 +23,7 @@ import {
 } from "./global-workforce-domain";
 import { branchWorkforceClockId, validateBranchWorkforceShift, validateDefaultWorkforceShift } from "./global-workforce-shift-rules";
 import { applyEscalaWorkforceFpre136 } from "./global-workforce-team-import";
-import { type ImportOptions, previewEscalaImport } from "./import";
+import { type EscalaImportPreview, type ImportOptions, readFpre136WorkforceSource } from "./import";
 import { workforceShiftLoadCheck } from "./global-workforce-shift-load";
 import { ensureTurnoCatalogMarkings, findTurnoCatalogMarkings, getActiveTurnoCatalogEntry, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
@@ -511,7 +510,7 @@ const workforceImportCommandSchema = z.discriminatedUnion("action", [
   (command.action !== "IMPORT_APPLY" || command.confirmRemovals === undefined));
 type ImportCommand = z.output<typeof workforceImportCommandSchema>;
 
-function completeImportedEmployees(previews: Awaited<ReturnType<typeof previewEscalaImport>>[],
+function completeImportedEmployees(previews: EscalaImportPreview[],
   snapshot: EscalaWorkforceSnapshot, details: NonNullable<ImportCommand["employeeDetails"]>) {
   const existing = new Set(snapshot.people.map(person => person.employee.registration));
   const supplied = new Map(details.map(value => [employeeKey(value.branchCode, value.registration), value]));
@@ -562,17 +561,14 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
   const boundCompany = current.snapshot.sourceCompanyCode;
   const expectedCompany = boundCompany ?? command.sourceCompanyCode;
   if (expectedCompany === undefined) throw companyRequired();
-  const { branchCodes, companyCode } = discoverFpre136Branches(file);
+  const { branchCodes, companyCode, previewBranches } = readFpre136WorkforceSource(file);
   if (companyCode !== expectedCompany || command.sourceCompanyCode !== undefined && command.sourceCompanyCode !== expectedCompany) throw companyMismatch();
   const corrections = command.registrationCorrections;
   const registrationCorrections = new Map(corrections?.map(item => [item.line, item.registration]));
   const options: ImportOptions = {
     registrationCorrections, defaultWeeklyHours: 42, startDate: "", fpre136WorkforceEmployeeLimit: maxEscalaWorkforcePeople,
   };
-  const previews = await Promise.all(branchCodes.map(branchCode => {
-    const scoped = { ...options, branchCode };
-    return previewEscalaImport(file, "csv", scoped);
-  }));
+  const previews = previewBranches(options);
   const missingRegistrations = previews.flatMap(preview => (preview.replacement?.missingRegistrations ?? []).map(item => ({
     ...item, branchCode: preview.report?.branchCode,
   }))).sort((first, second) => first.line - second.line);

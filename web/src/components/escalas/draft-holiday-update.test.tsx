@@ -42,7 +42,7 @@ const workspace: EscalaWorkspace = {
 const impact = {
   municipality: "ICARAIMA", dates: [{ date: "2027-01-20", before: "NONE", after: "CLOSED" }], changedAssignments: 2,
   conflicts: [] as { date: string; reason: string }[],
-  calendar: [{ date: "2027-01-20", name: "Feriado municipal", state: "CLOSED" }], impactToken: "review-token",
+  calendar: [{ date: "2027-01-20", name: "Feriado municipal", state: "CLOSED" }], impactToken: "a".repeat(64),
 };
 const fetcher = vi.fn<typeof fetch>();
 const onApplied = vi.fn<(before: EscalaWorkspace, saved: EscalaWorkspace) => boolean>();
@@ -93,7 +93,7 @@ describe("atualização pontual de feriados no rascunho", () => {
     hooks.simulated = true;
     await openPreview();
     expect(renderToStaticMarkup(previewBody())).toContain("20/01/2027");
-    expect(renderToStaticMarkup(previewBody())).toContain("Feriado municipal");
+    expect(renderToStaticMarkup(previewBody())).toContain("<strong>20/01/2027 · Feriado municipal</strong>");
     expect(fetcher).toHaveBeenCalledWith("/api/escalas/feriados/rascunho", expect.objectContaining({
       method: "POST", body: JSON.stringify({ action: "PREVIEW", workspaceId: "plan", expectedRevision: 5 }),
     }));
@@ -104,9 +104,17 @@ describe("atualização pontual de feriados no rascunho", () => {
     button("Atualizar só os feriados")?.onClick?.();
     await vi.waitFor(() => expect(onApplied).toHaveBeenCalledExactlyOnceWith(workspace, { ...workspace, revision: 6 }));
     expect(fetcher).toHaveBeenLastCalledWith("/api/escalas/feriados/rascunho", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ action: "APPLY", workspaceId: "plan", expectedRevision: 5, impactToken: "review-token" }),
+      method: "POST", body: JSON.stringify({ action: "APPLY", workspaceId: "plan", expectedRevision: 5, impactToken: impact.impactToken }),
     }));
     expect(button("Atualizar só os feriados")).toBeUndefined();
+  });
+
+  it("shows an actionable error and never offers to apply a malformed preview", async () => {
+    hooks.simulated = true;
+    await openPreview({ ...impact, impactToken: "incomplete" });
+    expect(renderToStaticMarkup(previewBody())).toContain('tabindex="-1" role="alert">A prévia dos feriados veio incompleta. Confira novamente.');
+    expect(button("Atualizar só os feriados")).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("shows a protected conflict or a matching calendar without offering apply", async () => {

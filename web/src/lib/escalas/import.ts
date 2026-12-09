@@ -4,7 +4,7 @@ import { readSheet } from "read-excel-file/node";
 import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { EscalaError } from "./errors";
 import type { EscalaEmployee, EscalaShift, WeeklyHours } from "./types";
-import { isFpre136Text, isFpre136Rows, previewFpre136Rows } from "./fpre136";
+import { discoverFpre136Branches, isFpre136Text, isFpre136Rows, previewFpre136Rows } from "./fpre136";
 import type { ImportSyncMissingRegistration } from "./import-sync-contracts";
 
 export const ESCALA_IMPORT_TEMPLATE = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos\r\n0001;Nome completo;Reposição;Repositor;42;08:00-12:00 / 13:00-17:24;2020-01-01;\r\n";
@@ -148,26 +148,41 @@ function csvSourceLines(text: string, recordEnds: number[]) {
   });
 }
 
-export async function previewEscalaImport(buffer: Buffer, extension: "csv" | "xlsx", options: ImportOptions) {
-  let rows: unknown[][];
-  if (extension === "xlsx") {
-    validateXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
-    try { rows = await readSheet(buffer); }
-    catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler a planilha. Abra o arquivo, salve uma nova cópia em XLSX e envie novamente."); }
-  } else {
-    let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
-    catch (error) {
-      text = new TextDecoder("windows-1252").decode(buffer);
-      if (!isFpre136Text(text)) throw error;
-    }
-    text = text.replace(/^\uFEFF/, "");
-    const report = isFpre136Text(text);
-    const first = text.split(/\r?\n/, 1)[0];
-    const recordEnds: number[] = [];
-    rows = parse(text, { delimiter: report ? "," : first.includes(";") ? ";" : ",", bom: true, skip_empty_lines: true, max_record_size: 8192,
-      relax_column_count: report, on_record: (record, info) => { recordEnds.push(info.bytes); return record; } });
-    return previewEscalaRows(rows, { ...options, sourceLines: csvSourceLines(text, recordEnds) });
+function readEscalaCsv(buffer: Buffer, fpre136Only = false) {
+  let text: string;
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
+  catch (error) {
+    text = new TextDecoder("windows-1252").decode(buffer);
+    if (!fpre136Only && !isFpre136Text(text)) throw error;
   }
+  text = text.replace(/^\uFEFF/, "");
+  const report = isFpre136Text(text);
+  if (fpre136Only && !report) {
+    throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", "Envie o relatório completo FPRE136 em CSV.");
+  }
+  const first = text.split(/\r?\n/, 1)[0];
+  const recordEnds: number[] = [];
+  const rows: unknown[][] = parse(text, { delimiter: report ? "," : first.includes(";") ? ";" : ",", bom: true, skip_empty_lines: true,
+    max_record_size: 8192, relax_column_count: report, on_record: (record, info) => { recordEnds.push(info.bytes); return record; } });
+  return { rows, sourceLines: csvSourceLines(text, recordEnds) };
+}
+
+/** Reuse the same parsed records only in this request, retaining physical file line numbers. */
+export function readFpre136WorkforceSource(buffer: Buffer) {
+  const { rows, sourceLines } = readEscalaCsv(buffer, true);
+  const scope = discoverFpre136Branches(rows);
+  return { ...scope, previewBranches: (options: Omit<ImportOptions, "branchCode" | "sourceLines">) =>
+    scope.branchCodes.map(branchCode => previewEscalaRows(rows, { ...options, branchCode, sourceLines })) };
+}
+
+export async function previewEscalaImport(buffer: Buffer, extension: "csv" | "xlsx", options: ImportOptions) {
+  if (extension === "csv") {
+    const { rows, sourceLines } = readEscalaCsv(buffer);
+    return previewEscalaRows(rows, { ...options, sourceLines });
+  }
+  validateXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
+  let rows: unknown[][];
+  try { rows = await readSheet(buffer); }
+  catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler a planilha. Abra o arquivo, salve uma nova cópia em XLSX e envie novamente."); }
   return previewEscalaRows(rows, options);
 }

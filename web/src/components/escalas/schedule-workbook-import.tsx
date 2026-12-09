@@ -13,6 +13,7 @@ import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
 
 type Props = {
@@ -488,7 +489,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
       <div className={styles.workbookFileRow}>
         <div className={styles.field}>
           <label className={styles.fieldLabel} htmlFor={fileId}>Planilha de folgas (.xlsx)</label>
-          <input id={fileId} type="file" className={`${controlClass} ${styles.workbookFile}`}
+          <input id={fileId} type="file" className={`${controlClass} ${importLayout.nativeFile}`}
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             aria-invalid={error?.fileProblem || undefined} aria-describedby={error?.fileProblem ? `${helpId} ${errorId}` : helpId}
             disabled={disabled || busy} onChange={event => {
@@ -508,6 +509,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied }: Props
         </div>
         {!absenceReview && checkButton}
       </div>
+      {file && <p className={importLayout.selectedFileName} aria-hidden="true">Selecionado: <bdi>{file.name}</bdi></p>}
       {disabled && <p className={styles.muted}>Salve ou descarte as mudanças abertas antes de importar.</p>}
       {pending && <p className={styles.feedbackText} role="status">{pending === "APPLY" ? "Aplicando ao rascunho…" : "Conferindo a planilha…"}</p>}
       {error && <WorkbookError id={errorId} {...error} />}

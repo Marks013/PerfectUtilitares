@@ -104,12 +104,14 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("exact shift selections and HTTP files", () => {
-  it("lists an unchanged payroll link separately and only sends the changed work clock, ignoring OFF and FE", async () => {
+  it("lists an unchanged payroll link separately, ignoring OFF, FE and WORK outside the employee's validity", async () => {
     const source = state.sources.get("w1")?.input as EscalaInput;
     source.employees[0].shiftIds = ["s2"];
+    source.employees[0].activeFrom = "2026-12-14";
     source.employees[0].sourceSchedule = { report: "FPRE136", code: "305", description: "Horário atual",
-      weekday: "07:00-11:00", saturday: "00:00-00:00" };
+      weekday: "07:00-11:00", saturday: "12:00-16:00" };
     source.assignments = [
+      { employeeId: "e1", date: "2026-12-12", kind: "WORK", shiftId: "s2" },
       { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "s2" },
       { employeeId: "e1", date: "2026-12-19", kind: "OFF" },
       { employeeId: "e1", date: "2026-12-25", kind: "HOLIDAY" },
@@ -759,14 +761,26 @@ describe("exact shift selections and HTTP files", () => {
     base.filters.sectors = [{ workspaceId: "w2", value: "A" }];
     await expect(createTurnoSelectionManifest(state.actor, base)).rejects.toMatchObject({ status: 400 });
   });
-  it("diagnoses every duplicate registration and blocks both files, even with omission acceptance", async () => {
+  it("blocks all formats when a duplicate registration spans changed and unchanged rows", async () => {
+    const source = state.sources.get("w1")?.input as EscalaInput;
+    source.employees[0].sourceSchedule = { report: "FPRE136", code: "1500", description: "Sem troca",
+      weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
     state.sources.set("w2", { input: input("02"), revision: 1 });
     const value = request(); value.sources.push({ workspaceId: "w2", revision: 1 });
-    value.members = [value.members[0], { workspaceId: "w2", employeeId: "e1", localShiftId: "s1" }];
+    value.members.push({ workspaceId: "w2", employeeId: "e1", localShiftId: "s1" });
     const manifest = await createTurnoSelectionManifest(state.actor, value);
-    expect(manifest.rows).toEqual([]); expect(manifest.blockers[0].members).toHaveLength(2);
-    expect(manifest.omissions).toHaveLength(2); expect(manifest.counts.txt1Lines).toBe(0);
-    for (const format of ["TXT1", "TXT2"]) expect((await download(manifest.manifestId, format, true)).status).toBe(409);
+    expect(confirmManifest(manifest, value)).toMatchObject({ rows: [{ workspaceId: "w1", employeeId: "e2" }], unchanged: [],
+      blockers: [{ reason: "DUPLICATE_REGISTRATION", members: [
+        { workspaceId: "w1", employeeId: "e1" }, { workspaceId: "w2", employeeId: "e1" },
+      ] }], omissions: [
+        { workspaceId: "w1", employeeId: "e1", reason: "DUPLICATE_REGISTRATION" },
+        { workspaceId: "w2", employeeId: "e1", reason: "DUPLICATE_REGISTRATION" },
+      ] });
+    for (const format of ["CADASTRO", "VINCULOS", "TXT1", "TXT2"]) {
+      const response = await download(manifest.manifestId, format, true);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "TURNO_EXPORT_BLOCKED" } });
+    }
   });
   it("requires explicit variants, preserves excluded TIMED people, and never omits unselected people", async () => {
     const source = state.sources.get("w1")?.input as EscalaInput; source.employees[0].shiftIds.push("s2"); source.employees[1].planningEnabled = false;
