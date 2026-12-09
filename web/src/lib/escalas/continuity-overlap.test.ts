@@ -7,6 +7,7 @@ import { escalaInputSchema } from "./schema";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { preserveManualAbsences } from "./manual-absence";
 import { assertEscalaProtectedAssignments } from "./operational-input-policy";
+import { manualCatalogShift, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 
 function fixture() {
   const input = newInput("08", "Filial sintética", "2026-11", 40);
@@ -14,6 +15,23 @@ function fixture() {
   return input;
 }
 describe("published overlap preservation", () => {
+  it("keeps a clock referenced only by a dated manual choice before the first monthly calculation", () => {
+    const input = fixture();
+    const person = input.employees[0];
+    person.activeFrom = "2026-01-01";
+    person.scheduleMode = "TIMED";
+    const selection = { catalogCode: 1500, shiftId: "plan-inherited", markings: ["07:00", "11:00", "12:00", "16:00"] as const,
+      effectiveFrom: "2026-11-15", effectiveUntil: "2026-11-30" };
+    person.manualShiftOverrides = [selection];
+    input.shifts.push({ ...manualCatalogShift(selection), id: "plan-unreferenced" });
+    const prepared = materializeManualShiftOverrides(input);
+    const checked = publishedPlanningContext(prepared, []);
+    expect(checked.shifts.map(s => s.id)).toContain(selection.shiftId);
+    expect(checked.shifts.map(s => s.id)).not.toContain("plan-unreferenced");
+    expect(checked.employees[0].manualShiftByDate?.["2026-11-15"]).toBe(selection.shiftId);
+    expect(escalaInputSchema.safeParse(checked).success).toBe(true);
+  });
+
   it("does not blame the current proposal for an inconsistent sequence entirely in the future", () => {
     const input = fixture(); input.employees[0].scheduleMode = "MISSING"; input.employees[0].shiftIds = []; input.shifts = [];
     input.employees[0].planningFuture = [7, 8, 9, 10, 11, 12, 13].map(day => ({ employeeId: "e", date: "2026-12-" + String(day).padStart(2, "0"), kind: "DUTY" }));

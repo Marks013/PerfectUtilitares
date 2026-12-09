@@ -25,11 +25,12 @@ function fixture(): EscalaWorkspace {
 }
 
 function render(options: { workspace?: EscalaWorkspace; dirty?: boolean; busy?: boolean; outdated?: boolean;
-  candidatePending?: boolean; canUseCandidate?: boolean; anonymous?: boolean; access?: EscalaClientAccess } = {}) {
+  candidatePending?: boolean; canUseCandidate?: boolean; anonymous?: boolean; access?: EscalaClientAccess;
+  view?: "files" | "review" } = {}) {
   const workspace = options.workspace ?? fixture();
   const publication = <Publication workspace={workspace} validation={workspace.validation}
     dirty={options.dirty ?? false} busy={options.busy ?? false} outdated={options.outdated ?? false}
-    onPublish={vi.fn()} onReopen={vi.fn()} candidatePending={options.candidatePending}
+    view={options.view} onPublish={vi.fn()} onReopen={vi.fn()} candidatePending={options.candidatePending}
     canUseCandidate={options.canUseCandidate} onUseCandidate={vi.fn()} />;
   return options.anonymous || options.access
     ? renderToStaticMarkup(<EscalaAccessProvider value={options.access ?? null}>{publication}</EscalaAccessProvider>)
@@ -41,6 +42,59 @@ function approval(html: string) {
   expect(portion).toBeTruthy();
   return portion;
 }
+
+describe("dedicated publication views", () => {
+  it("shows only downloads and their options in Arquivos", () => {
+    const html = render({ view: "files" });
+    expect(html).toContain(">Baixar escala</h2>");
+    expect(html).toContain("Conteúdo do PDF e XLSX");
+    expect(html).toContain(">Gerar PDF<");
+    expect(html).toContain(">Gerar XLSX<");
+    expect(html).not.toContain("Aprovação interna (opcional)");
+    expect(html).not.toContain(">Publicar proposta<");
+    expect(html).not.toContain(">Reabrir como rascunho<");
+  });
+
+  it("shows the draft revision and its confirmation directly in Conferência", () => {
+    const html = render({ view: "review", candidatePending: true, canUseCandidate: true });
+    expect(html).toContain(">Conferência</h2>");
+    expect(html).toContain("revisão salva 4");
+    expect(html).toContain(">Aprovação interna (opcional)</h3>");
+    expect(html).not.toContain("<details");
+    expect(html).toContain("Conferi esta revisão da filial 08");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
+    expect(html).not.toContain("Conteúdo do PDF e XLSX");
+    expect(html).not.toContain(">Gerar PDF<");
+    expect(html).not.toContain(">Gerar XLSX<");
+    expect(html).not.toContain(">Usar proposta na grade<");
+  });
+
+  it("respects branch-scoped download and approval permissions in both views", () => {
+    const access: EscalaClientAccess = {
+      channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+      branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.read", "export.schedule.pdf"] }],
+    };
+    const files = render({ view: "files", access });
+    expect(files).toContain(">Gerar PDF<");
+    expect(files).not.toContain(">Gerar XLSX<");
+    expect(render({ view: "files", access: { ...access, branches: [] } })).not.toContain(">Gerar PDF<");
+    const review = render({ view: "review", access });
+    expect(review).toContain("Rascunho não publicado.");
+    expect(review).not.toContain(">Publicar proposta<");
+  });
+
+  it("requires confirmation and authorization to reopen a published revision in Conferência", () => {
+    const workspace = { ...fixture(), status: "PUBLISHED" as const };
+    const review = render({ workspace, view: "review" });
+    expect(review).toContain("Quero reabrir a revisão 4 da filial 08 como rascunho");
+    expect(review).toMatch(/<button[^>]*disabled=""[^>]*>Reabrir como rascunho<\/button>/);
+    expect(review).not.toContain(">Publicar proposta<");
+    expect(render({ workspace, view: "files" })).not.toContain(">Reabrir como rascunho<");
+    const anonymous = render({ workspace, view: "review", anonymous: true });
+    expect(anonymous).toContain("Revisão publicada e preservada.");
+    expect(anonymous).not.toContain(">Reabrir como rascunho<");
+  });
+});
 
 describe("internal publication UI preserves permissions and explicit review", () => {
   it("allows the approver to review but never publishes before explicit revision acknowledgement", () => {

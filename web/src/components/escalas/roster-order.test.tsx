@@ -74,9 +74,9 @@ function fixture() {
   return input;
 }
 
-function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest", order?: EscalaDisplayOrder) {
+function render(input: EscalaInput, mode: "rest" | "hours" | "both" = "rest", order?: EscalaDisplayOrder, hoursDate?: string) {
   state.textState = 0;
-  const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} mode={mode} order={order} onOrderChange={vi.fn()} review={state.review} />);
+  const html = renderToStaticMarkup(<Roster input={input} validation={null} disabled={false} canUnlock onChange={vi.fn()} mode={mode} order={order} hoursDate={hoursDate} onOrderChange={vi.fn()} review={state.review} />);
   const monthly = html.slice(html.indexOf("<tbody>"), html.indexOf("</tbody>"));
   const names = [...monthly.matchAll(/<th scope="row"[^>]*><span[^>]*>[^<]+? - ([^<]+)<\/span>/g)].map(match => match[1]);
   return { html, monthly, names };
@@ -96,6 +96,24 @@ function multiPageFixture() {
 }
 
 describe("monthly roster presentation order", () => {
+  it("shows an outbound training day instead of a local work shift, without hiding the adjacent rest", () => {
+    const input = fixture();
+    input.trainingTransfers = [{
+      id: "training", direction: "OUTBOUND", employeeId: "4", employeeName: "Bia Manhã", registration: "4",
+      peerBranchCode: "07", peerWorkspaceId: "peer", startDate: "2026-12-01", endDate: "2026-12-02",
+      days: [{ date: "2026-12-01", kind: "WORK", clockLabel: "08:00–18:24", paidMinutes: 504 },
+        { date: "2026-12-02", kind: "OFF" }],
+    }];
+    const row = (date: string) => render(input, "hours", undefined, date).monthly.split("<tr").find(line => line.includes('title="Bia Manhã"'));
+    const away = row("2026-12-01");
+    expect(away).toContain("Em treinamento na filial 07");
+    expect(away).not.toContain("08:00");
+    expect(away).not.toContain("<button");
+    const off = row("2026-12-02");
+    expect(off).toContain("Folga");
+    expect(off).not.toContain("<button");
+  });
+
   it("does not build shift summary rows before the disclosure is opened", () => {
     const { html } = render(fixture());
     expect(html).toContain(">Turnos utilizados na escala</summary>");

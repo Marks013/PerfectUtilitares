@@ -36,11 +36,7 @@ async function selectStep(page: Page, step: "generate" | "files") {
   await openEscalasArea(page, step);
 }
 async function selectAdjustments(page: Page) {
-  const navigation = page.getByRole("navigation", { name: "Áreas do planejamento", exact: true });
-  if (!await navigation.isVisible()) {
-    await page.getByText("Conferências e configurações", { exact: true }).click();
-  }
-  await navigation.getByRole("button", { name: "Configurações da filial", exact: true }).click();
+  await openEscalasArea(page, "adjustments");
 }
 async function open(page: Page, workspace: EscalaWorkspace, step: "generate" | "files" = "generate") {
   await page.goto("/escala");

@@ -30,7 +30,7 @@ export function useApprovedPolicies(branchCode: string, startDate: string, endDa
   return { policies: state.key === key ? state.policies : [], loading: enabled && (state.key !== key || state.loading), error: state.key === key ? state.error : "", refresh: () => setRetry(value => value + 1) };
 }
 
-export function CreateApprovedPlan({ disabled, createMonth }: { disabled: boolean; createMonth: CreateMonth }) {
+export function CreateApprovedPlan({ disabled, createMonth, embedded = false }: { disabled: boolean; createMonth: CreateMonth; embedded?: boolean }) {
   const access = useEscalaClientAccess();
   const branches = access?.branches.filter(branch => branch.capabilities.includes("workspace.create") && branch.capabilities.includes("workspace.read")) ?? [];
   const [branchChoice, setBranch] = useState("");
@@ -43,9 +43,7 @@ export function CreateApprovedPlan({ disabled, createMonth }: { disabled: boolea
   const available = policies.policies.filter(policy => !policy.revokedAt);
   const selection = available.find(policy => policy.id === selected) ?? available[0];
   const ready = !disabled && !policies.loading && Boolean(branchCode && period);
-  return <details className={styles.disclosure}>
-    <summary className={styles.disclosureTrigger}>Criar planejamento</summary>
-    <form className={styles.stackSmall} onSubmit={event => {
+  const form = <form className={styles.stackSmall} onSubmit={event => {
       event.preventDefault();
       if (!ready) return;
       createMonth(branchCode, month, { periodMode, ...(selection ? { approvedPolicyVersionId: selection.id } : {}) });
@@ -61,7 +59,10 @@ export function CreateApprovedPlan({ disabled, createMonth }: { disabled: boolea
       {policies.error && <p role="alert" className={styles.errorText}>{policies.error}</p>}
       {!policies.loading && !policies.error && branchCode && !selection && <p role="status">A configuração anterior da filial será verificada ao abrir o rascunho.</p>}
       <div className={styles.actions}><button type="submit" className={primaryClass} disabled={!ready}>{selection ? "Criar com esta equipe" : "Criar ou abrir rascunho"}</button><button type="button" className={buttonClass} disabled={disabled || policies.loading || !branchCode} onClick={policies.refresh}>Consultar novamente</button></div>
-    </form>
+    </form>;
+  return embedded ? form : <details className={styles.disclosure}>
+    <summary className={styles.disclosureTrigger}>Criar planejamento</summary>
+    {form}
   </details>;
 }
 

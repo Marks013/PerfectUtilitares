@@ -72,11 +72,14 @@ function ApprovalBlockers({ issues, workspace }: {
   </div>;
 }
 
-export function Publication({ workspace, validation, dirty, busy, outdated: draftOutdated = false, mode, order, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate }: {
+export function Publication({ workspace, validation, dirty, busy, outdated: draftOutdated = false, view, mode, order, onModeChange, onPublish, onReopen, onRegenerate, onPrepare, isCurrent, candidatePending = false, canUseCandidate = false, onUseCandidate, workforceUpdateInWorkspace = false, onExportStateChange }: {
   workspace: EscalaWorkspace; validation: EscalaValidation | null; dirty: boolean; busy: boolean; outdated?: boolean; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void;
+  view?: "files" | "review";
   order?: EscalaDisplayOrder;
   onPublish: () => void; onReopen?: () => void; onRegenerate?: () => void; onPrepare?: () => Promise<EscalaWorkspace | null>; isCurrent?: (workspace: EscalaWorkspace) => boolean;
   candidatePending?: boolean; canUseCandidate?: boolean; onUseCandidate?: () => void;
+  workforceUpdateInWorkspace?: boolean;
+  onExportStateChange?: (request: symbol, active: boolean) => void;
 }) {
   const hoursOnly = workspace.input.generationMode === "HOURS_ONLY";
   const referencesOnly = isHoursReferenceOnly(workspace.input);
@@ -110,13 +113,19 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   const [exporting, setExporting] = useState<Format | null>(null);
   const [files, setFiles] = useState<Partial<Record<Format, FileState>>>({});
   const urls = useRef(new Set<string>());
+  const mounted = useRef(false);
   const [error, setError] = useState("");
   const inFlight = useRef(false);
   const latest = useRef({ workspace, dirty, outdated, needsSync, selectedMode, order, access });
   latest.current = { workspace, dirty, outdated, needsSync, selectedMode, order, access };
   useEffect(() => {
+    mounted.current = true;
     const owned = urls.current;
-    return () => { owned.forEach(url => { URL.revokeObjectURL(url); }); owned.clear(); };
+    return () => {
+      mounted.current = false;
+      owned.forEach(url => { URL.revokeObjectURL(url); });
+      owned.clear();
+    };
   }, []);
   const hasReferences = hasHourReferences(workspace.input);
   const unavailable = busy || needsSync || Boolean(exporting) || (hoursOnly ? !hasReferences : !hasAssignments);
@@ -149,10 +158,13 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
 
   async function prepare(format: Format) {
     if (!canDownload(format) || exportBlocked(format) || inFlight.current) return;
+    const request = Symbol();
     inFlight.current = true; setExporting(format); setError("");
+    onExportStateChange?.(request, true);
     const capturedMode = selectedMode;
     try {
       const snapshot = published ? workspace : onPrepare ? await onPrepare() : dirty ? null : workspace;
+      if (!mounted.current) return;
       if (!snapshot) throw new Error("O rascunho ainda não foi salvo. Use Tentar salvar e gere o arquivo após a confirmação.");
       if (snapshot.status === "DRAFT" && snapshot.workforce?.needsSync) throw new Error("Use “Atualizar somente o necessário” antes de gerar arquivos.");
       if (snapshot.input.branchCode !== branchCode || !canDisplayEscalaAction(latest.current.access, `export.schedule.${format}`, branchCode)) throw new Error("A filial ou o acesso mudou. Confira a revisão antes de gerar o arquivo.");
@@ -171,6 +183,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       const type = response.headers.get("content-type") ?? "";
       if (!(format === "pdf" ? type.includes("application/pdf") : type.includes("spreadsheetml"))) throw new Error("O servidor não retornou o formato solicitado. Tente gerar o arquivo novamente.");
       const blob = await response.blob();
+      if (!mounted.current) return;
       if (!blob.size) throw new Error("O arquivo retornou vazio. Seus dados foram preservados; tente novamente.");
       const current = latest.current;
       if ((isCurrent ? !isCurrent(snapshot) : current.workspace.id !== snapshot.id || current.workspace.revision !== snapshot.revision || current.dirty)
@@ -183,21 +196,23 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       const filename = "escala-" + snapshot.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "-") + "-" + period + "-r" + snapshot.revision + "-" + capturedMode + (draftForReview ? "-rascunho" : "") + "." + format;
       setFiles(previous => ({ ...previous, [format]: { url, filename, workspaceId: snapshot.id, revision: snapshot.revision, mode: capturedMode, order, draftForReview } }));
     } catch (cause) {
+      if (!mounted.current) return;
       setError(cause instanceof TypeError
         ? "A conexão caiu durante a geração. Confira a internet e tente novamente."
         : cause instanceof Error && cause.name !== "TimeoutError" ? cause.message
           : "A geração demorou mais que o esperado. O rascunho foi preservado. Tente novamente.");
     }
-    finally { inFlight.current = false; setExporting(null); }
+    finally {
+      inFlight.current = false;
+      onExportStateChange?.(request, false);
+      if (mounted.current) setExporting(null);
+    }
   }
 
-  return <section className={panelClass} aria-labelledby="escala-publication-title">
-    <div><h2 id="escala-publication-title" className={styles.sectionTitle}>Arquivos do planejamento</h2><p className={styles.subtitle}>Filial {workspace.input.branchCode} · {isPayrollPeriod(workspace.input)
-      ? `${displayDate(workspace.input.startDate)} a ${displayDate(workspace.input.endDate)}` : workspace.input.visibleMonth ?? workspace.input.startDate} · revisão salva {workspace.revision} · {CONTENT[selectedMode]}</p>
-      {order && <p className={styles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>}
-    </div>
+  const fileControls = view !== "review" && <>
     <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
-      ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
+      ? workforceUpdateInWorkspace ? "Os arquivos serão liberados após a atualização da equipe."
+        : <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : WORKFORCE_UPDATE_REQUIRES_ACCESS)
       : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
@@ -228,8 +243,8 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
     {exporting && <ProcessingBar label={"Preparando " + exporting.toUpperCase() + " da revisão correta"} />}
     <p role="status" aria-live="polite" className="sr-only">{exporting ? "Arquivo em processamento" : allowedFormats.some(format => isDownloadCurrent(files[format], format)) ? "Arquivo pronto para baixar" : ""}</p>
     {error && <p role="alert" className={styles.errorText}>{error}</p>}
-    {canReview ? <details>
-      <summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>
+  </>;
+  const reviewControls = view !== "files" && canReview && <>
       {!published && <p className="text-sm">O salvamento automático não publica. A aprovação exige revisão conferida e perfil autorizado.</p>}
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
       {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
@@ -241,6 +256,25 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
         <Check label={"Conferi esta revisão da filial " + branchCode} checked={confirmed} disabled={!ready} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby={["escala-publication-guidance", blockers.length && "escala-publication-blockers", estimates.length && "escala-publication-estimates"].filter(Boolean).join(" ")} disabled={!ready || !confirmed} onClick={() => { if (ready && confirmed) onPublish(); }}>Publicar proposta</button>
       </>}
-    </details> : <p className={styles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>}
+  </>;
+  const title = view === "files" ? "Baixar escala" : view === "review" ? "Conferência" : "Arquivos do planejamento";
+  const titleId = view ? `escala-publication-${view}-title` : "escala-publication-title";
+  const period = isPayrollPeriod(workspace.input)
+    ? `${displayDate(workspace.input.startDate)} a ${displayDate(workspace.input.endDate)}` : workspace.input.visibleMonth ?? workspace.input.startDate;
+
+  return <section className={panelClass} aria-labelledby={titleId}>
+    <div>
+      <h2 id={titleId} className={styles.sectionTitle}>{title}</h2>
+      <p className={styles.subtitle}>Filial {branchCode} · {period} · revisão salva {workspace.revision}{view !== "review" && ` · ${CONTENT[selectedMode]}`}</p>
+      {view !== "review" && order && <p className={styles.muted}>Ordenação das linhas: {order === "name" ? "setor e nome" : "setor, cargo, horário e nome"}.</p>}
+    </div>
+    {fileControls}
+    {view !== "files" && (canReview ? (view === "review"
+      ? <div className={styles.stackSmall}>
+        <h3 className="font-semibold">Aprovação interna (opcional)</h3>
+        {reviewControls}
+      </div>
+      : <details><summary className={styles.disclosureTrigger}>Aprovação interna (opcional)</summary>{reviewControls}</details>)
+      : <p className={styles.muted}>{published ? "Revisão publicada e preservada." : "Rascunho não publicado."}</p>)}
   </section>;
 }

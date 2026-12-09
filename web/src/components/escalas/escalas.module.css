@@ -14,9 +14,55 @@
 .sectionTitle { min-inline-size: 0; margin: 0; font-size: 1.125rem; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 .moduleHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .areaTitle { margin: 0; font-size: clamp(1.45rem, 2.7vw, 2.25rem); font-weight: 740; line-height: 1.15; }
+.planningBar {
+  min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .375rem .75rem;
+  padding: .375rem .75rem;
+  border: 1px solid var(--app-border);
+  border-radius: .75rem;
+  background: var(--app-surface);
+}
+.planningContext {
+  flex: 1 1 20rem;
+  min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .125rem .625rem;
+  color: var(--app-muted);
+  font-size: .875rem;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.planningContext p { margin: 0; }
+.planningContext strong { color: var(--app-fg); }
+.planningChoices { min-inline-size: 0; display: flex; flex-wrap: wrap; gap: .375rem; }
+.planningChoices .button[aria-pressed="true"] {
+  border-color: var(--app-action-blue);
+  background: var(--app-input);
+  box-shadow: inset 0 -2px 0 var(--app-action-blue);
+}
+.areaHeading { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; }
+.areaHeading h2 { min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+.sectionList { min-inline-size: 0; display: grid; gap: 1.25rem; }
+.sectionList > section { min-inline-size: 0; display: grid; gap: .625rem; }
+.sectionList > section + section { padding-block-start: 1rem; border-block-start: 1px solid var(--app-border); }
+.sectionList h3 { min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
 .navigationFrame { min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding-block: .375rem; border-block: 1px solid var(--app-border); }
+.mobileSectionPicker { flex: 1 1 16rem; min-inline-size: 0; display: grid; gap: .375rem; font-size: .875rem; font-weight: 650; }
+.mobileSectionPicker select { min-inline-size: 0; inline-size: 100%; min-block-size: 2.75rem; box-sizing: border-box; }
+.desktopSectionPicker { display: none; }
+@media (min-width: 40rem) {
+  .mobileSectionPicker { display: none; }
+  .desktopSectionPicker { flex: 1 1 auto; min-inline-size: 0; display: block; }
+}
 .guidedNavigation { flex: 1 1 auto; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .125rem; }
-.guidedStep { flex: 0 0 auto; min-block-size: 2.75rem; padding-inline: clamp(.72rem, 2.2vw, 1.375rem); border-radius: .6rem; color: var(--app-fg); font-size: .9375rem; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.guidedStep { flex: 0 1 auto; min-inline-size: 0; min-block-size: 2.75rem; padding-inline: clamp(.72rem, 2.2vw, 1.375rem); border-radius: .6rem; color: var(--app-fg); font-size: .9375rem; font-weight: 650; overflow-wrap: anywhere; cursor: pointer; }
 .guidedStep:hover { background: var(--app-surface-strong); }
 .guidedStep[aria-current="step"] { background: var(--app-action-blue); color: var(--app-action-text); }
 .rosterToolbar { min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem; align-items: end; }

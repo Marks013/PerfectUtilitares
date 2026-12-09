@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EscalaTrainingTransfer } from "@/lib/escalas/types";
 import { TrainingRosterNotice } from "./training-roster-notice";
+import { trainingDayChanges } from "./training-transfer-management";
 import { startTrainingRequest, TrainingPreviewSummary, WorkforceTrainingPreview } from "./workforce-training-preview";
-import { cancelTrainingTransfer, confirmTrainingTransfer, previewTrainingTransfer } from "./workforce-training-preview-client";
+import { cancelTrainingTransfer, confirmTrainingTransfer, lookupTrainingTransfer, previewTrainingChanges,
+  previewTrainingTransfer, updateTrainingChanges, type TrainingEditableDay } from "./workforce-training-preview-client";
 import { newInput } from "./workspace-model";
 
 const command = { branchCode: "07", registration: "0003", destinationBranchCode: "02",
@@ -42,7 +44,7 @@ describe("ciclo da solicitação ao trocar de ficha", () => {
     expect(calls.onTrainingStatus).not.toHaveBeenCalled();
   });
 
-  it.each(["confirm", "cancel"] as const)("mantém a mutação %s e entrega o recibo fora da ficha desmontada", async phase => {
+  it.each(["confirm", "cancel", "update"] as const)("mantém a mutação %s e entrega o recibo fora da ficha desmontada", async phase => {
     const receipt = { transferId: "transfer-sintetica", updatedDrafts: 2 };
     const pending = delayedResult<typeof receipt>();
     const calls = requestCallbacks();
@@ -224,6 +226,53 @@ describe("conferência de realocação para treinamento", () => {
   });
 });
 
+describe("gestão de uma realocação existente", () => {
+  const transferId = "transfer-sintetica";
+  const selection = { ...command, transferId };
+  const days: TrainingEditableDay[] = [
+    { date: "2026-12-29", kind: "WORK", currentShiftId: "a", shifts: [{ id: "a", label: "Atual" }, { id: "b", label: "Outro" }] },
+    { date: "2026-12-30", kind: "OFF", shifts: [{ id: "c", label: "Válido para a data" }] },
+  ];
+
+  it("envia uma troca de horário ou dois dias complementares, sem aceitar opções fora da conferência", () => {
+    expect(trainingDayChanges(days, "shift", days[0].date, "", "b")).toEqual([{ date: days[0].date, kind: "WORK", shiftId: "b" }]);
+    expect(trainingDayChanges(days, "shift", days[0].date, "", "a")).toEqual([]);
+    expect(trainingDayChanges(days, "rest", days[0].date, days[1].date, "b")).toEqual([]);
+    expect(trainingDayChanges(days, "rest", days[0].date, days[1].date, "c")).toEqual([
+      { date: days[0].date, kind: "OFF" }, { date: days[1].date, kind: "WORK", shiftId: "c" },
+    ]);
+  });
+
+  it("usa o segmento local só na consulta e a vigência integral na conferência e na gravação", async () => {
+    const fullPreview = { ...preview, endDate: "2027-01-04", returnDate: "2027-01-05", cancelTransferId: transferId, cancellationToken: "undo", editableDays: days };
+    const changes = trainingDayChanges(days, "shift", days[0].date, "", "b");
+    const request = vi.fn()
+      .mockResolvedValueOnce(Response.json(fullPreview))
+      .mockResolvedValueOnce(Response.json({ ...fullPreview, updateToken: "apply" }))
+      .mockResolvedValueOnce(Response.json({ transferId, updatedDrafts: 3 }));
+    vi.stubGlobal("fetch", request);
+    const signal = new AbortController().signal;
+    const result = await lookupTrainingTransfer(selection, signal);
+    const integral = { ...selection, endDate: result.endDate };
+    const proposed = await previewTrainingChanges(integral, changes, signal);
+    expect(proposed.updateToken).toBe("apply");
+    await expect(updateTrainingChanges(integral, changes, "apply", signal)).resolves.toEqual({ transferId, updatedDrafts: 3 });
+    expect(request.mock.calls.map(call => JSON.parse(String(call[1].body)))).toEqual([
+      { ...selection, action: "LOOKUP" }, { ...integral, changes },
+      { ...integral, changes, action: "UPDATE", confirmationToken: "apply" },
+    ]);
+  });
+
+  it("recusa detalhes ou recibos pertencentes a outro vínculo", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...preview, cancelTransferId: "outro" }))
+      .mockResolvedValueOnce(Response.json({ transferId: "outro", updatedDrafts: 2 })));
+    const signal = new AbortController().signal;
+    await expect(lookupTrainingTransfer(selection, signal)).rejects.toThrow("não corresponde");
+    await expect(updateTrainingChanges(selection, [], "apply", signal)).rejects.toThrow("Não foi possível verificar");
+  });
+});
+
 describe("avisos de treinamento na grade", () => {
   const days: EscalaTrainingTransfer["days"] = [
     { date: "2026-12-30", kind: "OFF" },
@@ -234,7 +283,7 @@ describe("avisos de treinamento na grade", () => {
 
   it.each([
     { direction: "OUTBOUND", label: "Enviado para treinamento", branchCode: "07", peerBranchCode: "02" },
-    { direction: "INBOUND", label: "Recebido para treinamento", branchCode: "02", peerBranchCode: "07" },
+    { direction: "INBOUND", label: "Em treinamento nesta filial", branchCode: "02", peerBranchCode: "07" },
   ] as const)("mostra o vínculo $direction sem oferecer edição nem cancelamento", ({ direction, label, branchCode, peerBranchCode }) => {
     const input = { ...newInput(branchCode, "Filial sintética", "2026-12", 42), trainingTransfers: [{
       id: "transfer", direction, peerBranchCode, peerWorkspaceId: "privado-workspace", employeeId: "person",
@@ -243,7 +292,20 @@ describe("avisos de treinamento na grade", () => {
     const html = renderToStaticMarkup(<TrainingRosterNotice input={input} />);
     expect(html).toContain(label);
     expect(html).toContain("Filial de origem: 07.");
-    expect(html).toContain("Filial de destino: 02.");
+    if (direction === "INBOUND") {
+      const [visible, disclosure] = html.split("<details", 2);
+      expect(visible).toContain('aria-label="Pessoas em treinamento nesta filial"');
+      expect(visible).toContain("<strong>Pessoa sintética</strong> · matrícula 0003");
+      expect(visible).toContain("Filial de origem: 07.");
+      expect(visible).toContain('dateTime="2026-12-29">29/12/2026</time>');
+      expect(visible).toContain('dateTime="2027-01-01">01/01/2027</time>');
+      expect(visible).not.toContain("08:00–17:24");
+      expect(disclosure?.split(">", 1)[0]).not.toMatch(/\bopen\b/);
+      expect(disclosure).toContain("Dias e horários de treinamento de Pessoa sintética");
+    } else {
+      expect(html).toContain("Filial de destino: 02.");
+      expect(html).not.toContain("Em treinamento nesta filial");
+    }
     expect(html).toContain("29/12/2026</time> · Treinamento");
     expect(html).toContain("30/12/2026</time> · Folga");
     expect(html.indexOf("29/12/2026</time> · Treinamento")).toBeLessThan(html.indexOf("30/12/2026</time> · Folga"));
@@ -252,6 +314,10 @@ describe("avisos de treinamento na grade", () => {
     expect(html).toContain("Trabalho sem horário fixo (ENC)");
     expect(html).toContain("somente para consulta");
     expect(html).not.toMatch(/Cancelar|privado-workspace|<button/);
+    const management = renderToStaticMarkup(<TrainingRosterNotice input={input} canManage />);
+    expect(management).toContain('aria-label="Gerenciar treinamento de Pessoa sintética"');
+    expect(management).not.toContain("Confirmar alterações");
+    expect(management).not.toContain("Confirmar que deseja desfazer");
   });
 
   it("não altera a apresentação da grade sem realocação", () => {

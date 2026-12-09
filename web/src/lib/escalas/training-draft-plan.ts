@@ -66,7 +66,7 @@ function reviewChronology(drafts: readonly TrainingDraft[], command: TrainingPre
 }
 
 /** Complete, immutable source marks are mirrored, never replaced by a second scheduling variable. */
-export function buildTrainingDraftPlan(id: string, command: TrainingPreviewCommand, drafts: readonly TrainingDraft[]) {
+export function buildTrainingDraftPlan(id: string, command: TrainingPreviewCommand, drafts: readonly TrainingDraft[], editingExisting = false) {
   const placement: TrainingPlacement = { id, registration: command.registration, fromBranchCode: command.branchCode,
     toBranchCode: command.destinationBranchCode, startDate: command.startDate, endDate: command.endDate };
   const edges = new Map<string, Edge>();
@@ -84,7 +84,9 @@ export function buildTrainingDraftPlan(id: string, command: TrainingPreviewComma
     const worker = origin.input.employees.find(person => person.registration === command.registration);
     if (!worker || !isEscalaPlanningParticipant(worker) || date < worker.activeFrom || worker.activeUntil && date > worker.activeUntil)
       return failure("A matrícula precisa estar incluída e vigente no rascunho de origem.", date);
-    if (origin.input.needsRegeneration) failure("Atualize o rascunho de origem antes de conferir o treinamento.", date);
+    // A stale grid cannot establish a new placement. An exact active pair can be
+    // edited once its actual saved marks are revalidated, without clearing this flag.
+    if (origin.input.needsRegeneration && !editingExisting) failure("Atualize o rascunho de origem antes de conferir o treinamento.", date);
     if ([origin, destination].some(row => row.input.trainingTransfers?.some(link => link.registration === command.registration
       && date >= link.startDate && date <= link.endDate))) failure("Já existe treinamento desta matrícula nessa data.", date);
     const assignment = byDay(origin.input, worker.id).get(date);

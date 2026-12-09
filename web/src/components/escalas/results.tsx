@@ -316,20 +316,20 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
   const reservations = validation.boundaryReservations ?? [];
   const employees = sortEmployees(input.employees.filter(isEscalaPlanningParticipant));
   const coverageCount = new Set([...diagnostics.coverageGroups.map(row => row.sector), ...emptySectors.map(row => row.sector)]).size;
-  const requestedView = section ?? selectedView ?? (errors.length ? "errors" : analytics && diagnostics.coverageGroups.length ? "coverage" : reviews.length ? "reviews" : information.length ? "information" : "errors");
+  const requestedView = section ?? selectedView ?? (errors.length ? "errors" : reviews.length ? "reviews" : analytics && diagnostics.coverageGroups.length ? "coverage" : information.length ? "information" : "errors");
   const view = requestedView === "coverage" && !analytics ? "errors" : requestedView;
   const notices = view === "errors" ? errors : view === "reviews" ? reviews : information;
   const menus = ([{ id: "errors", label: "Erros", count: errors.length }, { id: "reviews", label: "Avisos", count: reviews.length }, { id: "coverage", label: "Desfalques", count: coverageCount }, { id: "information", label: "Informações", count: information.length }] as const).filter(menu => analytics || menu.id !== "coverage");
   return <section className={panelClass} aria-labelledby="escala-validation-title">
-    <div className={styles.header}><h2 id="escala-validation-title" className={styles.sectionTitle}>Central de revisão</h2><span className={styles.muted}>{errors.length} erro(s) · {reviews.length} aviso(s)</span></div>
-    <p className="text-sm">{errors.length ? "Há impedimentos técnicos. Escolha uma ocorrência para conferir a correção sugerida." : "Nenhum impedimento técnico detectado. Avisos e estimativas ficam separados para consulta opcional."}</p>
+    <div className={styles.header}><h2 id="escala-validation-title" className={styles.sectionTitle}>Pendências e orientações</h2><span className={styles.muted}>{errors.length} erro(s) · {reviews.length} pendência(s)</span></div>
+    <p className="text-sm">{errors.length ? "Corrija os itens em Erros e confira a revisão novamente." : reviews.length ? "Confira as pendências desta revisão. A disponibilidade de publicação aparece em Publicação interna." : "Nenhum erro ou pendência encontrado nesta conferência."}</p>
     <RestDistributionSummary input={input} />
     <fieldset className={styles.reviewTabs}><legend className="sr-only">Tipo de revisão</legend>{menus.map(menu => <button type="button" key={menu.id} className={buttonClass} aria-pressed={view === menu.id} aria-controls="escala-review-content" onClick={() => { setView(menu.id); onSectionChange?.(menu.id); }}>{menu.label} ({menu.count})</button>)}</fieldset>
     <section id="escala-review-content" className={styles.reviewScroller} aria-label={(menus.find(menu => menu.id === view)?.label ?? "Revisão") + " da escala"}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to scroll the review region.
       tabIndex={0}>
       {view === "coverage" ? <CoverageGaps input={input} rows={diagnostics.coverageGroups} emptySectors={emptySectors} onResolve={onResolve} /> : <>
-        <h3 className="font-semibold">{view === "errors" ? "Exige correção (" + errors.length + ")" : view === "reviews" ? "Pode continuar com revisão (" + reviews.length + ")" : "Informações e limites de conferência (" + information.length + ")"}</h3>
+        <h3 className="font-semibold">{view === "errors" ? "Exige correção (" + errors.length + ")" : view === "reviews" ? "Pendências a conferir (" + reviews.length + ")" : "Informações desta revisão (" + information.length + ")"}</h3>
         {!notices.length && <p className={styles.muted}>Nenhuma ocorrência nesta categoria.</p>}
         <ul className={styles.coverageGapList}>{notices.map(notice => <ReviewNotice key={JSON.stringify([notice.code, notice.message, notice.employeeIds])} notice={notice} input={input} onResolve={onResolve} />)}</ul>
       </>}

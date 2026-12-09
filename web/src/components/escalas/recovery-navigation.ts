@@ -18,18 +18,25 @@ export function revealRecoveryElement(element: HTMLElement): void {
 }
 
 export function revealRecoveryTarget(target: ReviewTarget, document: Pick<Document, "getElementById">, context: EscalaRecoveryContext = {}): boolean {
+  const available = (id: string) => {
+    const element = document.getElementById(id);
+    for (let parent = element; parent; parent = parent.parentElement) {
+      if (parent.hidden || parent.inert) return null;
+    }
+    return element;
+  };
   const direct = target === "team" && context.employeeId ? "escala-employee-editor"
     : target === "roster" && context.employeeId && context.date ? "escala-day-editor"
     : target === "coverage" && context.start !== undefined ? "escala-coverage-timeline"
     : target === "intervals" ? "escala-short-meal" : "";
   if (direct) {
-    const destination = document.getElementById(direct);
+    const destination = available(direct);
     if (!destination) return false;
     revealRecoveryElement(destination);
     return true;
   }
   const preferred = target === "team" ? "escala-team-review" : target === "coverage" ? "escala-coverage-required" : "escala-" + target;
-  const element = document.getElementById(preferred) ?? document.getElementById("escala-" + target);
+  const element = available(preferred) ?? available("escala-" + target);
   if (!element) return false;
   revealRecoveryElement(element);
   return true;

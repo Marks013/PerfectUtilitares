@@ -26,6 +26,20 @@
   gap: .5rem;
 }
 
+.rosterFilterToggle, .rosterOptions {
+  grid-column: 1 / -1;
+}
+
+.rosterOptions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .625rem;
+}
+
+@media (max-width: 47.999rem) {
+  .rosterOptions[data-expanded="false"] { display: none; }
+}
+
 .rosterResults {
   display: flex;
   flex-wrap: wrap;
@@ -57,10 +71,12 @@
     display: flex;
     flex-wrap: wrap;
   }
-  .rosterFields > * {
+  .rosterFields > *, .rosterOptions > * {
     flex: 1 1 9rem;
   }
   .rosterFields > .rosterSearch {
     flex: 1.5 1 13.5rem;
   }
+  .rosterFields > .rosterFilterToggle { display: none; }
+  .rosterOptions { display: contents; }
 }

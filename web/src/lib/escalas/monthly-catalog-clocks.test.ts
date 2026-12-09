@@ -32,6 +32,20 @@ function fixture(month: string): EscalaInput {
 }
 
 describe("monthly catalog clock continuity", () => {
+  it("does not replace the continuing home clock with an exception on the last day of training", async () => {
+    const december = fixture("2026-12"), january = fixture("2027-01");
+    const end = { ...selection, catalogCode: 1601, shiftId: "catalog-1601",
+      markings: ["08:00", "12:00", "13:00", "17:24"] as const, effectiveFrom: "2026-12-31", continues: undefined };
+    const person = december.employees[0];
+    person.manualShiftOverrides = [{ ...selection, effectiveUntil: "2026-12-30" }, end];
+    december.trainingTransfers = [{ id: "training", direction: "OUTBOUND", employeeId: person.id, employeeName: person.name,
+      registration: person.registration, peerBranchCode: "11", peerWorkspaceId: "dest", startDate: "2026-12-31", endDate: "2026-12-31",
+      days: [{ date: "2026-12-31", kind: "WORK", clockLabel: "08:00–17:24", paidMinutes: 504 }] }];
+    catalog.mockResolvedValue({ code: selection.catalogCode, markings: selection.markings });
+    const result = await inheritMonthlyCatalogClocks(db, admin, january, materializeManualShiftOverrides(december), undefined, true);
+    expect(result.employees[0].manualShiftOverrides?.[0]).toMatchObject({ catalogCode: selection.catalogCode, effectiveFrom: "2027-01-01" });
+  });
+
   it("carries a single ongoing choice for the same binding without copying attendance", async () => {
     const december = fixture("2026-12"), january = fixture("2027-01");
     december.employees[0] = withManualShiftOverride(december.employees[0], selection);

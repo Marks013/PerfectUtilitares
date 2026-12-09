@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { openEscalasArea, openPlanningPicker, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
@@ -56,6 +56,7 @@ test("opens the civil and payroll drafts for one closing month without duplicati
 
     await selectEscalasWorkspace(page, civil);
     await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
+    await openPlanningPicker(page);
     const picker = page.getByRole("group", { name: "Selecionar planejamento por filial, ano e mês", exact: true, includeHidden: true });
     await revealEscalasControl(picker);
     await expect(picker.getByLabel("Mês", { exact: true })).toHaveValue("02");

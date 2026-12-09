@@ -362,9 +362,9 @@ describe("Escalas practical accessibility and publication states", () => {
     const { input, validation, workspace } = sample();
     validation.issues = [{ severity: "WARNING", code: "HISTORY_UNKNOWN", employeeId: "a", message: "Histórico anterior não verificado." }];
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
-    expect(html).toContain("Informações e limites de conferência (1)");
+    expect(html).toContain("Informações desta revisão (1)");
     expect(html).toContain("0 erro(s)");
-    expect(html).toContain("0 aviso(s)");
+    expect(html).toContain("0 pendência(s)");
     expect(html).toContain("Histórico anterior não verificado.");
     expect(html).not.toContain("Ana: Histórico anterior não verificado.");
     expect(html).not.toContain("HISTORY_UNKNOWN");
@@ -407,7 +407,7 @@ describe("Escalas practical accessibility and publication states", () => {
     const pending = renderToStaticMarkup(<ValidationResults input={input} validation={null} />);
     expect(pending).toContain("A edição ainda não foi conferida");
     const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
-    expect(html).toContain("Central de revisão");
+    expect(html).toContain("Pendências e orientações");
     expect(html).toContain("Informações (0)");
     expect(html).not.toContain("Apuração por colaborador");
     expect(html).not.toMatch(/<details[^>]*\sopen/);

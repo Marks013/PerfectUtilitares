@@ -20,6 +20,15 @@
         ],
         "createdAt": "2026-12-09T15:45:11.266Z",
         "reason": "Revisao tecnica: os quatro modelos de email transacional ja usam Arial com fallback sans-serif para leitura em clientes de email sem fonte externa."
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "web/src/components/unimed/unimed-print-summary.tsx"
+        ],
+        "createdAt": "2026-12-09T19:27:00.801Z",
+        "reason": "Revisão do agente: Arial é aplicado exclusivamente ao comprovante A4, com dimensões fixas. A declaração do commit 3d659ae9 preserva a tipografia de sistema usada na impressão."
       }
     ]
   }

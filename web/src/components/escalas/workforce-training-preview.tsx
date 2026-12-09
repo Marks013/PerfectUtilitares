@@ -12,11 +12,12 @@ import {
 
 const displayDate = (value: string) => value.split("-").reverse().join("/");
 
-type TrainingRequestPhase = "preview" | "confirm" | "cancel";
+type TrainingRequestPhase = "preview" | "confirm" | "cancel" | "update";
 export type WorkforceTrainingStatus = { phase: "pending" | "success" | "error"; message: string };
 
 const pendingMessages: Record<TrainingRequestPhase, string> = {
   preview: "Conferindo a realocação…", confirm: "Confirmando a realocação…", cancel: "Desfazendo a realocação…",
+  update: "Aplicando alterações ao treinamento…",
 };
 
 export function startTrainingRequest<T>(phase: TrainingRequestPhase, run: (signal: AbortSignal) => Promise<T>, callbacks: {
@@ -74,7 +75,7 @@ type CancellationActions = {
   reviewing: boolean; onReview: () => void; onBack: () => void; onUndo: () => void;
 };
 
-function TrainingCancellationActions({ reviewing, onReview, onBack, onUndo, disabled }: CancellationActions & { disabled?: boolean }) {
+export function TrainingCancellationActions({ reviewing, onReview, onBack, onUndo, disabled }: CancellationActions & { disabled?: boolean }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<HTMLButtonElement>(null);

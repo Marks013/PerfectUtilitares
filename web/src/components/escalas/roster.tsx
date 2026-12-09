@@ -4,7 +4,7 @@ import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
 import filtersStyles from "./planning-controls.module.css";
 import { dateRange, dayOfWeek, operationalDates } from "@/lib/escalas/dates";
@@ -87,6 +87,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const [week, setWeek] = useState("");
   const [filter, setFilter] = useState("");
   const [sector, setSector] = useState("");
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const rosterOptionsId = useId();
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RosterDay | null>(null);
   const [bulkSelection, setBulkSelection] = useState<BulkSelection | null>(null);
@@ -174,11 +176,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     setWeek("");
     const personIndex = (view === "hours" ? hoursRoster : restRoster).findIndex(person => person.id === review.employeeId);
     setPage(Math.floor(Math.max(0, personIndex) / PAGE_SIZE));
-    setSelected({ employeeId: review.employeeId, date: review.date });
+    setSelected(trainingDays.has(`${review.employeeId}:${review.date}`) ? null : { employeeId: review.employeeId, date: review.date });
     if (onHoursDateChange) onHoursDateChange(review.date);
     else setLocalHoursDate(review.date);
-  }, [review, input.employees, dates, active, onHoursDateChange, view, restRoster, hoursRoster]);
-  const selectedEmployee = selected && dates.includes(selected.date)
+  }, [review, input.employees, dates, active, onHoursDateChange, view, restRoster, hoursRoster, trainingDays]);
+  const selectedEmployee = selected && dates.includes(selected.date) && !trainingDays.has(`${selected.employeeId}:${selected.date}`)
     ? restByEmployee.get(selected.employeeId) ?? input.employees.find((person) => person.id === selected.employeeId)
     : undefined;
   const selectedAssignment = selected ? assignments.get(`${selected.employeeId}:${selected.date}`) : undefined;
@@ -193,7 +195,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   function scheduleStart(employee: EscalaEmployee, preferred?: string) {
     if (!onSwap || !canAssignShift || !canAssignCatalogShift(employee)) return;
-    const inService = (date: string) => (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil);
+    const inService = (date: string) => !trainingDays.has(`${employee.id}:${date}`) && (!employee.activeFrom || date >= employee.activeFrom) && (!employee.activeUntil || date <= employee.activeUntil);
     const open = (date: string) => !protectedDates.has(date) && inService(date);
     if (preferred && dates.includes(preferred) && inService(preferred) && (!protectedDates.has(preferred)
       || canStartShiftOnClosedSunday(input, employee.id, preferred) && dates.some(date => date > preferred && inService(date)))) return preferred;
@@ -374,15 +376,19 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         <div className={filtersStyles.rosterSearch}>
           <Field label="Buscar nome, matrícula ou cargo">{(id) => <input ref={searchInput} id={id} type="search" value={filter} className={controlClass} onChange={(event) => { setFilter(event.target.value); setPage(0); setSelected(null); }} />}</Field>
         </div>
-        <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setSector(event.target.value); setPage(0); setSelected(null); }}>
-          <option value="">Todos os setores</option>
-          {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort(compareSectors).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
-        </select>}</Field>
-        {order && onOrderChange && <Field label="Ordenar por">{(id) => <select id={id} className={controlClass} value={order} onChange={(event) => {
-          onOrderChange(event.target.value === "name" ? "name" : "schedule");
-          setSelected(null);
-          setPage(0);
-        }}><option value="schedule">Setor, cargo, horário, nome</option><option value="name">Setor, nome</option></select>}</Field>}
+        <button type="button" className={`${buttonClass} ${filtersStyles.rosterFilterToggle}`} aria-expanded={filtersExpanded}
+          aria-controls={rosterOptionsId} onClick={() => setFiltersExpanded(expanded => !expanded)}>{sector ? "Filtros (1)" : "Filtros"}</button>
+        <div id={rosterOptionsId} className={filtersStyles.rosterOptions} data-expanded={filtersExpanded}>
+          <Field label="Filtrar setor">{(id) => <select id={id} value={sector} className={controlClass} onChange={(event) => { setSector(event.target.value); setPage(0); setSelected(null); }}>
+            <option value="">Todos os setores</option>
+            {[...new Set(input.employees.filter(person => !isAdministrativeEscalaSector(person.sector)).map(person => person.sector))].sort(compareSectors).map((value) => <option key={value} value={value}>{value || "Sem setor informado"}</option>)}
+          </select>}</Field>
+          {order && onOrderChange && <Field label="Ordenar por">{(id) => <select id={id} className={controlClass} value={order} onChange={(event) => {
+            onOrderChange(event.target.value === "name" ? "name" : "schedule");
+            setSelected(null);
+            setPage(0);
+          }}><option value="schedule">Setor, cargo, horário, nome</option><option value="name">Setor, nome</option></select>}</Field>}
+        </div>
         {mode === "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
         {mode === "rest" && weeks.length > 1 && <Field label="Semana">{(id) => <select id={id} className={controlClass} value={restDates === dates ? "" : week} onChange={event => { setWeek(event.target.value); setSelected(null); }}>
           <option value="">Período inteiro</option>
@@ -445,7 +451,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
               {restDates.map((date) => {
                 const assignment = assignments.get(`${employee.id}:${date}`);
                 const training = trainingDays.get(`${employee.id}:${date}`);
-                if (training?.day.kind === "WORK") return <td key={date} className={styles.dayCell}>
+                if (training && (training.day.kind === "WORK" || training.day.kind === "DUTY")) return <td key={date} className={styles.dayCell}>
                   <span className={styles.inactiveCell} title={`Treinamento na filial ${training.branchCode} · ${training.day.clockLabel ?? ""}`}>
                     <span aria-hidden="true">TR</span><span className="sr-only">{employee.name}, {displayDate(date)}: treinamento na filial {training.branchCode}.</span>
                   </span>
@@ -484,7 +490,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       <summary id="escala-hours-title" className={styles.disclosureTrigger}>Escala de horários</summary>
       <div className={`${styles.disclosureBody} ${styles.stackSmall}`}>
       {mode !== "hours" && <Field label="Dia para consultar horários">{(id) => <select id={id} className={controlClass} value={currentDate} onChange={(event) => selectHoursDate(event.target.value)}>{dates.map((date) => <option key={date} value={date}>{displayDate(date)}</option>)}</select>}</Field>}
-      <p className={styles.muted}>Horários deste planejamento na data escolhida. Pausas, folgas, afastamentos e pessoas sem horário fixo não entram na contagem por hora.</p>
+      <p className={styles.muted}>Horários deste planejamento na data escolhida. Pausas, folgas, afastamentos, treinamentos e pessoas sem horário fixo não entram na contagem por hora.</p>
       {displayedHours.length > 0 && <section className={styles.tableScroll}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll the hours table independently.
         tabIndex={0} aria-label="Horários da equipe, com rolagem horizontal"><table className={styles.hoursTable}><caption className="sr-only">Horários da escala em {displayDate(currentDate)}. Usa os mesmos filtros de busca e setor da escala de folgas.</caption>
@@ -492,16 +498,20 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         <tbody>{displayedHours.flatMap((employee) => {
           const heading = employee.sector !== lastHoursSector; lastHoursSector = employee.sector;
           const cell = scheduleByEmployee.get(employee.id)?.cells[dateIndexes.get(currentDate) ?? -1];
+          const training = trainingDays.get(`${employee.id}:${currentDate}`);
+          const workingAway = training && (training.day.kind === "WORK" || training.day.kind === "DUTY");
           const unavailable = cell?.code === "FV" || cell?.code === "FE" || cell?.code === "FE*";
           const action = canEditDay(assignments.get(`${employee.id}:${currentDate}`), currentDate) ? "Editar dia" : "Consultar dia";
-            return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span><div className={styles.mainActions}>
+            return [...(heading ? [<tr key={"hours-sector-" + employee.sector}><th scope="rowgroup" colSpan={4} className={styles.sectorHeading}>{employee.sector || "Sem setor informado"}</th></tr>] : []), <tr key={employee.id} className="border-t border-[color:var(--app-border)]"><th scope="row" className={styles.hoursIdentity}><span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span><span className="block text-xs">{employee.role}</span>{!training && <div className={styles.mainActions}>
               {scheduleAction(employee, currentDate)}
               {!unavailable && <button type="button" className={buttonClass} onClick={event => openEditor({ employeeId: employee.id, date: currentDate }, event.currentTarget)}>
                 {action}<span className="sr-only"> · {employee.name}, {displayDate(currentDate)}</span>
               </button>}
               {hoursOnly && !disabled && onReviewEmployee && !scheduleStart(employee, currentDate) && <button type="button" className={buttonClass} onClick={() => onReviewEmployee(employee.id)}>Conferir horários do colaborador</button>}
-            </div></th>
-            <td className="p-2">{cell?.shiftId ? cell.schedule : cell?.description ?? "Dia ainda sem definição"}</td><td className="p-2">{cell?.interval}</td><td className="p-2"><span className="block">{cell?.daily} · {cell?.code}</span></td></tr>];
+            </div>}</th>
+            {workingAway ? <td className="p-2" colSpan={3}>Em treinamento na filial {training.branchCode}</td> : <>
+              <td className="p-2">{cell?.shiftId ? cell.schedule : cell?.description ?? "Dia ainda sem definição"}</td><td className="p-2">{cell?.interval}</td><td className="p-2"><span className="block">{cell?.daily} · {cell?.code}</span></td>
+            </>}</tr>];
         })}</tbody>
       </table></section>}
       </div>

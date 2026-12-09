@@ -4,9 +4,10 @@ import type { EscalaMonthlyInheritance } from "./access-contracts";
 import { approvedShiftIdsForEmployee, buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy } from "./approved-policy";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { addDays, operationalDates, visibleDates } from "./dates";
+import { addDays, dateRange, operationalDates, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
 import { assertExtendedEscalaSnapshotWritable } from "./extended-snapshot-writes";
+import { withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
 import { carryMonthlyConfiguration, precedesMonthlyPeriod, precedingMonth, scheduledMonth } from "./monthly-creation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { inheritMonthlyPattern } from "./monthly-pattern";
@@ -19,6 +20,7 @@ import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-con
 import { isValidatorIntegrationCode, markingKey, markingsFromShift, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualAssignmentIssues, manualCatalogShift, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
+import { outboundTrainingDates } from "./training-coverage";
 import type { EscalaInput } from "./types";
 import { workforceClock } from "./workforce-clock";
 
@@ -86,6 +88,7 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
     commitments.set(day.employeeId, days);
   }
   const catalog = new Map<number, readonly string[] | null>();
+  const training = outboundTrainingDates(source);
   let lockedGlobalCatalog = false, lockedValidator = false;
   for (const [registration, person] of people(target)) {
     const old = previous.get(registration);
@@ -94,14 +97,19 @@ export async function inheritMonthlyCatalogClocks(db: Prisma.TransactionClient, 
       || old.activeUntil && old.activeUntil < begin || person.activeUntil && person.activeUntil < begin) continue;
     const from = person.activeFrom > begin ? person.activeFrom : begin;
     if (from > target.endDate || manualShiftAt(person, from)) continue;
-    const selection = old.manualShiftOverrides?.find(choice => (choice.continues || publishedSource) &&
-      choice.effectiveFrom <= previousEnd && choice.effectiveUntil >= previousEnd);
+    const oldChoices = old.manualShiftOverrides ?? [];
+    const lastTraining = training.get(old.id);
+    const exact = oldChoices.find(choice => choice.effectiveFrom <= previousEnd && choice.effectiveUntil >= previousEnd);
+    const continuedThroughTraining = lastTraining?.has(previousEnd) && [...oldChoices].reverse().find(choice => choice.continues
+      && choice.effectiveUntil < previousEnd
+      && dateRange(addDays(choice.effectiveUntil, 1), previousEnd).every(date => lastTraining.has(date)));
+    const selection = exact?.continues ? exact : continuedThroughTraining || (publishedSource && !lastTraining?.has(previousEnd) ? exact : undefined);
     if (!selection || selection.catalogCode === null) continue;
     if (!selection.continues) {
       // Older published workbooks did not store a continuation choice. Adopt
       // the observed closing clock as a new reference, never extend the old snapshot.
       const worked = (workByEmployee.get(old.id) ?? []).filter(day => day.date >= selection.effectiveFrom
-        && day.date <= selection.effectiveUntil && !source.policy.holidayDates.includes(day.date));
+        && day.date <= selection.effectiveUntil && !source.policy.holidayDates.includes(day.date) && !lastTraining?.has(day.date));
       if (stableEscalaJson(old.sourceSchedule) !== stableEscalaJson(person.sourceSchedule)
         || new Set(worked.map(day => day.date)).size < 2 || worked.some(day => day.shiftId !== selection.shiftId)
         || stableEscalaJson(previousShifts.get(selection.shiftId)?.segments) !== stableEscalaJson(manualCatalogShift(selection).segments)) continue;
@@ -320,6 +328,8 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
     if (evidence.clocks || evidence.fixedRest || evidence.restPreferences) monthlyInheritance = { sourceMonth, sourceStatus: source.status, ...evidence };
   }
   const pattern = source?.input;
+  if (scopedMonth && source?.status === "PUBLISHED")
+    input = withRequiredMonthlyBoundaryRest(input);
   if (pattern && pattern.policy.planningProfile === input.policy.planningProfile)
     input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern);
   return { input: applyFixedWeekendProfile(input), monthlyInheritance };

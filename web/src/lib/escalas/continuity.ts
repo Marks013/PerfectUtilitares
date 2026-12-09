@@ -37,7 +37,13 @@ export function publishedPlanningContext(input: EscalaInput, published: EscalaIn
   const peers = published.map(peer => indexPublishedPeer(peer, firstDate, lastDate));
   const branchCode = canonicalBranchCode(input.branchCode);
   const referenced = new Set([...input.assignments, ...input.employees.flatMap((person) => person.history)].flatMap((item) => item.shiftId ? [item.shiftId] : []));
-  input.employees.forEach((person) => { person.shiftIds.forEach((id) => { referenced.add(id); }); });
+  for (const person of input.employees) {
+    for (const id of [...person.shiftIds, ...(person.originalShiftIds ?? []), ...(person.manualShiftBaseIds ?? []),
+      ...(person.manualShiftOverrides ?? []).map(selection => selection.shiftId), ...Object.values(person.manualShiftByDate ?? {})]) {
+      referenced.add(id);
+    }
+    if (person.fixedImportedShiftId) referenced.add(person.fixedImportedShiftId);
+  }
   const retained = input.shifts.filter((shift) => !shift.id.startsWith("plan-") || referenced.has(shift.id));
   const shifts = new Map(retained.map((shift) => [shift.id, shift]));
   const bySegments = new Map(retained.map((shift) => [shiftSignature(shift), shift.id]));

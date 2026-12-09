@@ -39,6 +39,11 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
     await expect(grade).toBeVisible();
     await expect(grade).not.toContainText("Pessoa fora da proposta");
     await expect(grade).toContainText("09:36-14:00 / 16:00-20:00");
+    await openEscalasArea(page, "review");
+    await expect(page.locator("#escala-area-review")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Conferência da escala", exact: true })).toBeVisible();
+    await openEscalasArea(page, "files");
+    await expect(page.locator("#escala-area-files")).toBeVisible();
     await openEscalasArea(page, "coverage");
     const coverage = page.getByRole("region", { name: "Colaboradores por horário", exact: true });
     await coverage.getByLabel("Data da cobertura", { exact: true }).selectOption("2026-11-02");

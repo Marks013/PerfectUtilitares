@@ -12,8 +12,8 @@ import { WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 const mapWithTimeline: readonly OperationalReportSection[] = [...OPERATIONAL_REPORT_PRESETS.map.sections, "presence"];
 const reportDateLabel = (day: string) => day.split("-").reverse().join("/");
 
-export function OperationalReports({ workspace, blockedReason, canUpdateTeam = false }: {
-  workspace: EscalaWorkspace; blockedReason?: string; canUpdateTeam?: boolean;
+export function OperationalReports({ workspace, blockedReason, canUpdateTeam = false, workforceUpdateInWorkspace = false }: {
+  workspace: EscalaWorkspace; blockedReason?: string; canUpdateTeam?: boolean; workforceUpdateInWorkspace?: boolean;
 }) {
   const needsSync = workspace.status === "DRAFT" && workspace.workforce?.needsSync === true;
   const disabled = Boolean(blockedReason);
@@ -109,7 +109,8 @@ export function OperationalReports({ workspace, blockedReason, canUpdateTeam = f
       {!hasRoster && month && <p role="status" className={styles.muted}>Sem grade calculada: estão disponíveis apenas jornadas e variantes.</p>}
       {!month && <p role="alert" className={styles.errorText}>Este planejamento não informa o mês visível. Atualize o planejamento antes de gerar o relatório.</p>}
       {needsSync ? <p role="status" className={styles.muted}>{canUpdateTeam
-        ? <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a>
+        ? workforceUpdateInWorkspace ? "Os relatórios serão liberados após a atualização da equipe."
+          : <a href="#escala-workforce-sync">Atualize a equipe do rascunho para gerar relatórios.</a>
         : WORKFORCE_UPDATE_REQUIRES_ACCESS}</p>
         : blockedReason && <p role="status" className={styles.muted}>{blockedReason}</p>}
       <fieldset disabled={disabled || needsSync || stage === "processing"} className={styles.stackSmall}>

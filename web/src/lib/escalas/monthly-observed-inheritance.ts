@@ -13,6 +13,7 @@ import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configu
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { localShiftMealIssue } from "./shift-catalog/local-integrity";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
+import { outboundTrainingDates } from "./training-coverage";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 import { validateJourney, workJourney } from "./validation-time";
 import { workforceClock } from "./workforce-clock";
@@ -110,6 +111,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
   const weekByDate = new Map(sourceWeeks.flatMap(week => week.dates.map(date => [date, week.startDate] as const)));
   const recentCompleteWeeks = sourceWeeks.filter(week => week.dates.length === 7 && week.dates.every(date => sourceDates.has(date))).slice(-2);
   const prior = uniquePeople(source), wanted = uniquePeople(target);
+  const training = outboundTrainingDates(source);
   const priorDays = byPerson(source.assignments), targetDays = byPerson(target.assignments);
   const sourceShifts = new Map(source.shifts.map(shift => [shift.id, shift]));
   const shifts = new Map(target.shifts.map(shift => [shift.id, shift]));
@@ -134,8 +136,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     if (!activeDates.length || !activeDates.every(date => inEmployment(previous, date))) return person;
 
     const rows = (priorDays.get(previous.id) ?? []).filter(day => sourceDates.has(day.date)
-      && !exceptional.has(day.date) && inEmployment(previous, day.date));
-    if (!rows.length) return person;
+      && !exceptional.has(day.date) && !training.get(previous.id)?.has(day.date) && inEmployment(previous, day.date));
     const commitments = targetDays.get(person.id) ?? [];
     const scheduled = commitments.filter(day => day.kind === "WORK" || day.kind === "DUTY");
     let next = person;
@@ -153,7 +154,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
       }
     }
 
-    if (scheduled.length || workforceClock(person, shifts) || person.originalShiftIds?.length
+    if (!rows.length || scheduled.length || workforceClock(person, shifts) || person.originalShiftIds?.length
       || person.manualShiftOverrides?.length || person.manualShiftBaseIds?.length || person.manualShiftByDate
       || !sameImportedBasis(previous, person) || shortFpre136Minutes(person) !== undefined
       || effectiveScheduleMode(person) !== "TIMED" || effectiveScheduleMode(previous) !== "TIMED") return next;

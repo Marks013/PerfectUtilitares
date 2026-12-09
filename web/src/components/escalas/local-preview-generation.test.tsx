@@ -97,6 +97,7 @@ const previewAccess: EscalaClientAccess = {
   channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
   branches: [{ code: "08", label: "Filial sintética", capabilities: ["workspace.read", "schedule.generate", "shift.manage"] }],
 };
+const administrator: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
 
 function model(): ReturnType<typeof useEscalasWorkspace> {
   const input = newInput("08", "Filial sintética", "2026-11", 42);
@@ -143,6 +144,19 @@ function click(label: string) {
   button.onClick();
 }
 
+function visit(state: ReturnType<typeof useEscalasWorkspace>, access: EscalaClientAccess, label: string) {
+  markup(state, access);
+  click(label);
+  markup(state, access);
+  ui.effects.forEach(effect => { effect(); });
+  return markup(state, access);
+}
+
+function expectCatalog(html: string) {
+  expect(html).toContain('aria-label="TXT da folha"');
+  expect(html.match(/>Turnos e arquivos de integração<\/summary>/g)).toHaveLength(1);
+}
+
 function generationButton(html: string) {
   const match = html.match(/<button\b[^>]*>Gerar escala e horários<\/button>/);
   if (!match) throw new Error("The real screen did not render its generation action");
@@ -151,6 +165,103 @@ function generationButton(html: string) {
 
 describe("saved-revision preview in the real scheduling screen", () => {
   beforeEach(() => { vi.clearAllMocks(); ui.slots = []; ui.cursor = 0; ui.buttons.clear(); ui.nodes.clear(); ui.workforceChanged = undefined; ui.toggleWorkforce = undefined; });
+
+  it("opens and closes the planning selector from the current planning context", () => {
+    const state = model();
+    markup(state);
+    ui.effects.forEach(effect => { effect(); });
+    const html = markup(state);
+    expect(html).toContain("Filial 08 · Filial sintética");
+    expect(html).toContain("Rascunho · revisão 2");
+    expect(html).toMatch(/aria-expanded="false" aria-controls="escala-plan-picker">Trocar planejamento<\/button>/);
+    expect(html).toMatch(/id="escala-plan-picker"[^>]*hidden=""[^>]*inert=""/);
+    const opened = visit(state, previewAccess, "Trocar planejamento");
+    expect(opened).toMatch(/aria-expanded="true" aria-controls="escala-plan-picker">Trocar planejamento<\/button>/);
+    expect(opened).not.toMatch(/id="escala-plan-picker"[^>]*hidden=""/);
+    const closed = visit(state, previewAccess, "Trocar planejamento");
+    expect(closed).toMatch(/id="escala-plan-picker"[^>]*hidden=""/);
+    expect(state.open).not.toHaveBeenCalled();
+  });
+
+  it("offers holiday review only in Conferência for a readable draft of the operator's branch", () => {
+    const state = model();
+    if (!state.workspace) throw new Error("Planning fixture missing");
+    const access: EscalaClientAccess = { ...previewAccess, branches: [{ ...previewAccess.branches[0], capabilities: ["workspace.read"] }] };
+    expect(markup(state, access)).not.toContain("Conferir feriados");
+    expect(visit(state, access, "Conferência")).toContain("Conferir feriados");
+    const otherBranch = { ...access, branches: [{ ...access.branches[0], code: "02" }] };
+    expect(markup(state, otherBranch)).not.toContain("Conferir feriados");
+    expect(markup({ ...state, workspace: { ...state.workspace, status: "PUBLISHED" } }, access)).not.toContain("Conferir feriados");
+  });
+
+  it.each(["DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"] as const)("scopes Pessoas por horário to Conferência in %s", mode => {
+    const state = model();
+    if (!state.input || !state.workspace) throw new Error("Planning fixture missing");
+    const input = changeGenerationMode(state.input, mode);
+    const scenario = { ...state, input, workspace: { ...state.workspace, input } };
+    expect(markup(scenario, administrator)).not.toContain(">Pessoas por horário</summary>");
+    const review = visit(scenario, administrator, "Conferência");
+    expect(review).toContain("Conferência da escala");
+    if (mode === "HOURS_ONLY") expect(review).not.toContain(">Pessoas por horário</summary>");
+    else expect(review).toContain(">Pessoas por horário</summary>");
+  });
+
+  it("switches between Folgas and Horários under one Grade and remembers the selected view", () => {
+    const state = model();
+    const grade = visit(state, previewAccess, "Grade");
+    expect(grade).toContain("Grade de folgas e horários");
+    expect(grade).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Folgas<\/button>/);
+    const hours = visit(state, previewAccess, "Horários");
+    expect(hours).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Horários<\/button>/);
+    visit(state, previewAccess, "Equipe");
+    expect(visit(state, previewAccess, "Grade")).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Horários<\/button>/);
+  });
+
+  it("mounts one usable TXT catalog in Empresa without any saved plans or an open workspace", () => {
+    const state = { ...model(), workspace: null, input: null, validation: null, workspaces: [], canCreate: true };
+    expect(markup(state, administrator)).not.toContain('aria-label="TXT da folha"');
+    const company = visit(state, administrator, "Empresa");
+    expectCatalog(company);
+    expect(company).toContain("Turnos cadastrados");
+    expect(company).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Consultar itens<\/button>/);
+    expect(company).toContain("Escolher ou criar planejamento para editar definições");
+  });
+
+  it("passes the saved planning period to the same TXT entry without opening a workspace", () => {
+    const state = { ...model(), workspace: null, input: null, validation: null };
+    const company = visit(state, administrator, "Empresa");
+    expectCatalog(company);
+    const txt = company.slice(company.indexOf('aria-label="TXT da folha"'));
+    expect(txt).toContain('value="2026-11"');
+    expect(txt).not.toContain("Abrir definições deste planejamento");
+    expect(state.open).not.toHaveBeenCalled();
+  });
+
+  it("does not let a detached save status block the TXT catalog with no open workspace", () => {
+    const state = { ...model(), workspace: null, input: null, validation: null, workspaces: [], saveState: "pending" as const };
+    const company = visit(state, administrator, "Empresa");
+    expectCatalog(company);
+    expect(company).toMatch(/<button(?![^>]*\sdisabled(?:=|\s|>))[^>]*>Consultar itens<\/button>/);
+    expect(company).toContain("Escolher planejamento para editar definições");
+  });
+
+  it("opens the existing definition editor from Empresa without duplicating the catalog", () => {
+    const state = model();
+    const company = visit(state, administrator, "Empresa");
+    expectCatalog(company);
+    expect(company).toContain("O cadastro no catálogo exige confirmação explícita");
+    const branch = visit(state, administrator, "Abrir definições deste planejamento");
+    expect(branch).toMatch(/<section id="escala-area-adjustments"/);
+    expect(branch).toContain("Turnos específicos");
+    expectCatalog(branch);
+  });
+
+  it("disables TXT integration while an open workspace has edits awaiting confirmation", () => {
+    const state = { ...model(), dirty: true, saveState: "pending" as const };
+    const company = visit(state, administrator, "Empresa");
+    expectCatalog(company);
+    expect(company).toMatch(/<button[^>]*disabled=""[^>]*>Consultar itens<\/button>/);
+  });
 
   it("opens the team vacation PDF directly under Files with branch PDF permission", () => {
     const state = model();
@@ -212,7 +323,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     const summary = { focus: vi.fn() };
     ui.nodes.set("escala-workforce", { querySelector: vi.fn().mockReturnValue(summary) });
     expect(markup(state, admin)).toMatch(/<details id="escala-workforce" class=/);
-    click("Base Global da empresa");
+    click("Empresa");
     markup(state, admin);
     ui.effects.forEach(effect => { effect(); });
     expect(markup(state, admin)).toMatch(/<details id="escala-workforce" hidden=""/);
@@ -338,7 +449,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     expect(html).toContain("Alternar dias de 8h e 9h");
     expect(html).toContain("05:00");
     expect(html).toContain("Simular jornada de mais de 4h até 6h sem pausa de 15 min");
-    expect(html).toMatch(/<button[^>]*>Configurações da filial<\/button>/);
+    expect(html).toMatch(/<button[^>]*>Filial e planejamento<\/button>/);
   });
 
   it("offers confirmed discard in the current plan after SAVE is lost, with only one plan", () => {

@@ -42,18 +42,6 @@ function plan(): EscalaWorkspace {
 describe("guided scheduling workspace", () => {
   beforeEach(() => vi.mocked(useEscalasWorkspace).mockReturnValue(state()));
 
-  it("offers holiday review only in a readable draft of the operator's own branch", () => {
-    const workspace = plan();
-    const access: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
-      branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read"] }] };
-    const render = (value: EscalaClientAccess) => renderMarkup(<EscalaAccessProvider value={value}><EscalasWorkspace /></EscalaAccessProvider>);
-    vi.mocked(useEscalasWorkspace).mockReturnValue(state(workspace));
-    expect(render(access)).toContain("Conferir feriados");
-    expect(render({ ...access, branches: [{ ...access.branches[0], code: "02" }] })).not.toContain("Conferir feriados");
-    vi.mocked(useEscalasWorkspace).mockReturnValue(state({ ...workspace, status: "PUBLISHED" }));
-    expect(render(access)).not.toContain("Conferir feriados");
-  });
-
   it("offers a direct personnel record from Team only inside an editable branch with both grants", () => {
     const workspace = plan();
     workspace.workforce = { needsSync: false };
@@ -159,7 +147,7 @@ describe("guided scheduling workspace", () => {
 
   it("starts with an open creation form and does not ask for advanced rules", () => {
     const html = renderToStaticMarkup(<EscalasWorkspace />);
-    expect(html).toMatch(/<details[^>]*open=""[^>]*><summary[^>]*>Criar planejamento/);
+    expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Criar planejamento<\/button>/);
     expect(html).toContain("Código da filial");
     expect(html).toContain("Mês de referência");
     expect(html).not.toContain("Premissas da simulação");
@@ -171,7 +159,7 @@ describe("guided scheduling workspace", () => {
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     const navigation = html.slice(html.indexOf('aria-label="Etapas do planejamento"'), html.indexOf("</nav>"));
     expect([...navigation.matchAll(/<button[^>]+>([^<]+)<\/button>/g)].map(match => match[1]))
-      .toEqual(["Equipe", "Montar escala", "Folgas", "Horários", "Arquivos"]);
+      .toEqual(["Equipe", "Montar escala", "Grade", "Conferência", "Arquivos"]);
     const controlledPanels = [...navigation.matchAll(/aria-controls="([^"]+)"/g)].map(match => match[1]);
     expect(controlledPanels).toEqual(["escala-area-team", "escala-area-generate"]);
     for (const panel of controlledPanels) expect(html).toContain(`id="${panel}"`);
@@ -181,7 +169,7 @@ describe("guided scheduling workspace", () => {
     expect(html).not.toContain(">Conferir equipe</button>");
     expect(html).not.toContain('aria-label="Relatórios opcionais"');
     expect(html).not.toContain("Relatórios operacionais (opcional)");
-    expect(html).toContain("Conferências e configurações");
+    expect(html).toContain("Administração de Escalas");
     expect(html).not.toContain("Conteúdo do PDF e XLSX");
     expect(html).not.toMatch(/aria-label="Arquivo (?:PDF|XLSX)/);
     expect(html).toContain("Arquivo de equipe CSV ou XLSX");

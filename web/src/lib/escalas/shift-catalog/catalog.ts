@@ -103,6 +103,16 @@ export async function getActiveTurnoCatalogEntry(actor: EscalaActor, code: numbe
   return entry;
 }
 
+/** Small ordered lookup for an administrator editing an existing training link. */
+export async function listTrainingCatalogClocks(db: Pick<Prisma.TransactionClient, "globalShiftCatalogEntry">, codes?: number[]) {
+  if (codes && !codes.length) return [];
+  const rows = await db.globalShiftCatalogEntry.findMany({
+    where: { archivedAt: null, ...(codes ? { code: { in: codes } } : {}) },
+    select: clockColumns, orderBy: { code: "asc" }, take: codes ? codes.length : 500,
+  });
+  return rows.map(toEntry);
+}
+
 export async function findTurnoCatalogMarkings(
   _actor: EscalaActor,
   markings: TurnoCatalogEntryDto["markings"],

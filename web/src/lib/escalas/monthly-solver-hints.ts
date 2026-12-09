@@ -5,6 +5,7 @@ import { precedesMonthlyPeriod, scheduledMonth } from "./monthly-creation";
 import { isDecember2026Cutover, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { preparedShiftSignature } from "./preparation";
 import { manualShiftAt } from "./shift-catalog/manual-override";
+import { outboundTrainingDates } from "./training-coverage";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
 export type MonthlySolverHints = {
@@ -41,6 +42,7 @@ export function monthlySolverHints(target: EscalaInput, source: EscalaInput): Mo
     || source.branchCode !== target.branchCode || !precedesMonthlyPeriod(source, target)
     || planningWeekStartsOn(source) !== planningWeekStartsOn(target)) return { clocks, restDays };
   const previous = byRegistration(source.employees), wanted = byRegistration(target.employees);
+  const training = outboundTrainingDates(source);
   const edited = editedPeople(target);
   const visible = new Set(isDecember2026Cutover(source) && source.scheduleWorkbookDates
     ? operationalDates(source).filter(date => !isLegacyWorkbookDate(date))
@@ -69,7 +71,7 @@ export function monthlySolverHints(target: EscalaInput, source: EscalaInput): Mo
   for (const day of source.assignments) {
     const match = matches.get(day.employeeId);
     const date = evidenceDates.get(day.date);
-    if (!match || !date || (day.locked && !day.monthlyCarry)
+    if (!match || !date || training.get(day.employeeId)?.has(day.date) || (day.locked && !day.monthlyCarry)
       || day.kind === "ABSENCE" || day.kind === "HOLIDAY") continue;
     const { prior, person } = match;
     if (day.date < prior.activeFrom || (prior.activeUntil && day.date > prior.activeUntil)

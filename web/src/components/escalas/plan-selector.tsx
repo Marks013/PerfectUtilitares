@@ -125,6 +125,9 @@ export function PlanSelector({ plans, selectedId, disabled, onSelect, showSummar
         <button type="submit" className={`${primaryClass} ${filtersStyles.planAction}`} disabled={!canOpen} data-opened-plan={active?.id}>Abrir planejamento</button>
       </fieldset>
     </form>
+    {chosen && chosen.id !== selectedId && <p className={styles.muted}>
+      <strong>{periodKind(chosen)}</strong> · {displayDate(chosen.input.startDate)} a {displayDate(chosen.input.endDate)} · {chosen.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {chosen.revision}
+    </p>}
     {showSummary && active && period && <p className={styles.muted}><strong>Planejamento aberto:</strong> Filial {period.branch} · {period.label} · {weekLabel(active)} · {active.status === "PUBLISHED" ? "Publicada" : "Rascunho"}</p>}
   </div>;
 }

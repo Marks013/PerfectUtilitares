@@ -9,7 +9,6 @@ import { newEmployee, newInput } from "./workspace-model";
 const mocked = vi.hoisted(() => ({ model: vi.fn() }));
 vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: mocked.model }));
 
-const administrator: EscalaClientAccess = { channel: "ACCOUNT", administrator: true, allBranches: true, roleLabel: "Administrador", branches: [] };
 const branch: EscalaClientAccess = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Filial", branches: [{ code: "07", label: "Centro", capabilities: ["workspace.read", "workspace.save", "employee.manage", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx"] }] };
 function plan(): EscalaWorkspace {
   const input = newInput("07", "Centro", "2026-12", 42);
@@ -25,38 +24,10 @@ const catalogCount = (html: string) => (html.match(/>Turnos e arquivos de integr
 
 beforeEach(() => mocked.model.mockReturnValue(state()));
 describe("workspace catalog entry", () => {
-  it("mounts one usable administrative catalog without any saved plans or an open workspace", () => {
-    const html = markup(administrator);
-    expect(catalogCount(html)).toBe(1);
-    expect(html).toContain("Turnos cadastrados");
-    expect(html).toMatch(/<button[^>]*>Consultar itens<\/button>/);
-    expect(html.match(/<button[^>]*>Consultar itens<\/button>/)?.[0]).not.toContain("disabled");
-    expect(html).toContain("Escolher ou criar planejamento para editar definições");
-  });
-  it("passes saved sources to the same entry while no workspace is open", () => {
-    mocked.model.mockReturnValue(state(null, [plan()]));
-    const html = markup(administrator);
-    expect(catalogCount(html)).toBe(1);
-    expect(html).toContain('value="2026-12"');
-    expect(html).not.toContain("Abrir definições deste planejamento");
-  });
-  it("does not let a detached save status block a catalog with no open workspace", () => {
-    mocked.model.mockReturnValue({ ...state(), canCreate: false, saveState: "pending" });
-    const html = markup(administrator);
-    expect(catalogCount(html)).toBe(1);
-    expect(html.match(/<button[^>]*>Consultar itens<\/button>/)?.[0]).not.toContain("disabled");
-    expect(html).toContain("Escolher planejamento para editar definições");
-  });
-  it("offers the existing definition editor for an authorized open workspace without duplicating the catalog", () => {
-    mocked.model.mockReturnValue(state(plan()));
-    const html = markup(administrator);
-    expect(catalogCount(html)).toBe(1);
-    expect(html).toContain("Abrir definições deste planejamento");
-    expect(html).toContain("O cadastro no catálogo exige confirmação explícita");
-  });
   it("keeps catalog and definition management out of the branch workspace while preserving assignment entry", () => {
     mocked.model.mockReturnValue(state(plan()));
     const html = markup(branch);
+    expect(html).not.toContain(">Empresa</button>");
     expect(catalogCount(html)).toBe(0);
     expect(html).not.toContain("Criar ou alterar definições de turnos");
     expect(html).toContain("Pessoa sintética");
@@ -66,12 +37,8 @@ describe("workspace catalog entry", () => {
     mocked.model.mockReturnValue(state(plan()));
     expect(catalogCount(markup(null))).toBe(0);
     const scoped: EscalaClientAccess = { ...branch, channel: "ACCOUNT", branches: [{ ...branch.branches[0], capabilities: ["workspace.read", "settings.manage", "export.integration"] }] };
-    expect(catalogCount(markup(scoped))).toBe(0);
-  });
-  it("disables integration while an open workspace has edits awaiting confirmation", () => {
-    mocked.model.mockReturnValue({ ...state(plan()), dirty: true, saveState: "pending" });
-    const html = markup(administrator);
-    expect(catalogCount(html)).toBe(1);
-    expect(html.match(/<button[^>]*>Consultar itens<\/button>/)?.[0]).toContain("disabled");
+    const html = markup(scoped);
+    expect(html).not.toContain(">Empresa</button>");
+    expect(catalogCount(html)).toBe(0);
   });
 });

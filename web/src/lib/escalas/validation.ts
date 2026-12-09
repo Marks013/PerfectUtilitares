@@ -15,6 +15,7 @@ import { storeClosingIssueMessage, workAfterStoreClosing } from "./store-hours";
 import { referenceExpiryNotice, referenceNotices } from "./reference-notices";
 import { assignmentKey } from "./manual-absence";
 import { inheritedOpenHolidayRestKeys, usesSoftMonthlyCarry } from "./monthly-carry-guard";
+import { requiredMonthlyBoundaryRests } from "./monthly-boundary-rest";
 import { trainingJourneyIssues } from "./training-journey-guard";
 
 export type RestProtection = { lockedDays: ReadonlySet<string>; saturdayRests: ReadonlySet<string> };
@@ -31,6 +32,7 @@ export function protectedRestFrom(source: EscalaInput, implicitLocks: "NONE" | "
     if (pinned) lockedDays.add(key);
     if ((pinned || hoursOnly) && day.kind === "OFF" && dayOfWeek(day.date) === 5) saturdayRests.add(key);
   }
+  for (const rest of requiredMonthlyBoundaryRests(source)) saturdayRests.add(assignmentKey(rest));
   return { lockedDays, saturdayRests };
 }
 

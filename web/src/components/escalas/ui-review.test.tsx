@@ -130,7 +130,7 @@ describe("Escalas readable operational review", () => {
     expect(html).toContain("Informações (1)");
     expect(html).toContain("101 · Pessoa incluída"); expect(html).not.toContain("102 · Outra pessoa");
     const informational = renderToStaticMarkup(<ValidationResults input={input} validation={{ ...validation, issues: validation.issues.filter(issue => issue.severity === "WARNING") }} onResolve={vi.fn()} />);
-    expect(informational).toContain("Informações e limites de conferência (1)");
+    expect(informational).toContain("Informações desta revisão (1)");
     expect(informational).toContain("102 · Outra pessoa");
     expect(html).toContain("Período afetado");
     expect(informational).toContain("Nenhuma correção é necessária por esse tratamento");

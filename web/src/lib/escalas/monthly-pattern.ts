@@ -9,6 +9,7 @@ import { preparedShiftSignature } from "./preparation";
 import { applyBranchRestCalendar, variableRestGroups } from "./rest-configuration";
 import { manualShiftAt } from "./shift-catalog/manual-override";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
+import { outboundTrainingDates } from "./training-coverage";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 
 type PatternDay = "WORK" | "DUTY" | "OFF";
@@ -27,9 +28,11 @@ function indexPeople(input: EscalaInput) {
   return people;
 }
 
-function indexAssignments(input: EscalaInput) {
+function indexAssignments(input: EscalaInput, ignoreTraining = false) {
   const assignments = new Map<string, Map<string, EscalaAssignment>>();
+  const training = ignoreTraining ? outboundTrainingDates(input) : undefined;
   for (const item of input.assignments) {
+    if (training?.get(item.employeeId)?.has(item.date)) continue;
     const days = assignments.get(item.employeeId) ?? new Map<string, EscalaAssignment>();
     days.set(item.date, item);
     assignments.set(item.employeeId, days);
@@ -115,7 +118,7 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
   const sourceDates = visibleDates(source), targetDates = visibleDates(target);
 
   const sourcePeople = indexPeople(source), targetPeople = indexPeople(target);
-  const sourceAssignments = indexAssignments(source), targetAssignments = indexAssignments(target);
+  const sourceAssignments = indexAssignments(source, true), targetAssignments = indexAssignments(target);
   const sourceClocks = new Map(source.shifts.map(shift => [shift.id, preparedShiftSignature(shift)]));
   const targetShifts = new Map(target.shifts.map(shift => [shift.id, shift]));
   const sourceExceptions = new Set([...source.policy.holidayDates, ...source.policy.closedDates]);

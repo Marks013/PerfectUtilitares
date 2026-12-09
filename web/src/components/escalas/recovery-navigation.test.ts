@@ -65,6 +65,17 @@ describe("recovery navigation after the destination is mounted", () => {
     expect(summary.focus).toHaveBeenCalled();
     expect(timeline.focus).not.toHaveBeenCalled();
   });
+  it("focuses the coverage disclosure when the editing panel is mounted but hidden", () => {
+    const inactive = { ...node("SECTION"), hidden: true, inert: true };
+    const edit = node("DETAILS", inactive as unknown as HTMLElement);
+    const coverage = node("DETAILS"), summary = node("SUMMARY");
+    coverage.querySelector.mockReturnValue(summary as unknown as HTMLElement);
+    const doc = documentWith({ "escala-coverage-required": edit, "escala-coverage": coverage });
+    expect(revealRecoveryTarget("coverage", doc, { sector: "Loja", date: "2026-11-02" })).toBe(true);
+    expect(edit.open).toBe(false);
+    expect(coverage.open).toBe(true);
+    expect(summary.focus).toHaveBeenCalled();
+  });
   it("opens the real roster instead of silently switching to adjustments", () => {
     expect(recoveryArea("roster")).toBe("roster");
     expect(recoveryArea("rules")).toBe("adjustments");

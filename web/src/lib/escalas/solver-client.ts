@@ -25,6 +25,7 @@ import { compareCompetingRestConcentration, compareCompetingRestPresence, compet
 
 import { manualAssignmentIssues } from "./shift-catalog/manual-override";
 import { inheritedMonthlyClocks } from "./monthly-carry-clock";
+import { requiredMonthlyBoundaryRests } from "./monthly-boundary-rest";
 import { refineInheritedMonthlyRest } from "./monthly-rest-refinement";
 import type { MonthlySolverHints } from "./monthly-solver-hints";
 type Assignment = EscalaInput["assignments"][number];
@@ -188,6 +189,17 @@ export async function solveEscala(
       implicit.set(key, prepared);
     }
   }
+  const boundaryRests: Assignment[] = [];
+  const requiredRests = requiredMonthlyBoundaryRests(parsed);
+  if (requiredRests.length) {
+    const days = new Map(parsed.assignments.map(day => [assignmentKey(day), day]));
+    for (const rest of requiredRests) {
+      const key = assignmentKey(rest), savedRest = days.get(key);
+      if (savedRest?.locked === true) continue;
+      implicit.set(key, savedRest ?? rest);
+      if (!savedRest) boundaryRests.push(rest);
+    }
+  }
   const pin = (days: Assignment[]) => implicit.size ? days.map(day =>
     implicit.has(assignmentKey(day)) ? { ...day, locked: true } : day) : days;
   const restore = (day: Assignment): Assignment => {
@@ -199,7 +211,7 @@ export async function solveEscala(
     return original;
   };
   // Temporary pins constrain the search. Compare and validate the roster with its persisted lock flags.
-  const searchInput = implicit.size ? { ...parsed, assignments: pin(parsed.assignments) } : parsed;
+  const searchInput = implicit.size ? { ...parsed, assignments: pin([...parsed.assignments, ...boundaryRests]) } : parsed;
   const restProtection = protectedRestFrom(searchInput);
   const hoursProtection = { officialFpre136EmployeeIds, protectedDays: restProtection.lockedDays };
   const reducedClocks = savedReducedClocks(searchInput);
@@ -522,7 +534,8 @@ export async function solveEscala(
       }
       const finalDays = new Map(finalInput.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
       stage = "preservation"; reason = "PROTECTED_ASSIGNMENT_CHANGED";
-      if (!monthlyClocks.accepts(finalInput.assignments) || parsed.assignments.some(day => {
+      if (boundaryRests.some(day => stableEscalaJson(day) !== stableEscalaJson(finalDays.get(assignmentKey(day))))
+        || !monthlyClocks.accepts(finalInput.assignments) || parsed.assignments.some(day => {
         const next = finalDays.get(`${day.employeeId}\0${day.date}`);
         return day.kind === "ABSENCE" && (next?.kind !== "ABSENCE" || next.absenceSource !== day.absenceSource || next.absenceReason !== day.absenceReason)
           || day.kind === "HOLIDAY" && next?.kind !== "HOLIDAY"

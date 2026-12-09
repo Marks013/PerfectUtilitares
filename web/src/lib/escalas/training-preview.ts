@@ -9,9 +9,14 @@ import type { EscalaInput } from "./types";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const date = z.string().refine(value => isDate(value) && value >= "2000-01-01" && value <= "2099-12-30");
+const change = z.discriminatedUnion("kind", [
+  z.strictObject({ date, kind: z.literal("OFF") }),
+  z.strictObject({ date, kind: z.literal("WORK"), shiftId: z.string().min(1).max(160) }),
+]);
 const commandSchema = z.strictObject({
-  action: z.enum(["CONFIRM", "CANCEL"]).optional(), confirmationToken: z.string().min(1).max(120).optional(),
+  action: z.enum(["CONFIRM", "CANCEL", "UPDATE", "LOOKUP"]).optional(), confirmationToken: z.string().min(1).max(120).optional(),
   transferId: z.uuid().optional(),
+  changes: z.array(change).min(1).max(2).optional(),
   branchCode: branch, destinationBranchCode: branch, registration: z.string().trim().min(1).max(160),
   startDate: date, endDate: date,
 });
@@ -23,12 +28,19 @@ export function parseTrainingPreviewCommand(raw: unknown): TrainingPreviewComman
   const parsed = commandSchema.safeParse(raw);
   if (!parsed.success) throw new EscalaError(422, "ESCALA_TRAINING_INPUT", "Informe a matrícula, as duas filiais e as datas do treinamento.");
   const command = parsed.data;
-  if (Boolean(command.action) !== Boolean(command.confirmationToken) || (command.action === "CANCEL") !== Boolean(command.transferId))
+  const { action, transferId, changes, confirmationToken } = command;
+  const edits = action === "UPDATE" || !action && Boolean(changes);
+  if (Boolean(confirmationToken) !== Boolean(action && action !== "LOOKUP")
+    || Boolean(transferId) !== Boolean(action === "CANCEL" || action === "LOOKUP" || edits)
+    || Boolean(changes) !== edits)
     throw new EscalaError(422, "ESCALA_TRAINING_INPUT", "Faça uma nova conferência antes de confirmar a realocação.");
   if (command.branchCode === command.destinationBranchCode)
     throw new EscalaError(422, "ESCALA_TRAINING_SAME_BRANCH", "Escolha uma filial diferente da origem.");
   if (command.endDate < command.startDate || command.endDate > addDays(command.startDate, 365))
     throw new EscalaError(422, "ESCALA_TRAINING_PERIOD", "Informe um último dia igual ou posterior ao início, dentro de 366 dias.");
+  if (changes?.some(item => item.date < command.startDate || item.date > command.endDate)
+    || changes && new Set(changes.map(item => item.date)).size !== changes.length)
+    throw new EscalaError(422, "ESCALA_TRAINING_INPUT", "Escolha datas diferentes, dentro do treinamento.");
   return command;
 }
 
@@ -38,7 +50,7 @@ function firstMissingDate(dates: string[], covered: Map<string, number>) {
 
 /** Describes effects on saved grades; never manufactures an assignment or changes the Base Global. */
 export function reviewTrainingPlacement(command: TrainingPreviewCommand, snapshot: EscalaWorkforceSnapshot,
-  workspaces: readonly TrainingPreviewWorkspace[]) {
+  workspaces: readonly TrainingPreviewWorkspace[], replacingExactLink = false) {
   const { branchCode, destinationBranchCode, startDate, endDate, registration } = command;
   const person = snapshot.people.find(row => row.branchCode === branchCode && row.employee.registration === registration);
   if (!person) throw new EscalaError(404, "ESCALA_TRAINING_PERSON", "A matrícula não está cadastrada na filial de origem.");
@@ -123,7 +135,7 @@ export function reviewTrainingPlacement(command: TrainingPreviewCommand, snapsho
       editableAssignments++;
       removed.add(entry);
     }
-    if (removed.size) {
+    if (removed.size && !replacingExactLink) {
       const scoped = new Set([...removed].flatMap(entry => [entry.date, addDays(entry.date, 1)]));
       const before = buildCoveragePresence(input);
       const after = buildCoveragePresence({ ...input, assignments: input.assignments.filter(entry => !removed.has(entry)) });
