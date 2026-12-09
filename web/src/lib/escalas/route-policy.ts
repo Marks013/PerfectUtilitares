@@ -6,7 +6,7 @@ export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas/export", "/api/escalas/operational-report", "/api/escalas/vacation-report",
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
-  "/api/escalas/workforce", "/api/escalas/feriados", "/api/escalas/feriados/rascunho",
+  "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -113,6 +113,7 @@ function expectedSelectors(request: EscalaRouteRequest): readonly typeof selecto
   if (["/api/escalas/access/admin", "/api/escalas/approved-policy"].includes(request.route) && request.method === "POST") return ["action"];
   if (request.route === "/api/escalas/import" && request.method === "POST") return ["purpose"];
   if (request.route === "/api/escalas/workforce" && request.method === "POST") return ["action", "purpose"];
+  if (request.route === "/api/escalas/workforce/training-preview" && request.method === "POST") return ["action"];
   if (request.route === "/api/escalas/export" && request.method === "GET") return ["format", "projection"];
   if (request.route === "/api/escalas/turnos/export" && request.method === "GET") return ["format"];
   if (request.route === "/api/escalas/turnos/export/manifest" && request.method === "POST") return ["action"];
@@ -169,6 +170,14 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
     return purpose === "EMPLOYEES"
       ? resource("import.employees", ["import.manage"], "tenant", ["upload-boundary"])
       : resource("import.absences", ["import.manage"], "branch-context", ["canonical-input-baseline", "upload-boundary"]);
+  }
+  if (request.route === "/api/escalas/workforce/training-preview") {
+    if (request.method !== "POST") return denied("UNKNOWN_METHOD");
+    const checks = ["administrator", "current-session", "canonical-resource", "current-revision", "authorization-recheck"] as const;
+    if (request.action === undefined) return resource("workforce.preview-training", ["settings.manage"], "workspace-selection", checks);
+    if (request.action !== "CONFIRM" && request.action !== "CANCEL") return denied("UNKNOWN_ACTION");
+    return resource(request.action === "CONFIRM" ? "workforce.confirm-training" : "workforce.cancel-training",
+      ["settings.manage", "workspace.save", "schedule.apply"], "workspace-selection", [...checks, "preview-hash", "atomic-transaction"]);
   }
   if (request.route === "/api/escalas/workforce") {
     if (request.method === "GET") return resource("workforce.read", ["employee.manage"], "branch-context", ["canonical-resource"]);

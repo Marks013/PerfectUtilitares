@@ -164,10 +164,10 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     const originalCode = (await anaCell.getAttribute("data-code"))!;
     await anaCell.click();
     await page.getByRole("button", { name: "Marcar folga", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Impacto da alteração", exact: true })).toContainText("0 presente(s), mínimo 1");
-    await page.getByRole("button", { name: "Aplicar com conflitos ao rascunho", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Impacto da alteração", exact: true })).not.toContainText("0 presente(s), mínimo 1");
+    await page.getByRole("button", { name: "Confirmar alteração", exact: true }).click();
     await expect(anaCell.locator("span").first()).toHaveText("F");
-    await expect(roster.getByRole("link", { name: /03\/11\/2026:.*cobertura/ })).toBeVisible();
+    await expect(roster.getByRole("link", { name: /03\/11\/2026:.*cobertura/ })).toHaveCount(0);
     await roster.getByRole("button", { name: "Desfazer última alteração", exact: true }).click();
     await expect(anaCell.locator("span").first()).toHaveText("T");
     await expect(anaCell).toHaveAttribute("data-code", originalCode);

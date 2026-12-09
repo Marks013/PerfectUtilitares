@@ -5,7 +5,6 @@ import { addDays, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { assertWorkbookAbsenceScope } from "./global-workforce-binding";
 import { readWorkforceForDraft } from "./global-workforce-draft";
-import { allowsSingleRestDecemberTransition } from "./labor-rules";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
@@ -17,11 +16,10 @@ import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-work
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
 import { scheduleWorkbookConflictDetails, type WorkbookPreservedMark } from "./schedule-workbook-diagnostics";
+import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
-import { refreshInformationalCoverage } from "./automatic-coverage";
-import { isInformationalCoverageIssue } from "./validation-coverage";
 import { prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences } from "./workbook-workforce-absences";
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
@@ -83,23 +81,16 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
   return new ScheduleWorkbookContentError(message, details, "ESCALA_WORKBOOK_CONFLICT");
 }
 
-function workbookPublicationNotices(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
+function workbookPublicationIssues(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
   const lines = workbookEmployeeLines(input, rows);
   const people = new Map(input.employees.map(person => [person.id, person]));
   const assessment = validateSavedEscala(input).issues;
-  const coverage = assessment.filter(isInformationalCoverageIssue);
-  const boundaryRests = assessment.filter(issue => issue.code === "CONSECUTIVE_REST_WEEK_BOUNDARY"
-    && issue.employeeId !== undefined && lines.has(issue.employeeId));
   const issues = assessment.filter(issue => issue.severity !== "WARNING").map(issue => {
     if (issue.code !== "DAY_PENDING" || !issue.employeeId || lines.has(issue.employeeId)) return issue;
     const person = people.get(issue.employeeId);
     return person ? { ...issue, message: `${person.name} (matrícula ${person.registration}). ${issue.message}` } : issue;
   });
-  return {
-    publicationIssues: issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined,
-    coverageWarnings: coverage.length ? scheduleWorkbookConflictDetails(input, coverage, lines) : undefined,
-    restBoundaryWarnings: boundaryRests.length ? scheduleWorkbookConflictDetails(input, boundaryRests, lines) : undefined,
-  };
+  return issues.length ? scheduleWorkbookConflictDetails(input, issues, lines) : undefined;
 }
 
 function workbookMarkingWarnings(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>,
@@ -157,6 +148,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
+  assertTrainingDraftUnchanged(current.input, next);
   if (current.workforce && current.input.scheduleWorkbookDates) {
     const previousDates = new Set(current.input.scheduleWorkbookDates);
     if (operationalDates(next).some(date => !previousDates.has(date))) {
@@ -178,10 +170,9 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
-      ...(dates.some(date => allowsSingleRestDecemberTransition(next, date)) ? { singleRestTransition: true } : {}),
       ...absenceNotices,
       ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
-      ...workbookPublicationNotices(refreshInformationalCoverage(next), rows),
+      publicationIssues: workbookPublicationIssues(next, rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
     return { preview };

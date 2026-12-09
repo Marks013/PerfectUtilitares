@@ -33,6 +33,8 @@ import { OperationalReports } from "./operational-reports";
 import { Proposals, Publication, ValidationResults, type ReviewSection } from "./results";
 import { PlanSelector } from "./plan-selector";
 import { Roster } from "./roster";
+import { TrainingRosterNotice } from "./training-roster-notice";
+import type { WorkforceTrainingStatus } from "./workforce-training-preview";
 import { ShiftSwap } from "./shift-catalog/shift-swap";
 import { ScheduleWorkbookImport } from "./schedule-workbook-import";
 import { TurnoExport } from "./shift-catalog/turno-export";
@@ -175,6 +177,7 @@ export function EscalasWorkspace() {
   const canCreate = model.canCreate && (unrestricted || access?.branches.some(({ code }) =>
     canDisplayEscalaAction(access, "workspace.read", code) && canDisplayEscalaAction(access, "workspace.create", code)) === true);
   const [area, setArea] = useState<Area>("team");
+  const [trainingStatus, setTrainingStatus] = useState<WorkforceTrainingStatus>();
   const [order, setOrder] = useState<EscalaDisplayOrder>("schedule");
   const rosterActive = area === "roster" || area === "hours";
   const [visited, setVisited] = useState<Set<Area>>(() => new Set(["team"]));
@@ -378,6 +381,11 @@ export function EscalasWorkspace() {
         {readable && <button type="button" className={primaryClass} onClick={() => setArea("review")}>Conferir escala</button>}
       </div>
     </header>
+    {trainingStatus && <div className={styles.feedback} role={trainingStatus.phase === "error" ? "alert" : "status"}>
+      <p>{trainingStatus.message}</p>
+      {trainingStatus.phase !== "pending" && <button type="button" className={buttonClass}
+        onClick={() => setTrainingStatus(undefined)}>Fechar aviso de treinamento</button>}
+    </div>}
 
     <section ref={planPicker} tabIndex={-1} className={`${panelClass} ${styles.periodPanel} ${styles.feedbackFocus}`} aria-labelledby="escala-list-title">
       <h2 id="escala-list-title" className={styles.sectionTitle}>Selecionar planejamento</h2>
@@ -417,6 +425,7 @@ export function EscalasWorkspace() {
         </Field>}
         {unrestricted && <datalist id="escala-workforce-branches">{workforceBranches.map(code => <option key={code} value={code} />)}</datalist>}
         {Boolean(effectiveWorkforceBranch.trim()) && <EscalaWorkforcePanel key={effectiveWorkforceBranch} branchCode={effectiveWorkforceBranch}
+          onTrainingStatus={setTrainingStatus} trainingWritePending={trainingStatus?.phase === "pending"}
           canAddBranchShifts={unrestricted || canDisplayEscalaAction(access, "shift.manage", effectiveWorkforceBranch)}
           focusRequest={workforceFocus && workspace?.id === workforceFocus.workspaceId && workspace.revision === workforceFocus.revision
             && effectiveWorkforceBranch === workforceFocus.branchCode && can("employee.manage") && (!workforceFocus.registration || editTeam) ? workforceFocus : undefined}
@@ -588,13 +597,13 @@ export function EscalasWorkspace() {
       </section>}
 
       {(visited.has("roster") || visited.has("hours")) && <section hidden={!rosterActive} inert={!rosterActive} id="escala-area-roster" className={styles.stackSmall} aria-label={area === "hours" ? "Horários da filial" : "Folgas da filial"}>
-        {canReadReports && <EstimatedCoverageNotice validation={model.validation} hasRoster={hasCalculatedRoster} outdated={model.outdated} onReview={() => { setReviewSection("coverage"); setArea("review"); }} />}
         {model.outdated && hasRoster && <div role="status" className="app-radius-lg border border-[color:var(--app-coral)] bg-[color:var(--app-danger-soft)] p-4 text-sm"><strong>Proposta desatualizada.</strong> A grade salva continua disponível para conferência. Atualize a proposta antes da aprovação interna.</div>}
         <Proposals active={rosterActive} input={input} generated={model.generated} disabled={!editRoster} onGenerated={model.applyGenerated} onDismiss={model.dismissProposals} />
+        <TrainingRosterNotice input={input} />
         <div id="escala-roster" tabIndex={-1} className={styles.stackSmall}>
           {hasRoster && <p className={styles.muted}>Grade atual · revisão salva {workspace.revision}{model.dirty ? " · alterações aguardando salvamento" : ""}{model.generated ? " · a candidata acima ainda não foi aplicada" : ""}.</p>}
           <div className={swap?.area === "roster" && shiftEditor ? styles.editorColumns : styles.stackSmall}>
-          {referencesOnly && hasHourReferences(input) ? <HoursReferencePreview input={input} /> : hasRoster ? <Roster active={rosterActive} mode={rosterMode} order={order} onOrderChange={setOrder} key={`${workspace.id}:${generationMode}`} input={input} managedTeam={globalTeam} published={workspace.status === "PUBLISHED"} openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds} review={reviewContext?.target === "roster" ? reviewContext : undefined} onReviewEmployee={employeeId => resolve("team", { employeeId })} onReviewCoverage={() => { setReviewSection("coverage"); setArea("review"); }} validation={model.validation} disabled={!editRoster}
+          {referencesOnly && hasHourReferences(input) ? <HoursReferencePreview input={input} /> : hasRoster ? <Roster active={rosterActive} mode={rosterMode} order={order} onOrderChange={setOrder} key={`${workspace.id}:${generationMode}`} input={input} managedTeam={globalTeam} published={workspace.status === "PUBLISHED"} openEndedAbsenceEmployeeIds={workspace.workforce?.openEndedAbsenceEmployeeIds} review={reviewContext?.target === "roster" ? reviewContext : undefined} onReviewEmployee={employeeId => resolve("team", { employeeId })} validation={model.validation} disabled={!editRoster}
             workforceSyncRequired={needsWorkforceSync}
             hoursDate={hoursConsultation?.workspaceId === workspace.id ? hoursConsultation.date : ""}
             onHoursDateChange={date => setHoursConsultation({ workspaceId: workspace.id, date })}
@@ -617,6 +626,7 @@ export function EscalasWorkspace() {
             && can("workspace.save") && can("schedule.apply") && can("shift.manage") && can("employee.manage")
             && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
               <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
+                active={area === "files"} catalogVersion={catalogVersion}
                 disabled={!editRoster || model.dirty || Boolean(model.generated || model.conflict)}
                 onApplied={saved => latestModel.current.acceptWorkbookImport(workspace, saved)} />
             </section>}

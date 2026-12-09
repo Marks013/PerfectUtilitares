@@ -176,7 +176,6 @@
 .inactiveCell { display: block; min-block-size: 2.75rem; padding: .75rem .25rem; border: 1px solid var(--app-border); border-radius: .5rem; font-size: .8125rem; text-align: center; }
 .personRole { font-weight: 700; }
 .dayHeading[data-sunday="true"] { border-block-start: 3px solid var(--app-action-blue); }
-.coverageLink { min-block-size: 2.75rem; display: flex; align-items: center; justify-content: center; border-block-end: 2px solid var(--app-danger-border); color: var(--app-fg); font-weight: 700; }
 .editor { min-inline-size: 0; display: grid; gap: 1rem; border: 1px solid var(--app-action-blue); border-radius: .75rem; padding: 1rem; }
 .editorImpact { display: grid; gap: .75rem; border-block-start: 1px solid var(--app-border); padding-block-start: 1rem; }
 .editorIssues { max-block-size: 14rem; overflow: auto; display: grid; gap: .5rem; padding-inline-start: 1.25rem; list-style: disc; font-size: .875rem; line-height: 1.55; }
@@ -265,7 +264,6 @@
 .guidedStep:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }
 .rosterScroll:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: 3px; }
 .cellButton:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: -3px; }
-.coverageLink:focus-visible { outline: 2px solid var(--app-action-blue); outline-offset: -3px; }
 .feedbackFocus:focus { outline: 2px solid var(--app-action-blue); outline-offset: 3px; border-radius: .75rem; }
 .cellButton:disabled { cursor: default; }
 .control { font-size: 1rem; line-height: 1.4; }

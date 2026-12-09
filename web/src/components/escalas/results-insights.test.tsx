@@ -95,6 +95,40 @@ describe("buscas no resumo da proposta", () => {
 });
 
 describe("operational review insights", () => {
+  it("oculta regras permitidas e mantém pendências e erros na conferência e na proposta", () => {
+    const { input, validation } = fixture();
+    validation.issues = [
+      { code: "INDIVIDUAL_SUNDAY_EXCEPTION", severity: "WARNING", message: "Domingos pela exceção individual permitida." },
+      { code: "MATRIZ_CONTINUOUS_PHONE_SHIFT", severity: "WARNING", message: "Turno contínuo permitido." },
+      { code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING", message: "Excedente da transição permitido." },
+      { code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "PENDING", message: "Excedente da transição pendente." },
+      { code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "ERROR", message: "Excedente da transição bloqueado." },
+      { code: "MIXED_42_SIMULATION", severity: "PENDING", message: "Acordo da jornada mista pendente." },
+      { code: "SHORT_REFERENCE_PRESERVED", severity: "WARNING", message: "Referência curta preservada." },
+    ];
+    const information = renderToStaticMarkup(<ValidationResults input={input} validation={validation} section="information" />);
+    expect(information).toContain("Informações (1)");
+    expect(information).toContain("Horário reduzido mantido");
+    expect(information).not.toContain("permitid");
+
+    const reviews = renderToStaticMarkup(<ValidationResults input={input} validation={validation} section="reviews" />);
+    expect(reviews).toContain("Avisos (2)");
+    expect(reviews).toContain("Excedente da transição pendente.");
+    expect(reviews).toContain("Acordo da jornada mista pendente.");
+
+    const errors = renderToStaticMarkup(<ValidationResults input={input} validation={validation} section="errors" />);
+    expect(errors).toContain("Erros (1)");
+    expect(errors).toContain("Excedente da transição bloqueado.");
+
+    const proposal = renderToStaticMarkup(<Proposals input={input} generated={{
+      result: { status: "FEASIBLE", message: "Proposta de teste." },
+      proposalInput: input,
+      validation,
+    }} disabled={false} onGenerated={() => {}} onDismiss={() => {}} />);
+    expect(proposal).toContain("4 assunto(s) de revisão.");
+    expect(validation.issues).toHaveLength(7);
+  });
+
   it.each(["DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"] as const)("shows period work and distinct shortage measures in %s", mode => {
     const { input, validation } = fixture();
     input.generationMode = mode;

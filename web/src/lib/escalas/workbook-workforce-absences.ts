@@ -12,6 +12,7 @@ import { assignmentKey, editDraftAbsences } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
 import { manualShiftAt } from "./shift-catalog/manual-override";
+import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
 export type WorkbookAbsenceEvent = {
@@ -186,6 +187,7 @@ export async function prepareWorkbookWorkforceAbsences(actor: EscalaActor, works
   }
   const projected = projectManaged(workspace.input, source.state, source.base, events, dates);
   await assertPublished(prisma, actor.tenantId, workspace, projected.added);
+  await assertNoTrainingAbsenceOverlap(prisma, actor.tenantId, projected.added);
   return { input: projected.input, intent: { baseRevision: source.base.revision, events: events.map(event => ({ ...event })), dates: [...dates] } };
 }
 
@@ -200,6 +202,7 @@ export async function verifyWorkbookWorkforceAbsences(tx: Prisma.TransactionClie
     const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, workspace.input.branchCode])}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     await assertPublished(tx, actor.tenantId, workspace, projected.added);
+    await assertNoTrainingAbsenceOverlap(tx, actor.tenantId, projected.added);
   }
   return projected;
 }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import type { Prisma } from "@/generated/prisma/client";
 import { addWorkbookWorkforceAbsences, applyEscalaWorkforceFphi105, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
+import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
 import type { EscalaWorkspace } from "./types";
 import {
   assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences,
@@ -43,6 +44,20 @@ function fixture() {
   });
   db.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot });
   return { workspace, snapshot };
+}
+
+function trainingPeer(overnight = false) {
+  const input = newInput("08", "Filial de destino sintética", "2027-01", 40);
+  input.trainingTransfers = [{
+    id: "transfer", direction: "INBOUND", peerWorkspaceId: "source", peerBranchCode: "02",
+    employeeId: "local", employeeName: "Pessoa sintética", registration: "0007", startDate: "2027-01-05", endDate: "2027-01-07",
+    days: [
+      { date: "2027-01-05", kind: "WORK", clockLabel: "08:00–16:00", paidMinutes: 480, ...(overnight ? { overnight: true } : {}) },
+      { date: "2027-01-06", kind: "OFF" },
+      { date: "2027-01-07", kind: "HOLIDAY" },
+    ],
+  }];
+  return { branchCode: "08", revision: 8, revisions: [{ revision: 8, status: "DRAFT", input }] };
 }
 
 beforeEach(() => {
@@ -103,6 +118,42 @@ describe("lançamento XLSX vinculado à Base Global", () => {
     expect(checked.snapshot.absences[0]).toMatchObject({ startDate: "2026-12-20", endDate: first });
     await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [{ ...earlier, startDate: "2025-12-31" }], dates))
       .rejects.toMatchObject({ code: "ESCALA_ABSENCE_EMPLOYEE" });
+  });
+
+  it("checks the full absence in preview and transaction, including training outside all XLSX columns", async () => {
+    const { workspace } = fixture();
+    const range = { ...event, endDate: "2027-01-05" };
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([trainingPeer()]);
+    await expect(prepareWorkbookWorkforceAbsences(actor, workspace, [range], dates)).rejects.toMatchObject({
+      code: "ESCALA_TRAINING_ABSENCE_OVERLAP", message: expect.stringContaining("05/01/2027"),
+    });
+
+    const preview = await prepareWorkbookWorkforceAbsences(actor, workspace, [range], dates);
+    if (!preview.intent) throw new Error("A prévia precisa da intenção da Base Global.");
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([trainingPeer()]);
+    await expect(verifyWorkbookWorkforceAbsences(transaction, actor, workspace, {
+      ...preview.input, scheduleWorkbookDates: dates,
+    }, preview.intent)).rejects.toMatchObject({ code: "ESCALA_TRAINING_ABSENCE_OVERLAP" });
+    expect(db.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("uses a current draft and exact registration and ignores non-working days unless occupied after midnight", async () => {
+    const same = { registration: "0007", startDate: "2027-01-06", endDate: "2027-01-07" };
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([trainingPeer()]);
+    await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [same])).resolves.toBeUndefined();
+    expect(db.escalaWorkspace.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: "tenant", status: "DRAFT", startDate: { lte: "2027-01-07" } }),
+    }));
+    const night = trainingPeer(true);
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([night]);
+    await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [same])).rejects.toMatchObject({
+      code: "ESCALA_TRAINING_ABSENCE_OVERLAP", message: expect.stringContaining("06/01/2027"),
+    });
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([night]);
+    await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [{ ...same, registration: "7" }])).resolves.toBeUndefined();
+    db.escalaWorkspace.findMany.mockResolvedValueOnce([{ ...night, revisions: [{ ...night.revisions[0],
+      input: { ...night.revisions[0].input, trainingTransfers: undefined } }] }]);
+    await expect(assertNoTrainingAbsenceOverlap(transaction, "tenant", [same])).resolves.toBeUndefined();
   });
 
   it("rejects stale Base Global, CAS failure and any changed ABSENCE payload", async () => {

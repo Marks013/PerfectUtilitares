@@ -6,7 +6,7 @@ import { prepareGeneration } from "./generation";
 import { allowsSingleRestDecemberTransition, canUseSingleRestDecemberWeek } from "./labor-rules";
 import { manualShiftIssues, materializeManualShiftOverrides } from "./shift-catalog/manual-override";
 import type { EscalaEmployee, EscalaInput, EscalaManualShiftOverride, EscalaShift } from "./types";
-import { validateEscala } from "./validation";
+import { validateEscala, validateSavedEscala } from "./validation";
 
 const dates = dateRange("2026-12-13", "2026-12-19");
 const short: EscalaShift = { id: "sete-horas", name: "07:00 de trabalho", segments: [
@@ -79,6 +79,14 @@ describe("folga opcional na semana de 13 a 19 de dezembro de 2026", () => {
     expect(result).toMatchObject({ valid: true, readyToPublish: false });
     expect(result.issues).toContainEqual(expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "PENDING",
       actualMinutes: 3024, referenceMinutes: 2520 }));
+    const castelo = { ...input, branchCode: "11" };
+    const castleReview = validateSavedEscala(castelo);
+    expect(castleReview).toMatchObject({ valid: true, readyToPublish: true });
+    expect(castleReview.issues).toContainEqual(expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING",
+      date: dates[0], periodEnd: dates[6], actualMinutes: 3024, referenceMinutes: 2520 }));
+    const noRest = { ...castelo, assignments: castelo.assignments.map(day => ({ ...day, kind: "WORK" as const, shiftId: shift.id })) };
+    expect(validateSavedEscala(noRest)).toMatchObject({ valid: false, readyToPublish: false });
+    expect(errors(noRest, true)).toContain("WEEKLY_LIMIT");
     expect(errors({ ...input, policy: { ...input.policy, allowSingleRestDec2026Transition: false } }, true)).toContain("WEEKLY_LIMIT");
     expect(errors({ ...input, scheduleWorkbookDates: undefined,
       assignments: input.assignments.map(day => ({ ...day, date: addDays(day.date, 7) })),

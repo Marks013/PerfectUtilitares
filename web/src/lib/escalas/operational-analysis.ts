@@ -6,6 +6,7 @@ import { compareSectors } from "./order";
 import { isPayrollPeriod, planningCompetence } from "./planning-calendar";
 import type { OperationalAnalysis, OperationalAnalysisOptions, OperationalCounts, OperationalDay, OperationalWindow } from "./coverage-report-contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
+import { trainingCoverageLookup } from "./training-coverage";
 
 const key = (date: string, id: string) => `${date}\0${id}`;
 const active = (person: EscalaEmployee, date: string) => person.activeFrom <= date && (!person.activeUntil || person.activeUntil >= date);
@@ -18,6 +19,7 @@ const emptyCounts = (): OperationalCounts => ({ workTimed: 0, workWithoutClock: 
 /** A view of existing assignments and canonical attendance indexes, never a generator or demand model. */
 export function analyzeOperational(source: EscalaInput, options: OperationalAnalysisOptions = {}): OperationalAnalysis {
   const raw = operationalEscalaInput(source);
+  const isTraining = trainingCoverageLookup(raw);
   const visible = new Set(operationalDates(raw)), requested = [...new Set(options.dates ?? [...visible])].sort();
   const dates = requested.filter(date => visible.has(date)), omittedDates = requested.filter(date => !visible.has(date));
   const people = [...new Map(raw.employees.map(person => [person.id, applyRestEligibility(person)])).values()];
@@ -64,6 +66,7 @@ export function analyzeOperational(source: EscalaInput, options: OperationalAnal
     const pause = new Set(coverageAt(indexes.pause, date, sector, start).map(person => person.id));
     counts.presentTimed = present.size;
     for (const person of members) {
+      if (isTraining(person.id, date)) continue;
       if (person.planningEnabled === false) { counts.excluded++; continue; }
       const record = records.get(key(date, person.id));
       if (!record) { counts.unassigned++; continue; }
@@ -90,14 +93,14 @@ export function analyzeOperational(source: EscalaInput, options: OperationalAnal
     const members = (sectorPeople.get(sector) ?? []).filter(person => active(person, date));
     clean(indexes, date, sector, members);
     const counts = shape(date, sector, members, 0);
-    const incomplete = counts.unknownClock > 0 || members.some(person => person.planningEnabled !== false && timed(person)
+    const incomplete = counts.unknownClock > 0 || members.some(person => person.planningEnabled !== false && timed(person) && !isTraining(person.id, date)
       && !records.has(key(date, person.id)) && !raw.policy.closedDates.includes(date))
       || !members.length && demandWindows.get(key(date, sector))?.hasPositiveDemand === true;
     const points = bounds(indexes, date, sector), work = integrate(indexes.work, date, sector, points), credit = integrate(indexes.credit, date, sector, points);
     const workPeople = new Set((indexes.work.get(key(date, sector)) ?? []).map(interval => interval.employee.id));
     const pausePeople = new Set((indexes.pause.get(key(date, sector)) ?? []).map(interval => interval.employee.id));
     counts.presentTimed = workPeople.size; counts.pause = pausePeople.size;
-    counts.workOutsideWindow = members.filter(person => person.planningEnabled !== false && timed(person)
+    counts.workOutsideWindow = members.filter(person => person.planningEnabled !== false && timed(person) && !isTraining(person.id, date)
       && records.get(key(date, person.id))?.kind === "WORK" && validShift(shifts.get(records.get(key(date, person.id))?.shiftId ?? "")) && !workPeople.has(person.id)).length;
     const row: OperationalDay = { date, sector, status: incomplete ? "PARTIAL" : "KNOWN", counts, knownWorkPersonMinutes: work,
       workPersonMinutes: incomplete ? null : work, creditedPersonMinutes: incomplete ? null : credit, shiftGroups: [] };
@@ -112,7 +115,7 @@ export function analyzeOperational(source: EscalaInput, options: OperationalAnal
     const assignedShifts = new Set<string>();
     for (const person of members.filter(person => person.planningEnabled !== false && timed(person))) for (const day of [addDays(date, -1), date]) {
       const record = records.get(key(day, person.id));
-      if (record?.kind === "WORK" && validShift(shifts.get(record.shiftId ?? ""))) assignedShifts.add((record.shiftId as string));
+      if (record?.kind === "WORK" && !isTraining(person.id, day) && validShift(shifts.get(record.shiftId ?? ""))) assignedShifts.add((record.shiftId as string));
     }
     for (const shiftId of [...assignedShifts].sort()) {
       let source = perShift.get(shiftId);

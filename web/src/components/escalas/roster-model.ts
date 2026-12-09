@@ -15,7 +15,7 @@ import { validateEscala } from "@/lib/escalas/validation";
 import { validateCoverage } from "@/lib/escalas/validation-time";
 
 export type RosterDay = { employeeId: string; date: string };
-export type RosterCoverageIssue = EscalaIssue & { sector: string };
+type RosterCoverageIssue = EscalaIssue & { sector: string };
 const key = (day: RosterDay) => `${day.employeeId}:${day.date}`;
 
 /** A confirmed edit remains undoable across autosave acknowledgements; real scenario changes invalidate it. */
@@ -191,7 +191,7 @@ export function swapRosterDays(input: EscalaInput, first: RosterDay, second: Ros
 }
 
 /** Check only relevant dates/sectors while retaining every colleague who can cover those intervals. */
-export function rosterCoverageIssues(input: EscalaInput, dates: string[], sector?: string): RosterCoverageIssue[] {
+function rosterCoverageIssues(input: EscalaInput, dates: string[], sector?: string): RosterCoverageIssue[] {
   const days = new Set(dates);
   const demands = input.demands.filter((demand) => days.has(demand.date) && (!sector || demand.sector === sector));
   if (!demands.length) return [];

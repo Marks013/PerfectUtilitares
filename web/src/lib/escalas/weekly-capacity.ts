@@ -29,7 +29,7 @@ export type WeeklySectorCapacity = {
   untimedPeopleDays: number;
 };
 
-export const weeklyCapacityCaveat = "Comparação nominal, antes de afastamentos, feriados e disponibilidade no mês. Não comprova cobertura nem indica contratação.";
+export const weeklyCapacityCaveat = "Comparação nominal, antes de afastamentos, feriados, treinamentos e disponibilidade no mês. Não comprova cobertura nem indica contratação.";
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
 /** A hypothetical 44h baseline compares capacity; it is not an imported contract or authorization. */

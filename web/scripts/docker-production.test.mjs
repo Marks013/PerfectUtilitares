@@ -436,3 +436,84 @@ test("emergency completion requires all target revisions and the same healthy da
     assert.equal(f.messages.some(message => message.includes("concluída")), false);
   }
 });
+
+const extendedWrites = "ESCALAS_EXTENDED_SNAPSHOT_WRITES";
+
+function extendedRolloutFixture(mode) {
+  const f = mode === "deploy" ? releaseFixture() : emergencyFixture();
+  const state = { flag: "1", app: "snapshot-app", appRevision: revision, running: "true", health: "healthy",
+    image: imageIds.app, imageRevision: revision, retained: true, afterBuild() {} };
+  if (mode === "emergency") f.state.deployed = revision;
+  const calls = [];
+  const execute = (command, args, options) => {
+    calls.push([command, ...args]);
+    if (command === "docker") {
+      if (args[0] === "compose" && args[1] === "config") {
+        const config = JSON.parse(f.execute(command, args, options));
+        if (state.flag !== undefined) config.services.app.environment = { ...config.services.app.environment, [extendedWrites]: state.flag };
+        return JSON.stringify(config);
+      }
+      if (args[0] === "compose" && args[1] === "ps" && args.includes("--all") && args.at(-1) === "app") return state.app;
+      if (args[0] === "inspect" && args.at(-1) === state.app && state.app) {
+        return args[4].startsWith("{{index") ? state.appRevision : `${state.running} ${state.health} ${state.image}`;
+      }
+      if (args[0] === "image" && args[1] === "inspect" && args[2] === `perfectutilitares-release/app:${state.image.slice(7)}`
+        && args[4].includes("org.opencontainers.image.revision")) {
+        if (!state.retained) throw new Error("Imagem de retorno não encontrada");
+        return `${state.image} ${state.imageRevision}`;
+      }
+      if (args[0] === "compose" && args[1] === "build") state.afterBuild();
+    }
+    return f.execute(command, args, options);
+  };
+  const release = () => mode === "deploy" ? releaseProduction("deploy", { ...f, execute })
+    : releaseEmergency(revision, "Ativação deliberada", { ...f, execute });
+  return { calls, release, state };
+}
+
+for (const mode of ["deploy", "emergency"]) {
+  test(`${mode}: snapshot writes are off on a first promotion; invalid values fail closed`, () => {
+    for (const flag of [undefined, "0"]) {
+      const f = extendedRolloutFixture(mode);
+      Object.assign(f.state, { flag, appRevision: "b".repeat(40) });
+      assert.doesNotThrow(f.release);
+      assert.ok(!f.calls.some(call => call.at(-1) === "snapshot-app"));
+    }
+    for (const flag of ["", "true", " 1", 1, null]) {
+      const f = extendedRolloutFixture(mode);
+      f.state.flag = flag;
+      assert.throws(f.release, /ESCALAS_EXTENDED_SNAPSHOT_WRITES/);
+      assert.ok(f.calls.every(call => call[2] !== "build" && call[2] !== "up"));
+    }
+  });
+
+  test(`${mode}: snapshot writes require the same active healthy revision and its retained image before build`, () => {
+    for (const changes of [
+      { appRevision: "b".repeat(40) }, { app: "" }, { app: "snapshot-app\nother-app" },
+      { running: "false" }, { health: "unhealthy" }, { image: "tag-movível" },
+      { imageRevision: "b".repeat(40) }, { retained: false },
+    ]) {
+      const f = extendedRolloutFixture(mode);
+      Object.assign(f.state, changes);
+      assert.throws(f.release, /ESCALAS_EXTENDED_SNAPSHOT_WRITES/);
+      assert.ok(f.calls.every(call => call[2] !== "build" && call[2] !== "up"));
+    }
+    const alreadyPromoted = extendedRolloutFixture(mode);
+    assert.doesNotThrow(alreadyPromoted.release);
+    assert.ok(alreadyPromoted.calls.some(call => call[2] === "up" && call.includes("app")));
+  });
+
+  test(`${mode}: refuses snapshot flag or active image drift before replacing the app`, () => {
+    for (const [first, next] of [
+      [{ flag: "0" }, { flag: "1" }],
+      [{ flag: "1" }, { app: "new-snapshot-app" }],
+      [{ flag: "1" }, { image: "sha256:" + "9".repeat(64) }],
+    ]) {
+      const f = extendedRolloutFixture(mode);
+      Object.assign(f.state, first);
+      f.state.afterBuild = () => Object.assign(f.state, next);
+      assert.throws(f.release, /ESCALAS_EXTENDED_SNAPSHOT_WRITES/);
+      assert.equal(f.calls.some(call => call[2] === "up" && call.includes("app")), false);
+    }
+  });
+}

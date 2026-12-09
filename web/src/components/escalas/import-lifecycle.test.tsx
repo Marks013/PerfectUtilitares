@@ -20,6 +20,14 @@ let hooks = createHooks();
 let changed = false;
 vi.mock("react", async importOriginal => {
   const actual = await importOriginal<typeof import("react")>();
+  function memo<T>(factory: () => T, deps: readonly unknown[]) {
+    const slot = hooks.cursor++;
+    if (hooks.deps[slot]?.length !== deps.length || deps.some((value, i) => !Object.is(value, hooks.deps[slot]?.[i]))) {
+      hooks.slots[slot] = factory();
+      hooks.deps[slot] = deps;
+    }
+    return hooks.slots[slot] as T;
+  }
   function queueEffect(queue: 'effects' | 'layout', effect: () => unknown, deps?: readonly unknown[]) {
     const current = hooks;
     const slot = current.cursor++;
@@ -44,13 +52,8 @@ vi.mock("react", async importOriginal => {
     },
     useRef<T>(initial: T) { const slot = hooks.cursor++; if (!(slot in hooks.slots)) hooks.slots[slot] = { current: initial }; return hooks.slots[slot]; },
     useId() { return `synthetic-${hooks.cursor++}`; },
-    useCallback<T>(callback: T, deps: readonly unknown[]) {
-      const slot = hooks.cursor++;
-      if (!hooks.deps[slot] || deps.some((value, i) => !Object.is(value, hooks.deps[slot]?.[i]))) {
-        hooks.slots[slot] = callback; hooks.deps[slot] = deps;
-      }
-      return hooks.slots[slot];
-    },
+    useMemo: memo,
+    useCallback: <T,>(callback: T, deps: readonly unknown[]) => memo(() => callback, deps),
     useEffect(effect: () => unknown, deps?: readonly unknown[]) { queueEffect("effects", effect, deps); },
     useLayoutEffect(effect: () => unknown, deps?: readonly unknown[]) { queueEffect("layout", effect, deps); },
   };
@@ -184,7 +187,8 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
   paint();
   control("file")({ target: { files: [new File(["sintético"], "escala.xlsx")] } });
   await settleWorkbook();
-  button("Conferir mudanças")?.onClick?.();
+  expect(fetcher).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(500);
   await settleWorkbook();
   expect(button("Aplicar ao rascunho")).toBeDefined();
   expect(previewHeading.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
@@ -194,6 +198,9 @@ it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
   expect(button("Aplicar ao rascunho")).toBeUndefined();
   expect(button("Conferir mudanças")?.disabled).toBe(false);
   expect(onApplied).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(500);
+  await settleWorkbook();
+  expect(fetcher).toHaveBeenCalledTimes(2);
   previewHeading.ownerDocument.activeElement = otherAreaControl;
   button("Conferir mudanças")?.onClick?.();
   await settleWorkbook();

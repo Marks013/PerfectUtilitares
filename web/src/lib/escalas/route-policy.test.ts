@@ -326,12 +326,25 @@ describe("closed inventory of the current route files and literal action schemas
     expect(policy(shift("APPLY_CATALOG_MAINTENANCE")).requiredChecks).toEqual(expect.arrayContaining(["locked-global-references", "preview-hash"]));
   });
 
+  it("keeps training preview separate from confirmation and cancellation across drafts", () => {
+    const request = { route: `${root}/workforce/training-preview`, method: "POST" };
+    expect(policy(request)).toMatchObject({ scope: "workspace-selection", allOf: ["settings.manage"],
+      requiredChecks: expect.arrayContaining(["administrator", "current-revision", "authorization-recheck"]) });
+    for (const action of ["CONFIRM", "CANCEL"]) {
+      expect(policy({ ...request, action })).toMatchObject({ allOf: ["settings.manage", "workspace.save", "schedule.apply"],
+        requiredChecks: expect.arrayContaining(["administrator", "preview-hash", "atomic-transaction"]) });
+    }
+    expect(classifyEscalaRoute({ ...request, action: "APPLY" })).toEqual({ kind: "denied", reason: "UNKNOWN_ACTION" });
+    expect(classifyEscalaRoute({ ...request, branchCode: "06" })).toEqual({ kind: "denied", reason: "INVALID_SELECTOR" });
+  });
+
   it("detects changes in exported methods and keeps the currently refused methods denied", () => {
     const methods: [string, string[], string[]][] = [
       ["", ["GET", "POST", "DELETE"], ["PATCH"]],
       ["access/session", ["GET", "POST", "DELETE"], ["PATCH"]],
       ["import", ["GET", "POST"], ["DELETE"]],
       ["workforce", ["GET", "POST"], ["DELETE"]],
+      ["workforce/training-preview", ["POST"], ["GET"]],
       ["turnos", ["GET", "POST"], ["PATCH", "DELETE"]],
       ["turnos/opcoes", ["GET"], ["POST", "PATCH", "DELETE"]],
       ["export", ["GET"], ["POST"]],

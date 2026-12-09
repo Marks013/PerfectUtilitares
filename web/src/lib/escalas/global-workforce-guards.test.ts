@@ -5,7 +5,7 @@ import { checkWorkforceWrite, workforceDraftInfo } from "./global-workforce-bind
 import { escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
 import { editDraftAbsences } from "./manual-absence";
-import type { EscalaAssignment, EscalaInput } from "./types";
+import type { EscalaAssignment, EscalaInput, EscalaTrainingTransfer } from "./types";
 
 const person = { ...newEmployee(42), id: "sintetico", registration: "0042", name: "Pessoa sintética", sector: "Caixa",
   role: "Operador", activeFrom: "2026-12-01" };
@@ -107,13 +107,87 @@ describe("continuidade de uma transferência entre filiais", () => {
     const published: EscalaInput = { ...input, branchCode: "06", branchName: "Origem sintética", shifts: [shift],
       employees: [{ ...person, id: oldId, shiftIds: [shift.id] }],
       assignments: [{ employeeId: oldId, date: "2026-12-04", kind: "WORK", shiftId: shift.id }] };
-    findMany.mockResolvedValue([{ branchCode: "06", revisions: [{ input: published }] }]);
+    findMany.mockResolvedValueOnce([{ branchCode: "06", revisions: [{ input: published }] }]).mockResolvedValue([]);
     await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", draft, base.snapshot))
       .rejects.toMatchObject({ code: "ESCALA_TRANSFER_PUBLISHED_OVERLAP", message: expect.stringContaining(date) });
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ tenantId: "empresa", branchCode: { not: "07" } }),
     }));
     const later = { ...draft, assignments: [{ ...draft.assignments[0], date: "2026-12-06" }] };
+    findMany.mockResolvedValueOnce([{ branchCode: "06", revisions: [{ input: published }] }]);
     await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", later, base.snapshot)).resolves.toBeUndefined();
+  });
+
+  function trainingPair(overnight = false) {
+    const shift = { id: "treino", name: "Turno de teste",
+      segments: overnight ? [{ start: 1320, end: 1560, kind: "WORK" as const }] : [{ start: 480, end: 720, kind: "WORK" as const }] };
+    const date = overnight ? "2026-12-04" : "2026-12-05";
+    const last = overnight ? "2026-12-05" : date;
+    const outgoing: EscalaTrainingTransfer = { id: "realocacao", direction: "OUTBOUND",
+      peerWorkspaceId: "destino", peerBranchCode: "11", employeeId: person.id, registration: person.registration, employeeName: person.name,
+      startDate: date, endDate: last, days: [{ date, kind: "WORK", clockLabel: overnight ? "22:00–02:00" : "08:00–12:00",
+        paidMinutes: 240, ...(overnight ? { overnight: true } : {}) },
+      ...(overnight ? [{ date: last, kind: "OFF" as const }] : [])] };
+    const origin: EscalaInput = { ...newInput("06", "Origem", "2026-12", 42), shifts: [shift],
+      employees: [{ ...person, shiftIds: [shift.id] }], assignments: [{ employeeId: person.id, date, kind: "WORK", shiftId: shift.id, locked: true }],
+      trainingTransfers: [outgoing] };
+    const destination: EscalaInput = { ...newInput("11", "Destino", "2026-12", 42), employees: [], assignments: [],
+      trainingTransfers: [{ ...outgoing, direction: "INBOUND", peerWorkspaceId: "origem", peerBranchCode: "06" }] };
+    return { origin, destination };
+  }
+
+  const asRow = (input: EscalaInput, revision = 3) => ({ branchCode: input.branchCode, revision, revisions: [{ revision, input }] });
+  const ordinaryDraft = (input: EscalaInput): EscalaInput => ({
+    ...input, trainingTransfers: undefined, employees: [person], assignments: [{ employeeId: person.id, date, kind: "DUTY" }],
+  });
+
+  it.each(["PUBLISHED", "DRAFT"] as const)("permite o par recíproco em qualquer ordem com a outra filial em %s", async status => {
+    const { tx, base, findMany } = fixture();
+    const { origin, destination } = trainingPair(true);
+    for (const [current, peer] of [[origin, destination], [destination, origin]]) {
+      findMany.mockResolvedValueOnce(status === "PUBLISHED" ? [asRow(peer)] : [])
+        .mockResolvedValueOnce(status === "DRAFT" ? [asRow(peer)] : []);
+      await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", current, base.snapshot)).resolves.toBeUndefined();
+    }
+  });
+
+  it("recusa publicar o espelho se a origem tem somente jornada comum publicada, mesmo com lotação oficial na origem", async () => {
+    const { tx, base, findMany } = fixture();
+    base.snapshot.people[0].branchCode = "06";
+    const { origin, destination } = trainingPair();
+    findMany.mockResolvedValueOnce([asRow({ ...origin, trainingTransfers: undefined })]);
+    await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", destination, base.snapshot))
+      .rejects.toMatchObject({ code: "ESCALA_TRANSFER_PUBLISHED_OVERLAP", message: expect.stringContaining(date) });
+  });
+
+  it.each(["PUBLISHED", "DRAFT"] as const)("recusa trabalho comum de outra filial sobre a madrugada do treinamento %s, sem precisar do snapshot", async status => {
+    const { tx, input, findMany } = fixture();
+    const { destination } = trainingPair(true);
+    findMany.mockResolvedValueOnce(status === "PUBLISHED" ? [asRow(destination)] : [])
+      .mockResolvedValueOnce(status === "DRAFT" ? [asRow(destination)] : []);
+    await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", ordinaryDraft(input)))
+      .rejects.toMatchObject({ code: status === "PUBLISHED" ? "ESCALA_TRANSFER_PUBLISHED_OVERLAP" : "ESCALA_TRAINING_OVERLAP",
+        message: expect.stringContaining(date) });
+  });
+
+  it("recusa vínculos não recíprocos, inclusive quando o ID coincide", async () => {
+    const { tx, findMany } = fixture();
+    const { origin, destination } = trainingPair();
+    const link = destination.trainingTransfers?.[0] as EscalaTrainingTransfer;
+    for (const changed of [{ ...link, id: "outra-realocacao" }, { ...link, peerBranchCode: "09" }, { ...link, direction: "OUTBOUND" as const }]) {
+      findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([asRow({ ...destination, trainingTransfers: [changed] })]);
+      await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", origin))
+        .rejects.toMatchObject({ code: "ESCALA_TRAINING_OVERLAP" });
+    }
+  });
+
+  it("não trata um vínculo cancelado na revisão atual de rascunho como reserva", async () => {
+    const { tx, input, findMany } = fixture();
+    const { destination } = trainingPair();
+    findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([asRow({ ...destination, trainingTransfers: undefined }, 5)]);
+    await expect(assertTransferredWorkDoesNotOverlap(tx, "empresa", ordinaryDraft(input))).resolves.toBeUndefined();
+    expect(findMany.mock.calls[1][0]).toMatchObject({ where: { status: "DRAFT", tenantId: "empresa" }, select: {
+      revisions: { where: { status: "DRAFT", tenantId: "empresa" }, orderBy: { revision: "desc" }, take: 1 },
+    } });
   });
 });

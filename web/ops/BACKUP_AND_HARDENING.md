@@ -49,6 +49,112 @@ banco temporário e remove os temporários ao terminar.
 sudo /usr/local/sbin/perfectutilitares-backup-verify --remote latest
 ```
 
+## Limpeza diária de validações encerradas
+
+A manutenção padrão do host (`server-maintenance-cleanup.timer`) pode remover
+os caches do Trivy e as dependências regeneráveis do aplicativo, do migrador
+e do worker de PDF nas cópias de release com validação encerrada há pelo menos
+24 horas. Cada diretório `node_modules` exige um `package-lock.json` rastreado,
+um lockfile de instalação regular e nenhum arquivo rastreado dentro dele.
+A mesma etapa retira as partes regeneráveis de compilações de E2E deixadas
+por execuções encerradas. Ela exige o nome exato com a fase e o ID da
+execução, um manifesto regular de build e caminhos sem arquivos rastreados.
+São elegíveis os subdiretórios de compilação e cache do Next.js. Logs,
+traces, manifestos, resultados dos testes e a pasta de build normal da
+aplicação ficam preservados.
+A etapa consulta o índice Git uma vez por checkout avaliado. Durante a
+rechecagem, um checkout que voltou a ficar protegido é mantido antes de
+consultar o Docker. Candidatos elegíveis passam de novo pelas verificações
+de contêineres, processos, montagens e arquivos de retorno.
+
+Também pode remover imagens locais de teste do PDF, Office e Solver quando
+a validação daquela revisão falhou e não há outra validação, recibo ou
+referência que as proteja.
+A lista de tags do Docker é confirmada antes de aceitar um plano com alvos.
+Um plano vazio usa somente a primeira leitura das tags.
+Ela preserva os clones, os logs, os backups, os volumes e as imagens de
+produção ou retorno.
+
+O resumo da aplicação informa os bytes livres na raiz antes e depois da
+etapa, quando a leitura está disponível. A diferença é a variação medida
+no disco compartilhado e pode refletir escritas de outros serviços.
+
+O auxiliar usa a trava global já adquirida pela rotina. Validação, build ou
+scanner ativo adiam essa etapa; contêineres, inclusive parados, montagens e
+manifestos de retorno também protegem os artefatos referenciados. Em caso de
+inventário incompleto, a etapa recusa a limpeza. O timer de pressão de disco é
+independente e não muda.
+
+A preparação iniciada por `qualify.sh` ou `qualify-*.sh` também adia a
+limpeza, inclusive antes do início da suíte. Quando o Docker muda de estado
+durante o inventário, o auxiliar repete a leitura completa uma vez. Se a
+instabilidade persistir, adia a etapa e conserva os alvos ainda pendentes.
+
+O inventário de retorno procura os manifestos conhecidos na raiz de releases,
+nas pastas diretas de release e em seus subdiretórios diretos `deploy-*`.
+Ele não percorre clones ou árvores arbitrárias. Além de
+`deploy.previous-images.jsonl` e `deploy-*.previous-images.jsonl`, reconhece o par histórico
+`previous-containers.txt` e `rollback-images.compose.yml`. A barra inicial
+presente no nome do contêiner registrado pelo Docker não faz parte da chave do
+serviço no Compose. O ID de imagem e a revisão capturados continuam protegidos
+se a tag de retorno mudar ou sumir.
+
+O fim de uma implantação registrado em `deploy.exit` ou em `deploy-*.exit`
+também protege a cópia, inclusive quando a implantação falhou.
+Metadados ilegíveis ou referências que o auxiliar não consegue interpretar
+impedem a limpeza; os manifestos nunca são executados.
+
+Não use o total “recuperável” do Docker como lista de remoção. Uma imagem sem
+contêiner pode ser necessária para retorno, para uma validação ou para outro
+projeto. No armazenamento do Docker baseado em containerd, blobs, snapshots e
+leases são referências internas; não remova seus arquivos nem use `ctr` para
+excluí-los. A rotina trabalha pelo Docker, com alvos exatos e sem `--force` para
+imagens. Não apaga volumes nem redes.
+
+Para investigar o uso do disco compartilhado, confira primeiro a partição
+com `df`, as montagens com `findmnt` e o espaço de cada diretório com
+`du -x`. O `ncdu -x -rr` é uma opção de inspeção interativa em modo somente
+leitura. Compare a estimativa do Docker com o espaço observado em `df`
+após uma limpeza. Imagens e cache de build podem compartilhar camadas.
+
+Confronte imagens sem tag exibida com o ID completo, referências por digest,
+contêineres parados, comprovantes e manifestos de retorno. Confira também
+perfis opcionais do Compose, tarefas agendadas e o registro da imagem antes
+de aprovar uma retirada por ID. Preserve uma referência pela qual a mesma
+imagem possa ser recuperada. Use `docker buildx du` para inspecionar caches
+do builder. `journalctl --disk-usage` e `logrotate --debug` permitem conferir
+logs por serviço antes de mudar a retenção.
+
+Para recursos de testes deixados por uma execução encerrada, identifique o
+ID exato e reconcilie com o log, o resultado, o comprovante e o histórico de
+retorno antes de agir. Nome de teste, idade e ausência de clientes não bastam.
+Mantenha bancos respaldados por `tmpfs` enquanto a rodada ou o comprovante
+correspondente estiver vigente. Preservar os logs não exige deixar toda a
+infraestrutura de teste ativa indefinidamente; a retirada deve ser seletiva e
+sob a mesma trava, fora de uma validação.
+
+- Simulação no host: `sudo /usr/local/sbin/server-maintenance-cleanup --dry-run`.
+- Consulte `sudo journalctl -u server-maintenance-cleanup.service` e procure
+  `retired-release-cleanup: summary`. O resumo diferencia alvos previstos,
+  removidos e preservados na segunda checagem, e informa se houve adiamento
+  ou recusa. Quando o motivo é `active_work`, `blocking_activity` identifica
+  a primeira atividade detectada: `validation`, `image_build` ou
+  `security_scan`. O resumo não inclui argumentos nem PIDs do processo.
+  `retained_by_reason` agrega o motivo da retenção sem expor os IDs
+  ou caminhos preservados. Se o auxiliar recusar ou falhar, a rotina ainda
+  confere os serviços e os contêineres antes de registrar a falha. A variação
+  em bytes é a observada no disco raiz durante a etapa; atividades concorrentes
+  podem influenciar esse número.
+- Para instalar ou atualizar a integração, use `install-retired-release-cleanup.py`
+  ao lado de `perfectutilitares-retired-release-cleanup.py`. Informe o
+  SHA-256 atual da rotina em `--expected-sha256` e o SHA-256 do auxiliar em
+  `--helper-sha256`. Ao atualizar, informe também o SHA-256 do auxiliar
+  instalado em `--expected-helper-sha256`. Execute primeiro com `--dry-run` e depois com
+  `--apply`. Essa instalação não dispara a limpeza.
+- A instalação guarda a versão anterior em
+  `/var/backups/perfectutilitares-maintenance`. Se precisar desfazer, restaure
+  a rotina e, numa atualização, o auxiliar anterior sob a mesma trava global.
+
 ## Restauração
 
 Ensaie a recuperação integral em ambiente segregado. Registre o horário de

@@ -10,6 +10,7 @@ vi.mock("@/lib/api/security", async original => ({ ...await original<typeof impo
 vi.mock("@/lib/prisma", () => {
   const db = { $executeRaw: calls.lock, $queryRaw: vi.fn(), user: { findFirst: calls.user }, escalaModuleAccessPolicy: { findUnique: calls.policy },
     escalaModuleSession: { findFirst: calls.session }, escalaWorkforce: { findUnique: calls.find, create: calls.create, updateMany: calls.update },
+    escalaWorkspace: { findMany: async () => [] },
     escalaPayrollShiftReference: { findFirst: calls.payrollReferenceFind, findMany: calls.payrollReferenceList },
     globalShiftCatalogEntry: { findUnique: calls.catalogFind, findMany: calls.catalogList, create: calls.catalogCreate },
     globalShiftCatalogSequence: { findUnique: async () => ({ nextCode: 1510 }), upsert: vi.fn(), update: vi.fn() },

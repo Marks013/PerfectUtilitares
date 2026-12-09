@@ -76,6 +76,7 @@ export type EscalaEmployee = {
   fixedRestSlots?: [EscalaFixedRestSlot, EscalaFixedRestSlot];
   offPattern: "ANY" | "CONSECUTIVE" | "PREFER_CONSECUTIVE";
   maxConsecutiveSundays: 1 | 2;
+  allowTwoConsecutiveSundays?: boolean;
   /** Explicit legal classification, never inferred from names or the numeric cap. */
   sundayRestRule?: SundayRestRule;
   preferredOffDays: number[];
@@ -145,7 +146,21 @@ export type EscalaPolicy = {
   holidayRestAllowed: boolean;
   nightWorkReviewed: boolean;
 };
+export type EscalaTrainingTransfer = {
+  id: string;
+  direction: "OUTBOUND" | "INBOUND";
+  peerWorkspaceId: string;
+  peerBranchCode: string;
+  employeeId: string;
+  registration: string;
+  employeeName: string;
+  startDate: string;
+  endDate: string;
+  days: { date: string; kind: "WORK" | "DUTY" | "OFF" | "HOLIDAY"; clockLabel?: string; paidMinutes?: number; overnight?: true; previousLocked?: boolean }[];
+};
+
 export type EscalaInput = {
+  trainingTransfers?: EscalaTrainingTransfer[];
   schemaVersion: 1;
   /** Missing metadata preserves Monday-based saved revisions. New proposals use Sunday. */
   planningWeekStartsOn?: "MONDAY" | "SUNDAY";

@@ -15,9 +15,14 @@ import {
   type WorkforceEmployeeDetails, type WorkforceEmployeeSex, type WorkforceMutation, type WorkforcePerson, type WorkforceRegistrationCorrection, type WorkforceSnapshot,
 } from "./workforce-panel-client";
 import { WorkforceNewBranchShift, WorkforceShifts } from "./workforce-shifts";
+import { WorkforceTrainingPreview, type WorkforceTrainingStatus } from "./workforce-training-preview";
 
 type FocusRequest = { registration?: string };
-type PanelProps = { branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; focusRequest?: FocusRequest; onChanged?: () => void | Promise<void> };
+type PanelProps = {
+  branchCode: string; refreshKey?: number; canAddBranchShifts?: boolean; focusRequest?: FocusRequest; onChanged?: () => void | Promise<void>;
+  onTrainingStatus?: (status: WorkforceTrainingStatus) => void;
+  trainingWritePending?: boolean;
+};
 type Mutate = (command: WorkforceChange) => Promise<boolean>;
 type ImportReview = { sequence: number; file: File; purpose: WorkforceImportPurpose; corrections: WorkforceRegistrationCorrection[];
   employeeDetails: WorkforceEmployeeDetails[]; sourceCompanyCode?: string; preview: WorkforceImportPreview };
@@ -43,7 +48,7 @@ export function EscalaWorkforcePanel(props: PanelProps) {
     canChangeShift={canChangeShift} canAddBranchShifts={canAddBranchShifts} canEditSex={canEditSex} /> : null;
 }
 
-function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex, focusRequest }:
+function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShift, canAddBranchShifts, canEditSex, focusRequest, onTrainingStatus, trainingWritePending }:
   PanelProps & { canChangeShift: boolean; canEditSex: boolean }) {
   const [snapshot, setSnapshot] = useState<WorkforceSnapshot>();
   const [loading, setLoading] = useState(true);
@@ -219,6 +224,8 @@ function BranchWorkforcePanel({ branchCode, refreshKey, onChanged, canChangeShif
           <WorkforceShifts key={registration} branchCode={branchCode} person={person} absences={absences} shifts={branchShifts} registeredClock={registeredClock}
             canEdit={canChangeShift && snapshot.revision > 0} disabled={disabled} mutate={mutate} />
           <PersonOperations key={operationsKey} person={person} absences={absences} disabled={disabled} mutate={mutate} />
+          <WorkforceTrainingPreview key={`training:${registration}`} allowed={canEditSex} branchCode={branchCode} registration={registration}
+            disabled={disabled || trainingWritePending === true} onTrainingStatus={onTrainingStatus} />
         </section>}
         {canAddBranchShifts && snapshot.revision > 0 && snapshot.catalogs.some(item => item.branchCode === branchCode)
           && <WorkforceNewBranchShift disabled={disabled} mutate={mutate} />}

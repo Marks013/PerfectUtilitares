@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-11-30T17:24:37.957Z",
         "reason": "Agente: marcador inferior funcional de dia bloqueado na grade, acompanhado de fixo visível e bloqueado no nome acessível; não é faixa lateral decorativa de cartão."
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "web/src/lib/email/resend.ts"
+        ],
+        "createdAt": "2026-12-09T15:45:11.266Z",
+        "reason": "Revisao tecnica: os quatro modelos de email transacional ja usam Arial com fallback sans-serif para leitura em clientes de email sem fonte externa."
       }
     ]
   }

@@ -85,14 +85,11 @@ export type ScheduleWorkbookPreview = {
   manualClockChoices?: z.infer<typeof workbookManualClockChoicesSchema>;
   preserved: number;
   ignoredHiddenRows?: number;
-  singleRestTransition?: true;
   fixed: { registration: string; days: string[] }[];
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
   publicationIssues?: ScheduleWorkbookDiagnostics;
-  coverageWarnings?: ScheduleWorkbookDiagnostics;
   markingWarnings?: ScheduleWorkbookDiagnostics;
   holidayRestWarnings?: ScheduleWorkbookDiagnostics;
-  restBoundaryWarnings?: ScheduleWorkbookDiagnostics;
   absenceWarnings?: ScheduleWorkbookDiagnostics;
   missingPeopleWarnings?: ScheduleWorkbookDiagnostics;
 };

@@ -45,7 +45,7 @@ describe("nominal weekly sector capacity", () => {
   it("labels the result as nominal even when all active colleagues are absent for the visible period", () => {
     const input = fixture(); input.assignments = input.employees.map(person => ({ employeeId: person.id, date: "2026-11-02", kind: "ABSENCE" }));
     expect(weeklySectorCapacity(input)[0]).toMatchObject({ people: 10, currentHours: 420 });
-    expect(weeklyCapacityCaveat).toContain("antes de afastamentos, feriados e disponibilidade no mês");
+    expect(weeklyCapacityCaveat).toContain("antes de afastamentos, feriados, treinamentos e disponibilidade no mês");
   });
   it("ignores administrative headcount and saved work without changing other sectors", () => {
     const control = fixture(), input = structuredClone(control);

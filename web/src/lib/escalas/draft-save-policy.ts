@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaActor } from "./access";
 import { EscalaError } from "./errors";
+import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
 import { assignmentKey } from "./manual-absence";
 import { manualRosterKey } from "./manual-roster-edit";
 import { isValidatorIntegrationCode } from "./shift-catalog/domain";
@@ -15,6 +16,19 @@ export type AdminImportSaveIntent = {
   audit: { purpose: "EMPLOYEES" | "ABSENCES"; fileHash: string; impactHash: string; startDate: string; endDate: string;
     addedPeople: number; removedPeople: number; addedAbsenceDays: number; removedAbsenceDays: number };
 };
+
+export function updateSavedScenario(input: EscalaInput, previous: EscalaInput, removedEmployee: boolean, recheckSunday: boolean): EscalaInput {
+  if (removedEmployee) return { ...input, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined };
+  const scenarioChanged = generationScenarioBasis(previous) !== generationScenarioBasis(input);
+  const preparedProposal = !input.needsRegeneration && matchesGenerationScenarioBasis(input);
+  if (recheckSunday && previous.generationBasis && matchesGenerationScenarioBasis(previous)) {
+    return { ...input, generationBasis: generationScenarioBasis(input) };
+  }
+  if (!recheckSunday && (scenarioChanged || previous.needsRegeneration) && !preparedProposal) {
+    input = { ...input, needsRegeneration: true, generationBasis: undefined };
+  }
+  return isHoursReferenceOnly(input) && !preparedProposal ? { ...input, needsRegeneration: true } : input;
+}
 
 export async function assertManualCatalogSelections(actor: EscalaActor, input: EscalaInput, previous: EscalaInput | undefined, tx: Prisma.TransactionClient,
   workbook = false) {

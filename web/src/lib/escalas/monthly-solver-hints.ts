@@ -1,5 +1,6 @@
-import { dayOfWeek, visibleDates } from "./dates";
+import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
+import { isLegacyWorkbookDate } from "./labor-rules";
 import { precedesMonthlyPeriod, scheduledMonth } from "./monthly-creation";
 import { isDecember2026Cutover, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { preparedShiftSignature } from "./preparation";
@@ -41,7 +42,9 @@ export function monthlySolverHints(target: EscalaInput, source: EscalaInput): Mo
     || planningWeekStartsOn(source) !== planningWeekStartsOn(target)) return { clocks, restDays };
   const previous = byRegistration(source.employees), wanted = byRegistration(target.employees);
   const edited = editedPeople(target);
-  const visible = new Set(visibleDates(source));
+  const visible = new Set(isDecember2026Cutover(source) && source.scheduleWorkbookDates
+    ? operationalDates(source).filter(date => !isLegacyWorkbookDate(date))
+    : visibleDates(source));
   const excluded = new Set([...source.policy.closedDates, ...source.policy.holidayDates, ...(source.policy.paidHolidayDates ?? [])]);
   const evidenceDates = new Map<string, { week: string; weekday: number; fullWeek: boolean }>();
   for (const week of planningWeeks(source)) {

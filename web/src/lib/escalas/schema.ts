@@ -100,6 +100,7 @@ export const escalaEmployeeSchema = z.strictObject({
   ]).optional(),
   offPattern: z.enum(["ANY", "CONSECUTIVE", "PREFER_CONSECUTIVE"]),
   maxConsecutiveSundays: z.union([z.literal(1), z.literal(2)]), preferredOffDays: days,
+  allowTwoConsecutiveSundays: z.boolean().optional(),
   sundayRestRule: z.enum(["PROTECTIVE", "UNREVIEWED", "CLT_386", "COMMERCE"]).optional(),
   historyKnown: z.boolean(), history: z.array(assignment).max(56),
   planningHistory: z.array(assignment).max(56).optional(),
@@ -157,6 +158,16 @@ const policy = z.strictObject({
 });
 
 export const escalaInputSchema = z.strictObject({
+  trainingTransfers: z.array(z.strictObject({
+    id: identifier, direction: z.enum(["OUTBOUND", "INBOUND"]), peerWorkspaceId: identifier,
+    peerBranchCode: label.transform(canonicalBranchCode), employeeId: identifier, registration: label, employeeName: label,
+    startDate: planningDate, endDate: planningDate,
+    days: z.array(z.strictObject({
+      date: planningDate, kind: z.enum(["WORK", "DUTY", "OFF", "HOLIDAY"]),
+      clockLabel: z.string().min(1).max(160).optional(), paidMinutes: z.number().int().min(1).max(1440).optional(),
+      overnight: z.literal(true).optional(), previousLocked: z.boolean().optional(),
+    })).min(1).max(42),
+  })).max(250).optional(),
   planningWeekStartsOn: z.enum(["MONDAY", "SUNDAY"]).optional(),
   planningCalendarSource: z.strictObject({ workspaceId: identifier, revision: z.number().int().min(1).max(2_000_000_000) }).optional(),
   simulation: z.boolean().optional(),
@@ -186,6 +197,29 @@ export const escalaInputSchema = z.strictObject({
   })).max(12000), assignments: z.array(assignment).max(10500),
 }).superRefine((value, context) => {
   if (!isDate(value.startDate) || !isDate(value.endDate)) return;
+  if (value.trainingTransfers?.length) {
+    const links = new Set<string>(), slots = new Set<string>();
+    for (const link of value.trainingTransfers) {
+      const key = JSON.stringify([link.id, link.peerWorkspaceId, link.direction]);
+      if (links.has(key) || link.peerBranchCode === value.branchCode || link.startDate < value.startDate || link.endDate > value.endDate
+        || link.startDate !== link.days[0]?.date || link.endDate !== link.days.at(-1)?.date) {
+        context.addIssue({ code: "custom", path: ["trainingTransfers"], message: "Realocação vinculada inválida" });
+        break;
+      }
+      links.add(key);
+      for (const [index, day] of link.days.entries()) {
+        const slot = JSON.stringify([link.registration, day.date]);
+        const clockInvalid = day.kind === "WORK" ? day.clockLabel === undefined || day.paidMinutes === undefined
+          : day.clockLabel !== undefined || day.paidMinutes !== undefined || day.overnight === true;
+        if (slots.has(slot) || day.date !== addDays(link.startDate, index) || clockInvalid ||
+          link.direction === "INBOUND" && day.previousLocked !== undefined) {
+          context.addIssue({ code: "custom", path: ["trainingTransfers"], message: "Dias de treinamento duplicados ou inconsistentes" });
+          break;
+        }
+        slots.add(slot);
+      }
+    }
+  }
   try {
     planningWeeks(value);
   } catch {

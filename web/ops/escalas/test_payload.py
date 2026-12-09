@@ -49,3 +49,18 @@ class ModelInputTests(unittest.TestCase):
         data['employees'][0]['leadership'] = {'role': 'SECTOR', 'source': 'MANUAL', 'sectors': ['Reposição']}
         data['movementPriorities'] = [{'startDate': data['startDate'], 'endDate': data['endDate'], 'level': 'HIGH'}]
         validate_model_input(data)
+
+    def test_individual_sunday_exception_requires_a_boolean_when_present(self):
+        data = fixture(40)
+        person = data["employees"][0]
+        for value in (False, True):
+            person["allowTwoConsecutiveSundays"] = value
+            validate_model_input(data)
+        for value in (None, 0, 1, "true"):
+            with self.subTest(value=value):
+                person["allowTwoConsecutiveSundays"] = value
+                with self.assertRaises(ModelInputError) as error:
+                    validate_model_input(data)
+                self.assertEqual(error.exception.fields[0], {
+                    "path": "employees[0].allowTwoConsecutiveSundays", "reason": "EXPECTED_BOOLEAN",
+                })

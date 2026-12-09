@@ -15,6 +15,7 @@ import { storeClosingIssueMessage, workAfterStoreClosing } from "./store-hours";
 import { referenceExpiryNotice, referenceNotices } from "./reference-notices";
 import { assignmentKey } from "./manual-absence";
 import { inheritedOpenHolidayRestKeys, usesSoftMonthlyCarry } from "./monthly-carry-guard";
+import { trainingJourneyIssues } from "./training-journey-guard";
 
 export type RestProtection = { lockedDays: ReadonlySet<string>; saturdayRests: ReadonlySet<string> };
 
@@ -65,7 +66,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
   const visible = new Set(operationalDates(input));
   const excludedByWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
   const restProtection = options.restProtection ?? (options.solverProposal ? protectedRestFrom(input) : undefined);
-  const issues: EscalaIssue[] = options.publishedSnapshot ? [] : variableRestIssues(input, restProtection?.lockedDays);
+  const issues: EscalaIssue[] = options.publishedSnapshot ? [] : [...variableRestIssues(input, restProtection?.lockedDays), ...trainingJourneyIssues(input)];
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   if (!options.publishedSnapshot) for (const day of workAfterStoreClosing(input)) issues.push({
     code: "STORE_CLOSING_EXCEEDED", severity: "ERROR", employeeId: day.employeeId, date: day.date,

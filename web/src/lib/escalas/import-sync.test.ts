@@ -8,13 +8,15 @@ import { reopenEscalaPublication } from "./reopen-publication";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "./import-sync-contracts";
 const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), workspace: vi.fn(), update: vi.fn(), revision: vi.fn(), audit: vi.fn(), importSeed: vi.fn(), policy: vi.fn(), guard: vi.fn(), revisionRead: vi.fn(), approval: vi.fn() }));
+// These scenarios seed only w1, so queries for neighboring workspaces are empty.
+const workspaceDb = vi.hoisted(() => ({ findFirst: mocks.workspace, updateMany: mocks.update, findMany: async () => [] }));
 const legacy = vi.hoisted(() => ({ escalaWorkforce: { findUnique: async () => null } }));
 const catalogs = vi.hoisted(() => ({ escalaPayrollShiftReference: { findMany: vi.fn() }, globalShiftCatalogEntry: { findMany: vi.fn() } }));
 const acquire = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: {
   ...legacy, ...catalogs,
   user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
-  escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
+  escalaWorkspace: workspaceDb, escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
   auditLog: { create: mocks.audit }, $transaction: mocks.transaction,
   escalaBranchPolicyVersion: { findFirst: mocks.approval },
 } }));
@@ -76,7 +78,7 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async callback => {
     beforeTransaction?.();
     const snapshot = structuredClone({ value, revision, revisions, audits, workspaceStatus });
-    const tx = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead }, auditLog: { create: mocks.audit }, escalaImportedTeam: { upsert: mocks.importSeed }, escalaBranchPolicyVersion: { findFirst: mocks.approval }, $executeRaw: acquire, $queryRaw: async () => [] };
+    const tx = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkspace: workspaceDb, escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead }, auditLog: { create: mocks.audit }, escalaImportedTeam: { upsert: mocks.importSeed }, escalaBranchPolicyVersion: { findFirst: mocks.approval }, $executeRaw: acquire, $queryRaw: async () => [] };
     try { const result = await callback({ ...tx, ...legacy, ...catalogs }); afterTransaction?.(); return result; }
     catch (error) { ({ value, revision, revisions, audits, workspaceStatus } = snapshot); throw error; }
   });

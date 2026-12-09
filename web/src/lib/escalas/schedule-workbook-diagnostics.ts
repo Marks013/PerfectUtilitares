@@ -14,7 +14,7 @@ const remedies: Record<string, Omit<ScheduleWorkbookConflict, "message" | "dates
   DISTRIBUTION_DAILY_LIMIT: { source: "RULE", title: "Duração diária acima do limite", action: "Ajuste as marcações na coluna “Horário proposto”. A pausa não entra no total trabalhado." },
   MANUAL_SHIFT_WEEKLY_HOURS: { source: "RULE", title: "Horário diferente da jornada cadastrada", action: "Confira a carga desta pessoa e escolha, na coluna “Horário proposto”, um horário com a duração indicada." },
   WEEKLY_LIMIT: { source: "RULE", title: "Carga semanal acima do limite", action: "Ajuste os dias trabalhados ou os horários dessa semana. Se o cadastro da jornada estiver errado, solicite a conferência da configuração aprovada." },
-  DECEMBER_TRANSITION_EXTRA_HOURS: { source: "RULE", title: "Semana de transição com um dia a mais", action: "Para publicar, confira a carga com a administração. Se o horário diário permanecer igual, ajuste a segunda folga em um dia permitido." },
+  DECEMBER_TRANSITION_EXTRA_HOURS: { source: "RULE", title: "Semana de transição com um dia a mais", action: "Confira com a administração o excedente da semana. As horas acima da carga continuam registradas." },
   WEEKLY_MINUTES: { source: "RULE", title: "Carga semanal diferente do cadastro", action: "Confira a quantidade de dias trabalhados e a duração dos horários dessa semana." },
   MEAL_INTERVAL: { source: "RULE", title: "Intervalo menor que o mínimo", action: "Ajuste a saída para a pausa e o retorno na coluna “Horário proposto”." },
   MEAL_INTERVAL_EXCESSIVE: { source: "RULE", title: "Intervalo acima do permitido", action: "Ajuste a duração da pausa na coluna “Horário proposto” ou confira o acordo cadastrado com o administrador." },

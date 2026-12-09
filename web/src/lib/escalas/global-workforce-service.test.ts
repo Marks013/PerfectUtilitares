@@ -11,6 +11,7 @@ import type { EscalaCapability } from "./permissions";
 const db = vi.hoisted(() => ({
   execute: vi.fn(), query: vi.fn(), policy: vi.fn(), session: vi.fn(), user: vi.fn(),
   find: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(), catalogList: vi.fn(), catalogCreate: vi.fn(),
+  trainingPeers: vi.fn(),
   sequenceRead: vi.fn(), sequenceInit: vi.fn(), sequenceUpdate: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => {
@@ -21,6 +22,7 @@ vi.mock("@/lib/prisma", () => {
     escalaModuleSession: { findFirst: db.session },
     user: { findFirst: db.user },
     escalaWorkforce: { findUnique: db.find, updateMany: db.update },
+    escalaWorkspace: { findMany: db.trainingPeers },
     globalShiftCatalogEntry: { findUnique: db.catalogFind, findMany: db.catalogList, create: db.catalogCreate },
     escalaPayrollShiftReference: { findFirst: async () => null, findMany: async () => [] },
     globalShiftCatalogSequence: { findUnique: db.sequenceRead, upsert: db.sequenceInit, update: db.sequenceUpdate },
@@ -137,12 +139,23 @@ beforeEach(() => {
   db.user.mockResolvedValue({ id: "admin", tenantId: "empresa", status: "ACTIVE", role: "ADMIN", securityVersion: 1 });
   db.find.mockResolvedValue({ revision: 3, snapshot: fixture() });
   db.update.mockResolvedValue({ count: 1 });
+  db.trainingPeers.mockResolvedValue([]);
   db.catalogFind.mockResolvedValue(clockRow);
   db.catalogList.mockResolvedValue([]);
   db.sequenceRead.mockResolvedValue({ nextCode: 1510 });
 });
 
 describe("serviço interno da base global de Escalas", () => {
+  it("não grava um novo afastamento que alcance o treinamento confirmado no rascunho", async () => {
+    const input = newInput("03", "Destino", "2026-12", 42);
+    input.trainingTransfers = [{ id: "training-1", direction: "INBOUND", peerWorkspaceId: "origem",
+      peerBranchCode: "02", employeeId: "pessoa-a", registration: "0007", employeeName: "Pessoa A",
+      startDate: "2026-12-17", endDate: "2026-12-17", days: [{ date: "2026-12-17", kind: "WORK", clockLabel: "08:00–13:00", paidMinutes: 300 }] }];
+    db.trainingPeers.mockResolvedValueOnce([{ branchCode: "03", revision: 7, revisions: [{ revision: 7, status: "DRAFT", input }] }]);
+    await expect(editEscalaWorkforce(operator, { ...target, action: "SET_ABSENCE", previousStartDate: startDate,
+      startDate: "2026-12-11", endDate: "2026-12-20" })).rejects.toMatchObject({ code: "ESCALA_TRAINING_ABSENCE_OVERLAP" });
+    expect(db.update).not.toHaveBeenCalled();
+  });
   it("só cadastra novo horário com autorização administrativa e gera código permanente no mesmo fluxo", async () => {
     const base = shiftFixture();
     db.session.mockResolvedValue(session(["employee.manage", "shift.manage"]));

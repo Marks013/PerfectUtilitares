@@ -1,7 +1,9 @@
 import { analyzeCoverage } from "./coverage-analysis";
+import { addDays } from "./dates";
 import { applyRestEligibility, isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
 import { analyzeOperational } from "./operational-analysis";
 import { storeClosingMinutes } from "./store-hours";
+import { trainingCoverageLookup } from "./training-coverage";
 import type { CoverageReport, CoverageReportOptions } from "./coverage-report-contracts";
 import type { EscalaInput } from "./types";
 
@@ -11,13 +13,15 @@ type ReportPeak = NonNullable<CoverageReport["rows"][number]["peak"]>;
 function supplyAt(reference: EscalaInput, candidate: EscalaInput, sector: string, peak: ReportPeak,
   roles: { role: string; required: number }[]): ReportPeak["supply"] {
   const shifts = new Map(reference.shifts.map(shift => [shift.id, shift]));
+  const priorTraining = trainingCoverageLookup(reference), nextTraining = trainingCoverageLookup(candidate);
+  const training = (id: string, date: string) => priorTraining(id, date) || nextTraining(id, date);
   const dayRecords = new Map([...reference.assignments, ...candidate.assignments].filter(record => record.date === peak.date).map(record => [record.employeeId, record]));
   const protectedAbsences = new Set(reference.assignments.filter(record => record.date === peak.date && (record.kind === "ABSENCE" || record.kind === "OFF" && record.locked)).map(record => record.employeeId));
   const possible = new Map<string, number>(); let total = 0, unknown = false;
   for (const raw of reference.employees) {
     const person = applyRestEligibility(raw);
     if (person.sector !== sector || !isEscalaPlanningParticipant(person) || person.activeFrom > peak.date || person.activeUntil && person.activeUntil < peak.date
-      || person.scheduleMode === "UNTIMED") continue;
+      || person.scheduleMode === "UNTIMED" || training(person.id, peak.date)) continue;
     if (person.scheduleMode === "MISSING") { unknown = true; continue; }
     const record = dayRecords.get(person.id);
     if (reference.policy.closedDates.includes(peak.date) || protectedAbsences.has(person.id) || record?.kind === "ABSENCE" || record?.kind === "OFF" && record.locked) continue;
@@ -26,8 +30,9 @@ function supplyAt(reference: EscalaInput, candidate: EscalaInput, sector: string
       unknown = true; continue;
     }
     // Counting any permitted current/prior-day clock is deliberately optimistic; weekly/rest restrictions can only reduce this bound.
+    const possibleInstants = training(person.id, addDays(peak.date, -1)) ? [peak.start] : [peak.start, peak.start + 1440];
     const canCover = allowed.some(shift => shift?.segments.some(segment => segment.kind === "WORK"
-      && [peak.start, peak.start + 1440].some(minute => segment.start <= minute && segment.end > minute)));
+      && possibleInstants.some(minute => segment.start <= minute && segment.end > minute)));
     if (canCover) { total++; possible.set(person.role, (possible.get(person.role) ?? 0) + 1); }
   }
   if (unknown) return { status: "UNKNOWN", instant: peak.start, potentialTimedPeople: null, limitingRoles: [] };

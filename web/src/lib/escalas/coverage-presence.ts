@@ -3,6 +3,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from 
 import { compareSectors } from "./order";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "./eligibility";
+import { trainingCoverageLookup } from "./training-coverage";
 
 type PresenceInterval = { start: number; end: number; employee: EscalaEmployee };
 export type CoveragePresence = Map<string, PresenceInterval[]>;
@@ -29,6 +30,7 @@ function shiftCoverage(date: string, shift: EscalaShift) {
 /** Civil-minute attendance only. Neither paid pauses nor administrative presence guarantee service. */
 export function buildCoveragePresence(input: EscalaInput): CoveragePresence {
   const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map(person => [person.id, person]));
+  const isTraining = trainingCoverageLookup(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const records = new Map<string, EscalaAssignment>();
   for (const person of people.values()) for (const record of [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]) records.set(key(record.date, record.employeeId), record);
@@ -39,7 +41,8 @@ export function buildCoveragePresence(input: EscalaInput): CoveragePresence {
   for (const record of records.values()) {
     const person = people.get(record.employeeId), shift = shifts.get(record.shiftId ?? "");
     const mode = person ? effectiveScheduleMode(person) : undefined;
-    if (!person || !shift || record.kind !== "WORK" || mode === "MISSING" || mode === "UNTIMED" || !active(person, record.date)) continue;
+    if (!person || !shift || record.kind !== "WORK" || mode === "MISSING" || mode === "UNTIMED" || !active(person, record.date)
+      || isTraining(record.employeeId, record.date)) continue;
     try {
       const shiftDate = key(record.date, shift.id);
       let coverage = coverageByShiftDate.get(shiftDate);

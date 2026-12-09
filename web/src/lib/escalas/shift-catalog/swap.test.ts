@@ -63,6 +63,25 @@ beforeEach(() => {
   state.save.mockResolvedValue({ id: "w1", revision: 4, status: "DRAFT" });
 });
 
+it("nega na prévia a troca de turno comum que mudaria a jornada de treinamento protegida", async () => {
+  const date = "2026-12-02";
+  const original = current(undefined, [{ employeeId: "e1", date, kind: "WORK", shiftId: "old", locked: true }]);
+  const workspace = { ...original, input: { ...original.input, trainingTransfers: [{
+    id: "treino", direction: "OUTBOUND", peerWorkspaceId: "w2", peerBranchCode: "02",
+    employeeId: "e1", employeeName: "Example", registration: "0001", startDate: date, endDate: date,
+    days: [{ date, kind: "WORK", clockLabel: "08:00–12:00 / 13:00–17:00", paidMinutes: 480, previousLocked: false }],
+  }] } };
+  state.get.mockResolvedValue(workspace);
+  const preview = await previewTurnoSwap(actor, request);
+  expect(preview).toMatchObject({ canApply: false, validationIssues: expect.arrayContaining([
+    expect.objectContaining({ code: "ESCALA_TRAINING_PROTECTED" }),
+  ]) });
+  await expect(applyTurnoSwap(actor, { ...request, previewId: preview.previewId, confirm: true }))
+    .rejects.toMatchObject({ code: "TURNO_VALIDATION_FAILED" });
+  expect(state.save).not.toHaveBeenCalled();
+  expect(workspace.input.assignments[0]).toMatchObject({ shiftId: "old", locked: true });
+});
+
 it("permite vigência no domingo fechado sem converter a folga em trabalho", async () => {
   const off: EscalaAssignment = { employeeId: "e1", date: "2026-12-13", kind: "OFF", locked: false };
   const monday: EscalaAssignment = { employeeId: "e1", date: "2026-12-14", kind: "WORK", shiftId: "old", locked: false };
@@ -525,6 +544,11 @@ describe("employee turn swap", () => {
     state.get.mockResolvedValue({ ...value, input });
     state.entry.mockResolvedValue({ code: 1500, markings: ["09:00", "12:00", "13:00", "18:00"], name: "Novo horário" });
     const selection = { ...request, effectiveFrom: date, effectiveUntil: date };
+    state.get.mockResolvedValueOnce({ ...value, input: { ...input,
+      demands: input.demands.map(demand => ({ ...demand, end: 540 })),
+    } });
+    await expect(previewTurnoSwap(actor, selection))
+      .resolves.toMatchObject({ canApply: true, hasRemainingPlanErrors: false, validationIssues: [] });
     const preview = await previewTurnoSwap(actor, selection);
     expect(preview.canApply).toBe(false);
     expect(preview.validationIssues).toContainEqual({ code: "COVERAGE_DEFICIT", date, message: expect.stringContaining("12:00 às 13:00") });

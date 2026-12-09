@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { dayOfWeek, visibleDates } from "./dates";
 import { newLegacyInput } from "./legacy-calendar-test-fixture";
 import { inheritMonthlyPattern } from "./monthly-pattern";
+import { monthlySolverHints } from "./monthly-solver-hints";
 import type { EscalaAssignment, EscalaInput, EscalaShift } from "./types";
 
 const clock: EscalaShift = { id: "previous-clock", name: "Anterior", segments: [
@@ -31,6 +32,40 @@ function on(input: EscalaInput, date: string) {
 }
 
 describe("monthly operational pattern", () => {
+  it("does not let December's legacy 6×1 shifts veto learning the imported 5×2 pattern for January", () => {
+    const source = newInput("07", "Loja", "2026-12", 40);
+    const target = newInput("07", "Loja", "2027-01", 40);
+    const legacyClock = { ...clock, id: "legacy-clock",
+      segments: clock.segments.map(segment => ({ ...segment, start: segment.start + 60, end: segment.end + 60 })) };
+    source.shifts = [clock, legacyClock];
+    target.shifts = [clock];
+    const prior = { ...newEmployee(40, clock.id), id: "previous", registration: "0007", activeFrom: "2026-12-01",
+      offMode: "FIXED" as const, fixedOffDays: [4, 6] };
+    source.employees = [prior];
+    target.employees = [{ ...prior, id: "current" }];
+    const dates = visibleDates(source);
+    source.scheduleWorkbookDates = dates.filter(date => date >= "2026-12-13");
+    source.assignments = source.scheduleWorkbookDates.map(date => [4, 6].includes(dayOfWeek(date))
+      ? { employeeId: prior.id, date, kind: "OFF" }
+      : { employeeId: prior.id, date, kind: "WORK", shiftId: clock.id });
+    const historical: EscalaAssignment[] = dates.filter(date => date < "2026-12-13").map(date => dayOfWeek(date) === 6
+      ? { employeeId: prior.id, date, kind: "OFF" }
+      : { employeeId: prior.id, date, kind: "WORK", shiftId: legacyClock.id });
+    const withHistory = { ...source, assignments: [...historical, ...source.assignments] };
+
+    const expected = inheritMonthlyPattern(target, source);
+    expect(on(expected, "2027-01-03")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    expect(on(expected, "2027-01-05")).toMatchObject({ kind: "WORK", shiftId: clock.id, monthlyCarry: true });
+    const variableTarget = { ...target, employees: [{ ...target.employees[0], offMode: "VARIABLE" as const, fixedOffDays: [] }] };
+    const variableSource = { ...source, employees: [{ ...prior, offMode: "VARIABLE" as const, fixedOffDays: [] }] };
+    const expectedHints = monthlySolverHints(variableTarget, variableSource);
+    expect(expectedHints.clocks.get("current")).toBeDefined();
+    expect(expectedHints.restDays.get("current")).toContain(6);
+
+    expect(inheritMonthlyPattern(target, withHistory)).toEqual(expected);
+    expect(monthlySolverHints(variableTarget, { ...variableSource, assignments: withHistory.assignments })).toEqual(expectedHints);
+  });
+
   it("projects only visible blank days by unique registration and reuses exact approved geometry", () => {
     const { source, target } = setup();
     target.generationMode = "REST_ONLY";

@@ -49,6 +49,8 @@ export function EmployeeEditor({
   const [draft, setDraft] = useState(employee);
   const activeShiftIds = existing && JSON.stringify(draft.shiftIds) === JSON.stringify(employee.shiftIds) ? existing.shiftIds : draft.shiftIds;
   const usesRegisteredSundayRule = Boolean(draft.sex && input.startDate >= SUNDAY_RULE_START);
+  const defaultSundayLimit = effectiveSundayLimit(draft, SUNDAY_RULE_START, false);
+  const sundayExceptionHintId = useId();
   const [history, setHistory] = useState(employee.history);
   const [error, setError] = useState("");
   function change<K extends keyof EscalaEmployee>(field: K, value: EscalaEmployee[K]) {
@@ -250,7 +252,7 @@ export function EmployeeEditor({
         {!fixedWeekend && input.generationMode === "HOURS_ONLY" && <details>
           <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">Consultar regras dos dias já registrados</summary>
           <p className="text-sm text-[color:var(--app-muted)]">Neste modo, os dias já registrados são preservados. A organização das folgas não será recalculada.</p>
-          <p className="text-sm">Organização registrada: {draft.offMode === "VARIABLE" ? "variável" : draft.offMode === "MIXED" ? "uma folga fixa" : "duas folgas fixas"}. Dias fixos: {draft.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") || "nenhum"}. Limite de domingos seguidos: {draft.maxConsecutiveSundays}.</p>
+          <p className="text-sm">Organização registrada: {draft.offMode === "VARIABLE" ? "variável" : draft.offMode === "MIXED" ? "uma folga fixa" : "duas folgas fixas"}. Dias fixos: {draft.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") || "nenhum"}.</p>
         </details>}
         {!fixedWeekend && input.generationMode !== "HOURS_ONLY" && <>
         <FixedRestFields employee={draft} input={input} onChange={setDraft} />
@@ -268,10 +270,10 @@ export function EmployeeEditor({
             </select>
           )}
         </Field>
-        {usesRegisteredSundayRule ? <p className={styles.fieldHint}><strong>Descanso aos domingos.</strong> Com o sexo cadastral informado,
-          este planejamento permite {effectiveSundayLimit(draft) === 2 ? "até dois domingos trabalhados seguidos" : "um domingo trabalhado por vez"}.</p> : <>
+        {usesRegisteredSundayRule ? <p className={styles.fieldHint}><strong>Regra padrão de descanso aos domingos.</strong> Com o sexo cadastral informado,
+          o limite padrão é {defaultSundayLimit === 2 ? "de dois domingos trabalhados seguidos" : "de um domingo trabalhado por vez"}.</p> : <>
         {draft.sex && input.endDate >= SUNDAY_RULE_START && <p className={styles.fieldHint}>As opções abaixo valem para o período anterior a 13/12/2026.
-          A partir dessa data, o sexo cadastral define o limite de {effectiveSundayLimit(draft)} {effectiveSundayLimit(draft) === 1 ? "domingo trabalhado seguido" : "domingos trabalhados seguidos"}.</p>}
+          A partir dessa data, o sexo cadastral define o limite padrão de {defaultSundayLimit} {defaultSundayLimit === 1 ? "domingo trabalhado seguido" : "domingos trabalhados seguidos"}.</p>}
         <Field
           label="Descanso aos domingos"
           hint="Esta configuração vale antes de 13/12/2026 ou enquanto o sexo cadastral estiver pendente."
@@ -314,6 +316,15 @@ export function EmployeeEditor({
         </Field>
         </>}
         </>}
+        <div className={styles.field}>
+          <label className={styles.check}>
+            <input className={styles.checkInput} type="checkbox" checked={draft.allowTwoConsecutiveSundays === true}
+              aria-describedby={sundayExceptionHintId}
+              onChange={event => change("allowTwoConsecutiveSundays", event.target.checked ? true : undefined)} />
+            <span>Permitir até dois domingos trabalhados seguidos para este colaborador</span>
+          </label>
+          <p id={sundayExceptionHintId} className={styles.fieldHint}>Ao desmarcar, volta a valer a regra padrão. O terceiro domingo seguido continua bloqueado. Esta opção não altera os dias já registrados nem comprova conformidade legal.</p>
+        </div>
       </div>
       <Field label="Horário de trabalho" hint={input.generationMode === "HOURS_ONLY" ? "Informe uma referência real para propor horários. Sem horário fixo, nenhuma jornada fictícia é atribuída." : "Sem horário fixo, o sistema planeja as folgas, mas não conta essa pessoa por hora."}>
         {(id, accessibility) => <select id={id} {...accessibility} value={draft.scheduleMode ?? "TIMED"} className={controlClass}

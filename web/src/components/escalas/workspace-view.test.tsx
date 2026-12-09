@@ -102,6 +102,22 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Gerar XLSX/);
     expect(html).not.toContain("/api/escalas/export?");
   });
+  it("keeps coverage shortages out of the grade and available in the dedicated review", () => {
+    const { input, validation } = sample();
+    const date = visibleDates(input)[0];
+    input.demands = [{ id: "minimum", date, sector: "Reposição", start: 480, end: 600, minimum: 2 }];
+    const roster = renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
+      <Roster input={input} validation={validation} disabled={false} canUnlock onChange={vi.fn()} mode="rest" />
+    </EscalaAccessProvider>);
+    expect(roster).not.toMatch(/Cobertura a conferir|abaixo da cobertura|escala-cobertura-/i);
+
+    const review = renderToStaticMarkup(<EscalaAccessProvider value={administrator}>
+      <ValidationResults section="coverage" input={input} validation={validation} />
+    </EscalaAccessProvider>);
+    expect(review).toContain("Desfalques (1)");
+    expect(review).toContain("Reposição");
+  });
+
   it("includes untimed managers in the day-off rotation and renders DUTY without inventing credited hours", () => {
     const { input, validation } = sample();
     input.employees = [{ ...input.employees[0], scheduleMode: "UNTIMED", shiftIds: [], planningEnabled: true }];
@@ -372,7 +388,7 @@ describe("Escalas practical accessibility and publication states", () => {
       />,
     );
     expect(html).toContain("Reposição");
-    expect(html).toContain("Legenda e cobertura da grade abaixo da tabela.");
+    expect(html).toContain("Legenda da grade abaixo da tabela.");
     expect(html).not.toContain("Reposição / Repositor");
     expect((html.match(/scope="col"/g) ?? [])).toHaveLength(36);
     expect(html.indexOf('scope="row"') + html.slice(html.indexOf('scope="row"')).indexOf("Ana")).toBeLessThan(

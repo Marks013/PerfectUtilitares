@@ -6,18 +6,18 @@ import { allowedBranches, branchPermission, EscalaError, requireEscalaPermission
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
-import { generationScenarioBasis, isHoursReferenceOnly, matchesGenerationScenarioBasis } from "./hours-reference";
 import { compareBranches } from "./order";
 import { addDays, dayOfWeek, monthBounds, operationalDates, visibleDates } from "./dates";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
 import { isDecember2026Cutover } from "./planning-calendar";
 import { excludeSupersededDecemberDrafts } from "./active-december-drafts";
 import { publishedPlanningContext } from "./continuity";
-import { assertPublishedBoundary, planningContext } from "./planning-context.server";
+import { assertPublishedBoundary, assertTrainingBoundary, assertTrainingWritable, planningContext, trainingContinuityPeers } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
 import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, confirmedFpre136EmployeeIds, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
+import { assertCanDeleteTrainingDraft, assertNoTrainingOnCreation, assertTrainingDraftUnchanged } from "./training-draft-guard";
 import { projectWorkforceForDraft, readWorkforceForDraft } from "./global-workforce-draft";
 import { assertEscalaEmployeeRemovalAllowed, inputWithoutEscalaEmployee } from "./employee-removal";
 import type { EscalaInput, EscalaWorkspace } from "./types";
@@ -28,12 +28,12 @@ import { lockEscalaAccess, requireEscalaCapability } from "./access";
 import { loadEscalaApproval, inputFromEscalaApproval, hasCarriedApproval } from "./approved-policy-service";
 import { loadLatestEscalaImportedTeam, persistEscalaImportedTeam, preserveLatestEscalaImportedTeamBeforeDelete } from "./latest-imported-team";
 import { addEmployeeFromEscalaApprovedModel, createInputFromEscalaApprovedPolicy } from "./approved-policy";
-import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaGenerationSettingsChanged, stableEscalaJson } from "./operational-input-policy";
+import { assertEscalaOperationalInput, assertEscalaProtectedAssignments, escalaGenerationSettingsChanged, onlyIndividualSundayExceptionsChanged, stableEscalaJson } from "./operational-input-policy";
 import { ESCALA_CAPABILITIES, decideEscalaPermission } from "./permissions";
 import { verifyEscalaProposal, type EscalaProposalScope } from "./proposal-proof";
 import type { EscalaAbsenceCommand, EscalaApprovedCreationMetadata, EscalaEmployeeEnrollment, EscalaWorkspaceAccessMetadata } from "./access-contracts";
 import { assertNoPublishedAbsenceChanges, assignmentKey, editDraftAbsences, preserveManualAbsences } from "./manual-absence";
-import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, type AdminImportSaveIntent } from "./draft-save-policy";
+import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAbsenceApprovalView, preserveLockedAssignments, updateSavedScenario, type AdminImportSaveIntent } from "./draft-save-policy";
 import { draftManualRosterEdits } from "./manual-roster-edit";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
@@ -136,6 +136,7 @@ async function loadEscala(actor: EscalaActor, id: string, revision: number | und
 
 export async function createEscala(actor: EscalaActor, input: EscalaInput, approvedPolicyVersionId?: string, origin?: EscalaWorkspace,
   reuseImportedTeam = false, scopedMonth: boolean | { preferredApprovalId?: string } = false): Promise<EscalaWorkspace & EscalaApprovedCreationMetadata & { approvedPolicyVersionId: string | null; openedExisting?: true }> {
+  assertNoTrainingOnCreation(input);
   if ((input.scheduleWorkbookDates || input.scheduleWorkbookLegacyPrefixOmitted) && !origin) throw new EscalaError(400, "ESCALA_WORKBOOK_PERIOD", "Importe a planilha no rascunho para definir os dias visíveis.");
   if (input.planningCalendarSource && (!origin || input.planningCalendarSource.workspaceId !== origin.id
     || input.planningCalendarSource.revision !== origin.revision))
@@ -217,6 +218,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     const inherited = await inheritMonthlyDraft(tx, actor, await planningContext(actor, created.id, input, tx), previous,
       applicableApproval, creationContext, Boolean(scopedMonth), actor.admin && !approvedPolicyVersionId && !origin);
     input = parseEscalaInput(inherited.input);
+    assertNoTrainingOnCreation(input);
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
       workforce = { needsSync: false, officialFpre136EmployeeIds: confirmedFpre136EmployeeIds(input, base.snapshot),
@@ -391,7 +393,9 @@ async function preservePublishedContinuity(tx: Prisma.TransactionClient, actor: 
       }
     }
   }
-  const contextual = preserveCalendarSourceContext(input, publishedPlanningContext(input, published));
+  const peersWithTraining = [...published, ...await trainingContinuityPeers(tx, actor.tenantId, id, input)];
+  const contextual = preserveCalendarSourceContext(input, publishedPlanningContext(input, peersWithTraining));
+  await assertTrainingBoundary(tx, actor.tenantId, id, contextual, peersWithTraining);
   assertPublishedBoundary(contextual, input);
   for (const peer of published) {
     if (peer.startDate > input.startDate) {
@@ -401,7 +405,6 @@ async function preservePublishedContinuity(tx: Prisma.TransactionClient, actor: 
   }
   return contextual;
 }
-
 const workbookCapabilities = ["import.schedule.xlsx", "schedule.apply", "shift.manage", "employee.manage"] as const;
 const estimatedDemands = (input: EscalaInput) => input.demands.filter(demand => demand.estimated === true);
 const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBasis: undefined,
@@ -419,6 +422,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const current = await getEscala(actor, id);
   requireEscalaPermission(current, publish ? "publish" : "edit");
   assertRevision(current, expectedRevision);
+  assertTrainingDraftUnchanged(current.input, input);
   const workbook = options.scheduleWorkbook;
   if (workbook && (publish || Object.keys(options).length !== 1)) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "A planilha só pode alterar um rascunho.");
   const managedWorkbook = workbook?.workforceAbsences;
@@ -465,6 +469,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   let approvalId = options.rebaseId ?? current.approvedPolicyVersionId;
   if (options.adminImport?.invalidatesApproval) approvalId = null;
   const rawInput = structuredClone(input);
+  const recheckSunday = actor.admin && !publish && !Object.keys(options).length && onlyIndividualSundayExceptionsChanged(current.input, rawInput);
   assertValidatorShiftIntent(current.input, rawInput, options.catalogIntent && !publish ? options.assignedValidatorClock : undefined);
   const directRosterEdit = !publish && (options.catalogIntent || !Object.keys(options).length);
   const editBaseline = directRosterEdit && !options.catalogIntent ? closedHolidayCompletionBaseline(current.input, rawInput) : current.input;
@@ -523,13 +528,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     : manualShiftIssues(input)[0] ?? manualAssignmentIssues(input)[0];
   if (manualIssue) throw new EscalaError(422, manualIssue.code, manualIssue.message);
   preserveLockedAssignments(excludeConfirmedImportAbsences(editBaseline, input, options.adminImport), input, canUnlock, manualEdits);
-  const scenarioChanged = generationScenarioBasis(current.input) !== generationScenarioBasis(input);
-  const preparedProposal = !input.needsRegeneration && matchesGenerationScenarioBasis(input);
-  if (removal) input = { ...input, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined };
-  else if ((scenarioChanged || current.input.needsRegeneration) && !preparedProposal) {
-    input = { ...input, needsRegeneration: true, generationBasis: undefined };
-  }
-  if (isHoursReferenceOnly(input) && !preparedProposal) input = { ...input, needsRegeneration: true };
+  input = updateSavedScenario(input, current.input, Boolean(removal), recheckSunday);
   if (storeClosingMinutes(current.input) !== storeClosingMinutes(input)) {
     input = { ...input, needsRegeneration: input.needsRegeneration || input.assignments.length > 0,
       demands: input.demands.filter(demand => demand.estimated !== true) };
@@ -630,7 +629,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     }
     if (publish) {
       input = materializeFpre136References(await preservePublishedContinuity(tx, actor, id, input));
-      if (workforce) await assertTransferredWorkDoesNotOverlap(tx, actor.tenantId, input, workforce.snapshot);
+      await assertTransferredWorkDoesNotOverlap(tx, actor.tenantId, input, workforce?.snapshot);
       validation = validateSavedEscala(input);
       if (!validation.readyToPublish) throw new EscalaError(422, "ESCALA_NOT_READY", "A escala possui impedimentos ou pendências. Resolva a conferência antes de publicar.");
       if (workforce) restHiddenEmployeeIds = openEndedAbsenceEmployeeIds(input, workforce.snapshot);
@@ -641,6 +640,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       return;
     }
     if (projected) await persistWorkbookWorkforceAbsences(tx, actor, input.branchCode, projected);
+    await assertTrainingWritable(tx, actor.tenantId, id, current.input, input, publish);
     const updated = await tx.escalaWorkspace.updateMany({
       where: { id, tenantId: actor.tenantId, revision: expectedRevision },
       data: { revision, status, branchName: input.branchName, updatedAt,
@@ -698,6 +698,7 @@ export async function deleteEscala(actor: EscalaActor, id: string, expectedRevis
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
     const current = await tx.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId } });
     if (!current || current.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a exclusão. Recarregue a lista.");
+    await assertCanDeleteTrainingDraft(tx, actor.tenantId, id, expectedRevision);
     const published = await tx.escalaRevision.findFirst({ where: { tenantId: actor.tenantId, workspaceId: id, status: "PUBLISHED" }, select: { revision: true } });
     if (published) {
       requireEscalaPermission(permission, "publish");

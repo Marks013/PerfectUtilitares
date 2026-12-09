@@ -28,7 +28,7 @@ import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOve
 const mocks = vi.hoisted(() => ({
   workspace: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   revision: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() }, grants: { findUnique: vi.fn(), findMany: vi.fn() },
-  audit: { create: vi.fn(), findFirst: vi.fn() }, importedTeam: { findUnique: vi.fn(), upsert: vi.fn() }, transaction: vi.fn(), solve: vi.fn(), peers: vi.fn(), advisory: vi.fn(), catalogEntry: vi.fn(),
+  audit: { create: vi.fn(), findFirst: vi.fn() }, importedTeam: { findUnique: vi.fn(), upsert: vi.fn() }, transaction: vi.fn(), solve: vi.fn(), peers: vi.fn(), interbranchPeers: vi.fn(), advisory: vi.fn(), catalogEntry: vi.fn(),
   policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(), municipalHolidays: vi.fn(),
   solverSecretPath: undefined as string | undefined, solverSecretDescriptor: undefined as number | undefined,
 }));
@@ -124,10 +124,14 @@ beforeEach(() => {
   mocks.policy.mockResolvedValue({ tenantId: "company-a", mode: "SCOPED", version: 1 });
   mocks.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: where.tenantId, status: "ACTIVE", role: where.id === "operator-a" ? "OPERATOR" : "ADMIN" }));
   mocks.peers.mockResolvedValue([]);
+  mocks.interbranchPeers.mockResolvedValue([]);
   mocks.workforce.mockResolvedValue(null);
   mocks.municipalHolidays.mockResolvedValue(null);
   mocks.advisory.mockResolvedValue(1);
-  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: mocks.peers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
+  const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
+    typeof query.where?.branchCode === "object" && query.where.branchCode.not
+      ? mocks.interbranchPeers(query) : mocks.peers(query);
+  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
     escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
     escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval }, $queryRaw: vi.fn() }));
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
@@ -383,6 +387,90 @@ describe("canonical scheduling branch service", () => {
     expect(saved.validation.issues).toContainEqual(expect.objectContaining({ code: "COMPENSATION_REQUIRED", severity: "WARNING" }));
     expect(saved.input.policy.compensationAuthorized).toBe(false);
     expect(mocks.revision.create.mock.calls[0][0].data.input.policy.compensationAuthorized).toBe(false);
+  });
+  it("publishes the Castelo transition week with the original hours, one rest and an excess warning", async () => {
+    const dates = dateRange("2026-12-13", "2026-12-19");
+    const value = { ...input(), ...newInput("11", "Castelo", "2026-12", 42) };
+    value.policy = { ...input().policy, calendarMode: "MANUAL", allowSingleRestDec2026Transition: true };
+    value.simulation = true;
+    value.scheduleWorkbookDates = dates;
+    value.employees = [{ ...input().employees[0], activeFrom: dates[0], activeUntil: dates[6], scheduleMode: "TIMED" }];
+    value.shifts = input().shifts;
+    value.assignments = dates.map(date => date === "2026-12-16" ? { employeeId: "e1", date, kind: "OFF" }
+      : { employeeId: "e1", date, kind: "WORK", shiftId: "day" });
+    useCurrent(value);
+    const saved = await saveEscala(actor, "w1", 1, value, true);
+    expect(saved).toMatchObject({ status: "PUBLISHED", input: { assignments: value.assignments }, validation: { readyToPublish: true } });
+    expect(saved.validation.issues).toContainEqual(expect.objectContaining({
+      code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING", actualMinutes: 3024, referenceMinutes: 2520,
+    }));
+  });
+  it.each([["0993", "07:00-13:00", 420], ["0003", "13:00-19:00", 780]])(
+    "publishes Matriz telephone clock %s without recording a nonexistent break", async (code, clock, start) => {
+      const dates = dateRange("2026-12-13", "2026-12-19");
+      const value = { ...input(), ...newInput("01", "Matriz", "2026-12", 42) };
+      value.policy = { ...input().policy, calendarMode: "MANUAL", planningProfile: "FIXED_WEEKEND_ENTRY_ONLY", allowShortMealSimulation: true };
+      value.simulation = true;
+      value.scheduleWorkbookDates = dates;
+      value.employees = [{ ...input().employees[0], activeFrom: dates[0], activeUntil: dates[6], role: "TELEFONISTA",
+        scheduleMode: "TIMED", simulationDailyMinutes: 360, fixedImportedShiftId: "day",
+        sourceSchedule: { report: "FPRE136", code, description: "", weekday: clock, saturday: "00:00-00:00" } }];
+      value.shifts = [{ id: "day", name: "Horário 59231afc", segments: [{ start, end: start + 360, kind: "WORK" }] }];
+      value.assignments = dates.map(date => dayOfWeek(date) >= 5 ? { employeeId: "e1", date, kind: "OFF" }
+        : { employeeId: "e1", date, kind: "WORK", shiftId: "day" });
+      useCurrent(value);
+      const saved = await saveEscala(actor, "w1", 1, value, true);
+      expect(saved).toMatchObject({ status: "PUBLISHED", input: { shifts: value.shifts, assignments: value.assignments }, validation: { readyToPublish: true } });
+      expect(saved.validation.issues.filter(issue => issue.code === "MATRIZ_CONTINUOUS_PHONE_SHIFT")).toHaveLength(5);
+      expect(saved.validation.issues).toContainEqual(expect.objectContaining({ severity: "WARNING", message: expect.stringContaining(`Turno ${code}:`) }));
+    },
+  );
+  it("rechecks a saved Sunday schedule on individual opt-in, publishes it unchanged and blocks on revocation or a third Sunday", async () => {
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
+    const value = period("2027-01-03", 3);
+    value.branchCode = "08";
+    value.planningWeekStartsOn = "SUNDAY";
+    value.policy.calendarMode = "MANUAL";
+    value.demands = [];
+    value.employees[0].sex = "F";
+    const rests = new Set(["2027-01-05", "2027-01-08", "2027-01-11", "2027-01-14", "2027-01-17", "2027-01-20"]);
+    value.assignments = value.assignments.map(({ date, employeeId }) => rests.has(date) ? { date, employeeId, kind: "OFF" }
+      : { date, employeeId, kind: "WORK", shiftId: "day" });
+    value.generationBasis = generationScenarioBasis(value);
+    useCurrent(value);
+    await expect(saveEscala(actor, "w1", 1, value, true)).rejects.toMatchObject({ code: "ESCALA_NOT_READY" });
+    const permitted = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
+    const combined = { ...permitted, policy: { ...permitted.policy, minWeeklyRestMinutes: 2160 } };
+    expect((await saveEscala(actor, "w1", 1, combined)).input.needsRegeneration).toBe(true);
+    const draft = await saveEscala(actor, "w1", 1, permitted);
+    expect(draft.input.needsRegeneration).not.toBe(true);
+    expect(draft.input.generationBasis).toBe(generationScenarioBasis(draft.input));
+    expect(draft.input.assignments).toEqual(value.assignments);
+    expect(draft.validation.issues).toContainEqual(expect.objectContaining({ code: "INDIVIDUAL_SUNDAY_EXCEPTION", severity: "WARNING" }));
+    useCurrent(draft.input);
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
+    expect((await getEscala(actor, "w1")).input.employees[0].allowTwoConsecutiveSundays).toBe(true);
+    await expect(saveEscala(actor, "w1", 1, draft.input, true)).resolves.toMatchObject({ status: "PUBLISHED" });
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
+    const revoked = { ...draft.input, employees: draft.input.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: undefined })) };
+    const checked = await saveEscala(actor, "w1", 1, revoked);
+    expect(checked.input.needsRegeneration).not.toBe(true);
+    expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-10" }));
+    const third = { ...draft.input, assignments: draft.input.assignments.map(day => day.date === "2027-01-17" ? { ...day, kind: "WORK" as const, shiftId: "day" } : day) };
+    expect(validateEscala(third).issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-17" }));
+  });
+  it("recusa a exceção de domingo durante o corte sem interromper o salvamento legado", async () => {
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", undefined);
+    const value = input();
+    useCurrent(value);
+    const newOptIn = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
+    await expect(saveEscala(actor, "w1", 1, newOptIn)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
+    await expect(createEscala(actor, newOptIn)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+    expect(mocks.workspace.create).not.toHaveBeenCalled();
+    await expect(saveEscala(actor, "w1", 1, value)).resolves.toMatchObject({ status: "DRAFT" });
+    const payload = mocks.revision.create.mock.calls[0][0].data.input;
+    expect(payload.employees[0]).not.toHaveProperty("allowTwoConsecutiveSundays");
   });
   it("publishes the effective 40h FPRE136 load and reopens the saved publication with the same validation", async () => {
     const value = input();
@@ -988,8 +1076,9 @@ describe("Escalas publication continuity", () => {
     mocks.advisory.mockImplementation(async () => { events.push("lock"); return 1; });
     mocks.peers.mockImplementation(async () => { events.push("read"); return []; });
     mocks.workspace.updateMany.mockImplementation(async () => { events.push("update"); return { count: 1 }; });
+    mocks.interbranchPeers.mockImplementation(async () => { events.push("read-other-branch"); return []; });
     await saveEscala(actor, "w1", 1, input(), true);
-    expect(events).toEqual(["lock", "lock", "read", "update"]);
+    expect(events).toEqual(["lock", "lock", "read", "read", "read-other-branch", "read-other-branch", "update"]);
     const [sql, key] = mocks.advisory.mock.calls[1];
     expect(Array.from(sql as TemplateStringsArray).join("?")).toBe("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))");
     expect(key).toBe('escalas-publication:["company-a","02"]');
@@ -997,11 +1086,13 @@ describe("Escalas publication continuity", () => {
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: "company-a", revision: 1 } }));
   });
 
-  it("locks access without comparing publication peers when saving an unpublished draft", async () => {
+  it("locks access and checks only training-linked peers when saving an unpublished draft", async () => {
     await saveEscala(actor, "w1", 1, input());
     expect(mocks.advisory).toHaveBeenCalledTimes(1);
     expect(mocks.advisory.mock.calls[0][1]).toBe("escala-access:company-a");
-    expect(mocks.peers).not.toHaveBeenCalled();
+    expect(mocks.peers).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: expect.objectContaining({
+      revisions: { some: { tenantId: actor.tenantId, input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } } },
+    }) }));
   });
 
   it("fails closed for an unreadable published snapshot and rechecks idempotent publications", async () => {
@@ -3116,6 +3207,13 @@ describe("approved operational write boundary", () => {
     expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval", input: { assignments: baseline.assignments } });
     expect(saved.input.demands.length).toBeGreaterThan(0);
     expect(saved.input.demands.every(demand => demand.estimated === true)).toBe(true);
+  });
+  it("rejects an operator assigning an individual Sunday exception through a forged draft", async () => {
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
+    const { scoped, baseline } = scopedSavedFixture();
+    const changed = { ...baseline, employees: baseline.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
+    await expect(saveEscala(scoped, "w1", 1, changed)).rejects.toMatchObject({ status: 403, code: "ESCALA_PROTECTED_INPUT" });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
   });
   it("publishes a checked revision as a nominal operator without granting re-opening or unlock", async () => {
     const { scoped, baseline } = scopedSavedFixture(true);

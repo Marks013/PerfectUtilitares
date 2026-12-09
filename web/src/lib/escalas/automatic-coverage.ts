@@ -7,6 +7,7 @@ import { validateEscalaProposal } from "./validation";
 import { isDecember2026Cutover } from "./planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 import { manualShiftAt } from "./shift-catalog/manual-override";
+import { trainingCoverageExclusions, trainingCoverageLookup } from "./training-coverage";
 
 type Demand = EscalaInput["demands"][number];
 type Contribution = { date: string; shift: EscalaShift; weight: number };
@@ -124,6 +125,8 @@ function coverageFingerprint(input: EscalaInput, version: 1 | 2 | 3): string {
     sorted(input.assignments.filter(record => record.kind === "ABSENCE" || version >= 2 && record.kind === "HOLIDAY" || record.locked || workbookHistory.has(record.date)).map(record => [record.employeeId, record.date, record.kind,
       record.kind === "WORK" ? clock(shifts.get(record.shiftId ?? "")) : null])),
     sorted(input.demands.filter(demand => demand.estimated !== true).map(demand => [demand.date, demand.sector, demand.role ?? "", demand.start, demand.end, demand.minimum]))];
+  const training = trainingCoverageExclusions(input);
+  if (training.length) data.push(sorted(training.map(({ employeeId, date }) => [employeeId, date])));
   let first = 2166136261, second = 2246822519;
   for (const character of JSON.stringify(data)) {
     const point = character.codePointAt(0) ?? 0;
@@ -189,6 +192,7 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
   if (explicit.length >= maxCoverageBands) return { ...base, demands: explicit };
   const basis = coverageBasis(input);
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
+  const isTraining = trainingCoverageLookup(input);
   const assignments = new Map<string, EscalaAssignment>();
   const protectedByEmployee = new Map<string, EscalaAssignment[]>();
   const workbookHistory = workbookHistoryDates(input);
@@ -237,7 +241,8 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       }));
       const available = days.filter((day) => {
         if (person.activeFrom > day || (person.activeUntil && person.activeUntil < day)
-          || closed.has(day) || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(day)))) return false;
+          || closed.has(day) || isTraining(person.id, day)
+          || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(day)))) return false;
         const assignment = assignments.get(JSON.stringify([person.id, day]));
         return Boolean(referencesByDate.get(day)) && assignment?.kind !== "ABSENCE"
           && assignment?.kind !== "HOLIDAY" && !(assignment?.kind === "OFF" && assignment.locked);
@@ -249,8 +254,9 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       const free = available.filter(day => !forced.includes(day));
       const freeWeekdays = free.filter(day => dayOfWeek(day) !== 6);
       const sunday = free.find(day => dayOfWeek(day) === 6);
-      const remaining = Math.max(0, weeklyOpportunities - forced.length);
-      const forcedLong = longShift ? forced.filter(day => {
+      const trained = active.filter(day => isTraining(person.id, day));
+      const remaining = Math.max(0, weeklyOpportunities - forced.length - trained.length);
+      const forcedLong = longShift ? [...forced, ...trained].filter(day => {
         const lockedShift = shifts.get(assignments.get(JSON.stringify([person.id, day]))?.shiftId ?? "");
         return lockedShift && isMixed42LongShift(lockedShift);
       }).length : 0;

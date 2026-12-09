@@ -13,7 +13,7 @@ import { buttonClass, Check, controlClass, Field, primaryClass } from "./control
 import { applyRosterChanges, applyRosterFixedRest, canEditBranchRosterDay, inspectRosterChanges, isFixedRosterRest, rosterFixedRestOption, rosterShiftOptions, rosterWorkShift, swapRosterDays, type RosterDay } from "./roster-model";
 import { displayDate, errorMessage } from "./workspace-model";
 import { employeeClockGroups, employeeClockLabel } from "./employee-clock-choices";
-import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
+import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
 type Preview = { source: EscalaInput; input: EscalaInput; impact: ReturnType<typeof inspectRosterChanges> };
 
@@ -42,20 +42,17 @@ function Impact({ preview, summary, controls, confirm, cancel }: { preview: Prev
     section.current?.focus({ preventScroll: true });
     section.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
-  const access = useEscalaClientAccess();
-  const { impact } = preview;
-  const analytics = canReadEscalaCoverage(access, preview.source.branchCode);
-  const newErrors = analytics ? impact.newErrors : impact.newErrors.filter((issue) =>
-    issue.code !== "COVERAGE_DEFICIT" && issue.code !== "ESTIMATED_COVERAGE_GAP");
-  const issues = [...newErrors, ...(analytics ? impact.coverageIssues.filter((issue) => issue.severity !== "ERROR") : [])];
+  const newErrors = preview.impact.newErrors.filter((issue) => issue.code !== "COVERAGE_DEFICIT");
   return <section ref={section} tabIndex={-1} className={`${styles.editorImpact} ${styles.feedbackFocus}`} aria-label="Impacto da alteração">
     <p className="font-semibold">{summary}</p>
-    <p className="text-sm">{newErrors.length ? `${newErrors.length} ${newErrors.length === 1 ? "novo conflito" : "novos conflitos"}. A alteração pode ficar no rascunho e precisa de revisão antes de publicar.` : "Nenhum novo conflito nas regras verificadas."}</p>
-    {issues.length > 0 && <ul className={styles.editorIssues}>
-      {issues.map((issue) => <li key={`${issue.code}:${issue.employeeId}:${issue.date}:${issue.message}`}>
-        {issue.date ? `${displayDate(issue.date)} · ` : ""}{issue.message}
-      </li>)}
-    </ul>}
+    {newErrors.length > 0 && <>
+      <p className="text-sm">{newErrors.length} {newErrors.length === 1 ? "novo conflito" : "novos conflitos"}. A alteração pode ficar no rascunho e precisa de revisão antes de publicar.</p>
+      <ul className={styles.editorIssues}>
+        {newErrors.map((issue) => <li key={`${issue.code}:${issue.employeeId}:${issue.date}:${issue.message}`}>
+          {issue.date ? `${displayDate(issue.date)} · ` : ""}{issue.message}
+        </li>)}
+      </ul>
+    </>}
     {controls}
     <div className={styles.actions}>
       <button type="button" className={primaryClass} onClick={confirm}>{newErrors.length ? "Aplicar com conflitos ao rascunho" : "Confirmar alteração"}</button>

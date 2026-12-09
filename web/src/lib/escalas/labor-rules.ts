@@ -111,7 +111,8 @@ export function canUseSingleRestDecemberWeek(input: EscalaInput, person: EscalaE
     && (!person.activeUntil || person.activeUntil >= last) && !days.some(unavailable));
 }
 
-export function effectiveSundayLimit(person: EscalaEmployee, date = SUNDAY_RULE_START): 1 | 2 {
+export function effectiveSundayLimit(person: EscalaEmployee, date = SUNDAY_RULE_START, useIndividualException = true): 1 | 2 {
+  if (useIndividualException && person.allowTwoConsecutiveSundays === true) return 2;
   if (date >= SUNDAY_RULE_START) {
     if (person.sex === "M") return 2;
     if (person.sex === "F") return 1;

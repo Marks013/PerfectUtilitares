@@ -3,6 +3,7 @@ import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import type { SaveState } from "./draft-persistence";
+import { shouldShowReviewIssue } from "./validation-guidance";
 
 export type EscalaRecoveryAction = "team" | "coverage" | "rules" | "reload" | "generate" | "login" | "roster" | "select-plan";
 export type EscalaProblem = {
@@ -214,7 +215,7 @@ export function generationSuccessNotice(result: import("./mass-generation").Gene
     : result.comparison?.admission === "EXPIRED" ? "A comparação anterior expirou. Uma nova proposta foi calculada."
       : result.comparison && ["SCENARIO_CHANGED", "INCOMPATIBLE"].includes(result.comparison.admission)
         ? "A comparação anterior não pôde ser usada neste cenário." : "";
-  const warning = result.validation.issues.length ? "Proposta concluída com avisos." : "";
+  const warning = result.validation.issues.some(shouldShowReviewIssue) ? "Proposta concluída com avisos." : "";
   return comparison ? [warning, comparison, canApply ? "Confira antes de aplicar." : preview].filter(Boolean).join(" ")
     : `${warning || "Proposta concluída."} ${canApply ? "Confira e aplique à escala." : preview}`;
 }

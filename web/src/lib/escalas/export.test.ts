@@ -60,6 +60,25 @@ async function pdfContent(bytes: Uint8Array) {
   } finally { await loading.destroy(); }
 }
 
+it.each(["OUTBOUND", "INBOUND"] as const)("separates %s training in the real XLSX and PDF without changing the import grid", async direction => {
+  const control = fixture(), workspace = structuredClone(control);
+  const date = "2026-11-02";
+  workspace.input.trainingTransfers = [{ id: "training-1", direction, peerWorkspaceId: "other-workspace",
+    peerBranchCode: "11", employeeId: "p1", registration: "0001", employeeName: "Pessoa em treinamento",
+    startDate: date, endDate: date, days: [{ date, kind: "WORK", paidMinutes: 504, clockLabel: "08:00–12:00 / 13:00–17:24" }] }];
+  const workbook = Buffer.from(exportEscalaXlsx(workspace, "rest"));
+  expect(await readSheet(workbook, "Escala")).toEqual(await readSheet(Buffer.from(exportEscalaXlsx(control, "rest")), "Escala"));
+  expect((await readSheet(workbook, "Treinamentos"))[4]).toEqual([
+    "0001", "Pessoa em treinamento", ...(direction === "OUTBOUND" ? ["08", "11"] : ["11", "08"]),
+    "02/11/2026", "Treinamento", "08:00–12:00 / 13:00–17:24", "08:24",
+  ]);
+  const pages = await pdfContent(await exportEscalaPdf(workspace, "rest"));
+  const appendix = pages.at(-1)?.map(item => item.str).join(" ");
+  expect(appendix).toContain("Treinamentos");
+  expect(appendix).toContain("Pessoa em treinamento");
+  expect(appendix).toContain("Conta para a jornada, não para a cobertura.");
+});
+
 it("leaves legacy AFASTADOS data out of all exported rows and preserves the working roster", async () => {
   const control = fixture(), workspace = structuredClone(control);
   const [worker, , disabled] = workspace.input.employees;

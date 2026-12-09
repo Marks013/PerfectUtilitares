@@ -103,7 +103,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   if (!untimed && !person.shiftIds.length) issue("EMPLOYEE_SHIFT_PENDING", "Nenhum horário de planejamento definido. Use a configuração em lote da filial ou mantenha este registro fora da geração.", undefined, "PENDING");
   if (person.scheduleMode === "MISSING") issue("MISSING_SCHEDULE", "Horário não informado: presença e folgas podem ser simuladas, mas horas, intervalos e cobertura horária não foram verificados. Informe um horário ou confirme explicitamente o modo sem controle de horário antes da publicação.", undefined, "PENDING");
   if (untimed) issue("UNTIMED_REST_UNVERIFIED", "Sem horário fixo: o rodízio confere dias de trabalho, folgas e domingos. Horas e intervalos entre jornadas não foram apurados nem presumidos; o cadastro não certifica enquadramento de exceção da CLT.", undefined, "WARNING");
-  if ((!person.sex || input.endDate < SUNDAY_RULE_START) && (!person.sundayRestRule || person.sundayRestRule === "UNREVIEWED") && person.maxConsecutiveSundays > 1) issue("SUNDAY_RULE_PENDING", "Dois domingos consecutivos exigem enquadramento conferido na regra geral do comércio. A regra quinzenal protetiva pode ser usada para toda a equipe.", undefined, "PENDING");
+  if (!person.allowTwoConsecutiveSundays && (!person.sex || input.endDate < SUNDAY_RULE_START) && (!person.sundayRestRule || person.sundayRestRule === "UNREVIEWED") && person.maxConsecutiveSundays > 1) issue("SUNDAY_RULE_PENDING", "Dois domingos consecutivos exigem enquadramento conferido na regra geral do comércio. A regra quinzenal protetiva pode ser usada para toda a equipe.", undefined, "PENDING");
   const historyStart = person.activeFrom > addDays(input.startDate, -21) ? person.activeFrom : addDays(input.startDate, -21);
   const historyEnd = addDays(input.startDate, -1);
   if (!rotationStart && historyStart <= historyEnd) {
@@ -205,6 +205,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
         const start = addDays(day, -7 * (sundayStreak - 1));
         const limit = sundayLimit === 1 ? "um domingo seguido" : `${sundayLimit} domingos seguidos`;
         issue("SUNDAY_ROTATION", `Há trabalho em ${sundayStreak} domingos seguidos, de ${formatDate(start)} a ${formatDate(day)}. O cadastro permite ${limit}.`, day, "ERROR", { periodStart: start });
+      } else if (person.allowTwoConsecutiveSundays && !recordedLegacy && sundayStreak === 2 && effectiveSundayLimit(person, day, false) === 1
+        && streakTouchesWorkbook(day, 1, 7, civilWorkbookDates)) {
+        issue("INDIVIDUAL_SUNDAY_EXCEPTION", "Dois domingos seguidos pela exceção individual. Este aviso não impede a publicação interna nem confirma enquadramento trabalhista.", day, "WARNING", { periodStart: addDays(day, -7) });
       }
     }
   }
@@ -257,7 +260,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       const entry = byDate.get(day);
       return !entry || entry.kind === "ABSENCE" || entry.kind === "HOLIDAY" || closedDates.has(day);
     });
-    // Allow a visible transition draft, but never treat an extra day as ordinary contractual hours.
+    // Keep the recorded excess separate from ordinary contractual hours.
     const transitionExtraDay = wholeActiveWeek && singleRestAllowed && work === 6 && offs.length === 1
       && target === 42 && weeklyBudget === 2520 && minutes === 3024
       && entries.every(entry => entry?.kind === "OFF" || entry?.kind === "WORK"
@@ -265,7 +268,11 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (!untimed && minutes > weeklyBudget) {
       const totals = { ...weekPeriod, actualMinutes: minutes, referenceMinutes: weeklyBudget };
       if (transitionExtraDay) {
-        issue("DECEMBER_TRANSITION_EXTRA_HOURS", "A semana tem seis dias de 8h24, totalizando 50h24. A opção de transição permite importar e conferir o rascunho. As 8h24 acima das 42h cadastradas precisam ser tratadas antes de publicar.", start, "PENDING", totals);
+        const castleTransition = input.branchCode === "11";
+        issue("DECEMBER_TRANSITION_EXTRA_HOURS", castleTransition
+          ? "Semana de transição com uma folga: 50h24 de trabalho, 8h24 acima das 42h cadastradas. Confira o excedente com a administração. Este aviso não impede a publicação interna."
+          : "A semana tem seis dias de 8h24, totalizando 50h24. A opção de transição permite importar e conferir o rascunho. As 8h24 acima das 42h cadastradas precisam ser tratadas antes de publicar.",
+        start, castleTransition ? "WARNING" : "PENDING", totals);
       } else {
         const savedMinutes = input.scheduleWorkbookDates ? minutes - (importedMinutesByWeek.get(start) ?? 0) : 0;
         const saved = savedMinutes > 0 ? ` A soma inclui ${escalaDuration(savedMinutes)} já registradas fora da planilha.` : "";

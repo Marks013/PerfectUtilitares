@@ -1,6 +1,7 @@
 import { coverageBasis, matchesCoverageBasis } from "./automatic-coverage";
 import { canonicalBranchCode } from "./branch-code";
 import { buildCoveragePresence, coverageTimeline, type CoveragePresence } from "./coverage-presence";
+import { trainingCoverageLookup } from "./training-coverage";
 import { dateRange, visibleDates, weekStart } from "./dates";
 import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput, shortFpre136Minutes } from "./eligibility";
 import { fpre136WeeklyMinutes } from "./fpre136-schedule";
@@ -188,6 +189,7 @@ function accumulate(current: CoverageDemandMetrics | null, slice: CoverageSliceR
 
 function analyzeSectors(reference: EscalaInput, candidate: EscalaInput, dates: string[], estimatesValid: boolean, details: boolean): CoverageSectorMetrics[] {
   const input = eligibleInput(candidate), ref = eligibleInput(reference), index = buildCoveragePresence(input);
+  const isTraining = trainingCoverageLookup(input), wasTraining = trainingCoverageLookup(ref);
   const credited = buildCoveragePresence({ ...input, shifts: input.shifts.map(shift => ({ ...shift,
     segments: shift.segments.map(segment => ({ ...segment, kind: segment.kind === "BREAK" ? "BREAK" as const : "WORK" as const })) })) });
   const assigned = records(input), refAssigned = records(ref), shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -209,7 +211,8 @@ function analyzeSectors(reference: EscalaInput, candidate: EscalaInput, dates: s
     for (const date of dates) {
       const current = (members.get(sector) ?? []).filter(person => active(person, date));
       const currentIds = new Set(current.map(person => person.id));
-      const withoutClock = current.filter(person => !timed(person) || assigned.get(key(date, person.id))?.kind === "DUTY");
+      const withoutClock = current.filter(person => !isTraining(person.id, date)
+        && (!timed(person) || assigned.get(key(date, person.id))?.kind === "DUTY"));
       for (const person of withoutClock) withoutClockIds.add(person.id);
       row.withoutClockPersonDays += withoutClock.length;
       const withoutClockToday = new Set(withoutClock.map(person => person.id));
@@ -219,9 +222,10 @@ function analyzeSectors(reference: EscalaInput, candidate: EscalaInput, dates: s
         for (const clockIndex of [index, credited]) clockIndex.set(sectorDay,
           (clockIndex.get(sectorDay) ?? []).filter(interval => !withoutClockToday.has(interval.employee.id)));
       }
-      const unknown = new Set((referenceMembers.get(sector) ?? []).filter(person => active(person, date) && timed(person)
+      const unknown = new Set((referenceMembers.get(sector) ?? []).filter(person => active(person, date) && timed(person) && !wasTraining(person.id, date)
         && refAssigned.get(key(date, person.id))?.kind !== "DUTY" && !currentIds.has(person.id)).map(person => person.id));
       for (const person of timedCurrent) {
+        if (isTraining(person.id, date)) continue;
         const record = assigned.get(key(date, person.id));
         if (record?.kind === "OFF" || record?.kind === "ABSENCE" || record?.kind === "HOLIDAY") continue;
         const shift = shifts.get(record?.shiftId ?? "");

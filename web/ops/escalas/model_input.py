@@ -67,6 +67,57 @@ def _assignments(entries, path, maximum, employee_ids, shift_ids, scoped=False):
             _require("shiftId" not in entry, prefix + ".shiftId")
 
 
+def training_coverage_exclusions(data):
+    """Membership is by original assignment date, not each civil day occupied by its shift."""
+    return frozenset((row["employeeId"], row["date"]) for row in data.get("_trainingCoverageExclusions", ()))
+
+
+def validate_training_coverage_exclusions(data):
+    """Only a unique, existing locked workday in this horizon can be excluded."""
+    path = "_trainingCoverageExclusions"
+    if path not in data:
+        return {}
+    rows = _array(data[path], path, 10500)
+    if not rows:
+        return {}
+    people = {person["id"]: person for person in data["employees"]}
+    references = {}
+    for index, row in enumerate(rows):
+        prefix = f"{path}[{index}]"
+        row = _object(row, prefix)
+        _require(row.keys() == {"employeeId", "date"}, prefix, "INVALID_FIELDS")
+        _identifier(row["employeeId"], prefix + ".employeeId")
+        person = people.get(row["employeeId"])
+        _require(person is not None and person.get("planningEnabled") is not False,
+                 prefix + ".employeeId", "UNKNOWN_REFERENCE")
+        day = row["date"]
+        _date(day, prefix + ".date")
+        _require(data["startDate"] <= day <= data["endDate"], prefix + ".date", "OUTSIDE_HORIZON")
+        _require(person["activeFrom"] <= day and (not person.get("activeUntil") or day <= person["activeUntil"]),
+                 prefix + ".date", "OUTSIDE_EMPLOYMENT")
+        key = row["employeeId"], day
+        _require(key not in references, prefix, "DUPLICATE_REFERENCE")
+        references[key] = index
+
+    locked = {}
+    shift_ids = {shift["id"] for shift in data["shifts"]}
+    for entry in data["assignments"]:
+        key = entry["employeeId"], entry["date"]
+        if key not in references:
+            continue
+        prefix = f"{path}[{references[key]}]"
+        _require(key not in locked, prefix, "DUPLICATE_ASSIGNMENT")
+        untimed = people[key[0]].get("scheduleMode") in ("UNTIMED", "MISSING")
+        kind = "DUTY" if untimed else "WORK"
+        _require(entry.get("locked") is True and entry.get("kind") == kind
+                 and (entry.get("shiftId") in shift_ids if kind == "WORK" else "shiftId" not in entry),
+                 prefix, "LOCKED_WORK_REQUIRED")
+        locked[key] = entry
+    for key, index in references.items():
+        _require(key in locked, f"{path}[{index}]", "LOCKED_WORK_REQUIRED")
+    return locked
+
+
 def validate_manual_shifts(data):
     """Validate dated local IDs without echoing map keys or employee values."""
     if not any('manualShiftByDate' in person for person in data['employees']):
@@ -320,6 +371,9 @@ def validate_model_input(data):
         _require(person.get("offMode") in ("FIXED", "MIXED", "VARIABLE"), prefix + ".offMode")
         _require(person.get("offPattern") in ("ANY", "CONSECUTIVE", "PREFER_CONSECUTIVE"), prefix + ".offPattern")
         _integer(person.get("maxConsecutiveSundays"), prefix + ".maxConsecutiveSundays", 1, 2)
+        if "allowTwoConsecutiveSundays" in person:
+            _require(type(person["allowTwoConsecutiveSundays"]) is bool,
+                     prefix + ".allowTwoConsecutiveSundays", "EXPECTED_BOOLEAN")
         if "sex" in person:
             _require(person["sex"] in ("M", "F"), prefix + ".sex")
         _date(person.get("activeFrom"), prefix + ".activeFrom", allow_empty=True)
@@ -333,6 +387,7 @@ def validate_model_input(data):
         for field, maximum in (("history", 56), ("planningHistory", 56), ("planningFuture", 21)):
             _assignments(person.get(field, []), prefix + "." + field, maximum, employee_ids, shift_ids, scoped=True)
     _assignments(data.get("assignments"), "assignments", 10500, employee_ids, shift_ids)
+    validate_training_coverage_exclusions(data)
     if "_initialAssignments" in data:
         _assignments(data["_initialAssignments"], "_initialAssignments", 10500, employee_ids, shift_ids)
     validate_manual_shifts(data)

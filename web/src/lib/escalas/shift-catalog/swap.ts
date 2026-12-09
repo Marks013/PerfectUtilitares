@@ -19,6 +19,7 @@ import { stableEscalaJson } from "../operational-input-policy";
 import { firstMandatoryCoverageIncrease } from "../roster-quality";
 import { checkWorkforceReady } from "../global-workforce-binding";
 import { draftManualRosterEdits, manualCalendarProtection } from "../manual-roster-edit";
+import { assertTrainingDraftUnchanged } from "../training-draft-guard";
 
 type SwapComputation = {
   preview: TurnoSwapPreviewDto;
@@ -57,7 +58,7 @@ function compareScheduleErrors(before: EscalaInput, after: EscalaInput) {
     code: "COVERAGE_DEFICIT", date: coverage.date,
     message: `A troca aumenta a falta de cobertura em ${coverage.sector}${coverage.role ? ` / ${coverage.role}` : ""} das ${escalaDuration(coverage.start)} às ${escalaDuration(coverage.end)}.`,
   });
-  return { errors, hasRemainingPlanErrors: hasRemainingPlanErrors || hasMandatoryDeficit && !coverage };
+  return { errors, hasRemainingPlanErrors };
 }
 
 async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promise<SwapComputation> {
@@ -188,7 +189,14 @@ async function computeSwap(actor: EscalaActor, request: TurnoSwapRequest): Promi
   const assignmentIssues = newDraftManualShiftIssues(workspace.input, nextInput, manualEdits);
   const { errors, hasRemainingPlanErrors } = validationLevel === "FULL_SCHEDULE"
     ? compareScheduleErrors(workspace.input, nextInput) : { errors: [], hasRemainingPlanErrors: false };
-  const validationIssues = [...new Map([...referenceIssues, ...clockIssues, ...errors, ...assignmentIssues].map(issue => {
+  const trainingIssues: TurnoSwapPreviewDto["validationIssues"] = [];
+  try {
+    assertTrainingDraftUnchanged(workspace.input, nextInput);
+  } catch (error) {
+    if (!(error instanceof EscalaError)) throw error;
+    trainingIssues.push({ code: error.code, message: error.message });
+  }
+  const validationIssues = [...new Map([...referenceIssues, ...clockIssues, ...errors, ...assignmentIssues, ...trainingIssues].map(issue => {
     const detail = { code: issue.code, message: issue.message, ...(issue.date ? { date: issue.date } : {}) };
     return [stableEscalaJson(detail), detail];
   })).values()];

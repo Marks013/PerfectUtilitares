@@ -6,6 +6,7 @@ import { isCurrentRosterChange } from "./roster-model";
 import { clearRecovery, readRecovery, saveRecovery, type RecoverableDraft } from "./draft-recovery";
 import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
+import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational-input-policy";
 import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
 import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
@@ -222,12 +223,13 @@ export function useEscalasWorkspace() {
   const update = useCallback((next: EscalaInput) => {
     if (working.current || unresolvedRecovery.current || accessLocked.current || sessionRequests.current.signal.aborted || latestWorkspace.current?.status !== "DRAFT" || !latestWorkspace.current.canEdit
       || !canDisplayEscalaAction(access, "workspace.save", next.branchCode)) return;
-    const changed = Boolean(input && scenarioDefinitionChanged(input, next));
+    const recheckSunday = Boolean(input && onlyIndividualSundayExceptionsChanged(input, next));
+    const changed = Boolean(input && !recheckSunday && scenarioDefinitionChanged(input, next));
     let draft = next;
     // Scoped edits leave protected planning metadata for the server to derive.
     if (isEscalaAdministrator(access)) {
       if (changed && input?.assignments.length && !next.needsRegeneration) draft = { ...draft, needsRegeneration: true };
-      if (input && coverageDefinitionChanged(input, next) && next.policy.coverageReview === "CONFIRMED") {
+      if (input && !recheckSunday && coverageDefinitionChanged(input, next) && next.policy.coverageReview === "CONFIRMED") {
         draft = { ...draft, policy: { ...draft.policy, coverageReview: "SUGGESTED" } };
       }
     }

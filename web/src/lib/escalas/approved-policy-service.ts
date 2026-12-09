@@ -5,6 +5,7 @@ import { lockEscalaAccess, requireEscalaCapability, type EscalaActor } from "./a
 import { buildEscalaApprovedPolicy, createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
 import { stableEscalaJson } from "./operational-input-policy";
 import { EscalaError } from "./errors";
+import { assertExtendedEscalaSnapshotWritable } from "./extended-snapshot-writes";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { canonicalBranchCode } from "./branch-code";
@@ -123,6 +124,7 @@ export async function administerEscalaApproval(actor: EscalaActor, value: unknow
       provenance: { tenantId: actor.tenantId, approvedById: actor.userId, approvedAt: new Date().toISOString(), origin: data.origin } });
     if (!built.ok) throw new EscalaError(422, "INVALID_APPROVED_POLICY", "A configuração não possui dados aprovados coerentes para este período.");
     const candidate = built.value;
+    assertExtendedEscalaSnapshotWritable(candidate.snapshot.seed);
     const last = await tx.escalaBranchPolicyVersion.findFirst({ where: { tenantId: actor.tenantId, branchCode: candidate.branchCode,
       startDate: candidate.startDate, endDate: candidate.endDate }, orderBy: { version: "desc" }, select: { version: true } });
     if (last && last.version >= 2_147_483_647) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O limite de versões foi atingido.");

@@ -1,14 +1,25 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scheduleWorkbookDiagnosticsSchema } from "@/lib/escalas/schedule-workbook-contracts";
-import { ScheduleWorkbookImport, WorkbookCoverageNotice, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
+import { ScheduleWorkbookImport, WorkbookError, WorkbookMarkingNotice, WorkbookPreviewPeriod, WorkbookPublicationNotice } from "./schedule-workbook-import";
 
 const ui = vi.hoisted(() => {
   type Change = { target: { value?: string; files?: File[]; checked?: boolean }; currentTarget: { value: string } };
   type Control = { children?: unknown; type?: string; name?: string; disabled?: boolean; min?: string; value?: string;
     onClick?: () => void; onChange?: (event: Change) => void };
   const controls = new Map<string, Control>();
+  const memoSlots: { deps: readonly unknown[]; value: unknown }[] = [];
   return { state: [] as unknown[], refs: [] as { current: unknown }[], cursor: 0, refCursor: 0, controls,
+    effectCursor: 0, effects: [] as (() => void)[], memoCursor: 0, memoSlots,
+    effectSlots: [] as { deps?: readonly unknown[]; cleanup?: () => void }[],
+    memo<T>(factory: () => T, deps: readonly unknown[]) {
+      const index = this.memoCursor++;
+      const previous = memoSlots[index];
+      if (previous?.deps.length === deps.length && deps.every((value, i) => Object.is(value, previous.deps[i]))) return previous.value as T;
+      const value = factory();
+      memoSlots[index] = { deps, value };
+      return value;
+    },
     capture(element: unknown, value: unknown) {
       const props = value as Control | undefined;
       if (element === "button" && typeof props?.children === "string") controls.set(props.children, props);
@@ -21,7 +32,17 @@ const ui = vi.hoisted(() => {
 vi.mock("react", async original => ({
   ...await original<typeof import("react")>(),
   useId: () => "workbook-test",
-  useEffect: () => undefined,
+  useMemo: <T,>(factory: () => T, deps: readonly unknown[]) => ui.memo(factory, deps),
+  useCallback: <T,>(callback: T, deps: readonly unknown[]) => ui.memo(() => callback, deps),
+  useEffect(effect: Parameters<typeof import("react").useEffect>[0], deps?: readonly unknown[]) {
+    const index = ui.effectCursor++;
+    const previous = ui.effectSlots[index];
+    if (deps && previous?.deps?.length === deps.length && deps.every((value, i) => Object.is(value, previous.deps?.[i]))) return;
+    ui.effects.push(() => {
+      previous?.cleanup?.();
+      ui.effectSlots[index] = { deps, cleanup: effect() || undefined };
+    });
+  },
   useState<T>(initial?: T) {
     const slot = ui.cursor++;
     if (!(slot in ui.state)) ui.state[slot] = initial;
@@ -51,13 +72,20 @@ vi.mock("react/jsx-dev-runtime", async original => {
   } };
 });
 
-describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
+describe("prévia automática antes de aplicar o XLSX", () => {
   const workspace = { id: "draft", revision: 5 };
-  function render(onApplied: (saved: { id: string; revision: number }) => boolean) {
+  function render(
+    onApplied: (saved: { id: string; revision: number }) => boolean,
+    context?: Pick<Parameters<typeof ScheduleWorkbookImport>[0], "active" | "catalogVersion">,
+  ) {
     ui.cursor = 0;
     ui.refCursor = 0;
+    ui.effectCursor = 0;
+    ui.memoCursor = 0;
     ui.controls.clear();
-    return renderToStaticMarkup(ScheduleWorkbookImport({ workspace, disabled: false, onApplied }));
+    const markup = renderToStaticMarkup(ScheduleWorkbookImport({ workspace, disabled: false, onApplied, ...context }));
+    for (const effect of ui.effects.splice(0)) effect();
+    return markup;
   }
   function selectFile(name: string) {
     ui.controls.get("workbook-file")?.onChange?.({ target: { files: [new File(["synthetic"], name)] }, currentTarget: { value: name } });
@@ -72,6 +100,9 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     expect(button).toMatchObject({ disabled: false, onClick: expect.any(Function) });
     button?.onClick?.();
   }
+  async function advancePreview() {
+    await vi.advanceTimersByTimeAsync(500);
+  }
   function warnings() {
     return {
       absenceWarnings: { issues: [{ line: 22, message: "Registro mantido.", checks: [{ source: "DRAFT",
@@ -83,10 +114,20 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     absenceRequests: [{ line: 12, startDate: "2026-12-29", lastMarkedDate: "2026-12-31", name: "Pessoa sintética", registration: "0007" }],
     ...warnings(),
   });
-  beforeEach(() => { ui.state.length = 0; ui.refs.length = 0; });
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => {
+    ui.state.length = 0;
+    ui.refs.length = 0;
+    ui.memoSlots.length = 0;
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    for (const slot of ui.effectSlots.splice(0)) slot.cleanup?.();
+    ui.effects.length = 0;
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
-  it("orienta como trocar um arquivo incompatível e associa a mensagem ao campo", () => {
+  it("orienta como trocar um arquivo incompatível e associa a mensagem ao campo", async () => {
     const onApplied = vi.fn(() => true);
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -97,6 +138,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     expect(html).toContain('aria-describedby="workbook-test-help workbook-test-error"');
     expect(html).toContain("Selecione a planilha baixada em Escalas.");
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    await advancePreview();
     expect(fetch).not.toHaveBeenCalled();
     const longName = `folgas-${"FILIALICARAIMA".repeat(10)}.xlsx`;
     selectFile(longName);
@@ -107,7 +149,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
   });
 
-  it("reconfere os dados editados e aplica apenas o último conjunto confirmado", async () => {
+  it("reconfere automaticamente os afastamentos válidos e aplica apenas o último conjunto confirmado", async () => {
     const onApplied = vi.fn(() => true);
     const commands: unknown[] = [];
     const preview = { previewId: "preview", people: 1, restChanges: 0, clockChanges: 0, preserved: 0,
@@ -123,8 +165,10 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     render(onApplied);
     selectFile("planilha.xlsx");
     render(onApplied);
-    click("Conferir mudanças");
-    await vi.waitFor(() => expect(render(onApplied)).toContain("Novos afastamentos na planilha"));
+    expect(fetch).not.toHaveBeenCalled();
+    await advancePreview();
+    expect(commands).toEqual([{ action: "PREVIEW", workspaceId: workspace.id, expectedRevision: 5 }]);
+    expect(render(onApplied)).toContain("Novos afastamentos na planilha");
     expect(render(onApplied)).toMatch(/Linha 12 · 0007 - Pessoa sintética/);
     expect(render(onApplied)).toContain("14/12/2026");
     expect(render(onApplied)).toContain("Colaboradores que não vieram na planilha.");
@@ -139,26 +183,44 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     fill("absence-return-date", "2026-12-31");
     render(onApplied);
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    await advancePreview();
+    expect(commands).toHaveLength(1);
+
     fill("absence-return-date", "2027-01-02");
     render(onApplied);
-    click("Conferir mudanças");
-    await vi.waitFor(() => expect(render(onApplied)).toContain("Aplicar ao rascunho"));
+    await vi.advanceTimersByTimeAsync(300);
+    fill("absence-return-date", "2027-01-03");
+    render(onApplied);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(commands).toHaveLength(1);
+    await advancePreview();
+    expect(commands).toHaveLength(2);
+    expect(render(onApplied)).toContain("Aplicar ao rascunho");
+    expect(render(onApplied)).toContain("Nenhum horário será alterado. Se esperava uma mudança, confira a coluna");
     expect(commands[1]).toMatchObject({ action: "PREVIEW", absenceConfirmations: [
-      { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: "2027-01-02", reason: "VACATION" },
+      { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: "2027-01-03", reason: "VACATION" },
     ] });
     expect(render(onApplied)).toContain("Os afastamentos já salvos serão preservados.");
 
     fill("absence-return-mode", "OPEN");
-    expect(render(onApplied)).not.toContain("Aplicar ao rascunho");
-    click("Conferir mudanças");
-    await vi.waitFor(() => expect(render(onApplied)).toContain("Aplicar ao rascunho"));
+    render(onApplied);
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+    await advancePreview();
+    render(onApplied);
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    expect(commands).toHaveLength(3);
+    expect(commands[2]).toMatchObject({ action: "PREVIEW" });
+    expect(onApplied).not.toHaveBeenCalled();
     click("Aplicar ao rascunho");
-    await vi.waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onApplied).toHaveBeenCalledOnce();
     expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ id: workspace.id, revision: workspace.revision + 1 }));
     expect(commands[3]).toMatchObject({ action: "APPLY", previewId: "open", expectedRevision: 5, absenceConfirmations: [
       { line: 12, markedStartDate: "2026-12-29", startDate: "2026-12-29", returnDate: null, reason: "VACATION" },
     ] });
     expect(render(onApplied)).toContain("Planilha aplicada ao rascunho.");
+    await advancePreview();
+    expect(commands).toHaveLength(4);
   });
 
   it("limpa os afastamentos pendentes ao selecionar outra planilha", async () => {
@@ -167,8 +229,8 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     render(onApplied);
     selectFile("primeira.xlsx");
     render(onApplied);
-    click("Conferir mudanças");
-    await vi.waitFor(() => expect(render(onApplied)).toContain("Novos afastamentos na planilha"));
+    await advancePreview();
+    expect(render(onApplied)).toContain("Novos afastamentos na planilha");
     fill("absence-reason", "MEDICAL_CERTIFICATE");
     selectFile("nova.xlsx");
     const html = render(onApplied);
@@ -177,7 +239,7 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
   });
 
-  it("exige conferir novamente a troca explícita de uma linha e não reaproveita a escolha em outro arquivo", async () => {
+  it("reconfere automaticamente a troca de horário e descarta a escolha em outra planilha", async () => {
     const onApplied = vi.fn(() => true);
     const commands: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn(async (_endpoint: string, request: RequestInit) => {
@@ -192,26 +254,325 @@ describe("confirmação de afastamentos antes de aplicar o XLSX", () => {
     render(onApplied);
     selectFile("origem.xlsx");
     render(onApplied);
-    click("Conferir mudanças");
-    await vi.waitFor(() => expect(render(onApplied)).toContain("Usar o horário da linha 54 (7 dias de trabalho)"));
+    await advancePreview();
+    expect(render(onApplied)).toContain("Usar o horário da linha 54 (7 dias de trabalho)");
     expect(ui.controls.get("workbook-check")?.onChange).toBeTypeOf("function");
     ui.controls.get("workbook-check")?.onChange?.({ target: { checked: true }, currentTarget: { value: "" } });
-    expect(render(onApplied)).toContain("novamente");
+    render(onApplied);
     expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
-    click("Conferir mudanças");
-    await vi.waitFor(() => {
-      expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>7</dd>");
-      expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
-    });
+    await advancePreview();
+    expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>7</dd>");
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    expect(commands).toHaveLength(2);
+    expect(commands[1]).toMatchObject({ action: "PREVIEW", replaceManualClockLines: [54] });
+    expect(onApplied).not.toHaveBeenCalled();
     click("Aplicar ao rascunho");
-    await vi.waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onApplied).toHaveBeenCalledOnce();
     expect(commands[2]).toMatchObject({ action: "APPLY", previewId: "reviewed", replaceManualClockLines: [54] });
     render(onApplied);
     selectFile("nova.xlsx");
     render(onApplied);
-    click("Conferir mudanças");
-    await vi.waitFor(() => expect(render(onApplied)).toContain("Usar o horário da linha 54"));
+    await advancePreview();
+    expect(render(onApplied)).toContain("Usar o horário da linha 54");
+    expect(commands[3]).toMatchObject({ action: "PREVIEW" });
     expect(commands[3]).not.toHaveProperty("replaceManualClockLines");
+  });
+
+  it("ignora a resposta de horário que ficou pendente quando a escolha mudou", async () => {
+    const onApplied = vi.fn(() => true);
+    const preview = (clockChanges: number) => Response.json({ preview: {
+      previewId: clockChanges ? "antiga" : "atual", people: 1, restChanges: 0, clockChanges, preserved: 0,
+      fixed: [], newShifts: [], manualClockChoices: [{ line: 54, days: 7 }],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+    } });
+    let finishOldPreview!: (response: Response) => void;
+    const oldPreview = new Promise<Response>(resolve => { finishOldPreview = resolve; });
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockImplementationOnce(async () => preview(0))
+      .mockReturnValueOnce(oldPreview)
+      .mockImplementationOnce(async () => preview(0));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+
+    const chooseClock = (checked: boolean) => {
+      const checkbox = ui.controls.get("workbook-check");
+      expect(checkbox).toMatchObject({ disabled: false, onChange: expect.any(Function) });
+      checkbox?.onChange?.({ target: { checked }, currentTarget: { value: "" } });
+    };
+    render(onApplied);
+    chooseClock(true);
+    render(onApplied);
+    await advancePreview();
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    render(onApplied);
+    chooseClock(false);
+    render(onApplied);
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+    finishOldPreview(preview(7));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render(onApplied)).not.toContain("Dias com horário alterado</dt><dd>7</dd>");
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+
+    await advancePreview();
+    expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>0</dd>");
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    expect(fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command")))))
+      .toEqual([
+        expect.objectContaining({ action: "PREVIEW" }),
+        expect.objectContaining({ action: "PREVIEW", replaceManualClockLines: [54] }),
+        { action: "PREVIEW", workspaceId: workspace.id, expectedRevision: workspace.revision },
+      ]);
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it("renova uma vez a prévia após um conflito na aplicação e exige outro clique para aplicar", async () => {
+    const onApplied = vi.fn(() => true);
+    const preview = (previewId: string) => Response.json({ preview: {
+      previewId, people: 1, restChanges: 0, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+    } });
+    const stale = () => Response.json({ error: {
+      code: "ESCALA_WORKBOOK_STALE", message: "A prévia expirou.",
+    } }, { status: 409 });
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(preview("original"))
+      .mockImplementationOnce(async () => stale())
+      .mockResolvedValueOnce(preview("renovada"))
+      .mockImplementationOnce(async () => stale())
+      .mockImplementation(async () => stale());
+    const commands = () => fetch.mock.calls.map(([, request]) =>
+      JSON.parse(String((request.body as FormData).get("command"))));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+
+    render(onApplied);
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    render(onApplied);
+    await advancePreview();
+    render(onApplied);
+    await advancePreview();
+    expect(commands()).toEqual([
+      expect.objectContaining({ action: "PREVIEW" }),
+      expect.objectContaining({ action: "APPLY", previewId: "original" }),
+      expect.objectContaining({ action: "PREVIEW" }),
+    ]);
+    expect(onApplied).not.toHaveBeenCalled();
+
+    render(onApplied);
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    render(onApplied);
+    await advancePreview();
+    expect(commands().slice(3)).toEqual([
+      expect.objectContaining({ action: "APPLY", previewId: "renovada" }),
+      expect.objectContaining({ action: "PREVIEW" }),
+    ]);
+    for (let i = 0; i < 2; i++) {
+      render(onApplied);
+      await advancePreview();
+    }
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it("espera o Retry-After sem conferir automaticamente e mantém arquivo e decisões para a próxima tentativa", async () => {
+    const onApplied = vi.fn(() => true);
+    const preview = { previewId: "renovada", people: 1, restChanges: 0, clockChanges: 0, preserved: 0,
+      fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-29", to: "2026-12-31" }] };
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockImplementationOnce(async () => Response.json(challenge()))
+      .mockResolvedValueOnce(Response.json({ error: { message: "Limite de tentativas atingido." } }, {
+        status: 429, headers: { "Retry-After": "3" },
+      }))
+      .mockImplementation(async () => Response.json({ preview }));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    render(onApplied);
+    fill("absence-reason", "VACATION");
+    fill("absence-return-mode", "DATED");
+    render(onApplied);
+    fill("absence-return-date", "2027-01-02");
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.advanceTimersByTimeAsync(0);
+
+    const waiting = render(onApplied);
+    expect(waiting).toContain("3 segundos");
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    expect(ui.controls.get("absence-reason")?.value).toBe("VACATION");
+    expect(ui.controls.get("absence-return-date")?.value).toBe("2027-01-02");
+    fill("absence-return-date", "2027-01-03");
+    render(onApplied);
+    await vi.advanceTimersByTimeAsync(2_999);
+    render(onApplied);
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1);
+    render(onApplied);
+    click("Conferir mudanças");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    const body = fetch.mock.calls[2][1].body as FormData;
+    expect(body.get("file")).toMatchObject({ name: "escala.xlsx" });
+    expect(JSON.parse(String(body.get("command")))).toMatchObject({
+      action: "PREVIEW",
+      absenceConfirmations: [{ line: 12, startDate: "2026-12-29", returnDate: "2027-01-03", reason: "VACATION" }],
+    });
+    render(onApplied);
+    await advancePreview();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it("reapresenta uma substituição de horário desmarcada após descartar a prévia por falha de aplicação", async () => {
+    const onApplied = vi.fn(() => true);
+    const fetch = vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      if (command.action === "APPLY") return Response.json({ error: { message: "Não foi possível aplicar." } }, { status: 422 });
+      const replaced = command.replaceManualClockLines?.includes(54);
+      return Response.json({ preview: { previewId: replaced ? "substituicao" : "conferencia", people: 1, restChanges: 0,
+        clockChanges: replaced ? 7 : 0, preserved: 0, fixed: [], newShifts: [],
+        manualClockChoices: replaced ? [] : [{ line: 54, days: 7 }], dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }] } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    expect(render(onApplied)).toContain("Usar o horário da linha 54");
+    ui.controls.get("workbook-check")?.onChange?.({ target: { checked: true }, currentTarget: { value: "" } });
+    render(onApplied);
+    await advancePreview();
+    expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>7</dd>");
+
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render(onApplied)).toContain("Não foi possível aplicar.");
+    click("Conferir mudanças");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(render(onApplied)).toContain("Usar o horário da linha 54");
+    expect(ui.controls.get("workbook-check")).toMatchObject({ checked: false });
+    expect(fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command")))))
+      .toEqual([
+        expect.objectContaining({ action: "PREVIEW" }),
+        expect.objectContaining({ action: "PREVIEW", replaceManualClockLines: [54] }),
+        expect.objectContaining({ action: "APPLY", previewId: "substituicao", replaceManualClockLines: [54] }),
+        { action: "PREVIEW", workspaceId: workspace.id, expectedRevision: workspace.revision },
+      ]);
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it("consegue conferir outro arquivo enquanto a resposta da primeira prévia está pendente", async () => {
+    const onApplied = vi.fn(() => true);
+    const preview = (clockChanges: number) => Response.json({ preview: {
+      previewId: String(clockChanges), people: 1, restChanges: 0, clockChanges, preserved: 0,
+      fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+    } });
+    let finishPrevious!: (response: Response) => void;
+    const previous = new Promise<Response>(resolve => { finishPrevious = resolve; });
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockReturnValueOnce(previous)
+      .mockImplementationOnce(async () => preview(7));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("anterior.xlsx");
+    render(onApplied);
+    await advancePreview();
+    expect(fetch).toHaveBeenCalledOnce();
+
+    render(onApplied);
+    expect(ui.controls.get("workbook-file")?.disabled).toBe(false);
+    selectFile("atual.xlsx");
+    render(onApplied);
+    await advancePreview();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect((fetch.mock.calls[1][1].body as FormData).get("file")).toMatchObject({ name: "atual.xlsx" });
+    expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>7</dd>");
+
+    finishPrevious(preview(19));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render(onApplied)).toContain("Dias com horário alterado</dt><dd>7</dd>");
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it("interrompe a prévia pendente após 30 segundos e permite conferir o mesmo arquivo", async () => {
+    const onApplied = vi.fn(() => true);
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockReturnValueOnce(new Promise<Response>(() => {}))
+      .mockImplementationOnce(async () => Response.json({ preview: {
+        previewId: "nova", people: 1, restChanges: 0, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
+        dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+      } }));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    click("Conferir mudanças");
+    expect(fetch).toHaveBeenCalledOnce();
+    const signal = fetch.mock.calls[0][1].signal;
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    render(onApplied);
+    expect(signal?.aborted).toBe(false);
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const html = render(onApplied);
+    expect(signal?.aborted).toBe(true);
+    expect(html).toContain("A conferência demorou a responder.");
+    expect(html).toContain("<bdi>escala.xlsx</bdi>");
+    expect(fetch).toHaveBeenCalledOnce();
+
+    click("Conferir mudanças");
+    await vi.advanceTimersByTimeAsync(0);
+    const requests = fetch.mock.calls.map(([, request]) => request.body as FormData);
+    expect(requests.map(body => JSON.parse(String(body.get("command"))).action)).toEqual(["PREVIEW", "PREVIEW"]);
+    expect(requests[1].get("file")).toMatchObject({ name: "escala.xlsx" });
+    expect(onApplied).not.toHaveBeenCalled();
+  });
+
+  it("reconfere o XLSX ao reabrir a importação com uma nova versão do catálogo", async () => {
+    const onApplied = vi.fn(() => true);
+    const fetch = vi.fn(async (_endpoint: string, _request: RequestInit) => Response.json({ preview: {
+      previewId: "preview", people: 1, restChanges: 0, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+    } }));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied, { active: true, catalogVersion: 1 });
+    selectFile("escala.xlsx");
+    render(onApplied, { active: true, catalogVersion: 1 });
+    await advancePreview();
+    render(onApplied, { active: true, catalogVersion: 1 });
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+
+    render(onApplied, { active: false, catalogVersion: 2 });
+    render(onApplied, { active: false, catalogVersion: 2 });
+    await advancePreview();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    render(onApplied, { active: true, catalogVersion: 2 });
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(true);
+    await advancePreview();
+    render(onApplied, { active: true, catalogVersion: 2 });
+    expect(ui.controls.get("Aplicar ao rascunho")?.disabled).toBe(false);
+    expect(fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command"))).action))
+      .toEqual(["PREVIEW", "PREVIEW"]);
+    expect(onApplied).not.toHaveBeenCalled();
   });
 });
 
@@ -303,23 +664,6 @@ describe("diagnósticos da importação de escala", () => {
     expect(html).toContain("Linha 5");
     expect(html).toContain("Aline (matrícula 0001)");
     expect(html).not.toContain('role="alert"');
-  });
-
-  it("apresenta falta de estimativa como aviso de cobertura, fora das pendências de aprovação", () => {
-    const diagnostics = scheduleWorkbookDiagnosticsSchema.parse({
-      issues: [],
-      general: [{ source: "DRAFT", title: "Falta estimativa de cobertura",
-        message: "Setor Caixa: 1 dia sem estimativa.", dates: ["2026-12-28"], action: "Consulte a presença prevista na grade." }],
-    });
-    const html = renderToStaticMarkup(<WorkbookCoverageNotice diagnostics={diagnostics} />);
-    expect(html).toContain("Cobertura para conferência.");
-    expect(html).toContain("Você pode aplicar a planilha.");
-    expect(html).toContain("As estimativas são calculadas automaticamente");
-    expect(html).toContain("mínimos confirmados");
-    expect(html).toContain("Setor Caixa");
-    expect(html).toContain("Como conferir.");
-    expect(html).not.toContain("Como corrigir.");
-    expect(html).not.toContain("Pendências antes da aprovação");
   });
 
   it("mostra pendências com data e setor separadas de erros que bloqueiam a importação", () => {

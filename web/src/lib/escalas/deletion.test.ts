@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteEscala } from "./service";
+import type { EscalaTrainingTransfer } from "./types";
 
-const mocks = vi.hoisted(() => ({ row: vi.fn(), revisions: vi.fn(), peers: vi.fn(), deleteVersions: vi.fn(), deleteWorkspace: vi.fn(),
+const mocks = vi.hoisted(() => ({ row: vi.fn(), revisions: vi.fn(), currentRevision: vi.fn(), peers: vi.fn(), deleteVersions: vi.fn(), deleteWorkspace: vi.fn(),
   audit: vi.fn(), transaction: vi.fn(), grants: vi.fn(), lock: vi.fn(), accountLock: vi.fn(), approvalOrigins: vi.fn(),
   approvalRows: vi.fn(), activePolicy: vi.fn(), unlinkApprovals: vi.fn(), deleteApprovals: vi.fn(), solveOperation: vi.fn(),
   user: vi.fn(), policy: vi.fn(), importedTeam: vi.fn() }));
@@ -27,6 +28,7 @@ beforeEach(() => {
   mocks.grants.mockResolvedValue([]);
   mocks.row.mockResolvedValue(row);
   mocks.revisions.mockResolvedValue(null);
+  mocks.currentRevision.mockResolvedValue({ input: { schemaVersion: 1 } });
   mocks.peers.mockResolvedValue([]);
   mocks.approvalOrigins.mockResolvedValue(0);
   mocks.importedTeam.mockResolvedValue(null);
@@ -35,7 +37,8 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(callback => callback({
     ...accessTables, $executeRaw: mocks.lock, $queryRaw: mocks.accountLock,
     escalaWorkspace: { findFirst: mocks.row, findMany: mocks.peers, deleteMany: mocks.deleteWorkspace },
-    escalaRevision: { findFirst: mocks.revisions, updateMany: mocks.unlinkApprovals, deleteMany: mocks.deleteVersions }, auditLog: { create: mocks.audit },
+    escalaRevision: { findFirst: mocks.revisions, findUnique: mocks.currentRevision, updateMany: mocks.unlinkApprovals, deleteMany: mocks.deleteVersions },
+    auditLog: { create: mocks.audit },
     escalaBranchPolicyVersion: { count: mocks.approvalOrigins, findMany: mocks.approvalRows, findFirst: mocks.activePolicy, deleteMany: mocks.deleteApprovals },
     escalaImportedTeam: { findUnique: mocks.importedTeam },
     escalaSolveOperation: { findFirst: mocks.solveOperation },
@@ -52,6 +55,25 @@ describe("safe planning deletion", () => {
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "DELETE", entity: "EscalaWorkspace", entityId: "w" }) }));
     expect(mocks.lock.mock.calls.map(([, key]) => key)).toEqual(["escala-access:tenant-a", 'escalas-publication:["tenant-a","08"]']);
     expect(mocks.accountLock).toHaveBeenCalledOnce();
+  });
+  it.each(["OUTBOUND", "INBOUND"] as const)("protects a draft with %s training before any write", async (direction) => {
+    const transfer: EscalaTrainingTransfer = {
+      id: "training-1", direction, peerWorkspaceId: "peer", peerBranchCode: "06",
+      employeeId: "employee-1", registration: "0001", employeeName: "Pessoa sintética",
+      startDate: "2026-11-02", endDate: "2026-11-02",
+      days: [{ date: "2026-11-02", kind: "WORK", clockLabel: "08:00–12:00", paidMinutes: 240 }],
+    };
+    mocks.currentRevision.mockResolvedValue({ input: { schemaVersion: 1, trainingTransfers: [transfer] } });
+
+    await expect(deleteEscala(actor, row.id, row.revision)).rejects.toMatchObject({ code: "ESCALA_TRAINING_PROTECTED", status: 409 });
+
+    expect(mocks.currentRevision).toHaveBeenCalledExactlyOnceWith({
+      where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: row.id, revision: row.revision } },
+      select: { input: true },
+    });
+    for (const write of [mocks.unlinkApprovals, mocks.deleteApprovals, mocks.deleteVersions, mocks.deleteWorkspace, mocks.audit]) {
+      expect(write).not.toHaveBeenCalled();
+    }
   });
   it("refuses an absent tenant record, a viewer, and a stale revision without deletion", async () => {
     mocks.row.mockResolvedValueOnce(null);
@@ -123,6 +145,7 @@ describe("safe planning deletion", () => {
   it("checks revision again inside the transaction and aborts on a competing save", async () => {
     mocks.row.mockResolvedValueOnce(row).mockResolvedValueOnce({ ...row, revision: 3 });
     await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ status: 409 });
+    expect(mocks.currentRevision).not.toHaveBeenCalled();
     expect(mocks.deleteVersions).not.toHaveBeenCalled();
   });
 });

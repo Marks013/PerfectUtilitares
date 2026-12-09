@@ -9,6 +9,7 @@ import { planWorkforceDraftUpdate } from "./global-workforce-sync-impact";
 import { stableEscalaJson } from "./operational-input-policy";
 import { planningContext } from "./planning-context.server";
 import { getEscalaForRead, parseEscalaInput } from "./service";
+import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 
 const previewLifetime = 15 * 60_000;
 const transactionOptions = { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 } as const;
@@ -59,6 +60,7 @@ async function collectWorkforcePlan(tx: Prisma.TransactionClient, actor: EscalaA
   const refreshed = projected.changed ? parseEscalaInput(await planningContext(actor, id, projected.input, tx)) : contextual;
   const plan = planWorkforceDraftUpdate(contextual, refreshed);
   const next = parseEscalaInput(plan.input);
+  assertTrainingDraftUnchanged(input, next);
   if (!actor.admin && approval) assertApprovedWorkforceClocks(input, next, approval.snapshot, base.snapshot);
   const fingerprint = stableEscalaJson({
     scope: { ...where, principal: [context.principal?.kind, context.principal?.id], mode: context.mode, admin: actor.admin, session,

@@ -22,6 +22,7 @@ function scenarioFingerprint(input: EscalaInput): string {
     restRulesVersion: input.restRulesVersion, startDate: input.startDate, endDate: input.endDate,
     scheduleWorkbookDates: input.scheduleWorkbookDates,
     scheduleWorkbookLegacyPrefixOmitted: input.scheduleWorkbookLegacyPrefixOmitted,
+    ...(input.trainingTransfers?.length ? { trainingTransfers: input.trainingTransfers } : {}),
     ...(input.planningWeekStartsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" } : {}),
     closing: storeClosingMinutes(input), policy,
     mixed42Sectors: input.defaultWeeklyHours === 42 ? [...(input.mixed42Sectors ?? [])].sort() : [],

@@ -16,6 +16,19 @@ const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJso
 const forbidden = () => { throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "A alteração contém campos administrativos ou registros protegidos. Os dados foram preservados."); };
 const generationFields = ["generationMode", "defaultWeeklyHours", "storeClosingMinutes", "mixed42Sectors"] as const;
 
+/** A pure Sunday setting edit can recheck saved days without requiring a new proposal. */
+export function onlyIndividualSundayExceptionsChanged(previous: EscalaInput, next: EscalaInput): boolean {
+  if (!previous.assignments.length || previous.needsRegeneration || next.needsRegeneration) return false;
+  const before = new Map(previous.employees.map(person => [person.id, person.allowTwoConsecutiveSundays === true]));
+  if (!next.employees.some(person => before.has(person.id) && before.get(person.id) !== (person.allowTwoConsecutiveSundays === true))) return false;
+  const withoutException = (input: EscalaInput) => ({
+    ...input,
+    employees: input.employees.map(({ allowTwoConsecutiveSundays: _exception, ...person }) => person)
+      .sort((left, right) => left.id.localeCompare(right.id)),
+  });
+  return same(withoutException(previous), withoutException(next));
+}
+
 export function escalaGenerationSettingsChanged(previous: EscalaInput, next: EscalaInput) {
   return generationFields.some(field => !same(previous[field], next[field]));
 }

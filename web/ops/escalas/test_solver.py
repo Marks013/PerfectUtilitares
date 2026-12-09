@@ -634,21 +634,53 @@ class SolverTests(unittest.TestCase):
         self.assertEqual(sunday_limit(person, "2026-12-13"), 1)
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
+    def test_individual_sunday_exception_takes_precedence_independently_of_sex_and_date(self):
+        for sex in (None, "F", "M"):
+            for day in ("2026-12-06", "2026-12-13"):
+                with self.subTest(sex=sex, day=day):
+                    person = {"sundayRestRule": "PROTECTIVE", "maxConsecutiveSundays": 1}
+                    if sex is not None:
+                        person["sex"] = sex
+                    expected = 2 if sex == "M" and day == "2026-12-13" else 1
+                    self.assertEqual(sunday_limit(person, day), expected)
+                    person["allowTwoConsecutiveSundays"] = False
+                    self.assertEqual(sunday_limit(person, day), expected)
+                    person["allowTwoConsecutiveSundays"] = True
+                    self.assertEqual(sunday_limit(person, day), 2)
+
+    def test_individual_sunday_exception_allows_two_but_never_three_across_history(self):
+        data = fixture(40, start_date="2026-12-07")
+        person = data["employees"][0]
+        person.update(sex="F", sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1)
+        person["history"][-1].update(kind="WORK", shiftId="day")  # December 6.
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-13", "kind": "WORK", "shiftId": "day", "locked": True}]
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+        person["allowTwoConsecutiveSundays"] = True
+        self.assert_feasible(solve(data))
+        person["history"][-8].update(kind="WORK", shiftId="day")  # November 29.
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
     def test_overnight_saturday_counts_against_the_saved_sunday_boundary(self):
         saturday, sunday = "2026-12-19", "2026-12-20"
-        for sex in ("F", "M"):
-            with self.subTest(sex=sex):
+        for sex, exception, third_sunday, expected in (
+            ("F", False, False, cp_model.INFEASIBLE), ("M", False, False, cp_model.OPTIMAL),
+            ("F", True, False, cp_model.OPTIMAL), ("F", True, True, cp_model.INFEASIBLE),
+        ):
+            with self.subTest(sex=sex, exception=exception, third_sunday=third_sunday):
                 model = cp_model.CpModel()
                 person = fixture()["employees"][0]
-                person.update(sex=sex, sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1)
+                person.update(sex=sex, sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1,
+                              allowTwoConsecutiveSundays=exception)
                 night = model.new_bool_var("overnight")
                 model.add(night == 1)
+                prior = {"2026-12-13": {"kind": "DUTY"}}
+                if third_sunday:
+                    prior["2026-12-06"] = {"kind": "DUTY"}
                 _civil_rest(model, person, [saturday, sunday], [saturday],
-                            {("p0", saturday): {"night": night}}, {}, {},
-                            {"2026-12-13": {"kind": "DUTY"}}, {},
+                            {("p0", saturday): {"night": night}}, {}, {}, prior, {},
                             lambda _shift, _day: ({saturday, sunday},), {sunday})
                 result = cp_model.CpSolver().solve(model)
-                self.assertEqual(result, cp_model.INFEASIBLE if sex == "F" else cp_model.OPTIMAL)
+                self.assertEqual(result, expected)
 
     def test_cct_requires_certificate_for_sunday_and_holiday_work_is_informative_only(self):
         data = fixture(40)

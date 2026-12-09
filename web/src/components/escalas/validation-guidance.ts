@@ -11,6 +11,9 @@ const GUIDANCE: Record<string, Guidance> = {
   WORK_STREAK: { title: "Mais de cinco dias consecutivos", instruction: "Interrompa a sequência com uma folga ou gere uma proposta atualizada. O limite vale também entre semanas e meses, quando há histórico disponível.", target: "roster", action: "Conferir sequência na escala" },
   FIVE_BY_TWO_POLICY_OUTDATED: { title: "Recalcular o modelo 5×2", instruction: "A revisão usa um limite antigo. Gere e aplique novamente para conferir a escala com no máximo cinco dias consecutivos.", target: "generate", action: "Recalcular a proposta" },
   SIMULATION_SHORT_MEAL_FLEX: { title: "Intervalo curto flexibilizado nesta simulação", instruction: "Nesta simulação, foi dispensado o intervalo mínimo de 15 minutos em jornadas acima de quatro e até seis horas. Isso não dispensa intervalos de jornadas maiores nem certifica regularidade. Confira os horários afetados.", target: "intervals", action: "Ver opção de pausa nesta simulação" },
+  MATRIZ_CONTINUOUS_PHONE_SHIFT: { title: "Horário contínuo de telefonista", instruction: "Confira o código e o horário registrados. A escala manteve as 6h contínuas, sem inserir uma pausa fictícia.", target: "team", action: "Conferir horários da equipe" },
+  DECEMBER_TRANSITION_EXTRA_HOURS: { title: "Horas acima da carga na semana de transição", instruction: "Confira com a administração as 8h24 acima da carga da semana de 13 a 19/12. O registro do excedente não altera a jornada contratual.", target: "rules", action: "Conferir a transição" },
+  INDIVIDUAL_SUNDAY_EXCEPTION: { title: "Dois domingos pela exceção individual", instruction: "A opção vale só para o colaborador indicado. Confira com a administração quando ela se aplica. O terceiro domingo seguido continua bloqueado.", target: "team", action: "Conferir cadastro do colaborador" },
   MEAL_INTERVAL: { title: "Intervalo insuficiente no horário proposto", instruction: "Confira os períodos de trabalho e o intervalo do turno indicado. Intervalo e duração total da jornada são medidas diferentes.", target: "team", action: "Conferir o horário do colaborador" },
   MEAL_INTERVAL_EXCESSIVE: { title: "Pausa maior que duas horas", instruction: "Confira o intervalo desse horário. O rascunho pode continuar; antes do uso definitivo, ajuste a pausa ou confira a exceção específica.", target: "team", action: "Conferir intervalo do colaborador" },
   ABSENCE_OCCUPIED: { title: "Horário invade um afastamento", instruction: "O turno anterior termina dentro de um dia de afastamento. Ajuste esse horário; o afastamento deve ser mantido.", target: "roster", action: "Conferir dia anterior ao afastamento" },
@@ -38,6 +41,14 @@ const GUIDANCE: Record<string, Guidance> = {
 
 
 const INFORMATION_CODES = new Set(["POLICY_PENDING", "POLICY_VALIDITY", "CCT_VALIDITY", "COMPENSATION_REQUIRED", "COLLECTIVE_AGREEMENT_REQUIRED", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE", "SCHEDULE_UNVERIFIED", "SHORT_REFERENCE_PRESERVED", "HISTORY_UNVERIFIED", "HISTORY_UNKNOWN", "NIGHT_REVIEW", "COVERAGE_PENDING", "COVERAGE_REVIEW_PENDING"]);
+
+const PERMITTED_RULE_WARNING_CODES = new Set([
+  "INDIVIDUAL_SUNDAY_EXCEPTION", "MATRIZ_CONTINUOUS_PHONE_SHIFT", "DECEMBER_TRANSITION_EXTRA_HOURS",
+]);
+
+export function shouldShowReviewIssue(issue: Pick<EscalaIssue, "code" | "severity">) {
+  return issue.severity !== "WARNING" || !PERMITTED_RULE_WARNING_CODES.has(issue.code);
+}
 
 /** Presentation only: the original validation and publication decision stay unchanged. */
 export function isReviewInformation(code: string, severity: EscalaIssue["severity"]) {

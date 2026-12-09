@@ -8,7 +8,7 @@ import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./genera
 import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments } from "./hours-reference";
 import { dateRange, workbookHistoryDates } from "./dates";
 import { admitDecemberCandidate, calculateWithDecemberFallback, prepareDecemberCoverage, selectDecemberCandidate } from "./december-origin.server";
-import { planningContext } from "./planning-context.server";
+import { assertTrainingBoundary, planningContext } from "./planning-context.server";
 import { checkWorkforceReady } from "./global-workforce-binding";
 import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { admitCandidateReference, issueCandidateReceipt } from "./candidate-reference.server";
@@ -198,6 +198,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   // Recheck after selection, even for a terminal result with no proposal proof.
   const finalScope = await recheckEscalaGeneration(actor, id, expectedRevision);
   await requireCurrentMunicipalHolidays(actor.tenantId, proposalInput);
+  if (result.status === "FEASIBLE" || result.status === "OPTIMAL") await assertTrainingBoundary(prisma, actor.tenantId, id, proposalInput);
   const extra: EscalaCandidateResponse = { comparison };
   if ((result.status === "FEASIBLE" || result.status === "OPTIMAL") && isOperationallyReusable(validation)) {
     extra.candidateReceipt = issueCandidateReceipt(scope, qualityReference, contextual, proposalInput);

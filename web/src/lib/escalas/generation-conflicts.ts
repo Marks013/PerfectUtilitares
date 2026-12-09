@@ -5,6 +5,7 @@ import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
 import { isPreservedImportedPartialClock } from "./reduced-clock";
 import type { EscalaGenerationConflict, EscalaInput } from "./types";
+import { trainingCoverageLookup } from "./training-coverage";
 type EscalaDemand = EscalaInput["demands"][number];
 
 type Budget = { sector: string; role?: string; week: string; demands: EscalaDemand[] };
@@ -75,6 +76,7 @@ function requiredMinutes(demands: EscalaDemand[]): number {
 /** Necessary-condition proof only. It never changes settings or claims to identify every possible conflict. */
 export function findGenerationConflicts(rawInput: EscalaInput): EscalaGenerationConflict[] {
   const input = operationalEscalaInput(rawInput);
+  const isTraining = trainingCoverageLookup(input);
   const individual: EscalaGenerationConflict[] = requiredPartialMealConflicts(input);
   const employees = new Map(input.employees.map((person) => [person.id, person]));
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
@@ -128,7 +130,7 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
       const maximumWork = !timed ? 0 : Math.max(0, ...allowed.map((shift) => shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0)));
       const available = dates.filter((date) => {
         if (date < person.activeFrom || (person.activeUntil && date > person.activeUntil) || closed.has(date)
-          || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(date)))) return false;
+          || isTraining(person.id, date) || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(date)))) return false;
         const assignment = assignments.get(JSON.stringify([person.id, date]));
         return assignment?.kind !== "ABSENCE" && !(assignment?.kind === "OFF" && assignment.locked);
       }).length;
@@ -138,9 +140,16 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
         const kind = assignments.get(JSON.stringify([person.id, date]))?.kind;
         return closed.has(date) || kind === "ABSENCE" || kind === "HOLIDAY";
       });
-      capacity += Math.min(effectiveWeeklyMinutes(person, group.week, input), Math.min(fullOpening ? 3 : singleRest ? 6 : 5, available) * maximumWork);
+      const trained = dates.filter(date => isTraining(person.id, date));
+      const trainingMinutes = trained.reduce((total, date) => {
+        const shiftId = assignments.get(JSON.stringify([person.id, date]))?.shiftId;
+        const shift = shiftId ? shifts.get(shiftId) : undefined;
+        return total + (shift?.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0) ?? 0);
+      }, 0);
+      const maxWorkDays = Math.max(0, (fullOpening ? 3 : singleRest ? 6 : 5) - trained.length);
+      capacity += Math.min(Math.max(0, effectiveWeeklyMinutes(person, group.week, input) - trainingMinutes), Math.min(maxWorkDays, available) * maximumWork);
       // Civil coverage can arrive from the previous Sunday's journey. Overestimate uncertain carry rather than invent an impossibility.
-      if (!opening && (timed || previous?.kind === "WORK") && (!previous || previous.kind === "WORK") && person.activeFrom <= previousDate) {
+      if (!opening && !isTraining(person.id, previousDate) && (timed || previous?.kind === "WORK") && (!previous || previous.kind === "WORK") && person.activeFrom <= previousDate) {
         const previousShift = previous?.shiftId ? shifts.get(previous.shiftId) : undefined;
         const carryShifts = previousShift ? [previousShift] : allowed;
         capacity += Math.max(0, ...carryShifts.map((shift) => shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? Math.max(0, Math.min(2880, segment.end) - Math.max(1440, segment.start)) : 0), 0)));

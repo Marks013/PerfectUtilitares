@@ -279,6 +279,10 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     ...(mode === "hours" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
     ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
   ];
+  const training = trainingReportRows(workspace.input);
+  if (training.length) sheets.push({ name: "Treinamentos", identityColumns: 2, grid: false, widths: [11, 30, 11, 11, 15, 18, 25, 13],
+    rows: [...metadata("Realocações temporárias", "Somente consulta. Treinamento conta para a jornada, não para a cobertura."),
+      ["Matrícula", "Colaborador", "Origem", "Destino", "Data", "Marcação", "Horário", "Jornada"], ...training] });
   // Spreadsheet filters and sorting need contiguous records.
   // Each record already retains its sector; PDF keeps the visual sector bands.
   const definedNames = sheets.map((entry, index) => {
@@ -407,10 +411,48 @@ export async function exportEscalaPdf(raw: EscalaWorkspace, mode: EscalaExportMo
       }, coverage.filter(row => row.sector === sector), analysis, draftForReview, rank, sector);
     }
   } else renderPdfSection(document, font, bold, workspace, mode, model, coverage, analysis, draftForReview, rank);
+  appendTrainingReport(document, font, bold, workspace.input);
   const pages = document.getPages();
   pages.forEach((item, index) => { item.drawText(`PerfectUtilitares | Filial ${safePdfText(workspace.input.branchCode, font)} | ${index + 1}/${pages.length}`, { x: 26, y: 16, size: 8, font }); });
   document.setTitle(`${referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : "Escala"} - Filial ${workspace.input.branchCode} - ${model.dates[0] ?? workspace.input.startDate}`);
   return document.save();
+}
+
+function trainingReportRows(input: EscalaInput): string[][] {
+  return (input.trainingTransfers ?? []).flatMap(link => {
+    const branches = link.direction === "OUTBOUND" ? [input.branchCode, link.peerBranchCode] : [link.peerBranchCode, input.branchCode];
+    return link.days.map(day => [link.registration, link.employeeName, ...branches, day.date.split("-").reverse().join("/"),
+      day.kind === "OFF" ? "Folga" : day.kind === "HOLIDAY" ? "Feriado" : "Treinamento", day.clockLabel ?? "—",
+      day.paidMinutes === undefined ? "—" : escalaDuration(day.paidMinutes)]);
+  });
+}
+
+function appendTrainingReport(document: PDFDocument, font: PDFFont, bold: PDFFont, input: EscalaInput) {
+  const rows = trainingReportRows(input);
+  if (!rows.length) return;
+  const widths = [75, 180, 55, 55, 75, 90, 140, 60], margin = 26;
+  const title = "Treinamentos — somente consulta";
+  let page: PDFPage, y = 0;
+  const newPage = () => {
+    page = document.addPage([842, 595]); y = 566;
+    page.drawText(safePdfText(title, bold), { x: margin, y, size: 13, font: bold }); y -= 17;
+    page.drawText("Conta para a jornada, não para a cobertura.", { x: margin, y, size: 9, font }); y -= 19;
+    let x = margin;
+    ["Matrícula", "Colaborador", "Origem", "Destino", "Data", "Marcação", "Horário", "Jornada"].forEach((text, index) => {
+      page.drawText(text, { x, y, size: 8, font: bold }); x += widths[index];
+    }); y -= 14;
+  };
+  newPage();
+  for (const row of rows) {
+    const cells = row.map((text, index) => wrapText(text, widths[index] - 5, font, 8));
+    const height = 10 * Math.max(...cells.map(cell => cell.length)) + 4;
+    if (y - height < 33) newPage();
+    let x = margin;
+    cells.forEach((lines, index) => {
+      lines.forEach((line, rowIndex) => { page.drawText(line, { x, y: y - 10 * rowIndex, size: 8, font }); });
+      x += widths[index];
+    }); y -= height;
+  }
 }
 
 function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, workspace: EscalaWorkspace, mode: EscalaExportMode,

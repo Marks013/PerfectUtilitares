@@ -7,6 +7,7 @@ import { storeClosingMinutes } from "./store-hours";
 import type { CoverageServiceProtection } from "./coverage-protection";
 import type { CoverageComparisonBounds } from "./roster-quality";
 import type { EscalaAssignment, EscalaInput } from "./types";
+import { trainingCoverageExclusions } from "./training-coverage";
 
 type SolverOperation = { operationId: string; cancelToken: string };
 /** Initial proposals are private hints, never a replacement for the saved assignments. */
@@ -113,8 +114,11 @@ export async function requestSolver(input: EscalaInput, options: SolverOptions &
   repairDecemberPresence?: boolean;
 } = {}) {
   if (options.signal?.aborted) throw new EscalaSolverError("SOLVER_CANCELLED");
+  const { trainingTransfers: _privateTransfers, ...wireInput } = input;
+  const workerIds = new Set(input.employees.filter(person => person.planningEnabled !== false).map(person => person.id));
+  const training = trainingCoverageExclusions(input).filter(({ employeeId }) => workerIds.has(employeeId));
   const body = JSON.stringify({ input: {
-    ...input, storeClosingMinutes: storeClosingMinutes(input),
+    ...wireInput, storeClosingMinutes: storeClosingMinutes(input),
     employees: input.employees.map(person => ({
       ...person,
       history: scopedHistory(person.history),
@@ -124,6 +128,7 @@ export async function requestSolver(input: EscalaInput, options: SolverOptions &
     ...(options.initialAssignments ? { _initialAssignments: options.initialAssignments } : {}),
     ...(options.coverageComparison ? { _coverageComparison: options.coverageComparison } : {}),
     ...(options.coverageServiceProtection ? { _coverageServiceProtection: options.coverageServiceProtection } : {}),
+    ...(training.length ? { _trainingCoverageExclusions: training } : {}),
     // The Python worker retains this private wire marker for compatibility; it is not a pair limit.
     ...(options.repairDecemberPresence ? { _restPairTarget: 20 } : {}),
   } });

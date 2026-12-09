@@ -2,7 +2,7 @@
 
 import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
-import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
+import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import styles from "./escalas.module.css";
@@ -24,7 +24,7 @@ import { ShiftSummary } from "./shift-summary";
 import { RosterBulkAbsence, RosterCellAbsence } from "./roster-cell-absence";
 import { canChangeRosterDay, CellEditor, SwapEditor } from "./roster-editor";
 import { canStartShiftOnClosedSunday, manualCalendarProtection } from "@/lib/escalas/manual-roster-edit";
-import { isCurrentRosterChange, rosterCoverageIssues, type RosterDay } from "./roster-model";
+import { isCurrentRosterChange, type RosterDay } from "./roster-model";
 import { canSelectRosterBulkDay, prepareRosterBulkWork, type RosterBulkMode } from "./roster-bulk-model";
 import { VacationAdvisor } from "./vacation-advisor";
 import { clock, displayDate, WEEKDAYS } from "./workspace-model";
@@ -39,13 +39,13 @@ type BulkSelection = {
   review?: boolean; work?: ReturnType<typeof prepareRosterBulkWork>; error?: string;
 };
 
-export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onReviewCoverage, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
+export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceEmployeeIds, validation, disabled, canUnlock, canSetFixedRest, managedTeam = false, published = false, workforceSyncRequired = false, onChange, mode, onModeChange, order, onOrderChange, onReviewEmployee, onUndo, onSwap, swapDisabled, hoursDate, onHoursDateChange, review, active = true, changeAbsence, legacyAbsenceDays, absenceEditDisabled = true, onGlobalAbsenceChanged }: {
   input: EscalaInput; validation: EscalaValidation | null; disabled: boolean; canUnlock: boolean; onChange: (input: EscalaInput) => void;
   canSetFixedRest?: boolean; managedTeam?: boolean; published?: boolean; workforceSyncRequired?: boolean;
   openEndedAbsenceEmployeeIds?: readonly string[];
   order?: EscalaDisplayOrder;
   onOrderChange?: (order: EscalaDisplayOrder) => void;
-  review?: EscalaRecoveryRequest; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void; onReviewEmployee?: (employeeId: string) => void; onReviewCoverage?: () => void; onUndo?: (previous: EscalaInput, applied: EscalaInput) => Promise<boolean>; active?: boolean;
+  review?: EscalaRecoveryRequest; mode?: EscalaExportMode; onModeChange?: (mode: EscalaExportMode) => void; onReviewEmployee?: (employeeId: string) => void; onUndo?: (previous: EscalaInput, applied: EscalaInput) => Promise<boolean>; active?: boolean;
   onSwap?: (employee: EscalaEmployee, effectiveFrom: string) => void; swapDisabled?: boolean;
   hoursDate?: string; onHoursDateChange?: (date: string) => void;
   changeAbsence?: (command: AbsenceCommand) => Promise<boolean>;
@@ -56,7 +56,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const input = useActiveSnapshot(nextInput, active);
   const restOmissions = useActiveSnapshot(openEndedAbsenceEmployeeIds, active);
   const access = useEscalaClientAccess();
-  const analytics = canReadEscalaCoverage(access, input.branchCode);
   const administrative = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const dedicatedAbsences = Boolean(changeAbsence || onGlobalAbsenceChanged);
   const editAbsence = active && dedicatedAbsences && !absenceEditDisabled;
@@ -95,6 +94,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const [shiftSummaryOpen, setShiftSummaryOpen] = useState(false);
   const bulk = active && view !== "hours" && bulkSelection?.source === input
     && (bulkSelection.mode === "WORK" ? canEditRosterDays : canBulkAbsence) ? bulkSelection : null;
+  const bulkOperationalErrors = bulk?.work?.impact.newErrors.filter(issue => issue.code !== "COVERAGE_DEFICIT") ?? [];
   const bulkPerson = bulk?.employeeId ? input.employees.find(person => person.id === bulk.employeeId) : undefined;
   const [vacationEmployeeId, setVacationEmployeeId] = useState<string | null>(null);
   const vacationOrigin = useRef<HTMLButtonElement | null>(null);
@@ -102,7 +102,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const rosterHeading = useRef<HTMLHeadingElement>(null);
   const pageIndicator = useRef<HTMLSpanElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const coverageDetails = useRef<HTMLDetailsElement>(null);
   const editorOrigin = useRef<HTMLButtonElement | null>(null);
   const bulkWorkToggle = useRef<HTMLButtonElement>(null);
   const bulkAbsenceToggle = useRef<HTMLButtonElement>(null);
@@ -141,24 +140,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   const assignments = useMemo(() => new Map(input.assignments.map((day) => [`${day.employeeId}:${day.date}`, day])), [input.assignments]);
   const codes = useMemo(() => escalaShiftCodes(input), [input]);
-  const coverageCache = useRef<{ input: EscalaInput; dates: string[]; sector: string; value: ReturnType<typeof rosterCoverageIssues> } | null>(null);
-  const coverage = useMemo(() => {
-    if (!analytics) return [];
-    if (active && (coverageCache.current?.input !== input || coverageCache.current.dates !== dates || coverageCache.current.sector !== sector)) coverageCache.current = { input, dates, sector, value: rosterCoverageIssues(input, dates, sector) };
-    return coverageCache.current?.value ?? [];
-  }, [input, dates, sector, active, analytics]);
-  const coverageIndex = useMemo(() => {
-    const byDate = new Map<string, { count: number; first: number }>();
-    const bySectorAndDate = new Set<string>();
-    coverage.forEach((issue, index) => {
-      if (!issue.date) return;
-      const date = byDate.get(issue.date);
-      if (date) date.count++;
-      else byDate.set(issue.date, { count: 1, first: index });
-      bySectorAndDate.add(`${issue.date}:${issue.sector}`);
-    });
-    return { byDate, bySectorAndDate };
-  }, [coverage]);
+  const trainingDays = useMemo(() => new Map((input.trainingTransfers ?? []).filter(link => link.direction === "OUTBOUND")
+    .flatMap(link => link.days.map(day => [`${link.employeeId}:${day.date}`, { day, branchCode: link.peerBranchCode }] as const))), [input.trainingTransfers]);
   const searchIndex = useMemo(() => indexEmployees(input.employees), [input.employees]);
   const searchMatches = useMemo(() => filter.trim() ? new Set(searchEmployees(searchIndex, filter).map(person => person.id)) : null, [searchIndex, filter]);
   const matches = (person: EscalaInput["employees"][number]) => (!sector || person.sector === sector) && (!searchMatches || searchMatches.has(person.id));
@@ -203,7 +186,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     && (selectedAssignment.kind === "OFF" || selectedAssignment.kind === "WORK" || selectedAssignment.kind === "DUTY")
     && canEditDay(selectedAssignment);
   const canUndo = useMemo(() => Boolean(undo && isCurrentRosterChange(undo.applied, input)), [undo, input]);
-  const missingCoverage = !input.demands.some((demand) => !isAdministrativeEscalaSector(demand.sector) && dates.includes(demand.date) && (!sector || demand.sector === sector));
   function openEditor(day: RosterDay, origin: HTMLButtonElement) {
     window.cancelAnimationFrame(focusFrame.current);
     editorOrigin.current = origin;
@@ -353,12 +335,11 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {bulk.review && <h3 ref={bulkReviewHeading} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Confira os dias antes de aplicar</h3>}
         {bulk.review && bulk.work && <div className={styles.stackSmall}>
           {bulk.work.impact.newErrors.length ? <>
-            <p role="alert" className={styles.errorText}>Esta combinação cria conflitos. Nenhum dia foi aplicado.</p>
-            <ul className={styles.editorIssues}>{bulk.work.impact.newErrors.filter(issue => analytics
-              || (issue.code !== "COVERAGE_DEFICIT" && issue.code !== "ESTIMATED_COVERAGE_GAP")).map(issue =>
+            <p role="alert" className={styles.errorText}>Não foi possível aplicar estes dias. Confira as pendências da escala antes de tentar novamente.</p>
+            {bulkOperationalErrors.length > 0 && <ul className={styles.editorIssues}>{bulkOperationalErrors.map(issue =>
               <li key={JSON.stringify([issue.code, issue.employeeId, issue.date, issue.periodStart, issue.message])}>
                 {issue.date ? `${displayDate(issue.date)} · ` : ""}{issue.message}
-              </li>)}</ul>
+              </li>)}</ul>}
           </> : <><p>O rascunho receberá {bulk.work.impact.changedDays} marcações. Os demais dias não serão alterados.</p>
             <button type="button" className={primaryClass} onClick={() => {
               if (!bulk.work || bulk.work.impact.newErrors.length || !canEditRosterDays) return;
@@ -416,8 +397,6 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       </div>
     </fieldset>
     {view !== "hours" && !!restOmissions?.length && <p className={styles.muted}>Quem tem afastamento sem previsão de retorno não aparece na grade de folgas.</p>}
-    {analytics && (missingCoverage ? <p className={styles.muted}>Cobertura por horário não verificada: a necessidade deste setor ou período ainda não foi informada. Presença diária não equivale a cobertura horária.</p>
-      : <p className="text-sm">{coverage.length ? `${coverage.length} faixa(s) de cobertura precisam de conferência. Os dias estão destacados na grade.` : "Nenhuma falta nas faixas de cobertura informadas."} Somente faixas declaradas são verificadas; estimativas não são mínimos confirmados.</p>)}
     {pages > 1 && <nav className={styles.actions} aria-label="Páginas da grade">
       <button type="button" className={buttonClass} disabled={currentPage === 0} onClick={() => changePage(currentPage - 1)}>Anterior</button>
       <span ref={pageIndicator} tabIndex={-1} role="status" className={`text-sm ${styles.feedbackFocus}`}>Página {currentPage + 1} de {pages}</span>
@@ -428,27 +407,14 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The monthly table must remain keyboard-scrollable in read-only mode.
       tabIndex={0} aria-label="Grade mensal da equipe, com rolagem horizontal e vertical">
       <table className={styles.rosterTable}>
-        <caption className="sr-only">Filial {input.branchCode}. Período exibido. Legenda e cobertura da grade abaixo da tabela.</caption>
+        <caption className="sr-only">Filial {input.branchCode}. Período exibido. Legenda da grade abaixo da tabela.</caption>
         <thead className={styles.tableHead}>
           <tr className={styles.headerRow}>
             <th scope="col" className={styles.nameHeading}>Colaborador</th>
-            {restDates.map((date) => {
-              const issues = coverageIndex.byDate.get(date)?.count ?? 0;
-              return <th key={date} scope="col" className={styles.dayHeading} data-sunday={dayOfWeek(date) === 6}>
+            {restDates.map((date) => <th key={date} scope="col" className={styles.dayHeading} data-sunday={dayOfWeek(date) === 6}>
                 <span className="block">{date.slice(8)}</span><span className="block text-xs font-normal">{WEEKDAYS[dayOfWeek(date)]}</span>
                 {holidayLabel(input, date) && <span className="block text-xs" title={holidayLabel(input, date)}><span aria-hidden="true">Feriado{input.policy.closedDates.includes(date) ? " · fechado" : ""}</span><span className="sr-only">{holidayLabel(input, date)}{input.policy.closedDates.includes(date) ? ", loja fechada" : ""}</span></span>}
-                {issues > 0 && <a href={`#escala-cobertura-${date}`} className={styles.coverageLink} aria-label={`${displayDate(date)}: ${issues} faixa(s) abaixo da cobertura. Ver detalhes`} onClick={event => {
-                  if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
-                  const details = coverageDetails.current;
-                  const item = details?.querySelector<HTMLElement>(`#escala-cobertura-${date}`);
-                  if (!details || !item) return;
-                  event.preventDefault();
-                  details.open = true;
-                  item.focus({ preventScroll: true });
-                  item.scrollIntoView?.({ block: "nearest" });
-                }}>! {issues}</a>}
-              </th>;
-            })}
+              </th>)}
           </tr>
         </thead>
         <tbody>{displayed.flatMap((employee) => {
@@ -478,25 +444,30 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
               </th>
               {restDates.map((date) => {
                 const assignment = assignments.get(`${employee.id}:${date}`);
+                const training = trainingDays.get(`${employee.id}:${date}`);
+                if (training?.day.kind === "WORK") return <td key={date} className={styles.dayCell}>
+                  <span className={styles.inactiveCell} title={`Treinamento na filial ${training.branchCode} · ${training.day.clockLabel ?? ""}`}>
+                    <span aria-hidden="true">TR</span><span className="sr-only">{employee.name}, {displayDate(date)}: treinamento na filial {training.branchCode}.</span>
+                  </span>
+                </td>;
                 const label = assignmentPresentation(employee, date, assignment, codes);
                 const code = scheduleByEmployee.get(employee.id)?.cells[dateIndexes.get(date) ?? -1]?.restCode ?? label.code;
                 const mixedHours = code === "T8h" ? 8 : code === "T9h" ? 9 : undefined;
                 const description = mixedHours ? `${label.description}, ${mixedHours} horas de trabalho` : label.description;
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
-                const gap = coverageIndex.bySectorAndDate.has(`${date}:${employee.sector}`);
                 const pressed = Boolean(bulk && bulk.employeeId === employee.id && bulk.dates.includes(date));
                 const unavailableInBulk = Boolean(bulk && (bulk.review || bulk.employeeId && bulk.employeeId !== employee.id
                   || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates })));
                 const action = bulk ? unavailableInBulk ? "Indisponível nesta seleção" : "Selecionar para marcação em lote"
                   : canEditDay(assignment, date) ? "Editar dia" : "Consultar dia";
                 return <td key={date} className={styles.dayCell}>
-                  {employee.planningEnabled === false || inactive || assignment?.kind === "HOLIDAY" ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
+                  {employee.planningEnabled === false || inactive || training || assignment?.kind === "HOLIDAY" ? <span className={styles.inactiveCell} style={rosterCellColors(label.code)} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
                     : <button type="button" disabled={unavailableInBulk} onClick={event => {
                       if (bulk) toggleBulkDay(employee, date, assignment);
                       else openEditor({ employeeId: employee.id, date }, event.currentTarget);
                     }}
                       className={styles.cellButton} style={rosterCellColors(label.code)} data-kind={assignment?.kind ?? "PENDING"} data-code={label.code} data-locked={Boolean(assignment?.locked)}
-                      title={`${description}${gap ? ". Setor com cobertura a conferir" : ""}`}
+                      title={description}
                       aria-expanded={bulk ? undefined : selected?.employeeId === employee.id && selected.date === date}
                       aria-pressed={bulk ? pressed : undefined}
                       aria-label={`${employee.name}, ${displayDate(date)}: ${description}${assignment?.locked ? ", bloqueado" : ""}. ${action}`}>
@@ -565,6 +536,5 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
     </details>}
     <p className="text-xs text-[color:var(--app-muted)]">As sugestões em massa consideram todos os colaboradores incluídos da filial, inclusive os ocultos pelos filtros. Os dias técnicos adjacentes continuam sendo conferidos, sem entrar nos totais mensais.</p>
     <p role="status" aria-live="polite" className="text-sm">{notice}</p>
-    {coverage.length > 0 && <details ref={coverageDetails} id="escala-coverage-roster" className={styles.disclosure}><summary className={styles.disclosureTrigger}>Cobertura a conferir ({coverage.length} faixas)</summary><div className={styles.reviewScroller}><ul className={styles.referenceList}>{coverage.map((issue, index) => <li tabIndex={-1} className={styles.feedbackFocus} id={issue.date && index === coverageIndex.byDate.get(issue.date)?.first ? `escala-cobertura-${issue.date}` : undefined} key={JSON.stringify([issue.date, issue.sector, issue.code, issue.message])}><strong>{issue.severity === "ERROR" ? "Mínimo informado" : "Estimativa"}</strong> · {issue.message}</li>)}</ul></div>{onReviewCoverage && <button type="button" className={buttonClass} onClick={onReviewCoverage}>Abrir central de revisão</button>}</details>}
   </section>;
 }, inactiveViewPropsEqual);

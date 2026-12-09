@@ -5,7 +5,7 @@ import { z } from "zod";
 import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "./access";
 import { canonicalBranchCode } from "./branch-code";
 import { CsvImportDiagnosticsError } from "./csv-import-diagnostics";
-import { isDate } from "./dates";
+import { addDays, isDate } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import { parseFphi105Report } from "./fphi105";
@@ -30,6 +30,7 @@ import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { clockMinutes, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaShift } from "./types";
+import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
@@ -97,6 +98,18 @@ async function loadSnapshot(tx: Prisma.TransactionClient, tenantId: string, requ
   return { revision: stored.revision, snapshot: snapshot.data };
 }
 
+function newAbsenceTime(previous: EscalaWorkforceSnapshot, next: EscalaWorkforceSnapshot) {
+  if (next.absences === previous.absences) return [];
+  const key = (event: EscalaWorkforceSnapshot["absences"][number]) => JSON.stringify([event.registration, event.startDate]);
+  const formerAbsences = new Map(previous.absences.map(event => [key(event), event]));
+  return next.absences.flatMap(event => {
+    const former = formerAbsences.get(key(event));
+    if (!former) return [event];
+    if (former.endDate === null || (event.endDate !== null && event.endDate <= former.endDate)) return [];
+    return [{ ...event, startDate: addDays(former.endDate, 1) }];
+  });
+}
+
 async function persistChange(
   tx: Prisma.TransactionClient, actor: EscalaActor, current: Awaited<ReturnType<typeof loadSnapshot>>,
   next: EscalaWorkforceSnapshot, action: string, summary: { branchCode: string } | { rowCount: number },
@@ -106,6 +119,7 @@ async function persistChange(
   if (!validated.success) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_CHANGE", "A alteração é incompatível com a base global.");
   }
+  await assertNoTrainingAbsenceOverlap(tx, actor.tenantId, newAbsenceTime(current.snapshot, next));
   if (current.revision === maxRevision) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_REVISION_LIMIT", "A base global atingiu o limite de revisões.");
   }
@@ -623,7 +637,10 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
     const { next, summary } = command.purpose === "EMPLOYEES"
       ? await prepareFpre136(tx, actor.tenantId, current, bytes, command)
       : command.purpose === "DEMOGRAPHICS" ? prepareFpre129(actor.tenantId, current, bytes) : prepareFphi105(actor.tenantId, current, bytes);
-    if (command.action === "IMPORT_PREVIEW") return { preview: summary };
+    if (command.action === "IMPORT_PREVIEW") {
+      await assertNoTrainingAbsenceOverlap(tx, actor.tenantId, newAbsenceTime(current.snapshot, next));
+      return { preview: summary };
+    }
     if ("missingJourneyCodes" in summary && summary.missingJourneyCodes?.length) {
       throw new EscalaError(422, "ESCALA_WORKFORCE_JOURNEY_CODES_REQUIRED", "Há horários sem código correspondente. Confira o catálogo e analise o arquivo novamente. Nada foi salvo.");
     }

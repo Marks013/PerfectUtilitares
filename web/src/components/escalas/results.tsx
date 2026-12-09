@@ -26,7 +26,7 @@ import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./co
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import { addDate, clock, displayDate } from "./workspace-model";
 import { canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
-import { groupValidationIssues, isReviewInformation, reviewNoticeText, type ReviewTarget } from "./validation-guidance";
+import { groupValidationIssues, isReviewInformation, reviewNoticeText, type ReviewTarget, shouldShowReviewIssue } from "./validation-guidance";
 
 function changesBetween(previous: EscalaAssignment[], next: EscalaAssignment[]) {
   const before = new Map(previous.map((item) => [`${item.employeeId}:${item.date}`, item]));
@@ -216,7 +216,9 @@ function ReviewNotice({ notice, input, onResolve }: { notice: EscalaDiagnosticNo
 function useActiveDiagnostics(input: EscalaInput, issues: EscalaValidation["issues"] | undefined, active: boolean) {
   const cache = useRef<{ input: EscalaInput; issues: EscalaValidation["issues"]; value: ReturnType<typeof buildEscalaDiagnostics> } | null>(null);
   return useMemo(() => {
-    if (active && issues && (cache.current?.input !== input || cache.current.issues !== issues)) cache.current = { input, issues, value: buildEscalaDiagnostics(input, issues) };
+    if (active && issues && (cache.current?.input !== input || cache.current.issues !== issues)) {
+      cache.current = { input, issues, value: buildEscalaDiagnostics(input, issues.filter(shouldShowReviewIssue)) };
+    }
     return cache.current?.value ?? null;
   }, [input, issues, active]);
 }

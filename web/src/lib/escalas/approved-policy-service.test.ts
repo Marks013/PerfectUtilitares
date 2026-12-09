@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EscalaBranchPolicyVersion } from "@/generated/prisma/client";
+import { prisma } from "@/lib/prisma";
+import { scopedMonthDraft } from "./scoped-month-draft";
+import { authorizeMonthlyConfiguration } from "./monthly-creation.server";
 import type { EscalaInput } from "./types";
 const mocks = vi.hoisted(() => ({ actor: { userId: "admin", tenantId: "t", admin: true }, rows: [] as EscalaBranchPolicyVersion[],
   user: vi.fn(), accessPolicy: vi.fn(), grants: vi.fn(), find: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(),
@@ -36,13 +39,54 @@ beforeEach(() => {
   vi.resetAllMocks(); mocks.actor = { userId: "admin", tenantId: "t", admin: true }; mocks.rows = [];
   mocks.user.mockResolvedValue({ id: "admin", tenantId: "t", status: "ACTIVE", role: "ADMIN" });
   mocks.accessPolicy.mockResolvedValue({ tenantId: "t", mode: "SCOPED", version: 1 }); mocks.grants.mockResolvedValue([]);
-  mocks.find.mockImplementation(async ({ where }) => mocks.rows.find(row => row.tenantId === where.tenantId && (!where.id || row.id === where.id)) ?? null);
+  mocks.find.mockImplementation(async ({ where }) => mocks.rows.find(row => row.tenantId === where.tenantId && (!where.id || row.id === where.id)
+    && (!where.branchCode || row.branchCode === where.branchCode) && (!where.startDate || row.startDate === where.startDate)
+    && (!where.endDate || row.endDate === where.endDate)) ?? null);
   mocks.list.mockImplementation(async ({ where }) => mocks.rows.filter(row => row.tenantId === where.tenantId && row.branchCode === where.branchCode
     && row.startDate === where.startDate && row.endDate === where.endDate));
   mocks.create.mockImplementation(async ({ data }) => { const row = { ...data, id: `approval-${mocks.rows.length + 1}`, revokedAt: null }; mocks.rows.push(row); return row; });
   mocks.update.mockImplementation(async ({ where, data }) => { const row = mocks.rows.find(row => row.id === where.tenantId_id.id); if (row) Object.assign(row, data); return row; });
 });
+afterEach(() => vi.unstubAllEnvs());
 describe("approved policy persistence and HTTP", () => {
+  it("rejects new extended approvals while paused and keeps existing approvals readable", async () => {
+    const command = approve();
+    command.input.employees[0].allowTwoConsecutiveSundays = true;
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
+    const paused = await POST(request(command));
+    expect(paused.status).toBe(409);
+    expect(await paused.json()).toMatchObject({ error: { code: "ESCALA_EXTENDED_WRITES_PAUSED" } });
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
+    expect((await POST(request(command))).status).toBe(201);
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
+    expect((await loadEscalaApproval(mocks.actor, "approval-1")).snapshot.seed.employees[0].allowTwoConsecutiveSundays).toBe(true);
+    expect(mocks.create).toHaveBeenCalledOnce();
+  });
+  it("does not copy an extended approval to a new competency while paused", async () => {
+    const command = approve();
+    command.input.employees[0].allowTwoConsecutiveSundays = true;
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
+    await administerEscalaApproval(mocks.actor, command);
+    const source = { input: command.input, workspaceId: "w-dec", revision: 1, approvedPolicyVersionId: "approval-1" };
+    mocks.sourceRevision.mockResolvedValue({ input: source.input, approvedPolicyVersionId: source.approvedPolicyVersionId });
+    const target = scopedMonthDraft("02", "2027-01");
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
+    await expect(authorizeMonthlyConfiguration(prisma, mocks.actor, target, source))
+      .rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
+    expect(mocks.create).toHaveBeenCalledOnce();
+    expect(mocks.rows).toHaveLength(1);
+
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
+    await expect(authorizeMonthlyConfiguration(prisma, mocks.actor, target, source)).resolves.toMatchObject({ id: "approval-2" });
+    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
+    const derived = await loadEscalaApproval(mocks.actor, "approval-2", prisma, target);
+    expect(derived.snapshot.seed.employees[0].allowTwoConsecutiveSundays).toBe(true);
+    expect(derived.snapshot.configuration.carriedApproval).toBe(true);
+    expect(mocks.create).toHaveBeenCalledTimes(2);
+  });
   it("approves before a workspace exists, computes the hash server-side and lists exact metadata", async () => {
     const response = await POST(request(approve())); expect(response.status).toBe(201);
     const body = await response.json(); expect(body).toMatchObject({ policy: { id: "approval-1", branchCode: "02", version: 1, regimeModels: [{ id: "model" }] } });

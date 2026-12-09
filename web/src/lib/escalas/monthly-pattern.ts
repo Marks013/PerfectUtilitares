@@ -1,8 +1,9 @@
 import { closedHolidayDates } from "./calendar";
-import { dayOfWeek, visibleDates } from "./dates";
+import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { precedesMonthlyPeriod } from "./monthly-creation";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { effectiveScheduleMode } from "./fpre136-schedule";
+import { isLegacyWorkbookDate } from "./labor-rules";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { preparedShiftSignature } from "./preparation";
 import { applyBranchRestCalendar, variableRestGroups } from "./rest-configuration";
@@ -116,6 +117,11 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
   const sourceClocks = new Map(source.shifts.map(shift => [shift.id, preparedShiftSignature(shift)]));
   const targetShifts = new Map(target.shifts.map(shift => [shift.id, shift]));
   const sourceExceptions = new Set([...source.policy.holidayDates, ...source.policy.closedDates]);
+  if (isDecember2026Cutover(source) && source.scheduleWorkbookDates) {
+    const activeDates = new Set(operationalDates(source));
+    // Skip historical votes without shifting the calendar phase of a 7/14-day cycle.
+    for (const date of sourceDates) if (!activeDates.has(date) || isLegacyWorkbookDate(date)) sourceExceptions.add(date);
+  }
   const cutoverCompleteDays = isDecember2026Cutover(source)
     ? new Set(planningWeeks(source).filter(week => week.dates.length === 7).flatMap(week => week.dates))
     : undefined;

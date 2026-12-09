@@ -6,6 +6,7 @@ import { loadEscalaApproval } from "./approved-policy-service";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, operationalDates, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
+import { assertExtendedEscalaSnapshotWritable } from "./extended-snapshot-writes";
 import { carryMonthlyConfiguration, precedesMonthlyPeriod, precedingMonth, scheduledMonth } from "./monthly-creation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { inheritMonthlyPattern } from "./monthly-pattern";
@@ -341,6 +342,7 @@ export async function authorizeMonthlyConfiguration(db: Prisma.TransactionClient
   const { snapshot, approvedAt, ...record } = candidate.value;
   const canonical = createInputFromEscalaApprovedPolicy(snapshot, record.snapshotHash);
   if (!canonical.ok) return;
+  assertExtendedEscalaSnapshotWritable(snapshot.seed);
   const row = await db.escalaBranchPolicyVersion.create({ data: {
     ...record, snapshot: JSON.parse(JSON.stringify(snapshot)), approvedAt: new Date(approvedAt),
   } });

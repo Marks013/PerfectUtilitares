@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EscalaRequestError, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
+import type { GeneratedProposal } from "./mass-generation";
+import { EscalaRequestError, generationSuccessNotice, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
+import { newInput } from "./workspace-model";
 
 it("explains the actionable conflict with a saved imported clock", () => {
   const detail = "Confira o horário de Pessoa sintética. A saída passa do fechamento de 20:00.";
@@ -8,6 +10,19 @@ it("explains the actionable conflict with a saved imported clock", () => {
 });
 
 describe("plain language planning recovery", () => {
+  it("mostra avisos de geração quando ainda há revisão necessária", () => {
+    const proposal: GeneratedProposal = {
+      result: { status: "FEASIBLE", assignments: [], message: "Proposta de teste.", wallTimeSeconds: 0 },
+      proposalInput: newInput("11", "Castelo", "2026-12", 42),
+      validation: { valid: true, readyToPublish: false, summaries: [], minimumCoverageMargin: null, issues: [
+        { code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING", message: "Excedente permitido." },
+      ] },
+    };
+    expect(generationSuccessNotice(proposal, true)).toBe("Proposta concluída. Confira e aplique à escala.");
+    proposal.validation.issues.push({ code: "CCT_SUNDAY_CERTIFICATE", severity: "PENDING", message: "Falta certidão para domingos." });
+    expect(generationSuccessNotice(proposal, true)).toBe("Proposta concluída com avisos. Confira e aplique à escala.");
+  });
+
   it("distinguishes reports waiting on save from reports that need a next action", () => {
     const ready = { saveState: "saved" as const, dirty: false, busy: false, recovery: false, canSaveDraft: true };
     expect(reportSaveBlockReason(ready)).toBeUndefined();

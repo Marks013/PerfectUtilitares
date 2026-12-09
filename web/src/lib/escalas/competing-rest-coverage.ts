@@ -5,6 +5,7 @@ import { dayOfWeek, weekStart } from "./dates";
 import { isDecember2026Cutover } from "./planning-calendar";
 import { manualShiftAt } from "./shift-catalog/manual-override";
 import { decemberHolidayRestDates, holidayRestDates } from "./holiday-rest";
+import { trainingCoverageLookup } from "./training-coverage";
 
 const normalize = (value: string) => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toUpperCase();
 type CoverageZero = { date: string; sector: string; role: string | null };
@@ -13,12 +14,13 @@ type CoverageConcentration = RestCoverageCell & { excess: number };
 const coverageKey = (date: string, sector: string, role: string | null) => JSON.stringify([date, sector, role]);
 
 function restCoverageCells(input: EscalaInput, closed: ReadonlySet<string>): Map<string, RestCoverageCell> {
+  const isTraining = trainingCoverageLookup(input);
   const people = new Map(input.employees.filter(isEscalaPlanningParticipant).map(person => [person.id, {
     ...person, sector: normalize(person.sector), role: normalize(person.role ?? ""),
   }]));
   const cells = new Map<string, RestCoverageCell>();
   for (const day of input.assignments) {
-    if (day.date < input.startDate || day.date > input.endDate || closed.has(day.date)
+    if (day.date < input.startDate || day.date > input.endDate || closed.has(day.date) || isTraining(day.employeeId, day.date)
       || (day.kind !== "WORK" && day.kind !== "DUTY" && day.kind !== "OFF")) continue;
     const person = people.get(day.employeeId);
     if (!person || day.date < person.activeFrom || (person.activeUntil && day.date > person.activeUntil)) continue;
@@ -115,6 +117,7 @@ export function repairConcentratedRestCoverage(seed: EscalaInput, options: Repai
 }
 
 function repairRestCoverage(seed: EscalaInput, options: RepairOptions, rebalance: boolean): EscalaInput {
+  const isTraining = trainingCoverageLookup(seed);
   const deadline = performance.now() + 1800;
   const stopped = () => options.signal?.aborted || performance.now() >= deadline;
   const closed = new Set(rebalance ? [...seed.policy.closedDates, ...holidayRestDates(seed)] : seed.policy.closedDates);
@@ -147,7 +150,7 @@ function repairRestCoverage(seed: EscalaInput, options: RepairOptions, rebalance
       const sector = normalize(person.sector), role = normalize(person.role ?? "");
       const days = dates.filter(day => day.date >= person.activeFrom && (!person.activeUntil || day.date <= person.activeUntil)
         && !closed.has(day.date) && !person.fixedOffDays.includes(dayOfWeek(day.date))
-        && !options.pinned(day) && !manualShiftAt(person, day.date));
+        && !isTraining(person.id, day.date) && !options.pinned(day) && !manualShiftAt(person, day.date));
       const donors = days.filter(day => (day.kind === "WORK" || day.kind === "DUTY") && !protectedRestDates.has(day.date));
       for (const off of days) {
         if (off.kind !== "OFF") continue;

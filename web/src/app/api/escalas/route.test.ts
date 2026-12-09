@@ -86,6 +86,7 @@ describe("/api/escalas", () => {
     candidateDb.user.mockResolvedValue({ id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" });
     candidateDb.policy.mockResolvedValue({ tenantId: "t1", mode: "ADMIN_ONLY", version: 1 });
     candidateDb.row.mockResolvedValue(current);
+    candidateDb.peers.mockResolvedValue([]);
     candidateDb.revision.mockResolvedValue({ input: value, revision: 1, status: "DRAFT", createdAt: now, approvedPolicyVersionId: approval.id });
     candidateDb.approval.mockResolvedValue(approval);
     candidateDb.updateWorkspace.mockResolvedValue({ count: 1 });

@@ -44,6 +44,12 @@ Escalas: o lançamento de afastamentos pelo XLSX grava motivos opcionais no rasc
 
 A opção de uma folga de 13 a 19/12/2026 fica desligada por padrão e é salva na configuração daquela filial e competência, inclusive nos snapshots aprovados. Após o primeiro uso, preserve uma revisão de retorno que leia `allowSingleRestDec2026Transition`; imagens anteriores rejeitam esse campo. A reversão da decisão operacional é feita em Ajustes, com nova conferência e aprovação, sem editar versões publicadas nem apagar o histórico.
 
+### Corte de Escalas: realocação e exceção individual de domingo
+
+1. Faça a primeira promoção com `ESCALAS_EXTENDED_SNAPSHOT_WRITES=0` (padrão). A pausa não altera o conteúdo de rascunhos ou publicações já gravados. Ela impede novos vínculos e mudanças da exceção individual, inclusive por requisição direta. O deploy recusa habilitar essa escrita durante a promoção de outro SHA.
+2. No ambiente isolado, grave dados sintéticos dos dois formatos com a opção em `1`. Reabra os mesmos dados com a opção em `0` no alvo de retorno. Confira consulta, exportação, os dois lados do treinamento, a validação da jornada e a imutabilidade das publicações. Registre IDs imutáveis das imagens, o mesmo banco descartável e o resultado. Só habilite a escrita após essa prova, recebendo autorização para a ativação na revisão já saudável e mantendo um retorno qualificado com as escritas desativadas.
+3. Depois da primeira gravação nova, **não volte para `3c1d6c39`**: ele não lê `employees[].allowTwoConsecutiveSundays` ou `trainingTransfers`. Se houver um incidente na funcionalidade, pause novas gravações usando o runtime compatível de retorno, sem apagar dados nem restaurar o banco para antes das edições. Caso o runtime compatível também falhe, corrija para frente. Restaurar um backup anterior pode descartar novas edições e não substitui a reversão de código.
+
 O migrador da publicação aplica o esquema. Execute a carga inicial somente na
 [primeira instalação com banco novo](../../web/DEPLOY_ORACLE_UBUNTU.md#publicar).
 

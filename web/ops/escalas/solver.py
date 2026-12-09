@@ -17,7 +17,8 @@ from hints import (balanced_rest_hints, december_holiday_rest_forbidden, holiday
                    paid_holiday_dates, saturday_rest_forbidden)
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
 from model_input import (coverage_advisory_estimate_dates, december_workbook_rotation_start, optional_workbook_history_dates,
-                         validate_fixed_rest_settings, validate_manual_shifts, validate_planning_horizon)
+                         training_coverage_exclusions, validate_fixed_rest_settings, validate_manual_shifts,
+                         validate_planning_horizon, validate_training_coverage_exclusions)
 from rest_configuration import (add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile,
                                 repeated_variable_pattern, single_rest_december_transition_week)
 from planning_calendar import (is_monthly_planning_period, is_december_cutover, planning_week_end,
@@ -277,6 +278,8 @@ def occupied_dates(day, shift):
 
 
 def sunday_limit(person, day="2026-12-13"):
+    if person.get("allowTwoConsecutiveSundays") is True:
+        return 2
     if day >= "2026-12-13":
         if person.get("sex") == "M":
             return 2
@@ -406,6 +409,7 @@ def solve(data, control=None):
     """Check preservation contracts before allocating or optimizing any days."""
     started = time.monotonic()
     validate_planning_horizon(data)
+    training = validate_training_coverage_exclusions(data)
     validate_manual_shifts(data)
     validate_fixed_rest_settings(data)
     data = effective_rest_input(data)
@@ -454,6 +458,18 @@ def solve(data, control=None):
             response = _solve(retry, control, retry_started)
             response['coverageReferenceAdvisory'] = True
             response['wallTimeSeconds'] = round(time.monotonic() - started, 3)
+    if training and response['status'] in ('OPTIMAL', 'FEASIBLE'):
+        retained = set()
+        for item in response['assignments']:
+            key = item['employeeId'], item['date']
+            if key in training:
+                old = training[key]
+                if key in retained or item.get('locked') is not True or (
+                        item['kind'], item.get('shiftId')) != (old['kind'], old.get('shiftId')):
+                    return _contract_conflict(started, 'O cálculo não preservou uma jornada de treinamento protegida.')
+                retained.add(key)
+        if retained != training.keys():
+            return _contract_conflict(started, 'O cálculo não preservou uma jornada de treinamento protegida.')
     if hours_only and response['status'] in ('OPTIMAL', 'FEASIBLE'):
         proposed = {(a['employeeId'], a['date']): a for a in response['assignments']}
         result = []
@@ -480,6 +496,7 @@ def _solve(data, control=None, started=None):
     weeks = planning_weeks(data)
     dates = [day for week in weeks for day in week['dates']]
     workbook_history = _workbook_history_dates(data, dates)
+    training = training_coverage_exclusions(data)
     current_dates = set(dates) - workbook_history
     optional_workbook_history = optional_workbook_history_dates(data)
     if workbook_history:
@@ -497,7 +514,8 @@ def _solve(data, control=None, started=None):
               "_generationMode": data.get('generationMode'),
               "_singleRestDec2026Transition": cutover and data["policy"].get("allowSingleRestDec2026Transition") is True,
               "_workbookRotationStart": december_workbook_rotation_start(data),
-              "_workbookHistoryDates": workbook_history}
+              "_workbookHistoryDates": workbook_history,
+              "_trainingCoverageExclusions": training}
     mixed_sectors = set(data.get("mixed42Sectors", [])) if data["defaultWeeklyHours"] == 42 else set()
     mixed_people = set()
     shifts = {s["id"]: s for s in data["shifts"]}
@@ -793,6 +811,11 @@ def _solve(data, control=None, started=None):
     sunday_coverage, sector_coverage, visible_sunday_coverage, visible_sector_coverage, closing_coverage = {}, {}, {}, {}, {}
     daily_coverage, role_coverage = {}, {}
     movement_coverage, priority_coverage, movement_groups = [], {}, {}
+    # All date-level staffing objectives receive this view. The original decisions
+    # still govern hours, protected assignments, rest and personal work rotation.
+    coverage_work = {key: value for key, value in work.items() if key not in training} if training else work
+    coverage_off = {key: value for key, value in off.items() if key not in training} if training else off
+    coverage_choices = {key: value for key, value in choices.items() if key not in training} if training else choices
     comparison_protected = "_coverageComparison" in data and not presence_recovery
     advisory_dates = coverage_advisory_estimate_dates(data)
     guarded_demands = ([demand for demand in data["demands"]
@@ -930,13 +953,13 @@ def _solve(data, control=None, started=None):
     model.clear_hints()
     for variable in seed_variables:
         model.add_hint(variable, seed.value(variable))
-    sunday_recovery = _preserve_daily_timed_presence(model, employees, dates, choices, shifts,
+    sunday_recovery = _preserve_daily_timed_presence(model, employees, dates, coverage_choices, shifts,
                                                      guarded_demands, values, control) or {}
     cutover_score, cutover_bound = 0, 0
     if cutover and data.get("generationMode") != "HOURS_ONLY":
         first_block = weeks[0]["dates"]
         cutover_score, cutover_bound, rest_days, concentrated = _cutover_rest_score(
-            model, employees, first_block, off, baseline, policy, values)
+            model, employees, first_block, coverage_off, baseline, policy, values)
         preserve_month = (not presence_recovery and concentrated
                           and _opening_seed_preserves_saved_days(result, baseline, rest_days))
         if preserve_month:
@@ -986,7 +1009,7 @@ def _solve(data, control=None, started=None):
     groups = {}
     week_ends = tuple(week['endDate'] for week in weeks)
     clock_profiles = _clock_profiles(choices, shifts)
-    preserve_sunday_presence(model, employees, dates, work, values, control)
+    preserve_sunday_presence(model, employees, dates, coverage_work, values, control)
     for person in employees:
         if control is not None:
             control.checkpoint()
@@ -996,7 +1019,7 @@ def _solve(data, control=None, started=None):
     sundays, saturdays = weekend_objectives(model, groups, weekend_totals,
                                             Snapshot(values), values, control)
     date_spreads, sunday_presence, untimed_spreads = sunday_distribution(
-        model, groups, employees, dates, work, baseline, policy, values, control)
+        model, groups, employees, dates, coverage_work, baseline, policy, values, control)
     sundays.extend(date_spreads)
     # Unconfirmed staffing estimates are planning goals, never approved minima.
     # Prioritize their person-minute shortages before rotation and preferences.
@@ -1012,7 +1035,7 @@ def _solve(data, control=None, started=None):
     spacing_priority = _spacing_priority(rest_quality)
     sunday_objective = sum(term for terms in sunday_coverage.values() for term in terms)
     closing_objective = sum(term for terms in closing_coverage.values() for term in terms)
-    leader_terms, leader_checks = leadership_objective(model, data, employees, dates, work, values)
+    leader_terms, leader_checks = leadership_objective(model, data, employees, dates, coverage_work, values)
     # Preserve the original shortage priority, but do not treat equal estimates
     # with very different operational staffing as equivalent in the first block.
     coverage_objective = sum(coverage) * (cutover_bound + 1) + cutover_score
@@ -1036,7 +1059,7 @@ def _solve(data, control=None, started=None):
     # This seed does not lock a staffing objective or relax a mandatory condition.
     # Explicit metadata avoids parsing employee/shift IDs, which may contain colons.
     decisions = {variable.index: key for key, variable in off.items()}
-    repair_groups = _rest_repair_groups(employees, dates, work, baseline, values, policy,
+    repair_groups = _rest_repair_groups(employees, dates, coverage_work, baseline, values, policy,
                                        data["demands"], data.get("visibleMonth"),
                                        sector_coverage, sunday_coverage,
                                        priority_sundays=sunday_recovery)
@@ -1098,7 +1121,7 @@ def _solve(data, control=None, started=None):
                                      repair_clock_fixes=_repair_clock_fixes(choices, metrics, values))
     if presence_recovery:
         unstaffed, context.rest_spacing_groups = _rest_unstaffed_cells(
-            model, employees, dates, off, baseline, closed_dates | paid_holidays, values)
+            model, employees, dates, coverage_off, baseline, closed_dates | paid_holidays, values)
         values, phases = improve_sector_presence(model, goals, rest_quality['people'], values,
                                                   started + budget_seconds - 0.2, context, unstaffed, calendar=data)
         proven = False  # This optional search makes no claim about all objectives.
@@ -1397,12 +1420,13 @@ def _empty_estimated_seed_sectors(employees, active, source, policy, demands):
     for person in employees:
         groups.setdefault(person["sector"], []).append(person["id"])
     active_days = {pid: set(days) for pid, days in active.items()}
+    training = policy.get("_trainingCoverageExclusions", ())
     targets = {(d["sector"], d["date"]) for d in demands
                if d.get("estimated") is True and d["minimum"] > 0
                and d["date"] not in policy["closedDates"]}
     empty = set()
     for sector, day in targets:
-        available = [pid for pid in groups.get(sector, []) if day in active_days[pid]
+        available = [pid for pid in groups.get(sector, []) if day in active_days[pid] and (pid, day) not in training
                      and source.get((pid, day), {}).get("kind") != "ABSENCE"]
         if len(available) >= 2 and all(source.get((pid, day), {}).get("kind") == "OFF" for pid in available):
             empty.add(sector)
@@ -1597,13 +1621,14 @@ def _rest_distribution(model, employees, dates, off, active, baseline, history, 
     # A homogeneous sector and its only role are the same group, not twice the weight.
     unique_groups = {tuple(sorted(members)): members for members in sectors.values()}
     excluded_kinds = ("ABSENCE", "HOLIDAY") if prioritize_severe else ("ABSENCE",)
+    training = policy.get("_trainingCoverageExclusions", ())
     for sector_index, members in enumerate(unique_groups.values()):
         if len(members) < 2:
             continue
         for day in dates:
             if day in policy["closedDates"]:
                 continue
-            eligible = [pid for pid in members if (pid, day) in off
+            eligible = [pid for pid in members if (pid, day) in off and (pid, day) not in training
                         and baseline.get((pid, day), {}).get("kind") not in excluded_kinds]
             if len(eligible) < 2:
                 continue
@@ -1862,6 +1887,7 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
         if any(instant(day, 1440) - instant(day, 0) != 1440 for day in days_between(previous_day, data["endDate"])):
             return "Não foi possível projetar os limites de desfalque em um horizonte com mudança de fuso horário."
     by_id = {p["id"]: p for p in employees}
+    training = training_coverage_exclusions(data)
     index = {}
     shortages, grouped = [], {}
     comparison_intervals = {}
@@ -1887,6 +1913,8 @@ def _coverage(model, data, employees, choices, shifts, started, scope="ALL", val
         emitted = set()
 
     def register(pid, day, sid, variable):
+        if (pid, day) in training:
+            return
         person = by_id[pid]
         key = day, sid
         if key not in segment_cache:

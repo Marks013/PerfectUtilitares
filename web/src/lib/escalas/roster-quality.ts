@@ -1,4 +1,5 @@
 import { buildCoveragePresence, coverageAt, sectorCoverageGaps, type SectorCoverageGap } from "./coverage-presence";
+import { trainingCoverageLookup } from "./training-coverage";
 import { coverageServiceScopes, type CoverageServiceScope } from "./coverage-protection";
 import { dateRange, dayOfWeek, operationalDates, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
 import { hasPreparedReducedClock } from "./reduced-clock";
@@ -219,6 +220,7 @@ const DECEMBER_ADVISORY_DATES = dateRange("2026-12-01", "2026-12-05");
 /** Soft concentration metric for the first partial December week, not a coverage minimum. */
 function decemberOpeningRestExcess(input: EscalaInput, dates: readonly string[]): number {
   if (dates.length < 2) return 0;
+  const isTraining = trainingCoverageLookup(input);
   const days = new Set(dates);
   const current = new Map(input.assignments.filter(day => days.has(day.date))
     .map(day => [`${day.employeeId}\0${day.date}`, day.kind]));
@@ -242,6 +244,7 @@ function decemberOpeningRestExcess(input: EscalaInput, dates: readonly string[])
     for (const date of dates) {
       let eligible = 0, off = 0;
       for (const id of ids) {
+        if (isTraining(id, date)) continue;
         const kind = current.get(`${id}\0${date}`);
         if (kind === "OFF" || kind === "WORK" || kind === "DUTY") eligible++;
         if (kind === "OFF") off++;

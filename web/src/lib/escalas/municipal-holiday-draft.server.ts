@@ -8,10 +8,11 @@ import { checkWorkforceWrite } from "./global-workforce-binding";
 import { compareMunicipalHolidayDraft, planMunicipalHolidayDraft } from "./municipal-holiday-draft";
 import { withMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
-import { planningContext } from "./planning-context.server";
+import { assertTrainingWritable, planningContext } from "./planning-context.server";
 import { escalaInputSchema } from "./schema";
 import { getEscala } from "./service";
 import { validateSavedEscala } from "./validation";
+import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 
 const changed = () => new EscalaError(409, "ESCALA_HOLIDAY_PREVIEW_STALE", "O calendário ou a revisão mudou. Confira os feriados novamente antes de aplicar.");
 async function readDraft(actor: EscalaActor, id: string, revision: number) {
@@ -26,6 +27,7 @@ async function project(actor: EscalaActor, current: Awaited<ReturnType<typeof re
   const impact = compareMunicipalHolidayDraft(current.input, projected);
   const context = impact.dates.length ? await planningContext(actor, current.id, current.input, tx) : current.input;
   const { input, changed: relevant, ...details } = planMunicipalHolidayDraft(current.input, impact, context);
+  assertTrainingDraftUnchanged(current.input, input);
   return { input, relevant, details: { ...details, municipality: impact.municipality } };
 }
 
@@ -58,6 +60,7 @@ export async function applyMunicipalHolidayDraft(actor: EscalaActor, workspaceId
     const expected = fingerprint(actor, workspaceId, revision, impact);
     if (!/^[a-f0-9]{64}$/.test(token) || !timingSafeEqual(Buffer.from(token, "hex"), Buffer.from(expected, "hex"))) throw changed();
     const input = escalaInputSchema.parse(impact.input);
+    if (input.trainingTransfers?.length) await assertTrainingWritable(tx, actor.tenantId, workspaceId, current.input, input, false);
     await checkWorkforceWrite(tx, actor.tenantId, current, input);
     const updatedAt = new Date();
     const nextRevision = revision + 1;

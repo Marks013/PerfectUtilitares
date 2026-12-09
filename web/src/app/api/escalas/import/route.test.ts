@@ -217,7 +217,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it("avisa e aplica a planilha com três folgas na virada da semana sem alterar o feriado", async () => {
+  it("aplica a planilha com três folgas na virada da semana sem alterar o feriado e mantém o aviso na conferência", async () => {
     const current = scheduleFixture("02"), input = current.input, shiftId = input.shifts[0].id;
     input.restRulesVersion = 3;
     const holiday = "2026-12-25";
@@ -240,11 +240,14 @@ describe("multipart SCHEDULE_XLSX", () => {
     const response = await POST(scheduleUpload(file, command));
     expect(response.status, await response.clone().text()).toBe(200);
     const { preview } = await response.json();
-    expect(preview.restBoundaryWarnings.issues[0].checks[0]).toMatchObject({ title: "Três folgas na virada da semana",
-      message: expect.stringContaining("26/12/2026 a 28/12/2026") });
+    expect(preview).not.toHaveProperty("restBoundaryWarnings");
     expect(mocks.save).not.toHaveBeenCalled();
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
     expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.validation.issues).toContainEqual(expect.objectContaining({
+      code: "CONSECUTIVE_REST_WEEK_BOUNDARY", severity: "WARNING",
+    }));
     const saved = mocks.save.mock.calls[0][3] as EscalaInput;
     expect(saved.assignments.filter(day => triple.includes(day.date)).map(day => day.kind)).toEqual(["OFF", "OFF", "OFF"]);
     expect(saved.assignments.find(day => day.date === holiday)?.kind).toBe("HOLIDAY");
@@ -299,7 +302,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(response.status, await response.clone().text()).toBe(200);
     const { preview } = await response.json();
     expect(preview.fixed).toEqual([]);
-    expect(preview.singleRestTransition).toBe(true);
+    expect(preview).not.toHaveProperty("singleRestTransition");
     expect(mocks.save).not.toHaveBeenCalled();
     const original = structuredClone(current.input);
     mocks.save.mockResolvedValue({ ...current, revision: 5 });
@@ -325,7 +328,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     const reviewed = await POST(scheduleUpload(file, command));
     expect(reviewed.status, await reviewed.clone().text()).toBe(200);
     const { preview } = await reviewed.json();
-    expect(preview).toMatchObject({ singleRestTransition: true, publicationIssues: { issues: [
+    expect(preview).toMatchObject({ publicationIssues: { issues: [
       expect.objectContaining({ line: 5, checks: expect.arrayContaining([expect.objectContaining({
         title: "Semana de transição com um dia a mais", message: expect.stringContaining("50h24"),
       })]) }),
@@ -352,7 +355,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     const checked = await POST(scheduleUpload(file, command));
     expect(checked.status, await checked.clone().text()).toBe(200);
     const { preview } = await checked.json();
-    expect(preview).toMatchObject({ singleRestTransition: true, newShifts: [] });
+    expect(preview.newShifts).toEqual([]);
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
     expect(applied.status, await applied.clone().text()).toBe(200);
     const { workspace } = await applied.json();
@@ -393,7 +396,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.workspace.mockResolvedValue(normal.current);
     const preview = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(normal.current, "rest")), command));
     expect(preview.status, await preview.clone().text()).toBe(200);
-    expect((await preview.json()).preview).toMatchObject({ restChanges: 0, singleRestTransition: true });
+    expect((await preview.json()).preview).toMatchObject({ restChanges: 0 });
 
     const { current, source, days } = transitionWorkbookFixture("2026-12-13", true, true);
     source.input.scheduleWorkbookDates = [days[2]];
@@ -761,8 +764,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     if (inWorksheet) expect(issues).toMatchObject([{ line: 5, checks: [blank] }]);
     else expect(general).toContainEqual(expect.objectContaining({ ...blank, message: expect.stringContaining("Pessoa sintética 0 (matrícula 0000)") }));
     expect(checks.filter(check => check.title === "Faixas sem estimativa de cobertura")).toEqual([]);
-    const coverage = scheduleWorkbookDiagnosticsSchema.parse(body.preview.coverageWarnings).general ?? [];
-    expect(coverage.filter(check => check.title === "Faixas sem estimativa de cobertura")).toHaveLength(10);
+    expect(body.preview).not.toHaveProperty("coverageWarnings");
     expect(checks.every(check => check.dates?.every(date => dates.includes(date)) ?? true)).toBe(true);
     expect(checks.some(check => check.message.includes("sem presença horária conhecida") || check.message.includes("estimativa 1"))).toBe(false);
     expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
@@ -776,6 +778,8 @@ describe("multipart SCHEDULE_XLSX", () => {
       assignments: expect.arrayContaining([editable]) }, validation: { readyToPublish: false } });
     expect(workspace.validation.issues.filter((issue: { code: string }) => issue.code === "DAY_PENDING"))
       .toEqual([expect.objectContaining({ date: missing })]);
+    expect(workspace.validation.issues.filter((issue: { code: string }) => issue.code === "COVERAGE_PENDING"))
+      .toHaveLength(10);
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
@@ -967,15 +971,15 @@ describe("multipart SCHEDULE_XLSX", () => {
     }
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(body.preview).toMatchObject({ restChanges: 1, dateRanges: [{ from: date(16), to: date(19) }] });
-    const warnings = scheduleWorkbookDiagnosticsSchema.parse(body.preview.coverageWarnings).general ?? [];
-    expect(warnings).toEqual(expect.arrayContaining([
-      expect.objectContaining({ title: "Presença abaixo da estimativa" }),
-      expect.objectContaining({ title: "Faixa sem presença horária conhecida" }),
-    ]));
+    expect(body.preview).not.toHaveProperty("coverageWarnings");
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: body.preview.previewId, confirmNewShifts: false }));
     expect(applied.status, JSON.stringify(await applied.clone().json())).toBe(200);
     const { workspace } = await applied.json();
     expect(workspace.input.assignments).toEqual([...history, ...source.input.assignments]);
+    expect(workspace.validation.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "ESTIMATED_COVERAGE_GAP", severity: "WARNING" }),
+      expect.objectContaining({ code: "ESTIMATED_SECTOR_EMPTY", severity: "WARNING" }),
+    ]));
     const estimates = (workspace.input as EscalaInput).demands.filter(demand => demand.estimated === true);
     expect(estimates.length).toBeGreaterThan(0);
     expect(estimates.every(demand => source.input.scheduleWorkbookDates?.includes(demand.date))).toBe(true);
