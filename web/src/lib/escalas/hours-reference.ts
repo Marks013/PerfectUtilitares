@@ -5,7 +5,7 @@ import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { canUseSingleRestDecemberWeek, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { assignmentKey } from "./manual-absence";
 import { referenceNotices } from "./reference-notices";
-import { usesFixedWeekendProfile } from "./rest-configuration";
+import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift, EscalaValidation } from "./types";
 import { validateJourney, workJourney } from "./validation-time";
@@ -65,7 +65,7 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
   const people = new Map(next.employees.map(person => [person.id, person]));
   const imported = fpre136ClockPolicy(next, officialFpre136EmployeeIds).matchingEmployeeIds;
   const reducedClocks = savedReducedClocks(previous);
-  const entryOnly = usesFixedWeekendProfile(previous);
+  const entryOnly = usesEntryOnlyClockProfile(previous);
   const beforeShifts = new Map(entryOnly ? previous.shifts.map(shift => [shift.id, shift.segments]) : []);
   const afterShifts = new Map(next.shifts.map(shift => [shift.id, shift]));
   return previous.assignments.every(day => {

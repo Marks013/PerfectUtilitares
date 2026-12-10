@@ -19,7 +19,7 @@ import { scheduleWorkbookConflictDetails, type WorkbookPreservedMark } from "./s
 import { assertTrainingDraftUnchanged } from "./training-draft-guard";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
-import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
+import { applyFixedWeekendProfile } from "./rest-configuration";
 import { prepareLocalWorkbookAbsences, prepareWorkbookWorkforceAbsences } from "./workbook-workforce-absences";
 
 function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>) {
@@ -148,7 +148,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   if (!rows.length) throw workbookIssuesError({ issues });
   const dates = rows[0].dates;
   await requireCurrentMunicipalHolidays(actor.tenantId, current.input, undefined, dates);
-  const configured = applyFixedWeekendProfile(withBranchPlanningDefaults(current.input));
+  const configured = applyFixedWeekendProfile(current.input);
   const { pending, absenceRequests, ...absenceNotices } = reviewWorkbookAbsences(configured, rows);
   const { complete, events } = resolveWorkbookAbsences(pending, command.absenceConfirmations ?? [], configured);
   if (!complete && !issues.length) {
@@ -160,7 +160,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const localAbsences = prepared && !prepared.intent ? events : undefined;
   const absenceInput = localAbsences
     ? prepareLocalWorkbookAbsences(configured, localAbsences, dates, actor.admin).input
-    : prepared?.intent ? applyFixedWeekendProfile(withBranchPlanningDefaults(prepared.input)) : configured;
+    : prepared?.intent ? applyFixedWeekendProfile(prepared.input) : configured;
   const dateRanges: ScheduleWorkbookPreview["dateRanges"] = [];
   for (const date of dates) {
     const last = dateRanges.at(-1);

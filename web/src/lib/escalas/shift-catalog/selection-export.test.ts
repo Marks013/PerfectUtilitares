@@ -10,14 +10,29 @@ import { confirmManifest } from "../../../components/escalas/shift-catalog/flow-
 const state = vi.hoisted(() => ({ sources: new Map<string, { input: unknown; revision: number; tenantId?: string }>(), manifests: new Map<string, unknown>(),
   actor: { userId: "admin", tenantId: "t", admin: true }, user: vi.fn(), grants: vi.fn(), policy: vi.fn(), catalog: vi.fn(), validator: vi.fn(), count: vi.fn(), create: vi.fn(), read: vi.fn(),
   lifecycle: { sealedAt: null as Date | null, firstIssuedAt: null as Date | null },
-  workspace: vi.fn(), revision: vi.fn(), workforce: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn() }));
+  checkpoints: new Map<string, { subject: string; signature: string; batchId: string; emittedAt: Date }>(),
+  fpre113: vi.fn(), workspace: vi.fn(), revision: vi.fn(), workforce: vi.fn(), limit: vi.fn(), queryRaw: vi.fn(), audit: vi.fn(),
+  onCatalogLock: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: state.actor }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
 vi.mock("@/lib/prisma", () => {
   const tx = {
   $queryRaw: state.queryRaw,
-  $executeRaw: async () => 0,
+  $executeRaw: async (query: { values?: unknown[] } | TemplateStringsArray, ...values: unknown[]) => {
+    if (!("values" in query) || !Array.isArray(query.values)) {
+      if (values.includes("escalas-shift-catalog:global")) state.onCatalogLock();
+      return 0;
+    }
+    for (let index = 0; index < query.values.length; index += 6) {
+      const [tenant, format, subject, signature, batchId, emittedAt] = query.values.slice(index, index + 6) as [string, string, string, string, string, Date];
+      const key = JSON.stringify([tenant, format, subject]);
+      if (state.checkpoints.get(key)?.signature !== signature) {
+        state.checkpoints.set(key, { subject, signature, batchId, emittedAt });
+      }
+    }
+    return query.values.length / 6;
+  },
   user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy },
   escalaBranchAccess: { findMany: state.grants },
   escalaWorkspace: { findFirst: state.workspace, findMany: async ({ where }: { where: { tenantId: string; id: { in: string[] } } }) =>
@@ -34,7 +49,12 @@ vi.mock("@/lib/prisma", () => {
       Object.assign(state.lifecycle, data);
       return { count: 1 };
     } },
-  auditLog: { create: state.audit },
+  escalaTurnoExportCheckpoint: { findMany: async ({ where }: { where: { tenantId: string; format: string; subject: { in: string[] } } }) =>
+    where.subject.in.flatMap(subject => {
+      const row = state.checkpoints.get(JSON.stringify([where.tenantId, where.format, subject]));
+      return row ? [row] : [];
+    }) },
+  auditLog: { create: state.audit, findFirst: state.fpre113 },
   };
   return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
 });
@@ -43,7 +63,7 @@ const rows: { code: number; firstIn: number; firstOut: number; secondIn: number;
   { code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0, archivedAt: null },
   { code: 1502, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080, archivedAt: null },
 ];
-function useCatalogRows(available = rows) {
+function mockCatalogRows(available = rows) {
   state.catalog.mockImplementation(async ({ where } = {}) => available.filter(row =>
     (where?.archivedAt !== null || row.archivedAt === null)
     && (!where?.OR || where.OR.some((condition: Record<string, number>) =>
@@ -77,7 +97,9 @@ async function download(manifestId: string, format = "TXT1", accept = false) {
   return GET(new Request(`http://localhost/api/escalas/turnos/export?manifestId=${manifestId}&format=${format}&acceptOmissions=${accept}`));
 }
 beforeEach(() => {
-  vi.resetAllMocks(); state.sources.clear(); state.manifests.clear(); state.actor = { userId: "admin", tenantId: "t", admin: true };
+  vi.resetAllMocks(); state.sources.clear(); state.manifests.clear(); state.checkpoints.clear();
+  state.fpre113.mockResolvedValue(null);
+  state.actor = { userId: "admin", tenantId: "t", admin: true };
   state.lifecycle = { sealedAt: new Date("2026-12-01"), firstIssuedAt: new Date("2026-12-01") };
   state.sources.set("w1", { input: input(), revision: 1 });
   state.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: where.tenantId, status: "ACTIVE", role: "ADMIN", securityVersion: 0 }));
@@ -95,12 +117,82 @@ beforeEach(() => {
     return row && (row.tenantId ?? "t") === scope.tenantId && row.revision === scope.revision
       ? { input: row.input, status: "DRAFT", revision: row.revision, createdAt: new Date("2026-12-01"), approvedPolicyVersionId: null } : null;
   });
-  useCatalogRows();
+  mockCatalogRows();
   state.validator.mockResolvedValue([]);
   state.create.mockImplementation(async ({ data }) => { const id = `manifest-${state.manifests.size + 1}`; state.manifests.set(id, data); return { id }; });
   state.read.mockImplementation(async ({ where }) => { const data = state.manifests.get(where.id) as Record<string, unknown> | undefined;
     return data && Object.entries(where).every(([field, value]) => field === "id" || data[field] === value) ? data : null; });
 });
+
+it("registra os dois formatos separadamente e identifica a mudança desde a última emissão", async () => {
+  const first = await createTurnoSelectionManifest(state.actor, request());
+  expect(first.rows).toHaveLength(2);
+  expect(first.rows.every(row => !row.lastIssue)).toBe(true);
+  expect(state.checkpoints.size).toBe(0);
+
+  expect((await download(first.manifestId, "CADASTRO")).status).toBe(200);
+  expect(state.checkpoints.size).toBe(1);
+  const links = await download(first.manifestId, "VINCULOS");
+  expect(links.status).toBe(200);
+  expect(await links.text()).toBe("0007;1500\r\n7;1500\r\n");
+  expect(state.checkpoints.size).toBe(3);
+
+  const identical = await createTurnoSelectionManifest(state.actor, request());
+  expect(identical.rows.map(row => row.lastIssue?.status)).toEqual(["SAME", "SAME"]);
+  expect(identical.selectionDigest).toBe(first.selectionDigest);
+  const recorded = [...state.checkpoints.values()];
+  expect((await download(identical.manifestId, "VINCULOS")).status).toBe(200);
+  expect([...state.checkpoints.values()]).toEqual(recorded);
+
+  const next = input();
+  const marks = ["09:00", "13:00", "14:00", "18:00"] as const;
+  next.shifts.push({ id: "later", name: "Novo horário", segments: [
+    { start: 540, end: 780, kind: "WORK" }, { start: 780, end: 840, kind: "BREAK" }, { start: 840, end: 1080, kind: "WORK" },
+  ] });
+  next.employees[0].shiftIds = ["later"];
+  state.sources.set("w1", { input: next, revision: 2 });
+  const change = { ...request(), sources: [{ workspaceId: "w1", revision: 2 }],
+    members: [{ workspaceId: "w1", employeeId: "e1", localShiftId: "later" }, request().members[1]] };
+  const latest = await createTurnoSelectionManifest(state.actor, change);
+  expect(latest.rows).toMatchObject([{ code: 1502, lastIssue: { status: "CHANGED" } }, { code: 1500, lastIssue: { status: "SAME" } }]);
+  next.employees[0].sourceSchedule = { report: "FPRE136", code: "1502", description: "Atualizado na folha",
+    weekday: `${marks[0]}-${marks[1]} / ${marks[2]}-${marks[3]}`, saturday: "00:00-00:00 / 00:00-00:00" };
+  const reconciled = await createTurnoSelectionManifest(state.actor, change);
+  expect(reconciled).toMatchObject({ unchanged: [{ registration: "0007", lastIssue: { status: "CHANGED" } }] });
+});
+
+it("dispensa cadastro confirmado no FPRE113 e mantém o mesmo código nos vínculos", async () => {
+  const before = await createTurnoSelectionManifest(state.actor, request());
+  state.fpre113.mockResolvedValue({ id: "first-fpre113", metadata: { confirmedCodes: [1500], confirmedMarkings: { 1500: "08:00 12:00 13:00 17:00" } } });
+  expect((await download(before.manifestId, "CADASTRO")).status).toBe(409);
+  const confirmed = await createTurnoSelectionManifest(state.actor, request());
+  expect(confirmed).toMatchObject({ rows: [{ code: 1500, catalogConfirmed: true }, { code: 1500, catalogConfirmed: true }],
+    counts: { includedEmployees: 2, txt2Lines: 0 } });
+  expect((await download(confirmed.manifestId, "CADASTRO")).status).toBe(409);
+  const output = await download(confirmed.manifestId, "VINCULOS");
+  expect(output.status).toBe(200);
+  expect(await output.text()).toBe("0007;1500\r\n7;1500\r\n");
+  expect(state.checkpoints.size).toBe(2);
+});
+
+it.each(["arquivamento", "novo código legado", "revisão da Base Global"])(
+  "rejeita o TXT sem registrar emissão se houver %s entre o cálculo e a admissão", async change => {
+    const response = await POST(http({
+      selectionVersion: 2, mode: "CATALOG", scope: "ALL", year: 2026, month: 12,
+      sources: [], filters: filters(), codes: [1500],
+    }));
+    expect(response.status).toBe(201);
+    const { manifestId } = await response.json();
+    state.onCatalogLock.mockImplementationOnce(() => {
+      if (change === "arquivamento") mockCatalogRows(rows.map(row => row.code === 1500 ? { ...row, archivedAt: new Date() } : row));
+      else if (change === "novo código legado") state.validator.mockResolvedValue([{ code: 1499, markings: "08:00 12:00 13:00 17:00", linkOnly: true }]);
+      else state.workforce.mockResolvedValue({ revision: 2 });
+    });
+    const file = await download(manifestId, "CADASTRO");
+    expect(file.status).toBe(409);
+    expect(await file.json()).toMatchObject({ error: { code: "TURNO_MANIFEST_STALE" } });
+    expect(state.checkpoints.size).toBe(0);
+  });
 afterEach(() => vi.useRealTimers());
 
 describe("exact shift selections and HTTP files", () => {
@@ -182,7 +274,7 @@ describe("exact shift selections and HTTP files", () => {
       { employeeId: "e2", date: "2026-12-14", kind: "WORK", shiftId: "s3" },
       { employeeId: "e3", date: "2026-12-14", kind: "WORK", shiftId: "s1" },
     ];
-    useCatalogRows([...rows, { code: 1503, firstIn: 420, firstOut: 660, secondIn: 780, secondOut: 1044, archivedAt: null }]);
+    mockCatalogRows([...rows, { code: 1503, firstIn: 420, firstOut: 660, secondIn: 780, secondOut: 1044, archivedAt: null }]);
     state.validator.mockResolvedValue([{ markings: "13:00 19:00 00:00 00:00", code: 3 }]);
     const command = request();
     command.members[0].localShiftId = "s2";
@@ -285,7 +377,7 @@ describe("exact shift selections and HTTP files", () => {
     const command = request();
     command.members[0].localShiftId = shiftId;
     const normalized = [a, b, c, d].join(" ");
-    useCatalogRows(minutes === 504
+    mockCatalogRows(minutes === 504
       ? [...rows, { code: 1503, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 984, archivedAt: null }] : rows);
     if (minutes === 504) {
       source.employees[0].manualShiftOverrides = [{ shiftId, catalogCode: 1503, markings: [a, b, c, d],
@@ -429,7 +521,7 @@ describe("exact shift selections and HTTP files", () => {
   it("does not fix the catalog if a temporary code changed since the reviewed preview", async () => {
     state.lifecycle = { sealedAt: null, firstIssuedAt: null };
     const preview = await (await POST(http(request()))).json();
-    useCatalogRows(rows.map(row => row.code === 1500 ? { ...row, code: 1600 } : row));
+    mockCatalogRows(rows.map(row => row.code === 1500 ? { ...row, code: 1600 } : row));
     const result = await POST(http({ action: "FINALIZE_CODES", manifestId: preview.manifestId, acceptOmissions: false, confirm: true }));
     expect(result.status).toBe(409);
     expect(await result.json()).toMatchObject({ error: { code: "TURNO_MANIFEST_STALE" } });
@@ -559,7 +651,7 @@ describe("exact shift selections and HTTP files", () => {
     expect(state.catalog.mock.calls.every(([args]) => !args?.where || !("tenantId" in args.where))).toBe(true);
   });
   it("does not list archived codes as active, but keeps an already-linked archived code and rejects a mismatched one", async () => {
-    useCatalogRows([{ ...rows[0], archivedAt: new Date("2026-12-01") }, ...rows.slice(1)]);
+    mockCatalogRows([{ ...rows[0], archivedAt: new Date("2026-12-01") }, ...rows.slice(1)]);
     const source = state.sources.get("w1")?.input as EscalaInput;
     source.employees[0].manualShiftOverrides = [{ catalogCode: 1500, shiftId: "s1", markings: ["08:00", "12:00", "13:00", "17:00"],
       effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31" }];

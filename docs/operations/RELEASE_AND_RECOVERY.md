@@ -42,6 +42,8 @@ Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema a
 
 Escalas: o lançamento de afastamentos pelo XLSX grava motivos opcionais no rascunho e, quando vinculado, na Base Global. Após a primeira gravação, não restaure imagens anteriores a `bdb1d51`: elas rejeitam o formato. A revisão `bdb1d51` permite consultar esses registros em contingência, mas não é uma versão segura para editar ou reprojetar afastamentos com motivo. Para retomar essas escritas após um incidente, use uma revisão que preserve o motivo tanto na edição quanto na projeção da Base Global.
 
+Escalas — FPRE113: antes de liberar o uso de códigos de folha de 1300 a 1499, qualifique uma imagem de retorno que leia essas referências no catálogo e em `manualShiftOverrides[].catalogCode`. A revisão anterior que só aceita 1–1299 pode rejeitar a leitura de um rascunho após a primeira gravação nessa faixa. A reversão não deve apagar referências, checkpoints de emissão ou ajustes de jornada. Confira em PostgreSQL isolado tanto a migração sobre dados existentes quanto a reabertura do mesmo rascunho pelo destino de contingência. O importador só deve receber um arquivo real depois de confirmar seu leiaute em prévia, sem emissão ou aplicação automática.
+
 A opção de uma folga de 13 a 19/12/2026 fica desligada por padrão e é salva na configuração daquela filial e competência, inclusive nos snapshots aprovados. Após o primeiro uso, preserve uma revisão de retorno que leia `allowSingleRestDec2026Transition`; imagens anteriores rejeitam esse campo. A reversão da decisão operacional é feita em Ajustes, com nova conferência e aprovação, sem editar versões publicadas nem apagar o histórico.
 
 ### Corte de Escalas: realocação e exceção individual de domingo

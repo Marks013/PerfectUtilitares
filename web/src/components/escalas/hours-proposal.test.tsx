@@ -32,7 +32,7 @@ describe("explicit branch hours selection before mass days off", () => {
     expect(proposal).toContain("ajustar só a entrada");
     expect(proposal).not.toContain("ajustar a saída");
     expect(bulk).not.toContain("Usar horário padrão");
-    expect(bulk).toContain("sábados e domingos");
+    expect(bulk).toContain("As folgas fixas seguem o cadastro de cada colaborador");
     expect(blocks).toBe("");
     expect(onChange).not.toHaveBeenCalled();
   });

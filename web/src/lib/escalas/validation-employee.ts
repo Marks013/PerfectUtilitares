@@ -1,5 +1,6 @@
 import { addDays, dateRange, dayOfWeek, escalaDuration, planningWeekDates } from "./dates";
 import { regularRestQuality } from "./rest-spacing";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import { closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates, preservesLegacyClosedSundayRest } from "./calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaEmployeeSummary, EscalaInput, EscalaIssue } from "./types";
 import { interveningOffs, type WorkJourney } from "./validation-time";
@@ -47,7 +48,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     return kind === "OFF" || kind === "HOLIDAY" && holidayUsesSundayRest(date);
   };
   const closedDates = new Set(input.policy.closedDates);
-  const fixedWeekend = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
+  const fixedWeekend = usesFixedWeekendProfile(input);
   const untimed = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
   const outsideWorkbook = (date: string) => Boolean(input.scheduleWorkbookDates && !visible.has(date));
   const streakTouchesWorkbook = (date: string, limit: number, step = 1, affectedDates = visible) => {

@@ -9,6 +9,22 @@ from test_solver import fixture
 
 
 class ModelRuleTests(unittest.TestCase):
+    def test_personal_rest_profile_works_on_saturday_without_reimposing_the_old_weekend(self):
+        for branch_code, branch_name in (('01', 'Matriz'), ('10', 'Atacado')):
+            with self.subTest(branch_code=branch_code):
+                data = fixture(42)
+                data.update(branchCode=branch_code, branchName=branch_name, restRulesVersion=3)
+                # The application sends personal slots, not the historical branch-wide preset.
+                data['employees'][0].update(offMode='FIXED', fixedOffDays=[2, 6], fixedRestSlots=[
+                    {'enabled': True, 'weekday': 2}, {'enabled': True, 'weekday': 6},
+                ])
+                before = copy.deepcopy(data)
+                result = solve(data)
+                self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+                self.assertEqual([day['kind'] for day in result['assignments']],
+                                 ['WORK', 'WORK', 'OFF', 'WORK', 'WORK', 'WORK', 'OFF'])
+                self.assertEqual(data, before)
+
     def test_fixed_weekend_keeps_saturday_holiday_and_does_not_move_its_rest_to_a_weekday(self):
         data = fixture(40, start_date='2027-12-20')
         data['branchCode'] = '10'

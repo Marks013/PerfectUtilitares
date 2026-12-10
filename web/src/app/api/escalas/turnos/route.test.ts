@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   normalCodes: vi.fn(),
   createPayroll: vi.fn(),
   payrollAudit: vi.fn(),
+  latestPayrollAudit: vi.fn(),
   lockTable: vi.fn(),
 }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
@@ -52,7 +53,8 @@ vi.mock("@/lib/escalas/shift-catalog/catalog-maintenance", () => ({
 vi.mock("@/lib/prisma", () => {
   const tx = { codigoJornada: { findMany: mocks.sourceCodes }, escalaPayrollShiftReference: {
     findMany: mocks.ownCodes, createMany: mocks.createPayroll,
-  }, globalShiftCatalogEntry: { findMany: mocks.normalCodes }, auditLog: { create: mocks.payrollAudit }, $executeRaw: mocks.lockTable };
+  }, globalShiftCatalogEntry: { findMany: mocks.normalCodes },
+  auditLog: { create: mocks.payrollAudit, findFirst: mocks.latestPayrollAudit }, $executeRaw: mocks.lockTable };
   return { prisma: { ...tx, $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx) } };
 });
 
@@ -78,6 +80,7 @@ beforeEach(() => {
   mocks.ownCodes.mockResolvedValue([]);
   mocks.normalCodes.mockResolvedValue([]);
   mocks.createPayroll.mockResolvedValue({ count: 2 });
+  mocks.latestPayrollAudit.mockResolvedValue(null);
 });
 
 describe("/api/escalas/turnos", () => {
@@ -122,6 +125,89 @@ describe("/api/escalas/turnos", () => {
     expect(await result.json()).toEqual({ copied: 1, skipped: 0 });
     expect(mocks.sourceCodes).not.toHaveBeenCalled();
     expect(mocks.lockTable.mock.calls.flatMap(([sql]) => [...sql]).join(" ")).not.toContain("CodigoJornada");
+  });
+  it("copia 1299, 1300 e 1499 do FPRE113 e confirma 1500 pelo horário exato", async () => {
+    mocks.normalCodes.mockResolvedValue([
+      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
+      { code: 1501, firstIn: 420, firstOut: 780, secondIn: 0, secondOut: 0 },
+    ]);
+    mocks.createPayroll.mockResolvedValueOnce({ count: 3 });
+    const fpre113 = "FPRE113\r\nCódigo;Horários\r\n1299;06:00 12:00\r\n1300;13:00 19:00\r\n1499;07:00 13:00\r\n1500;08:00 12:00 13:00 17:00\r\n";
+    const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
+    expect(before.status).toBe(200);
+    const preview = await before.json();
+    expect(preview).toMatchObject({ rejected: [], confirmedEscalaCodes: [1500], additions: [
+      { code: 1299, source: "FPRE113", linkOnly: false },
+      { code: 1300, source: "FPRE113", linkOnly: false },
+      { code: 1499, source: "FPRE113", linkOnly: true },
+    ] });
+    expect(mocks.createPayroll).not.toHaveBeenCalled();
+    expect(mocks.sourceCodes).not.toHaveBeenCalled();
+    const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ copied: 3, skipped: 0, confirmed: 1 });
+    expect(mocks.createPayroll).toHaveBeenCalledExactlyOnceWith({ data: preview.additions });
+    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      entity: "EscalaFpre113Confirmation",
+      metadata: expect.objectContaining({ tenantId: "t1", confirmedCodes: [1500],
+        confirmedMarkings: { "1500": "08:00 12:00 13:00 17:00" } }),
+    }) });
+  });
+  it("rejeita atualização parcial do FPRE113 quando a folha tem um código Escalas divergente", async () => {
+    mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
+    const fpre113 = "Código;Entrada 1;Saída 1;Entrada 2;Saída 2\n1499;06:00;12:00;;\n1500;08:00;12:00;13:00;18:00\n1501;06:00;12:00;;";
+    const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
+    expect(before.status).toBe(200);
+    const preview = await before.json();
+    expect(preview).toMatchObject({ confirmedEscalaCodes: [], rejected: [
+      { code: "1500", reason: "CODE_CONFLICT" }, { code: "1501", reason: "ESCALAS_CODE_UNKNOWN" },
+    ] });
+    const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
+    expect(response.status).toBe(422);
+    expect(mocks.createPayroll).not.toHaveBeenCalled();
+    expect(mocks.payrollAudit).not.toHaveBeenCalled();
+  });
+  it("registra um FPRE113 completo mesmo com todos os códigos da folha já cadastrados", async () => {
+    mocks.ownCodes.mockResolvedValue([{ code: 1499, source: "FPRE113", markings: "06:00 12:00 00:00 00:00", linkOnly: false }]);
+    const fpre113 = "Horário;Descrição\n1499;06:00 12:00";
+    const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
+    expect(before.status).toBe(200);
+    const preview = await before.json();
+    const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ copied: 0, skipped: 0, confirmed: 0 });
+    expect(mocks.createPayroll).not.toHaveBeenCalled();
+    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      metadata: expect.objectContaining({ tenantId: "t1", confirmedCodes: [], confirmedMarkings: {} }),
+    }) });
+  });
+  it("recusa uma prévia antiga se outro FPRE113 foi registrado antes de confirmar", async () => {
+    mocks.ownCodes.mockResolvedValue([{ code: 1499, source: "FPRE113", markings: "06:00 12:00 00:00 00:00", linkOnly: false }]);
+    mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
+    const newer = "Código;Horários\n1499;06:00 12:00";
+    const older = `${newer}\n1500;08:00 12:00 13:00 17:00`;
+    const previewA = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113: older }));
+    const previewB = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113: newer }));
+    expect(previewA.status).toBe(200);
+    expect(previewB.status).toBe(200);
+    const a = await previewA.json();
+    const b = await previewB.json();
+    expect(a.confirmedEscalaCodes).toEqual([1500]);
+    expect(b.confirmedEscalaCodes).toEqual([]);
+    const registeredB = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113: newer, previewId: b.previewId, confirm: true }));
+    expect(registeredB.status).toBe(200);
+    expect(await registeredB.json()).toEqual({ copied: 0, skipped: 0, confirmed: 0 });
+    const metadata = mocks.payrollAudit.mock.calls[0][0].data.metadata;
+    mocks.latestPayrollAudit.mockResolvedValueOnce({ id: "newer", metadata });
+    const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113: older, previewId: a.previewId, confirm: true }));
+    expect(response.status).toBe(409);
+    expect(mocks.createPayroll).not.toHaveBeenCalled();
+    expect(mocks.payrollAudit).toHaveBeenCalledOnce();
+  });
+  it("não interpreta como FPRE113 um arquivo sem cabeçalho inequívoco de jornadas", async () => {
+    const response = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113: "Matrícula;Código\n1499;1500" }));
+    expect(response.status).toBe(422);
+    expect(mocks.ownCodes).not.toHaveBeenCalled();
   });
   it("lists searchable global catalog entries for administration", async () => {
     const response = await GET(new Request("http://localhost/api/escalas/turnos?search=08%3A00&cursor=1499&limit=10"));

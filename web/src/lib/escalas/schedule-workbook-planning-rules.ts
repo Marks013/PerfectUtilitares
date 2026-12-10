@@ -3,6 +3,7 @@ import { closedHolidayDates } from "./calendar";
 import { generationScenarioBasis } from "./hours-reference";
 import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "./labor-rules";
 import { regularRestQuality } from "./rest-spacing";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
@@ -46,7 +47,7 @@ function observedFixedRest(existing: number[], observations: { date: string; sta
 
 export function inferWorkbookFixedRest(input: EscalaInput, existing: number[], dates: string[], partial: boolean,
   weeks: readonly { dates: string[] }[], observe: (date: string) => "OFF" | "WORK" | "UNKNOWN" | undefined) {
-  if (input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY") return existing;
+  if (usesFixedWeekendProfile(input)) return existing;
   const observations: Parameters<typeof observedFixedRest>[1] = [];
   const transitionWorkWeekdays = new Set<number>();
   for (const date of dates) {
@@ -80,7 +81,7 @@ export function retainRestOnClosedHoliday({
   savedDay: (date: string) => EscalaAssignment | undefined;
 }) {
   const retained = new Map<string, string>();
-  if (calendar.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
+  if (usesFixedWeekendProfile(calendar)
     || !importedDates.some(date => requestedRests.has(date) && closedHolidays.has(date))) return retained;
   const imported = new Set(importedDates);
   const officialClosures = closedHolidayDates(calendar);

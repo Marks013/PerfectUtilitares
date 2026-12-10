@@ -57,12 +57,13 @@ describe("vacation start advice", () => {
     expect(days[0]).toEqual({ date: "2027-02-01", status: "suggested", reasons: [] });
   });
 
-  it("reads the effective branch weekend even before its rests are recorded", () => {
+  it("uses configured personal weekends instead of assuming them for every employee", () => {
     const input = fixture();
     input.branchCode = "01";
     input.branchName = "Matriz";
     input.assignments = input.assignments.filter(day => ![5, 6].includes(dayOfWeek(day.date)));
-    const days = buildVacationAdvice(input, employee);
+    expect(buildVacationAdvice(input, employee)[3]).toMatchObject({ status: "unknown" });
+    const days = buildVacationAdvice(input, { ...employee, fixedOffDays: [5, 6] });
     expect(days.slice(0, 3).map(day => day.status)).toEqual(["suggested", "suggested", "suggested"]);
     expect(days[3]).toMatchObject({ status: "avoid", reasons: [{ type: "FIXED_REST", date: "2027-02-06" }] });
     expect(days[4].reasons).toEqual([{ type: "FIXED_REST", date: "2027-02-06" }, { type: "FIXED_REST", date: "2027-02-07" }]);

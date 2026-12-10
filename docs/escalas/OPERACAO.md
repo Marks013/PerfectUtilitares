@@ -35,6 +35,8 @@ Se uma revisão mudar, use **Atualizar planejamentos** quando solicitado. Se o a
 
 Em um recálculo, domingos abertos com referência positiva e sem presença horária têm prioridade de recuperação. Uma troca pontual só usa um dia da mesma semana sem criar falta no dia de origem, mantendo o turno, os descansos, as folgas fixas e os bloqueios. Domingos fechados e pessoas sem relógio não são usados para simular atendimento. Se o prazo acabar sem uma alternativa superior e verificável, a conferência não deve apresentar o resultado como ótimo nem como garantia de cobertura.
 
+Na 01 — Matriz e na 10 — Atacado, sábado e domingo não são folgas obrigatórias da filial. O próximo planejamento herda os dias fixos e as opções de rodízio do colaborador quando compatíveis, inclusive o fim de semana comprovado pela grade legada. Sem referência segura, os dias não são fixados automaticamente. Em **Equipe → Folgas semanais deste colaborador**, a administração e o operador autorizado da filial podem trocar o dia ou voltar ao rodízio. A edição não reescreve a grade publicada, e o recálculo continua respeitando afastamentos, feriados, dias bloqueados e cobertura confirmada.
+
 Ao marcar uma folga na grade, a administração pode optar por preservá-la nas próximas gerações. A opção começa desmarcada para novas decisões e não aparece ao marcar trabalho ou presença sem horário. Proteções que já estavam na grade permanecem até serem retiradas explicitamente por quem tem permissão.
 
 ## Reimportar uma escala XLSX

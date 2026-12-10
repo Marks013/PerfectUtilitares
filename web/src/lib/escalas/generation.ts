@@ -1,6 +1,6 @@
 import { EscalaError } from "./errors";
 import { RestOnlyClockRequired } from "./rest-only-clock-error";
-import { applyBranchRestCalendar, applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
+import { applyBranchRestCalendar, applyFixedWeekendProfile, usesEntryOnlyClockProfile } from "./rest-configuration";
 import { fixedRestConfigurationError } from "./fixed-rest";
 import { applyLocalHolidayCalendar, assertHolidayLocks } from "./calendar";
 import { isHoursReferenceOnly } from "./hours-reference";
@@ -71,12 +71,12 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   officialFpre136EmployeeIds?: readonly string[];
   preserveImplicitLocks?: boolean;
 } = {}): { input: EscalaInput; preparation: EscalaGenerationPreparation } {
-  const defaults = withBranchPlanningDefaults({ ...rawInput, restRulesVersion: 3, simulation: true,
-    policy: { ...rawInput.policy, maxConsecutiveWorkDays: effectiveWorkDayLimit(rawInput.policy) } });
+  const defaults: EscalaInput = { ...rawInput, restRulesVersion: 3, simulation: true,
+    policy: { ...rawInput.policy, maxConsecutiveWorkDays: effectiveWorkDayLimit(rawInput.policy) } };
   const input = applyBranchRestCalendar(applyLocalHolidayCalendar(applyFixedWeekendProfile(defaults)));
   const importedPolicy = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
   assertImportedClockSuggestionAllowed(input, importedPolicy.preserveAll);
-  const entryOnly = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
+  const entryOnly = usesEntryOnlyClockProfile(input);
   const workbookHistory = workbookHistoryDates(input);
   const optionalHistoryEnd = [...workbookOptionalHistoryDates(input)].at(-1);
   const restClockHistoryEnd = input.generationMode === "REST_ONLY" ? optionalHistoryEnd : undefined;

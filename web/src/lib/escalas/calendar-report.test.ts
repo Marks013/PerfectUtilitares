@@ -114,8 +114,8 @@ describe("concise holiday identification in real reports", () => {
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Horarios"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     const rows = await readSheet(Buffer.from(bytes), "Horarios");
-    expect(rows.slice(4).map(row => row[0])).toEqual(Array(10).fill("Caixa"));
-    expect(new Set(rows.slice(4).map(row => row[1])).size).toBe(10);
+    expect(rows[3].slice(0, 4)).toEqual(["Setor", "Matrícula", "Colaborador", "Cargo"]);
+    expect(rows.slice(4)).toEqual([]);
     expect(nominal.referencePeople).toBe(10); expect(nominal.withoutReferencePeople).toBe(0);
     expect(nominal.referenceCapacityHours).toBe(440);
     expect(nominal.scenarios.map(scenario => scenario.capacityHours)).toEqual([420, 400]);

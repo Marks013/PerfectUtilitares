@@ -4,6 +4,7 @@ import { dayOfWeek, workbookHistoryDates } from "./dates";
 import { EscalaError } from "./errors";
 import { SUPERMARKET_CCT } from "./labor-rules";
 import { isMonthlyPlanningPeriod, isDecember2026Cutover } from "./planning-calendar";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaInput, EscalaAssignment } from "./types";
 
 const geometry = (shift: EscalaInput["shifts"][number]) =>
@@ -40,10 +41,11 @@ export function inheritedOpenHolidayRestKeys(input: EscalaInput): Set<string> {
   const holidays = new Set(calendar.policy.holidayDates), closed = new Set(calendar.policy.closedDates);
   const historical = workbookHistoryDates(calendar);
   const permitsRest = calendar.policy.holidayRestAllowed && calendar.policy.normativeProfile !== SUPERMARKET_CCT;
+  const saturdaySlots = new Set(calendar.employees.filter(person => person.fixedOffDays.includes(5)).map(person => person.id));
   return new Set(carried.filter(day => {
     if (!holidays.has(day.date) || closed.has(day.date) || historical.has(day.date)) return false;
     const weekday = dayOfWeek(day.date);
-    if (weekday === 5) return calendar.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
+    if (weekday === 5) return usesFixedWeekendProfile(calendar) || permitsRest && saturdaySlots.has(day.employeeId);
     return weekday === 6 || permitsRest;
   }).map(assignmentKey));
 }

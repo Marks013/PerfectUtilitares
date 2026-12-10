@@ -291,7 +291,7 @@ describe("monthly roster presentation order", () => {
     expect(render(input).names).toEqual(["Ana Tarde"]);
   });
 
-  it("shows a saved day in the fixed-weekend profile while keeping manual clock selection accessible", () => {
+  it("lets Atacado mark a weekday rest without hiding dated clock changes", () => {
     const input = { ...fixture(), branchCode: "10", branchName: "Atacado" };
     const employee = input.employees[0];
     const assignment = { employeeId: employee.id, date: "2026-12-01", kind: "WORK", shiftId: employee.shiftIds[0], locked: false } as const;
@@ -300,9 +300,9 @@ describe("monthly roster presentation order", () => {
     const html = renderToStaticMarkup(<EscalaAccessProvider value={admin}>
       <CellEditor input={input} employee={employee} date={assignment.date} assignment={assignment} canSetFixedRest canUnlock onEditSchedule={vi.fn()} onApply={onApply} onCancel={vi.fn()} />
     </EscalaAccessProvider>);
-    expect(html).toContain("folgas fixas aos sábados e domingos");
+    expect(html).not.toContain("folgas fixas aos sábados e domingos");
     expect(html).toContain("Alterar horário a partir deste dia");
-    expect(html).not.toContain("Marcar folga");
+    expect(html).toContain("Marcar folga");
     expect(html).toContain("Marcar trabalho");
     expect(onApply).not.toHaveBeenCalled();
     expect(assignment.kind).toBe("WORK");

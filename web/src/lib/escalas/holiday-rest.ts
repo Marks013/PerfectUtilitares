@@ -1,6 +1,7 @@
 import { closedHolidayDates, holidayCalendarFor } from "./calendar";
 import { addDays, dayOfWeek, workbookHistoryDates } from "./dates";
 import { isEscalaPlanningParticipant } from "./eligibility";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import { EscalaError } from "./errors";
 import type { EscalaAssignment, EscalaInput } from "./types";
 
@@ -77,7 +78,7 @@ export function assertNoNewManualHolidayRest(previous: EscalaInput | undefined, 
   const existing = new Set(previous?.assignments.filter(day => day.kind === "OFF")
     .map(day => JSON.stringify([day.employeeId, day.date])));
   const added = next.assignments.find(day => day.kind === "OFF" && holidays.has(day.date)
-    && !(next.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" && dayOfWeek(day.date) >= 5 && !paid.has(day.date))
+    && !(usesFixedWeekendProfile(next) && dayOfWeek(day.date) >= 5 && !paid.has(day.date))
     && !existing.has(JSON.stringify([day.employeeId, day.date])));
   if (added) throw new EscalaError(422, "ESCALA_MANUAL_HOLIDAY_REST", manualHolidayRestMessage);
 }

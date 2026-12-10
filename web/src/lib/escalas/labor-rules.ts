@@ -1,5 +1,6 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { isDate, weekStart } from "./dates";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaPolicy, EscalaShift, WeeklyHours } from "./types";
 import { isDecember2026Cutover, planningWeekEnd, planningWeekStart, type PlanningCalendar } from "./planning-calendar";
 import reference from "../../../ops/escalas/policy-reference.json" with { type: "json" };
@@ -93,9 +94,9 @@ export function decemberWorkbookRotationStart(input: Pick<EscalaInput, "startDat
 }
 
 /** One opt-in week of the December rollout, not a new recurring planning regime. */
-export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy">, date: string): boolean {
+export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy" | "branchCode" | "branchName">, date: string): boolean {
   return input.policy.allowSingleRestDec2026Transition === true && isDecember2026Cutover(input)
-    && input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY"
+    && !usesFixedWeekendProfile(input)
     && date >= SUNDAY_RULE_START && date < "2026-12-20";
 }
 

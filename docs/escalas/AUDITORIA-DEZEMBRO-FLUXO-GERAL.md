@@ -52,3 +52,14 @@ constituem aprovação da escala nem substituem a validação após confirmar AF
 Entre os bloqueios reais: horário em formato inválido (85), matrícula vazia
 (109), carga de 50h24 na semana de 10 a 16/01 (42) e rodízio ou folgas
 incompatíveis em outras linhas. Nenhuma planilha ou grade real foi modificada.
+
+## Regressões que protegemos na validação
+
+A primeira rodada integral reproduziu cinco falhas também em `281889e`.
+Quatro vinham de expectativas anteriores à retirada do apêndice de horários e
+à exclusão de referências sem trabalho da folha `Horarios`. A outra mostrou
+que a importação dividia uma vigência de horário idêntico ao passar por novas
+folgas entre dois dias trabalhados. O teste mantém a exigência de uma única
+vigência nesse caso, sem aplicar horário ao último dia se ele for apenas uma
+folga. A capacidade nominal continua no relatório de horários em PDF, separada
+da carga efetivamente trabalhada.

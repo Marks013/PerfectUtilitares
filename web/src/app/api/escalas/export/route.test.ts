@@ -157,7 +157,7 @@ describe("/api/escalas/export", () => {
     expect(mocks.jornada).not.toHaveBeenCalled();
   });
 
-  it("filters registered reduced clocks in XLSX hours and the combined appendix, refreshing the cache when the Validador changes", async () => {
+  it("filters registered reduced clocks in XLSX hours without reintroducing the combined appendix when the Validador changes", async () => {
     const current = workspace();
     current.input.shifts.push(
       { id: "registered", name: "Antigo", segments: [{ start: 420, end: 660, kind: "WORK" }] },
@@ -180,13 +180,12 @@ describe("/api/escalas/export", () => {
     const combined = await GET(new Request(url + "&mode=both"));
     expect(combined.status).toBe(200);
     const bytes = Buffer.from(await combined.arrayBuffer());
-    const rest = (await readSheet(bytes, "Escala")).find(row => row[1] === "0001");
+    const mainRows = await readSheet(bytes, "Escala");
+    const rest = mainRows.find(row => row[1] === "0001");
     expect(rest?.slice(5, 8)).toEqual(["T", "T", "F"]);
     expect(rest?.[4]).toEqual(expect.stringContaining("07:00-11:00"));
     expect(rest?.[4]).toEqual(expect.stringContaining("09:00-13:00"));
-    const appendix = (await readSheet(bytes, "Escala")).filter(row => row[1] === "0099");
-    expect(appendix).toHaveLength(1);
-    expect(appendix[0][4]).toEqual(expect.stringContaining("09:00-13:00"));
+    expect(mainRows.some(row => row[1] === "0099" || row[0] === "Detalhes de horários (somente consulta)")).toBe(false);
     expect(strFromU8(unzipSync(bytes)["xl/workbook.xml"])).not.toContain('name="Horarios"');
     const request = () => new Request(url + "&mode=hours");
     const response = await GET(request());
@@ -200,10 +199,9 @@ describe("/api/escalas/export", () => {
     expect(updatedHours.map(row => row[4])).toEqual(["T02", "T03"]);
     const updatedCombined = await GET(new Request(url + "&mode=both"));
     expect(updatedCombined.status).toBe(200);
-    const updatedAppendix = (await readSheet(Buffer.from(await updatedCombined.arrayBuffer()), "Escala")).filter(row => row[1] === "0099");
-    expect(updatedAppendix).toHaveLength(2);
-    expect(updatedAppendix[0][4]).toEqual(expect.stringContaining("07:00-11:00"));
-    expect(updatedAppendix[1][4]).toEqual(expect.stringContaining("09:00-13:00"));
+    const updatedMainRows = await readSheet(Buffer.from(await updatedCombined.arrayBuffer()), "Escala");
+    expect(updatedMainRows.some(row => row[1] === "0099" || row[0] === "Detalhes de horários (somente consulta)")).toBe(false);
+    expect(updatedMainRows.find(row => row[1] === "0001")?.slice(4, 8)).toEqual(rest?.slice(4, 8));
     expect(mocks.capacity).toHaveBeenCalledTimes(4);
   });
   it("exports a real XLSX from the authorized exact revision with grouping and literal formula-like names", async () => {

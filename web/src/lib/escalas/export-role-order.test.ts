@@ -168,8 +168,9 @@ describe("role order in real operational exports", () => {
     const plan = planScheduleWorkbook(target.input, rows, new Map());
     const imported = { ...target, input: plan.input };
     expect(imported.input.employees[0].manualShiftOverrides).toEqual([expect.objectContaining({
-      markings: ["08:00", "12:00", "14:00", "18:24"], effectiveFrom: "2026-12-15", effectiveUntil: "2026-12-26",
+      markings: ["08:00", "12:00", "14:00", "18:24"], effectiveFrom: "2026-12-15", effectiveUntil: "2026-12-24",
     })]);
+    expect(imported.input.employees[0].manualShiftByDate?.["2026-12-26"]).toBeUndefined();
     expect(imported.input.assignments.map(({ date, kind }) => [date, kind]).sort())
       .toEqual(source.input.assignments.map(({ date, kind }) => [date, kind]).sort());
     expect(imported.input.assignments.find(day => day.date === "2026-12-25"))

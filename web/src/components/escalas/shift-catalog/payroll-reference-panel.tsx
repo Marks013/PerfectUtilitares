@@ -1,19 +1,20 @@
 "use client";
 
 import { useId, useState } from "react";
-import { payrollReferencePreviewSchema, payrollReferencesAppliedSchema, previewPayrollReferencesCommand,
-  type PayrollReferencePreview, type PayrollReferenceSupplement } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
+import { FPRE113_MAX_TEXT_LENGTH, payrollReferencePreviewSchema, payrollReferencesAppliedSchema, previewPayrollReferencesCommand,
+  type PayrollReferencePreview } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
 import { buttonClass, Check, controlClass, panelClass, primaryClass } from "../controls";
 import styles from "../escalas.module.css";
 import { catalogPost } from "./client";
 import type { useCatalogTask } from "./use-catalog-task";
 
 const reasons = {
-  INVALID_CODE: "Código fora da faixa 0001–1299.",
+  INVALID_CODE: "Informe um código numérico válido. Os códigos da folha de 0001 a 1499 podem ser cadastrados.",
   INVALID_CLOCK: "Marcações inválidas ou incompletas.",
   CODE_CONFLICT: "O mesmo código aparece com horários diferentes.",
   CLOCK_CONFLICT: "O mesmo horário aparece com códigos diferentes.",
   ESCALAS_CLOCK_EXISTS: "O horário já tem código próprio em Escalas.",
+  ESCALAS_CODE_UNKNOWN: "O código a partir de 1500 ainda não existe em Escalas. Confira o código e o horário na folha.",
 };
 const api = "/api/escalas/turnos";
 const shown = 40;
@@ -23,41 +24,55 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
 }) {
   const id = useId();
   const [input, setInput] = useState("");
+  const [file, setFile] = useState<File>();
   const [includeValidator, setIncludeValidator] = useState(true);
   const [notice, setNotice] = useState("");
   const [issue, setIssue] = useState("");
-  const [review, setReview] = useState<{ result: PayrollReferencePreview; supplements: PayrollReferenceSupplement[]; includeValidator: boolean }>();
+  const [review, setReview] = useState<{ result: PayrollReferencePreview; request: ReturnType<typeof previewPayrollReferencesCommand.parse> }>();
   const [limits, setLimits] = useState({ additions: shown, rejected: shown });
 
   async function preview() {
-    const supplements = input.split(/\r?\n/u).map(line => line.trim()).filter(Boolean).map(line => {
+    const supplements = file ? [] : input.split(/\r?\n/u).map(line => line.trim()).filter(Boolean).map(line => {
       const [code, markings, ...extra] = line.split(";").map(value => value.trim());
       return extra.length ? null : { code, markings };
     });
-    const request = previewPayrollReferencesCommand.safeParse({ action: "PREVIEW_PAYROLL_REFERENCES", supplements, includeValidator });
+    const fields = previewPayrollReferencesCommand.safeParse({ action: "PREVIEW_PAYROLL_REFERENCES", supplements, includeValidator: !file && includeValidator });
     setReview(undefined); setNotice("");
-    if (!request.success) { setIssue("Use até 20 linhas no formato “código; horário”, por exemplo: 0007; 07:00 13:00."); return; }
+    if (!fields.success) { setIssue("Use até 20 linhas no formato “código; horário”, por exemplo: 0007; 07:00 13:00."); return; }
+    if (file && (!file.size || file.size > FPRE113_MAX_TEXT_LENGTH)) {
+      setIssue("Selecione um FPRE113 em CSV ou TXT com até 256 KB."); return;
+    }
     setIssue("");
     await task.run("Conferindo os códigos da folha…", async signal => {
-      const result = await catalogPost<unknown>(api, request.data, signal);
+      let fpre113: string | undefined;
+      if (file) {
+        const bytes = await file.arrayBuffer();
+        try { fpre113 = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+        catch { fpre113 = new TextDecoder("windows-1252").decode(bytes); }
+      }
+      const request = { ...fields.data, fpre113 };
+      const result = await catalogPost<unknown>(api, request, signal);
       const parsed = payrollReferencePreviewSchema.safeParse(result);
       if (!parsed.success) throw new Error("A prévia dos códigos não pôde ser conferida.");
-      return parsed.data;
-    }, result => {
+      return { result: parsed.data, request };
+    }, next => {
       setLimits({ additions: shown, rejected: shown });
-      setReview({ result, supplements: request.data.supplements, includeValidator: request.data.includeValidator });
+      setReview(next);
     }, { focusOnError: true });
   }
 
   async function apply() {
-    if (!review?.result.additions.length) return;
-    const { result, supplements } = review;
+    if (!review || (!review.request.fpre113 && !review.result.additions.length)
+      || (review.request.fpre113 && review.result.rejected.length)) return;
+    const { result, request } = review;
     setReview(undefined);
     await task.run("Copiando os códigos confirmados…", async signal => payrollReferencesAppliedSchema.parse(await catalogPost<unknown>(api, {
-      action: "APPLY_PAYROLL_REFERENCES", supplements, includeValidator: review.includeValidator, previewId: result.previewId, confirm: true,
+      ...request, action: "APPLY_PAYROLL_REFERENCES", previewId: result.previewId, confirm: true,
     }, signal)), response => {
-      setNotice(`Códigos copiados: ${response.copied}. Entradas pendentes de conferência: ${response.skipped}. Nenhuma escala foi alterada.`);
-      if (response.copied > 0) onChanged();
+      setNotice(response.confirmed === undefined
+        ? `Códigos copiados: ${response.copied}. Entradas pendentes de conferência: ${response.skipped}.`
+        : `FPRE113 registrado. Novos códigos da folha: ${response.copied}. Códigos de Escalas confirmados na folha: ${response.confirmed}.`);
+      if (response.copied > 0 || response.confirmed !== undefined) onChanged();
     },
     { focusOnError: true });
   }
@@ -66,13 +81,19 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
   const links = review?.result.additions.filter(row => row.linkOnly).length ?? 0;
   return <details className={panelClass}>
     <summary className={styles.disclosureTrigger}>Importar códigos da folha para Escalas</summary>
-    <p>Confira a cópia dos códigos do Validador. Depois de copiados, os códigos ficam em Escalas e não acompanham mudanças no Validador.</p>
-    <Check label="Incluir códigos atuais do Validador" checked={includeValidator} disabled={blocked}
+    <div className={styles.field}>
+      <label className={styles.fieldLabel} htmlFor={`${id}-fpre113`}>Arquivo FPRE113</label>
+      <input id={`${id}-fpre113`} type="file" accept=".csv,.txt" className={controlClass} disabled={blocked}
+        aria-invalid={Boolean(file && issue)} aria-describedby={`${id}-fpre113-hint${file && issue ? ` ${id}-issue` : ""}`}
+        onChange={event => { setFile(event.target.files?.[0]); setReview(undefined); setIssue(""); setNotice(""); }} />
+    </div>
+    <p className={styles.muted} id={`${id}-fpre113-hint`}>Selecione o cadastro completo em CSV ou TXT com as colunas Código e Horários ou com as marcações em Entrada e Saída.</p>
+    <Check label="Incluir códigos atuais do Validador" checked={!file && includeValidator} disabled={blocked || Boolean(file)}
       onChange={value => { setIncludeValidator(value); setReview(undefined); setNotice(""); }} />
     <div className={styles.field}>
       <label className={styles.fieldLabel} htmlFor={id}>Códigos oficiais adicionais (opcional)</label>
-      <textarea id={id} rows={3} maxLength={1200} className={controlClass} disabled={blocked}
-        value={input} aria-invalid={Boolean(issue)} aria-describedby={`${id}-hint${issue ? ` ${id}-issue` : ""}`}
+      <textarea id={id} rows={3} maxLength={1200} className={controlClass} disabled={blocked || Boolean(file)}
+        value={input} aria-invalid={Boolean(!file && issue)} aria-describedby={`${id}-hint${!file && issue ? ` ${id}-issue` : ""}`}
         onChange={event => { setInput(event.target.value); setReview(undefined); setIssue(""); setNotice(""); }} />
     </div>
     <p className={styles.muted} id={`${id}-hint`}>Use uma linha por código da folha: código; entrada saída. Se houver intervalo, informe as quatro marcações.</p>
@@ -80,6 +101,7 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
     <button type="button" className={buttonClass} disabled={blocked} onClick={() => void preview()}>Conferir códigos da folha</button>
     {review && <section aria-label="Prévia da cópia dos códigos">
       <p role="status">Para copiar: {review.result.additions.length}. Já salvos: {review.result.existing}. Pendências: {review.result.rejected.length}.</p>
+      {review.result.confirmedEscalaCodes && <p>Códigos de Escalas confirmados na folha: {review.result.confirmedEscalaCodes.length}.</p>}
       {review.result.cutoverPaused && <p>A troca do catálogo está em conferência. Copiar códigos não libera automaticamente as exportações.</p>}
       {links > 0 && <p>{links} {links === 1 ? "código será usado" : "códigos serão usados"} só no TXT de vínculos. Os mesmos horários já têm turno em Escalas.</p>}
       {review.result.additions.length > 0 && <details className={styles.disclosure}>
@@ -96,8 +118,9 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
         {limits.rejected < review.result.rejected.length && <button type="button" className={buttonClass}
           onClick={() => setLimits(old => ({ ...old, rejected: old.rejected + shown }))}>Mostrar mais pendências</button>}
       </details>}
-      <button type="button" className={primaryClass} disabled={blocked || review.result.additions.length === 0} onClick={() => void apply()}>
-        Copiar {review.result.additions.length} códigos conferidos
+      <button type="button" className={primaryClass} disabled={blocked || (review.request.fpre113
+        ? review.result.rejected.length > 0 : review.result.additions.length === 0)} onClick={() => void apply()}>
+        {review.request.fpre113 ? "Registrar FPRE113 conferido" : `Copiar ${review.result.additions.length} códigos conferidos`}
       </button>
     </section>}
     {notice && <p role="status">{notice}</p>}

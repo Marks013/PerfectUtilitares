@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs
 import { z } from "zod";
 import { EscalaSolverError } from "./solver-errors";
 import { logSolverRejection } from "./solver-diagnostics";
+import { workerRestPolicy } from "./rest-configuration";
 import { storeClosingMinutes } from "./store-hours";
 import type { CoverageServiceProtection } from "./coverage-protection";
 import type { CoverageComparisonBounds } from "./roster-quality";
@@ -118,7 +119,7 @@ export async function requestSolver(input: EscalaInput, options: SolverOptions &
   const workerIds = new Set(input.employees.filter(person => person.planningEnabled !== false).map(person => person.id));
   const training = trainingCoverageExclusions(input).filter(({ employeeId }) => workerIds.has(employeeId));
   const body = JSON.stringify({ input: {
-    ...wireInput, storeClosingMinutes: storeClosingMinutes(input),
+    ...wireInput, policy: workerRestPolicy(input), storeClosingMinutes: storeClosingMinutes(input),
     employees: input.employees.map(person => ({
       ...person,
       history: scopedHistory(person.history),

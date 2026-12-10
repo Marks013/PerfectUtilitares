@@ -16,7 +16,7 @@ import { decideEscalaPermission, type EscalaPermissionContext } from "./permissi
 import { isPayrollPeriod, planningPeriodForMonth } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { escalaInputSchema } from "./schema";
-import { applyFixedWeekendProfile, withBranchPlanningDefaults } from "./rest-configuration";
+import { applyFixedWeekendProfile, usesFixedWeekendProfile } from "./rest-configuration";
 import { isValidatorIntegrationCode, markingKey, markingsFromShift, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualAssignmentIssues, manualCatalogShift, manualShiftAt, manualShiftIssues, materializeManualShiftOverrides, resolveManualShiftWindow, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { canAssignCatalogShift } from "./shift-catalog/reference-choices";
@@ -300,11 +300,10 @@ function payrollApprovalFilter(input: EscalaInput): Prisma.EscalaBranchPolicyVer
 
 export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: EscalaActor, target: EscalaInput,
   previous: Awaited<ReturnType<typeof precedingSchedules>>, approval: MonthlyApproval | undefined,
-  context: EscalaPermissionContext, scopedMonth: boolean, branchDefaults: boolean) {
+  context: EscalaPermissionContext, scopedMonth: boolean) {
   const canAssign = decideEscalaPermission(context, "shift.manage").allowed;
   let input = previous?.clockSource && canAssign
     ? await inheritMonthlyCatalogClocks(db, actor, target, previous.clockSource.input, approval, previous.clockSourcePublished) : target;
-  if (branchDefaults) input = withBranchPlanningDefaults(input);
 
   let monthlyInheritance: EscalaMonthlyInheritance | undefined;
   const source = previous?.patternSource;
@@ -330,7 +329,7 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
   const pattern = source?.input;
   if (scopedMonth && source?.status === "PUBLISHED")
     input = withRequiredMonthlyBoundaryRest(input);
-  if (pattern && pattern.policy.planningProfile === input.policy.planningProfile)
+  if (pattern && usesFixedWeekendProfile(pattern) === usesFixedWeekendProfile(input))
     input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern);
   return { input: applyFixedWeekendProfile(input), monthlyInheritance };
 }

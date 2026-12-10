@@ -11,7 +11,7 @@ import { mealMinutes, paidMinutes } from "./generation-references";
 import { effectiveWeeklyHours, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
 import { stableEscalaJson } from "./operational-input-policy";
 import { importedShiftReference, planningWeeklyHours } from "./preparation";
-import { usesFixedWeekendProfile } from "./rest-configuration";
+import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
 import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
 import { manualShiftAt } from "./shift-catalog/manual-override";
@@ -44,7 +44,7 @@ function earlierEnd(local: string | undefined, base: string | undefined) {
 export function canRetainPreparedWorkforceClock(input: EscalaInput, prior: EscalaEmployee, imported: EscalaEmployee,
   shifts: ReadonlyMap<string, EscalaShift>, importedShifts: ReadonlyMap<string, EscalaShift> = shifts): boolean {
   const schedule = imported.sourceSchedule;
-  if (input.defaultWeeklyHours !== 42 || usesFixedWeekendProfile(input) || prior.registration !== imported.registration
+  if (input.defaultWeeklyHours !== 42 || usesEntryOnlyClockProfile(input) || prior.registration !== imported.registration
     || prior.manualShiftOverrides?.length || prior.manualShiftBaseIds?.length || imported.manualShiftOverrides?.length
     || schedule?.report !== "FPRE136" || !same(prior.sourceSchedule, schedule) || fpre136WeeklyMinutes(schedule) !== 44 * 60
     || effectiveScheduleMode(prior) !== "TIMED" || effectiveScheduleMode(imported) !== "TIMED"

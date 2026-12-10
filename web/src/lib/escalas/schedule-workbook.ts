@@ -5,18 +5,19 @@ import { canonicalBranchCode } from "./branch-code";
 import { operationalClosedHolidayDates } from "./calendar";
 import { dayOfWeek, visibleDates, weekStart } from "./dates";
 import { applyRestEligibility, isEscalaPlanningParticipant } from "./eligibility";
-import { EscalaError } from "./errors";
 import { withFixedRestSlots } from "./fixed-rest";
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { generationScenarioBasis } from "./hours-reference";
 import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
-import { applyBranchRestCalendar } from "./rest-configuration";
+import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
 import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
-import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
-import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
+import { clockValues, readWeeklyApplications } from "./schedule-workbook-clocks";
+import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
+import { collectRowError, paidBreakError, rowError, ScheduleWorkbookContentError, workBlockIssue, workbookError, workbookIssuesError, type WorkbookIssue } from "./schedule-workbook-errors";
+import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, minutesClock, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaTrainingTransfer } from "./types";
@@ -28,176 +29,8 @@ type WorkbookRow = { line: number; registration: string; dates: string[]; clocks
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-const workbookError = (message: string) => new EscalaError(422, "ESCALA_WORKBOOK_CONTENT", message);
 const weekdays = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
-type WorkbookIssue = ScheduleWorkbookDiagnostics["issues"][number];
-
-export class ScheduleWorkbookContentError extends EscalaError {
-  constructor(message: string, public readonly details: ScheduleWorkbookDiagnostics, code = "ESCALA_WORKBOOK_CONTENT") {
-    super(422, code, message);
-  }
-}
-
-function rowError(line: number, message: string, marks?: TurnoClockMarks, source?: WorkbookIssue["source"]) {
-  const issue: WorkbookIssue = { line, message, ...(source ? { source } : {}) };
-  if (marks) {
-    const [before, after] = turnoClockWorkMinutes(marks);
-    issue.clock = [...marks];
-    issue.workMinutes = before + after;
-  }
-  return new ScheduleWorkbookContentError(`Linha ${line}: ${message}`, {
-    issues: [issue],
-  });
-}
-
-function collectRowError(error: unknown, issues: WorkbookIssue[], line: number) {
-  if (error instanceof ScheduleWorkbookContentError) issues.push(...error.details.issues);
-  else if (error instanceof EscalaError && error.code === "ESCALA_WORKBOOK_CONTENT") issues.push({ line, message: error.message });
-  else throw error;
-}
-
-export function workbookIssuesError(details: ScheduleWorkbookDiagnostics) {
-  const { issues } = details;
-  const lines = [...new Set(issues.map(issue => issue.line))].sort((a, b) => a - b);
-  const onlyWorkBlocks = !details.general && issues.every(issue => issue.periods?.length);
-  const listed = lines.slice(0, 10).join(", ");
-  const limit = minutesClock(MAX_TURNO_WORK_BLOCK_MINUTES);
-  const message = onlyWorkBlocks && lines.length
-    ? lines.length === 1
-      ? `Linha ${listed}: cada período pode ter no máximo ${limit} de trabalho. Corrija o “Horário proposto” conforme a jornada do rascunho.`
-      : `Há ${lines.length} linhas com mais de ${limit} no mesmo período: ${listed}${lines.length > 10 ? ` e mais ${lines.length - 10}` : ""}. Corrija o “Horário proposto” conforme a jornada do rascunho.`
-    : issues.length === 1 && !issues[0].checks && !details.general
-      ? `Linha ${issues[0].line}: ${issues[0].message}`
-      : lines.length > 1 ? `Importação não concluída. Corrija ${lines.length} linhas da planilha e confira de novo.`
-        : lines.length === 1 ? `Importação não concluída. Confira a linha ${listed} da planilha.`
-          : "Importação não concluída. Confira os ajustes do planejamento abaixo.";
-  return new ScheduleWorkbookContentError(message, { ...details, issues: [...issues].sort((a, b) => a.line - b.line) });
-}
-
-function paidBreakError(line: number, date: string) {
-  return rowError(line, `Em ${label(date)}, este horário tem pausa remunerada, que a planilha não pode reaplicar. Mantenha ou ajuste o horário no rascunho.`, undefined, "DRAFT");
-}
-
-function workBlockIssue(line: number, marks: TurnoClockMarks): WorkbookIssue {
-  const [before, after] = turnoClockWorkMinutes(marks);
-  const [firstIn, firstOut, secondIn, secondOut] = marks;
-  const workMinutes = before + after;
-  const maxMinutes = MAX_TURNO_WORK_BLOCK_MINUTES;
-  const periods: NonNullable<WorkbookIssue["periods"]> = [];
-  if (!after || firstOut === secondIn) {
-    periods.push({ period: "CONTINUOUS", start: firstIn, end: after ? secondOut : firstOut, minutes: workMinutes, maxMinutes });
-  } else {
-    if (before > maxMinutes) periods.push({ period: "BEFORE", start: firstIn, end: firstOut, minutes: before, maxMinutes });
-    if (after > maxMinutes) periods.push({ period: "AFTER", start: secondIn, end: secondOut, minutes: after, maxMinutes });
-  }
-  return { line, message: "Ajuste os períodos de trabalho e mantenha a duração e o intervalo previstos para a jornada do rascunho.", clock: [...marks], periods, workMinutes };
-}
-
-function parseMarks(value: string): TurnoClockMarks | null {
-  const schedule = value.split(" — ")[0].trim().replace(/^T\d+\s+/, "");
-  const pattern = /^(\d{2}[:-]\d{2})\s*[-–]\s*(\d{2}[:-]\d{2})(?:\s*\/\s*(\d{2}[:-]\d{2})\s*[-–]\s*(\d{2}[:-]\d{2}))?$/;
-  const match = pattern.exec(schedule);
-  // In an explicit period, 13-00 can only denote 13:00. Bounds and order are still validated.
-  return match ? readTurnoClockMarks([match[1], match[2], match[3] ?? "00:00", match[4] ?? "00:00"].map(mark => mark.replace("-", ":")).join(" "))
-    : readTurnoClockMarks(schedule);
-}
-
-function clockRanges(value: string, dates: string[], line: number, marks?: TurnoClockMarks) {
-  const allowed = new Set(dates);
-  return value.split(/;\s*/).map(range => {
-    const match = /^(\d{2}\/\d{2}\/\d{4})(?:\s+a\s+(\d{2}\/\d{2}\/\d{4}))?$/.exec(range.trim());
-    const from = match?.[1].split("/").reverse().join("-"), until = match?.[2]?.split("/").reverse().join("-") ?? from;
-    if (!from || !until || from > until || !allowed.has(from) || !allowed.has(until)) {
-      throw rowError(line, "Confira as datas desse horário. O início e o fim devem ser datas válidas dentro do período do rascunho.", marks);
-    }
-    return dates.filter(date => date >= from && date <= until);
-  });
-}
-
-/** Pairs clock values with explicit dates of a mixed schedule, never with Txx cells. */
-async function clockValues(value: string, dates: string[], line: number, workDates: ReadonlySet<string>, readWeekly: () => Promise<Map<string, TurnoClockMarks> | undefined>) {
-  const appliedRanges = (entry: string) => / — Aplicado: (.+?)(?: \(escolha manual\))?$/.exec(entry)?.[1];
-  const clocks = new Map<string, TurnoClockMarks>();
-  const paidBreakDates = new Set<string>();
-  const simple = parseMarks(value);
-  if (simple) {
-    if (value.includes(" — Aplicado:")) clockRanges(appliedRanges(value) ?? "", dates, line, simple);
-    return { clocks: new Map(dates.map(date => [date, simple])), paidBreakDates };
-  }
-  if (!value || /^(?:(?:ENC|NP|AF|FV)(?:\s+—\s+.+)?|Sem trabalho com horário(?: neste período)?)$/i.test(value)) return { clocks, paidBreakDates };
-  if (!value.startsWith("Varia no mês: ")) throw rowError(line, "Corrija o “Horário proposto”. Informe entrada e saída em ordem, no formato HH:MM, e repita o par se houver intervalo.");
-  const variants = value.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/).map(variant => {
-    const paidBreak = variant.includes(WORKBOOK_PAID_BREAK_MARKER);
-    const ranges = appliedRanges(variant);
-    return { ranges, paidBreak, marks: paidBreak ? null : parseMarks(variant) };
-  });
-  // The hours report can omit registered reduced variants. Only a complete
-  // weekly map can replace dates in a legacy file without explicit ranges.
-  if (variants.every(({ ranges, marks }) => !ranges && marks)) {
-    const weekly = await readWeekly();
-    const allowed = new Set(variants.flatMap(({ marks }) => marks ? [markingKey(marks)] : []));
-    const found = new Set(weekly && [...weekly.values()].map(markingKey));
-    if (weekly?.size && allowed.size === variants.length && found.size === allowed.size
-      && [...found].every(key => allowed.has(key)) && [...workDates].every(date => weekly.has(date))) {
-      return { clocks: weekly, paidBreakDates };
-    }
-  }
-  for (const { ranges, paidBreak, marks } of variants) {
-    if ((!marks && !paidBreak) || !ranges) throw rowError(line, "Há mais de um horário sem indicação clara de datas. Indique um horário ou use a escala com as datas de cada horário.", marks ?? undefined);
-    for (const applied of clockRanges(ranges, dates, line, marks ?? undefined)) {
-      if (applied.some(date => clocks.has(date) || paidBreakDates.has(date))) {
-        throw rowError(line, "Confira as datas desse horário. Use datas do rascunho e informe um único horário por dia.", marks ?? undefined);
-      }
-      for (const date of applied) {
-        if (paidBreak) paidBreakDates.add(date);
-        else if (marks) clocks.set(date, marks);
-      }
-    }
-  }
-  return { clocks, paidBreakDates };
-}
-
-async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: string[]) {
-  let hours: unknown[][];
-  try { hours = await readSheet(bytes, "Horarios"); }
-  catch { return; }
-  const application = hours[3]?.findIndex(cell => normalize(cell) === "aplicacao nas semanas");
-  if (application === undefined || application < 0) return;
-  const layout = scheduleWorksheetLayout(bytes, "Horarios");
-  if (layout.formulas.get(4)?.has(application)) throw workbookError("Na aba Horarios, cole os títulos como valores, sem fórmulas.");
-  const byPerson = new Map<string, { row: unknown[]; line: number }[]>();
-  for (const [index, row] of hours.slice(4).entries()) {
-    if (layout.hiddenRows.has(index + 5)) continue;
-    const registration = text(row[1]);
-    if (!registration) continue;
-    const entries = byPerson.get(registration) ?? [];
-    entries.push({ row, line: index + 5 });
-    byPerson.set(registration, entries);
-  }
-  // A planilha legada só complementa as linhas que precisam resolver datas de horários variáveis.
-  return (registration: string) => {
-    const clockMap = new Map<string, TurnoClockMarks>();
-    for (const { row, line } of byPerson.get(registration) ?? []) {
-      const marks = parseMarks(text(row[5]));
-      if (!marks) continue;
-      for (const entry of text(row[application]).split("\n")) {
-        const parsed = /^(\d{2}\/\d{2})[–-]\d{2}\/\d{2}: \d+ dias? · (.+)$/.exec(entry);
-        if (!parsed) continue;
-        const days = parsed[2].split(/,\s*/).map(part => /\s(\d{2})$/.exec(part)?.[1]);
-        for (const date of dates.filter(date => label(weekStart(date, input)).slice(0, 5) === parsed[1] && days.includes(date.slice(8)))) {
-          if (typeof row[1] !== "string") throw workbookError(`Na aba Horarios, linha ${line}, preencha a matrícula como texto, com todos os zeros do cadastro.`);
-          if ([1, 5, application].some(column => layout.formulas.get(line)?.has(column))) {
-            throw workbookError(`Na aba Horarios, linha ${line}, cole a matrícula, o horário e as datas como valores, sem fórmulas.`);
-          }
-          const old = clockMap.get(date);
-          if (old && markingKey(old) !== markingKey(marks)) throw workbookError(`A aba Horarios informa dois horários para ${label(date)}. Confira a linha ${line} e as outras linhas da mesma pessoa.`);
-          clockMap.set(date, marks);
-        }
-      }
-    }
-    return clockMap;
-  };
-}
+export { ScheduleWorkbookContentError, workbookIssuesError } from "./schedule-workbook-errors";
 
 function trainingRows(input: EscalaInput) {
   type TrainingDay = { direction: EscalaTrainingTransfer["direction"]; kind: EscalaTrainingTransfer["days"][number]["kind"] };
@@ -568,7 +401,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         warn(date, "O código de turno não traz um horário. O dia foi mantido; preencha o “Horário proposto”.");
         return false;
       }
-      const fixedWeekendSaturday = input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" && weekday === 5;
+      const fixedWeekendSaturday = usesFixedWeekendProfile(input) && weekday === 5;
       if (row.rests.has(date) && holidays.has(date) && weekday !== 6 && !fixedWeekendSaturday && !input.policy.holidayRestAllowed) {
         if (!fixed.includes(weekday)) {
           addIssue(rowError(row.line, `${label(date)} está cadastrado como feriado. Mantenha a marcação do rascunho para esse dia.`, undefined, "RULE"));
@@ -626,7 +459,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     const activeDates = editableDates.filter(date => !retainedRests.has(date));
     const importedDays = new Set(row.dates);
     const neutralClockDay = (date: string) => importedDays.has(date) && visible.has(date) && active(original, date)
-      && (rosterDay(date)?.kind === "OFF" && row.rests.has(date)
+      && (row.rests.has(date) && plannedKind(date) === "OFF"
         || rosterDay(date)?.kind === "HOLIDAY" && row.heldMarks?.get(date) === "FE"
         || rosterDay(date)?.kind === "ABSENCE" && row.heldMarks?.get(date) === "AF");
     const clockDates = activeDates.filter(wantsClock);

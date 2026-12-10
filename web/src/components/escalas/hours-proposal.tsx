@@ -11,7 +11,7 @@ import { planningWeekDates } from "@/lib/escalas/dates";
 import { sortEmployees } from "@/lib/escalas/order";
 import { planningWeeklyHours, requiresWorkBlockBalance } from "@/lib/escalas/preparation";
 import { reducedClockMinutes } from "@/lib/escalas/reduced-clock";
-import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { FIXED_WEEKEND_STANDARD_MARKS, hasFixedWeekendBranch, usesEntryOnlyClockProfile } from "@/lib/escalas/rest-configuration";
 import { TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
 import { adaptCompatibleSchedules, type ScheduleException } from "@/lib/escalas/schedule-adaptation";
 import type { EscalaInput, EscalaShift } from "@/lib/escalas/types";
@@ -19,7 +19,7 @@ import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } fro
 import { changeContinuousWorkLimit, clock, errorMessage } from "./workspace-model";
 
 export function ContinuousWorkOption({ input, disabled, onChange }: { input: EscalaInput; disabled: boolean; onChange: (input: EscalaInput) => void }) {
-  if (usesFixedWeekendProfile(input)) return null;
+  if (usesEntryOnlyClockProfile(input)) return null;
   const enabled = input.policy.limitContinuousWorkBlocks === true;
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const longLocked = enabled && input.assignments.some(day => {
@@ -99,7 +99,7 @@ function ManualHoursProposal({ input, disabled, officialFpre136EmployeeIds, onCh
   const [exceptions, setExceptions] = useState<ScheduleException[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const fixedWeekend = usesFixedWeekendProfile(input);
+  const fixedWeekend = usesEntryOnlyClockProfile(input);
   const groups = hoursProposalGroups(input, input);
   const mixed = input.defaultWeeklyHours === 42 && Boolean(input.mixed42Sectors?.length);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));

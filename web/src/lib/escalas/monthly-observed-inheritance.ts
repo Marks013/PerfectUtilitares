@@ -9,7 +9,7 @@ import { effectiveWeeklyMinutes, isLegacyWorkbookDate, usesMixed42 } from "./lab
 import { precedesMonthlyPeriod } from "./monthly-creation";
 import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { fixedWeekendClockReference, importedShiftReference, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature } from "./preparation";
-import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
+import { applyBranchRestCalendar, hasFixedWeekendBranch, usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "./rest-configuration";
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { localShiftMealIssue } from "./shift-catalog/local-integrity";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
@@ -98,15 +98,27 @@ function recurringRest(rows: readonly EscalaAssignment[], weeks: readonly Planni
     && [earlier, latest].every(week => week.dates.some(date => dayOfWeek(date) === weekday && rests.has(date)))).sort((a, b) => a - b);
 }
 
+/** Earlier profiles sometimes forced the weekend in the grade without storing personal slots. */
+function legacyObservedWeekend(source: EscalaInput, person: EscalaEmployee, rows: readonly EscalaAssignment[]) {
+  if (person.fixedRestSlots !== undefined || source.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY") return false;
+  return [5, 6].every(weekday => {
+    const matching = rows.filter(day => dayOfWeek(day.date) === weekday);
+    return matching.filter(day => day.kind === "OFF").length >= 2
+      && !matching.some(day => day.kind === "WORK" || day.kind === "DUTY");
+  });
+}
+
 /** Copy compatible settings from the preceding usable schedule without creating dated assignments. */
 export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaInput,
   canUseClock?: (person: EscalaEmployee, shift: EscalaShift) => boolean, canUseRest = true) {
   const inherited = { clocks: 0, fixedRest: 0, restPreferences: 0 };
   if (source.needsRegeneration || target.branchCode !== source.branchCode
     || !precedesMonthlyPeriod(source, target)
-    || target.policy.planningProfile !== source.policy.planningProfile
+    || usesFixedWeekendProfile(target) !== usesFixedWeekendProfile(source)
     || planningWeekStartsOn(target) !== planningWeekStartsOn(source)) return { input: target, inherited };
   const fixedWeekend = usesFixedWeekendProfile(target);
+  const editableWeekend = hasFixedWeekendBranch(target);
+  const entryOnly = usesEntryOnlyClockProfile(target);
 
   const sourceDates = new Set(operationalDates(source).filter(date => !isLegacyWorkbookDate(date)));
   const exceptional = new Set([...source.policy.holidayDates, ...source.policy.closedDates, ...(source.policy.paidHolidayDates ?? [])]);
@@ -143,10 +155,13 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     const commitments = targetDays.get(person.id) ?? [];
     const scheduled = commitments.filter(day => day.kind === "WORK" || day.kind === "DUTY");
     let next = person;
+    const priorSlots = editableWeekend && legacyObservedWeekend(source, previous, rows)
+      ? [{ enabled: true, weekday: 5 }, { enabled: true, weekday: 6 }] as const
+      : fixedRestSlots(previous);
     if (!fixedWeekend && canUseRest && person.offMode === "VARIABLE" && !person.fixedOffDays.length && person.fixedRestSlots === undefined
-      && previous.fixedOffDays.length && !fixedRestConfigurationError(previous)
-      && !scheduled.some(day => previous.fixedOffDays.includes(dayOfWeek(day.date)))) {
-      next = withFixedRestSlots(next, fixedRestSlots(previous));
+      && (priorSlots.some(slot => slot.enabled) || editableWeekend && previous.fixedRestSlots !== undefined) && !fixedRestConfigurationError(previous)
+      && !scheduled.some(day => priorSlots.some(slot => slot.enabled && slot.weekday === dayOfWeek(day.date)))) {
+      next = withFixedRestSlots(next, [{ ...priorSlots[0] }, { ...priorSlots[1] }]);
       inherited.fixedRest++;
     }
     if (!fixedWeekend && canUseRest && !next.preferredOffDays.length && next.offMode !== "FIXED") {
@@ -164,7 +179,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     const sourceClock = observedClock(rows, sourceShifts, weekByDate);
     const geometry = sourceClock && clockKey(sourceClock);
     if (!sourceClock || !geometry) return next;
-    if (fixedWeekend) {
+    if (entryOnly) {
       // Restore an observed reference only if it still fits the branch's fixed clock rules;
       // a previously imported 6×1 reference is not itself the next 5×2 schedule.
       const standard = fixedWeekendClockReference(calendar, person);
@@ -186,7 +201,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
       || (!existing && shifts.size >= 120)) return next;
     const shiftIds = [...new Set([id, ...person.shiftIds])];
     if (shiftIds.length > 12 || (canUseClock && !canUseClock(person, shift))) return next;
-    if (!clockFits(calendar, staff, shift, workingDates, fixedWeekend)) return next;
+    if (!clockFits(calendar, staff, shift, workingDates, entryOnly)) return next;
     if (!existing) {
       shifts.set(id, shift);
       existingClocks.set(geometry, shift);

@@ -7,7 +7,7 @@ import { canonicalBranchCode } from "../branch-code";
 import { effectiveScheduleMode } from "../fpre136-schedule";
 import { operationalEscalaInput } from "../eligibility";
 import { isPayrollPeriod } from "../planning-calendar";
-import type { EscalaActor } from "../access";
+import { requireEscalaCapability, type EscalaActor } from "../access";
 import type { EscalaWorkspace } from "../types";
 import type {
   TurnoExportManifestDto,
@@ -17,13 +17,15 @@ import type {
 } from "./contracts";
 import { clockMinutes, markingKey, markingsFromShift, renderTurnoTxt, type TurnoExportFormat, type TurnoTxtRow } from "./domain";
 import type { TurnoUnrepresentableReason } from "./domain";
-import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, type TurnoManifestPayload } from "./catalog";
+import { admitTurnoFile, isTurnoCatalogSealed, readTurnoManifest, storeTurnoManifest, turnoCatalogStamp, turnoFileReferenceStamp, type TurnoManifestPayload } from "./catalog";
 import { downloadTurnoSelection } from "./selection-export";
 import { turnoExportCompetence, turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "./export-period";
 import { currentTurnoWorkforceAbsences } from "./export-workforce";
 import { hasConflictingWorkedClocks, needsReducedClockReview } from "./export-clock-integrity";
 import { registeredValidatorClocks } from "./validator-registered-clocks";
 import { turnoPayrollFileSuffix } from "./flow-contracts";
+import { readLatestFpre113Confirmation } from "./payroll-reference-confirmation";
+import { turnoIssueLines } from "./export-checkpoints";
 
 type SelectedWorkspace = { workspace: EscalaWorkspace; selection: TurnoExportSelection; absentIds: ReadonlySet<string> };
 
@@ -121,6 +123,7 @@ async function catalogCodeMap(selected: readonly SelectedWorkspace[]) {
 async function buildExportRows(actor: EscalaActor, month: number, year: number, selections: readonly TurnoExportSelection[]) {
   const selected = await selectedWorkspaces(actor, month, year, selections);
   const { codes, registered } = await catalogCodeMap(selected);
+  const fpre113 = await readLatestFpre113Confirmation(actor.tenantId);
   const rows: TurnoTxtRow[] = [];
   const omissions: TurnoExportOmissionDto[] = [];
   const seenRegistrations = new Set<string>();
@@ -188,10 +191,12 @@ async function buildExportRows(actor: EscalaActor, month: number, year: number, 
         omissions.push(omission(workspace.id, person.id, person.registration, reason));
         continue;
       }
-      rows.push({ registration: person.registration, code, markings: markings.markings });
+      const catalogConfirmed = fpre113?.markingsByCode.get(code) === markings.markings.join(" ");
+      rows.push({ registration: person.registration, code, markings: markings.markings,
+        ...(catalogConfirmed ? { catalogConfirmed: true as const } : {}) });
     }
   }
-  return { rows, omissions, selected };
+  return { rows, omissions, selected, fpre113Id: fpre113?.id };
 }
 
 export async function createTurnoExportManifest(actor: EscalaActor, request: TurnoExportManifestRequest): Promise<TurnoExportManifestDto> {
@@ -225,16 +230,19 @@ export async function createTurnoExportManifest(actor: EscalaActor, request: Tur
 export async function downloadTurnoExport(actor: EscalaActor, manifestId: string, format: TurnoExportFormat, acceptOmissions: boolean) {
   const payload = await readTurnoManifest(actor, manifestId);
   // Read before resolving the bytes: if the local catalog is used, it must
-  // already be sealed. A file that only borrows codes below 1300 never seals it.
+  // Already be sealed. A file using only external reference codes never seals it.
   const sealed = await isTurnoCatalogSealed();
   const requireSeal = () => {
     if (!sealed) throw new EscalaError(409, "TURNO_CATALOG_PREPARATION", "Fixe a numeração ao conferir a seleção da primeira emissão.");
   };
   if (payload.version === 2) {
-    const result = await downloadTurnoSelection(actor, payload, format, acceptOmissions);
-    if (result.usesGlobalCodes) {
-      requireSeal();
-      await admitTurnoFile(actor, payload.request.mode !== "CATALOG" || payload.request.scope === "USED");
+    const { issue, usesGlobalCodes, ...result } = await downloadTurnoSelection(actor, payload, format, acceptOmissions);
+    if (usesGlobalCodes) requireSeal();
+    const usedOnly = payload.request.mode !== "CATALOG" || payload.request.scope === "USED";
+    if (issue) await admitTurnoFile(actor, usedOnly, { ...issue, usesGlobalCodes });
+    else {
+      if (usesGlobalCodes) await admitTurnoFile(actor, usedOnly);
+      await requireEscalaCapability(actor, "export.integration");
     }
     return result;
   }
@@ -242,12 +250,19 @@ export async function downloadTurnoExport(actor: EscalaActor, manifestId: string
   if (format !== "TXT1" && format !== "TXT2") {
     throw new EscalaError(400, "TURNO_FORMAT_FORBIDDEN", "Confira a seleção atual para gerar este formato.");
   }
-  const { rows, omissions, selected } = await buildExportRows(actor, payload.month, payload.year, payload.selections);
+  const referenceStamp = format === "TXT2" ? await turnoFileReferenceStamp(actor) : undefined;
+  const { rows, omissions, selected, fpre113Id } = await buildExportRows(actor, payload.month, payload.year, payload.selections);
   if (hashRows(rows) !== payload.rowsHash) throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O recorte da exportação mudou. Gere uma nova prévia.");
   if (rows.length === 0) throw new EscalaError(409, "TURNO_EXPORT_EMPTY", "Não há horários válidos para exportar.");
   if (omissions.length > 0 && !acceptOmissions) throw new EscalaError(409, "TURNO_EXPORT_OMISSIONS", "Revise os horários omitidos e confirme explicitamente para baixar o arquivo.");
   const bytes = renderTurnoTxt(format, rows);
-  await admitTurnoFile(actor, true);
+  if (!bytes.length) throw new EscalaError(409, "TURNO_EXPORT_EMPTY", "Os horários da seleção já foram confirmados na folha.");
+  await requireEscalaCapability(actor, "export.integration");
+  if (referenceStamp !== undefined) await admitTurnoFile(actor, true, {
+    format: "CADASTRO", lines: turnoIssueLines("CADASTRO", rows, actor.tenantId),
+    sources: payload.selections, fpre113Id, referenceStamp, usesGlobalCodes: true,
+  });
+  else await admitTurnoFile(actor, true);
   return {
     bytes,
     omissions,

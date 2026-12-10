@@ -191,7 +191,7 @@ describe("monthly operational pattern", () => {
     source.shifts = target.shifts = [clock];
     source.policy = { ...source.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY",
       holidayDates: ["2026-12-25"], paidHolidayDates: ["2026-12-25"], closedDates: ["2026-12-25"] };
-    target.policy = { ...target.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY",
+    target.policy = { ...target.policy,
       holidayDates: ["2027-01-01"], paidHolidayDates: ["2027-01-01"], closedDates: ["2027-01-01"] };
     const newRegimeDays = visibleDates(source).filter(date => date >= "2026-12-13");
     if (hasWorkbookDates) source.scheduleWorkbookDates = newRegimeDays;

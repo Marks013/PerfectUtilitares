@@ -11,6 +11,8 @@ import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoCatalogSyncRequest
 import { allocateInitialCatalog, appendCatalogEntries, clockMinutes, fitsTurnoWorkBlockLimit, markingsFromShift, minutesClock, markingKey, readTurnoClockMarks, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue } from "./domain";
 import type { TurnoSelectionPayload } from "./selection-export";
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
+import { readLatestFpre113Confirmation } from "./payroll-reference-confirmation";
+import { storeTurnoExportCheckpoints, type TurnoIssuedFormat, type TurnoIssueLine } from "./export-checkpoints";
 
 type CatalogRow = {
   code: number;
@@ -357,28 +359,64 @@ export async function turnoCatalogStamp(_actor: EscalaActor, db: Pick<Prisma.Tra
   return createHash("sha256").update(JSON.stringify(rows.map(row => [row.code, ...rowMarkings(row), Boolean(row.archivedAt)]))).digest("hex");
 }
 
+export async function turnoFileReferenceStamp(actor: EscalaActor, db: Pick<Prisma.TransactionClient,
+  "globalShiftCatalogEntry" | "escalaPayrollShiftReference" | "escalaWorkforce"> = prisma) {
+  const [catalog, payroll, workforce] = await Promise.all([
+    turnoCatalogStamp(actor, db),
+    db.escalaPayrollShiftReference.findMany({ select: { code: true, markings: true, linkOnly: true }, orderBy: { code: "asc" } }),
+    db.escalaWorkforce.findUnique({ where: { tenantId: actor.tenantId }, select: { revision: true } }),
+  ]);
+  return createHash("sha256").update(JSON.stringify([catalog, payroll, workforce?.revision])).digest("hex");
+}
+
 export async function isTurnoCatalogSealed(db: Pick<Prisma.TransactionClient, "globalShiftCatalogSequence"> = prisma) {
   const sequence = await db.globalShiftCatalogSequence.findUnique({ where: { id: "global" }, select: { sealedAt: true } });
   return Boolean(sequence?.sealedAt);
 }
 
-/** Rendering and all manifest checks happen first; the initial file must use selected references. */
-export async function admitTurnoFile(actor: EscalaActor, usedOnly: boolean) {
+type TurnoFileIssue = {
+  format: TurnoIssuedFormat;
+  lines: readonly TurnoIssueLine[];
+  sources: readonly { workspaceId: string; revision: number }[];
+  fpre113Id?: string;
+  referenceStamp: string;
+  usesGlobalCodes: boolean;
+};
+
+/** Recheck the sources and record the delivered rows under the same locks as the first issue. */
+export async function admitTurnoFile(actor: EscalaActor, usedOnly: boolean, issue?: TurnoFileIssue) {
   const check = (sequence: { sealedAt: Date | null; firstIssuedAt: Date | null } | null) => {
     if (!sequence?.sealedAt) throw new EscalaError(409, "TURNO_CATALOG_PREPARATION", "Fixe a numeração ao conferir a seleção da primeira emissão.");
     if (!sequence.firstIssuedAt && !usedOnly) throw new EscalaError(409, "TURNO_INITIAL_USED_ONLY", "A primeira emissão deve conter apenas turnos usados nas escalas selecionadas.");
     return Boolean(sequence.firstIssuedAt);
   };
   const state = { where: { id: "global" }, select: { sealedAt: true, firstIssuedAt: true } } as const;
-  if (check(await prisma.globalShiftCatalogSequence.findUnique(state))) return;
+  if (!issue && check(await prisma.globalShiftCatalogSequence.findUnique(state))) return;
   await prisma.$transaction(async tx => {
     await lockEscalaAccess(tx, actor.tenantId);
     await requireEscalaCapability(actor, "export.integration", undefined, tx);
     await lockGlobalTurnoCatalog(tx);
-    const current = await tx.globalShiftCatalogSequence.findUnique(state);
-    if (check(current) || !current?.sealedAt) return;
-    const firstIssuedAt = new Date(Math.max(Date.now(), current.sealedAt.getTime()));
-    await tx.globalShiftCatalogSequence.updateMany({ where: { id: "global", firstIssuedAt: null }, data: { firstIssuedAt } });
+    if (issue) {
+      const ids = issue.sources.map(source => source.workspaceId);
+      const sources = ids.length ? await tx.escalaWorkspace.findMany({
+        where: { tenantId: actor.tenantId, id: { in: ids } }, select: { id: true, revision: true },
+      }) : [];
+      const fpre113 = await readLatestFpre113Confirmation(actor.tenantId, tx);
+      if (fpre113?.id !== issue.fpre113Id || await turnoFileReferenceStamp(actor, tx) !== issue.referenceStamp || issue.sources.some(source =>
+        !sources.some(row => row.id === source.workspaceId && row.revision === source.revision))) {
+        throw new EscalaError(409, "TURNO_MANIFEST_STALE", "O planejamento ou a referência da folha mudou. Confira a seleção antes de emitir.");
+      }
+    }
+    const emittedAt = new Date();
+    if (!issue || issue.usesGlobalCodes) {
+      const current = await tx.globalShiftCatalogSequence.findUnique(state);
+      if (!check(current) && current?.sealedAt) {
+        const firstIssuedAt = new Date(Math.max(emittedAt.getTime(), current.sealedAt.getTime()));
+        await tx.globalShiftCatalogSequence.updateMany({ where: { id: "global", firstIssuedAt: null }, data: { firstIssuedAt } });
+      }
+    }
+    if (issue) await storeTurnoExportCheckpoints(tx, { tenantId: actor.tenantId, format: issue.format, lines: issue.lines,
+      batchId: randomUUID(), emittedAt });
   });
 }
 

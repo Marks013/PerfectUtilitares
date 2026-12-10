@@ -141,7 +141,9 @@ describe("large but valid operational reports", () => {
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Horarios"]);
     const hours = await readSheet(Buffer.from(bytes), "Horarios");
     expect(hours[3]).toHaveLength(8);
-    expect(hours.slice(4)).toHaveLength(40);
+    expect(hours.slice(4).map(row => Number(row[1])).sort((left, right) => left - right))
+      .toEqual(Array.from({ length: 32 }, (_, index) => index + 1));
+    expect(hours.some(row => typeof row[1] === "string" && /^R\d+$/.test(row[1]))).toBe(false);
     for (const [path, value] of Object.entries(files)) if (/worksheets\/sheet\d+\.xml$/.test(path)) {
       for (const match of strFromU8(value).matchAll(/<row[^>]* ht="([\d.]+)"/g)) expect(Number(match[1])).toBeLessThanOrEqual(409);
     }

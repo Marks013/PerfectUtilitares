@@ -2,7 +2,7 @@
 
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { fpre136ClockPolicy } from "@/lib/escalas/fpre136-clock-policy";
-import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
+import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import { useId } from "react";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { changeGenerationMode } from "./workspace-model";
@@ -22,6 +22,7 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
   const id = useId();
   const mode = input.generationMode ?? "DAYS_AND_HOURS";
   const fixedWeekend = usesFixedWeekendProfile(input);
+  const entryOnly = usesEntryOnlyClockProfile(input);
   const { preserveAll, matchingEmployeeIds } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
   if (preserveAll) return <div className={styles.nextStep}>
     <p role="status"><strong>Horários da Base Global em uso.</strong> O FPRE136 corresponde às {input.defaultWeeklyHours}h do rascunho. A escala usa os horários da Base Global, incluindo os padrões definidos na ficha da equipe.</p>
@@ -31,13 +32,17 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
           onClick={() => { onSelectImportedRest?.(); onChange(changeGenerationMode(input, "REST_ONLY")); }}>Selecionar geração de folgas</button>)}
   </div>;
   const options = [
-    { value: "DAYS_AND_HOURS", label: fixedWeekend ? "Grade e ajuste de entrada" : "Folgas e horários" },
+    { value: "DAYS_AND_HOURS", label: entryOnly ? "Grade e ajuste de entrada" : "Folgas e horários" },
     { value: "REST_ONLY", label: fixedWeekend ? "Grade com folgas fixas" : "Só folgas" },
-    { value: "HOURS_ONLY", label: fixedWeekend ? "Ajustar só a entrada" : "Só horários" },
+    { value: "HOURS_ONLY", label: entryOnly ? "Ajustar só a entrada" : "Só horários" },
   ] as const;
   const branchDescription = {
-    DAYS_AND_HOURS: "Monta a grade com folgas aos sábados e domingos. A sugestão pode ajustar a entrada e mantém o intervalo e a saída.",
-    REST_ONLY: "Monta a grade com folgas aos sábados e domingos e mantém os horários cadastrados.",
+    DAYS_AND_HOURS: fixedWeekend
+      ? "Monta a grade com folgas aos sábados e domingos. A sugestão pode ajustar a entrada e mantém o intervalo e a saída."
+      : "Monta a grade respeitando as folgas fixas de cada colaborador. A sugestão pode ajustar a entrada e mantém o intervalo e a saída.",
+    REST_ONLY: fixedWeekend
+      ? "Monta a grade com folgas aos sábados e domingos e mantém os horários cadastrados."
+      : "Sugere apenas folgas, respeita os dias fixos de cada colaborador e mantém os horários cadastrados.",
     HOURS_ONLY: "Ajusta só a entrada e mantém a saída, o intervalo e os dias já registrados. Sem grade, prepara referências de horário para conferência.",
   };
   const matchingNotice = matchingEmployeeIds.size > 0 && <p className={styles.muted}>Para quem já tem a jornada selecionada no FPRE136, a escala segue o horário da Base Global. A sugestão fica disponível para o restante da equipe.</p>;
@@ -53,7 +58,7 @@ export function GenerationModeOption({ input, disabled, readOnly = false, offici
         <span>{option.label}</span>
       </label>)}
     </div>
-    <p id={id + "-help"} className={styles.muted}>{fixedWeekend ? branchDescription[mode] : mode === "HOURS_ONLY"
+    <p id={id + "-help"} className={styles.muted}>{entryOnly ? branchDescription[mode] : mode === "HOURS_ONLY"
       ? "Ajusta somente os horários. Folgas, afastamentos e dias de trabalho já definidos são mantidos. Sem grade, gera referências de horário para conferir e exportar, sem criar presenças ou folgas."
       : mode === "REST_ONLY"
       ? "Sugere apenas folgas e mantém os horários configurados, sem otimizar entradas e saídas. Quando a regra de 8h/9h está ativa, distribui os dias de 8h e 9h entre os horários permitidos. Horários bloqueados são preservados."

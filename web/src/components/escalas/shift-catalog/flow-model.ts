@@ -6,7 +6,7 @@ import { compileTurnoFlowFilters, TURNO_CATALOG_EXPORT_FORMATS, TURNO_EMPLOYEE_E
 import { effectiveReferenceChoices, indexEmployeeReferenceShifts } from "@/lib/escalas/shift-catalog/reference-choices";
 import { turnoExportPeriodInput, turnoExportRosterAbsenceIds, turnoExportToday } from "@/lib/escalas/shift-catalog/export-period";
 import { hasConflictingWorkedClocks } from "@/lib/escalas/shift-catalog/export-clock-integrity";
-import { clockMinutes, isValidatorIntegrationCode, markingKey, markingsFromShift, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
+import { clockMinutes, isTurnoCatalogFileRow, isValidatorIntegrationCode, markingKey, markingsFromShift, renderTurnoTxt, supportsTurnoVinculos, type TurnoExportFormat } from "@/lib/escalas/shift-catalog/domain";
 import { planPeriod } from "../plan-selector";
 
 export const personKey = (value: { workspaceId: string; employeeId: string }) => JSON.stringify([value.workspaceId, value.employeeId]);
@@ -157,8 +157,9 @@ export function confirmManifest(manifest: TurnoSelectionManifestDto, request: Tu
   }
   const codes = new Set(manifest.rows.map(row => row.code));
   const localRows = manifest.rows.filter(row => !("fromValidator" in row));
+  const definitions = manifest.mode === "CATALOG" ? manifest.rows : manifest.rows.filter(isTurnoCatalogFileRow);
   const omittedCodes = manifest.mode === "CATALOG" ? manifest.omittedCatalogCodes ?? [] : [];
-  if (!Array.isArray(omittedCodes) || manifest.counts.includedCodes !== codes.size || manifest.counts.txt2Lines !== new Set(localRows.map(row => row.code)).size
+  if (!Array.isArray(omittedCodes) || manifest.counts.includedCodes !== codes.size || manifest.counts.txt2Lines !== new Set(definitions.map(row => row.code)).size
     || manifest.counts.omitted !== manifest.omissions.length + omittedCodes.length || manifest.counts.blockers !== manifest.blockers.length) throw new Error("As quantidades da conferência não foram confirmadas.");
   if (manifest.mode === "CATALOG") {
     const represented = [...codes, ...omittedCodes];

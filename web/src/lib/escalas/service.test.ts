@@ -1633,15 +1633,16 @@ describe("Escalas revision service", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  it("replaces a legacy Matriz draft with a signed weekend-fixed proposal and preserves its recorded absence", async () => {
-    const value = { ...input(), branchCode: "01", branchName: "Matriz", generationMode: "DAYS_AND_HOURS" as const };
+  it("saves a signed Matriz proposal with personal rest and preserves its recorded absence under the old policy marker", async () => {
+    const value = { ...generatedInput(), branchCode: "01", branchName: "Matriz", generationMode: "DAYS_AND_HOURS" as const };
+    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
     value.employees[0].weeklyHoursMode = "BRANCH";
     value.employees[0].scheduleMode = "TIMED";
-    const absence = { employeeId: "e1", date: "2026-10-29", kind: "ABSENCE" as const, absenceSource: "MANUAL" as const, locked: true };
+    Object.assign(value.employees[0], { offMode: "FIXED", fixedOffDays: [3, 6] });
+    const absence = { employeeId: "e1", date: "2026-10-30", kind: "ABSENCE" as const, absenceSource: "MANUAL" as const, locked: true };
     const complete = value.assignments.map(day => day.date === absence.date ? absence : day);
     value.assignments = [absence];
     value.policy.holidayRestAllowed = false;
-    value.policy.holidayDates = ["2026-10-31"];
     value.demands = value.demands.filter(day => day.date !== absence.date).map(day => ({ ...day, end: 690 }));
     useCurrent(value);
     let solved = complete;
@@ -1655,7 +1656,8 @@ describe("Escalas revision service", () => {
     });
     const proposal = await generateEscala(actor, "w1", 1);
     expect(proposal.validation.valid).toBe(true);
-    expect(proposal.proposalInput.employees[0].fixedOffDays).toEqual([5, 6]);
+    expect(proposal.proposalInput.employees[0].fixedOffDays).toEqual([3, 6]);
+    expect(proposal.proposalInput.assignments).toContainEqual(expect.objectContaining({ date: "2026-10-31", kind: "WORK" }));
     expect(proposal.proposalInput.assignments).toContainEqual(absence);
     expect(mocks.revision.create).not.toHaveBeenCalled();
     expect(proposal.proposalProof).toEqual(expect.any(String));
@@ -1977,7 +1979,7 @@ describe("Shared operational provenance", () => {
       people: [{ branchCode: "01", dismissedFrom: null, employee }], catalogs: [{ branchCode: "01", shifts: [payroll] }], absences: [] } });
 
     const created = await createEscalaMonth(actor, "01", "2027-01");
-    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: "PUBLISHED", clocks: 1 });
+    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: "PUBLISHED", clocks: 1, fixedRest: 1 });
     const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
     expect(saved.policy.compensationAuthorized).toBe(false);
     expect(saved.policy.allowSingleRestDec2026Transition).toBeUndefined();

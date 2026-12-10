@@ -215,10 +215,12 @@ describe("round trip do XLSX de planejamento", () => {
       expect.objectContaining({ code: "VARIABLE_REST_PATTERN_FIXED" }));
   });
 
-  it("mantém a preferência de uma folga fixa sem sobrepor a folga do XLSX de mês inteiro", async () => {
-    const saved = fixture("08"), input = newInput("08", "Filial sintética", "2027-02", 42);
+  it.each([["08", "Filial sintética"], ["01", "Matriz"], ["10", "Atacado"]])(
+    "mantém a preferência de uma folga fixa sem sobrepor a folga do XLSX de mês inteiro em %s", async (code, name) => {
+    const saved = fixture(code), input = newInput(code, name, "2027-02", 42);
     saved.input = input;
     input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
+    if (code !== "08") input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
     const [shift] = input.shifts;
     input.employees = [{ ...newEmployee(42, shift.id), id: "person-1", registration: "0001", name: "Pessoa sintética",
       sector: "Caixa", role: "Operador", activeFrom: input.startDate, scheduleMode: "TIMED", offMode: "MIXED", fixedOffDays: [0] }];

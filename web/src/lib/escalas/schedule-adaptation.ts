@@ -3,7 +3,7 @@ import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
 import { reducedClockMinutes } from "./reduced-clock";
-import { usesFixedWeekendProfile } from "./rest-configuration";
+import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import type { EscalaInput } from "./types";
 
 export type ScheduleStrategy = "PRESERVE_START" | "PRESERVE_END" | "BOTH";
@@ -13,7 +13,7 @@ export type ScheduleException = { employeeId: string; registration: string; name
 export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleStrategy, officialFpre136EmployeeIds?: readonly string[]) {
   const { matchingEmployeeIds, preserveAll } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
   if (preserveAll) return { input, exceptions: [] };
-  const entryOnly = usesFixedWeekendProfile(input);
+  const entryOnly = usesEntryOnlyClockProfile(input);
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const exceptions: ScheduleException[] = [];
   const preservedShiftIds = new Set<string>();

@@ -5,7 +5,7 @@ import { fitProposalToClosing, fitsStoreClosing, storeClosingMinutes } from "./s
 import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { effectiveScheduleMode, hasFpre136FortyHourWeek, withFpre136FortyHourWeek } from "./fpre136-schedule";
-import { FIXED_WEEKEND_STANDARD_MARKS, usesFixedWeekendProfile, usesFixedWeekendStandardClock } from "./rest-configuration";
+import { FIXED_WEEKEND_STANDARD_MARKS, usesEntryOnlyClockProfile, usesFixedWeekendStandardClock } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaShift, WeeklyHours } from "./types";
 
 import { selectMonthlyClockReferences, type MonthlyClockChoice } from "./monthly-clock-selection";
@@ -388,7 +388,7 @@ export function prepareRoster(input: EscalaInput, hours: WeeklyHours, missingSch
   const administrativeIds = new Set(input.employees.filter(person => isAdministrativeEscalaSector(person.sector)).map(person => person.id));
   if (input.assignments.some(assignment => assignment.locked && !administrativeIds.has(assignment.employeeId))) throw new Error("A proposta tem dias bloqueados. Preserve a revisão ou peça a um aprovador para desbloquear antes de reaplicar a configuração em lote.");
   const closing = storeClosingMinutes(input);
-  const entryOnly = usesFixedWeekendProfile(input);
+  const entryOnly = usesEntryOnlyClockProfile(input);
   const { matchingEmployeeIds } = fpre136ClockPolicy(input, hours === input.defaultWeeklyHours ? officialFpre136EmployeeIds : undefined);
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const register = (shift: EscalaShift) => {

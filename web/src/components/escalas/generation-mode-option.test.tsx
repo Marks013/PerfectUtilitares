@@ -47,9 +47,9 @@ describe("calculation scope choice", () => {
     const full = renderToStaticMarkup(<GenerationModeOption input={input} disabled={false} onChange={onChange} />);
     expect(full).toMatch(/<input(?=[^>]*value="DAYS_AND_HOURS")(?=[^>]*checked="")[^>]*>/);
     expect(full).toContain("Grade e ajuste de entrada");
-    expect(full).toContain("Grade com folgas fixas");
+    expect(full).toContain("Só folgas");
     expect(full).toContain("Ajustar só a entrada");
-    expect(full).toContain("folgas aos sábados e domingos");
+    expect(full).toContain("folgas fixas de cada colaborador");
     const hours = renderToStaticMarkup(<GenerationModeOption input={changeGenerationMode(input, "HOURS_ONLY")} disabled={false} onChange={onChange} />);
     expect(hours).toContain("mantém a saída, o intervalo e os dias já registrados");
     expect(onChange).not.toHaveBeenCalled();

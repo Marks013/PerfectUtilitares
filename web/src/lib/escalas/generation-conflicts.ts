@@ -4,6 +4,7 @@ import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinute
 import { assignmentKey } from "./manual-absence";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
 import { isPreservedImportedPartialClock } from "./reduced-clock";
+import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaGenerationConflict, EscalaInput } from "./types";
 import { trainingCoverageLookup } from "./training-coverage";
 type EscalaDemand = EscalaInput["demands"][number];
@@ -13,17 +14,19 @@ const duration = (minutes: number) => Math.floor(minutes / 60) + "h" + String(mi
 const displayDate = (date: string) => date.split("-").reverse().join("/");
 
 function requiredPartialMealConflicts(input: EscalaInput): EscalaGenerationConflict[] {
-  if (input.generationMode !== "REST_ONLY" || input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY"
+  if (input.generationMode !== "REST_ONLY" || !usesEntryOnlyClockProfile(input)
     || minimumMealMinutes(input.policy, 360, input.simulation) === 0) return [];
   const unavailable = new Set([...input.policy.closedDates, ...input.policy.holidayDates, ...(input.policy.paidHolidayDates ?? [])]);
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day]));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
-  const weekdays = operationalDates(input).filter(day => dayOfWeek(day) < 5 && !unavailable.has(day));
+  const fixedWeekend = usesFixedWeekendProfile(input);
+  const candidates = operationalDates(input).filter(day => (!fixedWeekend || dayOfWeek(day) < 5) && !unavailable.has(day));
   return input.employees.flatMap(person => {
     if (!isEscalaPlanningParticipant(person)) return [];
     const fixed = shifts.get(person.fixedImportedShiftId ?? "");
-    const date = weekdays.find(date => {
+    const date = candidates.find(date => {
       if (date < person.activeFrom || person.activeUntil && date > person.activeUntil) return false;
+      if (person.fixedOffDays.includes(dayOfWeek(date))) return false;
       const day = saved.get(`${person.id}\0${date}`);
       if (day?.kind === "ABSENCE" || day?.kind === "HOLIDAY" || day?.locked && day.kind !== "WORK") return false;
       const chosen = shifts.get(person.manualShiftByDate?.[date] ?? (day?.locked ? day.shiftId : undefined) ?? fixed?.id ?? "");
@@ -46,7 +49,7 @@ export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerat
   for (const date of [...new Set(policy.holidayDates)].sort()) {
     if (date < input.startDate || date > input.endDate || closed.has(date) || workbookHistory.has(date)) continue;
     const weekday = dayOfWeek(date);
-    if (weekday === 6 || (weekday === 5 && policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY")) continue;
+    if (weekday === 6 || (weekday === 5 && usesFixedWeekendProfile(input))) continue;
     for (const person of input.employees) {
       if (!isEscalaPlanningParticipant(person) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
         || !person.fixedOffDays.includes(weekday) || unavailable.has(`${person.id}\0${date}`)) continue;

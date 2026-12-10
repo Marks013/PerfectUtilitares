@@ -18,7 +18,19 @@ export function hasFixedWeekendBranch(input: Pick<EscalaInput, "branchCode" | "b
 }
 
 export function usesFixedWeekendProfile(input: Pick<EscalaInput, "branchCode" | "branchName" | "policy">): boolean {
+  return input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" && !hasFixedWeekendBranch(input);
+}
+
+/** The suggested clock and the personal rest settings are independent in Matriz and Atacado. */
+export function usesEntryOnlyClockProfile(input: Pick<EscalaInput, "branchCode" | "branchName" | "policy">): boolean {
   return input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" || hasFixedWeekendBranch(input);
+}
+
+/** Keep stored policy/approval hashes unchanged; only the solver's rest context loses the legacy preset. */
+export function workerRestPolicy(input: Pick<EscalaInput, "branchCode" | "branchName" | "policy">): EscalaInput["policy"] {
+  if (!hasFixedWeekendBranch(input) || !input.policy.planningProfile) return input.policy;
+  const { planningProfile: _legacy, ...policy } = input.policy;
+  return policy;
 }
 
 export const FIXED_WEEKEND_STANDARD_MARKS = ["07:36", "11:30", "13:30", "18:00"] as const;
@@ -29,14 +41,9 @@ export function usesFixedWeekendStandardClock(input: Pick<EscalaInput, "branchCo
   return mode === "TIMED" || mode === undefined && Boolean((person.manualShiftBaseIds ?? person.shiftIds).length);
 }
 
-export function withBranchPlanningDefaults(input: EscalaInput): EscalaInput {
-  if (input.policy.planningProfile || !hasFixedWeekendBranch(input)) return input;
-  return { ...input, coverageBasis: undefined, policy: { ...input.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY" } };
-}
-
 /** Apply the branch rule to the proposal's employee settings, never to stored assignments. */
 export function applyFixedWeekendProfile(input: EscalaInput): EscalaInput {
-  if (input.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY") return input;
+  if (!usesFixedWeekendProfile(input)) return input;
   return { ...input, employees: input.employees.map(person => isEscalaPlanningParticipant(person)
     ? withFixedRestSlots(person, [{ enabled: true, weekday: 5 }, { enabled: true, weekday: 6 }])
     : person) };
@@ -73,7 +80,7 @@ export function applyBranchRestCalendar(input: EscalaInput): EscalaInput {
 
 export function variableRestGroups(input: EscalaInput, person: EscalaEmployee,
   baseline: readonly EscalaAssignment[] = input.assignments, protectedDays?: ReadonlySet<string>): string[][][] {
-  if (input.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY" || (input.restRulesVersion ?? 1) < 3 || input.generationMode === "HOURS_ONLY"
+  if (usesFixedWeekendProfile(input) || (input.restRulesVersion ?? 1) < 3 || input.generationMode === "HOURS_ONLY"
     || person.planningEnabled === false || person.offMode === "FIXED" || person.offPattern === "CONSECUTIVE") return [];
   const records = new Map(baseline.filter(item => item.employeeId === person.id).map(item => [item.date, item]));
   const holidays = new Set([...input.policy.holidayDates, ...(input.policy.paidHolidayDates ?? [])]);

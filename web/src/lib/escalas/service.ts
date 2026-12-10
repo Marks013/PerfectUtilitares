@@ -216,7 +216,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       startDate: input.startDate, endDate: input.endDate, ...(projection ? { workforceState: projection.state } : {}),
     } });
     const inherited = await inheritMonthlyDraft(tx, actor, await planningContext(actor, created.id, input, tx), previous,
-      applicableApproval, creationContext, Boolean(scopedMonth), actor.admin && !approvedPolicyVersionId && !origin);
+      applicableApproval, creationContext, Boolean(scopedMonth));
     input = parseEscalaInput(inherited.input);
     assertNoTrainingOnCreation(input);
     if (base) {

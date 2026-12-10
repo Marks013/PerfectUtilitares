@@ -6,6 +6,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { hasLegacyReducedExclusion } from "./eligibility";
 import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
 import { escalaAbsenceReasons } from "./types";
+import { PAYROLL_REFERENCE_MAX_CODE } from "./shift-catalog/domain";
 
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 const identifier = z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u, "Identificador inválido");
@@ -64,7 +65,7 @@ const shift = z.strictObject({
 });
 
 const manualShiftOverride = z.strictObject({
-  catalogCode: z.union([z.number().int().min(1500).max(2_000_000_000), z.number().int().min(1).max(1299)]).nullable(), shiftId: identifier,
+  catalogCode: z.union([z.number().int().min(1500).max(2_000_000_000), z.number().int().min(1).max(PAYROLL_REFERENCE_MAX_CODE)]).nullable(), shiftId: identifier,
   markings: z.tuple([z.string().max(5), z.string().max(5), z.string().max(5), z.string().max(5)]), effectiveFrom: date, effectiveUntil: date,
   continues: z.literal(true).optional(),
 }).superRefine((value, context) => {

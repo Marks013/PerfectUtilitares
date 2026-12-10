@@ -18,13 +18,14 @@ import { CATALOG_MAINTENANCE_OPERATIONS } from "@/lib/escalas/shift-catalog/cata
 import { applyPayrollReferencesCommand, previewPayrollReferencesCommand } from "@/lib/escalas/shift-catalog/payroll-reference-contracts";
 import { applyPayrollReferences, previewPayrollReferences } from "@/lib/escalas/shift-catalog/payroll-reference-copy";
 import { applyTurnoSwap, previewTurnoSwap } from "@/lib/escalas/shift-catalog/swap";
+import { PAYROLL_REFERENCE_MAX_CODE } from "@/lib/escalas/shift-catalog/domain";
 
 export const runtime = "nodejs";
 const id = z.string().min(1).max(100);
 const revision = z.number().int().min(1).max(2_000_000_000);
 const clockDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const catalogCode = z.number().int().min(1500).max(2_000_000_000);
-const assignableCode = z.union([catalogCode, z.number().int().min(1).max(1299)]);
+const assignableCode = z.union([catalogCode, z.number().int().min(1).max(PAYROLL_REFERENCE_MAX_CODE)]);
 const clock = z.string().length(5);
 const createCatalog = z.object({ action: z.literal("CREATE_CATALOG"), markings: z.tuple([clock, clock, clock, clock]) }).strict();
 const changeCatalog = z.object({ action: z.literal("SET_CATALOG_ARCHIVED"), code: catalogCode, archived: z.boolean(), confirm: z.literal(true) }).strict();
@@ -109,8 +110,8 @@ export async function POST(request: Request) {
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-turnos-write", limit: 20, windowMs: 60_000 });
     if (limited) return limited;
     const data = parsed.data;
-    if (data.action === "PREVIEW_PAYROLL_REFERENCES") return escalaJson(await previewPayrollReferences(guard.actor, data.supplements, data.includeValidator));
-    if (data.action === "APPLY_PAYROLL_REFERENCES") return escalaJson(await applyPayrollReferences(guard.actor, data.supplements, data.includeValidator, data.previewId));
+    if (data.action === "PREVIEW_PAYROLL_REFERENCES") return escalaJson(await previewPayrollReferences(guard.actor, data.supplements, data.includeValidator, data.fpre113));
+    if (data.action === "APPLY_PAYROLL_REFERENCES") return escalaJson(await applyPayrollReferences(guard.actor, data.supplements, data.includeValidator, data.previewId, data.fpre113));
     if (data.action === "CREATE_CATALOG") return escalaJson(await createTurnoCatalogEntry(guard.actor, data.markings), 201);
     if (data.action === "SET_CATALOG_ARCHIVED") return escalaJson(await setTurnoCatalogArchived(guard.actor, data.code, data.archived));
     if (data.action === "PREVIEW_CATALOG_MAINTENANCE" || data.action === "APPLY_CATALOG_MAINTENANCE") {

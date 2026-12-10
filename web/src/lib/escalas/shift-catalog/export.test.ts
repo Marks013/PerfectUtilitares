@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   payload: null as unknown,
   getEscala: vi.fn(),
   catalogFind: vi.fn(),
+  fpre113: vi.fn(),
   validator: vi.fn(),
   store: vi.fn(),
   read: vi.fn(),
@@ -15,13 +16,15 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { globalShiftCatalogEntry: { findMany: state.catalogFind },
   escalaPayrollShiftReference: { findMany: state.validator },
+  auditLog: { findFirst: state.fpre113 },
   user: { findFirst: state.user }, escalaModuleAccessPolicy: { findUnique: state.policy }, escalaWorkforce: { findUnique: state.workforce } } }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: async () => ({ ok: true, actor: { userId: "u1", tenantId: "t1", admin: true } }) }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 vi.mock("../service", () => ({ getEscala: state.getEscala }));
 vi.mock("./catalog", () => ({ storeTurnoManifest: state.store, readTurnoManifest: state.read,
-  turnoCatalogStamp: async () => "catalog-stamp", isTurnoCatalogSealed: state.sealed, admitTurnoFile: state.admit }));
+  turnoCatalogStamp: async () => "catalog-stamp", turnoFileReferenceStamp: async () => "reference-stamp",
+  isTurnoCatalogSealed: state.sealed, admitTurnoFile: state.admit }));
 
 const actor = { userId: "u1", tenantId: "t1", admin: true };
 function workspace(revision = 3): EscalaWorkspace {
@@ -51,6 +54,7 @@ const selections = [{ workspaceId: "w1", revision: 3, employees: [{ employeeId: 
 beforeEach(() => {
   vi.clearAllMocks();
   state.payload = null;
+  state.fpre113.mockResolvedValue(null);
   state.sealed.mockResolvedValue(true);
   state.admit.mockResolvedValue(undefined);
   state.user.mockResolvedValue({ id: "u1", tenantId: "t1", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
@@ -134,6 +138,32 @@ describe("turn TXT manifest", () => {
     state.validator.mockResolvedValue([]);
     await expect(downloadTurnoExport(actor, manifest.manifestId, "TXT2", true)).rejects.toMatchObject({ code: "TURNO_MANIFEST_STALE" });
   });
+  it("delivers and records only the unconfirmed catalog code in the legacy TXT2", async () => {
+    const source = workspace();
+    source.input.shifts.push({ id: "s2", name: "Outra jornada", segments: [
+      { start: 420, end: 660, kind: "WORK" }, { start: 660, end: 720, kind: "BREAK" },
+      { start: 720, end: 960, kind: "WORK" },
+    ] });
+    source.input.employees[0].shiftIds = ["s2"];
+    state.getEscala.mockResolvedValue(source);
+    state.catalogFind.mockResolvedValue([
+      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 840, secondOut: 1104 },
+      { code: 1501, firstIn: 420, firstOut: 660, secondIn: 720, secondOut: 960 },
+    ]);
+    state.fpre113.mockResolvedValue({ id: "fpre113-1", metadata: {
+      confirmedCodes: [1500], confirmedMarkings: { 1500: "08:00 12:00 14:00 18:24" },
+    } });
+    const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections: [{
+      ...selections[0], employees: [{ ...selections[0].employees[0], localShiftId: "s2" }, selections[0].employees[1]],
+    }] });
+    const response = await GET(new Request(`http://localhost/api/escalas/turnos/export?manifestId=${manifest.manifestId}&format=TXT2`));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("1501,07:00 11:00 12:00 16:00,07:00,11:00,12:00,16:00\r\n");
+    expect(state.admit).toHaveBeenCalledWith(expect.objectContaining(actor), true, expect.objectContaining({
+      format: "CADASTRO", fpre113Id: "fpre113-1", lines: [expect.objectContaining({ subject: "1501" })],
+    }));
+  });
+
   it("refuses a download that starts before finalization without rebuilding rows", async () => {
     const manifest = await createTurnoExportManifest(actor, { month: 12, year: 2026, selections });
     state.getEscala.mockClear();

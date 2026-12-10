@@ -1,6 +1,7 @@
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { describe, expect, it, vi } from "vitest";
 import { dateRange, dayOfWeek } from "./dates";
+import { withFixedRestSlots } from "./fixed-rest";
 import { prepareGeneration } from "./generation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { planningPeriodForMonth } from "./planning-calendar";
@@ -211,7 +212,7 @@ describe("observed monthly draft inheritance", () => {
     const options = { officialFpre136EmployeeIds: [person.id] };
     expect(() => prepareGeneration(target, options)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
     const recovered = inheritObservedMonthlySetup(target, source);
-    expect(recovered.inherited).toEqual({ clocks: 1, fixedRest: 0, restPreferences: 0 });
+    expect(recovered.inherited).toEqual({ clocks: 1, fixedRest: 1, restPreferences: 0 });
     expect(recovered.input.assignments).toEqual(target.assignments);
     const prepared = prepareGeneration(recovered.input, options).input;
     expect(prepared.employees[0].fixedOffDays).toEqual([5, 6]);
@@ -224,13 +225,27 @@ describe("observed monthly draft inheritance", () => {
       expect.objectContaining({ code: "COMPENSATION_REQUIRED", severity: "WARNING" }),
       expect.objectContaining({ code: "COLLECTIVE_AGREEMENT_REQUIRED", severity: "WARNING" }),
     ]));
-    expect(inheritObservedMonthlySetup(target, source, () => false).input).toBe(target);
+    expect(inheritObservedMonthlySetup(target, source, () => false).inherited).toEqual({ clocks: 0, fixedRest: 1, restPreferences: 0 });
     const changed = { ...target, employees: [{ ...target.employees[0], sourceSchedule: { ...basis, code: "8888" } }] };
-    expect(inheritObservedMonthlySetup(changed, source).input).toBe(changed);
+    expect(inheritObservedMonthlySetup(changed, source).input.employees[0].fixedImportedShiftId).toBe(payroll.id);
     const differentLunch = { ...stored, segments: [
       { start: 456, end: 720, kind: "WORK" as const }, { start: 720, end: 840, kind: "BREAK" as const },
       { start: 840, end: 1080, kind: "WORK" as const },
     ] };
-    expect(inheritObservedMonthlySetup(target, { ...source, shifts: [differentLunch] }).input).toBe(target);
+    expect(inheritObservedMonthlySetup(target, { ...source, shifts: [differentLunch] }).inherited.clocks).toBe(0);
+  });
+
+  it.each([["01", "Matriz"], ["10", "Atacado"]])("carries changed and disabled personal slots from the old policy in %s", (code, name) => {
+    const { source, target, old } = setup();
+    Object.assign(source, { branchCode: code, branchName: name });
+    Object.assign(target, { branchCode: code, branchName: name });
+    source.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    for (const enabled of [true, false]) {
+      source.employees = [withFixedRestSlots(old, [{ enabled, weekday: 1 }, { enabled: false, weekday: 6 }])];
+      const result = inheritObservedMonthlySetup(target, source);
+      expect(result.input.employees[0].fixedOffDays).toEqual(enabled ? [1] : []);
+      expect(result.input.employees[0].fixedRestSlots).toEqual(source.employees[0].fixedRestSlots);
+      expect(result.input.assignments).toBe(target.assignments);
+    }
   });
 });

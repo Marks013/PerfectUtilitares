@@ -21,8 +21,11 @@ export type TurnoTxtRow = {
   markings: TurnoClockMarks;
   fromValidator?: true;
   validatorCodeText?: string;
+  catalogConfirmed?: true;
 };
-export const isValidatorIntegrationCode = (code: number): boolean => Number.isInteger(code) && code > 0 && code < 1300;
+export const PAYROLL_REFERENCE_MAX_CODE = 1499;
+export const isValidatorIntegrationCode = (code: number): boolean =>
+  Number.isInteger(code) && code > 0 && code <= PAYROLL_REFERENCE_MAX_CODE;
 
 export const TURNO_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
 export type TurnoExportFormat = typeof TURNO_EXPORT_FORMATS[number];
@@ -185,12 +188,15 @@ export function compareTurnoEmployeeRows(
   return compareLiteral(left.branchCode ?? "", right.branchCode ?? "") || compareLiteral(left.registration, right.registration);
 }
 
+export function isTurnoCatalogFileRow(row: Pick<TurnoTxtRow, "fromValidator" | "catalogConfirmed">): boolean {
+  return !row.fromValidator && !row.catalogConfirmed;
+}
+
 export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTxtRow[]): Uint8Array {
-  const eligible = format === "VINCULOS" ? rows : rows.filter(row => !row.fromValidator);
   let lines: string[];
   switch (format) {
     case "TXT1":
-      lines = eligible.map(row => [row.registration, ...row.markings].map(csvField).join(","));
+      lines = rows.filter(row => !row.fromValidator).map(row => [row.registration, ...row.markings].map(csvField).join(","));
       break;
     case "VINCULOS":
       if (!supportsTurnoVinculos(rows)) return new Uint8Array();
@@ -199,7 +205,7 @@ export function renderTurnoTxt(format: TurnoExportFormat, rows: readonly TurnoTx
       break;
     case "TXT2":
     case "CADASTRO": {
-      const definitions = [...new Map(eligible.map(row => [row.code, row])).values()].sort((left, right) => left.code - right.code);
+      const definitions = [...new Map(rows.filter(isTurnoCatalogFileRow).map(row => [row.code, row])).values()].sort((left, right) => left.code - right.code);
       lines = definitions.map(row => {
         const fields = [String(row.code), row.markings.join(" "), ...row.markings];
         return format === "CADASTRO" ? fields.join(";") : fields.map(csvField).join(",");

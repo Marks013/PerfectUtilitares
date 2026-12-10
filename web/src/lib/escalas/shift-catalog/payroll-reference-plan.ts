@@ -1,6 +1,6 @@
 import type { TurnoClockMarks } from "./contracts";
 import { isValidatorIntegrationCode, readTurnoClockMarks } from "./domain";
-import type { PayrollReferencePreview, PayrollReferenceRow } from "./payroll-reference-contracts";
+import type { PayrollReferencePreview, PayrollReferenceRow, PayrollReferenceSupplement } from "./payroll-reference-contracts";
 
 function readPayrollReferenceMarks(value: string): TurnoClockMarks | null {
   const normalized = value.trim().replace(/\s+/g, " ");
@@ -40,8 +40,8 @@ export function planPayrollReferences(candidates: readonly Candidate[], existing
     addIdentity(code, markings);
     const identity = `${code}:${markings}`;
     const current = valid.get(identity);
-    if (!current || raw.source === "VALIDATOR_COPY" && current.source !== raw.source) {
-      valid.set(identity, { code, markings, source: raw.source, linkOnly: ownedMarkings.has(markings) && raw.source === "VALIDATOR_COPY" });
+    if (!current || raw.source !== "ADMIN_CONFIRMED" && current.source === "ADMIN_CONFIRMED") {
+      valid.set(identity, { code, markings, source: raw.source, linkOnly: ownedMarkings.has(markings) && raw.source !== "ADMIN_CONFIRMED" });
     }
   }
   const additions: PayrollReferenceRow[] = [];
@@ -57,4 +57,32 @@ export function planPayrollReferences(candidates: readonly Candidate[], existing
   rejected.sort((a, b) => a.code.localeCompare(b.code) || a.markings.localeCompare(b.markings) || a.reason.localeCompare(b.reason));
   const uniqueRejected = [...new Map(rejected.map(row => [JSON.stringify(row), row])).values()];
   return { additions, existing: existing.length, rejected: uniqueRejected };
+}
+
+/** Entries already owned by Escalas can confirm an exact external code. They never enter the legacy registry. */
+export function planFpre113References(candidates: readonly PayrollReferenceSupplement[], existing: readonly PayrollReferenceRow[],
+  escalaClocks: ReadonlyMap<number, string>): Decision & { confirmedEscalaCodes: number[] } {
+  const result = planPayrollReferences(candidates.filter(row => !(Number(row.code) >= 1500))
+    .map(row => ({ ...row, source: "FPRE113" })), existing, new Set(escalaClocks.values()));
+  const confirmations = new Set<number>();
+  const conflicted = new Set<number>();
+  const rejected = new Map(result.rejected.map(row => [JSON.stringify(row), row]));
+  for (const row of candidates) {
+    const code = Number(row.code);
+    if (!(code >= 1500)) continue;
+    const markings = readPayrollReferenceMarks(row.markings)?.join(" ");
+    const known = escalaClocks.get(code);
+    if (markings && /^[0-9]{1,10}$/.test(row.code) && Number.isInteger(code) && known === markings) {
+      confirmations.add(code);
+      continue;
+    }
+    conflicted.add(code);
+    const reason = !markings ? "INVALID_CLOCK"
+      : !/^[0-9]{1,10}$/.test(row.code) || code > 2_147_483_647 || !Number.isInteger(code) ? "INVALID_CODE"
+      : known === undefined ? "ESCALAS_CODE_UNKNOWN" : "CODE_CONFLICT";
+    const issue = { code: row.code.slice(0, 64), markings: row.markings.slice(0, 64), reason } as const;
+    rejected.set(JSON.stringify(issue), issue);
+  }
+  return { ...result, rejected: [...rejected.values()].sort((a, b) => a.code.localeCompare(b.code) || a.markings.localeCompare(b.markings)),
+    confirmedEscalaCodes: [...confirmations].filter(code => !conflicted.has(code)).sort((a, b) => a - b) };
 }

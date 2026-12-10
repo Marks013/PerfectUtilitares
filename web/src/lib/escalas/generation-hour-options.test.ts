@@ -97,7 +97,7 @@ describe("stable endpoint selection in clock generation", () => {
     const result = prepareGeneration(input).input;
     const shift = result.shifts.find(shift => shift.id === result.employees[0].fixedImportedShiftId);
     expect(shift).toMatchObject({ id: "padrao-registrado", segments: standardSegments });
-    expect(result.employees[0].fixedOffDays).toEqual([5, 6]);
+    expect(result.employees[0].fixedOffDays).toEqual(input.employees[0].fixedOffDays);
     expect(result.employees[0].sourceSchedule).toEqual(input.employees[0].sourceSchedule);
     expect(result.employees[1]).toMatchObject({ scheduleMode: "UNTIMED", shiftIds: [] });
     expect(result.employees[2]).toMatchObject({ weeklyHoursMode: "INDIVIDUAL", weeklyHours: 40, shiftIds: ["source"] });
@@ -126,7 +126,7 @@ describe("stable endpoint selection in clock generation", () => {
 
     const prepared = prepareGeneration(input).input;
 
-    expect(prepared.employees[0]).toMatchObject({ fixedOffDays: [5, 6], fixedImportedShiftId: id });
+    expect(prepared.employees[0]).toMatchObject({ fixedOffDays: input.employees[0].fixedOffDays, fixedImportedShiftId: id });
     expect(prepared.shifts.find(shift => shift.id === id)?.segments).toEqual(selected.segments);
   });
 

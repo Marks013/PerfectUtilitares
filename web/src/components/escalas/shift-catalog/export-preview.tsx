@@ -60,8 +60,8 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
     <h3 className={styles.sectionTitle}>Confira antes de preparar o arquivo</h3>
     <p>{totals.join(" · ")}.</p>
     {manifest.mode === "EMPLOYEES" && <p className={styles.muted}>
-      Só as alterações em relação ao horário importado da folha entram no arquivo. Se houver horário novo, importe Cadastro antes de Vínculos.
-      O TXT de Vínculos não informa a data de início.
+      O TXT de vínculos inclui mudanças em relação à folha. Preparar o TXT registra o lote. Você pode baixá-lo novamente enquanto a folha informar o horário anterior.
+      Para horários novos, importe Cadastro antes de Vínculos. O TXT de Vínculos não informa a data de início.
     </p>}
     {manifest.counts.omitted > 0 && <p>Seleção parcial: nem todos os itens escolhidos entrarão no arquivo.</p>}
     {validatorLinks > 0 && <p>{count(validatorLinks, "vínculo reutiliza", "vínculos reutilizam")} códigos da folha já registrados em Escalas. Eles saem apenas em “Baixar vínculos por matrícula”.</p>}
@@ -71,20 +71,23 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
       tabIndex={0} aria-label={manifest.mode === "EMPLOYEES" ? "Alterados: linhas que entrarão no arquivo" : "Linhas conferidas para os arquivos"}>
       <table>
         <thead><tr>{manifest.mode === "EMPLOYEES" && <th scope="col" className={local.previewPerson}>Matrícula / pessoa</th>}
-          <th scope="col" className={local.previewCode}>Código</th><th scope="col">Horário</th></tr></thead>
+          <th scope="col" className={local.previewCode}>Código</th><th scope="col">Horário</th><th scope="col">Desde a última emissão</th></tr></thead>
         <tbody>{manifest.rows.map(row => <tr key={"employeeId" in row ? personKey(row) : String(row.code)}>
           {manifest.mode === "EMPLOYEES" && "employeeId" in row && <td><span className={local.previewNumber}>{row.registration}</span>
             <span className={local.previewName}>{names.get(personKey(row)) ?? row.employeeId}</span></td>}
           <td className={local.previewNumber}>{row.validatorCodeText ?? row.code}</td>
           <td className={local.previewNumber}>{row.markings.join(" / ")}{"previous" in row && row.previous &&
             <div className={`${styles.muted} ${local.previewPrevious}`}>Na folha: {row.previous.code} · {row.previous.clocks.map(clock => clock.join(" / ")).join("; ")}</div>}</td>
+          <td>{row.lastIssue?.status === "CHANGED" ? "Alterado desde o último lote" : row.lastIssue ? "Igual ao último lote" : "Sem emissão registrada"}
+            {"catalogConfirmed" in row && row.catalogConfirmed && <div className={styles.muted}>Horário confirmado no FPRE113</div>}</td>
         </tr>)}</tbody>
       </table>
     </section>}
     {unchanged.length > 0 && <details className={styles.disclosure}>
       <summary className={styles.disclosureTrigger}>Sem mudança · {count(unchanged.length, "pessoa", "pessoas")}</summary>
       <p className={styles.muted}>Esses vínculos já correspondem à referência importada e ficam fora do TXT.</p>
-      <ul>{unchanged.map(item => <li key={personKey(item)}>{item.registration} · {names.get(personKey(item)) ?? item.employeeId} · código {item.code}</li>)}</ul>
+      <ul>{unchanged.map(item => <li key={personKey(item)}>{item.registration} · {names.get(personKey(item)) ?? item.employeeId} · código {item.code}
+        {item.lastIssue?.status === "CHANGED" && " · O último lote indicava outro horário"}</li>)}</ul>
     </details>}
     {!manifest.rows.length && unchanged.length > 0 && !manifest.omissions.length && !manifest.blockers.length && <p role="status">Não há alterações para exportar.</p>}
     {omissionsByReason.size > 0 && <div><h4>Pendências: pessoas que não entrarão no arquivo</h4>{[...omissionsByReason].map(([reason, items]) =>
