@@ -37,7 +37,7 @@ import { assertManualCatalogSelections, excludeConfirmedImportAbsences, importAb
 import { draftManualRosterEdits } from "./manual-roster-edit";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { assertNoNewManualHolidayRest } from "./holiday-rest";
-import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees } from "./closed-holiday-assignments";
+import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees, missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { isLegacyWorkbookDate } from "./labor-rules";
 import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, readPayrollCalendars, findMonthlyApproval } from "./monthly-creation.server";
@@ -216,7 +216,8 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
     } });
     const inherited = await inheritMonthlyDraft(tx, actor, await planningContext(actor, created.id, input, tx), previous,
       applicableApproval, creationContext, Boolean(scopedMonth));
-    input = parseEscalaInput(inherited.input);
+    const holidays = scopedMonth ? missingClosedHolidayAssignments(inherited.input) : [];
+    input = parseEscalaInput(holidays.length ? { ...inherited.input, assignments: [...inherited.input.assignments, ...holidays] } : inherited.input);
     assertNoTrainingOnCreation(input);
     if (base) {
       const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);

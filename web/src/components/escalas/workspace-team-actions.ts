@@ -20,7 +20,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
   run: (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>) => Promise<void>;
   flushDraft: () => Promise<Revision | null>;
   acceptWorkspace: (value: EscalaWorkspace) => void;
-  acceptOpenedWorkspace: (value: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) => Promise<void>;
+  acceptOpenedWorkspace: (value: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) => Promise<boolean>;
   setNotice: (message: string) => void;
 }) {
   function createApproved(approvedPolicyVersionId: string) {
@@ -40,13 +40,10 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     void run("Abrindo o planejamento da filial…", async (signal, isCurrent) => {
       const saved = await operationalCommand({ action: "CREATE_MONTH", branchCode, month, ...options }, signal);
       if (!isCurrent()) return;
+      if (await acceptOpenedWorkspace(saved, signal, isCurrent) || !isCurrent()) return;
       if ("openedExisting" in saved && saved.openedExisting === true) {
-        await acceptOpenedWorkspace(saved, signal, isCurrent);
-        if (isCurrent()) setNotice("Planejamento existente aberto na última revisão salva.");
-        return;
-      }
-      acceptWorkspace(saved);
-      if (!saved.canEdit) {
+        setNotice("Planejamento existente aberto na última revisão salva.");
+      } else if (!saved.canEdit) {
         setNotice("Planejamento aberto para consulta. Ainda não há configuração válida para gerar ou publicar.");
       } else if (saved.monthlyInheritance?.status === "READY") {
         setNotice("Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho.");

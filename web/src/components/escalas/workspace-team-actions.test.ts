@@ -14,7 +14,7 @@ function setup(canChangeTeam = false, canCreate = false) {
   let current: typeof target | null = target;
   const flushDraft = vi.fn();
   const acceptWorkspace = vi.fn();
-  const acceptOpenedWorkspace = vi.fn(async () => {});
+  const acceptOpenedWorkspace = vi.fn(async () => false);
   const setNotice = vi.fn();
   const shiftTarget = vi.fn<() => EscalaWorkspace | null>(() => null);
   const run = vi.fn<Parameters<typeof workspaceTeamActions>[0]["run"]>(
@@ -104,7 +104,7 @@ describe("monthly draft creation feedback", () => {
     state.createMonth("06", "2027-01");
     await state.run.mock.results[0].value;
     expect(operationalCommand).toHaveBeenLastCalledWith({ action: "CREATE_MONTH", branchCode: "06", month: "2027-01" }, state.signal);
-    expect(state.acceptWorkspace).toHaveBeenCalledWith(saved);
+    expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function));
     expect(state.setNotice).toHaveBeenCalledWith(notice);
   });
 
@@ -117,6 +117,17 @@ describe("monthly draft creation feedback", () => {
     expect(state.acceptOpenedWorkspace).toHaveBeenCalledWith(saved, state.signal, expect.any(Function));
     expect(state.acceptWorkspace).not.toHaveBeenCalled();
     expect(state.setNotice).toHaveBeenCalledWith("Planejamento existente aberto na última revisão salva.");
+  });
+
+  it("keeps the feedback from automatic preparation instead of replacing it with an opening notice", async () => {
+    const state = setup(false, true);
+    state.acceptOpenedWorkspace.mockResolvedValue(true);
+    const saved = { ...result, openedExisting: true };
+    vi.mocked(operationalCommand).mockResolvedValueOnce(saved);
+    state.createMonth("06", "2027-01");
+    await state.run.mock.results[0].value;
+    expect(state.acceptOpenedWorkspace).toHaveBeenCalledOnce();
+    expect(state.setNotice).not.toHaveBeenCalled();
   });
 });
 

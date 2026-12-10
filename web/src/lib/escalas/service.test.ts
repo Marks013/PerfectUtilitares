@@ -1977,6 +1977,12 @@ describe("Shared operational provenance", () => {
     expect(saved.assignments.filter(day => day.kind === "ABSENCE")).toEqual([
       expect.objectContaining({ date: "2027-01-12", employeeId: person.id }),
     ]);
+    expect(saved.assignments.filter(day => day.date === "2027-01-01")).toEqual([
+      { date: "2027-01-01", employeeId: person.id, kind: "HOLIDAY" },
+    ]);
+    expect(mocks.revision.create).toHaveBeenCalledTimes(1);
+    expect(mocks.revision.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ revision: 1, status: "DRAFT" }) }));
+    expect(created.input.assignments).toEqual(saved.assignments);
     expect(saved.assignments.every(day => day.date.startsWith("2027-01"))).toBe(true);
     expect(saved.assignments.some(day => day.kind === "WORK")).toBe(false);
   });
@@ -2098,9 +2104,9 @@ describe("Shared operational provenance", () => {
     expect(created.input.defaultWeeklyHours).toBe(42);
     expect(created.input.policy.closedDates).toEqual(["2027-01-01"]);
     expect(created.input.policy).not.toHaveProperty("allowSingleRestDec2026Transition");
-    expect(created.input.assignments).toContainEqual({
+    expect(created.input.assignments.filter(day => day.employeeId === "e1" && day.date === "2027-01-01")).toEqual([{
       employeeId: "e1", date: "2027-01-01", kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true,
-    });
+    }]);
     expect(created.input.assignments.some(day => day.date === "2027-01-02" && day.kind === "WORK" && day.monthlyCarry)).toBe(true);
     expect(mocks.createApproval).toHaveBeenCalledWith({ data: expect.objectContaining({
       originWorkspaceId: "dec-draft", originRevision: 8, approvedAt: parent.approvedAt,
