@@ -58,15 +58,19 @@ describe("horário oficial do FPRE136 com a mesma jornada escolhida", () => {
     expect(raw).toEqual(before);
   });
 
-  it("usa as marcações oficiais da Matriz sem trocar por um horário padrão", () => {
-    const raw = official42();
-    raw.branchCode = "01";
-    raw.branchName = "Matriz";
-    const prepared = prepareGeneration(raw, officialWorkforce).input;
-    const fixed = prepared.employees[0].fixedImportedShiftId;
-    expect(prepared.shifts.find(shift => shift.id === fixed)?.segments[0].start).toBe(480);
-    expect(prepared.employees[0].fixedOffDays).toEqual([5, 6]);
-  });
+  it.each([["01", "Matriz"], ["10", "Atacado"]])(
+    "preserva as marcações oficiais e a folga individual sem impor fim de semana na filial %s", (branchCode, branchName) => {
+      const raw = { ...official42(), branchCode, branchName };
+      raw.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+      const before = structuredClone(raw);
+      const prepared = prepareGeneration(raw, officialWorkforce).input;
+      const fixed = prepared.employees[0].fixedImportedShiftId;
+      expect(prepared.shifts.find(shift => shift.id === fixed)?.segments).toEqual([
+        { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 840, kind: "BREAK" }, { start: 840, end: 1104, kind: "WORK" },
+      ]);
+      expect(prepared.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2] });
+      expect(raw).toEqual(before);
+    });
 
   it("bloqueia Só horários na reserva e na preparação quando a base inteira coincide", () => {
     const raw = { ...official42(), generationMode: "HOURS_ONLY" as const };
