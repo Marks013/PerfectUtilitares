@@ -60,7 +60,9 @@ function usableContext(access: Access, context: unknown, expiresAt?: string): co
 function loginError(cause: unknown) {
   if (cause instanceof EscalaRequestError) {
     if (cause.status === 503) return "O serviço de acesso está indisponível agora. Tente novamente; nenhum novo acesso foi confirmado.";
-    if (cause.status === 429) return `Houve muitas tentativas. ${retryAfterInstruction(cause.retryAfterSeconds)}`;
+    if (cause.status === 429) return `${cause.code === "ESCALA_ACCESS_REJECTED_LIMIT"
+      ? "Houve várias entradas recusadas nesta rede. Confira o nome cadastrado."
+      : "Houve muitas solicitações de entrada nesta rede."} ${retryAfterInstruction(cause.retryAfterSeconds)}`;
     if (cause.status === 400) return "Informe um nome cadastrado válido e tente novamente.";
     if (cause.status === 401 || cause.status === 403) return "O acesso não foi liberado. Confira o nome cadastrado e a permissão com o administrador.";
   }

@@ -4,7 +4,7 @@ vi.mock("@/lib/auth/site-session-secret", () => ({ siteSessionSecret: "synthetic
 const mocks = vi.hoisted(() => ({ auth: vi.fn(), grants: vi.fn(), policy: vi.fn(), rate: vi.fn(), create: vi.fn(),
   get: vi.fn(), verify: vi.fn(), revoke: vi.fn(), cookieOptions: vi.fn(), cookieValue: undefined as string | undefined, siteCookie: "" }));
 const storage = vi.hoisted(() => ({ transaction: vi.fn(), tenant: vi.fn(), operator: vi.fn(), operatorLock: vi.fn(), accessLock: vi.fn(),
-  list: vi.fn(), insert: vi.fn(), update: vi.fn(), read: vi.fn(), audit: vi.fn() }));
+  list: vi.fn(), insert: vi.fn(), update: vi.fn(), read: vi.fn(), audit: vi.fn(), findRejected: vi.fn(), upsertRejected: vi.fn() }));
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ cookie: mocks.siteCookie }),
   cookies: async () => ({ get: () => mocks.cookieValue ? { value: mocks.cookieValue } : undefined }),
@@ -13,7 +13,8 @@ vi.mock("@/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaBranchAccess: { findMany: mocks.grants },
   escalaModuleAccessPolicy: { findUnique: mocks.policy }, $transaction: storage.transaction } }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
-vi.mock("@/lib/escalas/operator-session-issuer", () => ({ createEscalaScopedModuleSession: mocks.create }));
+vi.mock("@/lib/escalas/operator-session-issuer", async original => ({ ...await original<typeof import("@/lib/escalas/operator-session-issuer")>(),
+  createEscalaScopedModuleSession: mocks.create }));
 vi.mock("@/lib/escalas/operator-session-store", async original => ({ ...await original<typeof import("@/lib/escalas/operator-session-store")>(),
   getEscalaScopedModuleSession: mocks.get, verifyEscalaScopedSessionCookie: mocks.verify }));
 vi.mock("@/lib/escalas/module-session", async original => ({ ...await original<typeof import("@/lib/escalas/module-session")>(),
@@ -27,6 +28,7 @@ const request = (body: unknown, origin = "http://localhost") => new Request("htt
   { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(body) });
 beforeEach(() => {
   vi.resetAllMocks(); mocks.auth.mockResolvedValue(null); mocks.get.mockResolvedValue(null);
+  vi.stubEnv("AUTH_SECRET", "synthetic-escala-rate-limit-key");
   mocks.cookieValue = undefined; mocks.siteCookie = "";
   mocks.cookieOptions.mockImplementation((maxAge: number) => ({ httpOnly: true, secure: true, sameSite: "strict", path: "/", maxAge }));
   storage.transaction.mockRejectedValue(new Error("Persistence must be explicitly configured by the real-route fixture"));
@@ -48,6 +50,9 @@ async function realSessionFixture() {
   type StoredSession = { id: string; tenantId: string; operatorId: string | null; tokenHash: string;
     permissionVersion: number | null; accessPolicyVersion: number | null; createdAt: Date; expiresAt: Date; revokedAt: Date | null };
   let stored: StoredSession | null = null;
+  const rejected = new Map<string, { count: number; resetAt: Date }>();
+  storage.findRejected.mockImplementation(async ({ where }) => rejected.get(where.key) ?? null);
+  storage.upsertRejected.mockImplementation(async ({ where, update }) => { rejected.set(where.key, update); return update; });
   storage.tenant.mockImplementation(async ({ where }) => where.slug === "synthetic-access-tenant" ? { id: tenantId } : null);
   storage.operatorLock.mockImplementation(async (_strings, requestedTenant, username) => requestedTenant === tenantId && username === "maria" ? [{ id: operatorId }] : []);
   storage.operator.mockImplementation(async ({ where }) => where.tenantId_id.tenantId === tenantId && where.tenantId_id.id === operatorId ? operator : null);
@@ -65,6 +70,7 @@ async function realSessionFixture() {
   const db = { tenant: { findUnique: storage.tenant }, escalaOperator: { findUnique: storage.operator },
     escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaModuleSession: { findMany: storage.list, create: storage.insert,
       findFirst: storage.read, updateMany: storage.update }, auditLog: { create: storage.audit },
+    apiRateLimitBucket: { findUnique: storage.findRejected, upsert: storage.upsertRejected },
     $executeRaw: storage.accessLock, $queryRaw: storage.operatorLock };
   storage.transaction.mockImplementation(async callback => callback(db));
   const issuer = await vi.importActual<typeof import("@/lib/escalas/operator-session-issuer")>("@/lib/escalas/operator-session-issuer");
@@ -75,13 +81,47 @@ async function realSessionFixture() {
   mocks.get.mockImplementation(reader.getEscalaScopedModuleSession);
   mocks.revoke.mockImplementation(cookies.revokeEscalaModuleSessionCookie);
   mocks.cookieOptions.mockImplementation(cookies.escalaSessionCookieOptions);
-  return { policy, operator, cookies, session: () => {
+  return { policy, operator, cookies, rejected, session: () => {
     if (!stored) throw new Error("The real issuer must persist the synthetic session first");
     return stored;
   } };
 }
 
 describe("username navigation session HTTP", () => {
+  it("does not turn repeated successful admissions into rejections or reset a real rejection", async () => {
+    const fixture = await realSessionFixture();
+    expect((await POST(request({ username: "Unknown" }))).status).toBe(401);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const response = await POST(request({ username: "Maria" }));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("set-cookie")).toContain("HttpOnly");
+    }
+    expect(storage.insert).toHaveBeenCalledTimes(8);
+    expect(storage.upsertRejected).toHaveBeenCalledOnce();
+    expect([...fixture.rejected.values()]).toEqual([expect.objectContaining({ count: 1 })]);
+  });
+
+  it("closes admission after five real rejections, with Retry-After and expiry recovery", async () => {
+    const fixture = await realSessionFixture();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const denied = await POST(request({ username: `Unknown-${attempt}` }));
+      expect(denied.status).toBe(401);
+      expect(denied.headers.get("set-cookie")).toBeNull();
+    }
+    storage.operatorLock.mockClear();
+    const blocked = await POST(request({ username: "Maria" }));
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({ error: { code: "ESCALA_ACCESS_REJECTED_LIMIT" } });
+    expect(Number(blocked.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(Number(blocked.headers.get("Retry-After"))).toBeLessThanOrEqual(300);
+    expect(blocked.headers.get("set-cookie")).toBeNull();
+    expect(storage.operatorLock).not.toHaveBeenCalled();
+    expect(storage.insert).not.toHaveBeenCalled();
+    for (const bucket of fixture.rejected.values()) bucket.resetAt = new Date(Date.now() - 1);
+    expect((await POST(request({ username: "Maria" }))).status).toBe(200);
+    expect(storage.upsertRejected).toHaveBeenCalledTimes(5);
+  });
+
   it.each([undefined, "", "short"] as const)("reports signing configuration %s as 503 through real GET and DELETE adapters", async unavailableKey => {
     const fixture = await realSessionFixture();
     const admitted = await POST(request({ username: "Maria" }));
@@ -289,7 +329,7 @@ describe("username navigation session HTTP", () => {
       administrator: false, allBranches: false, branches: [{ code: "02", capabilities: ["workspace.read", "workspace.save"] }] } });
     expect(JSON.stringify(body)).not.toContain("tenant-private");
     expect(JSON.stringify(body)).not.toContain("operator-private");
-    expect(mocks.create).toHaveBeenCalledWith("Operador");
+    expect(mocks.create).toHaveBeenCalledWith("Operador", expect.stringMatching(/^escalas-access-rejected:[a-f0-9]{64}$/));
     expect(mocks.verify).toHaveBeenCalledWith("opaque.signature");
   });
   it("rejects password fallback and browser authority fields", async () => {
@@ -304,7 +344,7 @@ describe("username navigation session HTTP", () => {
     const limited = await POST(request({ username: "O" }));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("73");
-    expect(mocks.rate).toHaveBeenCalledWith(expect.any(Request), { keyPrefix: "escalas-access-unlock", limit: 5, windowMs: 300_000 });
+    expect(mocks.rate).toHaveBeenCalledWith(expect.any(Request), { keyPrefix: "escalas-access-unlock", limit: 20, windowMs: 300_000 });
     expect(mocks.create).not.toHaveBeenCalled();
   });
   it("denies missing admission and a revocation racing cookie delivery", async () => {

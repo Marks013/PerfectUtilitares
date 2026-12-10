@@ -6,7 +6,7 @@ import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS } from "./schedule-workbook-contracts";
-import { manualShiftAt, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { prepareGeneration } from "./generation";
@@ -873,7 +873,7 @@ describe("round trip do XLSX de planejamento", () => {
     expect(plan.stats).toMatchObject({ fixed: [], restChanges: 1 });
   });
 
-  it("reimporta o Horário proposto editado em dia de trabalho, sem tocar no bloqueio nem no dia fora da planilha", async () => {
+  it.each(["WORK", "OFF"] as const)("reimporta o Horário proposto editado em dia antes salvo como %s, sem tocar no bloqueio nem no dia fora da planilha", async previous => {
     const target = fixture(), [original] = target.input.shifts;
     const first = "2026-12-15", changed = "2026-12-16", locked = "2026-12-17";
     const originalMarks = ["08:00", "12:00", "13:00", "17:24"] as const;
@@ -886,13 +886,16 @@ describe("round trip do XLSX de planejamento", () => {
     const source = structuredClone(target);
     source.input.scheduleWorkbookDates = [changed, locked];
     const bytes = changeGrid(exportEscalaXlsx(source, "both"),
-      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => before + "09:00-13:00 / 14:00-18:24" + after));
+      xml => xml.replace(/(<c r="E5"[^>]*><is><t[^>]*>)[^<]*(<\/t>)/u, (_, before, after) => `${before}09:00-13:00 / 14:00-18:24${after}`));
+    if (previous === "OFF") target.input.assignments = target.input.assignments.map(day => day.date === changed
+      ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
     const rows = await readScheduleWorkbook(bytes, target.input);
     expect(rows[0].clocks.get(changed)).toEqual(nextMarks);
     expect(rows[0]).toMatchObject({ proposedClockEdited: true, works: new Set([changed, locked]) });
     const result = planScheduleWorkbook(target.input, rows, new Map([...workbookClockKeys(rows)].map(([key]) => [key, { code: 1511, archived: false }])));
     const person = result.input.employees[0];
     expect(result.stats.clockChanges).toBe(1);
+    expect(result.input.assignments.find(day => day.date === changed)).toMatchObject({ kind: "WORK", shiftId: manualShiftAt(person, changed) });
     expect(person.manualShiftOverrides).toEqual(expect.arrayContaining([expect.objectContaining({
       catalogCode: 1511, markings: nextMarks, effectiveFrom: changed, effectiveUntil: changed,
     })]));
@@ -900,6 +903,46 @@ describe("round trip do XLSX de planejamento", () => {
       expect(manualShiftAt(person, date)).toBe(original.id);
       expect(result.input.assignments.find(day => day.date === date)).toEqual(target.input.assignments.find(day => day.date === date));
     }
+  });
+
+  it("troca a folga de Icaraíma por trabalho no horário manual já vigente, sem distorcer a semana do Natal", async () => {
+    const target = fixture("02"), [base] = target.input.shifts;
+    const dates = ["20", "21", "22", "23", "24", "25", "26"].map(day => `2026-12-${day}`);
+    const [sunday, monday, tuesday, oldRest, thursday, christmas, saturday] = dates;
+    const markings = ["08:00", "12:00", "13:00", "17:24"] as const;
+    const manualId = "manual-december";
+    target.input.restRulesVersion = 3;
+    target.input.policy.paidHolidayDates = [christmas];
+    target.input.shifts.push({ ...base, id: manualId });
+    target.input.employees[0] = withManualShiftOverride(target.input.employees[0], {
+      catalogCode: 1510, shiftId: manualId, markings, effectiveFrom: monday, effectiveUntil: saturday,
+    });
+    target.input.assignments = target.input.assignments.map(day => {
+      if ([sunday, oldRest].includes(day.date)) return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
+      if ([monday, tuesday, thursday, saturday].includes(day.date)) return { ...day, shiftId: manualId };
+      return day;
+    });
+    target.input = materializeManualShiftOverrides(target.input);
+    const source = structuredClone(target);
+    source.input.scheduleWorkbookDates = dates;
+    source.input.assignments = source.input.assignments.map(day => {
+      if (day.date === thursday) return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
+      if ([monday, tuesday, oldRest, saturday].includes(day.date)) return { ...day, kind: "WORK", shiftId: manualId };
+      return day;
+    });
+    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const result = planScheduleWorkbook(target.input, rows, catalog, true);
+    // The ordinary shift aliases the same clocks; the newly worked day must still use the manual ID.
+    expect(result.input.assignments.find(day => day.date === oldRest)).toMatchObject({ kind: "WORK", shiftId: manualId });
+    expect(result.input.assignments.filter(day => dates.includes(day.date) && day.kind === "OFF").map(day => day.date)).toEqual([sunday, thursday]);
+    expect(result.input.assignments.find(day => day.date === christmas)).toEqual(target.input.assignments.find(day => day.date === christmas));
+    expect(result.input.employees[0].manualShiftOverrides).toEqual(target.input.employees[0].manualShiftOverrides);
+    expect(validateEscala(result.input, { workbookReview: true }).issues.filter(issue => issue.date === sunday && issue.severity === "ERROR")).toEqual([]);
+    const protectedInput = { ...target.input, assignments: target.input.assignments.map(day => day.date === oldRest ? { ...day, locked: true } : day) };
+    const locked = planScheduleWorkbook(protectedInput, rows, catalog, true);
+    expect(locked.input.assignments.find(day => day.date === oldRest)).toMatchObject({ kind: "OFF", locked: true });
   });
 
   it("ignora uma coluna oculta no meio sem deslocar as datas ao redor", async () => {

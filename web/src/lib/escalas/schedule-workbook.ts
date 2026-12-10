@@ -17,7 +17,7 @@ import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanConti
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
-import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaTrainingTransfer } from "./types";
 
@@ -515,6 +515,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     const warn = (date: string, message: string) => markingWarnings.push({ line: row.line, source: "FILE", message: `${label(date)}: ${message}` });
     const wantsClock = (date: string) => !row.rests.has(date) && !row.duties.has(date)
       && (row.clocks.has(date) || row.paidBreakDates?.has(date));
+    const resumedManualShifts = new Map<string, string>();
     const editableDates = row.dates.filter(date => {
       if (!visible.has(date)) return false;
       const old = rosterDay(date);
@@ -585,18 +586,26 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       }
       if (original.fixedOffDays.includes(weekday) && !overridesFixedPreference && !row.rests.has(date)) return false;
       const manual = manualAt(date);
-      const hasManualShift = original.manualShiftByDate?.[date] || manualShiftAt(original, date);
+      const manualShiftId = original.manualShiftByDate?.[date] ?? manual?.shiftId;
       const requested = row.clocks.get(date);
-      const differs = manual && old?.kind === "WORK" && requested && markingKey(requested) !== markingKey(manual.markings)
+      const savedWorkOrRest = old?.kind === "WORK" || old?.kind === "OFF";
+      const differs = manual && savedWorkOrRest && requested && markingKey(requested) !== markingKey(manual.markings)
         && changesProtectedSchedule(old.kind, old.shiftId ? shiftsById.get(old.shiftId) : undefined, false, false, true, requested);
       const needsChoice = partial && row.legacyClock && differs && row.workDates.has(date) && !holidays.has(date);
       const replaceClock = !holidays.has(date) && row.workDates.has(date) && wantsClock(date)
-        && (reduced !== undefined || row.proposedClockEdited && manual && old?.kind === "WORK" && row.works.has(date)
+        && (reduced !== undefined || row.proposedClockEdited && manual && savedWorkOrRest && row.works.has(date)
           || needsChoice && replaceManualClockLines.has(row.line));
-      if (!partial || !hasManualShift || row.rests.has(date) || overridesFixedPreference && !differs || replaceClock) return true;
+      // A saved clock is not a lock on attendance. Reuse its exact shift when an editable rest becomes work.
+      if (old?.kind === "OFF" && manualShiftId && requested && wantsClock(date) && row.works.has(date)
+        && local.get(markingKey(requested))?.some(shift => shift.id === manualShiftId)) {
+        resumedManualShifts.set(date, manualShiftId);
+        return true;
+      }
+      if (!partial || !manualShiftId || row.rests.has(date) || overridesFixedPreference && !differs || replaceClock) return true;
       if (needsChoice) manualClockDays++;
-      else if (hasManualShift && old?.kind === "WORK" && requested
-        && changesProtectedSchedule(old.kind, old.shiftId ? shiftsById.get(old.shiftId) : undefined, false, false, true, requested)) {
+      else if (requested && ((old?.kind === "WORK"
+        && changesProtectedSchedule(old.kind, old.shiftId ? shiftsById.get(old.shiftId) : undefined, false, false, true, requested))
+        || old?.kind === "OFF" && row.works.has(date))) {
         warn(date, "O horário deste dia foi mantido. Para substituir uma escolha manual, edite o “Horário proposto” no arquivo exportado deste planejamento.");
       }
       if (row.rests.has(date) && old?.kind !== "OFF" || row.clocks.has(date) && old?.kind === "WORK") preserved++;
@@ -695,8 +704,11 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     };
     for (const date of activeDates) {
       const id = assignmentKey({ employeeId: person.id, date });
-      const old = saved.get(id), marks = row.clocks.get(date), schedule = marks && schedules.get(markingKey(marks));
-      const datedShift = manualAt(date)?.shiftId;
+      const old = saved.get(id), marks = wantsClock(date) ? row.clocks.get(date) : undefined;
+      const checkedSchedule = marks && schedules.get(markingKey(marks));
+      const resumedShift = resumedManualShifts.get(date);
+      const schedule = checkedSchedule && resumedShift ? { ...checkedSchedule, shiftId: resumedShift } : checkedSchedule;
+      const datedShift = resumedShift ?? manualAt(date)?.shiftId;
       if (schedule && !row.rests.has(date) && datedShift !== schedule.shiftId && reduced === undefined && variableWeeks.has(weekStart(date, input))) {
         flush();
         if (partial && !(person.manualShiftBaseIds ?? person.shiftIds).includes(schedule.shiftId)) {
