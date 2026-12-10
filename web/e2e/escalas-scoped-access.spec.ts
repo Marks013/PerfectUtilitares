@@ -483,7 +483,9 @@ test("nominal access owns its scope, preserves admin configuration, operates the
       const limited = await attempt();
       expect(limited.status()).toBe(429);
       expect(limited.headers()["retry-after"]).toMatch(/^[1-9]\d*$/);
-      expect(await limited.json()).toMatchObject({ error: { code: "RATE_LIMITED" } });
+      expect(await limited.json()).toMatchObject({
+        error: { code: "ESCALA_ACCESS_REJECTED_LIMIT" },
+      });
     } finally {
       await rateLimitClient.close();
     }
