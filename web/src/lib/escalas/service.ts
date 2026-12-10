@@ -2,15 +2,13 @@ import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { canonicalBranchCode } from "./branch-code";
-import { allowedBranches, branchPermission, EscalaError, requireEscalaPermission, type EscalaActor } from "./access";
+import { branchPermission, EscalaError, requireEscalaPermission, type EscalaActor } from "./access";
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
-import { compareBranches } from "./order";
-import { addDays, dayOfWeek, monthBounds, operationalDates, visibleDates } from "./dates";
+import { addDays, operationalDates } from "./dates";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
-import { hasSplitMonthlyWeek, isDecember2026Cutover } from "./planning-calendar";
-import { excludeSupersededDecemberDrafts } from "./active-december-drafts";
+import { hasSplitMonthlyWeek } from "./planning-calendar";
 import { publishedPlanningContext } from "./continuity";
 import { assertPublishedBoundary, assertTrainingWritable, planningContext, preservePublishedContinuity, readPublishedPlanningPeers } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
@@ -40,7 +38,7 @@ import { assertNoNewManualHolidayRest } from "./holiday-rest";
 import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees, missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { isLegacyWorkbookDate } from "./labor-rules";
-import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, readPayrollCalendars, findMonthlyApproval } from "./monthly-creation.server";
+import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, findMonthlyApproval } from "./monthly-creation.server";
 import type { EscalaPeriodMode } from "./planning-calendar";
 import { carryMonthlyConfiguration } from "./monthly-creation";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
@@ -52,6 +50,8 @@ import { materializeFpre136References } from "./fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
 import { assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
   verifyWorkbookWorkforceAbsences, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
+
+export { listEscalas } from "./workspace-list.server";
 
 function actorProvenance(actor: EscalaActor) {
   return actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
@@ -65,27 +65,6 @@ export function parseEscalaInput(value: unknown): EscalaInput {
   const parsed = escalaInputSchema.safeParse(value);
   if (!parsed.success) throw new EscalaError(400, "ESCALA_INVALID_INPUT", parsed.error.issues.slice(0, 8).map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "));
   return parsed.data;
-}
-
-export async function listEscalas(actor: EscalaActor) {
-  const branches = await allowedBranches(actor);
-  let rows = await prisma.escalaWorkspace.findMany({
-    where: { tenantId: actor.tenantId, ...(branches ? { branchCode: { in: branches } } : {}) },
-    orderBy: [{ branchCode: "asc" }, { startDate: "desc" }, { id: "asc" }],
-  });
-  rows = await excludeSupersededDecemberDrafts(actor.tenantId, rows);
-  const payroll = await readPayrollCalendars(prisma, actor.tenantId, rows);
-  return rows.sort((a, b) => compareBranches(a, b) || b.startDate.localeCompare(a.startDate) || a.id.localeCompare(b.id)).map((row) => {
-    const sunday = { planningWeekStartsOn: "SUNDAY" as const };
-    const calendar = payroll.get(row.id) ?? (dayOfWeek(row.startDate) === 6 || isDecember2026Cutover({ ...row, ...sunday }) ? sunday : {});
-    const visible = visibleDates({ ...row, ...calendar });
-    const month = visible[0]?.slice(0, 7);
-    const visibleMonth = month && visible[0] === monthBounds(month).startDate && visible.at(-1) === monthBounds(month).endDate ? month : undefined;
-    return ({
-    id: row.id, revision: row.revision, status: row.status,
-    input: { branchCode: canonicalBranchCode(row.branchCode), branchName: row.branchName, startDate: row.startDate, endDate: row.endDate, ...calendar, ...(visibleMonth ? { visibleMonth } : {}) },
-    updatedAt: row.updatedAt.toISOString(),
-  }); });
 }
 
 // Branch authorization permits work on the current revision; unpublished historical drafts retain their approval rules.

@@ -1,10 +1,14 @@
 # Wolfi supplies maintained glibc libraries and CPython security backports.
 # Both stages share one interpreter; only the wheel environment crosses stages.
-FROM cgr.dev/chainguard/wolfi-base@sha256:771146c2dfc880902a185f060c3db5571473c46b267edd98c3119c83068dfb61 AS python-base
+FROM cgr.dev/chainguard/wolfi-base@sha256:3a97cc2ccbb589a53d256882949da5ec51d043b5c832c8ceeea7e48c732a00ee AS python-base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
-RUN apk upgrade --no-cache \
-    && apk add --no-cache python-3.13=3.13.18_git20261030-r0 ca-certificates-bundle \
-      'openssl-4.0-libcrypto>=4.0.4-r0' 'openssl-4.0-libssl>=4.0.4-r0'
+# Update the installed Wolfi inventory, including transitive packages, after
+# selecting the reviewed CPython build and the security floors.
+RUN apk add --no-cache python-3.13=3.13.18_git20261208-r0 ca-certificates-bundle \
+      'glibc-2.44>=2.44-r30' 'ld-linux-2.44>=2.44-r30' \
+      'glibc-2.44-locale-posix>=2.44-r30' 'libcrypt1-2.44>=2.44-r30' \
+      'openssl-4.0-libcrypto>=4.0.4-r0' 'openssl-4.0-libssl>=4.0.4-r0' \
+    && apk upgrade --no-cache
 
 FROM python-base AS dependencies
 RUN apk add --no-cache py3.13-pip \

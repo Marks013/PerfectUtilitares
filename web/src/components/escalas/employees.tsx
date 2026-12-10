@@ -7,7 +7,7 @@ import { sortEmployees } from "@/lib/escalas/order";
 import styles from "./escalas.module.css";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { revealRecoveryElement, type EscalaRecoveryRequest } from "./recovery-navigation";
+import { revealRecoveryTarget, type EscalaRecoveryRequest } from "./recovery-navigation";
 import type { EscalaEmployee, EscalaInput, WeeklyHours } from "@/lib/escalas/types";
 import { indexEmployees, searchEmployees } from "./employee-search";
 import { validateEmployeeForm } from "./employee-form";
@@ -422,6 +422,8 @@ export function Employees({
   const managedReadOnly = managedTeam && !administrative && !managedRests;
   const showRemoval = !managedTeam && (administrative || (Boolean(onRemoveEmployee) && canChangeTeam));
   const [editing, setEditing] = useState<EscalaEmployee | null>(null);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
+  const returnFromEditor = useRef(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [removalStatus, setRemovalStatus] = useState<"idle" | "saving" | "failed">("idle");
   const removalInFlight = useRef(false);
@@ -438,15 +440,22 @@ export function Employees({
     const employee = input.employees.find((person) => person.id === review.employeeId);
     if (!employee) return;
     reviewedRequest.current = review.request;
+    editTrigger.current = null;
+    returnFromEditor.current = false;
     setSearch("");
     setEditing(employee);
   }, [canManage, input.employees, review]);
-  useEffect(() => {
-    if (!review?.employeeId || editing?.id !== review.employeeId) return;
-    const editor = document.getElementById("escala-employee-editor");
-    if (editor) revealRecoveryElement(editor);
-  }, [editing, review]);
   const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (editing) {
+      revealRecoveryTarget("team", document, { employeeId: editing.id });
+    } else if (returnFromEditor.current) {
+      returnFromEditor.current = false;
+      const trigger = editTrigger.current;
+      editTrigger.current = null;
+      (trigger?.isConnected && !trigger.disabled && !trigger.closest("[hidden], [inert]") ? trigger : searchInput.current)?.focus();
+    }
+  }, [editing]);
   const employeeIndex = useMemo(() => indexEmployees(sortEmployees(input.employees)), [input.employees]);
   const { included, excluded } = useMemo(() => {
     const included: EscalaEmployee[] = [], excluded: EscalaEmployee[] = [];
@@ -466,6 +475,18 @@ export function Employees({
     setEditing(null);
     onEditManagedEmployee(employee);
   } : undefined;
+
+  function openEditor(employee: EscalaEmployee, trigger: HTMLButtonElement) {
+    editTrigger.current = trigger;
+    returnFromEditor.current = false;
+    if (editing === employee) revealRecoveryTarget("team", document, { employeeId: employee.id });
+    else setEditing(employee);
+  }
+
+  function closeEditor() {
+    returnFromEditor.current = true;
+    setEditing(null);
+  }
 
   function startRemoval(employee: EscalaEmployee) {
     if (!canManage || !showRemoval || removalInFlight.current) return;
@@ -517,15 +538,15 @@ export function Employees({
           type="button"
           className={buttonClass}
           disabled={!canManage || input.employees.length >= 250}
-          onClick={() => {
+          onClick={event => {
             const initial = input.shifts
               .filter((shift) => /^turno-inicial(?:-|$)/.test(shift.id))
               .map((shift) => shift.id);
-            setEditing(
+            openEditor(
               newEmployee(
                 input.defaultWeeklyHours,
                 initial.length ? initial : input.shifts.slice(0, 1).map((shift) => shift.id),
-              ),
+              ), event.currentTarget,
             );
           }}
         >
@@ -590,7 +611,7 @@ export function Employees({
               {openManagedEmployee && <button type="button" className={buttonClass} aria-controls="escala-workforce" disabled={!canManage} onClick={() => openManagedEmployee(employee)}>
                 Editar cadastro<span className="sr-only"> de {employee.name}</span>
               </button>}
-              {(!managedReadOnly || !openManagedEmployee) && <button type="button" className={buttonClass} disabled={!canManage} onClick={() => setEditing(employee)}>
+              {(!managedReadOnly || !openManagedEmployee) && <button type="button" className={buttonClass} disabled={!canManage} onClick={event => openEditor(employee, event.currentTarget)}>
                 {managedReadOnly ? "Consultar cadastro" : managedRests ? "Ajustar folgas semanais" : openManagedEmployee ? "Ajustar no rascunho" : "Editar"}<span className="sr-only"> {employee.name}</span>
               </button>}
               {onSwap && canAssignCatalogShift(employee) && <button type="button" className={buttonClass} disabled={swapDisabled} onClick={() => onSwap(employee)}>
@@ -614,7 +635,7 @@ export function Employees({
         ))}
       </section>}
       {!included.length && excluded.length > 0 && <p className="text-sm">Os resultados da consulta estão na relação de não incluídos abaixo.</p>}
-      <ExcludedEmployees employees={excluded} disabled={!canManage || removalPending} onEdit={!managedReadOnly || !openManagedEmployee ? setEditing : undefined}
+      <ExcludedEmployees employees={excluded} disabled={!canManage || removalPending} onEdit={!managedReadOnly || !openManagedEmployee ? openEditor : undefined}
         onEditManaged={openManagedEmployee} onRemove={showRemoval ? startRemoval : undefined} />
       {removingEmployee && <section className={styles.feedback} aria-labelledby={removalTitle}>
         <h3 ref={removalHeading} id={removalTitle} tabIndex={-1} className={styles.sectionTitle}>Remover {removingEmployee.name} da proposta?</h3>
@@ -637,7 +658,7 @@ export function Employees({
             input={input}
             managedTeam={managedTeam}
             onOpenCatalog={!swapDisabled && onSwap && canAssignCatalogShift(editing) ? () => onSwap(editing) : undefined}
-            onCancel={() => setEditing(null)}
+            onCancel={closeEditor}
             onSave={(employee) => {
               if (!canManage) return;
               onChange({
@@ -646,7 +667,7 @@ export function Employees({
                   ? [...input.employees.filter((item) => item.id !== employee.id), employee]
                   : input.employees.map((item) => item.id === employee.id ? employee : item),
               });
-              setEditing(null);
+              closeEditor();
             }}
           />
         </fieldset>

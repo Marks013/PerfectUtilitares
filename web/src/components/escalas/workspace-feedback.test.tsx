@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { EscalaGenerationConflict } from "@/lib/escalas/types";
 import { ProcessingBar, WorkspaceFeedback } from "./workspace-feedback";
 import { EscalaRequestError, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
 
@@ -22,6 +23,37 @@ describe("honest accessible processing feedback", () => {
     expect(html).toContain("Conferir revisão atual");
     expect(html).toContain("Reabra após confirmar");
     expect(html.match(/Atualizado em outra aba/g)).toHaveLength(1);
+  });
+  it("shows two unique blockers upfront and keeps distinct resolution targets in the disclosure", () => {
+    const first: EscalaGenerationConflict = { code: "MISSING", message: "Confira o horário cadastrado.", target: "team", employeeId: "one" };
+    const html = renderToStaticMarkup(<WorkspaceFeedback busy="" notice="" error="" onAction={vi.fn()} canManageRules problem={{
+      message: "Revise a proposta.",
+      explanation: "Confira os impedimentos.",
+      tone: "warning",
+      conflicts: [
+        first,
+        { ...first },
+        { code: "BLOCK", message: "Confira o dia bloqueado.", target: "roster" },
+        { ...first, employeeId: "two" },
+        { code: "RULE", message: "Revise a regra vigente.", target: "rules" },
+      ],
+    }} />);
+    const [visible, details] = html.split("<details>");
+    expect(visible).toContain("Confira o dia bloqueado.");
+    expect(visible.match(/Confira o horário cadastrado/g)).toHaveLength(1);
+    expect(visible).not.toContain("Revise a regra vigente.");
+    expect(details).toContain("Ver mais 2 impedimentos");
+    expect(details).toContain("Confira o horário cadastrado.");
+    expect(details).toContain("Conferir regra indicada");
+  });
+  it("explains who can review a rule when the operator cannot open it", () => {
+    const html = renderToStaticMarkup(<WorkspaceFeedback busy="" notice="" error="" onAction={vi.fn()} problem={{
+      message: "Há uma configuração a conferir.", explanation: "Confira antes de gerar.", tone: "warning",
+      conflicts: [{ code: "RULE", message: "A carga exige revisão.", target: "rules" }],
+    }} />);
+    expect(html).toContain("A carga exige revisão.");
+    expect(html).toContain("A administração da filial pode conferir esta configuração.");
+    expect(html).not.toContain("Conferir regra indicada");
   });
   it("keeps the current draft open when authentication must be renewed", () => {
     const html = renderToStaticMarkup(<WorkspaceFeedback busy="" error="Sessão encerrada" notice="" problem={{ message: "Sessão encerrada", explanation: "Digite a senha novamente. O rascunho será preservado.", tone: "error", action: "login", actionLabel: "Liberar acesso novamente" }} onAction={vi.fn()} />);

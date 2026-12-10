@@ -40,6 +40,8 @@ O recibo local da qualidade vale 24 horas. Ele vincula o commit, o conteúdo, o 
 
 Não copiar `.env`, dumps ou credenciais para a CI. Verificar volumes e schema antes de alterações de banco.
 
+A varredura das imagens com Trivy não filtra severidades: o log conta críticas, altas, médias, baixas e sem classificação. O release continua bloqueado por achados altos ou críticos, falha do scanner, fim de suporte ou inventário incompleto. Achados médios, baixos e sem classificação são visíveis para triagem e não bloqueiam por si só. O deploy varre os IDs exatos das imagens construídas antes de promovê-las.
+
 Escalas: o lançamento de afastamentos pelo XLSX grava motivos opcionais no rascunho e, quando vinculado, na Base Global. Após a primeira gravação, não restaure imagens anteriores a `bdb1d51`: elas rejeitam o formato. A revisão `bdb1d51` permite consultar esses registros em contingência, mas não é uma versão segura para editar ou reprojetar afastamentos com motivo. Para retomar essas escritas após um incidente, use uma revisão que preserve o motivo tanto na edição quanto na projeção da Base Global.
 
 Escalas — FPRE113: antes de liberar o uso de códigos de folha de 1300 a 1499, qualifique uma imagem de retorno que leia essas referências no catálogo e em `manualShiftOverrides[].catalogCode`. A revisão anterior que só aceita 1–1299 pode rejeitar a leitura de um rascunho após a primeira gravação nessa faixa. A reversão não deve apagar referências, checkpoints de emissão ou ajustes de jornada. Confira em PostgreSQL isolado tanto a migração sobre dados existentes quanto a reabertura do mesmo rascunho pelo destino de contingência. O importador só deve receber um arquivo real depois de confirmar seu leiaute em prévia, sem emissão ou aplicação automática.

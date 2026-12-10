@@ -173,7 +173,7 @@ describe("actionable grouped validation", () => {
     review.view = "reviews";
     const html = renderToStaticMarkup(<ValidationResults input={reference()} validation={{ valid: true, readyToPublish: false, issues, summaries: [], minimumCoverageMargin: null }} onResolve={vi.fn()} />);
     expect(html).toContain("Pendências a conferir (1)");
-    expect(html).toContain("Gerar proposta mensal");
+    expect(html).toContain("Abrir Montar escala");
     expect(html).toContain("Escala ainda não gerada");
     expect(html).not.toContain("Ver detalhes (4000)");
     expect(html.length).toBeLessThan(10000);

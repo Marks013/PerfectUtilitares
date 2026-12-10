@@ -25,7 +25,7 @@ import type {
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { inactiveViewPropsEqual, useActiveSnapshot } from "./view-activity";
 import { addDate, clock, displayDate } from "./workspace-model";
-import { canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
+import { canDisplayEscalaAction, canReadEscalaCoverage, useEscalaClientAccess } from "./access-context";
 import { groupValidationIssues, isReviewInformation, reviewNoticeText, type ReviewTarget, shouldShowReviewIssue } from "./validation-guidance";
 
 function changesBetween(previous: EscalaAssignment[], next: EscalaAssignment[]) {
@@ -192,7 +192,7 @@ function CoverageGaps({ input, rows, emptySectors = [], onResolve, referenceOrig
   </div>;
 }
 
-function ReviewNotice({ notice, input, onResolve }: { notice: EscalaDiagnosticNotice; input: EscalaInput; onResolve?: ResolveReview }) {
+function ReviewNotice({ notice, input, onResolve, canManageRules }: { notice: EscalaDiagnosticNotice; input: EscalaInput; onResolve?: ResolveReview; canManageRules: boolean }) {
   const guidance = groupValidationIssues([{ code: notice.code, severity: notice.severity, message: notice.message }])[0]?.guidance;
   const employees = sortEmployees(input.employees.filter((person) => notice.employeeIds.includes(person.id)));
   const context: EscalaRecoveryContext = { ...(employees.length === 1 ? { employeeId: employees[0].id } : {}), ...(notice.dates[0] ? { date: notice.dates[0] } : {}) };
@@ -202,6 +202,8 @@ function ReviewNotice({ notice, input, onResolve }: { notice: EscalaDiagnosticNo
   if (notice.code === "ABSENCE_OCCUPIED" && context.date) context.date = addDate(context.date, -1);
   if (notice.code === "COVERAGE_DEFICIT") context.coverageView = "minima";
   const informationOnly = isReviewInformation(notice.code, notice.severity);
+  const target = guidance?.target;
+  const requiresRuleAccess = target === "rules" || target === "intervals";
   return <li className={styles.reviewNotice} data-severity={notice.severity}>
     <h4 className="font-semibold">{title || "Revisão da proposta"}</h4>
     <p>{message}</p>
@@ -210,7 +212,9 @@ function ReviewNotice({ notice, input, onResolve }: { notice: EscalaDiagnosticNo
     {!informationOnly && guidance && guidance.instruction !== message && <p><strong>{notice.severity === "ERROR" ? "Como corrigir:" : "Orientação:"}</strong> {guidance.instruction}</p>}
     {(employees.length > 1 || notice.dates.length > 1) && <details><summary className={styles.disclosureTrigger}>Consultar pessoas e datas</summary>{notice.dates.length > 1 && <p className={styles.muted}>{notice.dates.map(displayDate).join(", ")}</p>}<ul className={styles.referenceList}>{employees.map((person) => <li key={person.id}><strong>{person.registration} · {person.name}</strong><span>{person.sector} / {person.role}</span>{onResolve && <button type="button" className={buttonClass} onClick={() => onResolve("team", { employeeId: person.id, ...(notice.dates[0] ? { date: notice.dates[0] } : {}) })}>Conferir colaborador<span className="sr-only"> {person.name}</span></button>}</li>)}</ul></details>}
     {simple && simple.message !== notice.message && <details><summary className={styles.disclosureTrigger}>Detalhes da conferência</summary><p className={styles.muted}>{notice.message}</p></details>}
-    {onResolve && guidance?.target && (!informationOnly || guidance.target !== "rules") && <button type="button" className={buttonClass} onClick={() => onResolve(guidance.target as ReviewTarget, context)}>{guidance.action}</button>}
+    {onResolve && target && (!informationOnly || target !== "rules") && (requiresRuleAccess && !canManageRules
+      ? <p className={styles.muted}>A administração da filial pode conferir esta configuração.</p>
+      : <button type="button" className={buttonClass} onClick={() => onResolve(target, context)}>{guidance.action}</button>)}
   </li>;
 }
 
@@ -306,6 +310,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
   const { input, validation } = useActiveSnapshot({ input: nextInput, validation: nextValidation }, active);
   const access = useEscalaClientAccess();
   const analytics = canReadEscalaCoverage(access, input.branchCode);
+  const canManageRules = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
   const diagnostics = useActiveDiagnostics(input, validation?.issues, active);
   const emptySectors = useMemo(() => active && input.assignments.some(record => record.kind === "WORK" || record.kind === "DUTY") ? sectorPresenceGaps(input) : [], [input, active]);
   const sundayCounts = useMemo(() => monthlySundays(input), [input]);
@@ -332,7 +337,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
       {view === "coverage" ? <CoverageGaps input={input} rows={diagnostics.coverageGroups} emptySectors={emptySectors} onResolve={onResolve} /> : <>
         <h3 className="font-semibold">{view === "errors" ? "Exige correção (" + errors.length + ")" : view === "reviews" ? "Pendências a conferir (" + reviews.length + ")" : "Informações desta revisão (" + information.length + ")"}</h3>
         {!notices.length && <p className={styles.muted}>Nenhuma ocorrência nesta categoria.</p>}
-        <ul className={styles.coverageGapList}>{notices.map(notice => <ReviewNotice key={JSON.stringify([notice.code, notice.message, notice.employeeIds])} notice={notice} input={input} onResolve={onResolve} />)}</ul>
+        <ul className={styles.coverageGapList}>{notices.map(notice => <ReviewNotice key={JSON.stringify([notice.code, notice.message, notice.employeeIds])} notice={notice} input={input} onResolve={onResolve} canManageRules={canManageRules} />)}</ul>
       </>}
       {view === "information" && <div className={styles.stackSmall}>
         <p className={styles.muted}>A simulação apoia o planejamento. A cobertura automática é estimativa; horários não informados e histórico indisponível limitam as conclusões correspondentes.</p>

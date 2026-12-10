@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseImageTargets, summarizeImageScan, validImageMetadata } from "./audit-container-images.mjs";
+import {
+  classifyFindings, imageScanArgs, parseImageTargets, summarizeImageScan, validImageMetadata,
+} from "./audit-container-images.mjs";
 
 const current = "a".repeat(40);
 const previous = "b".repeat(40);
@@ -71,4 +73,25 @@ test("does not lose high or critical findings outside of the operating-system re
   const vulnerability = { VulnerabilityID: "CVE-synthetic", Severity: "HIGH", PkgName: "synthetic" };
   const report = { ...coveredOffice, Results: [...coveredOffice.Results, { Class: "lang-pkgs", Vulnerabilities: [vulnerability] }] };
   assert.deepEqual(summarizeImageScan(report).findings, [vulnerability]);
+});
+
+test("runs Trivy without severity filtering or suppression of unfixed vulnerabilities", () => {
+  const id = "sha256:" + "a".repeat(64);
+  const args = imageScanArgs("/isolated/trivy", id);
+  for (const filter of ["--severity", "-s", "--ignore-unfixed"]) assert.ok(!args.includes(filter));
+  assert.equal(args[args.indexOf("--exit-code") + 1], "0");
+  assert.equal(args[args.indexOf("--exit-on-eol") + 1], "1");
+  assert.equal(args.at(-1), id);
+});
+
+test("reports every severity without changing the blocking threshold", () => {
+  const findings = ["LOW", "MEDIUM", "UNKNOWN", "MEDIUM"].map(Severity => ({ Severity }));
+  const nonBlocking = classifyFindings(findings);
+  assert.deepEqual([...nonBlocking.groups].map(([severity, items]) => [severity, items.length]), [
+    ["CRITICAL", 0], ["HIGH", 0], ["MEDIUM", 2], ["LOW", 1], ["UNKNOWN", 1],
+  ]);
+  assert.equal(nonBlocking.blocking, 0);
+  const blocking = classifyFindings([...findings, { Severity: "HIGH" }, { Severity: "CRITICAL" }]);
+  assert.equal(blocking.blocking, 2);
+  assert.throws(() => classifyFindings([{ Severity: "UNRECOGNIZED" }]), /severidade desconhecida/);
 });

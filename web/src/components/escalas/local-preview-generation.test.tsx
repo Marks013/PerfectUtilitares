@@ -532,6 +532,7 @@ describe("saved-revision preview in the real scheduling screen", () => {
     const state = model(); state.dirty = true; state.canGenerate = false; state.pendingOpen = "synthetic-other-plan";
     if (!state.workspace) throw new Error("Workspace missing");
     state.workspace.canEdit = true; state.canEdit = true;
+    state.workspaces.push({ ...state.workspace, id: state.pendingOpen, input: newInput("08", "Filial sintética", "2026-12", 42) });
     const html = markup(state);
     expect(html).not.toContain("Salvar e abrir");
     expect(html).toContain("Descartar alterações e abrir");
@@ -542,11 +543,39 @@ describe("saved-revision preview in the real scheduling screen", () => {
     const state = model(); state.dirty = true; state.canEdit = true; state.pendingOpen = "synthetic-other-plan";
     if (!state.workspace) throw new Error("Workspace missing");
     state.workspace.canEdit = true;
+    state.workspaces.push({ ...state.workspace, id: state.pendingOpen, input: newInput("08", "Filial sintética", "2026-12", 42) });
     const admin: EscalaClientAccess = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
     const html = markup(state, admin);
     expect(html).toContain("Salvar e abrir"); click("Salvar e abrir");
     expect(state.saveAndOpen).toHaveBeenCalledWith("synthetic-other-plan");
     expect(html).not.toContain("A prévia está bloqueada porque há alterações locais");
+  });
+
+  it("moves from the duplicate-period error to opening an existing planning period", () => {
+    const state = model();
+    state.canCreate = true;
+    const focus = vi.fn();
+    const scrollIntoView = vi.fn();
+    const frame = vi.fn();
+    ui.nodes.set("escala-plan-picker", { querySelector: () => ({ focus }), scrollIntoView });
+    vi.stubGlobal("requestAnimationFrame", frame);
+    try {
+      markup(state, administrator);
+      ui.effects.forEach(effect => { effect(); });
+      click("Trocar planejamento");
+      markup(state, administrator);
+      click("Criar planejamento");
+      state.problem = { message: "Esse período já existe.", explanation: "Abra a versão salva.", tone: "error",
+        action: "select-plan", actionLabel: "Selecionar planejamento existente" };
+      expect(markup(state, administrator)).toContain("Iniciar planejamento");
+      click("Selecionar planejamento existente");
+      const recovered = markup(state, administrator);
+      expect(recovered).not.toContain("Iniciar planejamento");
+      expect(recovered).toContain("Selecionar planejamento por filial, ano e mês");
+      frame.mock.calls[0]?.[0]();
+      expect(scrollIntoView).toHaveBeenCalled();
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it("keeps the short-pause simulation shortcut administrative and distinct from the block limit", () => {

@@ -3,9 +3,9 @@ import type { ReviewTarget } from "./validation-guidance";
 export type EscalaRecoveryContext = { employeeId?: string; date?: string; sector?: string; role?: string; start?: number; coverageView?: "minima" | "timeline" };
 export type EscalaRecoveryRequest = EscalaRecoveryContext & { target: ReviewTarget; request: number };
 
-export function recoveryArea(target: ReviewTarget, context: EscalaRecoveryContext = {}): "team" | "coverage" | "roster" | "adjustments" {
+export function recoveryArea(target: ReviewTarget, context: EscalaRecoveryContext = {}): "team" | "coverage" | "roster" | "generate" | "adjustments" {
   if (target === "coverage" && context.coverageView === "minima") return "adjustments";
-  return target === "team" || target === "coverage" || target === "roster" ? target : "adjustments";
+  return target === "team" || target === "coverage" || target === "roster" || target === "generate" ? target : "adjustments";
 }
 
 /** Reveal only the requested section and its ancestors, after React has mounted that area. */
@@ -26,7 +26,8 @@ export function revealRecoveryTarget(target: ReviewTarget, document: Pick<Docume
     }
     return element;
   };
-  const direct = target === "team" && context.employeeId ? "escala-employee-editor"
+  const direct = target === "generate" ? "escala-generate-title"
+    : target === "team" && context.employeeId ? "escala-employee-editor"
     : target === "roster" && context.employeeId && context.date ? "escala-day-editor"
     : target === "coverage" && context.coverageView === "minima" ? "escala-coverage-required"
     : target === "coverage" && (context.coverageView === "timeline" || context.start !== undefined) ? "escala-coverage-timeline"

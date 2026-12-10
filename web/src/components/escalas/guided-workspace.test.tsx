@@ -42,6 +42,39 @@ function plan(): EscalaWorkspace {
 describe("guided scheduling workspace", () => {
   beforeEach(() => vi.mocked(useEscalasWorkspace).mockReturnValue(state()));
 
+  it("confirms navigation inside the period picker and identifies the selected revision", () => {
+    const workspace = plan();
+    const destination = { ...workspace, id: "destination", revision: 3, input: newInput("06", "BIG", "2027-01", 42) };
+    vi.mocked(useEscalasWorkspace).mockReturnValue({
+      ...state(workspace), workspaces: [workspace, destination], dirty: true, pendingOpen: destination.id,
+    });
+    const html = renderToStaticMarkup(<EscalasWorkspace />);
+    const picker = html.indexOf('id="escala-plan-picker"');
+    const confirmation = html.indexOf("Confirme a troca de planejamento");
+    expect(picker).toBeGreaterThan(-1);
+    expect(confirmation).toBeGreaterThan(picker);
+    expect(confirmation).toBeLessThan(html.indexOf('aria-label="Etapas do planejamento"'));
+    expect(html).toContain("Filial 06 · BIG · Janeiro de 2027 · revisão 3");
+    expect(html).toContain("Há alterações ainda não salvas.");
+    expect(html).toContain("Salvar e abrir");
+  });
+
+  it("lets a scoped operator cancel a pending switch even if the destination is now outside their access", () => {
+    const workspace = plan();
+    const destination = { ...workspace, id: "destination", input: newInput("06", "Filial restrita", "2027-01", 42) };
+    vi.mocked(useEscalasWorkspace).mockReturnValue({
+      ...state(workspace), workspaces: [workspace, destination], dirty: true, pendingOpen: destination.id,
+    });
+    const access: EscalaClientAccess = {
+      channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Operador",
+      branches: [{ code: "07", label: "Hiper", capabilities: ["workspace.read", "workspace.save"] }],
+    };
+    const html = renderMarkup(<EscalaAccessProvider value={access}><EscalasWorkspace /></EscalaAccessProvider>);
+    expect(html).toContain("O planejamento escolhido não está mais disponível para este acesso.");
+    expect(html).toContain("Permanecer neste planejamento");
+    expect(html).not.toMatch(/Filial restrita|Salvar e abrir|Descartar alterações e abrir/);
+  });
+
   it("offers a direct personnel record from Team only inside an editable branch with both grants", () => {
     const workspace = plan();
     workspace.workforce = { needsSync: false };

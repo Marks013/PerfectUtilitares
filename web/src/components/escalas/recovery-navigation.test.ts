@@ -82,6 +82,16 @@ describe("recovery navigation after the destination is mounted", () => {
     expect(recoveryArea("team")).toBe("team");
     expect(recoveryArea("coverage")).toBe("coverage");
   });
+  it("focuses the generation heading after Montar escala becomes visible", () => {
+    const panel = { ...node("SECTION"), hidden: true };
+    const title = node("H2", panel as unknown as HTMLElement);
+    const doc = documentWith({ "escala-generate-title": title });
+    expect(recoveryArea("generate")).toBe("generate");
+    expect(revealRecoveryTarget("generate", doc)).toBe(false);
+    panel.hidden = false;
+    expect(revealRecoveryTarget("generate", doc)).toBe(true);
+    expect(title.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
   it("targets the authorized administrator editor with filters even if the conflict includes a clock", () => {
     const minima = { coverageView: "minima", start: 450 } as const;
     const timeline = { coverageView: "timeline" } as const;

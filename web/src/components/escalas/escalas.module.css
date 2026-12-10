@@ -233,6 +233,9 @@
 .feedbackHeader { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-weight: 700; line-height: 1.4; }
 .feedbackText { min-inline-size: 0; color: var(--app-muted); font-size: .875rem; line-height: 1.55; overflow-wrap: anywhere; }
 .feedbackActions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.feedbackConflicts { display: grid; gap: .625rem; list-style: decimal; padding-inline-start: 1.25rem; }
+.feedbackConflict { border-block-start: 1px solid var(--app-border); padding-block-start: .625rem; }
+.feedbackConflict > button { margin-block-start: .375rem; }
 .diagnostic { border-block-start: 1px solid var(--app-border); padding-block-start: .375rem; }
 .diagnostic dl { display: grid; gap: .45rem; font-size: .875rem; overflow-wrap: anywhere; }
 .diagnostic dl > div { display: grid; grid-template-columns: minmax(7rem, .4fr) minmax(0, 1fr); gap: .5rem; }

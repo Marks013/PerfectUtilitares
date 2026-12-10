@@ -78,9 +78,9 @@ function nodes(node: ReactNode): ReactElement<NodeProps>[] {
   return [node, ...nodes(typeof content === "function" ? null : content)];
 }
 
-function render(workspace: EscalaWorkspace, plans: EscalaWorkspace[]) {
+function render(workspace: EscalaWorkspace, plans: EscalaWorkspace[], disabled = false) {
   hooks.cursor = 0;
-  const rendered = nodes(PeriodReport({ workspace, plans, disabled: false }));
+  const rendered = nodes(PeriodReport({ workspace, plans, disabled }));
   for (const effect of hooks.pending.splice(0)) effect();
   return rendered;
 }
@@ -219,6 +219,36 @@ describe("relatório de 21 a 20", () => {
     expect(button(render(first, plans), "Gerar PDF de 21 a 20")?.disabled).toBe(false);
   });
 
+  it("pede confirmação quando apenas parte dos setores selecionados tem ENC", async () => {
+    const first = december(), second = january(), plans = [first, second];
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)).mockResolvedValueOnce(file());
+    vi.stubGlobal("fetch", fetcher);
+    const anchor = downloadMock();
+    select(render(first, plans), "Outro planejamento da filial", "jan");
+    render(first, plans);
+    await settle();
+    check(render(first, plans), "Açougue");
+    check(render(first, plans), "Padaria");
+    select(render(first, plans), "Colaboradores", "enc");
+
+    const blocked = render(first, plans);
+    expect(button(blocked, "Gerar PDF de 21 a 20")?.disabled).toBe(true);
+    expect(blocked.some(node => node.props.role === "status" && String(node.props.children).includes("Padaria"))).toBe(true);
+    button(blocked, "Gerar PDF de 21 a 20")?.onClick?.();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    const resolve = button(blocked, "Manter apenas os setores disponíveis");
+    expect(resolve).toBeDefined();
+    resolve?.onClick?.();
+    const pdf = button(render(first, plans), "Gerar PDF de 21 a 20");
+    expect(pdf?.disabled).toBe(false);
+    pdf?.onClick?.();
+    await settle();
+    const request = new URL(fetcher.mock.calls[2][0], "http://localhost");
+    expect(request.searchParams.getAll("sector")).toEqual(["Açougue"]);
+    expect(anchor.click).toHaveBeenCalledOnce();
+  });
+
   it("emite PDF ENC no acesso de consulta com as duas revisões salvas e o nome do servidor", async () => {
     const first = december(), second = january(), plans = [first, second];
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second)).mockResolvedValueOnce(file());
@@ -263,6 +293,38 @@ describe("relatório de 21 a 20", () => {
     await settle();
     expect(signal.aborted).toBe(true);
     expect(anchor.click).not.toHaveBeenCalled();
+  });
+
+  it("libera uma nova geração depois que uma operação temporária interrompe o PDF", async () => {
+    const first = december(), second = january(), plans = [first, second];
+    let respond: (response: Response) => void = () => {};
+    const delayed = new Promise<Response>(resolve => { respond = resolve; });
+    const fetcher = vi.fn().mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
+      .mockReturnValueOnce(delayed).mockResolvedValueOnce(Response.json(first)).mockResolvedValueOnce(Response.json(second))
+      .mockResolvedValueOnce(file());
+    vi.stubGlobal("fetch", fetcher);
+    const anchor = downloadMock();
+    select(render(first, plans), "Outro planejamento da filial", "jan");
+    render(first, plans);
+    await settle();
+    button(render(first, plans), "Gerar PDF de 21 a 20")?.onClick?.();
+    expect(button(render(first, plans), "Gerar PDF de 21 a 20")?.disabled).toBe(true);
+
+    render(first, plans, true);
+    expect(fetcher.mock.calls[2][1].signal.aborted).toBe(true);
+    respond(file());
+    await settle();
+    expect(anchor.click).not.toHaveBeenCalled();
+
+    render(first, plans);
+    await settle();
+    const resumed = render(first, plans);
+    expect(resumed.some(node => node.props.children === "Preparando o arquivo do período.")).toBe(false);
+    const pdf = button(resumed, "Gerar PDF de 21 a 20");
+    expect(pdf?.disabled).toBe(false);
+    pdf?.onClick?.();
+    await settle();
+    expect(anchor.click).toHaveBeenCalledOnce();
   });
 
   it("atualiza ambas as revisões após conflito, preservando a seleção do relatório", async () => {

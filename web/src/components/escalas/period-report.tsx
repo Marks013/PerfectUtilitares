@@ -115,12 +115,13 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
   const dailyOnly = operational && Boolean(selectedDate) && selectedSections.length > 0 && selectedSections.every(isPeriodReportDaySection);
   const availableSectors = useMemo(() => preview ? dailyOnly ? periodReportDaySectors(preview, selectedDate) : preview.sectors : [], [preview, dailyOnly, selectedDate]);
   const sectors = sectorFilter.filter(sector => availableSectors.includes(sector));
+  const unavailableSectors = sectorFilter.filter(sector => !availableSectors.includes(sector));
   const selectedMode = preview?.referencesOnly ? "hours" : mode;
   const gap = preview?.sources.find(source => source.missing.length > 0);
   const needsSync = preview?.sources.some(({ source }) => source.status === "DRAFT" && source.workforce?.needsSync);
   const noEnc = encOnly && preview?.sectors.length === 0;
   const noDailySectors = dailyOnly && !availableSectors.length;
-  const staleFilter = Boolean(preview && sectorFilter.length > 0 && sectors.length === 0);
+  const staleFilter = Boolean(preview && unavailableSectors.length);
   const wholePeriod = !operational || selectedSections.some(section => section === "calendar" || section === "summary"
     || section === "coverage" && !selectedDate);
   const sectionNotice = !operational ? null : !selectedSections.length
@@ -139,7 +140,8 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
       activeRequest.current = null;
     }
   }, [requestKey]);
-  const status = feedback?.key === requestKey ? feedback : null;
+  const status = feedback?.key === requestKey
+    && (feedback.state !== "loading" || activeRequest.current?.key === requestKey) ? feedback : null;
 
   async function download(format: Format) {
     if (blocked || !pair || !preview || activeRequest.current || status?.state === "stale"
@@ -280,8 +282,12 @@ export function PeriodReport({ workspace, plans, disabled, onExportStateChange }
           {noEnc ? <p role="status" className={styles.muted}>O período não tem colaboradores ENC. Escolha todos os colaboradores para continuar.</p>
             : noDailySectors ? <p role="status" className={styles.muted}>Não há setores com dados neste dia. Escolha outra data.</p>
             : staleFilter && <>
-              <p role="status" className={styles.muted}>O filtro não encontra setores neste relatório.</p>
-              <button type="button" className={buttonClass} onClick={() => { setSectorFilter([]); setFeedback(null); }}>Limpar filtro de setores</button>
+              <p role="status" className={styles.muted}>{sectors.length
+                ? `Não há dados para ${unavailableSectors.join(", ")} com as opções atuais. Confira os setores antes de gerar.`
+                : "O filtro não encontra setores neste relatório."}</p>
+              <button type="button" className={buttonClass} onClick={() => { setSectorFilter(sectors); setFeedback(null); }}>
+                {sectors.length ? "Manter apenas os setores disponíveis" : "Limpar filtro de setores"}
+              </button>
             </>}
           <div className={styles.actions}>
             {pdf && <button type="button" className={primaryClass} disabled={blocked || loading || status?.state === "stale"} onClick={() => void download("pdf")}>Gerar PDF de 21 a 20</button>}

@@ -9,6 +9,7 @@ const defaultImages = ["web-app", "web-pdf-worker", "web-pdf-office-sandbox", "w
 // The families in use or under qualification for this project's pinned Trivy.
 const supportedFamilies = new Set(["alpine", "debian", "ubuntu", "wolfi", "chainguard"]);
 const officeTitle = "PerfectUtilitares PDF Office Sandbox";
+const severities = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 
 // A component-only release may retain other images at an explicit Git revision.
 // Omitted revisions still require HEAD; never infer trust from an image's label.
@@ -50,6 +51,35 @@ export function summarizeImageScan(report, requireOffice = false) {
   }
   const findings = report.Results.flatMap(result => result.Vulnerabilities ?? []);
   return { family: os.Family, packages: inventory.length, findings };
+}
+
+export function imageScanArgs(cacheDir, id) {
+  return [
+    "run", "--rm",
+    "--volume", "/var/run/docker.sock:/var/run/docker.sock:ro",
+    "--volume", `${cacheDir}:/root/.cache/trivy`,
+    scanner, "image",
+    "--image-src", "docker",
+    "--scanners", "vuln",
+    // Return detections at every severity. The release policy is applied to the JSON.
+    "--exit-code", "0",
+    "--exit-on-eol", "1",
+    "--list-all-pkgs",
+    "--format", "json",
+    "--no-progress",
+    id,
+  ];
+}
+
+export function classifyFindings(findings) {
+  const groups = new Map(severities.map(severity => [severity, []]));
+  for (const finding of findings) {
+    const group = groups.get(finding?.Severity);
+    if (!group) throw new Error("Trivy retornou uma severidade desconhecida no formato do relatório.");
+    group.push(finding);
+  }
+  const blocking = groups.get("CRITICAL").length + groups.get("HIGH").length;
+  return { groups, blocking };
 }
 
 function main() {
@@ -102,31 +132,7 @@ function main() {
     console.log(`\nAuditoria de vulnerabilidades: ${image} (${id})`);
     const result = spawnSync(
       "docker",
-      [
-        "run",
-        "--rm",
-        "--volume",
-        "/var/run/docker.sock:/var/run/docker.sock:ro",
-        "--volume",
-        `${cacheDir}:/root/.cache/trivy`,
-        scanner,
-        "image",
-        "--image-src",
-        "docker",
-        "--scanners",
-        "vuln",
-        "--severity",
-        "HIGH,CRITICAL",
-        "--exit-code",
-        "1",
-        "--exit-on-eol",
-        "1",
-        "--list-all-pkgs",
-        "--format",
-        "json",
-        "--no-progress",
-        id,
-      ],
+      imageScanArgs(cacheDir, id),
       { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
     );
     if (result.error) throw result.error;
@@ -135,13 +141,16 @@ function main() {
       const report = JSON.parse(result.stdout);
       if (report.ArtifactName !== id) throw new Error("Trivy retornou um artefato diferente do ID congelado.");
       const { family, packages, findings } = summarizeImageScan(report, labels["org.opencontainers.image.title"] === officeTitle);
-      console.log(`Trivy: ${family}, ${packages} pacotes do sistema, ${findings.length} ocorrências altas/críticas.`);
-      // Nothing is ignored for acceptance; only the number of log lines is bounded.
-      if (findings.length) failed = true;
-      for (const item of findings.slice(0, 25)) {
-        console.log(`${item.Severity} ${item.VulnerabilityID} ${item.PkgName} ${item.InstalledVersion} → ${item.FixedVersion || "sem versão corrigida"}`);
+      const { groups, blocking } = classifyFindings(findings);
+      const counts = [...groups].map(([severity, items]) => `${severity}=${items.length}`).join(", ");
+      console.log(`Trivy: ${family}, ${packages} pacotes do sistema, ${counts}.`);
+      if (blocking) failed = true;
+      for (const [severity, items] of groups) {
+        for (const item of items.slice(0, 25)) {
+          console.log(`${severity} ${item.VulnerabilityID} ${item.PkgName} ${item.InstalledVersion} → ${item.FixedVersion || "sem versão corrigida"}`);
+        }
+        if (items.length > 25) console.log(`Mais ${items.length - 25} ocorrências ${severity} na leitura integral do Trivy.`);
       }
-      if (findings.length > 25) console.log(`Mais ${findings.length - 25} ocorrências no relatório Trivy do ID acima.`);
     } catch (error) {
       console.error(`Relatório de scan rejeitado para ${image}: ${error instanceof SyntaxError ? "JSON ausente ou inválido." : error.message}`);
       failed = true;

@@ -3,6 +3,7 @@
 import { buttonClass } from "./controls";
 import { escalaDuration } from "@/lib/escalas/dates";
 import { workforceConflictAction } from "@/lib/escalas/workforce-conflict";
+import type { EscalaGenerationConflict } from "@/lib/escalas/types";
 import { recoveryActionLabel, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
 import type { EscalaRecoveryContext } from "./recovery-navigation";
 import styles from "./escalas.module.css";
@@ -12,9 +13,13 @@ export function ProcessingBar({ label }: { label: string }) {
   return <div className={styles.progressTrack} role="progressbar" aria-label={label} aria-busy="true"><span className={styles.progressFill} aria-hidden="true" /></div>;
 }
 
-export function WorkspaceFeedback({ busy, notice, error, problem, onAction, administrator = false, context, noticeTone = "success" }: {
+function conflictKey(conflict: EscalaGenerationConflict) {
+  return JSON.stringify([conflict.code, conflict.message, conflict.target, conflict.employeeId, conflict.date, conflict.sector, conflict.role]);
+}
+
+export function WorkspaceFeedback({ busy, notice, error, problem, onAction, administrator = false, canManageRules = false, context, noticeTone = "success" }: {
   busy: string; notice: string; error: string; problem?: EscalaProblem | null; onAction?: (action: EscalaRecoveryAction, context?: EscalaRecoveryContext) => void;
-  administrator?: boolean; context?: { branch: string; revision: number }; noticeTone?: "success" | "warning" | "info";
+  administrator?: boolean; canManageRules?: boolean; context?: { branch: string; revision: number }; noticeTone?: "success" | "warning" | "info";
 }) {
   if (busy) return <section className={styles.feedback} aria-busy="true" role="status" aria-live="polite" aria-atomic="true"><p className={styles.feedbackHeader}>{busy}</p><ProcessingBar label={busy} /></section>;
   const message = error || problem?.message || notice;
@@ -23,18 +28,29 @@ export function WorkspaceFeedback({ busy, notice, error, problem, onAction, admi
   const tone = failed ? "error" : problem?.tone ?? noticeTone;
   const diagnostic = administrator ? problem?.diagnostic : undefined;
   const clock = diagnostic?.restOnlyClock;
+  const conflicts = [...new Map(problem?.conflicts?.map(conflict => [conflictKey(conflict), conflict])).values()];
+  const moreConflicts = conflicts.slice(2);
+  const renderConflict = (conflict: EscalaGenerationConflict) => <li key={conflictKey(conflict)} className={styles.feedbackConflict}>
+    <p className={styles.feedbackText}>{conflict.message}</p>
+    {onAction && (conflict.target === "rules" && !canManageRules
+      ? <p className={styles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
+      : <button type="button" className={buttonClass} onClick={() => onAction(conflict.target, {
+      employeeId: conflict.employeeId, date: conflict.date, sector: conflict.sector, role: conflict.role,
+      ...(conflict.code === "COVERAGE_WEEKLY_CAPACITY" ? { coverageView: "minima" } : {}),
+    })}>{recoveryActionLabel(conflict.target)}</button>)}
+  </li>;
   return <section className={[styles.feedback, failed ? styles.feedbackError : tone === "success" ? styles.feedbackSuccess : ""].filter(Boolean).join(" ")} data-tone={tone} role={failed ? "alert" : "status"} aria-live={failed ? "assertive" : "polite"} aria-atomic="true">
     <p className={styles.feedbackHeader}>{message}</p>
     {problem?.explanation && <p className={styles.feedbackText}>{problem.explanation}</p>}
-    {problem?.conflicts?.length ? <ol className="mt-3 space-y-3" aria-label="Condições que impedem a proposta">{problem.conflicts.map((conflict, index) => <li key={JSON.stringify([conflict.code, conflict.employeeId, conflict.date, conflict.sector, conflict.role, index])} className="border-t border-[color:var(--app-border)] pt-3">
-      <p className={styles.feedbackText}>{conflict.message}</p>
-      {onAction && <button type="button" className={buttonClass} onClick={() => onAction(conflict.target, {
-        employeeId: conflict.employeeId, date: conflict.date, sector: conflict.sector, role: conflict.role,
-        ...(conflict.code === "COVERAGE_WEEKLY_CAPACITY" ? { coverageView: "minima" } : {}),
-      })}>{recoveryActionLabel(conflict.target)}</button>}
-    </li>)}</ol> : null}
-    {problem?.action && !problem.conflicts?.length && <div className={styles.feedbackActions}>
-      {onAction && <button type="button" className={buttonClass} onClick={() => { if (problem.action) onAction(problem.action, clock ? { employeeId: clock.employeeId } : undefined); }}>{clock ? "Conferir horário do colaborador" : problem.actionLabel ?? "Conferir dados"}</button>}
+    {conflicts.length > 0 && <ol className={styles.feedbackConflicts} aria-label="Condições que impedem a proposta">{conflicts.slice(0, 2).map(renderConflict)}</ol>}
+    {moreConflicts.length > 0 && <details>
+      <summary className={styles.disclosureTrigger}>{moreConflicts.length === 1 ? "Ver mais 1 impedimento" : `Ver mais ${moreConflicts.length} impedimentos`}</summary>
+      <ol start={3} className={styles.feedbackConflicts} aria-label="Demais condições que impedem a proposta">{moreConflicts.map(renderConflict)}</ol>
+    </details>}
+    {problem?.action && conflicts.length === 0 && onAction && <div className={styles.feedbackActions}>
+      {problem.action === "rules" && !canManageRules
+        ? <p className={styles.feedbackText}>A administração da filial pode conferir esta configuração.</p>
+        : <button type="button" className={buttonClass} onClick={() => { if (problem.action) onAction(problem.action, clock ? { employeeId: clock.employeeId } : undefined); }}>{clock ? "Conferir horário do colaborador" : problem.actionLabel ?? "Conferir dados"}</button>}
     </div>}
     {diagnostic && <details className={styles.diagnostic} open={diagnostic.workforce || clock ? true : undefined}>
       <summary className={styles.disclosureTrigger}>Detalhes para administração</summary>
