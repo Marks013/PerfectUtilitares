@@ -26,6 +26,38 @@ class GenerationContractsTests(unittest.TestCase):
     def assert_feasible(self, result):
         self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
 
+    def test_monthly_split_week_fills_only_the_remainder_on_both_edges(self):
+        data = fixture(40, start_date="2027-06-01")
+        data.update(endDate="2027-06-30", branchCode="11", planningWeekStartsOn="SUNDAY", restRulesVersion=2)
+        data["policy"].update(validFrom=data["startDate"], validUntil=data["endDate"])
+        person = data["employees"][0]
+        person.update(history=[], planningHistory=[
+            {"employeeId": "p0", "date": "2027-05-30", "kind": "OFF"},
+            {"employeeId": "p0", "date": "2027-05-31", "kind": "WORK", "shiftId": "day"},
+        ], planningFuture=[
+            {"employeeId": "p0", "date": "2027-07-01", "kind": "WORK", "shiftId": "day"},
+            {"employeeId": "p0", "date": "2027-07-02", "kind": "OFF"},
+            {"employeeId": "p0", "date": "2027-07-03", "kind": "WORK", "shiftId": "day"},
+        ])
+        before = copy.deepcopy(data)
+        result = solve(data)
+        self.assert_feasible(result)
+        assignments = result["assignments"]
+        for first, last, expected_work in (("2027-06-01", "2027-06-05", 4), ("2027-06-27", "2027-06-30", 3)):
+            kinds = [a["kind"] for a in assignments if first <= a["date"] <= last]
+            self.assertEqual(kinds.count("WORK"), expected_work)
+            self.assertEqual(kinds.count("OFF"), 1)
+        self.assertEqual(data, before)
+        data["assignments"] = [{"employeeId": "p0", "date": day, "kind": "OFF", "locked": True}
+                               for day in ("2027-06-01", "2027-06-03")]
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+        person["planningHistory"][0]["kind"] = "HOLIDAY"
+        result = solve(data)
+        self.assert_feasible(result)
+        first_week = [a["kind"] for a in result["assignments"] if a["date"] <= "2027-06-05"]
+        self.assertEqual(first_week.count("WORK"), 3)
+        self.assertEqual(first_week.count("OFF"), 2)
+
     def test_v2_generates_no_saturday_off_and_keeps_history(self):
         data = fixture(40, weeks=6, start_date='2026-10-26')
         data.update(restRulesVersion=2, visibleMonth='2026-11')

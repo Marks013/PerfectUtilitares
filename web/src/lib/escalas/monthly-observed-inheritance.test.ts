@@ -98,10 +98,10 @@ describe("observed monthly draft inheritance", () => {
     expect(projected.assignments.filter(day => day.date === absence.date)).toEqual([absence]);
   });
 
-  it("never promotes a missing occurrence, Saturday, or a deliberate variable choice", () => {
+  it("never promotes a missing occurrence or a deliberate variable choice", () => {
     const { target, source, old, person } = setup();
     Object.assign(old, { offMode: "VARIABLE", fixedOffDays: [] });
-    source.assignments = source.assignments.filter(day => day.date !== "2026-12-29" && day.date !== "2026-12-31")
+    source.assignments = source.assignments.filter(day => !["2026-12-19", "2026-12-29", "2026-12-31"].includes(day.date))
       .map(day => dayOfWeek(day.date) === 5 ? { employeeId: old.id, date: day.date, kind: "OFF" } : day);
     const infer = () => inheritObservedMonthlySetup(target, source, () => false, true, "PUBLISHED");
     expect(infer().inherited.fixedRest).toBe(0);
@@ -112,6 +112,30 @@ describe("observed monthly draft inheritance", () => {
     delete old.fixedRestSlots;
     target.employees = [withFixedRestSlots(person, [{ enabled: false, weekday: 1 }, { enabled: false, weekday: null }])];
     expect(infer().inherited.fixedRest).toBe(0);
+  });
+
+  it.each([
+    { sundayFixed: false, days: [5], mode: "MIXED" },
+    { sundayFixed: true, days: [5, 6], mode: "FIXED" },
+  ])("inherits a proven Saturday separately from Sunday ($mode)", ({ sundayFixed, days, mode }) => {
+    const { target, source, old, person } = setup();
+    Object.assign(old, { offMode: "VARIABLE", fixedOffDays: [] });
+    source.assignments = source.assignments.map(day => {
+      if (day.kind === "HOLIDAY") return day;
+      const weekday = dayOfWeek(day.date);
+      return weekday === 5 || weekday === 6 && (sundayFixed || day.date === "2026-12-20")
+        ? { employeeId: old.id, date: day.date, kind: "OFF" }
+        : { employeeId: old.id, date: day.date, kind: "WORK", shiftId: observed.id };
+    });
+    target.policy.holidayDates = ["2027-01-09"];
+    target.policy.closedDates = ["2027-01-09"];
+    const result = inheritObservedMonthlySetup(target, source, () => false, true, "PUBLISHED");
+    expect(result.input.employees[0]).toMatchObject({ offMode: mode, fixedOffDays: days });
+    expect(result.observedFixedRests.get(person.id)).toEqual(days);
+    const projected = inheritMonthlyPattern(result.input, source, result.observedFixedRests);
+    expect(projected.assignments).toContainEqual(expect.objectContaining({ date: "2027-01-09", kind: "HOLIDAY", carriedHolidayRest: true }));
+    expect(projected.assignments).toContainEqual(expect.objectContaining({ date: "2027-01-16", kind: "OFF", monthlyCarry: true }));
+    expect(projected.assignments.some(day => day.date === "2027-01-17" && day.kind === "OFF")).toBe(sundayFixed);
   });
 
   it("carries the clock and rest evidence from a partial December workbook into January", () => {

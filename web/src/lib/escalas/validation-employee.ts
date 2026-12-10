@@ -251,15 +251,25 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const minutes = minutesByWeek.get(start) ?? 0;
     const target = effectiveWeeklyMinutes(person, start, input) / 60;
     const first = planningWeekStart(start, convention), last = planningWeekEnd(start, convention);
-    const boundaryWork = monthlyPeriod && !cutover && week.length < 7 ? all.filter(entry =>
-      (entry.date < input.startDate || entry.date > input.endDate) && (entry.kind === "WORK" || entry.kind === "DUTY")
-      && entry.date >= first && entry.date <= last) : [];
+    const boundaryDays = monthlyPeriod && week.length < 7 && (!cutover || start !== input.startDate)
+      ? dateRange(first, last).filter(day => day < input.startDate || day > input.endDate) : [];
+    const boundaryEntries = boundaryDays.flatMap(day => {
+      const entry = byDate.get(day);
+      return entry && isActive(person, day) ? [entry] : [];
+    });
+    const boundaryWork = boundaryEntries.filter(entry => entry.kind === "WORK" || entry.kind === "DUTY");
+    // Never fill missing records by inference. Once the whole week is known,
+    // apply the same availability rules used within a month.
+    const completeBoundary = boundaryDays.length > 0 && boundaryEntries.length === boundaryDays.length
+      && active.length === week.length && entries.every(Boolean);
+    const weeklyEntries = completeBoundary ? [...entries, ...boundaryEntries] : entries;
     const boundaryDates = new Set(boundaryWork.map(entry => entry.date));
     const boundaryJourneys = boundaryDates.size ? journeys.filter(journey => boundaryDates.has(journey.assignment.date)) : [];
     const boundaryMinutes = boundaryJourneys.reduce((total, journey) => total + journey.minutes, 0);
-    const weeklyBudget = Math.max(0, Math.min(target, input.policy.weeklyLimit) * 60 - boundaryMinutes);
+    const weeklyCeiling = Math.min(target, input.policy.weeklyLimit) * 60;
+    const weeklyBudget = Math.max(0, weeklyCeiling - boundaryMinutes);
     if (!untimed && target > input.policy.weeklyLimit) issue("CONTRACT_LIMIT", "Carga contratual efetiva superior ao limite normativo cadastrado.", start);
-    const weekPeriod = { periodEnd: week.at(-1) ?? start };
+    const weekPeriod = { periodEnd: completeBoundary ? last : week.at(-1) ?? start, ...(completeBoundary ? { periodStart: first } : {}) };
     const work = entries.filter(entry => entry?.kind === "WORK" || entry?.kind === "DUTY").length;
     const offs = entries.flatMap(entry => entry?.kind === "OFF" ? [entry.date] : []);
     const singleRestAllowed = canUseSingleRestDecemberWeek(input, person, week, day => {
@@ -271,8 +281,10 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       && target === 42 && weeklyBudget === 2520 && minutes === 3024
       && entries.every(entry => entry?.kind === "OFF" || entry?.kind === "WORK"
         && journeys.some(journey => journey.assignment.date === entry.date && journey.minutes === 504));
-    if (!untimed && minutes > weeklyBudget) {
-      const totals = { ...weekPeriod, actualMinutes: minutes, referenceMinutes: weeklyBudget };
+    const weeklyMinutes = minutes + (completeBoundary ? boundaryMinutes : 0);
+    const referenceMinutes = completeBoundary ? weeklyCeiling : weeklyBudget;
+    if (!untimed && weeklyMinutes > referenceMinutes) {
+      const totals = { ...weekPeriod, actualMinutes: weeklyMinutes, referenceMinutes };
       if (transitionExtraDay) {
         issue("DECEMBER_TRANSITION_EXTRA_HOURS",
           "Semana de transição com uma folga: 50h24 de trabalho, 8h24 acima das 42h cadastradas. Confira o excedente com a administração. Este aviso não impede a publicação interna.",
@@ -280,7 +292,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       } else {
         const savedMinutes = input.scheduleWorkbookDates ? minutes - (importedMinutesByWeek.get(start) ?? 0) : 0;
         const saved = savedMinutes > 0 ? ` A soma inclui ${escalaDuration(savedMinutes)} já registradas fora da planilha.` : "";
-        issue("WEEKLY_LIMIT", `A semana soma ${escalaDuration(minutes)} de trabalho. O máximo disponível neste período é ${escalaDuration(weeklyBudget)}.${saved}`, start, "ERROR", totals);
+        const limit = completeBoundary ? "O máximo para a semana completa" : "O máximo disponível neste período";
+        issue("WEEKLY_LIMIT", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. ${limit} é ${escalaDuration(referenceMinutes)}.${saved}`, start, "ERROR", totals);
       }
     }
     if (entries.some((entry) => !entry)) continue;
@@ -290,30 +303,36 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       return kind === "WORK" || kind === "DUTY";
     }).length;
     const closedWeekdays = fixedWeekend
-      ? active.filter(day => dayOfWeek(day) < 5 && (closedDates.has(day) || byDate.get(day)?.kind === "HOLIDAY")).length
-      : entries.filter(entry => entry?.kind === "HOLIDAY" && closedHolidays.has(entry.date) && !holidayUsesSundayRest(entry.date)).length;
-    const closedSundays = entries.filter(entry => entry?.kind === "HOLIDAY" && holidayUsesSundayRest(entry.date)).length;
+      ? [...active, ...(completeBoundary ? boundaryDays : [])].filter(day =>
+        dayOfWeek(day) < 5 && (closedDates.has(day) || byDate.get(day)?.kind === "HOLIDAY")).length
+      : weeklyEntries.filter(entry => entry?.kind === "HOLIDAY" && (boundaryDays.includes(entry.date) || closedHolidays.has(entry.date))
+        && !holidayUsesSundayRest(entry.date)).length;
+    const closedSundays = weeklyEntries.filter(entry => entry?.kind === "HOLIDAY" && holidayUsesSundayRest(entry.date)).length;
     const firstCutoverWeek = cutover && start === input.startDate;
     const expectedWork = Math.max(0, (firstCutoverWeek ? 3 : 5) - closedWeekdays), expectedOff = Math.max(0, 2 - closedSundays);
-    const absence = entries.some((entry) => entry?.kind === "ABSENCE");
-    const limitedAvailability = active.length < 7 || absence;
+    const absence = weeklyEntries.some((entry) => entry?.kind === "ABSENCE");
+    const limitedAvailability = active.length < 7 && !completeBoundary || absence;
     const enforceRestCount = wholeActiveWeek && (!limitedAvailability || firstCutoverWeek && active.length === week.length && !absence);
     if (usesMixed42Week(input, person, start)) {
       const long = longByWeek.get(start) ?? 0;
       const boundaryLong = boundaryJourneys.filter(journey => isMixed42LongShift(journey.shift)).length;
-      if (long > Math.max(0, 2 - boundaryLong)) {
+      if (long + boundaryLong > 2) {
         const neighboring = boundaryLong ? " A contagem inclui os dias de 9h já registrados no período vizinho." : "";
         issue("MIXED_42_WEEK", `A jornada mista permite até dois dias de 9h na mesma semana.${neighboring}`, start, "ERROR", weekPeriod);
-      } else if (!limitedAvailability && !closedWeekdays && long < 2) {
+      } else if (!limitedAvailability && !closedWeekdays && long + boundaryLong < 2) {
         issue("MIXED_42_WEEK", "A semana completa da jornada mista deve ter dois dias de 9h e três de 8h.", start, "ERROR", weekPeriod);
       }
     }
-    const maxWork = Math.max(0, (singleRestAllowed ? 6 : 5) - boundaryWork.length);
-    const validDistribution = (work === expectedWork && offs.length === expectedOff) || (singleRestAllowed && work === 6 && offs.length === 1);
+    const workCeiling = singleRestAllowed ? 6 : 5;
+    const maxWork = Math.max(0, workCeiling - boundaryWork.length);
+    const totalWork = work + (completeBoundary ? boundaryWork.length : 0);
+    const totalOff = offs.length + (completeBoundary ? boundaryEntries.filter(entry => entry.kind === "OFF").length : 0);
+    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff) || (singleRestAllowed && work === 6 && offs.length === 1);
     const wrongDistribution = !fixedWeekend && enforceRestCount && !validDistribution;
-    if (work + savedWork > maxWork || wrongDistribution) {
-      const weekLabel = firstCutoverWeek ? `A semana de ${formatDate(start)} a ${formatDate(weekPeriod.periodEnd)}` : "A semana";
-      const actual = `${weekLabel} tem ${work} ${work === 1 ? "dia" : "dias"} de trabalho e ${offs.length} ${offs.length === 1 ? "folga" : "folgas"}.`;
+    if (work + savedWork + boundaryWork.length > workCeiling || wrongDistribution) {
+      const weekLabel = completeBoundary || firstCutoverWeek
+        ? `A semana de ${formatDate(weekPeriod.periodStart ?? start)} a ${formatDate(weekPeriod.periodEnd)}` : "A semana";
+      const actual = `${weekLabel} tem ${totalWork} ${totalWork === 1 ? "dia" : "dias"} de trabalho e ${totalOff} ${totalOff === 1 ? "folga" : "folgas"}.`;
       const saved = savedWork ? ` Outros ${savedWork} ${savedWork === 1 ? "dia de trabalho já está registrado" : "dias de trabalho já estão registrados"} fora da planilha nesta semana.` : "";
       const expected = wrongDistribution && singleRestAllowed
         ? "Na transição de 13 a 19/12, são permitidos cinco dias de trabalho e duas folgas, ou seis dias de trabalho e uma folga. As demais regras continuam valendo."
@@ -322,16 +341,16 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       issue("FIVE_BY_TWO", `${actual}${saved} ${expected}`, start, "ERROR", weekPeriod);
     }
     const fullWorkWeek = fixedWeekend
-      ? active.length === 7 && !active.some(day => dayOfWeek(day) < 5 && byDate.get(day)?.kind === "ABSENCE")
+      ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;
-    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !untimed && !transitionExtraDay && minutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(minutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
+    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
     if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta, folga semanal nem horas a repor; a ferramenta não calcula folha de pagamento.", start, "WARNING");
-    const regularRests = activeWeek.filter(day => {
+    const regularRests = [...activeWeek, ...(completeBoundary ? boundaryDays : [])].filter(day => {
       const kind = byDate.get(day)?.kind;
       return kind === "OFF" || kind === "HOLIDAY" && holidayUsesSundayRest(day);
     });
     if (!fixedWeekend && person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
-      for (const off of regularRests.filter(day => !outsideWorkbook(day))) {
+      for (const off of regularRests.filter(day => activeWeek.includes(day) && !outsideWorkbook(day))) {
         const before = addDays(off, -1);
         const after = addDays(off, 1);
         if (isRegularRest(before) || isRegularRest(after) || (reservedOffDates.has(after) && !byDate.has(after))) continue;

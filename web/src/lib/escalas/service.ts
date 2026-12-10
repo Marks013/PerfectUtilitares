@@ -9,10 +9,10 @@ import { logSolverRejection } from "./solver-diagnostics";
 import { compareBranches } from "./order";
 import { addDays, dayOfWeek, monthBounds, operationalDates, visibleDates } from "./dates";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
-import { isDecember2026Cutover } from "./planning-calendar";
+import { hasSplitMonthlyWeek, isDecember2026Cutover } from "./planning-calendar";
 import { excludeSupersededDecemberDrafts } from "./active-december-drafts";
 import { publishedPlanningContext } from "./continuity";
-import { assertPublishedBoundary, assertTrainingBoundary, assertTrainingWritable, planningContext, trainingContinuityPeers } from "./planning-context.server";
+import { assertPublishedBoundary, assertTrainingWritable, planningContext, preservePublishedContinuity, readPublishedPlanningPeers } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
 import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, confirmedFpre136EmployeeIds, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
@@ -50,7 +50,6 @@ import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest-configur
 import { refreshInformationalCoverage } from "./automatic-coverage";
 import { materializeFpre136References } from "./fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
-import { publishedDayIndex } from "./publication-day-index";
 import { assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
   verifyWorkbookWorkforceAbsences, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
 
@@ -362,49 +361,16 @@ export async function validateEscalaOperational(actor: EscalaActor, id: string, 
     if (baseline !== current.input) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode);
     assertEscalaOperationalInput(baseline, input, ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission(context, capability).allowed));
   }
-  return validateSavedEscala(materializeManualShiftOverrides(input));
+  const prepared = materializeManualShiftOverrides(input);
+  const saved = current.input;
+  if (current.status === "DRAFT" && hasSplitMonthlyWeek(saved)
+    && prepared.branchCode === saved.branchCode && prepared.startDate === saved.startDate && prepared.endDate === saved.endDate
+    && prepared.planningWeekStartsOn === saved.planningWeekStartsOn && prepared.periodMode === saved.periodMode) {
+    return validateSavedEscala(publishedPlanningContext(prepared, await readPublishedPlanningPeers(actor, id, saved)));
+  }
+  return validateSavedEscala(prepared);
 }
 
-async function preservePublishedContinuity(tx: Prisma.TransactionClient, actor: EscalaActor, id: string, input: EscalaInput) {
-  // executeRaw discards SELECT result fields; pg_advisory_xact_lock's void value is never deserialized.
-  const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, input.branchCode])}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
-  const firstDate = addDays(input.startDate, -21);
-  const lastDate = addDays(input.endDate, 21);
-  const peers = await tx.escalaWorkspace.findMany({
-    where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, startDate: { lte: lastDate }, endDate: { gte: firstDate } },
-    orderBy: [{ startDate: "asc" }, { id: "asc" }],
-    select: { revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
-  });
-  const current = publishedDayIndex(input, firstDate, lastDate);
-  const published: EscalaInput[] = [];
-  for (const peer of peers) {
-    const revision = peer.revisions[0];
-    if (!revision) continue;
-    const parsed = escalaInputSchema.safeParse(revision.input);
-    if (!parsed.success) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", "Uma versão publicada desta filial não pôde ser conferida. Revise os períodos e seus históricos antes de publicar.");
-    published.push(parsed.data);
-    const previous = publishedDayIndex(parsed.data, firstDate, lastDate);
-    for (const [key, day] of current) {
-      const other = previous.get(key);
-      // Compare schedules to schedules and declared history to schedules. Never treat a plan as time-clock evidence.
-      if (other && (day.scheduled || other.scheduled) && day.signature !== other.signature) {
-        throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Há divergência com uma escala já publicada desta filial em ${day.date}. Compatibilize as revisões e o histórico informado antes de publicar; o histórico não foi alterado.`);
-      }
-    }
-  }
-  const peersWithTraining = [...published, ...await trainingContinuityPeers(tx, actor.tenantId, id, input)];
-  const contextual = preserveCalendarSourceContext(input, publishedPlanningContext(input, peersWithTraining));
-  await assertTrainingBoundary(tx, actor.tenantId, id, contextual, peersWithTraining);
-  assertPublishedBoundary(contextual, input);
-  for (const peer of published) {
-    if (peer.startDate > input.startDate) {
-      const earlier = published.filter((other) => other !== peer);
-      assertPublishedBoundary(publishedPlanningContext(peer, [...earlier, input]), publishedPlanningContext(peer, earlier));
-    }
-  }
-  return contextual;
-}
 const workbookCapabilities = ["import.schedule.xlsx", "schedule.apply", "shift.manage", "employee.manage"] as const;
 const estimatedDemands = (input: EscalaInput) => input.demands.filter(demand => demand.estimated === true);
 const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBasis: undefined,
@@ -607,8 +573,17 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       await assertNoPublishedAbsenceChanges(tx, actor.tenantId, id, current.input, absence);
     }
     if (requiresUnlockAuthority) await requireEscalaCapability(actor, "workspace.unlock", current.input.branchCode, tx);
-    if (options.proposalProof) await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode, tx);
-    if (options.proposalProof) verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current, tx), rawInput);
+    if (options.proposalProof) {
+      await requireEscalaCapability(actor, "schedule.apply", current.input.branchCode, tx);
+      verifyEscalaProposal(options.proposalProof, await proposalScope(actor, current, tx), rawInput);
+      if (hasSplitMonthlyWeek(input)) {
+        // An adjacent publication can change without altering the draft's
+        // signed revision. Recheck the week under the same tenant write lock.
+        const peers = await readPublishedPlanningPeers(actor, id, input, tx);
+        assertPublishedBoundary(publishedPlanningContext(materializeManualShiftOverrides(input), peers),
+          publishedPlanningContext(materializeManualShiftOverrides(current.input), peers));
+      }
+    }
     if ((publish && current.status !== "PUBLISHED") || options.proposalProof || options.rebaseId) await requireCurrentMunicipalHolidays(actor.tenantId, input, tx);
     if (options.serverEnrollment) await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);
     if (removal) {

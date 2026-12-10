@@ -3,6 +3,7 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays } from "./dates";
 import { withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
 import type { EscalaAssignment } from "./types";
+import { validateEscala } from "./validation";
 
 function fixture(branchCode = "11", month = "2027-01") {
   const input = newInput(branchCode, "Filial teste", month, 42);
@@ -55,5 +56,46 @@ describe("opening a month after five confirmed work days in its first week", () 
       }
     }
     expect(withRequiredMonthlyBoundaryRest(input)).toBe(input);
+  });
+});
+
+describe("the same 5×2 week on either side of a monthly boundary", () => {
+  it.each([
+    { first: "2027-05-30", last: "2027-06-05", outside: ["2027-05-30", "2027-05-31"] },
+    { first: "2027-06-27", last: "2027-07-03", outside: ["2027-07-01", "2027-07-02", "2027-07-03"] },
+  ])("counts known adjacent days, but does not guess unavailable days ($first to $last)", ({ first, last, outside }) => {
+    const input = fixture("11", "2027-06");
+    input.policy.calendarMode = "MANUAL";
+    input.policy.holidayDates = input.policy.closedDates = [];
+    const person = input.employees[0];
+    Object.assign(person, { activeFrom: "2020-01-01", name: "Pessoa teste", sector: "Loja", role: "Encarregado" });
+    person.scheduleMode = "UNTIMED";
+    person.shiftIds = [];
+    const days = Array.from({ length: 7 }, (_, index): EscalaAssignment => ({
+      employeeId: person.id, date: addDays(first, index),
+      kind: [outside[0], addDays(first, 3)].includes(addDays(first, index)) ? "OFF" : "DUTY",
+    }));
+    const adjacent = days.filter(day => outside.includes(day.date));
+    input.assignments = days.filter(day => !outside.includes(day.date));
+    person.planningHistory = adjacent.filter(day => day.date < input.startDate);
+    person.planningFuture = adjacent.filter(day => day.date > input.endDate);
+    const issues = () => {
+      const validation = validateEscala(input);
+      expect(validation.issues.filter(issue => issue.code === "INPUT_INVALID")).toEqual([]);
+      return validation.issues.filter(issue => issue.code === "FIVE_BY_TWO");
+    };
+    expect(issues()).toEqual([]);
+    const editable = input.assignments.find(day => day.kind === "DUTY" && day.date !== last);
+    expect(editable).toBeDefined();
+    if (editable) editable.kind = "OFF"; // The current slice alone is under the ceiling, but both slices have three rests.
+    expect(issues()).toEqual([expect.objectContaining({ periodStart: first, periodEnd: last,
+      message: expect.stringContaining("4 dias de trabalho e 3 folgas") })]);
+    adjacent[0].kind = "HOLIDAY"; // The now-closed holiday reduces the expected work, not the two ordinary rests.
+    expect(issues()).toEqual([]);
+    adjacent[0].kind = "ABSENCE";
+    expect(issues()).toEqual([]);
+    person.planningHistory = person.planningHistory.slice(1);
+    person.planningFuture = person.planningFuture.slice(1);
+    expect(issues()).toEqual([]);
   });
 });

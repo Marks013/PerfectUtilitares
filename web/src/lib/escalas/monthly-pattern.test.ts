@@ -150,7 +150,7 @@ describe("monthly operational pattern", () => {
     const absence: EscalaAssignment = { employeeId: "current", date: "2027-01-20", kind: "ABSENCE", absenceSource: "MANUAL", locked: true };
     const variable = { ...target, employees: [{ ...target.employees[0], offMode: "VARIABLE" as const, fixedOffDays: [] }], assignments: [absence] };
     const rotated = inheritMonthlyPattern(variable, source);
-    expect(on(rotated, "2027-01-01")).toMatchObject({ kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true });
+    expect(on(rotated, "2027-01-01")).toBeUndefined(); // Calendar supplies FE; a variable cycle does not turn it into FE*.
     expect(on(rotated, "2027-01-05")).toBeUndefined();
     expect(on(rotated, "2027-01-12")).toBeUndefined();
     expect(on(rotated, "2027-01-20")).toBe(absence);
@@ -169,8 +169,11 @@ describe("monthly operational pattern", () => {
     const conflicting = { ...source, assignments: source.assignments.map(day => day.date === "2026-12-08"
       ? { employeeId: "previous", date: day.date, kind: "OFF" as const } : day) };
     const underObserved = { ...source, assignments: source.assignments.filter(day => !["2026-12-06", "2026-12-13"].includes(day.date)) };
-    expect(inheritMonthlyPattern(target, conflicting)).toBe(target);
-    expect(inheritMonthlyPattern(target, underObserved)).toBe(target);
+    for (const inconclusiveCycle of [conflicting, underObserved]) {
+      const next = inheritMonthlyPattern(target, inconclusiveCycle);
+      expect(on(next, "2027-01-05")).toBeUndefined(); // No complete rotation was proven.
+      expect(on(next, "2027-01-08")).toMatchObject({ kind: "OFF", monthlyCarry: true }); // Explicit, evidenced weekday survives.
+    }
     const following = newInput("07", "Loja", "2027-02", 40);
     following.shifts = target.shifts;
     following.employees = target.employees;
@@ -178,7 +181,9 @@ describe("monthly operational pattern", () => {
       [4, 6].includes(dayOfWeek(date)) || date === "2027-01-02"
         ? { employeeId: "current", date, kind: "OFF" }
         : { employeeId: "current", date, kind: "WORK", shiftId: "approved-clock" }) };
-    expect(inheritMonthlyPattern(following, JanuaryWithException)).toBe(following);
+    const followingResult = inheritMonthlyPattern(following, JanuaryWithException);
+    expect(on(followingResult, "2027-02-05")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    expect(on(followingResult, "2027-02-06")).toBeUndefined();
   });
 
   it.each([true, false])("carries proven fixed weekends from the December cutover (workbook dates: %s)", hasWorkbookDates => {

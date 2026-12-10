@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireEscalaCapability, type EscalaActor } from "./access";
 import { addDays, operationalDates } from "./dates";
+import { publishedPlanningContext } from "./continuity";
 import { EscalaError } from "./errors";
 import { assertWorkbookAbsenceScope } from "./global-workforce-binding";
 import { readWorkforceForDraft } from "./global-workforce-draft";
 import { projectEscalaWorkforceDraft } from "./global-workforce-domain";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
+import { hasSplitMonthlyWeek } from "./planning-calendar";
+import { readPublishedPlanningPeers } from "./planning-context.server";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
 import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-catalog/catalog";
 import { markingKey } from "./shift-catalog/domain";
@@ -39,6 +42,12 @@ const workbookCatalogRequired = (missing: ReturnType<typeof planScheduleWorkbook
   "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.", {
     issues: [], general: missing.map(marks => ({ source: "FILE", title: "Horário sem cadastro", message: marks.join(" · ") })),
   }, "TURNO_CATALOG_REQUIRED");
+
+function workbookContinuityKey(input: EscalaInput) {
+  const records = input.employees.flatMap(person => [...person.planningHistory ?? [], ...person.planningFuture ?? []]);
+  const ids = new Set(records.flatMap(day => day.shiftId ? [day.shiftId] : []));
+  return stableEscalaJson([records, input.shifts.filter(shift => ids.has(shift.id)).map(shift => [shift.id, shift.segments])]);
+}
 
 function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>, incomplete: boolean,
   pendingAbsences: ReturnType<typeof reviewWorkbookAbsences>["pending"] = []) {
@@ -177,8 +186,15 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
+  // Check the same official neighbor revisions for both grids. Do not trust a
+  // context saved in the draft before the adjacent month was published.
+  const split = !plan.onlyTraining && hasSplitMonthlyWeek(current.input);
+  const peers = split ? await readPublishedPlanningPeers(actor, current.id, current.input) : [];
+  const contextualNext = split ? publishedPlanningContext(next, peers) : next;
+  const continuityKey = split ? workbookContinuityKey(contextualNext) : null;
   // While AF is unconfirmed, report only conflicts independent of those dates.
-  const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0, complete ? [] : pending);
+  const conflict = newWorkbookConflict(split ? publishedPlanningContext(configured, peers) : configured,
+    contextualNext, plan.acceptedRows, issues.length > 0, complete ? [] : pending);
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
   assertTrainingDraftUnchanged(current.input, next);
@@ -200,7 +216,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = createHash("sha256").update(bytes)
     .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
       current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines])).digest("hex");
+      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines,
+      continuityKey])).digest("hex");
   if (command.action === "PREVIEW") {
     const holidayRestWarnings: ScheduleWorkbookDiagnostics["issues"] = plan.preservedHolidayRests.map(({ line, holiday, rest }) => ({
       line, source: "DRAFT",
@@ -211,7 +228,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...absenceNotices,
       ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
-      publicationIssues: workbookPublicationIssues(next, rows),
+      publicationIssues: workbookPublicationIssues(contextualNext, rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
     return { preview };
@@ -227,6 +244,9 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       ...(localAbsences ? { localAbsences } : {}),
       bind: async (tx, candidate) => {
         await requireCurrentMunicipalHolidays(actor.tenantId, candidate, tx, dates);
+        if (split && workbookContinuityKey(publishedPlanningContext(next, await readPublishedPlanningPeers(actor, current.id, current.input, tx))) !== continuityKey) {
+          throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "O planejamento do mês vizinho mudou. Confira a planilha novamente.");
+        }
         await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();
         const existingClocks = new Map([...plan.usedClocks].filter(([key]) => catalog.has(key)));

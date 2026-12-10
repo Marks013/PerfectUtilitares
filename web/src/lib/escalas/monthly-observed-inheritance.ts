@@ -9,7 +9,7 @@ import { effectiveWeeklyMinutes, isLegacyWorkbookDate, usesMixed42 } from "./lab
 import { precedesMonthlyPeriod } from "./monthly-creation";
 import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { fixedWeekendClockReference, importedShiftReference, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature } from "./preparation";
-import { applyBranchRestCalendar, hasFixedWeekendBranch, usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "./rest-configuration";
+import { applyBranchRestCalendar, branchClosesOnSunday, hasFixedWeekendBranch, usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "./rest-configuration";
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { localShiftMealIssue } from "./shift-catalog/local-integrity";
 import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
@@ -99,19 +99,24 @@ function recurringRest(rows: readonly EscalaAssignment[], weeks: readonly Planni
 }
 
 function confirmedRestWeekdays(person: EscalaEmployee, dates: ReadonlySet<string>, rows: readonly EscalaAssignment[],
-  exceptional: ReadonlySet<string>, training: ReadonlySet<string> | undefined) {
+  exceptional: ReadonlySet<string>, training: ReadonlySet<string> | undefined, branchClosedSunday: boolean) {
   const byDate = new Map<string, EscalaAssignment["kind"] | null>();
   for (const row of rows) byDate.set(row.date, byDate.has(row.date) ? null : row.kind);
-  const counts = new Map<number, number>(), uncertain = new Set<number>();
+  const counts = new Map<number, number>(), opportunities = new Map<number, number>(), uncertain = new Set<number>();
   for (const date of dates) {
     const weekday = dayOfWeek(date);
-    if (weekday === 5 || !inEmployment(person, date) || exceptional.has(date) || training?.has(date)) continue;
+    if (branchClosedSunday && weekday === 6 || !inEmployment(person, date)) continue;
+    opportunities.set(weekday, (opportunities.get(weekday) ?? 0) + 1);
+    if (exceptional.has(date) || training?.has(date)) continue;
     const kind = byDate.get(date);
     if (kind === "ABSENCE" || kind === "HOLIDAY") continue;
     if (kind === "OFF") counts.set(weekday, (counts.get(weekday) ?? 0) + 1);
     else uncertain.add(weekday); // Work, duplicate records and unfilled days are not evidence of a fixed rest.
   }
-  const fixed = [...counts].filter(([day, count]) => count >= 3 && !uncertain.has(day)).map(([day]) => day).sort((a, b) => a - b);
+  // A short published scope can contain only two occurrences of a weekday.
+  // Require both then; exclusions in a longer scope must not lower the threshold.
+  const fixed = [...counts].filter(([day, count]) => !uncertain.has(day)
+    && count >= (opportunities.get(day) === 2 && dates.size >= 14 ? 2 : 3)).map(([day]) => day).sort((a, b) => a - b);
   if (fixed.length > 2 || (person.offPattern === "CONSECUTIVE" && fixed.length === 2 && ![1, 6].includes(fixed[1] - fixed[0]))) return [];
   return fixed;
 }
@@ -181,9 +186,9 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
       && !person.preferredOffDays.length && previous.offPattern === person.offPattern
       && effectiveScheduleMode(person) !== "MISSING" && effectiveScheduleMode(previous) === effectiveScheduleMode(person);
     const learnedDays = canLearnRest
-      ? confirmedRestWeekdays(previous, sourceDates, rows, exceptional, training.get(previous.id))
+      ? confirmedRestWeekdays(previous, sourceDates, rows, exceptional, training.get(previous.id), branchClosesOnSunday(source))
       : [];
-    const observedDays = learnedDays.every(weekday => activeDates.some(day => dayOfWeek(day) === weekday)) ? learnedDays : [];
+    const observedDays = learnedDays.filter(weekday => activeDates.some(day => dayOfWeek(day) === weekday));
     const priorSlots = observedDays.length
       ? fixedRestSlots({ fixedOffDays: observedDays })
       : editableWeekend && legacyObservedWeekend(source, previous, rows)

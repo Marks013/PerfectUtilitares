@@ -117,6 +117,12 @@ export function planningWeekEnd(value: string, calendar: PlanningCalendar & Part
     ? calendar.endDate : end;
 }
 
+export function hasSplitMonthlyWeek(input: PlanningPeriod & PlanningCalendar): boolean {
+  if (!isMonthlyPlanningPeriod(input)) return false;
+  const calendar = { planningWeekStartsOn: input.planningWeekStartsOn };
+  return planningWeekStart(input.startDate, calendar) < input.startDate || planningWeekEnd(input.endDate, calendar) > input.endDate;
+}
+
 function horizonLength(start: Date, end: Date, convention: PlanningWeekStartsOn): number {
   const length = (end.valueOf() - start.valueOf()) / DAY_MS + 1;
   if (start.toISOString().slice(0, 10) < FIRST_PLANNING_DATE || end.toISOString().slice(0, 10) > LAST_PLANNING_DATE

@@ -124,7 +124,9 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
     if (explained.has(issue)) continue;
     const line = issue.employeeId ? lines.get(issue.employeeId) : undefined;
     const remedy = remedies[issue.code] ?? { title: issue.severity === "PENDING" ? "Pendência do rascunho" : "Conflito com o planejamento", source: "DRAFT" as const };
-    const historyDate = issue.periodStart && [issue.periodStart, issue.date].find(date => date && !scope.has(date));
+    const splitWeek = issue.periodStart && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES", "MIXED_42_WEEK"].includes(issue.code);
+    const historyDate = issue.periodStart && [issue.periodStart, issue.date, ...(splitWeek ? [issue.periodEnd] : [])]
+      .find(date => date && !scope.has(date));
     const dates = issue.date && !issue.periodEnd && !issue.periodStart ? [issue.date] : undefined;
     let message = issue.message;
     if (issue.code === "MANUAL_SHIFT_WEEKLY_HOURS" && issue.actualMinutes !== undefined && issue.referenceMinutes !== undefined && clockExcess(issue) > 0) {
@@ -133,8 +135,9 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
       const weekly = notes.get(clockGroup(issue));
       if (weekly?.length) message += ` ${weekly.join(" ")}`;
     }
-    if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES", "DECEMBER_TRANSITION_EXTRA_HOURS"].includes(issue.code)) {
-      message = `De ${dateLabel(issue.date)} a ${dateLabel(issue.periodEnd)}. ${message}`;
+    if (issue.date && issue.periodEnd && ["FIVE_BY_TWO", "WEEKLY_LIMIT", "WEEKLY_MINUTES", "MIXED_42_WEEK", "DECEMBER_TRANSITION_EXTRA_HOURS"].includes(issue.code)
+      && !(splitWeek && issue.code === "FIVE_BY_TWO")) {
+      message = `De ${dateLabel(issue.periodStart ?? issue.date)} a ${dateLabel(issue.periodEnd)}. ${message}`;
     }
     if (issue.periodStart && issue.date && ["INTER_SHIFT_REST", "WEEKLY_REST"].includes(issue.code)) {
       message = `Entre ${dateLabel(issue.periodStart)} e ${dateLabel(issue.date)}. ${message}`;
@@ -145,13 +148,16 @@ export function scheduleWorkbookConflictDetails(input: EscalaInput, issues: Esca
       const marks = retained.map(day => `${dateLabel(day.date)} (${day.kind === "OFF" ? "folga" : "trabalho"})`).join(", ");
       message += ` As células em branco mantiveram as marcações do rascunho em ${marks}.`;
     }
-    if (historyDate) message += ` A conferência usa a marcação de ${dateLabel(historyDate)} que já está salva, fora das datas importadas.`;
+    if (historyDate) message += splitWeek ? " A conferência inclui as marcações já registradas no período vizinho."
+      : ` A conferência usa a marcação de ${dateLabel(historyDate)} que já está salva, fora das datas importadas.`;
     const check: ScheduleWorkbookConflict = {
       ...remedy, message,
       ...(line !== undefined && !historyDate && (clockColumns.has(issue.code) || calendarColumns.has(issue.code))
         ? { column: clockColumns.has(issue.code) ? "Horário proposto" : "Dias da escala" } : {}),
       ...(retained.length ? { source: "DRAFT" as const, action: "Preencha as células indicadas com a marcação pretendida e confira as folgas e os dias de trabalho na semana." } : {}),
-      ...(historyDate ? { source: "HISTORY", action: issue.code === "WORK_STREAK"
+      ...(historyDate ? { source: "HISTORY", action: splitWeek
+        ? "Confira a semana inteira e ajuste os dias editáveis da planilha. As marcações do período vizinho não serão alteradas."
+        : issue.code === "WORK_STREAK"
         ? "Mantenha o histórico. Marque uma folga (F) em um dos dias editáveis da sequência dentro da planilha."
         : issue.code === "SUNDAY_ROTATION"
           ? "Mantenha os domingos do histórico. Ajuste a folga em um domingo editável da planilha para interromper a sequência."

@@ -57,6 +57,7 @@ function upload(content: BlobPart = ESCALA_IMPORT_TEMPLATE, name = "base.csv", t
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.rate.mockResolvedValue(null);
   mocks.catalogBatch.mockImplementation(async ({ where: { OR } }: { where: { OR: Record<string, number>[] } }) =>
@@ -444,6 +445,43 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(duty).toHaveLength(6);
     expect(duty.every((day: EscalaAssignment) => day.shiftId === undefined)).toBe(true);
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+  });
+
+  it("confronta a semana partida com a publicação vizinha e invalida uma prévia antiga", async () => {
+    const current = scheduleFixture("06");
+    const input = newInput("06", "Loja sintética", "2027-06", 42);
+    current.input = input;
+    const person = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética",
+      activeFrom: "2020-01-01", scheduleMode: "UNTIMED" as const, sector: "Caixa", role: "Encarregado" };
+    input.employees = [person];
+    input.policy.calendarMode = "MANUAL";
+    const dates = dateRange("2027-06-01", "2027-06-05");
+    input.scheduleWorkbookDates = dates;
+    input.assignments = dates.map((date, index) => ({ employeeId: person.id, date, kind: index === 1 ? "OFF" : "DUTY" }));
+    const prior = newInput("06", "Loja sintética", "2027-05", 42);
+    prior.employees = [person];
+    prior.assignments = [
+      { employeeId: person.id, date: "2027-05-30", kind: "OFF" },
+      { employeeId: person.id, date: "2027-05-31", kind: "DUTY" },
+    ];
+    workbookDb.escalaWorkspace.findMany.mockResolvedValue([{ revisions: [{ input: prior }] }]);
+    mocks.workspace.mockResolvedValue(current);
+    const valid = Uint8Array.from(exportEscalaXlsx(current, "rest"));
+    const previewResponse = await POST(scheduleUpload(valid, command));
+    expect(previewResponse.status, await previewResponse.clone().text()).toBe(200);
+    const { preview } = await previewResponse.json();
+    const changed = structuredClone(current);
+    changed.input.assignments[2].kind = "OFF";
+    const response = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(changed, "rest")), command));
+    expect(response.status, await response.clone().text()).toBe(422);
+    const { error } = await response.json();
+    expect(error.details.issues[0].checks).toEqual(expect.arrayContaining([expect.objectContaining({
+      title: "Distribuição da semana 5×2", source: "HISTORY", message: expect.stringContaining("30/05/2027 a 05/06/2027"),
+    })]));
+    workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
+    const stale = await POST(scheduleUpload(valid, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
+    expect(stale.status, await stale.clone().text()).toBe(409);
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it.each([["2026-12-13", false], ["2026-12-20", true]] as const)("recusa uma folga fora da exceção de 13 a 19/12 (%s, opção %s)", async (start, enabled) => {
@@ -1278,6 +1316,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
         $executeRaw: lock, globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
+        escalaWorkspace: workbookDb.escalaWorkspace,
         escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
       }, input),
     }));

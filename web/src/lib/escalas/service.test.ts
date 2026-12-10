@@ -24,6 +24,7 @@ import { loadEscalaApproval } from "./approved-policy-service";
 import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
 import { preparedShiftSignature } from "./preparation";
 import { prepareGeneration } from "./generation";
+import { signEscalaProposal } from "./proposal-proof";
 
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 const mocks = vi.hoisted(() => ({
@@ -140,6 +141,31 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("canonical scheduling branch service", () => {
+  it("rechecks a signed split-week proposal when the adjacent month is published before application", async () => {
+    const june = newInput("06", "Filial 6", "2027-06", 42);
+    const person = { ...input().employees[0], activeFrom: "2020-01-01", scheduleMode: "UNTIMED" as const, shiftIds: [] };
+    june.policy.calendarMode = "MANUAL";
+    june.employees = [person];
+    useCurrent(june);
+    const candidate: EscalaInput = { ...june, assignments: dateRange("2027-06-01", "2027-06-05").map((date, index) => ({
+      employeeId: person.id, date, kind: index < 2 ? "OFF" : "DUTY",
+    })) };
+    const proof = signEscalaProposal(await recheckEscalaGeneration(actor, "w1", 1), candidate);
+    const may = newInput("06", "Filial 6", "2027-05", 42);
+    may.employees = [person];
+    may.assignments = [{ employeeId: person.id, date: "2027-05-30", kind: "OFF" },
+      { employeeId: person.id, date: "2027-05-31", kind: "DUTY" }];
+    mocks.peers.mockResolvedValue([{ revisions: [{ input: may }] }]);
+    await expect(saveEscala(actor, "w1", 1, candidate, false, { proposalProof: proof })).rejects.toMatchObject({
+      code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("4 dias de trabalho e 3 folgas"),
+    });
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
+    may.assignments[0].kind = "DUTY";
+    await expect(saveEscala(actor, "w1", 1, candidate, false, { proposalProof: proof })).resolves.toMatchObject({ revision: 2, status: "DRAFT" });
+    expect(mocks.revision.create).toHaveBeenCalledOnce();
+  });
+
   it("reads a published holiday snapshot without consulting newer shared settings", async () => {
     const published = input();
     published.policy.holidayDates = ["2026-10-30"];
@@ -2031,7 +2057,7 @@ describe("Shared operational provenance", () => {
     const seed = input();
     const december = { ...seed, ...scopedMonthDraft("02", "2026-12"), defaultWeeklyHours: 42 as const,
       needsRegeneration: false, shifts: seed.shifts, employees: seed.employees.map(person => ({ ...person, activeFrom: "2020-01-01", scheduleMode: "TIMED" as const,
-        historyKnown: false, history: [] })) };
+        historyKnown: false, history: [], offMode: "MIXED" as const, fixedOffDays: [4] })) };
     december.policy.dailyLimitMinutes = 504;
     december.policy.allowSingleRestDec2026Transition = true;
     december.policy.holidayDates = ["2026-12-25"];

@@ -711,22 +711,38 @@ def _solve(data, control=None, started=None):
             holiday_workday_reduction = len(holidays_in_group) - closed_sundays
             first_cutover_week = cutover and index == 0 and len(group) == len(week['dates'])
             complete_week = len(group) == 7
-            boundary_work = []
-            if monthly_period and not cutover and len(week['dates']) < 7:
+            boundary_days = []
+            if monthly_period and len(week['dates']) < 7 and not (cutover and index == 0):
                 first = planning_week_start(week['startDate'], data)
                 last = planning_week_end(week['endDate'], data)
-                boundary_work = [a for day, a in boundary.items() if first <= day <= last
-                                 and (day < dates[0] or day > dates[-1]) and a['kind'] in ('WORK', 'DUTY')]
+                boundary_days = [day for day in days_between(first, last) if day < dates[0] or day > dates[-1]]
+            boundary_entries = [boundary[day] for day in boundary_days if day in boundary
+                                and person['activeFrom'] <= day <= (person.get('activeUntil') or day)]
+            boundary_work = [a for a in boundary_entries if a['kind'] in ('WORK', 'DUTY')]
+            complete_boundary = (bool(boundary_days) and len(boundary_entries) == len(boundary_days)
+                                 and len(group) == len(week['dates']) and not any(d in workbook_history for d in group))
+            boundary_rests = 0
+            if complete_boundary:
+                boundary_rests = sum(a['kind'] == 'OFF' for a in boundary_entries)
+                absences.extend(a['date'] for a in boundary_entries if a['kind'] == 'ABSENCE')
+                for a in boundary_entries:
+                    if a['kind'] == 'HOLIDAY':
+                        if historical_holiday_uses_sunday_rest(a['date']):
+                            closed_sundays += 1
+                        else:
+                            holiday_workday_reduction += 1
             boundary_minutes = sum(metrics[a['shiftId']][0] for a in boundary_work
                                    if a['kind'] == 'WORK' and a.get('shiftId') in metrics)
             if fixed_weekend:
-                conflicts.track(model.add(sum(work[pid, d] for d in group) <= max(0, 5 - len(boundary_work))), "DAYS_WORKED")
+                conflicts.track(model.add(sum(work[pid, d] for d in group) <= 5 - len(boundary_work)), "DAYS_WORKED")
                 unavailable = set(absences) | holidays_in_group | closed_dates
                 available_weekdays = [d for d in group if date.fromisoformat(d).weekday() < 5 and d not in unavailable]
-                if complete_week and len(available_weekdays) == 5 and not untimed:
+                boundary_weekdays = sum(a['kind'] not in ('HOLIDAY', 'ABSENCE') and date.fromisoformat(a['date']).weekday() < 5
+                                        for a in boundary_entries) if complete_boundary else 0
+                if (complete_week or complete_boundary) and len(available_weekdays) + boundary_weekdays == 5 and not untimed:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
-                                    == weekly_target), "WEEKLY_MINUTES")
-            elif (complete_week or first_cutover_week) and not absences:
+                                    == weekly_target - boundary_minutes), "WEEKLY_MINUTES")
+            elif (complete_week or first_cutover_week or complete_boundary) and not absences:
                 if single_rest_december_transition_week(policy, person, group, holidays_in_group,
                                                          mixed=week['startDate'] in mixed_days):
                     # With no unavailable day, WORK and OFF partition the seven days.
@@ -735,21 +751,25 @@ def _solve(data, control=None, started=None):
                     single_rest_days, single_rest_exception = group, 2 - rests
                 else:
                     work_target = max(0, (3 if first_cutover_week else 5) - holiday_workday_reduction)
-                    conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target), "DAYS_WORKED")
-                    conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays)), "DAYS_WORKED")
-                if complete_week and not untimed and not holiday_workday_reduction:
+                    conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target - len(boundary_work)), "DAYS_WORKED")
+                    conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays) - boundary_rests), "DAYS_WORKED")
+                if (complete_week or complete_boundary) and not untimed and not holiday_workday_reduction:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
-                                    == weekly_target), "WEEKLY_MINUTES")
+                                    == weekly_target - boundary_minutes), "WEEKLY_MINUTES")
             else:
-                conflicts.track(model.add(sum(work[pid, d] for d in group) <= max(0, 5 - len(boundary_work))), "DAYS_WORKED")
+                conflicts.track(model.add(sum(work[pid, d] for d in group) <= 5 - len(boundary_work)), "DAYS_WORKED")
             if group and week['startDate'] in mixed_days:
                 boundary_long = sum(a['kind'] == 'WORK' and a.get('shiftId') in mixed_long_shifts
                                     for a in boundary_work)
                 conflicts.track(model.add(sum(v for d in group for s, v in choices[pid, d].items()
-                                              if s in mixed_long_shifts) <= max(0, 2 - boundary_long)), "WEEKLY_MINUTES")
+                                              if s in mixed_long_shifts) <= 2 - boundary_long), "WEEKLY_MINUTES")
+                if complete_boundary and not absences and not holiday_workday_reduction:
+                    conflicts.track(model.add(sum(v for d in group for s, v in choices[pid, d].items()
+                                                  if s in mixed_long_shifts) == 2 - boundary_long), "WEEKLY_MINUTES")
             if not untimed:
+                minutes_limit = min(weekly_target, policy["weeklyLimit"] * 60) - boundary_minutes
                 conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
-                                <= max(0, min(weekly_target, policy["weeklyLimit"] * 60) - boundary_minutes)), "WEEKLY_MINUTES")
+                                <= (minutes_limit if complete_boundary else max(0, minutes_limit))), "WEEKLY_MINUTES")
         add_variable_rest_constraints(model, person, dates, off, baseline, policy, conflicts)
         rest_start = len(model.proto.constraints)
         _streaks(model, person, dates, work, off, boundary, active[pid], policy, baseline=baseline)

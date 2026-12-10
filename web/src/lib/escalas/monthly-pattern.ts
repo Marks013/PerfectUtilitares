@@ -122,8 +122,9 @@ function keepCompatiblePattern(context: EscalaInput, person: EscalaEmployee,
         && (pinnedRests.has(day) || closed.has(day) || person.fixedOffDays.includes(weekday)))));
     if (shared.length >= 2) for (const day of weeks.flat()) blockedDays.add(day);
   }
-  // Only release the conflicting inherited weeks, never an existing record or a holiday coincidence.
-  return blockedDays.size ? projected.filter(day => day.carriedHolidayRest || !blockedDays.has(day.date)) : projected;
+  // Keep the fixed slot visible; only the discretionary part of the cycle may be released.
+  return blockedDays.size ? projected.filter(day => day.carriedHolidayRest || !blockedDays.has(day.date)
+    || day.kind === "OFF" && person.fixedOffDays.includes(dayOfWeek(day.date))) : projected;
 }
 
 /** Carry a demonstrated cycle into blank days of the next civil month, within the destination's existing options. */
@@ -144,7 +145,7 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput,
   const sourceOperationalDates = carriesFixedWeekend
     || (decemberCutover && (source.scheduleWorkbookDates || editableWeekend && source.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"))
     ? operationalDates(source) : undefined;
-  const sourceExceptions = new Set([...source.policy.holidayDates, ...source.policy.closedDates]);
+  const sourceExceptions = new Set([...source.policy.holidayDates, ...source.policy.closedDates, ...(source.policy.paidHolidayDates ?? [])]);
   if (decemberCutover && sourceOperationalDates) {
     const activeDates = new Set(sourceOperationalDates);
     // Skip historical votes without shifting the calendar phase of a 7/14-day cycle.
@@ -170,13 +171,13 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput,
     if (scheduleMode === "MISSING") continue;
     const evidence = learnPattern(previous, sourceDates, sourceRows, sourceExceptions, sourceClocks, cutoverCompleteDays);
     const learned = evidence && (scheduleMode === "UNTIMED") === (evidence.work === "DUTY") ? evidence : undefined;
-    // A closed weekday may prevent proving a complete cycle. The fixed profile
-    // still permits carrying each independently proven weekly rest, never work.
+    // A closure or a rotating second rest can prevent proving a full cycle.
+    // Carry each fixed weekday independently, including in a mixed setup.
     const legacyWeekend = editableWeekend && source.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
       && previous.fixedRestSlots === undefined;
     const previousFixedRests = fixedWeekendEvidenceDates
       ? provenFixedRests(previous, [5, 6], fixedWeekendEvidenceDates, sourceRows, sourceExceptions)
-      : editableWeekend && person.fixedOffDays.length
+      : person.fixedOffDays.length
         ? provenFixedRests(previous, person.fixedOffDays.filter(day => previous.fixedOffDays.includes(day) || legacyWeekend && day >= 5),
           sourceOperationalDates ?? sourceDates, sourceRows, sourceExceptions) : undefined;
     const fixedRests = new Set(previousFixedRests);
@@ -193,7 +194,8 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput,
         ? weekday >= 5 ? fixedRests?.has(weekday) ? "OFF" : undefined : learnedKind === "OFF" ? undefined : learnedKind
         : fixedRests?.has(weekday) ? "OFF" : learnedKind;
       const exists = current?.get(date);
-      if (closedHolidays.has(date) && kind === "OFF") {
+      const fixedHolidayRest = kind === "OFF" && fixedRests.has(weekday);
+      if (closedHolidays.has(date) && fixedHolidayRest) {
         if (exists?.kind === "HOLIDAY" && !exists.carriedHolidayRest) marked.add(exists);
         else if (!exists) projected.push({ employeeId: person.id, date, kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true });
         continue;
@@ -202,7 +204,7 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput,
       if (kind === "OFF") {
         if (!fixedWeekend && weekday === 5 && !fixedRests?.has(weekday)) continue;
         const holiday = holidays.has(date);
-        if (!holiday || target.policy.holidayRestAllowed || weekday === 6) {
+        if (!holiday || fixedHolidayRest && (target.policy.holidayRestAllowed || weekday === 6)) {
           projected.push({ employeeId: person.id, date, kind, locked: false, monthlyCarry: true, ...(holiday ? { carriedHolidayRest: true } : {}) });
         }
       } else if (!person.fixedOffDays.includes(weekday) && (!holidays.has(date) || authorizedHolidays.has(date))) {

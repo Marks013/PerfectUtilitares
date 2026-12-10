@@ -70,27 +70,24 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 it.each(["PENDING", "SEEDED", "ABSENCE"] as const)("passes a required boundary rest to the Solver without persisting a lock (%s)", async scenario => {
   vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
   const input: EscalaInput = { ...fixture(), branchCode: "11", branchName: "Castelo", restRulesVersion: 3,
-    planningWeekStartsOn: "SUNDAY", startDate: "2027-01-01", endDate: "2027-01-31" };
-  input.policy.validUntil = "2027-01-31";
-  input.policy.closedDates = ["2027-01-01"];
-  input.policy.holidayDates = ["2027-01-01"];
-  input.policy.paidHolidayDates = ["2027-01-01"];
-  input.employees[0].activeUntil = "2027-01-02";
-  input.employees[0].planningHistory = dateRange("2026-12-27", "2026-12-31").map(date => ({
+    planningWeekStartsOn: "SUNDAY", startDate: "2027-10-01", endDate: "2027-10-31" };
+  input.policy.validUntil = "2027-10-31";
+  input.employees[0].activeUntil = "2027-10-02";
+  input.employees[0].planningHistory = dateRange("2027-09-26", "2027-09-30").map(date => ({
     employeeId: "p1", date, kind: "WORK", shiftId: "day",
   }));
-  const holiday = { employeeId: "p1", date: "2027-01-01", kind: "HOLIDAY" as const, locked: true };
-  const saturday = { employeeId: "p1", date: "2027-01-02",
+  const friday = { employeeId: "p1", date: "2027-10-01", kind: "OFF" as const, locked: true };
+  const saturday = { employeeId: "p1", date: "2027-10-02",
     kind: scenario === "ABSENCE" ? "ABSENCE" as const : "OFF" as const, locked: scenario === "ABSENCE" };
-  input.assignments = scenario === "PENDING" ? [holiday] : [holiday, saturday];
+  input.assignments = scenario === "PENDING" ? [friday] : [friday, saturday];
   vi.stubGlobal("fetch", vi.fn(async (_url: URL, request: RequestInit) => {
     const sent = JSON.parse(String(request.body)).input as EscalaInput;
-    expect(sent.assignments).toEqual([holiday, { ...saturday, locked: true }]);
+    expect(sent.assignments).toEqual([friday, { ...saturday, locked: true }]);
     return Response.json({ status: "FEASIBLE", assignments: sent.assignments, wallTimeSeconds: 1, message: "Fixture" });
   }));
   const result = await solveEscala(input);
   expect(result.status).toBe("FEASIBLE");
-  expect(result.assignments).toEqual([holiday, saturday]);
+  expect(result.assignments).toEqual([friday, saturday]);
 });
 
 it.each([false, true])("locks saved reduced clocks only when the person works that day (substitution=%s)", async substitute => {
