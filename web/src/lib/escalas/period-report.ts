@@ -6,6 +6,7 @@ import { escalaExportSource, exportEscalaPdf, exportEscalaXlsx, type EscalaExpor
 import { effectiveScheduleMode } from "./fpre136-schedule";
 import { isHoursReferenceOnly } from "./hours-reference";
 import type { HolidayWorkCategory } from "./holiday-work-hours";
+import { mixedWeeklyApplication } from "./mixed-week-report";
 import { compareSectors } from "./order";
 import { planningWeekLabel } from "./planning-calendar";
 import type { EscalaExportMode } from "./presentation";
@@ -77,10 +78,22 @@ function describePeriodSources(selection: PeriodReportSelection) {
 }
 
 type ReportPerson = EscalaExportView["model"]["people"][number];
+type JoinedReportPerson = {
+  person: ReportPerson;
+  cells: Map<string, ReportPerson["cells"][number]>;
+  schedules: Set<string>;
+  variants: ReportPerson["proposedVariants"];
+  sourceCount: number;
+  latestSource: number;
+};
 type ScheduleOptions = { format: "pdf" | "xlsx"; mode: EscalaExportMode; sectors: readonly string[]; encOnly: boolean };
 const personKey = (employee: ReportEmployee) => JSON.stringify([employee.sector, employee.registration.trim()]);
 const displayDay = (date: string) => date.slice(8) + "/" + date.slice(5, 7);
 const byEmployee = <T extends { employee: ReportEmployee }>(a: T, b: T) => comparePeriodPeople(a.employee, b.employee);
+
+export function isPeriodBindingActive(employee: Pick<EscalaEmployee, "activeFrom" | "activeUntil">, date: string) {
+  return date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil);
+}
 
 export function periodHolidayWorkRows(selection: PeriodReportSelection, entries: readonly PeriodHolidayWorkHours[],
   sectors: readonly string[], encOnly: boolean): HolidayWorkReportRow[] {
@@ -91,8 +104,7 @@ export function periodHolidayWorkRows(selection: PeriodReportSelection, entries:
     return entries.flatMap(entry => {
       const { date, workedMinutes, employeeId, category } = entry;
       const employee = people.get(employeeId);
-      if (entry.workspaceId !== workspace.id || !employee || !allowedDates.has(date) || employee.activeFrom > date
-        || employee.activeUntil && employee.activeUntil < date) return [];
+      if (entry.workspaceId !== workspace.id || !employee || !allowedDates.has(date) || !isPeriodBindingActive(employee, date)) return [];
       const expectedCategory = effectiveScheduleMode(employee) === "UNTIMED" ? "ENC" : "EMPLOYEE";
       return category === expectedCategory && (!encOnly || category === "ENC") ? [{ date, workedMinutes, employee, category }] : [];
     });
@@ -100,57 +112,85 @@ export function periodHolidayWorkRows(selection: PeriodReportSelection, entries:
 }
 
 function joinPeople(groups: ReportPerson[][], dates: string[]): ReportPerson[] {
-  const people = new Map<string, ReportPerson>();
-  for (const group of groups) for (const person of group) {
+  const includedDates = new Set(dates);
+  const people = new Map<string, JoinedReportPerson>();
+  for (const [sourceIndex, group] of groups.entries()) for (const person of group) {
     const key = personKey(person.employee);
-    const previous = people.get(key);
-    if (!previous) {
-      people.set(key, person);
-      continue;
+    const combined: JoinedReportPerson = people.get(key) ?? {
+      person, cells: new Map(), schedules: new Set(), variants: [], sourceCount: 0, latestSource: sourceIndex,
+    };
+    if (sourceIndex > combined.latestSource || person.employee.activeFrom >= combined.person.employee.activeFrom) {
+      combined.person = person;
+      combined.latestSource = sourceIndex;
     }
-    const variants = [...previous.proposedVariants, ...person.proposedVariants];
-    const proposedSchedule = [...new Set([previous.proposedSchedule, person.proposedSchedule])].join(" | ");
-    people.set(key, { ...person, cells: [...previous.cells, ...person.cells], proposedVariants: variants,
-      proposedSchedule, workbookProposedSchedule: proposedSchedule });
+    for (const cell of person.cells) {
+      // An inactive snapshot entry must not erase a day from another valid binding.
+      if (isPeriodBindingActive(person.employee, cell.date) || !combined.cells.has(cell.date)) combined.cells.set(cell.date, cell);
+    }
+    // A month without timed work in the cut can fall back to actual shifts from outside it.
+    const variants = person.proposedVariants.filter(variant => !variant.dates.length
+      || variant.dates.some(date => includedDates.has(date) && isPeriodBindingActive(person.employee, date)));
+    if (variants.length === person.proposedVariants.length) combined.schedules.add(person.proposedSchedule);
+    else for (const variant of variants) combined.schedules.add(variant.schedule);
+    combined.variants.push(...variants);
+    combined.sourceCount++;
+    people.set(key, combined);
   }
-  return [...people.values()].sort(byEmployee).map(person => {
-    const cells = new Map(person.cells.map(cell => [cell.date, cell]));
-    return { ...person, cells: dates.map(date => cells.get(date) ?? {
-      date, code: "—", restCode: "—", description: "Fora do recorte aplicável", shiftId: undefined,
-      schedule: "", interval: "", daily: "Não apurada",
-    }) };
-  });
+  return [...people.values()].map(({ person, cells, schedules, variants, sourceCount }) => {
+    const proposedSchedule = [...schedules].join(" | ") || "Sem trabalho com horário neste período";
+    return { ...person, proposedSchedule, proposedVariants: variants,
+      workbookProposedSchedule: sourceCount > 1 || variants.length !== person.proposedVariants.length ? proposedSchedule : person.workbookProposedSchedule,
+      cells: dates.map(date => cells.get(date) ?? {
+        date, code: "—", restCode: "—", description: "Fora do recorte aplicável", shiftId: undefined,
+        schedule: "", interval: "", daily: "Não apurada",
+      }) };
+  }).sort(byEmployee);
 }
 
 function applicable(options: ScheduleOptions, dates: string[]) {
   return (employee: EscalaEmployee) => (!options.sectors.length || options.sectors.includes(employee.sector))
     && (!options.encOnly || effectiveScheduleMode(employee) === "UNTIMED")
-    && dates.some(date => date >= employee.activeFrom && (!employee.activeUntil || date <= employee.activeUntil));
+    && dates.some(date => isPeriodBindingActive(employee, date));
+}
+
+export function assertNonOverlappingPeriodBindings(employees: readonly EscalaEmployee[], month: string) {
+  const last = new Map<string, EscalaEmployee>();
+  for (const employee of [...employees].sort((left, right) => left.activeFrom.localeCompare(right.activeFrom))) {
+    if (!employee.registration.trim()) continue;
+    const key = personKey(employee);
+    const previous = last.get(key);
+    if (previous && isPeriodBindingActive(previous, employee.activeFrom)) {
+      throw new EscalaError(409, "ESCALA_PERIOD_DUPLICATE_REGISTRATION", `Há vínculos sobrepostos para uma matrícula no mesmo setor do planejamento ${month}.`);
+    }
+    last.set(key, employee);
+  }
 }
 
 function buildPeriodSchedule(selection: PeriodReportSelection, options: ScheduleOptions, entries: readonly PeriodHolidayWorkHours[]): EscalaExportView {
   const prepared = selection.sources.map(({ workspace, dates, month }) => {
-    const { model, hourly, mixedNotice } = escalaExportSource(workspace, dates, options.format);
     const accepts = applicable(options, dates);
+    assertNonOverlappingPeriodBindings(operationalEscalaInput(workspace.input).employees.filter(accepts), month);
+    const { model, hourly, mixedNotice } = escalaExportSource(workspace, dates, options.format);
     const referenceOnly = isHoursReferenceOnly(workspace.input);
-    const part = `${displayDay(dates[0])}–${displayDay(dates[dates.length - 1])}`;
+    const dateSet = new Set(dates);
     const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
       ? "Simulação de intervalo reduzido" : "";
     const calendar = [month, planningWeekLabel(workspace.input), storeClosingLabel(workspace.input), model.calendarLabel,
       simulation, mixedNotice].filter(Boolean).join(" · ");
     const filter = <T extends { employee: EscalaEmployee }>(entries: T[]) => entries.filter(({ employee }) => accepts(employee));
-    const keys = new Set<string>();
-    for (const employee of operationalEscalaInput(workspace.input).employees.filter(accepts)) {
-      const key = personKey(employee);
-      if (keys.has(key)) throw new EscalaError(409, "ESCALA_PERIOD_DUPLICATE_REGISTRATION", `Há matrículas repetidas em um setor do planejamento ${month}.`);
-      keys.add(key);
-    }
     return { model, calendar, referenceOnly, people: filter(model.people), restPeople: filter(model.restPeople),
       hoursPeople: filter(model.hoursPeople), excluded: filter(model.excluded),
-      hourly: filter(hourly).map(row => ({ ...row, application: [
-        referenceOnly ? `Referência ${part}` : row.dates.length ? row.dates.map(displayDay).join(", ") : part,
-        row.application,
-      ].filter(Boolean).join(" · ") })) };
+      hourly: filter(hourly).flatMap(row => {
+        const workDates = row.dates.filter(date => dateSet.has(date) && isPeriodBindingActive(row.employee, date));
+        if (row.dates.length && !workDates.length) return [];
+        const active = dates.filter(date => isPeriodBindingActive(row.employee, date));
+        const part = `${displayDay(active[0])}–${displayDay(active[active.length - 1])}`;
+        const trimmed = workDates.length !== row.dates.length;
+        return [{ ...row, dates: workDates, dateLabel: trimmed ? "" : row.dateLabel, application: [
+          referenceOnly ? `Referência ${part}` : workDates.length ? workDates.map(displayDay).join(", ") : part,
+          trimmed ? mixedWeeklyApplication(workspace.input, row.employee, workDates) : row.application,
+        ].filter(Boolean).join(" · ") }];
+      }) };
   });
   if (options.mode !== "hours" && prepared.some(source => source.referenceOnly)) {
     throw new EscalaError(409, "ESCALA_PERIOD_REFERENCES_ONLY", "Um dos planejamentos contém somente referências. Selecione Horários para emitir o relatório.");

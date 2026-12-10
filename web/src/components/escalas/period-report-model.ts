@@ -1,7 +1,7 @@
 import { addDays, dateRange, monthBounds, operationalDates, visibleDates } from "@/lib/escalas/dates";
 import { operationalEscalaInput } from "@/lib/escalas/eligibility";
-import { effectiveScheduleMode } from "@/lib/escalas/fpre136-schedule";
 import { isHoursReferenceOnly } from "@/lib/escalas/hours-reference";
+import { reportSectorsInDates } from "@/lib/escalas/operational-report-context";
 import { OPERATIONAL_REPORT_SECTIONS } from "@/lib/escalas/operational-report-contracts";
 import { compareSectors } from "@/lib/escalas/order";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
@@ -48,10 +48,7 @@ export function periodReportPreview(workspace: EscalaWorkspace, other: EscalaWor
     const referencesOnly = isHoursReferenceOnly(input);
     const hasRoster = !referencesOnly && input.assignments.some(day => day.date.startsWith(month)
       && available.has(day.date) && (day.kind === "OFF" || day.kind === "WORK" || day.kind === "DUTY"));
-    const sectors = encOnly ? input.employees.filter(person => person.planningEnabled !== false
-      && effectiveScheduleMode(person) === "UNTIMED"
-      && expected.some(day => day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil))).map(person => person.sector)
-      : [...input.employees.map(person => person.sector), ...input.demands.map(demand => demand.sector)];
+    const sectors = reportSectorsInDates(input, expected, encOnly);
     return { source, month, dates, missing, referencesOnly, hasRoster, sectors };
   });
   const sectors = [...new Set(sources.flatMap(source => source.sectors).filter(sector => sector.trim()))].sort(compareSectors);
@@ -68,4 +65,9 @@ export function periodReportPreview(workspace: EscalaWorkspace, other: EscalaWor
 
 export function periodReportPlanLabel(plan: WorkspaceSummary) {
   return `${planPeriod(plan).label} · ${plan.status === "PUBLISHED" ? "Publicado" : "Rascunho"} · revisão ${plan.revision}`;
+}
+
+export function periodReportDaySectors(preview: NonNullable<ReturnType<typeof periodReportPreview>>, day: string) {
+  const source = preview.sources.find(({ dates }) => dates.includes(day))?.source;
+  return source ? reportSectorsInDates(operationalEscalaInput(source.input), [day], false).sort(compareSectors) : [];
 }

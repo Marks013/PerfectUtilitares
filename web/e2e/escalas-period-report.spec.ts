@@ -9,6 +9,10 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 
 test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Requires the disposable isolated E2E database");
+  const repeatedKeys: string[] = [];
+  page.on("console", message => {
+    if (message.text().includes("Encountered two children with the same key")) repeatedKeys.push(message.text());
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   await loginAsAdmin(page);
   const branch = "8" + Date.now().toString().slice(-7);
@@ -39,20 +43,38 @@ test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ pag
     const panel = page.locator("#escala-area-files details").filter({
       has: page.getByText("Relatório de 21 a 20", { exact: true }),
     }).filter({ has: page.getByLabel("Outro planejamento da filial") });
+    await expect(panel).toHaveCount(1);
     await panel.locator(":scope > summary").click();
     await panel.getByLabel("Outro planejamento da filial").selectOption(sources[1].id);
+    await expect(panel.getByText("21/10/2026 a 20/11/2026")).toBeVisible();
+    const kind = panel.getByLabel("Tipo de relatório", { exact: true });
+    await expect(kind).toHaveValue("schedule");
+    await kind.selectOption("operational");
+    await expect(panel.getByRole("group", { name: "Seções do PDF do período" })).toBeVisible();
+    const sections = panel.getByRole("group", { name: "Seções do PDF do período" });
+    const journeys = sections.getByRole("checkbox", { name: "Jornadas e turnos" });
+    await expect(journeys).toBeChecked();
+    await journeys.uncheck();
+    await expect(sections.getByRole("status")).toHaveText("Selecione pelo menos uma seção para gerar o PDF.");
+    await expect(panel.getByRole("button", { name: "Gerar PDF de 21 a 20" })).toBeDisabled();
+    await journeys.check();
+    await expect(panel.getByRole("button", { name: "Gerar PDF de 21 a 20" })).toBeEnabled();
+    await expect(panel.getByLabel("Outro planejamento da filial")).toHaveValue(sources[1].id);
+    await expect(panel.getByRole("button", { name: "Gerar XLSX de 21 a 20" })).toHaveCount(0);
+    await kind.selectOption("schedule");
     await expect(panel.getByText("21/10/2026 a 20/11/2026")).toBeVisible();
     await panel.getByLabel("Colaboradores", { exact: true }).selectOption("enc");
     const generate = panel.getByRole("button", { name: "Gerar PDF de 21 a 20" });
     await expect(generate).toBeEnabled();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-    const [response, download] = await Promise.all([
-      page.waitForResponse(result => new URL(result.url()).pathname === "/api/escalas/period-report"),
-      page.waitForEvent("download"),
-      generate.click(),
-    ]);
+    const pendingResponse = page.waitForResponse(result => new URL(result.url()).pathname === "/api/escalas/period-report");
+    const pendingDownload = page.waitForEvent("download").catch(() => null);
+    await generate.click();
+    const response = await pendingResponse;
+    expect(response.status(), response.ok() ? undefined : await response.text()).toBe(200);
+    const download = await pendingDownload;
+    if (!download) throw new Error("O navegador não recebeu o PDF após a resposta bem-sucedida.");
     try {
-      expect(response.status()).toBe(200);
       expect(download.suggestedFilename()).toMatch(/2026-10-21-a-2026-11-20.*-enc\.pdf$/);
       expect(await download.failure()).toBeNull();
       const stream = await download.createReadStream();
@@ -80,6 +102,7 @@ test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ pag
       expect(current.revision).toBe(source.revision);
       expect(current.status).toBe("DRAFT");
     }
+    expect(repeatedKeys).toEqual([]);
   } finally {
     for (const source of sources) {
       const current = await page.request.get("/api/escalas?id=" + source.id).then(response => response.json()) as EscalaWorkspace;

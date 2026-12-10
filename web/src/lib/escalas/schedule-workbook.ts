@@ -14,16 +14,17 @@ import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./plannin
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar } from "./rest-configuration";
 import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
-import { hiddenClockReferences, scheduleWorksheetLayout } from "./schedule-workbook-columns";
+import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER, type ScheduleWorkbookDiagnostics } from "./schedule-workbook-contracts";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, MAX_TURNO_WORK_BLOCK_MINUTES, minutesClock, readTurnoClockMarks, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
-import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaTrainingTransfer } from "./types";
 
 type WorkbookHeldMark = "AF" | "FE" | "FV";
+type WorkbookTraining = { days: ReadonlySet<string>; changes: readonly string[]; only: boolean };
 type WorkbookRow = { line: number; registration: string; dates: string[]; clocks: Map<string, TurnoClockMarks>; rests: Set<string>; duties: Set<string>; works: Set<string>; held: Set<string>;
-  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; proposedClockEdited?: true; legacyClock?: true; paidBreak?: true; paidBreakDates?: Set<string> };
+  workDates: ReadonlySet<string>; blankDates?: Set<string>; absenceMarks?: Set<string>; heldMarks?: ReadonlyMap<string, WorkbookHeldMark>; ignoredHiddenRows?: number; unmarkedCalendar?: true; omitsLegacyPrefix?: true; proposedClockEdited?: true; legacyClock?: true; paidBreak?: true; paidBreakDates?: Set<string>; training?: WorkbookTraining };
 const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -198,6 +199,26 @@ async function readWeeklyApplications(bytes: Buffer, input: EscalaInput, dates: 
   };
 }
 
+function trainingRows(input: EscalaInput) {
+  type TrainingDay = { direction: EscalaTrainingTransfer["direction"]; kind: EscalaTrainingTransfer["days"][number]["kind"] };
+  const result = new Map<string, Map<string, TrainingDay>>();
+  for (const link of input.trainingTransfers ?? []) {
+    const days = result.get(link.registration) ?? new Map<string, TrainingDay>();
+    for (const day of link.days) days.set(day.date, { direction: link.direction, kind: day.kind });
+    result.set(link.registration, days);
+  }
+  return result;
+}
+
+function matchesTrainingMark(value: string, day: { direction: EscalaTrainingTransfer["direction"]; kind: EscalaTrainingTransfer["days"][number]["kind"] }) {
+  if (!value) return true;
+  if (day.direction === "OUTBOUND") return value === "FV" || value === "X";
+  if (day.kind === "WORK") return /^(?:T\d*|T8H|T9H)$/.test(value);
+  if (day.kind === "DUTY") return value === "ENC";
+  if (day.kind === "HOLIDAY") return value === "FE" || value === "FE*";
+  return value === "F" || value === "F*" || value === "FOLGA";
+}
+
 export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, collected?: WorkbookIssue[]) {
   bytes = prepareXlsxArchive(bytes, { strict: true, allowInertPrinterSettings: true, maxEntryUncompressedBytes: 4 * 1024 ** 2, maxTotalUncompressedBytes: 16 * 1024 ** 2 });
   let source: unknown[][];
@@ -250,15 +271,27 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
   const dataLines = employeeLines.filter(({ line }) => !hiddenRows.has(line));
   const ignoredHiddenRows = employeeLines.length - dataLines.length;
   if (!dataLines.length && ignoredHiddenRows) throw workbookError("Não há colaboradores visíveis na aba Escala. Exiba as linhas que deseja importar.");
-  if (dataLines.length === 0 || dataLines.length > 250) throw workbookError("A aba Escala precisa ter de 1 a 250 colaboradores.");
+  const registeredPeople = new Map(input.employees.map(person => [person.registration, person]));
+  const linkedDaysByRegistration = trainingRows(input);
+  const extraRegistrations = new Set(dataLines.map(({ row }) => text(row[1])).filter(registration =>
+    !registeredPeople.has(registration) && [...(linkedDaysByRegistration.get(registration)?.values() ?? [])].some(day => day.direction === "INBOUND")));
+  if (dataLines.length === 0 || dataLines.length - extraRegistrations.size > 250) {
+    throw workbookError("A aba Escala precisa ter pelo menos 1 colaborador e suporta até 250, além das realocações já vinculadas.");
+  }
   const technicalColumn = (columns.at(-1)?.index ?? 4) + 1;
-  const references = modern && hidden.some(range => technicalColumn + 1 >= range.from && technicalColumn + 1 <= range.to)
-    ? hiddenClockReferences(employeeLines, technicalColumn, formulas) : undefined;
+  const technical = modern ? workbookTechnicalReferences(employeeLines, technicalColumn, formulas,
+    hidden.some(range => technicalColumn + 1 >= range.from && technicalColumn + 1 <= range.to)) : undefined;
   const legacyColumns = columns.filter(({ date }) => isLegacyWorkbookDate(date));
-  const hasLegacyMarks = decemberTransition && dataLines.some(({ row }) => text(row[1]) && legacyColumns.some(({ index }) => {
-    const mark = normalize(row[index]);
-    return mark && mark !== "np";
-  }));
+  const hasLegacyMarks = decemberTransition && dataLines.some(({ row }) => {
+    const registration = text(row[1]);
+    if (!registration) return false;
+    const linked = linkedDaysByRegistration.get(registration), person = registeredPeople.get(registration);
+    return legacyColumns.some(({ index, date }) => {
+      if (linked && (linked.has(date) || !person || !active(person, date))) return false;
+      const mark = normalize(row[index]);
+      return mark && mark !== "np";
+    });
+  });
   const newPeriodColumns = visibleColumns.filter(({ date }) => !isLegacyWorkbookDate(date));
   const omitsLegacyPrefix = decemberTransition && !hasLegacyMarks && newPeriodColumns.length === 19;
   const keepsOmittedPrefix = decemberTransition && !hasLegacyMarks && newPeriodColumns.length > 0
@@ -291,8 +324,22 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       throw rowError(line, `Matrícula repetida na linha ${found.get(registration)}. Confira as duas linhas e deixe apenas uma por pessoa.`);
     }
     found.set(registration, line);
-    const entered = text(row[4]);
-    const savedReference = references?.get(registration);
+    const linked = linkedDaysByRegistration.get(registration);
+    const staleTrainingDates = [...(technical?.trainingDates.get(registration) ?? [])].filter(date => inScope.has(date) && !linked?.has(date));
+    if (staleTrainingDates.length) {
+      const message = "A realocação desta pessoa mudou desde a exportação. Baixe uma planilha atualizada e confira os dias novamente.";
+      throw new ScheduleWorkbookContentError(`Linha ${line}: ${message}`, { issues: [{ line, message, source: "DRAFT", checks: [{
+        source: "DRAFT", title: "Realocação alterada", column: "Dias da escala", dates: staleTrainingDates.sort(), message,
+      }] }] });
+    }
+    const person = registeredPeople.get(registration);
+    const localParticipant = person && isEscalaPlanningParticipant(person) ? person : undefined;
+    const trainingOnly = Boolean(linked && (localParticipant
+      ? !importDates.some(date => !linked.has(date) && active(localParticipant, date))
+      : [...linked.values()].some(day => day.direction === "INBOUND")));
+    const visibleClock = text(row[4]);
+    const entered = linked && !trainingOnly ? visibleClock.split(/(?:^|\r?\n)Treinamento:/, 1)[0].trim() : visibleClock;
+    const savedReference = technical?.references.get(registration);
     const reference = savedReference?.display === entered ? savedReference.reference : entered;
     const paidBreak = reference.endsWith(WORKBOOK_PAID_BREAK_MARKER);
     const untimedReference = /^ENC(?:\s|$)/i.test(reference);
@@ -300,9 +347,19 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const heldMarks = new Map<string, WorkbookHeldMark>();
     const absenceMarks = new Set<string>(), blankDates = new Set<string>();
     const compactWork = new Map<string, string>();
+    const trainingChanges: string[] = [];
+    const protectedDates = new Set<string>();
     const issueStart = issues.length;
     for (const { index, date } of sourceDays) {
       const value = normalize(row[index]).toUpperCase();
+      const trainingDay = linked?.get(date);
+      if (trainingDay) {
+        protectedDates.add(date);
+        held.add(date);
+        if (!matchesTrainingMark(value, trainingDay)) trainingChanges.push(date);
+        continue;
+      }
+      if (trainingOnly) { held.add(date); continue; }
       if (["F", "F*", "FOLGA"].includes(value)) rests.add(date);
       else if (value === "ENC") duties.add(date);
       else if (!value || ["NP", "FE", "FE*", "AF", "FV", "X"].includes(value)) {
@@ -327,8 +384,8 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
           message: "A célula tem uma marcação que a planilha não aceita.", action: "Use F para folga, T para trabalho ou copie a marcação original. Não altere feriados e afastamentos salvos." }],
       });
     }
-    const unmarkedCalendar = sourceDays.every(({ index }) => !text(row[index]));
-    const { clocks, paidBreakDates } = unmarkedCalendar
+    const unmarkedCalendar = !trainingOnly && sourceDays.every(({ index }) => !text(row[index]));
+    const { clocks, paidBreakDates } = trainingOnly || unmarkedCalendar
       ? { clocks: new Map<string, TurnoClockMarks>(), paidBreakDates: new Set<string>() }
       : await clockValues(
         paidBreak ? reference.slice(0, -WORKBOOK_PAID_BREAK_MARKER.length) : reference, dates, line, workDates,
@@ -349,6 +406,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     }
     if (issues.length > issueStart) return;
     rows.push({ line, registration, dates: importDates, clocks: new Map([...clocks].filter(([date]) => inScope.has(date) && !held.has(date))),
+      ...(linked ? { training: { days: protectedDates, changes: trainingChanges, only: trainingOnly } } : {}),
       ...(unmarkedCalendar ? { unmarkedCalendar: true as const } : {}),
       ...(entered && !savedReference ? { legacyClock: true as const } : {}),
       ...(entered && savedReference && savedReference.display !== entered ? { proposedClockEdited: true as const } : {}),
@@ -415,6 +473,16 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const protectedAssignment = (old: EscalaAssignment | undefined) => old && (old.locked || preserveImplicitLocks && old.locked !== false);
   const shiftsById = new Map(input.shifts.map(shift => [shift.id, shift]));
   const planRow = (row: WorkbookRow) => {
+    if (row.training?.changes.length) markingWarnings.push({ line: row.line, source: "DRAFT",
+      message: "As marcações de treinamento foram mantidas. Para mudar folga ou horário nestes dias, use a Gestão da realocação.",
+      checks: [{ source: "DRAFT", title: "Realocação preservada", column: "Dias da escala", dates: [...row.training.changes],
+        message: "Estes dias estão vinculados a outra filial e não mudam por planilha." }] });
+    if (row.training?.only) {
+      stats.people++;
+      stats.preserved += row.training.days.size;
+      acceptedRows.push(row);
+      return;
+    }
     const issueStart = issues.length;
     const addIssue = (error: ScheduleWorkbookContentError) => collectRowError(error, issues, row.line);
     let preserved = 0, restChanges = 0, clockChanges = 0, manualClockDays = 0;
@@ -693,24 +761,29 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     try { planRow(row); } catch (error) { collectRowError(error, issues, row.line); }
   }
   if (!collected && issues.length) throw workbookIssuesError({ issues });
+  const onlyTraining = acceptedRows.length > 0 && acceptedRows.every(row => row.training?.only);
+  if (onlyTraining) return { input, stats, missing: [...missing.values()], usedClocks, acceptedRows, preservedHolidayRests, markingWarnings, manualClockChoices, onlyTraining };
   const importedDates = rows[0]?.dates;
   const transition = isDecember2026Cutover(input);
   const includesLegacyDecember = !isPayrollPeriod(input) && importedDates?.some(isLegacyWorkbookDate);
   const onlyNewPeriod = transition && importedDates !== undefined && importedDates.length > 0 && !includesLegacyDecember;
-  const clearsLegacyPrefix = !issues.length && onlyNewPeriod && importedDates.length === 19 && rows.every(row => row.omitsLegacyPrefix === true);
+  const retainsTrainingScope = importedDates && (input.trainingTransfers ?? []).some(link => link.days.some(day => !importedDates.includes(day.date)));
+  const clearsLegacyPrefix = !retainsTrainingScope && !issues.length && onlyNewPeriod && importedDates.length === 19 && rows.every(row => row.omitsLegacyPrefix === true);
   if (clearsLegacyPrefix) {
     const importedPeople = new Set(acceptedRows.flatMap(row => {
       const person = employees.get(row.registration);
-      return person ? [person.id] : [];
+      return person && !row.training?.only ? [person.id] : [];
     }));
     stats.legacyPrefix = clearImportedLegacyPrefix(saved, importedPeople, protectedAssignment);
   }
   const next = materializeManualShiftOverrides({ ...input,
-    scheduleWorkbookDates: importedDates && (includesLegacyDecember || importedDates.length < dates.length) ? [...importedDates] : undefined,
-    scheduleWorkbookLegacyPrefixOmitted: clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
+    scheduleWorkbookDates: retainsTrainingScope ? input.scheduleWorkbookDates
+      : importedDates && (includesLegacyDecember || importedDates.length < dates.length) ? [...importedDates] : undefined,
+    scheduleWorkbookLegacyPrefixOmitted: retainsTrainingScope ? input.scheduleWorkbookLegacyPrefixOmitted
+      : clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
-  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, preservedHolidayRests, markingWarnings, manualClockChoices };
+  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, preservedHolidayRests, markingWarnings, manualClockChoices, onlyTraining };
 }
 
 export function workbookClockKeys(rows: WorkbookRow[]) {

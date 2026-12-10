@@ -79,6 +79,20 @@ function learnPattern(person: EscalaEmployee, dates: readonly string[], rows: Re
   return pattern && { pattern, clock: [...clocks][0], work: [...workingKinds][0] };
 }
 
+function provenFixedWeekendRests(person: EscalaEmployee, dates: readonly string[],
+  rows: ReadonlyMap<string, EscalaAssignment>, exceptions: ReadonlySet<string>) {
+  const rests = new Map<number, number>(), conflicts = new Set<number>();
+  for (const date of dates) {
+    if (!active(person, date) || exceptions.has(date)) continue;
+    const weekday = dayOfWeek(date);
+    if (weekday < 5) continue;
+    const kind = rows.get(date)?.kind;
+    if (kind === "OFF") rests.set(weekday, (rests.get(weekday) ?? 0) + 1);
+    else if (kind === "WORK" || kind === "DUTY") conflicts.add(weekday);
+  }
+  return new Set([...rests].filter(([weekday, count]) => count >= 2 && !conflicts.has(weekday)).map(([weekday]) => weekday));
+}
+
 function workWithClock(person: EscalaEmployee, date: string, clock: string, shifts: ReadonlyMap<string, EscalaShift>, closing: number) {
   const manualId = manualShiftAt(person, date);
   if (manualId) {
@@ -121,16 +135,22 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
   const sourceAssignments = indexAssignments(source, true), targetAssignments = indexAssignments(target);
   const sourceClocks = new Map(source.shifts.map(shift => [shift.id, preparedShiftSignature(shift)]));
   const targetShifts = new Map(target.shifts.map(shift => [shift.id, shift]));
+  const generatedRestContext = applyBranchRestCalendar({ ...target, restRulesVersion: 3 });
+  const fixedWeekend = generatedRestContext.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
+  const carriesFixedWeekend = fixedWeekend && source.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY";
+  const decemberCutover = isDecember2026Cutover(source);
+  const sourceOperationalDates = carriesFixedWeekend || (decemberCutover && source.scheduleWorkbookDates)
+    ? operationalDates(source) : undefined;
   const sourceExceptions = new Set([...source.policy.holidayDates, ...source.policy.closedDates]);
-  if (isDecember2026Cutover(source) && source.scheduleWorkbookDates) {
-    const activeDates = new Set(operationalDates(source));
+  if (decemberCutover && sourceOperationalDates) {
+    const activeDates = new Set(sourceOperationalDates);
     // Skip historical votes without shifting the calendar phase of a 7/14-day cycle.
     for (const date of sourceDates) if (!activeDates.has(date) || isLegacyWorkbookDate(date)) sourceExceptions.add(date);
   }
-  const cutoverCompleteDays = isDecember2026Cutover(source)
+  const cutoverCompleteDays = decemberCutover
     ? new Set(planningWeeks(source).filter(week => week.dates.length === 7).flatMap(week => week.dates))
     : undefined;
-  const generatedRestContext = applyBranchRestCalendar({ ...target, restRulesVersion: 3 });
+  const fixedWeekendEvidenceDates = carriesFixedWeekend ? sourceOperationalDates : undefined;
   const closed = new Set(generatedRestContext.policy.closedDates), closedHolidays = operationalClosedHolidayDates(target);
   const holidays = new Set(target.policy.holidayDates), authorizedHolidays = new Set(target.policy.authorizedHolidayDates);
   const closing = storeClosingMinutes(target);
@@ -143,16 +163,25 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
     if (!sourceRows) continue;
     if (previous.weeklyHours !== person.weeklyHours || previous.weeklyHoursMode !== person.weeklyHoursMode
       || JSON.stringify(previous.sourceSchedule ?? null) !== JSON.stringify(person.sourceSchedule ?? null)) continue;
-    const learned = learnPattern(previous, sourceDates, sourceRows, sourceExceptions, sourceClocks, cutoverCompleteDays);
-    if (!learned) continue;
     const scheduleMode = effectiveScheduleMode(person);
-    if (scheduleMode === "MISSING" || (scheduleMode === "UNTIMED") !== (learned.work === "DUTY")) continue;
+    if (scheduleMode === "MISSING") continue;
+    const evidence = learnPattern(previous, sourceDates, sourceRows, sourceExceptions, sourceClocks, cutoverCompleteDays);
+    const learned = evidence && (scheduleMode === "UNTIMED") === (evidence.work === "DUTY") ? evidence : undefined;
+    // A closed weekday may prevent proving a complete cycle. The fixed profile
+    // still permits carrying each independently proven weekly rest, never work.
+    const weekendRests = fixedWeekendEvidenceDates
+      ? provenFixedWeekendRests(previous, fixedWeekendEvidenceDates, sourceRows, sourceExceptions) : undefined;
+    if (!learned && !weekendRests?.size) continue;
 
     const current = targetAssignments.get(person.id);
     const projected: EscalaAssignment[] = [];
     for (const [offset, date] of targetDates.entries()) {
       if (!active(person, date) || date < target.policy.validFrom || date > target.policy.validUntil) continue;
-      const kind = learned.pattern[(sourceDates.length + offset) % learned.pattern.length];
+      const weekday = dayOfWeek(date);
+      const learnedKind = learned?.pattern[(sourceDates.length + offset) % learned.pattern.length];
+      const kind = fixedWeekend
+        ? weekday >= 5 ? weekendRests?.has(weekday) ? "OFF" : undefined : learnedKind === "OFF" ? undefined : learnedKind
+        : learnedKind;
       const exists = current?.get(date);
       if (closedHolidays.has(date) && kind === "OFF") {
         if (exists?.kind === "HOLIDAY" && !exists.carriedHolidayRest) marked.add(exists);
@@ -161,14 +190,14 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
       }
       if (exists || closed.has(date) || !kind) continue;
       if (kind === "OFF") {
-        if ((generatedRestContext.restRulesVersion ?? 0) >= 2 && dayOfWeek(date) === 5) continue;
+        if (!fixedWeekend && weekday === 5) continue;
         const holiday = holidays.has(date);
-        if (!holiday || target.policy.holidayRestAllowed || dayOfWeek(date) === 6) {
+        if (!holiday || target.policy.holidayRestAllowed || weekday === 6) {
           projected.push({ employeeId: person.id, date, kind, locked: false, monthlyCarry: true, ...(holiday ? { carriedHolidayRest: true } : {}) });
         }
-      } else if (!person.fixedOffDays.includes(dayOfWeek(date)) && (!holidays.has(date) || authorizedHolidays.has(date))) {
+      } else if (!person.fixedOffDays.includes(weekday) && (!holidays.has(date) || authorizedHolidays.has(date))) {
         if (kind === "DUTY") projected.push({ employeeId: person.id, date, kind, locked: false, monthlyCarry: true });
-        else if (learned.clock) {
+        else if (learned?.clock) {
           const shiftId = workWithClock(person, date, learned.clock, targetShifts, closing);
           if (shiftId) projected.push({ employeeId: person.id, date, kind, shiftId, locked: false, monthlyCarry: true });
         }

@@ -9,8 +9,8 @@ import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
 import { readHolidayWorkReportHours } from "@/lib/escalas/holiday-work-hours.server";
 import { isHoursReferenceOnly, validateHoursReferences } from "@/lib/escalas/hours-reference";
 import { operationalReportContext } from "@/lib/escalas/operational-report-context";
-import { exportPeriodOperationalPdf } from "@/lib/escalas/period-operational-report";
-import { renderPeriodSchedule, selectPeriodReportSources, type PeriodReportSource } from "@/lib/escalas/period-report";
+import { exportPeriodOperationalPdf, periodOperationalSectionGroups } from "@/lib/escalas/period-operational-report";
+import { periodHolidayWorkRows, renderPeriodSchedule, selectPeriodReportSources, type PeriodHolidayWorkHours, type PeriodReportSelection, type PeriodReportSource } from "@/lib/escalas/period-report";
 import { parsePeriodReportQuery, type PeriodReportOptions } from "@/lib/escalas/period-report-contract";
 import { getEscala } from "@/lib/escalas/service";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
@@ -19,6 +19,12 @@ import { escalaFailure } from "../http";
 export const runtime = "nodejs";
 
 const staleRevision = () => new EscalaError(409, "ESCALA_PERIOD_STALE_REVISION", "As revisões selecionadas mudaram. Atualize os planejamentos e emita o relatório novamente.");
+
+function holidayWorkSnapshot(selection: PeriodReportSelection, options: PeriodReportOptions, entries: readonly PeriodHolidayWorkHours[]) {
+  return periodHolidayWorkRows(selection, entries, options.sectors, options.encOnly)
+    .map(({ employee, date, category, workedMinutes }) =>
+      JSON.stringify([employee.sector, employee.registration, employee.name, date, category, workedMinutes])).sort().join("\n");
+}
 
 async function loadAuthorizedWorkspace(actor: EscalaActor, id: string, revision: number, options: PeriodReportOptions) {
   // getEscala without an explicit revision checks tenant and branch read access on the current revision.
@@ -87,19 +93,28 @@ export async function GET(request: Request) {
     const inputBytes = Buffer.byteLength(JSON.stringify(first.input)) + Buffer.byteLength(JSON.stringify(second.input));
     await assertResourceCapacity({ inputBytes, multiplier: operational ? 6 : 4 });
 
-    if (operational) {
-      const { date, sections } = options;
-      const dataSources = date && sections.every(section => section === "coverage-map" || section === "presence" || section === "coverage")
+    const operationalSections = operational ? periodOperationalSectionGroups(options) : null;
+    if (operationalSections) {
+      const { date } = options;
+      const dataSources = date && operationalSections.dated.length === options.sections.length
         ? sources.filter(source => source.dates.includes(date)) : sources;
       for (const source of dataSources) checkOperationalSource(source, options);
     } else for (const source of sources) checkScheduleSource(source, options);
-    const entries = await readHolidayWorkReportHours(actor.tenantId, sources);
+    const readHolidayWork = !operationalSections || operationalSections.wholeCycle.length
+      ? () => readHolidayWorkReportHours(actor.tenantId, sources) : null;
+    const entries = readHolidayWork ? await readHolidayWork() : [];
+    const renderedHolidayWork = readHolidayWork ? holidayWorkSnapshot(selection, options, entries) : null;
     const bytes = operational ? await exportPeriodOperationalPdf(selection, options, entries) : await renderPeriodSchedule(selection, options, entries);
 
+    // Holiday entries can change independently of the saved planning revisions.
+    const currentHolidayWork = readHolidayWork ? await readHolidayWork() : null;
     // Re-resolve both current revisions and grants before delivering any bytes.
     const [currentFirst, currentSecond] = await loadPair();
     if (currentFirst.input.branchCode !== first.input.branchCode || currentSecond.input.branchCode !== second.input.branchCode
       || currentFirst.status !== first.status || currentSecond.status !== second.status) throw staleRevision();
+    if (currentHolidayWork && holidayWorkSnapshot(selection, options, currentHolidayWork) !== renderedHolidayWork) {
+      throw new EscalaError(409, "ESCALA_PERIOD_HOLIDAY_WORK_CHANGED", "Os apontamentos de feriado mudaram durante a geração. Gere o relatório novamente para incluir os registros atualizados.");
+    }
     const branchCode = first.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "_");
     const dateLabel = `${dates[0]}-a-${dates.at(-1)}`;
     const versions = sources.map(source => `v${source.workspace.revision}`).join("-");

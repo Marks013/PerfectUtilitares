@@ -117,6 +117,51 @@ describe("read-only operational report adapter", () => {
     ]);
     expect(result.operations.dates).toEqual(["2026-12-02"]);
   });
+  it("isolates presence by employee and sector across overnight work, pauses and untimed statuses", () => {
+    const workspace = fixture(), input = workspace.input, date = "2026-12-02";
+    input.shifts.push({ id: "night", name: "Noturno", segments: [
+      { start: 1320, end: 1440, kind: "WORK" },
+      { start: 1440, end: 1455, kind: "PAID_BREAK" },
+      { start: 1455, end: 1470, kind: "WORK" },
+      { start: 1470, end: 1485, kind: "BREAK" },
+      { start: 1485, end: 1560, kind: "WORK" },
+    ] });
+    const [base, enc] = input.employees;
+    const people = Array.from({ length: 60 }, (_, index) => ({
+      ...base, id: `p${index}`, registration: String(index + 100), name: `Pessoa ${index}`,
+      sector: index % 2 === 0 ? "Setor A" : "Setor B", scheduleMode: "TIMED" as const,
+    }));
+    input.employees = [...people, enc,
+      { ...base, id: "duty", registration: "03", scheduleMode: "TIMED" },
+      { ...base, id: "missing", registration: "04", scheduleMode: "MISSING" }];
+    input.assignments = [
+      ...people.map((employee, index) => ({ employeeId: employee.id, kind: "WORK" as const,
+        date: index % 3 === 0 ? "2026-12-01" : date, shiftId: index % 3 === 0 ? "night" : "day" })),
+      { employeeId: enc.id, date, kind: "WORK", shiftId: "day" },
+      { employeeId: "duty", date: "2026-12-01", kind: "WORK", shiftId: "night" },
+      { employeeId: "duty", date, kind: "DUTY" },
+      { employeeId: "missing", date, kind: "WORK", shiftId: "day" },
+    ];
+    const options = operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision,
+      month: "2026-12", sections: ["presence"], sectors: ["Setor A"], date });
+    const model = buildOperationalReport(workspace, options);
+    const byEmployee = new Map(model.presence.map(row => [row.employeeId, row]));
+    expect(model.presence).toHaveLength(33);
+    expect(byEmployee.has("p1")).toBe(false);
+    for (let index = 0; index < 60; index += 2) {
+      expect(byEmployee.get(`p${index}`)?.segments).toEqual(index % 3 === 0 ? [
+        { start: 0, end: 15, kind: "PAID_BREAK" }, { start: 15, end: 30, kind: "WORK" },
+        { start: 30, end: 45, kind: "BREAK" }, { start: 45, end: 120, kind: "WORK" },
+      ] : [
+        { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 900, kind: "BREAK" },
+        { start: 900, end: 1200, kind: "WORK" },
+      ]);
+    }
+    for (const employeeId of [enc.id, "duty", "missing"]) expect(byEmployee.get(employeeId)?.segments).toEqual([]);
+    expect(byEmployee.get("duty")?.state).toBe("Plantão (PL), sem horário informado");
+    expect(model.presenceWindows.find(window => window.start === 0)).toEqual({ start: 0, end: 15, present: 0, pause: 10 });
+    expect(model.presenceWindows.find(window => window.start === 480)).toEqual({ start: 480, end: 720, present: 20, pause: 0 });
+  });
   it("orders the daily map by the common sector, role and actual daily clock before names", () => {
     const workspace = fixture();
     workspace.input.employees[1].scheduleMode = "TIMED"; workspace.input.employees[1].role = "Atendente";

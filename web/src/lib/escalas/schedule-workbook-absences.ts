@@ -22,13 +22,13 @@ export function reviewWorkbookAbsences(input: EscalaInput, rows: Rows) {
   const absenceIssues: ScheduleWorkbookDiagnostics["issues"] = [];
   for (const row of rows) {
     const person = people.get(row.registration);
-    if (!person) continue; // Team membership is validated by the workbook planner.
+    if (!person || row.training?.only) continue; // Team membership is validated by the workbook planner.
     const mismatches: string[] = [];
     let last: PendingAbsence | undefined, previous: string | undefined;
     for (const date of row.dates) {
       if (previous && date !== addDays(previous, 1)) last = undefined;
       previous = date;
-      if (!active(person, date)) { last = undefined; continue; }
+      if (!active(person, date) || row.training?.days.has(date)) { last = undefined; continue; }
       const marked = row.absenceMarks?.has(date) === true;
       const savedKind = saved.get(absKey(person.id, date));
       const registered = savedKind === "ABSENCE";
@@ -51,7 +51,15 @@ export function reviewWorkbookAbsences(input: EscalaInput, rows: Rows) {
   }
   const inFile = new Set(rows.map(row => row.registration));
   const dates = rows[0]?.dates ?? [];
-  const missing = [...people.values()].filter(person => !inFile.has(person.registration) && dates.some(date => active(person, date)));
+  const outbound = new Map<string, Set<string>>();
+  for (const link of input.trainingTransfers ?? []) {
+    if (link.direction !== "OUTBOUND") continue;
+    const days = outbound.get(link.registration) ?? new Set<string>();
+    for (const day of link.days) days.add(day.date);
+    outbound.set(link.registration, days);
+  }
+  const missing = [...people.values()].filter(person => !inFile.has(person.registration)
+    && dates.some(date => active(person, date) && !outbound.get(person.registration)?.has(date)));
   const missingPeopleWarnings: ScheduleWorkbookDiagnostics | undefined = missing.length ? {
     issues: [],
     general: missing.map(person => ({ source: "DRAFT", title: `${person.registration} - ${person.name}`,

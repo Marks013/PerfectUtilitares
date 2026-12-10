@@ -658,11 +658,10 @@ export function EscalasWorkspace() {
             <h3 id="escala-reports-title" className={styles.sectionTitle}>Relatórios</h3>
             {area === "files" && can("export.schedule.pdf") && <VacationReportDownload key={workspace.id} workspace={workspace}
               blockedReason={vacationReportBlockedReason} isCurrent={model.isCurrentRevision} />}
-            {canReadReports && !approvalRevoked && <OperationalReports key={`${workspace.id}:${workspace.revision}`} workspace={workspace}
+            {canReadReports && !approvalRevoked && <OperationalReports key={`operational:${workspace.id}:${workspace.revision}`} workspace={workspace}
               blockedReason={reportBlockedReason} canUpdateTeam={canSaveDraft} workforceUpdateInWorkspace />}
-            {area === "files" && !approvalRevoked && (canReadReports ? ["schedule", "operational"] as const : ["schedule"] as const).map(kind =>
-              <PeriodReport key={`${kind}:${workspace.id}:${workspace.revision}`} workspace={workspace} plans={allowedPlans}
-                kind={kind} disabled={Boolean(reportBlockedReason)} onExportStateChange={onExportStateChange} />)}
+            {area === "files" && !approvalRevoked && <PeriodReport key={`period:${workspace.id}`} workspace={workspace} plans={allowedPlans}
+              disabled={Boolean(reportBlockedReason)} onExportStateChange={onExportStateChange} />}
           </section>}
           {canImportWorkbook && <section className={styles.stackSmall} aria-label="Importar planilha de escala">
             <ScheduleWorkbookImport key={`${workspace.id}:${workspace.revision}`} workspace={workspace}

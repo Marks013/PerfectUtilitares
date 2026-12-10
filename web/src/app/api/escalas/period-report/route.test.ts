@@ -150,6 +150,35 @@ describe("/api/escalas/period-report", () => {
     expect(mocks.authorize).toHaveBeenCalledWith({ ...actor, admin: true }, "report.analytics");
   });
 
+  it("does not return a download for a daily sector present only in a different source month", async () => {
+    december.input.employees[0].sector = "Somente dezembro";
+    const response = await GET(request("&section=presence&date=2027-01-01&sector=Somente+dezembro", { kind: "operational" }));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect((await response.json()).error).toMatchObject({
+      code: "ESCALA_PERIOD_REPORT_SECTOR",
+      message: "Selecione setores com dados no dia selecionado.",
+    });
+  });
+
+  it("uses the same cycle filters as the preview, accepting the last valid day and rejecting a sector outside the cut", async () => {
+    const origin = january.input.employees[1];
+    january.input.employees.push({ ...origin, id: "boundary", registration: "0010", sector: "Limite",
+      name: "Pessoa da borda", activeFrom: "2027-01-20" },
+    { ...origin, id: "outside", registration: "0011", sector: "Fora",
+      name: "Pessoa fora", activeFrom: "2027-01-21" });
+    january.input.assignments.push({ employeeId: "boundary", date: "2027-01-20", kind: "OFF" });
+    const response = await GET(request("&section=calendar&sector=Limite", { kind: "operational" }));
+    expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
+    const content = (await pageText(new Uint8Array(await response.arrayBuffer()))).join(" ");
+    expect(content).toContain("Pessoa da borda");
+    expect(content).not.toContain("Pessoa fora");
+    const rejected = await GET(request("&section=calendar&sector=Fora", { kind: "operational" }));
+    expect(rejected.status).toBe(400);
+    expect((await rejected.json()).error.code).toBe("ESCALA_PERIOD_REPORT_SECTOR");
+    expect(rejected.headers.get("content-disposition")).toBeNull();
+  });
+
   it.each(["&extra=1", "&revision=8", "&section=calendar", "&date=2027-01-01", "&encOnly=1"])("rejects unknown or incompatible selectors before loading either revision (%s)", async query => {
     const response = await GET(request(query));
     expect(response.status).toBe(400);
@@ -199,6 +228,60 @@ describe("/api/escalas/period-report", () => {
     expect((await response.json()).error.code).toBe("ESCALA_PERIOD_STALE_REVISION");
     expect(response.headers.get("content-disposition")).toBeNull();
     expect(mocks.capacity).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { kind: "schedule", format: "pdf", change: "edit" },
+    { kind: "schedule", format: "xlsx", change: "remove" },
+    { kind: "operational", format: "pdf", change: "add" },
+  ])("discards $kind $format if a holiday entry changes ($change) without a new planning revision", async ({ kind, format, change }) => {
+    const previous = { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 240, category: "ENC" };
+    mocks.holidayHours.mockResolvedValueOnce(change === "add" ? [] : [previous])
+      .mockResolvedValueOnce(change === "remove" ? [] : [{ ...previous, workedMinutes: 360 }]);
+    const response = await GET(request(kind === "operational" ? "&section=calendar" : "&mode=rest", { kind, format }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error.code).toBe("ESCALA_PERIOD_HOLIDAY_WORK_CHANGED");
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(mocks.holidayHours).toHaveBeenCalledTimes(2);
+    expect(mocks.get).toHaveBeenCalledTimes(4);
+  });
+
+  it("returns a real downloadable PDF if only the order of the holiday entries changes", async () => {
+    const rows = [
+      { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 240, category: "ENC" },
+      { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-b", workedMinutes: null, category: "EMPLOYEE" },
+    ];
+    mocks.holidayHours.mockResolvedValueOnce(rows).mockResolvedValueOnce([...rows].reverse());
+    const response = await GET(request("&mode=rest"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect(new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5))).toBe("%PDF-");
+    expect(mocks.holidayHours).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["&section=presence&date=2027-01-01", "&section=coverage"])("does not load unused holiday work for operational PDF %s", async query => {
+    const response = await GET(request(query, { kind: "operational" }));
+    expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
+    expect((await PDFDocument.load(await response.arrayBuffer())).getPageCount()).toBeGreaterThan(0);
+    expect(mocks.holidayHours).not.toHaveBeenCalled();
+    expect(mocks.get).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    { kind: "schedule", query: "&encOnly=true" },
+    { kind: "operational", query: "&section=calendar&sector=Padaria" },
+  ])("does not reject a real $kind PDF if the edit affects only excluded holiday entries", async ({ kind, query }) => {
+    const shown = { workspaceId: december.id, date: "2026-12-25", employeeId: "2026-12-a", workedMinutes: 240, category: "ENC" };
+    const hidden = kind === "operational"
+      ? { ...shown, employeeId: "2026-12-z" }
+      : { ...shown, employeeId: "2026-12-b", workedMinutes: null, category: "EMPLOYEE" };
+    mocks.holidayHours.mockResolvedValueOnce([shown, hidden]).mockResolvedValueOnce([shown]);
+    const response = await GET(request(query, { kind }));
+    expect(response.status, response.ok ? "" : await response.clone().text()).toBe(200);
+    const content = (await pageText(new Uint8Array(await response.arrayBuffer()))).join(" ");
+    expect(content).toContain("Trabalho em feriado fechado");
+    expect(mocks.holidayHours).toHaveBeenCalledTimes(2);
+    expect(mocks.get).toHaveBeenCalledTimes(4);
   });
 
   it("discards rendered bytes if export authorization is revoked before delivery", async () => {

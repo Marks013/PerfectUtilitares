@@ -9,14 +9,24 @@ const relationNs = "http://schemas.openxmlformats.org/package/2006/relationships
 const officeNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const relsPath = "xl/_rels/workbook.xml.rels";
 
-export function hiddenClockReferences(data: { row: unknown[]; line: number }[], afterCalendar: number, formulas: ReadonlyMap<number, ReadonlySet<number>>) {
+export function workbookTechnicalReferences(data: { row: unknown[]; line: number }[], afterCalendar: number,
+  formulas: ReadonlyMap<number, ReadonlySet<number>>, readClockReferences: boolean) {
   const references = new Map<string, { display: string; reference: string } | null>();
+  const trainingDates = new Map<string, Set<string>>();
   for (const { row, line } of data) {
     const cell = row[afterCalendar];
     if (typeof cell !== "string" || !cell.startsWith(SCHEDULE_WORKBOOK_CLOCK_METADATA) || formulas.get(line)?.has(afterCalendar)) continue;
     try {
-      const value: Partial<{ registration: string; display: string; reference: string }> | null = JSON.parse(cell.slice(SCHEDULE_WORKBOOK_CLOCK_METADATA.length));
-      if (!value || typeof value.registration !== "string" || typeof value.display !== "string" || typeof value.reference !== "string") continue;
+      const value: Partial<{ registration: string; display: string; reference: string; trainingDates: unknown }> | null =
+        JSON.parse(cell.slice(SCHEDULE_WORKBOOK_CLOCK_METADATA.length));
+      if (!value || typeof value.registration !== "string") continue;
+      // Informational provenance may prevent applying a stale file; it never makes a training day editable.
+      if (Array.isArray(value.trainingDates) && value.trainingDates.length <= 42) {
+        const dates = trainingDates.get(value.registration) ?? new Set<string>();
+        for (const date of value.trainingDates) if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)) dates.add(date);
+        trainingDates.set(value.registration, dates);
+      }
+      if (!readClockReferences || typeof value.display !== "string" || typeof value.reference !== "string") continue;
       const variants = value.reference.startsWith("Varia no mês: ")
         ? value.reference.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/) : [value.reference];
       const display = variants.map(variant => variant.split(" — ")[0].replace(/^T\d+\s+/, "")
@@ -26,7 +36,7 @@ export function hiddenClockReferences(data: { row: unknown[]; line: number }[], 
       references.set(value.registration, references.has(value.registration) ? null : { display: value.display, reference: value.reference });
     } catch { /* Missing or malformed technical data never overrides the visible cell. */ }
   }
-  return references;
+  return { references, trainingDates };
 }
 
 /** Called only after the archive passed the bounded spreadsheet security check. */

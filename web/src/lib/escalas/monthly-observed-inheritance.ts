@@ -8,7 +8,7 @@ import { paidMinutes } from "./generation-references";
 import { effectiveWeeklyMinutes, isLegacyWorkbookDate, usesMixed42 } from "./labor-rules";
 import { precedesMonthlyPeriod } from "./monthly-creation";
 import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
-import { importedShiftReference, planningWeeklyHours, preparedShiftSignature } from "./preparation";
+import { fixedWeekendClockReference, importedShiftReference, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature } from "./preparation";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
 import { exceedsShiftWorkBlock, markingKey, markingsFromShift } from "./shift-catalog/domain";
 import { localShiftMealIssue } from "./shift-catalog/local-integrity";
@@ -75,15 +75,18 @@ function isUnadaptedImportedClock(person: EscalaEmployee, selected: EscalaShift 
     && fpre136WeeklyMinutes(source) === 44 * 60 && clockKey(imported) === clockKey(selected) && !compatibleMinutes.has(paidMinutes(selected));
 }
 
-function clockFits(input: EscalaInput, person: EscalaEmployee, clock: EscalaShift, workingDates: ReadonlySet<string>) {
+function clockFits(input: EscalaInput, person: EscalaEmployee, clock: EscalaShift, workingDates: ReadonlySet<string>, fixedWeekend: boolean) {
   const work = clock.segments.filter(segment => segment.kind === "WORK");
   if (!work.length || work[0].start < 300 || (work.at(-1)?.end ?? 0) > 1320
     || exceedsShiftWorkBlock(clock) || !fitsStoreClosing(clock, storeClosingMinutes(input))
     || localShiftMealIssue(clock) || usesMixed42(input, person)) return false;
+  // A fixed-profile reference already observed in the saved source may retain the
+  // project's documentary warnings. This never sets approval or weakens clock rules.
   return [...workingDates].every(date => date >= input.policy.validFrom && date <= input.policy.validUntil
     && !validateJourney(input, workJourney({ employeeId: person.id, date, kind: "WORK",
       shiftId: clock.id }, clock)).some(issue => issue.code === "MEAL_INTERVAL_EXCESSIVE"
-        || issue.severity === "ERROR" && issue.code !== "CCT_SUNDAY_CERTIFICATE"));
+        || issue.severity === "ERROR" && issue.code !== "CCT_SUNDAY_CERTIFICATE"
+          && !(fixedWeekend && (issue.code === "COMPENSATION_REQUIRED" || issue.code === "COLLECTIVE_AGREEMENT_REQUIRED"))));
 }
 
 function recurringRest(rows: readonly EscalaAssignment[], weeks: readonly PlanningWeek[],
@@ -102,8 +105,8 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
   if (source.needsRegeneration || target.branchCode !== source.branchCode
     || !precedesMonthlyPeriod(source, target)
     || target.policy.planningProfile !== source.policy.planningProfile
-    || planningWeekStartsOn(target) !== planningWeekStartsOn(source)
-    || usesFixedWeekendProfile(target)) return { input: target, inherited };
+    || planningWeekStartsOn(target) !== planningWeekStartsOn(source)) return { input: target, inherited };
+  const fixedWeekend = usesFixedWeekendProfile(target);
 
   const sourceDates = new Set(operationalDates(source).filter(date => !isLegacyWorkbookDate(date)));
   const exceptional = new Set([...source.policy.holidayDates, ...source.policy.closedDates, ...(source.policy.paidHolidayDates ?? [])]);
@@ -140,13 +143,13 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     const commitments = targetDays.get(person.id) ?? [];
     const scheduled = commitments.filter(day => day.kind === "WORK" || day.kind === "DUTY");
     let next = person;
-    if (canUseRest && person.offMode === "VARIABLE" && !person.fixedOffDays.length && person.fixedRestSlots === undefined
+    if (!fixedWeekend && canUseRest && person.offMode === "VARIABLE" && !person.fixedOffDays.length && person.fixedRestSlots === undefined
       && previous.fixedOffDays.length && !fixedRestConfigurationError(previous)
       && !scheduled.some(day => previous.fixedOffDays.includes(dayOfWeek(day.date)))) {
       next = withFixedRestSlots(next, fixedRestSlots(previous));
       inherited.fixedRest++;
     }
-    if (canUseRest && !next.preferredOffDays.length && next.offMode !== "FIXED") {
+    if (!fixedWeekend && canUseRest && !next.preferredOffDays.length && next.offMode !== "FIXED") {
       const days = recurringRest(rows, recentCompleteWeeks, [...previous.fixedOffDays, ...next.fixedOffDays]).filter(day => targetWeekdays.has(day));
       if (days.length) {
         next = { ...next, preferredOffDays: days };
@@ -161,8 +164,15 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     const sourceClock = observedClock(rows, sourceShifts, weekByDate);
     const geometry = sourceClock && clockKey(sourceClock);
     if (!sourceClock || !geometry) return next;
+    if (fixedWeekend) {
+      // Restore an observed reference only if it still fits the branch's fixed clock rules;
+      // a previously imported 6×1 reference is not itself the next 5×2 schedule.
+      const standard = fixedWeekendClockReference(calendar, person);
+      if (!standard || !keepsClockAfterFirstEntry(standard, sourceClock)) return next;
+    }
     const blocked = new Set(commitments.filter(day => day.kind !== "WORK").map(day => day.date));
-    const workingDates = new Set(activeDates.filter(date => !next.fixedOffDays.includes(dayOfWeek(date)) && !blocked.has(date)));
+    const workingDates = new Set(activeDates.filter(date => (fixedWeekend ? dayOfWeek(date) < 5 : !next.fixedOffDays.includes(dayOfWeek(date)))
+      && !blocked.has(date)));
     const staff = { ...next, ...planningWeeklyHours(next, calendar.defaultWeeklyHours, calendar.defaultWeeklyHours) };
     const compatibleMinutes = new Set(weeks.filter(week => week.dates.some(date => workingDates.has(date)))
       .map(week => effectiveWeeklyMinutes(staff, week.startDate, calendar) / 5));
@@ -176,7 +186,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
       || (!existing && shifts.size >= 120)) return next;
     const shiftIds = [...new Set([id, ...person.shiftIds])];
     if (shiftIds.length > 12 || (canUseClock && !canUseClock(person, shift))) return next;
-    if (!clockFits(calendar, staff, shift, workingDates)) return next;
+    if (!clockFits(calendar, staff, shift, workingDates, fixedWeekend)) return next;
     if (!existing) {
       shifts.set(id, shift);
       existingClocks.set(geometry, shift);

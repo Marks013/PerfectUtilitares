@@ -48,10 +48,10 @@ function legacyGrid(bytes: Uint8Array) {
   return changeGrid(bytes, xml => visibleLegacyReference(xml).replace(" | " + SCHEDULE_WORKBOOK_FORMAT, ""));
 }
 
-function changeCell(bytes: Uint8Array, date: number, previous: RegExp, next: string) {
+function changeCell(bytes: Uint8Array, date: number, previous: RegExp, next: string, registration = "0001") {
   const files = unzipSync(bytes), path = "xl/worksheets/sheet1.xml";
   const xml = strFromU8(files[path]);
-  const row = /<c r="B(\d+)"[^>]*><is><t[^>]*>0001<\/t>/.exec(xml)?.[1];
+  const row = new RegExp(`<c r="B(\\d+)"[^>]*><is><t[^>]*>${registration}</t>`).exec(xml)?.[1];
   if (!row) throw new Error("Fixture: matrícula não encontrada na aba Escala");
   const column = date <= 21 ? String.fromCharCode(69 + date) : `A${String.fromCharCode(64 + date - 21)}`;
   const previousMark = previous.source === /T\d+/.source ? /T(?:\d+|[89]h)?/.source : previous.source;
@@ -79,6 +79,80 @@ function hideDates(bytes: Uint8Array, first: number, last: number) {
 }
 
 describe("round trip do XLSX de planejamento", () => {
+  it("recognizes a destination-only training row without importing its hours, absence or employee", async () => {
+    const target = fixture();
+    target.input.employees = [];
+    target.input.assignments = [];
+    target.input.trainingTransfers = [{
+      id: "link-inbound", direction: "INBOUND", peerWorkspaceId: "origin", peerBranchCode: "18", employeeId: "peer-person",
+      registration: "0912", employeeName: "Pessoa em treinamento", startDate: "2026-12-15", endDate: "2026-12-16",
+      days: [{ date: "2026-12-15", kind: "WORK", clockLabel: "08:00–12:00 / 14:00–18:24", paidMinutes: 504 },
+        { date: "2026-12-16", kind: "OFF" }],
+    }];
+    const bytes = changeCell(exportEscalaXlsx(target, "both"), 15, /T/, "AF", "0912");
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    expect(rows).toEqual([expect.objectContaining({ registration: "0912", training: expect.objectContaining({ only: true, changes: ["2026-12-15"] }) })]);
+    expect(rows[0].absenceMarks).toBeUndefined();
+    expect(workbookClockKeys(rows).size).toBe(0);
+    const plan = planScheduleWorkbook(target.input, rows, new Map());
+    expect(plan).toMatchObject({ onlyTraining: true, stats: { people: 1, clockChanges: 0, restChanges: 0 } });
+    expect(plan.input).toBe(target.input);
+    expect(plan.markingWarnings).toEqual([expect.objectContaining({ message: expect.stringContaining("Gestão da realocação") })]);
+    const withoutLink = { ...target.input, trainingTransfers: [] };
+    await expect(readScheduleWorkbook(bytes, withoutLink)).rejects.toMatchObject({
+      details: { issues: [expect.objectContaining({ checks: [expect.objectContaining({
+        title: "Realocação alterada", dates: ["2026-12-15", "2026-12-16"],
+      })] })] },
+    });
+  });
+
+  it("imports an ordinary day of a mixed employee without taking the linked shift or changing the destination link", async () => {
+    const target = fixture();
+    const person = target.input.employees[0];
+    person.activeFrom = "2026-12-17";
+    target.input.assignments = target.input.assignments.filter(day => day.date >= person.activeFrom);
+    target.input.trainingTransfers = [{
+      id: "link-mixed", direction: "INBOUND", peerWorkspaceId: "origin", peerBranchCode: "18", employeeId: "peer-person",
+      registration: person.registration, employeeName: person.name, startDate: "2026-12-15", endDate: "2026-12-16",
+      days: [{ date: "2026-12-15", kind: "WORK", clockLabel: "07:00–11:00 / 13:00–17:24", paidMinutes: 504 },
+        { date: "2026-12-16", kind: "OFF" }],
+    }];
+    const original = exportEscalaXlsx(target, "both");
+    const bytes = changeCell(changeCell(original, 15, /T/, "AF"), 17, /T\d+/, "F");
+    const rows = await readScheduleWorkbook(bytes, target.input);
+    expect(rows[0]).toMatchObject({ training: { only: false, changes: ["2026-12-15"] } });
+    expect(rows[0].clocks.has("2026-12-15")).toBe(false);
+    expect(rows[0].absenceMarks).toBeUndefined();
+    const plan = planScheduleWorkbook(target.input, rows, new Map());
+    expect(plan.input.trainingTransfers).toEqual(target.input.trainingTransfers);
+    expect(plan.input.assignments.find(day => day.date === "2026-12-17")).toMatchObject({ kind: "OFF" });
+    expect(plan.input.assignments.some(day => day.date <= "2026-12-16")).toBe(false);
+    // With the link gone and the person now local for those dates, an old F/T
+    // cannot be reinterpreted as editable ordinary attendance or rest.
+    const nowLocal = { ...target.input, trainingTransfers: [], employees: [{ ...person, activeFrom: "2026-12-01" }] };
+    await expect(readScheduleWorkbook(Buffer.from(original), nowLocal)).rejects.toMatchObject({
+      details: { issues: [expect.objectContaining({ message: expect.stringContaining("A realocação desta pessoa mudou") })] },
+    });
+  });
+
+  it("retains the date of an outbound training when that column is hidden, without freezing ordinary days", async () => {
+    const target = fixture();
+    const person = target.input.employees[0], date = "2026-12-15";
+    const outboundDay = target.input.assignments.find(day => day.date === date);
+    if (!outboundDay) throw new Error("Fixture missing assignment");
+    outboundDay.locked = true;
+    target.input.trainingTransfers = [{
+      id: "link-outbound", direction: "OUTBOUND", peerWorkspaceId: "destination", peerBranchCode: "18", employeeId: person.id,
+      registration: person.registration, employeeName: person.name, startDate: date, endDate: date,
+      days: [{ date, kind: "WORK", clockLabel: "08:00–12:00 / 14:00–18:24", paidMinutes: 504 }],
+    }];
+    const bytes = hideDates(changeCell(exportEscalaXlsx(target, "both"), 17, /T\d+/, "F"), 15, 15);
+    const plan = planScheduleWorkbook(target.input, await readScheduleWorkbook(bytes, target.input), new Map());
+    expect(operationalDates(plan.input)).toContain(date);
+    expect(plan.input.assignments.find(day => day.date === date)).toEqual(outboundDay);
+    expect(plan.input.assignments.find(day => day.date === "2026-12-17")).toMatchObject({ kind: "OFF" });
+  });
+
   it("distingue folgas fixas, mistas e variáveis sem inferir a partir de semanas com AF em janeiro", async () => {
     const target = fixture("07");
     const input = newInput("07", "Hiper sintético", "2027-01", 42);
@@ -941,11 +1015,19 @@ describe("round trip do XLSX de planejamento", () => {
   it.each([
     { prefix: "sem colunas", preserveImplicitLocks: false, cleared: 10, protectedCount: 2 },
     { prefix: "vazio e NP", preserveImplicitLocks: true, cleared: 9, protectedCount: 3 },
+    { prefix: "NP e FV de realocação", preserveImplicitLocks: true, cleared: 9, protectedCount: 3 },
   ])("limpa somente dias editáveis de 01 a 12/12 quando o prefixo está $prefix", async ({ prefix, preserveImplicitLocks, cleared, protectedCount }) => {
     const target = fixture("07"), source = structuredClone(target);
     const newPeriod = visibleDates(target.input).slice(12);
     source.input.assignments = source.input.assignments.filter(day => day.date >= "2026-12-13");
     if (prefix === "sem colunas") source.input.scheduleWorkbookDates = newPeriod;
+    if (prefix === "NP e FV de realocação") {
+      source.input.trainingTransfers = target.input.trainingTransfers = [{
+        id: "december-transfer", direction: "INBOUND", peerWorkspaceId: "origin", peerBranchCode: "18", employeeId: "peer",
+        registration: "0912", employeeName: "Pessoa em treinamento", startDate: "2026-12-15", endDate: "2026-12-15",
+        days: [{ date: "2026-12-15", kind: "OFF" }],
+      }];
+    }
     let bytes = Buffer.from(exportEscalaXlsx(source, "both"));
     if (prefix === "vazio e NP") bytes = changeCell(bytes, 2, /NP/, "");
     const old = target.input.assignments.find(day => day.date === "2026-12-09");

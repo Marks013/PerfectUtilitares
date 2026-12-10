@@ -4,6 +4,7 @@ import { OPERATIONAL_REPORT_SECTIONS, reportDateRequired, type OperationalReport
 
 export const PERIOD_REPORT_PATH = "/api/escalas/period-report";
 const daySections = new Set<OperationalReportSection>(["coverage-map", "presence", "coverage"]);
+export const isPeriodReportDaySection = (section: OperationalReportSection) => daySections.has(section);
 const identity = z.string().min(1).max(100).regex(/^[A-Za-z0-9_-]+$/);
 const revision = z.string().regex(/^[1-9]\d{0,9}$/).refine(value => Number(value) <= 2_000_000_000);
 const sector = z.string().min(1).max(120).refine(value => value.trim().length > 0 && !Array.from(value).some(character => {
@@ -28,10 +29,10 @@ const query = z.object({
     if (value.format !== "pdf" || value.mode || !value.sections.length) {
       context.addIssue({ code: "custom", path: ["kind"], message: "Selecione pelo menos uma seção para o PDF operacional" });
     }
-    if (value.date ? !value.sections.some(section => daySections.has(section)) : reportDateRequired(value.sections)) {
+    if (value.date ? !value.sections.some(isPeriodReportDaySection) : reportDateRequired(value.sections)) {
       context.addIssue({ code: "custom", path: ["date"], message: "Confira a data das seções diárias" });
     }
-    if (value.encOnly === "true" && value.sections.some(section => daySections.has(section))) {
+    if (value.encOnly === "true" && value.sections.some(isPeriodReportDaySection)) {
       context.addIssue({ code: "custom", path: ["encOnly"], message: "Relatórios de cobertura por horário exigem colaboradores com turno" });
     }
   }

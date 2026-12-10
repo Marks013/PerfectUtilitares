@@ -126,6 +126,89 @@ async function useRealWorkbookSave(current: EscalaWorkspace) {
 describe("multipart SCHEDULE_XLSX", () => {
   const command = { action: "PREVIEW", workspaceId: "workbook-jornada", expectedRevision: 4 } as const;
 
+  it("importa uma mudança da equipe e mantém a realocação da mesma planilha sem cadastrar AF", async () => {
+    const current = scheduleFixture();
+    const dates = ["2026-12-14", "2026-12-15", "2026-12-16"];
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.scheduleWorkbookDates = dates;
+    current.input.employees = [{ ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa da equipe",
+      activeFrom: "2026-12-01", sector: "Caixa", role: "Operador", scheduleMode: "UNTIMED" }];
+    current.input.assignments = dates.map(date => ({ employeeId: "p1", date, kind: "DUTY", locked: false }));
+    const transfers: EscalaInput["trainingTransfers"] = [{
+      id: "training-01", direction: "INBOUND", peerWorkspaceId: "origin-draft", peerBranchCode: "18",
+      employeeId: "visitor", registration: "0002", employeeName: "Pessoa em treinamento",
+      startDate: dates[0], endDate: dates[1],
+      days: [{ date: dates[0], kind: "WORK", clockLabel: "08:00–12:00 / 13:00–17:24", paidMinutes: 504 },
+        { date: dates[1], kind: "OFF" }],
+    }];
+    current.input.trainingTransfers = transfers;
+    const source = structuredClone(current);
+    source.input.assignments[1] = { ...source.input.assignments[1], kind: "OFF" };
+    const original = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const grid = await readSheet(original, "Escala");
+    const trainingRows = grid.flatMap((row, index) => row[1] === "0002" ? [{ row, line: index + 1 }] : []);
+    expect(trainingRows).toHaveLength(1);
+    const { row, line } = trainingRows[0];
+    expect(row.slice(5, 8)).toEqual(["T", "F", "FV"]);
+    const sheet = "xl/worksheets/sheet1.xml", parts = unzipSync(original);
+    const trainingCell = new RegExp(`(<c r="F${line}"[^>]*><is><t[^>]*>)T(</t>)`, "u");
+    const xml = strFromU8(parts[sheet]);
+    expect(xml).toMatch(trainingCell);
+    parts[sheet] = strToU8(xml.replace(trainingCell, "$1AF$2"));
+    const file = Uint8Array.from(zipSync(parts));
+    await useRealWorkbookSave(current);
+
+    const reviewed = await POST(scheduleUpload(file, command));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview, absenceRequests } = await reviewed.json();
+    expect(absenceRequests ?? preview.absenceRequests ?? []).toEqual([]);
+    expect(preview).toMatchObject({ people: 2, restChanges: 1, clockChanges: 0,
+      markingWarnings: { issues: [{ line, checks: [{ title: "Realocação preservada", dates: [dates[0]] }] }] } });
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY",
+      previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.revision).toBe(current.revision + 1);
+    expect(workspace.input.trainingTransfers).toEqual(transfers);
+    expect(workspace.input.employees.map((person: { registration: string }) => person.registration)).toEqual(["0001"]);
+    expect(workspace.input.assignments).toEqual(source.input.assignments);
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ input: expect.objectContaining({ trainingTransfers: transfers }) }),
+    }));
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("confere um XLSX composto só por treinamentos sem criar outra revisão", async () => {
+    const current = scheduleFixture(), date = "2026-12-14";
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.scheduleWorkbookDates = [date];
+    current.input.trainingTransfers = [{
+      id: "training-02", direction: "INBOUND", peerWorkspaceId: "origin-draft", peerBranchCode: "18",
+      employeeId: "visitor", registration: "0002", employeeName: "Pessoa em treinamento", startDate: date, endDate: date,
+      days: [{ date, kind: "DUTY" }],
+    }];
+    const file = Uint8Array.from(exportEscalaXlsx(current, "rest"));
+    await useRealWorkbookSave(current);
+
+    const reviewed = await POST(scheduleUpload(file, command));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    const { preview } = await reviewed.json();
+    expect(preview).toMatchObject({ people: 1, preserved: 1, restChanges: 0, clockChanges: 0 });
+    const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY",
+      previewId: preview.previewId, confirmNewShifts: false }));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    const { workspace } = await applied.json();
+    expect(workspace.revision).toBe(current.revision);
+    expect(workspace.input.trainingTransfers).toEqual(current.input.trainingTransfers);
+    expect(workspace.input.employees).toEqual([]);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+  });
+
   it.each([[false, false], [true, false], [false, true]])(
     "compara o rodízio de janeiro nas mesmas semanas com AF (mudança real: %s, reduzida legada: %s)", async (genuineChange, legacyReduced) => {
     const current = scheduleFixture("07");

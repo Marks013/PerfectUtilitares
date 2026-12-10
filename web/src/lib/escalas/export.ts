@@ -6,8 +6,8 @@ import type { HolidayWorkCategory } from "./holiday-work-hours";
 import { decemberTransitionRestNotice, HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 import { orderPdfRosterGroups, pdfRosterGroupTitle, type PdfRosterGroup, safePdfText, samePdfRosterGroup, wrapText } from "./export-pdf-layout";
 import { operationalEscalaInput } from "./eligibility";
-import type { EscalaEmployee, EscalaInput, EscalaWorkspace } from "./types";
-import { compareSectors, sortHoursEmployees, sortScheduleEntries, type EscalaDisplayOrder } from "./order";
+import type { EscalaEmployee, EscalaInput, EscalaTrainingTransfer, EscalaWorkspace } from "./types";
+import { compareSectors, sortHoursEmployees, sortRestEntries, sortScheduleEntries, type EscalaDisplayOrder } from "./order";
 import { analyzeCoverage, type CoverageAnalysis, type CoverageSectorAnalysis } from "./coverage-analysis";
 import { buildCoverageReport } from "./coverage-report";
 import type { CoverageReport } from "./coverage-report-contracts";
@@ -128,9 +128,10 @@ function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length, 
 
 type ReportPerson = ReturnType<typeof buildEscalaPresentation>["people"][number];
 
-function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = true): string {
+function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = true, additionalCodes: readonly string[] = []): string {
   if (!model.dates.length) return model.legend;
   const codes = new Set((grid ? model.restPeople : model.people).flatMap(person => person.cells.map(cell => grid ? cell.restCode : cell.code)));
+  for (const code of additionalCodes) codes.add(code);
   const hasCarriedHolidayRest = grid && model.restPeople.some(person => person.cells.some(cell => cell.code === "FE*" || cell.code === "F*"));
   const entries = [["T", "Trabalho"], ["T8h", "Trabalho de 8h"], ["T9h", "Trabalho de 9h"], ["F", "Folga"], ["FE", "Feriado, fechado"], ["ENC", "Sem horário fixo"], ["NP", "Não processado"], ["AF", "Afastado"], ["FV", "Fora do vínculo"]];
   return [...entries.filter(([code]) => codes.has(code) || (grid && codes.has(`${code}*`))).map(([code, meaning]) => `${code} = ${meaning}`),
@@ -190,7 +191,7 @@ function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: E
   return rank ? rows.sort((left, right) => compareDisplayRank(rank, left, right)) : sortScheduleEntries(rows);
 }
 
-function compareDisplayRank(rank: ReadonlyMap<string, number>, left: Pick<ReportPerson, "employee">, right: Pick<ReportPerson, "employee">) {
+function compareDisplayRank(rank: ReadonlyMap<string, number>, left: { employee: { id: string } }, right: { employee: { id: string } }) {
   return (rank.get(left.employee.id) ?? rank.size) - (rank.get(right.employee.id) ?? rank.size);
 }
 
@@ -243,21 +244,78 @@ function scheduleForExport(workspace: EscalaWorkspace, omittedHourShifts?: Reado
   return { ...model, hoursPeople };
 }
 
+type WorkbookIdentity = Pick<EscalaEmployee, "id" | "sector" | "registration" | "name" | "role">;
+type TrainingDay = EscalaTrainingTransfer["days"][number];
+const trainingDayCode: Record<TrainingDay["kind"], string> = { WORK: "T", DUTY: "ENC", OFF: "F", HOLIDAY: "FE" };
+
+function workbookTraining(input: EscalaInput, dates: readonly string[]) {
+  const visible = new Set(dates);
+  const incoming = new Map<string, { employee: WorkbookIdentity; days: Map<string, TrainingDay> }>();
+  const outgoing = new Map<string, Set<string>>();
+  const employees = new Map(input.employees.map(employee => [employee.registration, employee]));
+  for (const link of input.trainingTransfers ?? []) {
+    const days = link.days.filter(day => day.date >= link.startDate && day.date <= link.endDate && visible.has(day.date));
+    if (!days.length) continue;
+    if (link.direction === "OUTBOUND") {
+      const current = outgoing.get(link.registration) ?? new Set();
+      for (const day of days) current.add(day.date);
+      outgoing.set(link.registration, current);
+      continue;
+    }
+    const current = incoming.get(link.registration) ?? {
+      employee: employees.get(link.registration) ?? { id: link.employeeId, sector: "Treinamento",
+        registration: link.registration, name: link.employeeName, role: "—" },
+      days: new Map<string, TrainingDay>(),
+    };
+    for (const day of days) current.days.set(day.date, day);
+    incoming.set(link.registration, current);
+  }
+  return { incoming, outgoing };
+}
+
+function workbookTrainingClocks(days: Iterable<TrainingDay>): string {
+  const groups = new Map<string, string[]>();
+  for (const day of days) {
+    if (day.kind !== "WORK" || !day.clockLabel) continue;
+    const clock = day.clockLabel.replaceAll("–", "-");
+    const dates = groups.get(clock) ?? [];
+    dates.push(day.date);
+    groups.set(clock, dates);
+  }
+  return [...groups.entries()].map(([clock, dates]) => [clock, dates.sort()] as const)
+    .sort(([, left], [, right]) => left[0].localeCompare(right[0]))
+    .map(([clock, dates]) => `${clock} — ${appliedDates(dates)}`).join("\nTreinamento: ");
+}
+
 export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>, order?: EscalaDisplayOrder, view?: EscalaExportView): Uint8Array {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = view?.referencesOnly ?? isHoursReferenceOnly(workspace.input);
   if (referencesOnly) mode = "hours";
   const model = view?.model ?? scheduleForExport(workspace, omittedHourShifts);
   const rank = displayRank(workspace.input, order);
+  const training = view ? undefined : workbookTraining(workspace.input, model.dates.length ? model.dates : operationalDates(workspace.input));
+  const incoming = training?.incoming;
+  const outgoing = training?.outgoing;
+  const roster = model.restPeople.filter(({ employee, cells }) => {
+    const away = outgoing?.get(employee.registration);
+    return !away?.size || incoming?.has(employee.registration) || cells.some(cell => cell.restCode !== "FV" && !away.has(cell.date));
+  });
+  const rosterRegistrations = new Set(roster.map(person => person.employee.registration));
+  const hiddenLocals = new Set(model.restPeople.filter(({ employee }) => !rosterRegistrations.has(employee.registration)).map(({ employee }) => employee.id));
   const restIds = new Set(model.restPeople.map(({ employee }) => employee.id));
   const hourly = mode === "rest" ? [] : view?.hourly ?? hourEntries(model, workspace.input, "xlsx", rank)
-    .filter(row => mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak || row.importedReference);
+    .filter(row => !hiddenLocals.has(row.employee.id) &&
+      (mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak || row.importedReference));
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
     ? " | Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h" : "";
   const mixedNotice = referencesOnly ? "" : mixed42ExportNotice(workspace.input);
   const transitionNotice = referencesOnly ? "" : decemberTransitionRestNotice(workspace.input);
-  const legend = reportLegend(model);
+  const trainingNotice = incoming?.size || outgoing?.size
+    ? "Treinamento não conta para a cobertura. Edite em Gerenciar realocação e baixe outra planilha depois de alterar." : "";
+  const trainingCodes = incoming?.size || outgoing?.size
+    ? ["FV", ...[...incoming?.values() ?? []].flatMap(({ days }) => [...days.values()].map(day => trainingDayCode[day.kind]))] : [];
+  const legend = [reportLegend(model, true, trainingCodes), trainingNotice].filter(Boolean).join(" | ");
   const metadata = (title: string, description = ""): SpreadsheetCell[][] => [[model.branch],
     [title + ". " + reportPeriod(model.period) + ". " + (view?.sources ?? ("Jornada escolhida: " + workspace.input.defaultWeeklyHours + "h. Revisão " + workspace.revision + ". " + model.state + simulation))],
     [[...(view ? [] : [`Fechamento da loja: ${storeClosingLabel(workspace.input)}`, `Semana: ${planningWeekLabel(workspace.input)}`]),
@@ -265,27 +323,47 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
       ...(view ? [] : [mixedNotice, transitionNotice]), description].filter(Boolean).join(" | ")]];
   const main = [...metadata("Escala de folgas", view ? `${legend} | Relatório para consulta; não importar como escala mensal.` : `${legend} | ${SCHEDULE_WORKBOOK_FORMAT}`),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Horário proposto", ...model.dates.map(date => exportDay(date, workspace.input, view) + "\n" + escalaDateLabel(date).split(" ")[1])]];
-  const hours = [...metadata(referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : "Escala de horários", referencesOnly ? legend : "Horários propostos por colaborador."),
+  const hours = [...metadata(referencesOnly ? HOURS_WITHOUT_DAILY_SCHEDULE_LABEL : "Escala de horários", referencesOnly ? legend
+    : ["Horários propostos por colaborador.", trainingNotice].filter(Boolean).join(" ")),
     ["Setor", "Matrícula", "Colaborador", "Cargo", "Código", "Horário", "Intervalo", "Jornada diária", ...(weekly ? ["Aplicação nas semanas"] : [])]];
-  const restPeople = rank ? [...model.restPeople].sort((left, right) => compareDisplayRank(rank, left, right)) : model.restPeople;
   const clocks = new Map(workspace.input.shifts.map(shift => [shift.id, shift.segments.filter(segment => segment.kind === "WORK")
     .map(segment => `${escalaDuration(segment.start)}-${escalaDuration(segment.end)}`).join(" / ")]));
+  const restRows = [...roster.map(person => ({ employee: person.employee, person })),
+    ...[...incoming?.values() ?? []].filter(({ employee }) => !rosterRegistrations.has(employee.registration))
+      .map(({ employee }) => ({ employee, person: undefined }))];
+  const restPeople = rank ? restRows.sort((left, right) => compareSectors(left.employee.sector, right.employee.sector)
+    || compareDisplayRank(rank, left, right)) : sortRestEntries(restRows);
   let hasClockMetadata = false;
-  for (const person of restPeople) {
-    const { employee, cells, proposedVariants, hasUndatedWorkbookVariants, workbookProposedSchedule: reference } = person;
+  for (const { employee, person } of restPeople) {
+    const { cells = [], proposedVariants = [], hasUndatedWorkbookVariants, workbookProposedSchedule: reference = "" } = person ?? {};
     const options = view || hasUndatedWorkbookVariants ? [] : proposedVariants.filter(variant => !variant.importedReference)
       .map(({ shiftId }) => clocks.get(shiftId)).filter(Boolean);
     const display = [...new Set(options)].join("\n") || reference;
-    const row = [employee.sector, employee.registration, employee.name, employee.role, display, ...cells.map(cell => cell.restCode)];
+    const arrival = incoming?.get(employee.registration);
+    const away = outgoing?.get(employee.registration);
+    const trainingDates = model.dates.filter(date => arrival?.days.has(date) || away?.has(date));
+    const trainingClock = arrival ? workbookTrainingClocks(arrival.days.values()) : "";
+    const schedule = person ? [display, trainingClock ? "Treinamento: " + trainingClock : ""].filter(Boolean).join("\n")
+      : trainingClock || (arrival && [...arrival.days.values()].some(day => day.kind === "DUTY")
+        ? "ENC — Sem horário fixo" : "Sem trabalho com horário neste período");
+    const codes = model.dates.map((date, index) => {
+      const day = arrival?.days.get(date);
+      return day ? trainingDayCode[day.kind] : away?.has(date) ? "FV" : cells[index]?.restCode ?? "FV";
+    });
+    const row = [employee.sector, employee.registration, employee.name, employee.role, schedule, ...codes];
     // A ordenação das colunas visíveis pode mover a linha sem mover os metadados.
-    if (!view && (options.length > 1 || options.length === 1 && employee.manualShiftOverrides?.length || reference.includes(WORKBOOK_PAID_BREAK_MARKER))) {
+    if (!view && (trainingDates.length || options.length > 1 || options.length === 1 && person?.employee.manualShiftOverrides?.length
+      || reference.includes(WORKBOOK_PAID_BREAK_MARKER))) {
       hasClockMetadata = true;
-      row.push(SCHEDULE_WORKBOOK_CLOCK_METADATA + JSON.stringify({ registration: employee.registration, display, reference }));
+      row.push(SCHEDULE_WORKBOOK_CLOCK_METADATA + JSON.stringify({ registration: employee.registration, display, reference,
+        ...(trainingDates.length ? { trainingDates } : {}) }));
     }
     main.push(row);
   }
   const filterRows = main.length;
   const useMonthlyHoursAppendix = mode === "both" && !view;
+  const trainingHours = new Map(mode === "hours" ? incoming : undefined);
+  const hoursRows: { employee: WorkbookIdentity; schedule: string; cells: SpreadsheetCell[] }[] = [];
   if (useMonthlyHoursAppendix && hourly.length) main.push([SCHEDULE_WORKBOOK_HOURS_APPENDIX], [...SCHEDULE_WORKBOOK_HOURS_HEADERS]);
   for (const row of hourly) {
     const { employee } = row;
@@ -296,23 +374,38 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
       const prefix = restIds.has(employee.id) && !row.dates.length && !row.baseReferenceOnly ? "Sem aplicação na grade: " : "";
       main.push([...identity, [row.importedReference ? schedule : `${prefix}${row.code} · ${schedule}`, `Intervalo: ${row.interval}`, `Jornada: ${row.daily}`,
         row.paidBreak && !row.schedule.includes(" — Aplicado: ") ? row.dateLabel : "", row.application].filter(Boolean).join("\n")]);
-    } else hours.push([...identity, row.code, schedule, row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])]);
+    } else {
+      const trainingDays = trainingHours.get(employee.registration)?.days;
+      const trainingClock = trainingDays ? workbookTrainingClocks(trainingDays.values()) : "";
+      trainingHours.delete(employee.registration);
+      hoursRows.push({ employee, schedule, cells: [...identity, row.code, trainingClock ? schedule + "\nTreinamento: " + trainingClock : schedule,
+        row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])] });
+    }
   }
+  for (const { employee, days } of trainingHours.values()) {
+    const schedule = workbookTrainingClocks(days.values()) || "Sem trabalho com horário neste período";
+    const durations = new Set([...days.values()].flatMap(day => day.paidMinutes === undefined ? [] : [day.paidMinutes]));
+    const [minutes] = durations;
+    hoursRows.push({ employee, schedule, cells: [employee.sector, employee.registration, employee.name, employee.role, "—",
+      schedule, "Não informado", durations.size === 0 ? "Não apurada" : durations.size === 1 ? durationCell(escalaDuration(minutes)) : "Variável",
+      ...(weekly ? [""] : [])] });
+  }
+  const orderedHours = trainingHours.size ? rank
+    ? hoursRows.sort((left, right) => compareSectors(left.employee.sector, right.employee.sector) || compareDisplayRank(rank, left, right))
+    : sortScheduleEntries(hoursRows) : hoursRows;
+  hours.push(...orderedHours.map(({ cells }) => cells));
+  const exclusionRows = model.excluded.filter(({ employee }) => !incoming?.has(employee.registration));
   const excluded = [...metadata("Colaboradores não incluídos", "Relação separada: não entram na grade nem na cobertura."),
     ["Situação", "Setor", "Matrícula", "Colaborador", "Cargo", "Motivo da não inclusão"]];
-  for (const { employee, code, reason } of model.excluded) {
+  for (const { employee, code, reason } of exclusionRows) {
     excluded.push([code, employee.sector, employee.registration, employee.name, employee.role, reason]);
   }
   const sheets: Worksheet[] = [
     ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => view ? 7.2 : 5.1), ...(hasClockMetadata ? [1] : [])],
       grid: true, filterRows, hiddenLastColumn: hasClockMetadata }] : []),
     ...(mode === "hours" || view && mode === "both" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
-    ...(model.excluded.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
+    ...(exclusionRows.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
   ];
-  const training = view ? [] : trainingReportRows(workspace.input);
-  if (training.length) sheets.push({ name: "Treinamentos", identityColumns: 2, grid: false, widths: [11, 30, 11, 11, 15, 18, 25, 13],
-    rows: [...metadata("Realocações temporárias", "Somente consulta. Treinamento conta para a jornada, não para a cobertura."),
-      ["Matrícula", "Colaborador", "Origem", "Destino", "Data", "Marcação", "Horário", "Jornada"], ...training] });
   if (view?.holidayWorkRows.length) sheets.push({ name: "Trabalho em feriados", identityColumns: 3, grid: false, widths: [22, 12, 34, 16, 16, 20],
     rows: [...metadata("Trabalho em feriado fechado", "Lançamentos separados da grade e da cobertura. Não é apuração da folha."),
       ["Setor", "Matrícula", "Nome", "Categoria", "Data", "Horas trabalhadas"],

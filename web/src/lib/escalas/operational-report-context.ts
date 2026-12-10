@@ -1,11 +1,26 @@
 import { operationalDates } from "./dates";
 import { operationalEscalaInput } from "./eligibility";
 import { EscalaError } from "./errors";
+import { effectiveScheduleMode } from "./fpre136-schedule";
 import { isHoursReferenceOnly } from "./hours-reference";
 import type { OperationalReportContext } from "./operational-report-contracts";
 import { compareSectors } from "./order";
 import { isCivilMonthPeriod, isPayrollPeriod, planningCompetence } from "./planning-calendar";
-import type { EscalaWorkspace } from "./types";
+import type { EscalaInput, EscalaWorkspace } from "./types";
+
+/** Use the same cycle limits in the filter and in the operational PDF. */
+export function reportSectorsInDates(input: Pick<EscalaInput, "employees" | "demands">, dates: readonly string[], encOnly: boolean) {
+  const sectors = new Set<string>();
+  for (const person of input.employees) {
+    if (person.sector.trim() && (!encOnly || person.planningEnabled !== false && effectiveScheduleMode(person) === "UNTIMED")
+      && dates.some(date => date >= person.activeFrom && (!person.activeUntil || date <= person.activeUntil))) sectors.add(person.sector);
+  }
+  if (!encOnly) {
+    const included = new Set(dates);
+    for (const demand of input.demands) if (demand.sector.trim() && included.has(demand.date)) sectors.add(demand.sector);
+  }
+  return [...sectors];
+}
 
 /** Shared by the browser and route: report queries must address the same saved operating calendar. */
 export function operationalReportContext(workspace: EscalaWorkspace): OperationalReportContext {

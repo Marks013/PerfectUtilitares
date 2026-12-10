@@ -11,7 +11,7 @@ import { buildEscalaPresentation, escalaDuration } from "./presentation";
 import { operationalReportOptionsSchema, validateOperationalReportSelection, type OperationalReportOptions } from "./operational-report-contracts";
 import { operationalReportContext } from "./operational-report-context";
 import { buildOperationalCoverageMaps, type OperationalClockBand } from "./operational-coverage-map";
-import type { EscalaWorkspace } from "./types";
+import type { EscalaInput, EscalaWorkspace } from "./types";
 import { planningWeekLabel, planningWeekStartsOn } from "./planning-calendar";
 
 export { operationalReportContext } from "./operational-report-context";
@@ -58,6 +58,24 @@ export type OperationalPresenceRow = {
 
 type OperationalReportSlice = { dates: readonly string[]; encOnly: boolean };
 
+function mapPresenceBands(input: EscalaInput, date: string, sectors: readonly string[]) {
+  const byEmployee = new Map<string, OperationalClockBand[]>();
+  const validShifts = input.shifts.filter(shift => shift.segments.length && shift.segments.every(segment => Number.isInteger(segment.start)
+    && Number.isInteger(segment.end) && segment.start >= 0 && segment.end <= 2880 && segment.end > segment.start));
+  for (const kind of ["WORK", "BREAK", "PAID_BREAK"] as const) {
+    const shifts = validShifts.map(shift => ({ ...shift, segments: shift.segments.map(segment =>
+      ({ ...segment, kind: segment.kind === kind ? "WORK" as const : "BREAK" as const })) }));
+    const index = buildCoveragePresence({ ...input, shifts });
+    for (const sector of sectors) for (const { start, end, employee } of index.get(date + "\0" + sector) ?? []) {
+      const band = { start, end, kind };
+      const bands = byEmployee.get(employee.id);
+      if (bands) bands.push(band);
+      else byEmployee.set(employee.id, [band]);
+    }
+  }
+  return byEmployee;
+}
+
 export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: OperationalReportOptions, slice?: OperationalReportSlice) {
   const options = operationalReportOptionsSchema.parse(rawOptions), context = operationalReportContext(workspace);
   const issues = validateOperationalReportSelection(options, context)
@@ -102,25 +120,19 @@ export function buildOperationalReport(workspace: EscalaWorkspace, rawOptions: O
   const targeted = new Set(input.demands.filter(demand => coverageDates.has(demand.date)).map(demand => demand.sector));
   const presence: OperationalPresenceRow[] = [];
   if (!referencesOnly && options.sections.includes("presence") && options.date) {
-    const eligible = input;
-    const employees = new Map(eligible.employees.map(person => [person.id, person]));
+    const date = options.date;
+    const employees = new Map(input.employees.map(person => [person.id, person]));
     const records = new Map<string, typeof input.assignments[number]>();
-    for (const person of eligible.employees) for (const record of [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]) records.set(record.date + "\0" + record.employeeId, record);
+    for (const person of input.employees) for (const record of [...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? [])]) records.set(record.date + "\0" + record.employeeId, record);
     for (const record of input.assignments) records.set(record.date + "\0" + record.employeeId, record);
-    const kinds = ["WORK", "BREAK", "PAID_BREAK"] as const;
-    const clockBands = coverageMap?.bands;
-    const indexes = clockBands ? [] : kinds.map(kind => buildCoveragePresence({ ...eligible,
-      shifts: input.shifts.filter(shift => shift.segments.length && shift.segments.every(segment => Number.isInteger(segment.start) && Number.isInteger(segment.end) && segment.start >= 0 && segment.end <= 2880 && segment.end > segment.start))
-        .map(shift => ({ ...shift, segments: shift.segments.map(segment => ({ ...segment, kind: segment.kind === kind ? "WORK" as const : "BREAK" as const })) })) }));
+    const clockBands = coverageMap?.bands ?? mapPresenceBands(input, date, sectors);
     for (const person of people) {
       const employee = employees.get(person.employee.id);
       if (!employee || employee.planningEnabled === false) continue;
-      const cell = person.cells.find(cell => cell.date === options.date);
-      const duty = records.get(options.date + "\0" + employee.id)?.kind === "DUTY";
+      const cell = person.cells.find(cell => cell.date === date);
+      const duty = records.get(date + "\0" + employee.id)?.kind === "DUTY";
       const segments = duty || employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? []
-        : clockBands ? clockBands.get(employee.id) ?? [] : indexes.flatMap((index, i) =>
-        (index.get(options.date + "\0" + employee.sector) ?? []).filter(interval => interval.employee.id === employee.id)
-          .map(interval => ({ start: interval.start, end: interval.end, kind: kinds[i] })));
+        : clockBands.get(employee.id) ?? [];
       presence.push({ employeeId: employee.id, sector: employee.sector, label: employee.registration + " - " + employee.name, role: employee.role,
         state: duty ? "Plantão (PL), sem horário informado" : cell?.description ?? "Sem atribuição", segments: segments.sort((a, b) => a.start - b.start || a.end - b.end) });
     }

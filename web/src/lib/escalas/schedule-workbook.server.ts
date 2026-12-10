@@ -144,7 +144,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const replaceManualClockLines = [...new Set(command.replaceManualClockLines)].sort((a, b) => a - b);
   const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
-  const next = parseEscalaInput(plan.input);
+  const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
   const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
@@ -178,6 +178,8 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
     return { preview };
   }
   if (previewId !== command.previewId) throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "A planilha ou os horários disponíveis mudaram. Confira novamente.");
+  // A worksheet containing only protected training rows has no writable changes.
+  if (plan.onlyTraining) return { workspace: current };
   if (plan.missing.length && !actor.admin) throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.");
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
   const workspace = await saveEscala(actor, current.id, current.revision, next, false, {

@@ -23,6 +23,7 @@ import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
 import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
 import { preparedShiftSignature } from "./preparation";
+import { prepareGeneration } from "./generation";
 
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 const mocks = vi.hoisted(() => ({
@@ -1948,6 +1949,45 @@ describe("Shared operational provenance", () => {
     ]);
     expect(saved.assignments.every(day => day.date.startsWith("2027-01"))).toBe(true);
     expect(saved.assignments.some(day => day.kind === "WORK")).toBe(false);
+  });
+
+  it("creates January Matriz with the published 8h24 clock and protected weekend rests, ready for the rest-only processor", async () => {
+    const prior = scopedMonthDraft("01", "2026-12", undefined, "MATRIZ");
+    Object.assign(prior, { generationMode: "REST_ONLY", defaultWeeklyHours: 42, needsRegeneration: false,
+      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
+    Object.assign(prior.policy, { dailyLimitMinutes: 504, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY",
+      compensationAuthorized: false, allowSingleRestDec2026Transition: true });
+    const window = { effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31", catalogCode: null };
+    const payroll = manualCatalogShift({ ...window, shiftId: "fpre-44", markings: ["08:00", "12:00", "14:00", "18:00"] });
+    const published = manualCatalogShift({ ...window, shiftId: "prior-42", markings: ["07:36", "11:30", "13:30", "18:00"] });
+    const employee = { ...input().employees[0], activeFrom: "2020-01-01", history: [], scheduleMode: "TIMED" as const,
+      weeklyHours: 42 as const, weeklyHoursMode: "BRANCH" as const, shiftIds: [payroll.id], fixedImportedShiftId: payroll.id,
+      sourceSchedule: { report: "FPRE136" as const, code: "0144", description: "Base de teste", weekday: "08:00-12:00 / 14:00-18:00", saturday: "08:00-12:00" } };
+    prior.employees = [{ ...employee, shiftIds: [published.id], originalShiftIds: [published.id], fixedImportedShiftId: published.id }];
+    prior.shifts = [published];
+    prior.assignments = (prior.scheduleWorkbookDates ?? []).map(date => date === "2026-12-25"
+      ? { date, employeeId: employee.id, kind: "HOLIDAY" } : dayOfWeek(date) >= 5
+        ? { date, employeeId: employee.id, kind: "OFF" } : { date, employeeId: employee.id, kind: "WORK", shiftId: published.id });
+    const original = structuredClone(prior);
+    mocks.workspace.findFirst.mockResolvedValue(null);
+    mocks.workspace.create.mockResolvedValue(row({ branchCode: "01", startDate: "2027-01-01", endDate: "2027-01-31" }));
+    mocks.peers.mockResolvedValueOnce([{ id: "dec-matriz", revision: 47, status: "PUBLISHED" }]);
+    mocks.revision.findUnique.mockResolvedValue({ ...version(prior, 47, "PUBLISHED"), approvedPolicyVersionId: null });
+    mocks.workforce.mockResolvedValue({ revision: 1, snapshot: { version: 1,
+      people: [{ branchCode: "01", dismissedFrom: null, employee }], catalogs: [{ branchCode: "01", shifts: [payroll] }], absences: [] } });
+
+    const created = await createEscalaMonth(actor, "01", "2027-01");
+    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: "PUBLISHED", clocks: 1 });
+    const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
+    expect(saved.policy.compensationAuthorized).toBe(false);
+    expect(saved.policy.allowSingleRestDec2026Transition).toBeUndefined();
+    expect(saved.assignments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date: "2027-01-02", kind: "OFF", monthlyCarry: true }),
+      expect.objectContaining({ date: "2027-01-03", kind: "OFF", monthlyCarry: true }),
+    ]));
+    const prepared = prepareGeneration(saved, { officialFpre136EmployeeIds: created.workforce?.officialFpre136EmployeeIds }).input;
+    expect(prepared.shifts.find(shift => shift.id === prepared.employees[0].fixedImportedShiftId)?.segments).toEqual(published.segments);
+    expect(prior).toEqual(original);
   });
 
   it("does not infer individual settings from a draft that needs recalculation", async () => {

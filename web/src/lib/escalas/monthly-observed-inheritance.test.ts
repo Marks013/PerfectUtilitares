@@ -6,6 +6,7 @@ import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
 import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "./types";
+import { validateEscalaProposal } from "./validation";
 
 const payroll: EscalaShift = { id: "payroll", name: "FPRE136", segments: [
   { start: 480, end: 700, kind: "WORK" }, { start: 700, end: 820, kind: "BREAK" },
@@ -177,5 +178,59 @@ describe("observed monthly draft inheritance", () => {
     expect(inherited.clocks).toBe(1);
     expect(inherited.restPreferences).toBe(0);
     expect(input.assignments).toBe(target.assignments);
+  });
+
+  it("recovers the already published 8h24 reference for Matriz without copying foreign rest settings or overriding a new payroll choice", () => {
+    const { source, target, person, old } = setup();
+    for (const input of [target, source]) {
+      input.branchCode = "01";
+      input.branchName = "MATRIZ";
+      input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    }
+    target.generationMode = "REST_ONLY";
+    target.policy.compensationAuthorized = false;
+    delete target.policy.collectiveAgreement;
+    const raw = { ...payroll, segments: [
+      { start: 480, end: 720, kind: "WORK" as const }, { start: 720, end: 840, kind: "BREAK" as const },
+      { start: 840, end: 1080, kind: "WORK" as const },
+    ] };
+    const stored = { ...observed, segments: [
+      { start: 456, end: 690, kind: "WORK" as const }, { start: 690, end: 810, kind: "BREAK" as const },
+      { start: 810, end: 1080, kind: "WORK" as const },
+    ] };
+    const basis = { ...sourceSchedule, weekday: "08:00-12:00 / 14:00-18:00", saturday: "08:00-12:00" };
+    target.shifts = [raw];
+    target.employees = [{ ...person, sourceSchedule: basis }];
+    source.shifts = [stored];
+    source.employees = [{ ...old, sourceSchedule: basis, manualShiftOverrides: undefined,
+      originalShiftIds: [stored.id], fixedImportedShiftId: stored.id }];
+    source.assignments = (source.scheduleWorkbookDates ?? []).map(date => date === "2026-12-25"
+      ? { employeeId: old.id, date, kind: "HOLIDAY" }
+      : dayOfWeek(date) >= 5 ? { employeeId: old.id, date, kind: "OFF" }
+        : { employeeId: old.id, date, kind: "WORK", shiftId: stored.id });
+    const options = { officialFpre136EmployeeIds: [person.id] };
+    expect(() => prepareGeneration(target, options)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
+    const recovered = inheritObservedMonthlySetup(target, source);
+    expect(recovered.inherited).toEqual({ clocks: 1, fixedRest: 0, restPreferences: 0 });
+    expect(recovered.input.assignments).toEqual(target.assignments);
+    const prepared = prepareGeneration(recovered.input, options).input;
+    expect(prepared.employees[0].fixedOffDays).toEqual([5, 6]);
+    expect(prepared.shifts.find(s => s.id === prepared.employees[0].fixedImportedShiftId)?.segments).toEqual(stored.segments);
+    expect(prepared.policy.compensationAuthorized).toBe(false);
+    expect(prepared.policy.collectiveAgreement).toBeUndefined();
+    const checked = validateEscalaProposal({ ...prepared, assignments: [...prepared.assignments,
+      { employeeId: person.id, date: "2027-01-04", kind: "WORK", shiftId: prepared.employees[0].fixedImportedShiftId }] });
+    expect(checked.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: "COMPENSATION_REQUIRED", severity: "WARNING" }),
+      expect.objectContaining({ code: "COLLECTIVE_AGREEMENT_REQUIRED", severity: "WARNING" }),
+    ]));
+    expect(inheritObservedMonthlySetup(target, source, () => false).input).toBe(target);
+    const changed = { ...target, employees: [{ ...target.employees[0], sourceSchedule: { ...basis, code: "8888" } }] };
+    expect(inheritObservedMonthlySetup(changed, source).input).toBe(changed);
+    const differentLunch = { ...stored, segments: [
+      { start: 456, end: 720, kind: "WORK" as const }, { start: 720, end: 840, kind: "BREAK" as const },
+      { start: 840, end: 1080, kind: "WORK" as const },
+    ] };
+    expect(inheritObservedMonthlySetup(target, { ...source, shifts: [differentLunch] }).input).toBe(target);
   });
 });

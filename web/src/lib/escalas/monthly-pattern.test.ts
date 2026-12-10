@@ -180,4 +180,56 @@ describe("monthly operational pattern", () => {
         : { employeeId: "current", date, kind: "WORK", shiftId: "approved-clock" }) };
     expect(inheritMonthlyPattern(following, JanuaryWithException)).toBe(following);
   });
+
+  it.each([true, false])("carries proven fixed weekends from the December cutover (workbook dates: %s)", hasWorkbookDates => {
+    const source = newInput("01", "Matriz", "2026-12", 40);
+    const target = newInput("01", "Matriz", "2027-01", 40);
+    const prior = { ...newEmployee(40, clock.id), id: "previous", registration: "0001",
+      activeFrom: "2026-12-01", offMode: "FIXED" as const, fixedOffDays: [5, 6] };
+    source.employees = [prior];
+    target.employees = [{ ...prior, id: "current" }];
+    source.shifts = target.shifts = [clock];
+    source.policy = { ...source.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY",
+      holidayDates: ["2026-12-25"], paidHolidayDates: ["2026-12-25"], closedDates: ["2026-12-25"] };
+    target.policy = { ...target.policy, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY",
+      holidayDates: ["2027-01-01"], paidHolidayDates: ["2027-01-01"], closedDates: ["2027-01-01"] };
+    const newRegimeDays = visibleDates(source).filter(date => date >= "2026-12-13");
+    if (hasWorkbookDates) source.scheduleWorkbookDates = newRegimeDays;
+    source.assignments = newRegimeDays.map((date): EscalaAssignment =>
+      date === "2026-12-25" ? { employeeId: prior.id, date, kind: "HOLIDAY" }
+        : dayOfWeek(date) >= 5 ? { employeeId: prior.id, date, kind: "OFF" }
+          : { employeeId: prior.id, date, kind: "WORK", shiftId: clock.id });
+    source.assignments.push(...["2026-12-05", "2026-12-12"].map((date): EscalaAssignment =>
+      ({ employeeId: prior.id, date, kind: "WORK", shiftId: clock.id })));
+    const absence: EscalaAssignment = { employeeId: "current", date: "2027-01-09", kind: "ABSENCE", absenceSource: "MANUAL", locked: true };
+    const holiday: EscalaAssignment = { employeeId: "current", date: "2027-01-01", kind: "HOLIDAY", locked: true };
+    target.assignments = [absence, holiday];
+
+    const next = inheritMonthlyPattern(target, source);
+    expect(on(next, "2027-01-02")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    expect(on(next, "2027-01-03")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    expect(on(next, absence.date)).toBe(absence);
+    expect(on(next, holiday.date)).toBe(holiday);
+    expect(next.assignments.filter(day => day.monthlyCarry).every(day => day.kind === "OFF" && dayOfWeek(day.date) >= 5)).toBe(true);
+    expect(target.assignments).toEqual([absence, holiday]);
+
+    const conflicting = { ...source, assignments: source.assignments.map((day): EscalaAssignment => day.date === "2026-12-19"
+      ? { ...day, kind: "WORK", shiftId: clock.id } : day) };
+    const afterConflict = inheritMonthlyPattern(target, conflicting);
+    expect(on(afterConflict, "2027-01-02")).toBeUndefined();
+    expect(on(afterConflict, "2027-01-03")).toMatchObject({ kind: "OFF" });
+  });
+
+  it("does not extend a proven legacy weekday rest or weekend work into a fixed-weekend draft", () => {
+    const { source, target } = setup();
+    source.branchCode = target.branchCode = "01";
+    source.policy.planningProfile = target.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    target.employees[0].fixedOffDays = [5, 6];
+
+    const next = inheritMonthlyPattern(target, source);
+    expect(on(next, "2026-12-04")).toBeUndefined();
+    expect(on(next, "2026-12-05")).toBeUndefined();
+    expect(on(next, "2026-12-06")).toMatchObject({ kind: "OFF", monthlyCarry: true });
+    expect(on(next, "2026-12-07")).toMatchObject({ kind: "WORK", shiftId: "approved-clock", monthlyCarry: true });
+  });
 });
