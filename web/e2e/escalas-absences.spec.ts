@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { applyReplacement, downloadBytes, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import { parse } from "csv-parse/sync";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
@@ -36,7 +36,7 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada de férias");
-  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
+  await fillPlanningCreationMonth(page, "2026-11");
   const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE_MONTH");
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const created: EscalaWorkspace = await (await creating).json();

@@ -1881,7 +1881,7 @@ describe("Shared operational provenance", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  function mockPriorWorkbookWithWorkforce(source: "PUBLISHED" | "DRAFT" | "STALE_DRAFT" = "PUBLISHED") {
+  function mockPriorWorkbookWithWorkforce(source: "PUBLISHED" | "DRAFT" | "STALE_DRAFT" = "PUBLISHED", observedOnly = false) {
     const seed = input();
     const december = scopedMonthDraft("02", "2026-12");
     december.defaultWeeklyHours = 42;
@@ -1901,7 +1901,8 @@ describe("Shared operational provenance", () => {
         report: "FPRE136" as const, code: "0044", description: "Referência sintética 44h",
         weekday: "08:00-12:00 / 13:00-16:20", saturday: "08:00-12:00 / 13:00-16:20",
       } };
-    const fixed = withFixedRestSlots(employee, [{ enabled: true, weekday: 0 }, { enabled: false, weekday: null }]);
+    const fixed = observedOnly ? { ...employee, offMode: "VARIABLE" as const, fixedOffDays: [] }
+      : withFixedRestSlots(employee, [{ enabled: true, weekday: 0 }, { enabled: false, weekday: null }]);
     december.employees = [withManualShiftOverride(fixed, selection)];
     december.shifts = [imported, clock];
     december.assignments = december.scheduleWorkbookDates.map(date => {
@@ -1952,6 +1953,19 @@ describe("Shared operational provenance", () => {
     ]);
     expect(saved.assignments.every(day => day.date.startsWith("2027-01"))).toBe(true);
     expect(saved.assignments.some(day => day.kind === "WORK")).toBe(false);
+  });
+
+  it("saves a confirmed fixed weekday from an official December grade without a personal rest setting", async () => {
+    mockPriorWorkbookWithWorkforce("PUBLISHED", true);
+    const created = await createEscalaMonth(actor, "02", "2027-01");
+    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: "PUBLISHED", fixedRest: 1 });
+    const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
+    expect(saved.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2],
+      fixedRestSlots: [{ enabled: true, weekday: 2 }, { enabled: false, weekday: null }] });
+    expect(saved.assignments).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date: "2027-01-06", kind: "OFF", locked: false, monthlyCarry: true }),
+      expect.objectContaining({ date: "2027-01-12", kind: "ABSENCE" }),
+    ]));
   });
 
   it("creates January Matriz with the published 8h24 clock and protected weekend rests, ready for the rest-only processor", async () => {

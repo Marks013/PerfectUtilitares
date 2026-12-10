@@ -188,6 +188,10 @@
   .workbookCounts > div { display: grid; justify-content: start; gap: .25rem; }
 }
 .formGrid { display: grid; min-inline-size: 0; gap: 1rem; }
+.planningPeriodFields { display: grid; gap: .75rem; grid-column: 1 / -1; min-inline-size: 0; }
+.planningPeriodDates { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: .75rem; align-items: start; }
+.planningPeriodShortcuts { display: flex; flex-wrap: wrap; gap: .5rem; }
+.planningPeriodPreview { margin: 0; }
 .field { min-inline-size: 0; display: grid; gap: .375rem; }
 .fieldLabel { display: block; font-size: .875rem; font-weight: 650; line-height: 1.4; }
 .branchIdentity { min-block-size: 2.75rem; display: flex; align-items: center; margin: 0; padding-block: .5rem; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
@@ -284,7 +288,6 @@
   .journeyField { inline-size: 14rem; }
   .mainActions { margin-inline-start: auto; }
 }
-@media (min-width: 64rem) { .formGridWide { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 39.999rem) {
   .workflowTag { inline-size: 100%; }
   .mainActions > .button { flex: 1 1 10rem; }

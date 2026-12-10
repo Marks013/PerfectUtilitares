@@ -51,7 +51,7 @@ export function CreateApprovedPlan({ disabled, createMonth, embedded = false }: 
       <p className={styles.muted}>Escolha o período da filial. A configuração aprovada dessa faixa tem prioridade. Se precisar, o sistema confere a configuração do planejamento anterior.</p>
       <fieldset disabled={disabled} className={styles.formGrid}>
         <Field label="Filial autorizada">{id => <select id={id} required className={controlClass} value={branchCode} onChange={event => { setBranch(event.target.value); setSelected(""); }}><option value="">Escolha a filial</option>{branches.map(branch => <option key={branch.code} value={branch.code}>{branch.code} · {branch.label}</option>)}</select>}</Field>
-        <PlanningPeriodFields mode={periodMode} month={month} monthLabel="Mês do novo planejamento"
+        <PlanningPeriodFields mode={periodMode} month={month}
           onMode={value => { setPeriodMode(value); setSelected(""); }} onMonth={value => { setMonth(value); setSelected(""); }} />
         {selection && <Field label="Configuração aprovada">{id => <select id={id} className={controlClass} value={selection.id} onChange={event => setSelected(event.target.value)}>{available.map(policy => <option key={policy.id} value={policy.id}>Versão {policy.version} · aprovada em {new Date(policy.approvedAt).toLocaleDateString("pt-BR")}</option>)}</select>}</Field>}
       </fieldset>

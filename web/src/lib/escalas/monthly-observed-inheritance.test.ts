@@ -2,8 +2,10 @@ import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { describe, expect, it, vi } from "vitest";
 import { dateRange, dayOfWeek } from "./dates";
 import { withFixedRestSlots } from "./fixed-rest";
+import { retainMonthlyCarry } from "./monthly-carry-guard";
 import { prepareGeneration } from "./generation";
 import { inheritObservedMonthlySetup } from "./monthly-observed-inheritance";
+import { inheritMonthlyPattern } from "./monthly-pattern";
 import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "./types";
@@ -53,6 +55,65 @@ function setup() {
 }
 
 describe("observed monthly draft inheritance", () => {
+  it("turns only confirmed weekdays of a published grade into editable fixed rests", () => {
+    const { target, source, old } = setup();
+    Object.assign(old, { offMode: "VARIABLE", fixedOffDays: [] });
+    // Tuesday is regular; Thursday ceases to be regular in the last week.
+    source.assignments = source.assignments.map(day => day.date === "2026-12-31"
+      ? { ...day, kind: "WORK", shiftId: observed.id } : day);
+    const before = structuredClone(target);
+    const draft = inheritObservedMonthlySetup(target, source, () => false, true, "DRAFT");
+    expect(draft.input.employees[0].fixedOffDays).toEqual([]);
+    expect(inheritObservedMonthlySetup(target, source, () => false, false, "PUBLISHED").inherited.fixedRest).toBe(0);
+    const inherited = inheritObservedMonthlySetup(target, source, () => false, true, "PUBLISHED");
+    expect(inherited.inherited.fixedRest).toBe(1);
+    expect(inherited.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [1],
+      fixedRestSlots: [{ enabled: true, weekday: 1 }, { enabled: false, weekday: null }] });
+    expect(inherited.input.employees[0].preferredOffDays).not.toContain(1);
+    const projected = inheritMonthlyPattern(inherited.input, source, inherited.observedFixedRests);
+    expect(projected.assignments)
+      .toContainEqual(expect.objectContaining({ date: "2027-01-05", kind: "OFF", locked: false, monthlyCarry: true }));
+    const changed = { ...projected, employees: projected.employees.map(person => withFixedRestSlots(person,
+      [{ enabled: false, weekday: 1 }, { enabled: false, weekday: null }])) };
+    expect(retainMonthlyCarry(projected, changed).assignments.find(day => day.date === "2027-01-05"))
+      .not.toHaveProperty("monthlyCarry");
+    expect(prepareGeneration(inherited.input).input.employees[0].fixedOffDays).toEqual([1]);
+    expect(escalaInputSchema.safeParse(inherited.input).success).toBe(true);
+    expect(target).toEqual(before);
+  });
+
+  it("keeps a holiday coincidence and does not overwrite an existing absence when projecting the fixed weekday", () => {
+    const { target, source, old, person } = setup();
+    Object.assign(old, { offMode: "VARIABLE", fixedOffDays: [] });
+    target.policy.holidayDates = ["2027-01-05"];
+    target.policy.closedDates = ["2027-01-05"];
+    const absence: EscalaAssignment = { employeeId: person.id, date: "2027-01-12", kind: "ABSENCE", locked: true };
+    target.assignments.push(absence);
+    const result = inheritObservedMonthlySetup(target, source, () => false, true, "PUBLISHED");
+    expect(result.input.employees[0]).toMatchObject({ offMode: "FIXED", fixedOffDays: [1, 3] });
+    const projected = inheritMonthlyPattern(result.input, source, result.observedFixedRests);
+    expect(projected.assignments).toContainEqual(expect.objectContaining({
+      date: "2027-01-05", kind: "HOLIDAY", carriedHolidayRest: true, monthlyCarry: true,
+    }));
+    expect(projected.assignments.filter(day => day.date === absence.date)).toEqual([absence]);
+  });
+
+  it("never promotes a missing occurrence, Saturday, or a deliberate variable choice", () => {
+    const { target, source, old, person } = setup();
+    Object.assign(old, { offMode: "VARIABLE", fixedOffDays: [] });
+    source.assignments = source.assignments.filter(day => day.date !== "2026-12-29" && day.date !== "2026-12-31")
+      .map(day => dayOfWeek(day.date) === 5 ? { employeeId: old.id, date: day.date, kind: "OFF" } : day);
+    const infer = () => inheritObservedMonthlySetup(target, source, () => false, true, "PUBLISHED");
+    expect(infer().inherited.fixedRest).toBe(0);
+    source.assignments.push({ employeeId: old.id, date: "2026-12-29", kind: "OFF" });
+    expect(infer().input.employees[0].fixedOffDays).toEqual([1]);
+    old.fixedRestSlots = [{ enabled: false, weekday: 1 }, { enabled: false, weekday: null }];
+    expect(infer().inherited.fixedRest).toBe(0);
+    delete old.fixedRestSlots;
+    target.employees = [withFixedRestSlots(person, [{ enabled: false, weekday: 1 }, { enabled: false, weekday: null }])];
+    expect(infer().inherited.fixedRest).toBe(0);
+  });
+
   it("carries the clock and rest evidence from a partial December workbook into January", () => {
     const { target, source } = setup();
     const original = structuredClone(target);

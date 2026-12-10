@@ -8,7 +8,7 @@ import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 import { downloadBytes, employeeCsv, ensureSyntheticFpre136Clock, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 
 type OwnedScope = Awaited<ReturnType<typeof ownedAccountScope>>;
 type NominalInfrastructure = { foreign: OwnedScope; second: BrowserContext; other: Page };
@@ -241,7 +241,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     }
 
     await page.getByText("Criar planejamento", { exact: true }).click();
-    await page.getByLabel("Mês do novo planejamento", { exact: true }).fill("2026-12");
+    await fillPlanningCreationMonth(page, "2026-12");
     await page.getByLabel("Configuração aprovada", { exact: true }).selectOption(approved.id);
     const creating = page.waitForResponse(response => {
       if (response.request().method() !== "POST") return false;

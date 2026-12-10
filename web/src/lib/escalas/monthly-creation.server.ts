@@ -306,6 +306,7 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
     ? await inheritMonthlyCatalogClocks(db, actor, target, previous.clockSource.input, approval, previous.clockSourcePublished) : target;
 
   let monthlyInheritance: EscalaMonthlyInheritance | undefined;
+  let observedFixedRests: ReadonlyMap<string, readonly number[]> | undefined;
   const source = previous?.patternSource;
   const sourceMonth = scopedMonth && source && scheduledMonth(source.input);
   if (source && sourceMonth) {
@@ -321,8 +322,9 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
       const geometry = stableEscalaJson(shift.segments);
       if (approval) return [...approvedShiftIdsForEmployee(approval, person)].some(id => approved.get(id) === geometry);
       return person.shiftIds.some(id => scheduled.get(id) === geometry);
-    }, canAdjustRest);
+    }, canAdjustRest, source.status);
     input = inherited.input;
+    observedFixedRests = inherited.observedFixedRests;
     const evidence = { ...inherited.inherited, clocks: inherited.inherited.clocks + inheritedClocks };
     if (evidence.clocks || evidence.fixedRest || evidence.restPreferences) monthlyInheritance = { sourceMonth, sourceStatus: source.status, ...evidence };
   }
@@ -330,7 +332,7 @@ export async function inheritMonthlyDraft(db: Prisma.TransactionClient, actor: E
   if (scopedMonth && source?.status === "PUBLISHED")
     input = withRequiredMonthlyBoundaryRest(input);
   if (pattern && usesFixedWeekendProfile(pattern) === usesFixedWeekendProfile(input))
-    input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern);
+    input = inheritMonthlyPattern(applyLocalHolidayCalendar(input), pattern, observedFixedRests);
   return { input: applyFixedWeekendProfile(input), monthlyInheritance };
 }
 

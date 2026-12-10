@@ -145,6 +145,10 @@ function scheduleForExport(workspace: EscalaWorkspace, omittedHourShifts?: Reado
   return { ...model, hoursPeople };
 }
 
+// Calendar columns: about 1.43 cm (54 px at 96 dpi), stored in OOXML units
+// for the workbook's Normal style (Calibri 10, maximum digit width 7 px).
+const calendarDayColumnWidth = 7.7109375;
+
 export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>, order?: EscalaDisplayOrder, view?: EscalaExportView): Uint8Array {
   const workspace = { ...raw, input: operationalEscalaInput(raw.input) };
   const referencesOnly = view?.referencesOnly ?? isHoursReferenceOnly(workspace.input);
@@ -248,7 +252,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     excluded.push([code, employee.sector, employee.registration, employee.name, employee.role, reason]);
   }
   const sheets: Worksheet[] = [
-    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => view ? 7.2 : 5.1), ...(hasClockMetadata ? [1] : [])],
+    ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => calendarDayColumnWidth), ...(hasClockMetadata ? [1] : [])],
       grid: true, filterRows, hiddenLastColumn: hasClockMetadata }] : []),
     ...(includeHoursSheet ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
     ...(exclusionRows.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),

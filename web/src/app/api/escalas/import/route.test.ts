@@ -572,7 +572,11 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
-  it("separa AF não confirmado dos erros independentes quando outra linha ainda bloqueia o XLSX", async () => {
+  it.each([
+    { stage: "leitura", registration: "", message: "Matrícula" },
+    { stage: "planejamento", registration: "9999", message: "Matrícula fora da equipe ativa" },
+    { stage: "regras da escala", registration: "0002", message: undefined },
+  ])("mostra os bloqueios do XLSX antes de pedir novo afastamento ($stage)", async ({ registration, message }) => {
     const current = scheduleFixture("08");
     const input = newInput("08", "Loja sintética", "2027-02", 42);
     current.input = input;
@@ -596,22 +600,109 @@ describe("multipart SCHEDULE_XLSX", () => {
     });
     const files = unzipSync(exportEscalaXlsx(source, "rest")), grid = "xl/worksheets/sheet1.xml";
     const xml = strFromU8(files[grid]);
-    const broken = xml.replace(/(<c r="B6"[^>]*><is><t[^>]*>)0002(<\/t>)/u, "$1$2");
-    expect(broken).not.toBe(xml);
+    const broken = xml.replace(/(<c r="B6"[^>]*><is><t[^>]*>)0002(<\/t>)/u, (_, start, end) => start + registration + end);
+    if (message) expect(broken).not.toBe(xml);
     files[grid] = strToU8(broken);
     const [first, second] = shift.segments.filter(segment => segment.kind === "WORK");
     mocks.catalog.mockResolvedValue({ code: 1510, firstIn: first.start, firstOut: first.end, secondIn: second.start, secondOut: second.end, archivedAt: null });
     mocks.workspace.mockResolvedValue(current);
     const response = await POST(scheduleUpload(Uint8Array.from(zipSync(files)), command));
     expect(response.status, await response.clone().text()).toBe(422);
-    const details = scheduleWorkbookDiagnosticsSchema.parse((await response.json()).error.details);
-    expect(details.general).toEqual([expect.objectContaining({ title: "Afastamentos a confirmar", message: expect.stringContaining("1 linha") })]);
-    expect(details.issues).toContainEqual(expect.objectContaining({ line: 6, message: expect.stringContaining("Matrícula") }));
+    const blocked = await response.json();
+    const details = scheduleWorkbookDiagnosticsSchema.parse(blocked.error.details);
+    expect(blocked.absenceRequests).toBeUndefined();
+    expect(details.general ?? []).toEqual([]);
+    if (message) expect(details.issues).toContainEqual(expect.objectContaining({ line: 6, message: expect.stringContaining(message) }));
+    else expect(blocked.error.code).toBe("ESCALA_WORKBOOK_CONFLICT");
     const detailsText = JSON.stringify(details);
     expect(detailsText).toContain("14/02/2027 a 20/02/2027");
     expect(detailsText).not.toContain("07/02/2027 a 13/02/2027");
+    const corrected = structuredClone(current);
+    corrected.input.assignments = corrected.input.assignments.map(day => day.employeeId === "p1" && day.date === targetDate
+      ? { employeeId: "p1", date: targetDate, kind: "ABSENCE" } : day);
+    const review = await POST(scheduleUpload(Uint8Array.from(exportEscalaXlsx(corrected, "rest")), command));
+    expect(review.status, await review.clone().text()).toBe(200);
+    expect((await review.json()).absenceRequests).toEqual([expect.objectContaining({
+      line: 5, startDate: targetDate, lastMarkedDate: targetDate,
+    })]);
     expect(mocks.save).not.toHaveBeenCalled();
     expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("reaproveita o AF da Base Global fora do recorte antigo sem exigir confirmação nem cadastrar de novo", async () => {
+    const current = scheduleFixture("06"), prior = "2026-12-14", covered = "2026-12-15";
+    const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
+      role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" as const };
+    current.input.scheduleWorkbookDates = [prior];
+    current.input.policy.calendarMode = "MANUAL";
+    current.input.employees = [employee];
+    current.input.assignments = [{ employeeId: employee.id, date: prior, kind: "DUTY", locked: false }];
+    current.workforce = { needsSync: false };
+    const source = structuredClone(current);
+    source.input.scheduleWorkbookDates = [prior, covered];
+    source.input.assignments.push({ employeeId: employee.id, date: covered, kind: "ABSENCE" });
+    const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
+    await useRealWorkbookSave(current);
+    const workspace = { id: current.id, tenantId: "t1", branchCode: "06", branchName: current.input.branchName,
+      startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status,
+      updatedAt: new Date(current.updatedAt), workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } };
+    workbookDb.escalaWorkspace.findFirst.mockResolvedValue(workspace);
+    const snapshot = { version: 1, people: [{ branchCode: "06", employee, dismissedFrom: null }],
+      catalogs: [{ branchCode: "06", shifts: current.input.shifts }],
+      absences: [{ registration: "0001", startDate: covered, endDate: null, source: "FPHI105", reason: "MEDICAL_CERTIFICATE" }],
+    };
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot });
+    mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
+
+    const protectedDraft = structuredClone(current);
+    protectedDraft.input.assignments.push({ employeeId: employee.id, date: covered, kind: "DUTY", locked: true });
+    mocks.workspace.mockResolvedValue(protectedDraft);
+    const protectedResponse = await POST(scheduleUpload(file, command));
+    expect(protectedResponse.status, await protectedResponse.clone().text()).toBe(409);
+    expect((await protectedResponse.json()).error.code).toBe("ESCALA_ABSENCE_CONFLICT");
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    mocks.workspace.mockResolvedValue(current);
+
+    const response = await POST(scheduleUpload(file, command));
+    expect(response.status, await response.clone().text()).toBe(200);
+    const { preview, absenceRequests } = await response.json();
+    expect(absenceRequests).toBeUndefined();
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    const apply = { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false } as const;
+
+    const mixed = structuredClone(source);
+    mixed.input.assignments[0] = { employeeId: "p1", date: prior, kind: "ABSENCE" };
+    const mixedFile = Uint8Array.from(exportEscalaXlsx(mixed, "rest"));
+    const review = await POST(scheduleUpload(mixedFile, command));
+    expect(review.status, await review.clone().text()).toBe(200);
+    expect((await review.json()).absenceRequests).toEqual([expect.objectContaining({
+      line: 5, startDate: prior, lastMarkedDate: prior,
+    })]);
+    const confirmation = { line: 5, markedStartDate: prior, startDate: prior, returnDate: covered, reason: "VACATION" as const };
+    const overlap = await POST(scheduleUpload(mixedFile, { ...command, absenceConfirmations: [{ ...confirmation, returnDate: addDays(covered, 1) }] }));
+    expect(overlap.status, await overlap.clone().text()).toBe(409);
+    expect((await overlap.json()).error.code).toBe("ESCALA_WORKFORCE_CONFLICTING_ABSENCE");
+    const reviewed = await POST(scheduleUpload(mixedFile, { ...command, absenceConfirmations: [confirmation] }));
+    expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+    expect((await reviewed.json()).preview).toBeDefined();
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 7, snapshot });
+    const stale = await POST(scheduleUpload(file, apply));
+    expect(stale.status, await stale.clone().text()).toBe(409);
+    expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+    workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot });
+
+    const applied = await POST(scheduleUpload(file, apply));
+    expect(applied.status, await applied.clone().text()).toBe(200);
+    expect((await applied.json()).workspace.input.assignments).toEqual([
+      current.input.assignments[0], { employeeId: "p1", date: covered, kind: "ABSENCE", absenceReason: "MEDICAL_CERTIFICATE" },
+    ]);
+    expect(workbookDb.escalaWorkspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      workforceState: { baseRevision: 6, managedAbsenceKeys: [["p1", covered]], managedEmploymentEnds: [] },
+    }) }));
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+    expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
   it("grava AF sem retorno da filial vinculada na Base Global e no rascunho pela aplicação autenticada", async () => {

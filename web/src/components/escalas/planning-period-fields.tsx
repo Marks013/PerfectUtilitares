@@ -1,7 +1,14 @@
+import { useState } from "react";
 import { type EscalaPeriodMode, planningPeriodForMonth } from "@/lib/escalas/planning-calendar";
-import { controlClass, Field } from "./controls";
+import { planningMonth } from "@/lib/escalas/planning-month";
+import { buttonClass, controlClass, Field } from "./controls";
 import { displayDate } from "./workspace-model";
 import styles from "./escalas.module.css";
+
+const months = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const yearPattern = "20[0-9]{2}";
+const monthNumber = (month: number) => String(month).padStart(2, "0");
 
 export function selectedPlanningPeriod(month: string, mode: EscalaPeriodMode) {
   if (!month) return;
@@ -9,22 +16,51 @@ export function selectedPlanningPeriod(month: string, mode: EscalaPeriodMode) {
   catch { /* Invalid or unsupported date selections stay outside requests. */ }
 }
 
-export function PlanningPeriodFields({ mode, month, monthLabel, onMode, onMonth }: {
-  mode: EscalaPeriodMode; month: string; monthLabel: string;
+export function PlanningPeriodFields({ mode, month, onMode, onMonth }: {
+  mode: EscalaPeriodMode; month: string;
   onMode: (mode: EscalaPeriodMode) => void; onMonth: (month: string) => void;
 }) {
   const payroll = mode === "PAYROLL_21_20";
+  const [year, monthOfYear] = month.split("-");
+  const [yearTouched, setYearTouched] = useState(false);
   const period = selectedPlanningPeriod(month, mode);
-  return <>
-    <Field label="Tipo de período">{id => <select id={id} className={controlClass} value={mode}
+  const current = planningMonth();
+  const [currentYear, currentMonth] = current.split("-").map(Number);
+  const next = currentMonth === 12 ? `${currentYear + 1}-01` : `${currentYear}-${monthNumber(currentMonth + 1)}`;
+  const yearValid = /^20[0-9]{2}$/.test(year);
+  const unsupportedPayrollMonth = payroll && month === "2000-01";
+  const selectShortcut = (value: string) => { setYearTouched(false); onMonth(value); };
+  return <div role="group" aria-label="Período do planejamento" className={styles.planningPeriodFields}>
+    <Field label="Tipo de período" hint={payroll ? "Começa no dia 21 do mês anterior e termina no dia 20 do mês escolhido." : undefined}>
+      {id => <select id={id} className={controlClass} value={mode}
       onChange={event => onMode(event.target.value === "PAYROLL_21_20" ? "PAYROLL_21_20" : "CALENDAR_MONTH")}>
       <option value="CALENDAR_MONTH">Mês civil</option>
       <option value="PAYROLL_21_20">Fechamento de folha (21 a 20)</option>
     </select>}</Field>
-    <Field label={payroll ? "Mês de fechamento" : monthLabel} hint={payroll ? "O período começa no dia 21 do mês anterior." : undefined}>
-      {id => <input id={id} type="month" required min={payroll ? "2000-02" : "2000-01"} max="2099-12" className={controlClass}
-        value={month} onChange={event => onMonth(event.target.value)} />}
-    </Field>
-    <p className={styles.muted} aria-live="polite">{period && <strong>{displayDate(period.startDate)} a {displayDate(period.endDate)}</strong>}</p>
-  </>;
+    <div className={styles.planningPeriodDates}>
+      <Field label={payroll ? "Mês de fechamento" : "Mês"}
+        error={unsupportedPayrollMonth ? "Para a folha de 2000, escolha fevereiro ou um mês posterior." : undefined}>
+        {id => <select id={id} required className={controlClass} value={monthOfYear ?? ""}
+          onChange={event => onMonth(`${year}-${event.target.value}`)}>
+          <option value="" disabled>Escolha o mês</option>
+          {months.map((name, index) => <option key={name} value={monthNumber(index + 1)}>{name}</option>)}
+        </select>}
+      </Field>
+      <Field label="Ano" error={yearTouched && !yearValid ? "Informe um ano de 2000 a 2099, com quatro dígitos." : undefined}>
+        {id => <input id={id} type="text" inputMode="numeric" pattern={yearPattern} maxLength={4} required className={controlClass}
+          value={year} onFocus={() => setYearTouched(false)} onBlur={() => setYearTouched(true)}
+          onChange={event => onMonth(`${event.target.value.replace(/[^0-9]/g, "").slice(0, 4)}-${monthOfYear ?? ""}`)} />}
+      </Field>
+    </div>
+    <div className={styles.planningPeriodShortcuts}>
+      <button type="button" className={buttonClass} disabled={!selectedPlanningPeriod(current, mode)}
+        onClick={() => selectShortcut(current)}>Mês atual</button>
+      <button type="button" className={buttonClass} disabled={!selectedPlanningPeriod(next, mode)}
+        onClick={() => selectShortcut(next)}>Próximo mês</button>
+    </div>
+    <p className={`${styles.muted} ${styles.planningPeriodPreview}`} aria-live="polite" aria-atomic="true">
+      {period ? <>Período: <strong>{displayDate(period.startDate)} a {displayDate(period.endDate)}</strong></>
+        : "Escolha um mês e informe o ano para conferir as datas."}
+    </p>
+  </div>;
 }

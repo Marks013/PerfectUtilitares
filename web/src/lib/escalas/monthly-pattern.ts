@@ -127,7 +127,8 @@ function keepCompatiblePattern(context: EscalaInput, person: EscalaEmployee,
 }
 
 /** Carry a demonstrated cycle into blank days of the next civil month, within the destination's existing options. */
-export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput): EscalaInput {
+export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput,
+  observedFixedRests?: ReadonlyMap<string, readonly number[]>): EscalaInput {
   if (target.branchCode !== source.branchCode || target.generationMode === "HOURS_ONLY" || !precedesMonthlyPeriod(source, target)) return target;
   const sourceDates = visibleDates(source), targetDates = visibleDates(target);
 
@@ -173,12 +174,14 @@ export function inheritMonthlyPattern(target: EscalaInput, source: EscalaInput):
     // still permits carrying each independently proven weekly rest, never work.
     const legacyWeekend = editableWeekend && source.policy.planningProfile === "FIXED_WEEKEND_ENTRY_ONLY"
       && previous.fixedRestSlots === undefined;
-    const fixedRests = fixedWeekendEvidenceDates
+    const previousFixedRests = fixedWeekendEvidenceDates
       ? provenFixedRests(previous, [5, 6], fixedWeekendEvidenceDates, sourceRows, sourceExceptions)
       : editableWeekend && person.fixedOffDays.length
         ? provenFixedRests(previous, person.fixedOffDays.filter(day => previous.fixedOffDays.includes(day) || legacyWeekend && day >= 5),
           sourceOperationalDates ?? sourceDates, sourceRows, sourceExceptions) : undefined;
-    if (!learned && !fixedRests?.size) continue;
+    const fixedRests = new Set(previousFixedRests);
+    for (const day of observedFixedRests?.get(person.id) ?? []) if (person.fixedOffDays.includes(day)) fixedRests.add(day);
+    if (!learned && !fixedRests.size) continue;
 
     const current = targetAssignments.get(person.id);
     const projected: EscalaAssignment[] = [];

@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { openEscalasArea, openPlanningPicker, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { fillPlanningCreationMonth, openEscalasArea, openPlanningPicker, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
@@ -25,6 +25,7 @@ async function openCreatePlanning(page: Page) {
 test("opens the civil and payroll drafts for one closing month without duplicating either", async ({ page }) => {
   const branch = `E2E-CYCLE-${Date.now().toString(36)}`, month = "2027-02";
   const created = new Set<string>();
+  await page.clock.setFixedTime(new Date("2026-12-15T15:00:00-03:00"));
   await page.goto("/escala");
   const periodType = page.getByLabel("Tipo de período", { exact: true });
   const scenario = page.getByRole("region", { name: `Filial ${branch} · Filial sintética do calendário`, exact: true });
@@ -35,8 +36,19 @@ test("opens the civil and payroll drafts for one closing month without duplicati
     await branchControl.fill(branch);
     await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética do calendário");
     await periodType.selectOption(periodMode);
-    const field = periodMode === "PAYROLL_21_20" ? "Mês de fechamento" : "Mês de referência";
-    await page.getByLabel(field, { exact: true }).fill(month);
+    if (periodMode === "CALENDAR_MONTH" && expectedStatus === 201 && !created.size) {
+      const picker = page.getByRole("group", { name: "Período do planejamento", exact: true });
+      const year = picker.getByLabel("Ano", { exact: true });
+      await year.fill("20");
+      await year.press("Tab");
+      await expect(picker.getByRole("alert")).toContainText("com quatro dígitos");
+      await expect(page.getByRole("button", { name: "Iniciar planejamento", exact: true })).toBeDisabled();
+      await picker.getByRole("button", { name: "Próximo mês", exact: true }).click();
+      await expect(year).toHaveValue("2027");
+      await expect(picker.getByRole("combobox", { name: "Mês", exact: true })).toHaveValue("01");
+      await expect(picker.getByText("01/01/2027 a 31/01/2027", { exact: true })).toBeVisible();
+    }
+    await fillPlanningCreationMonth(page, month);
     const createForm = branchControl.locator("xpath=ancestor::form");
     await expect(createForm.getByText(periodMode === "PAYROLL_21_20" ? payrollDates : civilDates, { exact: true })).toBeVisible();
     const [response] = await Promise.all([
@@ -109,7 +121,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
   await page.goto("/escala");
   await (await openCreatePlanning(page)).fill(branch);
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética E2E");
-  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
+  await fillPlanningCreationMonth(page, "2026-11");
   const creating = page.waitForResponse(response => {
     if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
     const request = response.request().postDataJSON();
@@ -254,7 +266,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await page.goto("/escala");
   await (await openCreatePlanning(page)).fill(branch);
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Supermercado sintético E2E");
-  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
+  await fillPlanningCreationMonth(page, "2026-11");
   const creating = page.waitForResponse(response => {
     if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
     const request = response.request().postDataJSON();

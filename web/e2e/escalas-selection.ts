@@ -4,6 +4,12 @@ import { canonicalBranchCode } from "../src/lib/escalas/branch-code";
 import { visibleDates } from "../src/lib/escalas/dates";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 
+export async function fillPlanningCreationMonth(page: Page, month: string) {
+  const period = page.getByRole("group", { name: "Período do planejamento", exact: true });
+  await period.getByLabel("Ano", { exact: true }).fill(month.slice(0, 4));
+  await period.getByRole("combobox", { name: /^Mês(?: de fechamento)?$/ }).selectOption(month.slice(5));
+}
+
 /** Select a specific saved workspace through the actual branch and period controls. */
 export async function selectEscalasWorkspace(page: Page, workspace: EscalaWorkspace) {
   await openPlanningPicker(page);

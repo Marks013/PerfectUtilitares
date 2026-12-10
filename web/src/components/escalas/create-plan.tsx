@@ -18,24 +18,25 @@ export function CreatePlan({ disabled, createMonth }: { disabled: boolean; creat
   const [month, setMonth] = useState(planningMonth);
   const [periodMode, setPeriodMode] = useState<EscalaPeriodMode>("CALENDAR_MONTH");
   const [error, setError] = useState("");
+  const period = selectedPlanningPeriod(month, periodMode);
   return <form className={styles.stackSmall} onSubmit={(event) => {
       event.preventDefault();
       setError("");
       try {
         if (!administrative) throw new Error("A configuração deste período precisa ser preparada pelo administrador.");
         if (!code.trim()) throw new Error("Informe o código da filial.");
-        if (!selectedPlanningPeriod(month, periodMode)) throw new Error("Selecione um mês válido para este tipo de período.");
+        if (!period) throw new Error("Selecione um mês válido para este tipo de período.");
         createMonth(code.trim(), month, { periodMode, ...(name.trim() ? { branchName: name.trim() } : {}) });
       } catch (cause) { setError(errorMessage(cause)); }
     }}>
       <fieldset disabled={disabled} className={styles.stackSmall}>
-        <div className={`${styles.formGrid} ${styles.formGridWide}`}>
+        <div className={styles.formGrid}>
           <Field label="Código da filial">{(id) => <input id={id} required maxLength={40} value={code} onChange={(event) => setCode(event.target.value)} className={controlClass} />}</Field>
           <Field label="Nome da filial (opcional)">{(id) => <input id={id} maxLength={120} value={name} onChange={(event) => setName(event.target.value)} className={controlClass} />}</Field>
-          <PlanningPeriodFields month={month} mode={periodMode} monthLabel="Mês de referência" onMode={setPeriodMode} onMonth={setMonth} />
+          <PlanningPeriodFields month={month} mode={periodMode} onMode={setPeriodMode} onMonth={setMonth} />
         </div>
         {error && <p role="alert" className={styles.errorText}>{error}</p>}
-        <button type="submit" className={primaryClass}>Iniciar planejamento</button>
+        <button type="submit" className={primaryClass} disabled={!period}>Iniciar planejamento</button>
       </fieldset>
     </form>;
 }

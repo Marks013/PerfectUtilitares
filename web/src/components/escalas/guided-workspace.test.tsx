@@ -149,7 +149,7 @@ describe("guided scheduling workspace", () => {
     const html = renderToStaticMarkup(<EscalasWorkspace />);
     expect(html).toMatch(/<button[^>]*aria-pressed="true"[^>]*>Criar planejamento<\/button>/);
     expect(html).toContain("Código da filial");
-    expect(html).toContain("Mês de referência");
+    expect(html).toContain('aria-label="Período do planejamento"');
     expect(html).not.toContain("Premissas da simulação");
     expect(html).not.toContain("Conteúdo do PDF e XLSX");
   });

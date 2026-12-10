@@ -1,4 +1,5 @@
 import { readSheet } from "read-excel-file/node";
+import { strFromU8, unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
@@ -94,6 +95,9 @@ describe("relatório de 21 a 20", () => {
     const snapshot = structuredClone([november, december]);
     const selection = selectPeriodReportSources(november, december);
     const bytes = Buffer.from(await renderPeriodSchedule(selection, { format: "xlsx", mode: "both", sectors: [], encOnly: false }));
+    const gridXml = strFromU8(unzipSync(bytes)["xl/worksheets/sheet1.xml"]);
+    const dayColumns = [...gridXml.matchAll(/<col min="(\d+)" max="\1" width="([^"]+)" customWidth="1"\/>/g)].slice(5);
+    expect(dayColumns.map(([, , width]) => Number(width))).toEqual(Array(selection.dates.length).fill(7.7109375));
     const [escala, horas] = await Promise.all([readSheet(bytes, "Escala"), readSheet(bytes, "Horarios")]);
     expect(escala[1][0]).toMatch(/21\/11\/2026 a 20\/12\/2026.*Publicado.*9.*Rascunho.*4/);
     expect(escala[3][5]).toMatch(/^21\/11/);

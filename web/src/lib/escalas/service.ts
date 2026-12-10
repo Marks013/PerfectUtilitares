@@ -577,6 +577,9 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     const workforceInput = projected ? { ...rawInput, assignments: rawInput.assignments.filter(day => !projected.addedKeys.has(assignmentKey(day))) } : rawInput;
     const workforce = await checkWorkforceWrite(tx, actor.tenantId, current, workforceInput, {
       legacyTeamWrite: Boolean(options.adminImport || options.serverEnrollment || removal), absenceCommand: options.manualAbsence,
+      // Absence write checks use the stripped input, but scope must see the AF
+      // that was independently re-projected and verified in this transaction.
+      ...(projected ? { verifiedWorkbookScope: rawInput } : {}),
     });
     if (localWorkbook && workforce) throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "A filial tem Base Global vinculada. Confira a planilha novamente.");
     if (fixedRestChanged) await requireEscalaCapability(actor, "employee.manage", current.input.branchCode, tx);

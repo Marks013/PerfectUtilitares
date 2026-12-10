@@ -98,6 +98,24 @@ function recurringRest(rows: readonly EscalaAssignment[], weeks: readonly Planni
     && [earlier, latest].every(week => week.dates.some(date => dayOfWeek(date) === weekday && rests.has(date)))).sort((a, b) => a - b);
 }
 
+function confirmedRestWeekdays(person: EscalaEmployee, dates: ReadonlySet<string>, rows: readonly EscalaAssignment[],
+  exceptional: ReadonlySet<string>, training: ReadonlySet<string> | undefined) {
+  const byDate = new Map<string, EscalaAssignment["kind"] | null>();
+  for (const row of rows) byDate.set(row.date, byDate.has(row.date) ? null : row.kind);
+  const counts = new Map<number, number>(), uncertain = new Set<number>();
+  for (const date of dates) {
+    const weekday = dayOfWeek(date);
+    if (weekday === 5 || !inEmployment(person, date) || exceptional.has(date) || training?.has(date)) continue;
+    const kind = byDate.get(date);
+    if (kind === "ABSENCE" || kind === "HOLIDAY") continue;
+    if (kind === "OFF") counts.set(weekday, (counts.get(weekday) ?? 0) + 1);
+    else uncertain.add(weekday); // Work, duplicate records and unfilled days are not evidence of a fixed rest.
+  }
+  const fixed = [...counts].filter(([day, count]) => count >= 3 && !uncertain.has(day)).map(([day]) => day).sort((a, b) => a - b);
+  if (fixed.length > 2 || (person.offPattern === "CONSECUTIVE" && fixed.length === 2 && ![1, 6].includes(fixed[1] - fixed[0]))) return [];
+  return fixed;
+}
+
 /** Earlier profiles sometimes forced the weekend in the grade without storing personal slots. */
 function legacyObservedWeekend(source: EscalaInput, person: EscalaEmployee, rows: readonly EscalaAssignment[]) {
   if (person.fixedRestSlots !== undefined || source.policy.planningProfile !== "FIXED_WEEKEND_ENTRY_ONLY") return false;
@@ -110,12 +128,14 @@ function legacyObservedWeekend(source: EscalaInput, person: EscalaEmployee, rows
 
 /** Copy compatible settings from the preceding usable schedule without creating dated assignments. */
 export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaInput,
-  canUseClock?: (person: EscalaEmployee, shift: EscalaShift) => boolean, canUseRest = true) {
+  canUseClock?: (person: EscalaEmployee, shift: EscalaShift) => boolean, canUseRest = true,
+  sourceStatus?: "DRAFT" | "PUBLISHED") {
   const inherited = { clocks: 0, fixedRest: 0, restPreferences: 0 };
+  const observedFixedRests = new Map<string, readonly number[]>();
   if (source.needsRegeneration || target.branchCode !== source.branchCode
     || !precedesMonthlyPeriod(source, target)
     || usesFixedWeekendProfile(target) !== usesFixedWeekendProfile(source)
-    || planningWeekStartsOn(target) !== planningWeekStartsOn(source)) return { input: target, inherited };
+    || planningWeekStartsOn(target) !== planningWeekStartsOn(source)) return { input: target, inherited, observedFixedRests };
   const fixedWeekend = usesFixedWeekendProfile(target);
   const editableWeekend = hasFixedWeekendBranch(target);
   const entryOnly = usesEntryOnlyClockProfile(target);
@@ -155,13 +175,25 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     const commitments = targetDays.get(person.id) ?? [];
     const scheduled = commitments.filter(day => day.kind === "WORK" || day.kind === "DUTY");
     let next = person;
-    const priorSlots = editableWeekend && legacyObservedWeekend(source, previous, rows)
+    const canLearnRest = !fixedWeekend && canUseRest && sourceStatus === "PUBLISHED"
+      && previous.offMode === "VARIABLE" && previous.fixedRestSlots === undefined && !previous.fixedOffDays.length
+      && person.offMode === "VARIABLE" && person.fixedRestSlots === undefined && !person.fixedOffDays.length
+      && !person.preferredOffDays.length && previous.offPattern === person.offPattern
+      && effectiveScheduleMode(person) !== "MISSING" && effectiveScheduleMode(previous) === effectiveScheduleMode(person);
+    const learnedDays = canLearnRest
+      ? confirmedRestWeekdays(previous, sourceDates, rows, exceptional, training.get(previous.id))
+      : [];
+    const observedDays = learnedDays.every(weekday => activeDates.some(day => dayOfWeek(day) === weekday)) ? learnedDays : [];
+    const priorSlots = observedDays.length
+      ? fixedRestSlots({ fixedOffDays: observedDays })
+      : editableWeekend && legacyObservedWeekend(source, previous, rows)
       ? [{ enabled: true, weekday: 5 }, { enabled: true, weekday: 6 }] as const
       : fixedRestSlots(previous);
     if (!fixedWeekend && canUseRest && person.offMode === "VARIABLE" && !person.fixedOffDays.length && person.fixedRestSlots === undefined
       && (priorSlots.some(slot => slot.enabled) || editableWeekend && previous.fixedRestSlots !== undefined) && !fixedRestConfigurationError(previous)
       && !scheduled.some(day => priorSlots.some(slot => slot.enabled && slot.weekday === dayOfWeek(day.date)))) {
       next = withFixedRestSlots(next, [{ ...priorSlots[0] }, { ...priorSlots[1] }]);
+      if (observedDays.length) observedFixedRests.set(person.id, observedDays);
       inherited.fixedRest++;
     }
     if (!fixedWeekend && canUseRest && !next.preferredOffDays.length && next.offMode !== "FIXED") {
@@ -210,5 +242,5 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     return { ...next, shiftIds, originalShiftIds: [id], fixedImportedShiftId: id };
   });
   return { input: inherited.clocks || inherited.fixedRest || inherited.restPreferences
-    ? { ...target, employees, shifts: [...shifts.values()] } : target, inherited };
+    ? { ...target, employees, shifts: [...shifts.values()] } : target, inherited, observedFixedRests };
 }

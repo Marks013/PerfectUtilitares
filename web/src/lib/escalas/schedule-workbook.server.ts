@@ -5,6 +5,7 @@ import { addDays, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
 import { assertWorkbookAbsenceScope } from "./global-workforce-binding";
 import { readWorkforceForDraft } from "./global-workforce-draft";
+import { projectEscalaWorkforceDraft } from "./global-workforce-domain";
 import { requireCurrentMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { stableEscalaJson } from "./operational-input-policy";
 import { getEscala, parseEscalaInput, saveEscala } from "./service";
@@ -34,6 +35,10 @@ const absenceDependentWorkbookChecks = new Set([
   "FIVE_BY_TWO", "WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK", "WORK_STREAK", "SUNDAY_ROTATION",
   "CONSECUTIVE_REST_LIMIT", "CONSECUTIVE_OFF", "WEEKLY_REST", "INTER_SHIFT_REST",
 ]);
+const workbookCatalogRequired = (missing: ReturnType<typeof planScheduleWorkbook>["missing"]) => new ScheduleWorkbookContentError(
+  "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.", {
+    issues: [], general: missing.map(marks => ({ source: "FILE", title: "Horário sem cadastro", message: marks.join(" · ") })),
+  }, "TURNO_CATALOG_REQUIRED");
 
 function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>, incomplete: boolean,
   pendingAbsences: ReturnType<typeof reviewWorkbookAbsences>["pending"] = []) {
@@ -149,14 +154,14 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const dates = rows[0].dates;
   await requireCurrentMunicipalHolidays(actor.tenantId, current.input, undefined, dates);
   const configured = applyFixedWeekendProfile(current.input);
-  const { pending, absenceRequests, ...absenceNotices } = reviewWorkbookAbsences(configured, rows);
-  const { complete, events } = resolveWorkbookAbsences(pending, command.absenceConfirmations ?? [], configured);
-  if (!complete && !issues.length) {
-    if (command.action === "APPLY") throw new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIRED", "Informe o motivo, o período e a previsão de retorno dos afastamentos antes de aplicar.");
-    return { absenceRequests, ...absenceNotices };
-  }
-  const prepared = events.length && complete && !issues.length
-    ? await prepareWorkbookWorkforceAbsences(actor, current, events, dates) : undefined;
+  const base = rows.some(row => row.absenceMarks?.size)
+    ? await readWorkforceForDraft(prisma, actor.tenantId, branch) : null;
+  const officialDates = base && projectEscalaWorkforceDraft(base.snapshot, branch, configured.startDate, configured.endDate).absenceDates;
+  const { pending, absenceRequests, registeredDays, ...absenceNotices } = reviewWorkbookAbsences(configured, rows, officialDates ?? undefined);
+  const { complete, events } = resolveWorkbookAbsences(pending, issues.length ? [] : command.absenceConfirmations ?? [], configured);
+  const confirmedEvents = complete && !issues.length ? events : [];
+  const prepared = !issues.length && (confirmedEvents.length || registeredDays.length)
+    ? await prepareWorkbookWorkforceAbsences(actor, current, confirmedEvents, dates, registeredDays) : undefined;
   const localAbsences = prepared && !prepared.intent ? events : undefined;
   const absenceInput = localAbsences
     ? prepareLocalWorkbookAbsences(configured, localAbsences, dates, actor.admin).input
@@ -172,24 +177,23 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
-  // When other cells block the import, unconfirmed AF cannot change the grid.
-  // Recheck only the dependent rules after the user confirms the absence periods.
-  const deferredAbsences = !prepared && issues.length ? pending : [];
-  const deferredLines = new Set(deferredAbsences.map(request => request.line)).size;
-  const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0, deferredAbsences);
-  if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])],
-    ...(deferredLines ? { general: [{ source: "FILE", title: "Afastamentos a confirmar",
-      message: `O arquivo marca AF ainda não cadastrado em ${deferredLines} ${deferredLines === 1 ? "linha" : "linhas"}. As regras que dependem dessas datas serão conferidas após a confirmação.`,
-      action: "Corrija os erros abaixo, selecione a planilha novamente e confirme os períodos de afastamento. Não troque AF por F." }] } : {}),
-  });
+  // While AF is unconfirmed, report only conflicts independent of those dates.
+  const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0, complete ? [] : pending);
+  if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
   assertTrainingDraftUnchanged(current.input, next);
   if (current.workforce && current.input.scheduleWorkbookDates) {
     const previousDates = new Set(current.input.scheduleWorkbookDates);
     if (operationalDates(next).some(date => !previousDates.has(date))) {
-      const base = await readWorkforceForDraft(prisma, actor.tenantId, branch);
-      if (base) assertWorkbookAbsenceScope(current.input, next, base.snapshot);
+      const scopeBase = base ?? await readWorkforceForDraft(prisma, actor.tenantId, branch);
+      if (scopeBase) assertWorkbookAbsenceScope(current.input, next, scopeBase.snapshot);
     }
+  }
+  if (!complete) {
+    if (plan.missing.length && !actor.admin) throw workbookCatalogRequired(plan.missing);
+    if (command.action === "APPLY") throw new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIRED", "Informe o motivo, o período e a previsão de retorno dos afastamentos antes de aplicar.");
+    await requireEscalaCapability(actor, "import.schedule.xlsx", branch);
+    return { absenceRequests, ...absenceNotices };
   }
   const markingWarnings = workbookMarkingWarnings(next, plan.acceptedRows, plan.markingWarnings);
   const ignoredHiddenRows = rows[0].ignoredHiddenRows;
@@ -215,7 +219,7 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   if (previewId !== command.previewId) throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "A planilha ou os horários disponíveis mudaram. Confira novamente.");
   // A worksheet containing only protected training rows has no writable changes.
   if (plan.onlyTraining) return { workspace: current };
-  if (plan.missing.length && !actor.admin) throw new EscalaError(422, "TURNO_CATALOG_REQUIRED", "Peça à administração para cadastrar os horários indicados no catálogo global. Depois, confira a planilha novamente.");
+  if (plan.missing.length && !actor.admin) throw workbookCatalogRequired(plan.missing);
   if (plan.missing.length && !command.confirmNewShifts) throw new EscalaError(409, "ESCALA_WORKBOOK_NEW_SHIFTS", "Confirme a criação dos horários novos antes de importar.");
   const workspace = await saveEscala(actor, current.id, current.revision, next, false, {
     scheduleWorkbook: {

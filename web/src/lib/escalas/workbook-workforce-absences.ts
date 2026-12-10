@@ -6,7 +6,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
 import { addDays, isDate, operationalDates, visibleDates } from "./dates";
 import { EscalaError } from "./errors";
-import { addWorkbookWorkforceAbsences, type EscalaWorkforceSnapshot, type WorkforceAbsenceReason } from "./global-workforce-domain";
+import { addWorkbookWorkforceAbsences, type EscalaWorkforceSnapshot, projectEscalaWorkforceDraft, type WorkforceAbsenceReason } from "./global-workforce-domain";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
 import { assignmentKey, editDraftAbsences } from "./manual-absence";
 import { stableEscalaJson } from "./operational-input-policy";
@@ -22,10 +22,13 @@ export type WorkbookAbsenceEvent = {
   reason?: WorkforceAbsenceReason;
 };
 
+export type WorkbookRegisteredAbsence = { employeeId: string; date: string };
+
 export type WorkbookWorkforceAbsenceIntent = {
   baseRevision: number;
   events: readonly WorkbookAbsenceEvent[];
   dates: readonly string[];
+  registeredDays?: readonly WorkbookRegisteredAbsence[];
 };
 
 type Draft = Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">;
@@ -80,7 +83,8 @@ export function assertWorkbookAbsenceProjection(planned: EscalaInput, candidate:
     throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O lançamento só pode alterar os afastamentos conferidos na planilha.");
 }
 
-function projectManaged(input: EscalaInput, state: WorkforceState, base: WorkforceBase, events: readonly WorkbookAbsenceEvent[], dates: readonly string[]) {
+function projectManaged(input: EscalaInput, state: WorkforceState, base: WorkforceBase, events: readonly WorkbookAbsenceEvent[],
+  dates: readonly string[], registeredDays: readonly WorkbookRegisteredAbsence[] = []) {
   assertWorkbookAbsenceDates(input, dates);
   const employees = new Map(input.employees.map(person => [person.id, person]));
   const branch = canonicalBranchCode(input.branchCode);
@@ -109,26 +113,35 @@ function projectManaged(input: EscalaInput, state: WorkforceState, base: Workfor
   const closed = new Set(applyLocalHolidayCalendar(input).policy.closedDates);
   const managed = new Map(state.managedAbsenceKeys.map(([employeeId, date]) => [`${employeeId}\0${date}`, [employeeId, date] as [string, string]]));
   const addedKeys = new Set<string>();
+  const projectDay = (person: EscalaInput["employees"][number], date: string, reason: WorkforceAbsenceReason | undefined, newlyRecorded: boolean) => {
+    const assignment = { employeeId: person.id, date, kind: "ABSENCE", ...(reason ? { absenceReason: reason } : {}) } as const;
+    const key = assignmentKey(assignment);
+    const current = assignments.get(key);
+    if (current?.kind === "ABSENCE") {
+      if (newlyRecorded && !addedKeys.has(key)) throw protectedDay(date);
+      return;
+    }
+    if (current?.kind === "HOLIDAY" || closed.has(date)) return;
+    if ((current && current.locked !== false) || person.manualShiftByDate?.[date] || manualShiftAt(person, date)) throw protectedDay(date);
+    assignments.set(key, assignment);
+    managed.set(key, [person.id, date]);
+    addedKeys.add(key);
+  };
+  if (registeredDays.length) {
+    const { absenceDates, absenceReasons } = projectEscalaWorkforceDraft(base.snapshot, branch, input.startDate, input.endDate);
+    const workbookDates = new Set(dates);
+    for (const { employeeId, date } of registeredDays) {
+      const person = employees.get(employeeId);
+      if (!person || !workbookDates.has(date) || date < person.activeFrom || person.activeUntil && date > person.activeUntil
+        || !absenceDates.get(person.registration)?.has(date)) throw stale();
+      projectDay(person, date, absenceReasons?.get(person.registration)?.get(date) ?? undefined, false);
+    }
+  }
   for (const event of events) {
     const person = employees.get(event.employeeId);
     if (!person) throw stale();
     const newlyRecorded = newEvents.has(eventKey(person.registration, event.startDate));
-    for (const date of dates) {
-      if (!covers(event, date)) continue;
-      const assignment = { employeeId: person.id, date, kind: "ABSENCE",
-        ...(event.reason ? { absenceReason: event.reason } : {}) } as const;
-      const key = assignmentKey(assignment);
-      const current = assignments.get(key);
-      if (current?.kind === "ABSENCE") {
-        if (newlyRecorded && !addedKeys.has(key)) throw protectedDay(date);
-        continue;
-      }
-      if (current?.kind === "HOLIDAY" || closed.has(date)) continue;
-      if ((current && current.locked !== false) || person.manualShiftByDate?.[date] || manualShiftAt(person, date)) throw protectedDay(date);
-      assignments.set(key, assignment);
-      managed.set(key, [person.id, date]);
-      addedKeys.add(key);
-    }
+    for (const date of dates) if (covers(event, date)) projectDay(person, date, event.reason, newlyRecorded);
   }
   const nextState = { ...state, baseRevision: base.revision + Number(added.length > 0),
     managedAbsenceKeys: [...managed].sort(([left], [right]) => left.localeCompare(right)).map(([, value]) => value) };
@@ -178,17 +191,20 @@ async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, w
 }
 
 export async function prepareWorkbookWorkforceAbsences(actor: EscalaActor, workspace: Draft, events: readonly WorkbookAbsenceEvent[],
-  dates: readonly string[] = operationalDates(workspace.input)): Promise<{ input: EscalaInput; intent?: WorkbookWorkforceAbsenceIntent }> {
-  if (!events.length) return { input: workspace.input };
+  dates: readonly string[] = operationalDates(workspace.input),
+  registeredDays: readonly WorkbookRegisteredAbsence[] = []): Promise<{ input: EscalaInput; intent?: WorkbookWorkforceAbsenceIntent }> {
+  if (!events.length && !registeredDays.length) return { input: workspace.input };
   const source = await context(prisma, actor, workspace);
   if (!source) {
+    if (registeredDays.length) throw stale();
     if (events.some(event => event.endDate === null)) throw unmanagedOpen();
     return { input: workspace.input };
   }
-  const projected = projectManaged(workspace.input, source.state, source.base, events, dates);
+  const projected = projectManaged(workspace.input, source.state, source.base, events, dates, registeredDays);
   await assertPublished(prisma, actor.tenantId, workspace, projected.added);
   await assertNoTrainingAbsenceOverlap(prisma, actor.tenantId, projected.added);
-  return { input: projected.input, intent: { baseRevision: source.base.revision, events: events.map(event => ({ ...event })), dates: [...dates] } };
+  return { input: projected.input, intent: { baseRevision: source.base.revision, events: events.map(event => ({ ...event })), dates: [...dates],
+    ...(registeredDays.length ? { registeredDays: registeredDays.map(day => ({ ...day })) } : {}) } };
 }
 
 export async function verifyWorkbookWorkforceAbsences(tx: Prisma.TransactionClient, actor: EscalaActor, workspace: Draft,
@@ -196,7 +212,7 @@ export async function verifyWorkbookWorkforceAbsences(tx: Prisma.TransactionClie
   const source = await context(tx, actor, workspace);
   if (!source || source.base.revision !== intent.baseRevision
     || stableEscalaJson(intent.dates) !== stableEscalaJson(operationalDates(candidate))) throw stale();
-  const projected = projectManaged(workspace.input, source.state, source.base, intent.events, intent.dates);
+  const projected = projectManaged(workspace.input, source.state, source.base, intent.events, intent.dates, intent.registeredDays);
   assertWorkbookAbsenceProjection(projected.input, candidate);
   if (projected.added.length) {
     const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, workspace.input.branchCode])}`;

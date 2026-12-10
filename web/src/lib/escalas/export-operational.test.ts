@@ -120,6 +120,16 @@ describe("lean operational files", () => {
     }
   });
 
+  it.each(["rest", "both"] as const)("uses 54 px for every visible calendar day in %s export", mode => {
+    const archive = unzipSync(exportEscalaXlsx(scenario(), mode));
+    const xml = strFromU8(archive["xl/worksheets/sheet1.xml"]);
+    const dayWidths = [...xml.matchAll(/<col min="(\d+)" max="\1" width="([^"]+)" customWidth="1"\/>/g)]
+      .map(([, , width]) => Number(width));
+    expect(dayWidths.slice(0, 5)).toEqual([16, 10, 30, 22, 24]);
+    const pixels = dayWidths.slice(5).map(width => Math.trunc(((256 * width + Math.trunc(128 / 7)) / 256) * 7));
+    expect(pixels).toEqual(Array(30).fill(54));
+  });
+
   it("shows only clocks in Escala and keeps their application dates in a hidden column", async () => {
     const source = scenario(), before = structuredClone(source);
     const bytes = exportEscalaXlsx(source, "both");

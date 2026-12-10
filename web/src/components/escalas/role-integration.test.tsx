@@ -33,11 +33,14 @@ describe("operational roles and contextual controls", () => {
   });
   it("names the payroll month for its closing date and shows the full cross-month interval", () => {
     const html = renderToStaticMarkup(<PlanningPeriodFields mode="PAYROLL_21_20" month="2027-02"
-      monthLabel="Mês de referência" onMode={vi.fn()} onMonth={vi.fn()} />);
+      onMode={vi.fn()} onMonth={vi.fn()} />);
     expect(html).toContain('value="PAYROLL_21_20" selected=""');
     expect(html).toContain("Mês de fechamento");
     expect(html).toContain("21/01/2027 a 20/02/2027");
     expect(html).toContain('aria-live="polite"');
+    expect(html).toContain('inputMode="numeric"');
+    expect(html).toContain('value="02" selected="">Fevereiro');
+    expect(html).toContain("Próximo mês");
   });
   it("reserves operator administration and free shift definitions to the administrative account", () => {
     expect(as(operator, <OperatorAdministration />)).toBe("");

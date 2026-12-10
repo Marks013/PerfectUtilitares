@@ -5,7 +5,7 @@ import { readSheet } from "read-excel-file/node";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import { effectiveWeeklyMinutes } from "../src/lib/escalas/labor-rules";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, revealEscalasControl } from "./escalas-selection";
+import { fillPlanningCreationMonth, openEscalasArea, revealEscalasControl } from "./escalas-selection";
 import { applyReplacement, previewReplacement } from "./escalas-access-fixtures";
 
 // An optional user-owned file is supplied at runtime. No private fixture, trace or screenshot is retained.
@@ -22,7 +22,7 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada isolada");
-  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
+  await fillPlanningCreationMonth(page, "2026-11");
   const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE_MONTH");
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const createdResponse = await creating;

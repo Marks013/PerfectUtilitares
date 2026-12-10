@@ -109,7 +109,7 @@ export function assertWorkbookAbsenceScope(before: EscalaInput, next: EscalaInpu
 
 export async function checkWorkforceWrite(tx: Prisma.TransactionClient, tenantId: string,
   workspace: Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">, next?: EscalaInput,
-  options: { legacyTeamWrite?: boolean; absenceCommand?: EscalaAbsenceCommand } = {}) {
+  options: { legacyTeamWrite?: boolean; absenceCommand?: EscalaAbsenceCommand; verifiedWorkbookScope?: EscalaInput } = {}) {
   if (workspace.status !== "DRAFT") return;
   const base = await readWorkforceForDraft(tx, tenantId, workspace.input.branchCode);
   if (!base) return;
@@ -133,6 +133,6 @@ export async function checkWorkforceWrite(tx: Prisma.TransactionClient, tenantId
     stableEscalaJson(expected) !== stableEscalaJson(absence(next))) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_MANAGED", "Atualize cadastros, admissões e afastamentos na base global da filial.");
   }
-  assertWorkbookAbsenceScope(workspace.input, next, base.snapshot);
+  assertWorkbookAbsenceScope(workspace.input, options.verifiedWorkbookScope ?? next, base.snapshot);
   return base;
 }
