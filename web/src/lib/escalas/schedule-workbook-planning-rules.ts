@@ -19,14 +19,21 @@ function observedFixedRest(existing: number[], observations: { date: string; sta
   partial: boolean, completeWeeks: readonly { dates: string[] }[], transitionWorkWeekdays?: ReadonlySet<number>) {
   const byDay = Array.from({ length: 7 }, (): typeof observations => []);
   for (const day of observations) byDay[dayOfWeek(day.date)]?.push(day);
+  const status = new Map(observations.map(day => [day.date, day.status]));
+  const comparable = completeWeeks.filter(week => week.dates.every(date => status.has(date) && status.get(date) !== "UNKNOWN"));
+  // Weekends are eligible for a pair only with repeated, complete evidence.
+  // Partial weeks can contradict the pair, but never establish it on their own.
+  if (!existing.length && comparable.length >= 3) {
+    const pair = comparable[0].dates.filter(date => status.get(date) === "OFF").map(dayOfWeek).sort((a, b) => a - b);
+    if (pair.length === 2 && pair.every(day => !transitionWorkWeekdays?.has(day) && !byDay[day].some(item => item.status === "WORK"))
+      && comparable.every(week => week.dates.every(date => status.get(date) === (pair.includes(dayOfWeek(date)) ? "OFF" : "WORK")))) return pair;
+  }
   const candidates = byDay.flatMap((days, weekday) => weekday < 5 && !existing.includes(weekday)
     && !transitionWorkWeekdays?.has(weekday)
     && days.length >= (partial ? 2 : 3) && days.every(day => day.status === "OFF") ? [weekday] : []);
   // Infer a pair only from whole, explicitly marked weeks. Partial fragments
   // do not declare two fixed days or replace an existing FIXED/MIXED choice.
   if (!existing.length && candidates.length === 2) {
-    const status = new Map(observations.map(day => [day.date, day.status]));
-    const comparable = completeWeeks.filter(week => week.dates.every(date => status.has(date) && status.get(date) !== "UNKNOWN"));
     if (comparable.length >= 2 && comparable.every(week => week.dates.every(date =>
       status.get(date) === (candidates.includes(dayOfWeek(date)) ? "OFF" : "WORK")))) return candidates;
   }

@@ -574,6 +574,48 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
+  it("separa AF não confirmado dos erros independentes quando outra linha ainda bloqueia o XLSX", async () => {
+    const current = scheduleFixture("08");
+    const input = newInput("08", "Loja sintética", "2027-02", 42);
+    current.input = input;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
+    const [shift] = input.shifts;
+    input.employees = [1, 2].map(index => ({ ...newEmployee(42, shift.id), id: `p${index}`, registration: `000${index}`,
+      name: `Pessoa sintética ${index}`, sector: "Caixa", role: "Operador", activeFrom: input.startDate,
+      scheduleMode: "TIMED", offMode: "FIXED", fixedOffDays: [0, 3] }));
+    const days = dateRange(input.startDate, input.endDate);
+    input.assignments = input.employees.flatMap(person => days.map((date): EscalaAssignment => {
+      const item = { employeeId: person.id, date, locked: false };
+      return [0, 3].includes(dayOfWeek(date)) ? { ...item, kind: "OFF" } : { ...item, kind: "WORK", shiftId: shift.id };
+    }));
+    const source = structuredClone(current);
+    const targetDate = "2027-02-09", falseRest = "2027-02-10", realRest = "2027-02-17";
+    source.input.assignments = source.input.assignments.map(day => {
+      if (day.employeeId !== "p1") return day;
+      if (day.date === targetDate) return { employeeId: day.employeeId, date: day.date, kind: "ABSENCE", locked: false };
+      if (day.date === falseRest || day.date === realRest) return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
+      return day;
+    });
+    const files = unzipSync(exportEscalaXlsx(source, "rest")), grid = "xl/worksheets/sheet1.xml";
+    const xml = strFromU8(files[grid]);
+    const broken = xml.replace(/(<c r="B6"[^>]*><is><t[^>]*>)0002(<\/t>)/u, "$1$2");
+    expect(broken).not.toBe(xml);
+    files[grid] = strToU8(broken);
+    const [first, second] = shift.segments.filter(segment => segment.kind === "WORK");
+    mocks.catalog.mockResolvedValue({ code: 1510, firstIn: first.start, firstOut: first.end, secondIn: second.start, secondOut: second.end, archivedAt: null });
+    mocks.workspace.mockResolvedValue(current);
+    const response = await POST(scheduleUpload(Uint8Array.from(zipSync(files)), command));
+    expect(response.status, await response.clone().text()).toBe(422);
+    const details = scheduleWorkbookDiagnosticsSchema.parse((await response.json()).error.details);
+    expect(details.general).toEqual([expect.objectContaining({ title: "Afastamentos a confirmar", message: expect.stringContaining("1 linha") })]);
+    expect(details.issues).toContainEqual(expect.objectContaining({ line: 6, message: expect.stringContaining("Matrícula") }));
+    const detailsText = JSON.stringify(details);
+    expect(detailsText).toContain("14/02/2027 a 20/02/2027");
+    expect(detailsText).not.toContain("07/02/2027 a 13/02/2027");
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+  });
+
   it("grava AF sem retorno da filial vinculada na Base Global e no rascunho pela aplicação autenticada", async () => {
     const current = scheduleFixture("06"), dates = ["2026-12-14", "2026-12-15"];
     const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",

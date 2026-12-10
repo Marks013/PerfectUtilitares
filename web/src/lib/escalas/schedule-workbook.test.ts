@@ -189,6 +189,56 @@ describe("round trip do XLSX de planejamento", () => {
     expect(result.input.assignments.filter(day => day.employeeId === "jan-4" && day.kind === "OFF")).toEqual(
       input.assignments.filter(day => day.employeeId === "jan-4" && day.kind === "OFF"));
   });
+
+  it.each(["2027-02", "2027-03"])("reconhece a dupla fixa de fim de semana em semanas completas de %s", async month => {
+    const target = fixture("08");
+    const input = newInput("08", "Filial sintética", month, 42);
+    target.input = input;
+    input.restRulesVersion = 3;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
+    const [shift] = input.shifts;
+    input.employees = [{ ...newEmployee(42, shift.id), id: "person-1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: input.startDate, scheduleMode: "TIMED" }];
+    const dates = visibleDates(input);
+    input.assignments = dates.map(date => {
+      const base = { employeeId: "person-1", date, locked: false };
+      return dayOfWeek(date) >= 5 ? { ...base, kind: "OFF" } : { ...base, kind: "WORK", shiftId: shift.id };
+    });
+    const source = legacyGrid(exportEscalaXlsx(target, "rest"));
+    const rows = await readScheduleWorkbook(source, input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const result = planScheduleWorkbook(input, rows, catalog);
+    expect(result.input.employees[0]).toMatchObject({ offMode: "FIXED", fixedOffDays: [5, 6] });
+    expect(result.input.scheduleWorkbookDates).toEqual(dates);
+    expect(result.input.assignments).toEqual(input.assignments);
+    expect(validateEscala(escalaInputSchema.parse(result.input), { workbookReview: true }).issues).not.toContainEqual(
+      expect.objectContaining({ code: "VARIABLE_REST_PATTERN_FIXED" }));
+  });
+
+  it("mantém a preferência de uma folga fixa sem sobrepor a folga do XLSX de mês inteiro", async () => {
+    const saved = fixture("08"), input = newInput("08", "Filial sintética", "2027-02", 42);
+    saved.input = input;
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [], closedDates: [] };
+    const [shift] = input.shifts;
+    input.employees = [{ ...newEmployee(42, shift.id), id: "person-1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: input.startDate, scheduleMode: "TIMED", offMode: "MIXED", fixedOffDays: [0] }];
+    const dates = visibleDates(input);
+    input.assignments = dates.map(date => {
+      const base = { employeeId: "person-1", date, locked: false };
+      return [0, 2].includes(dayOfWeek(date)) ? { ...base, kind: "OFF" } : { ...base, kind: "WORK", shiftId: shift.id };
+    });
+    const monday = "2027-02-08", tuesday = "2027-02-09";
+    const edited = structuredClone(saved);
+    edited.input.assignments = edited.input.assignments.map(day => day.date === monday ? { ...day, kind: "WORK", shiftId: shift.id }
+      : day.date === tuesday ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
+    const rows = await readScheduleWorkbook(legacyGrid(exportEscalaXlsx(edited, "rest")), input);
+    const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
+    const result = planScheduleWorkbook(input, rows, catalog);
+    expect(result.input.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [0] });
+    expect(result.input.assignments.find(day => day.date === monday)).toMatchObject({ kind: "WORK" });
+    expect(result.input.assignments.find(day => day.date === tuesday)).toMatchObject({ kind: "OFF" });
+    expect(validateSavedEscala(escalaInputSchema.parse(result.input)).issues).not.toContainEqual(expect.objectContaining({ code: "FIXED_OFF", date: monday }));
+  });
   it("não converte a folga excepcional do XLSX em preferência fixa", async () => {
     const current = fixture(), source = structuredClone(current);
     for (const workspace of [source, current]) workspace.input.policy.allowSingleRestDec2026Transition = true;
@@ -1103,6 +1153,7 @@ describe("round trip do XLSX de planejamento", () => {
     { locked: false, mode: "legacy-coded" },
     { locked: true, mode: "legacy-coded" },
     { locked: false, mode: "legacy-bare" },
+    { locked: true, mode: "legacy-bare" },
   ])("trata mudança de folga fixa com bloqueio=$locked em formato $mode", async ({ locked, mode }) => {
     const target = fixture();
     const person = target.input.employees[0];
@@ -1122,10 +1173,9 @@ describe("round trip do XLSX de planejamento", () => {
     const rows = await readScheduleWorkbook(hideDates(edited, 1, 12), target.input);
     const catalog = new Map([...workbookClockKeys(rows).keys()].map(key => [key, { code: 1510, archived: false }]));
     const result = planScheduleWorkbook(target.input, rows, catalog);
-    const keepsFixedRest = locked || mode === "legacy-bare";
-    expect(result.input.employees[0].fixedOffDays).toEqual(keepsFixedRest ? [0] : [1]);
+    expect(result.input.employees[0].fixedOffDays).toEqual(locked ? [0] : [1]);
     expect(result.input.assignments.filter(day => mondays.includes(day.date)).map(day => day.kind))
-      .toEqual(mode === "legacy-bare" ? ["OFF", "OFF", "OFF"] : [locked ? "OFF" : "WORK", "WORK", "WORK"]);
+      .toEqual([locked ? "OFF" : "WORK", "WORK", "WORK"]);
     expect(result.input.assignments.filter(day => tuesdays.includes(day.date)).every(day => day.kind === "OFF")).toBe(true);
     expect(result.input.assignments.find(day => day.date === mondays[0])?.locked).toBe(locked);
   });

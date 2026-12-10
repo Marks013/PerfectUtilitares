@@ -376,7 +376,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
       else if (["T", "T8H", "T9H"].includes(value)) {
         workDates.add(date);
         if (value === "T" && untimedPeople.has(registration)) duties.add(date);
-        else if (modern) compactWork.set(date, value);
+        else if (modern || value === "T") compactWork.set(date, value);
       }
       else issues.push({
         line, message: `Marcação não reconhecida em ${label(date)}. Use F para folga, T para trabalho ou mantenha a marcação original.`,
@@ -394,12 +394,14 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
           return (await weekly)?.(registration);
         },
       );
-    // New exports bind compact marks to the proposed clock on that date.
-    // Bare T in a legacy spreadsheet still cannot displace a saved fixed rest.
+    // A compact T is explicit attendance when the row supplies a usable clock,
+    // including older exports. It never supplies the clock by itself.
     for (const [date, value] of compactWork) {
       if (paidBreak || paidBreakDates.has(date)) continue;
       const marks = clocks.get(date);
-      if (!marks) collectRowError(rowError(line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`), issues, line);
+      if (!marks) {
+        if (modern) collectRowError(rowError(line, `Falta um horário para ${label(date)}. Preencha a coluna “Horário proposto”.`), issues, line);
+      }
       else if (value !== "T" && turnoClockWorkMinutes(marks).reduce((sum, minutes) => sum + minutes, 0) !== (value === "T8H" ? 480 : 540)) {
         collectRowError(rowError(line, `A marcação em ${label(date)} não corresponde à duração do “Horário proposto”. Confira o horário ou use T.`, marks), issues, line);
       } else works.add(date);
@@ -505,11 +507,11 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       || row.absenceMarks?.has(date) && !closed.has(date))).map(date => weekStart(date, input)));
     const fixed = inferWorkbookFixedRest(input, original.fixedOffDays, row.dates, partial, fullWeeks, date => {
       if (!visible.has(date) || !active(original, date) || holidays.has(date) || closed.has(date) || row.held.has(date)
-        || absenceWeeks.has(weekStart(date, input)) || !partial && !activeWeeks.has(date)) return;
+        || absenceWeeks.has(weekStart(date, input))) return;
       const old = rosterDay(date);
       if (old?.kind === "ABSENCE" || old?.kind === "HOLIDAY") return;
       const keepsAssignment = protectedAssignment(old) || partial && (manualAt(date) || original.manualShiftByDate?.[date]);
-      if (row.rests.has(date) && (!keepsAssignment || old?.kind === "OFF")) return "OFF";
+      if (row.rests.has(date) && (!keepsAssignment || old?.kind === "OFF")) return partial || activeWeeks.has(date) ? "OFF" : "UNKNOWN";
       return !protectedAssignment(old) && explicitWork(date) ? "WORK" : "UNKNOWN";
     });
     const warn = (date: string, message: string) => markingWarnings.push({ line: row.line, source: "FILE", message: `${label(date)}: ${message}` });
@@ -789,8 +791,9 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     stats.legacyPrefix = clearImportedLegacyPrefix(saved, importedPeople, protectedAssignment);
   }
   const next = materializeManualShiftOverrides({ ...input,
-    scheduleWorkbookDates: retainsTrainingScope ? input.scheduleWorkbookDates
-      : importedDates && (includesLegacyDecember || importedDates.length < dates.length) ? [...importedDates] : undefined,
+    // A full-month import is still an imported grid. Keep the same precedence
+    // over personal defaults as a partial import, including when it is published.
+    scheduleWorkbookDates: retainsTrainingScope ? input.scheduleWorkbookDates : importedDates && [...importedDates],
     scheduleWorkbookLegacyPrefixOmitted: retainsTrainingScope ? input.scheduleWorkbookLegacyPrefixOmitted
       : clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),

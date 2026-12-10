@@ -30,7 +30,13 @@ function workbookEmployeeLines(input: EscalaInput, rows: Awaited<ReturnType<type
   }));
 }
 
-function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>, incomplete: boolean) {
+const absenceDependentWorkbookChecks = new Set([
+  "FIVE_BY_TWO", "WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK", "WORK_STREAK", "SUNDAY_ROTATION",
+  "CONSECUTIVE_REST_LIMIT", "CONSECUTIVE_OFF", "WEEKLY_REST", "INTER_SHIFT_REST",
+]);
+
+function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awaited<ReturnType<typeof readScheduleWorkbook>>, incomplete: boolean,
+  pendingAbsences: ReturnType<typeof reviewWorkbookAbsences>["pending"] = []) {
   const key = (issue: EscalaIssue) => JSON.stringify([issue.code, issue.employeeId, issue.date, issue.message]);
   const lines = workbookEmployeeLines(after, rows);
   // Compare both grids over the same dates, keeping the earlier records for continuity.
@@ -39,6 +45,27 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
   const validationOptions = { workbookReview: true };
   const assignmentKey = (day: EscalaInput["assignments"][number]) => `${day.employeeId}\0${day.date}`;
   const oldKinds = new Map(before.assignments.map(day => [assignmentKey(day), day.kind]));
+  const pendingByPerson = new Map<string, typeof pendingAbsences>();
+  for (const request of pendingAbsences) {
+    const personRequests = pendingByPerson.get(request.person.id) ?? [];
+    personRequests.push(request);
+    pendingByPerson.set(request.person.id, personRequests);
+  }
+  const awaitsAbsence = (issue: EscalaIssue) => {
+    const requests = issue.employeeId ? pendingByPerson.get(issue.employeeId) : undefined;
+    if (!requests?.length) return false;
+    if (issue.code === "VARIABLE_REST_PATTERN_FIXED") return true;
+    if (!issue.date || !absenceDependentWorkbookChecks.has(issue.code)) return false;
+    const start = issue.periodStart ?? issue.date, end = issue.periodEnd ?? issue.date;
+    return requests.some(request => {
+      if (request.startDate > end || request.lastMarkedDate < start) return false;
+      if (issue.code !== "SUNDAY_ROTATION") return true;
+      for (let sunday = start; sunday <= end; sunday = addDays(sunday, 7)) {
+        if (request.row.absenceMarks?.has(sunday)) return true;
+      }
+      return false;
+    });
+  };
   const baseline = new Set(validateEscala(scopedBefore, validationOptions).issues.filter(issue => issue.severity === "ERROR").map(key));
   const nextIssues = validateEscala(after, validationOptions).issues;
   const newRotation = new Set(nextIssues.flatMap(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED"
@@ -58,7 +85,7 @@ function newWorkbookConflict(before: EscalaInput, after: EscalaInput, rows: Awai
     }
   }
   const errors = new Map([...newDraftManualShiftIssues(before, after), ...nextIssues]
-    .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)))
+    .filter(issue => issue.severity === "ERROR" && !baseline.has(key(issue)) && !awaitsAbsence(issue))
     // Team-wide conclusions depend on rows whose changes could not be interpreted.
     .filter(issue => !incomplete || issue.employeeId && lines.has(issue.employeeId))
     .map(issue => [key(issue), issue]));
@@ -145,8 +172,16 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const plan = planScheduleWorkbook(absenceInput, rows, catalog, !actor.admin, issues, new Set(replaceManualClockLines));
   if (!plan.acceptedRows.length) throw workbookIssuesError({ issues });
   const next = plan.onlyTraining ? current.input : parseEscalaInput(plan.input);
-  const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0);
-  if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
+  // When other cells block the import, unconfirmed AF cannot change the grid.
+  // Recheck only the dependent rules after the user confirms the absence periods.
+  const deferredAbsences = !prepared && issues.length ? pending : [];
+  const deferredLines = new Set(deferredAbsences.map(request => request.line)).size;
+  const conflict = newWorkbookConflict(configured, next, plan.acceptedRows, issues.length > 0, deferredAbsences);
+  if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])],
+    ...(deferredLines ? { general: [{ source: "FILE", title: "Afastamentos a confirmar",
+      message: `O arquivo marca AF ainda não cadastrado em ${deferredLines} ${deferredLines === 1 ? "linha" : "linhas"}. As regras que dependem dessas datas serão conferidas após a confirmação.`,
+      action: "Corrija os erros abaixo, selecione a planilha novamente e confirme os períodos de afastamento. Não troque AF por F." }] } : {}),
+  });
   if (conflict) throw conflict;
   assertTrainingDraftUnchanged(current.input, next);
   if (current.workforce && current.input.scheduleWorkbookDates) {
