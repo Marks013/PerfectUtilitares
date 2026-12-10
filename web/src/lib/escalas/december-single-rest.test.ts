@@ -67,8 +67,9 @@ describe("folga opcional na semana de 13 a 19 de dezembro de 2026", () => {
     expect(errors({ ...input, policy: { ...input.policy, allowSingleRestDec2026Transition: false } }, true)).toContain("FIVE_BY_TWO");
   });
 
-  it("aceita 6 × 8h24 no rascunho da transição e exige conferência antes da publicação", () => {
+  it.each(["02", "11", "16", "18"])("admite 6 × 8h24 na publicação da filial %s apenas na transição autorizada", branchCode => {
     const input = inputFor(), shift = input.shifts[0];
+    input.branchCode = branchCode;
     shift.segments = [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" },
       { start: 780, end: 1044, kind: "WORK" }];
     input.simulation = true;
@@ -76,17 +77,18 @@ describe("folga opcional na semana de 13 a 19 de dezembro de 2026", () => {
     input.assignments = input.assignments.map(day => day.kind === "WORK" ? { ...day, shiftId: shift.id } : day);
     input.scheduleWorkbookDates = dates;
     const result = validateEscala(input, { workbookReview: true });
-    expect(result).toMatchObject({ valid: true, readyToPublish: false });
-    expect(result.issues).toContainEqual(expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "PENDING",
-      actualMinutes: 3024, referenceMinutes: 2520 }));
-    const castelo = { ...input, branchCode: "11" };
-    const castleReview = validateSavedEscala(castelo);
-    expect(castleReview).toMatchObject({ valid: true, readyToPublish: true });
-    expect(castleReview.issues).toContainEqual(expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING",
-      date: dates[0], periodEnd: dates[6], actualMinutes: 3024, referenceMinutes: 2520 }));
-    const noRest = { ...castelo, assignments: castelo.assignments.map(day => ({ ...day, kind: "WORK" as const, shiftId: shift.id })) };
+    for (const review of [result, validateSavedEscala(input)]) {
+      expect(review).toMatchObject({ valid: true, readyToPublish: true });
+      expect(review.issues).toContainEqual(expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING",
+        date: dates[0], periodEnd: dates[6], actualMinutes: 3024, referenceMinutes: 2520 }));
+    }
+    const noRest = { ...input, assignments: input.assignments.map(day => ({ ...day, kind: "WORK" as const, shiftId: shift.id })) };
     expect(validateSavedEscala(noRest)).toMatchObject({ valid: false, readyToPublish: false });
     expect(errors(noRest, true)).toContain("WEEKLY_LIMIT");
+    const longer = { ...shift, segments: shift.segments.map((segment, index) => index === 2 ? { ...segment, end: segment.end + 1 } : segment) };
+    const over = { ...input, shifts: input.shifts.map(item => item.id === shift.id ? longer : item) };
+    expect(validateSavedEscala(over)).toMatchObject({ valid: false, readyToPublish: false });
+    expect(errors(over, true)).toContain("WEEKLY_LIMIT");
     expect(errors({ ...input, policy: { ...input.policy, allowSingleRestDec2026Transition: false } }, true)).toContain("WEEKLY_LIMIT");
     expect(errors({ ...input, scheduleWorkbookDates: undefined,
       assignments: input.assignments.map(day => ({ ...day, date: addDays(day.date, 7) })),

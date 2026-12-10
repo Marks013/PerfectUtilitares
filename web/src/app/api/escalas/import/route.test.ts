@@ -399,7 +399,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(current.input).toEqual(original);
   });
 
-  it("confere e grava 6 × 8h24 como rascunho, sem confirmar essa carga para publicação", async () => {
+  it("confere e grava 6 × 8h24 como rascunho, sem bloquear a publicação quando a exceção está ativa", async () => {
     const { current, source, days } = transitionWorkbookFixture("2026-12-13", true);
     const standard = current.input.shifts[0];
     Object.assign(current.input.employees[0], { offMode: "FIXED", fixedOffDays: [1, 2] });
@@ -411,16 +411,14 @@ describe("multipart SCHEDULE_XLSX", () => {
     const reviewed = await POST(scheduleUpload(file, command));
     expect(reviewed.status, await reviewed.clone().text()).toBe(200);
     const { preview } = await reviewed.json();
-    expect(preview).toMatchObject({ publicationIssues: { issues: [
-      expect.objectContaining({ line: 5, checks: expect.arrayContaining([expect.objectContaining({
-        title: "Semana de transição com um dia a mais", message: expect.stringContaining("50h24"),
-      })]) }),
-    ] } });
+    expect(preview).not.toHaveProperty("publicationIssues");
     expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: preview.previewId, confirmNewShifts: false }));
     expect(applied.status, await applied.clone().text()).toBe(200);
     const { workspace } = await applied.json();
-    expect(workspace).toMatchObject({ status: "DRAFT", validation: { valid: true, readyToPublish: false } });
+    expect(workspace).toMatchObject({ status: "DRAFT", validation: { valid: true, readyToPublish: true,
+      issues: expect.arrayContaining([expect.objectContaining({ code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING",
+        actualMinutes: 3024, referenceMinutes: 2520 })]) } });
     expect(workspace.input.assignments.filter((day: EscalaAssignment) => days.includes(day.date) && day.kind === "WORK")).toHaveLength(6);
     expect(workspace.input.defaultWeeklyHours).toBe(42);
     expect(workspace.input.employees[0]).toMatchObject({ offMode: "FIXED", fixedOffDays: [1, 2] });

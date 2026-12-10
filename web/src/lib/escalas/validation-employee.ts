@@ -274,11 +274,9 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     if (!untimed && minutes > weeklyBudget) {
       const totals = { ...weekPeriod, actualMinutes: minutes, referenceMinutes: weeklyBudget };
       if (transitionExtraDay) {
-        const castleTransition = input.branchCode === "11";
-        issue("DECEMBER_TRANSITION_EXTRA_HOURS", castleTransition
-          ? "Semana de transição com uma folga: 50h24 de trabalho, 8h24 acima das 42h cadastradas. Confira o excedente com a administração. Este aviso não impede a publicação interna."
-          : "A semana tem seis dias de 8h24, totalizando 50h24. A opção de transição permite importar e conferir o rascunho. As 8h24 acima das 42h cadastradas precisam ser tratadas antes de publicar.",
-        start, castleTransition ? "WARNING" : "PENDING", totals);
+        issue("DECEMBER_TRANSITION_EXTRA_HOURS",
+          "Semana de transição com uma folga: 50h24 de trabalho, 8h24 acima das 42h cadastradas. Confira o excedente com a administração. Este aviso não impede a publicação interna.",
+          start, "WARNING", totals);
       } else {
         const savedMinutes = input.scheduleWorkbookDates ? minutes - (importedMinutesByWeek.get(start) ?? 0) : 0;
         const saved = savedMinutes > 0 ? ` A soma inclui ${escalaDuration(savedMinutes)} já registradas fora da planilha.` : "";

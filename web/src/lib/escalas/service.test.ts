@@ -389,9 +389,10 @@ describe("canonical scheduling branch service", () => {
     expect(saved.input.policy.compensationAuthorized).toBe(false);
     expect(mocks.revision.create.mock.calls[0][0].data.input.policy.compensationAuthorized).toBe(false);
   });
-  it("publishes the Castelo transition week with the original hours, one rest and an excess warning", async () => {
+  it.each([["11", "Castelo"], ["16", "Multi Atacado"]])(
+    "publishes the branch %s transition week with the original hours, one rest and an excess warning", async (branchCode, branchName) => {
     const dates = dateRange("2026-12-13", "2026-12-19");
-    const value = { ...input(), ...newInput("11", "Castelo", "2026-12", 42) };
+    const value = { ...input(), ...newInput(branchCode, branchName, "2026-12", 42) };
     value.policy = { ...input().policy, calendarMode: "MANUAL", allowSingleRestDec2026Transition: true };
     value.simulation = true;
     value.scheduleWorkbookDates = dates;
