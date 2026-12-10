@@ -61,7 +61,7 @@ async function pdfContent(bytes: Uint8Array) {
   } finally { await loading.destroy(); }
 }
 
-it("moves displayed training days from the origin grid to a single destination row, without changing PDF", async () => {
+it("exports training clocks without embedding dates in the XLSX or PDF clock column", async () => {
   const control = fixture(), workspace = structuredClone(control);
   const date = "2026-11-02", endDate = "2026-11-05";
   workspace.input.trainingTransfers = [{ id: "training-1", direction: "OUTBOUND", peerWorkspaceId: "other-workspace",
@@ -95,7 +95,7 @@ it("moves displayed training days from the origin grid to a single destination r
     const arrivals = grid.filter(row => row[1] === "0042");
     expect(arrivals).toHaveLength(1);
     expect(arrivals[0].slice(0, 4)).toEqual(["Treinamento", "0042", "Pessoa em treinamento", "—"]);
-    expect(arrivals[0][4]).toBe("08:00-12:00 / 13:00-17:24 — Datas: 02/11/2026\nTreinamento: 09:00-13:00 / 14:00-18:24 — Datas: 05/11/2026");
+    expect(arrivals[0][4]).toBe("08:00-12:00 / 13:00-17:24\n09:00-13:00 / 14:00-18:24");
     expect(arrivals[0].slice(column - 1, column + 5)).toEqual(["FV", "T", "F", "FE", "T", "FV"]);
     expect(JSON.parse(String(arrivals[0].at(-1)).slice(SCHEDULE_WORKBOOK_CLOCK_METADATA.length))).toEqual({
       registration: "0042", display: "", reference: "", trainingDates: ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"],
@@ -105,14 +105,16 @@ it("moves displayed training days from the origin grid to a single destination r
   expect(strFromU8(unzipSync(hoursFile)["xl/workbook.xml"])).not.toContain('name="Treinamentos"');
   const hours = (await readSheet(hoursFile, "Horarios")).filter(row => row[1] === "0042");
   expect(hours).toHaveLength(1);
-  expect(hours[0][5]).toContain("08:00-12:00 / 13:00-17:24");
-  expect(hours[0][5]).toContain("09:00-13:00 / 14:00-18:24");
+  expect(hours[0][5]).toBe("08:00-12:00 / 13:00-17:24\n09:00-13:00 / 14:00-18:24");
 
   const pages = await pdfContent(await exportEscalaPdf(workspace, "rest"));
-  const appendix = pages.at(-1)?.map(item => item.str).join(" ");
+  const appendix = pages.at(-1)?.map(item => item.str).join(" ").replace(/\s+/g, " ");
   expect(appendix).toContain("Treinamentos");
   expect(appendix).toContain("Pessoa em treinamento");
   expect(appendix).toContain("Conta para a jornada, não para a cobertura.");
+  expect(appendix).toMatch(/02\/11\/2026 Treinamento 08:00-12:00 \/ 13:00-17:24 08:24/);
+  expect(appendix).toMatch(/05\/11\/2026 Treinamento 09:00-13:00 \/ 14:00-18:24 08:24/);
+  expect(appendix).not.toContain("Datas:");
 });
 
 it("merges destination and native days by registration, even when the transfer has a different employee id", async () => {
@@ -128,7 +130,7 @@ it("merges destination and native days by registration, even when the transfer h
   const matches = grid.filter(row => row[1] === employee.registration);
   expect(matches).toHaveLength(1);
   expect(matches[0].slice(0, 5)).toEqual(["Reposição", employee.registration, employee.name, employee.role,
-    "08:00-12:00 / 13:00-17:24\nTreinamento: 09:00-13:00 / 14:00-18:24 — Datas: 02/11/2026"]);
+    "08:00-12:00 / 13:00-17:24\nTreinamento: 09:00-13:00 / 14:00-18:24"]);
   const columnFor = (day: string) => grid[3].findIndex(cell => String(cell).startsWith(day.slice(8) + "\n"));
   expect(matches[0][columnFor(date)]).toBe("T");
   expect(matches[0][columnFor("2026-11-03")]).toBe("FV");

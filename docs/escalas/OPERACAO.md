@@ -47,6 +47,8 @@ Para lançar afastamento, marque **AF** e informe motivo, início e retorno na p
 
 A aba **Escala** mostra cada pessoa realocada em uma linha junto à equipe do destino, no mesmo calendário. Os dias em treinamento não aparecem como trabalho ou folga da origem. Na reimportação, a prévia reconhece o vínculo sem cadastrar a pessoa na filial nem alterar os dias de treinamento. Ajuste esses dias em **Gerenciar realocação**. Se o vínculo mudar depois de baixar a planilha, baixe uma versão atualizada antes de reimportar.
 
+Na aba **Escala**, as datas da realocação ficam no calendário, sem repetir a lista na coluna **Horário proposto**. A planilha mensal não inclui a seção **Detalhes de horários (somente consulta)** nem os horários originais desconsiderados. Planilhas antigas que ainda tenham a seção continuam importáveis; o conteúdo de consulta não faz parte da grade importada.
+
 Confira as datas, os avisos e os novos horários antes de aplicar. O recorte vale para a grade e os arquivos de toda a filial. Na transição de dezembro de 2026, a retirada de marcações editáveis de 01 a 12/12 atinge apenas as pessoas importadas. Marcações de outras pessoas, afastamentos, feriados e bloqueios permanecem. Se um afastamento da Base Global ainda não apareceu num dia de histórico, ampliar o recorte não pode voltar a mostrar trabalho naquele dia.
 
 ## Cálculo e conferência

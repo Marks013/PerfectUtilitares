@@ -20,7 +20,7 @@ import { usesMixed42Week } from "./labor-rules";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { ROSTER_COLOR_LEGEND, ROSTER_STATE_COLORS, rosterStateIndex, rosterPdfColor } from "./roster-colors";
 import { planningWeekLabel } from "./planning-calendar";
-import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
+import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 
 function reportPeriod(value: string): string {
   return value.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3/$2/$1");
@@ -181,10 +181,9 @@ function hourEntries(model: ReturnType<typeof buildEscalaPresentation>, input: E
       const application = isHoursReferenceOnly(input) ? "" : mixedWeeklyApplication(input, person.employee, row.dates);
       const segments = shifts.get(row.shiftId ?? "")?.segments ?? [];
       const meal = segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? segment.end - segment.start : 0), 0);
-      return { employee: person.employee, ...row, application, hasUndatedWorkbookVariants: person.hasUndatedWorkbookVariants,
+      return { employee: person.employee, ...row, application,
         baseReferenceOnly: !row.dates.length && (row.importedReference || person.baseReferenceOnly),
         dateLabel: hasAppliedVariants && !application ? appliedDates(row.dates) : "",
-        paidBreak: segments.some(segment => segment.kind === "PAID_BREAK"),
         interval: application && row.daily === "09:00" && meal ? `${row.interval} (${escalaDuration(meal)})` : row.interval };
     });
   });
@@ -273,18 +272,11 @@ function workbookTraining(input: EscalaInput, dates: readonly string[]) {
   return { incoming, outgoing };
 }
 
+const trainingClockLabel = (day: TrainingDay) => day.kind === "WORK" ? day.clockLabel?.replaceAll("–", "-") : undefined;
+
 function workbookTrainingClocks(days: Iterable<TrainingDay>): string {
-  const groups = new Map<string, string[]>();
-  for (const day of days) {
-    if (day.kind !== "WORK" || !day.clockLabel) continue;
-    const clock = day.clockLabel.replaceAll("–", "-");
-    const dates = groups.get(clock) ?? [];
-    dates.push(day.date);
-    groups.set(clock, dates);
-  }
-  return [...groups.entries()].map(([clock, dates]) => [clock, dates.sort()] as const)
-    .sort(([, left], [, right]) => left[0].localeCompare(right[0]))
-    .map(([clock, dates]) => `${clock} — ${appliedDates(dates)}`).join("\nTreinamento: ");
+  const clocks = [...days].sort((left, right) => left.date.localeCompare(right.date)).map(trainingClockLabel).filter(Boolean);
+  return [...new Set(clocks)].join("\n");
 }
 
 export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = "both", omittedHourShifts?: ReadonlySet<string>, order?: EscalaDisplayOrder, view?: EscalaExportView): Uint8Array {
@@ -302,10 +294,9 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   });
   const rosterRegistrations = new Set(roster.map(person => person.employee.registration));
   const hiddenLocals = new Set(model.restPeople.filter(({ employee }) => !rosterRegistrations.has(employee.registration)).map(({ employee }) => employee.id));
-  const restIds = new Set(model.restPeople.map(({ employee }) => employee.id));
-  const hourly = mode === "rest" ? [] : view?.hourly ?? hourEntries(model, workspace.input, "xlsx", rank)
-    .filter(row => !hiddenLocals.has(row.employee.id) &&
-      (mode === "hours" || !restIds.has(row.employee.id) || row.hasUndatedWorkbookVariants || row.paidBreak || row.importedReference));
+  const includeHoursSheet = mode === "hours" || Boolean(view && mode === "both");
+  const hourly = includeHoursSheet ? view?.hourly ?? hourEntries(model, workspace.input, "xlsx", rank)
+    .filter(row => !hiddenLocals.has(row.employee.id) && (referencesOnly || !row.baseReferenceOnly)) : [];
   const weekly = hourly.some(row => row.application);
   const simulation = workspace.input.simulation && workspace.input.policy.allowShortMealSimulation
     ? " | Simulação: pausa de 15 min dispensada entre mais de 4h e até 6h" : "";
@@ -361,26 +352,16 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
     main.push(row);
   }
   const filterRows = main.length;
-  const useMonthlyHoursAppendix = mode === "both" && !view;
   const trainingHours = new Map(mode === "hours" ? incoming : undefined);
   const hoursRows: { employee: WorkbookIdentity; schedule: string; cells: SpreadsheetCell[] }[] = [];
-  if (useMonthlyHoursAppendix && hourly.length) main.push([SCHEDULE_WORKBOOK_HOURS_APPENDIX], [...SCHEDULE_WORKBOOK_HOURS_HEADERS]);
   for (const row of hourly) {
-    const { employee } = row;
+    const { employee, schedule } = row;
     const identity = [employee.sector, employee.registration, employee.name, employee.role];
-    const schedule = !referencesOnly && row.baseReferenceOnly && !row.importedReference
-      ? `${row.schedule} · Desconsiderado no planejamento` : row.schedule;
-    if (useMonthlyHoursAppendix) {
-      const prefix = restIds.has(employee.id) && !row.dates.length && !row.baseReferenceOnly ? "Sem aplicação na grade: " : "";
-      main.push([...identity, [row.importedReference ? schedule : `${prefix}${row.code} · ${schedule}`, `Intervalo: ${row.interval}`, `Jornada: ${row.daily}`,
-        row.paidBreak && !row.schedule.includes(" — Aplicado: ") ? row.dateLabel : "", row.application].filter(Boolean).join("\n")]);
-    } else {
-      const trainingDays = trainingHours.get(employee.registration)?.days;
-      const trainingClock = trainingDays ? workbookTrainingClocks(trainingDays.values()) : "";
-      trainingHours.delete(employee.registration);
-      hoursRows.push({ employee, schedule, cells: [...identity, row.code, trainingClock ? schedule + "\nTreinamento: " + trainingClock : schedule,
-        row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])] });
-    }
+    const trainingDays = trainingHours.get(employee.registration)?.days;
+    const trainingClock = trainingDays ? workbookTrainingClocks(trainingDays.values()) : "";
+    trainingHours.delete(employee.registration);
+    hoursRows.push({ employee, schedule, cells: [...identity, row.code, trainingClock ? schedule + "\nTreinamento: " + trainingClock : schedule,
+      row.interval, durationCell(row.daily), ...(weekly ? [row.application] : [])] });
   }
   for (const { employee, days } of trainingHours.values()) {
     const schedule = workbookTrainingClocks(days.values()) || "Sem trabalho com horário neste período";
@@ -403,7 +384,7 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
   const sheets: Worksheet[] = [
     ...(mode !== "hours" ? [{ name: "Escala", identityColumns: 5, rows: main, widths: [16, 10, 30, 22, 24, ...model.dates.map(() => view ? 7.2 : 5.1), ...(hasClockMetadata ? [1] : [])],
       grid: true, filterRows, hiddenLastColumn: hasClockMetadata }] : []),
-    ...(mode === "hours" || view && mode === "both" ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
+    ...(includeHoursSheet ? [{ name: "Horarios", identityColumns: 4, rows: hours, widths: [16, 10, 30, 22, 10, 30, 22, 13, ...(weekly ? [32] : [])], grid: false }] : []),
     ...(exclusionRows.length ? [{ name: "Excluidos", identityColumns: 4, rows: excluded, widths: [9, 16, 11, 34, 25, 40], grid: false }] : []),
   ];
   if (view?.holidayWorkRows.length) sheets.push({ name: "Trabalho em feriados", identityColumns: 3, grid: false, widths: [22, 12, 34, 16, 16, 20],
@@ -513,7 +494,7 @@ function trainingReportRows(input: EscalaInput): string[][] {
   return (input.trainingTransfers ?? []).flatMap(link => {
     const branches = link.direction === "OUTBOUND" ? [input.branchCode, link.peerBranchCode] : [link.peerBranchCode, input.branchCode];
     return link.days.map(day => [link.registration, link.employeeName, ...branches, day.date.split("-").reverse().join("/"),
-      day.kind === "OFF" ? "Folga" : day.kind === "HOLIDAY" ? "Feriado" : "Treinamento", day.clockLabel ?? "—",
+      day.kind === "OFF" ? "Folga" : day.kind === "HOLIDAY" ? "Feriado" : "Treinamento", trainingClockLabel(day) ?? "—",
       day.paidMinutes === undefined ? "—" : escalaDuration(day.paidMinutes)]);
   });
 }

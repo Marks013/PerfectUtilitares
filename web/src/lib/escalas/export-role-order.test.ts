@@ -47,7 +47,7 @@ const restOrder = ["01", "02", "09", "05", "08", "06", "07", "04", "03", "10"];
 const hoursOrder = ["01", "02", "03", "04", "05", "06", "07", "08", "07", "09", "10"];
 
 describe("role order in real operational exports", () => {
-  it("exports the real FPRE136 clock for consultation without making it an importable shift", async () => {
+  it("omits the original FPRE136 clock from the grade workbook while preserving the PDF reference", async () => {
     const workspace = fixture(), input = workspace.input;
     const employee = input.employees.find(person => person.id === "08");
     if (!employee) throw new Error("Employee missing from fixture");
@@ -57,9 +57,10 @@ describe("role order in real operational exports", () => {
     const before = structuredClone(workspace);
     const bytes = Buffer.from(exportEscalaXlsx(workspace, "both")), rows = await readSheet(bytes, "Escala");
     expect(rows[4].slice(4, 6)).toEqual(["Sem trabalho com horário neste período", "F"]);
-    expect(rows[5][0]).toBe("Detalhes de horários (somente consulta)");
-    expect(rows[7][4]).toBe("07:18-11:18 / 12:18-15:48 — Horário original desconsiderado no planejamento\nIntervalo: 11:18-12:18\nJornada: 07:30");
-    expect(rows.flat().join(" ")).not.toContain("FPRE136");
+    expect(rows).toHaveLength(5);
+    expect(rows.flat().join(" ")).not.toMatch(/Detalhes de horários|07:18-11:18|desconsiderado|FPRE136/i);
+    const hours = await readSheet(Buffer.from(exportEscalaXlsx(workspace, "hours")), "Horarios");
+    expect(hours.flat().join(" ")).not.toMatch(/07:18-11:18|desconsiderado/i);
     const reimported = await readScheduleWorkbook(bytes, input);
     expect(reimported).toHaveLength(1);
     expect(reimported[0].clocks.size).toBe(0);
