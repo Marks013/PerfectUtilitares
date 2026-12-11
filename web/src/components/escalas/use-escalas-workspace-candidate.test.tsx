@@ -325,7 +325,11 @@ it("flushes local changes before opening a different draft and discards an aband
   await open();
   expect(current.workforcePreview).toBeNull();
   current.applyWorkforceUpdate(); await settle();
-  expect(calls.map(call => call.action)).toEqual(["SAVE", "PREVIEW_WORKFORCE_SYNC"]);
+    expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
+      ["SAVE", "plan-08", 2], ["PREVIEW_WORKFORCE_SYNC", destination.id, 2],
+      ["START_GENERATION", "plan-08", 3], ["GENERATE", "plan-08", 3],
+    ]);
+    expect(current.generated?.candidateReceipt).toMatchObject({ workspaceId: "plan-08", revision: 3 });
 });
 
 describe("scoped preview and independent application authority", () => {

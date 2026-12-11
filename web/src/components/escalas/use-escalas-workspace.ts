@@ -496,11 +496,15 @@ export function useEscalasWorkspace() {
 
   function generate() {
     if (!canGenerate || !workspace || !input || working.current) return;
+    const epoch = selectionEpoch.current;
     const previous = generatedReference.current;
     generatedReference.current = null; setGenerated(null);
     void run(dirty ? "Salvando a equipe antes da análise…" : "Preparando o cálculo da filial…", async (signal, isCurrent) => {
-      const saved = latestDirty.current ? await flushDraft() : latestWorkspace.current;
-      if (saved?.id === workspace.id) await previewSaved(saved, signal, isCurrent, previous?.proposal.validation.valid ? previous : null);
+      const currentIntent = () => isCurrent() && selectionEpoch.current === epoch && latestWorkspace.current?.id === workspace.id;
+      try {
+        const saved = latestDirty.current ? await flushDraft() : latestWorkspace.current;
+        if (saved && currentIntent()) await previewSaved(saved, signal, currentIntent, previous?.proposal.validation.valid ? previous : null);
+      } catch (cause) { if (currentIntent()) throw cause; }
     });
   }
 

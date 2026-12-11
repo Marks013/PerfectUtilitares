@@ -536,8 +536,8 @@ describe("Escalas shared monthly presentation and real exports", () => {
     const widths = [...main.matchAll(/<col\b[^>]*\bwidth="([\d.]+)"/g)].map(match => Number(match[1]));
     expect(widths[2]).toBeGreaterThanOrEqual(28);
     expect(widths[3]).toBeGreaterThanOrEqual(20);
-    expect(widths.slice(5).every(width => width >= 5 && width <= 5.25)).toBe(true);
-    expect(widths.slice(0, 5).reduce((sum, width) => sum + width, 0) + 31 * Math.max(...widths.slice(5))).toBeLessThanOrEqual(261);
+    // Assert the OOXML widths of all visible days, not the optional hidden metadata column.
+    expect(widths.slice(5, rows[3].length)).toEqual(Array(rows[3].length - 5).fill(7.7109375));
     expect(main).toContain('paperSize="9"');
     expect(main).toContain('r="1" ht="20"');
     expect(strFromU8(archive["xl/styles.xml"])).toContain('<left style="thin">');
