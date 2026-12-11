@@ -13,6 +13,7 @@ import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGen
 import { escalaFailure, escalaJson } from "./http";
 import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
 import { completeMonthlyDraft } from "@/lib/escalas/monthly-completion.server";
+import { changeClosedHolidayRest } from "@/lib/escalas/holiday-rest-approval.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -35,6 +36,7 @@ const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("ADD_ABSENCE"), ...absenceTarget }),
   z.strictObject({ action: z.literal("REMOVE_ABSENCE"), ...absenceTarget }),
   z.strictObject({ action: z.literal("UPDATE_ABSENCE"), ...absenceTarget, previousStartDate: civilDate, previousEndDate: civilDate }),
+  z.strictObject({ action: z.literal("SET_CLOSED_HOLIDAY_REST"), ...version, employeeId: id, date: civilDate, approved: z.boolean() }),
   z.strictObject({ action: z.literal("ADMIN_REBASE"), ...version, approvedPolicyVersionId: id }),
   z.object({ action: z.literal("SAVE"), ...version, input: z.unknown() }).strict(),
   z.object({ action: z.literal("VALIDATE"), input: z.unknown(), id: id.optional(), expectedRevision: version.expectedRevision.optional() }).strict(),
@@ -99,6 +101,8 @@ export async function POST(request: Request) {
       case "UPDATE_ABSENCE": return escalaJson(await changeEscalaAbsence(actor, data.id, data.expectedRevision, { action: data.action,
         employeeId: data.employeeId, startDate: data.startDate, endDate: data.endDate, previousStartDate: data.previousStartDate, previousEndDate: data.previousEndDate }));
       case "ADMIN_REBASE": return escalaJson(await rebaseEscalaApproval(actor, data.id, data.expectedRevision, data.approvedPolicyVersionId));
+      case "SET_CLOSED_HOLIDAY_REST": return escalaJson(await changeClosedHolidayRest(actor, data.id, data.expectedRevision,
+        { employeeId: data.employeeId, date: data.date, approved: data.approved }));
       case "SAVE": return escalaJson(await saveEscala(actor, data.id, data.expectedRevision, parseEscalaInput(data.input)));
       case "VALIDATE": {
         const input = parseEscalaInput(data.input);

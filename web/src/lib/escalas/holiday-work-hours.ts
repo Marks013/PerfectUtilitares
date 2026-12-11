@@ -43,7 +43,7 @@ export function eligibleHolidayWork({ input, workforce }: Pick<EscalaWorkspace, 
   const holidays = new Set(input.policy.holidayDates);
   const closed = new Set(input.policy.closedDates);
   const absences = new Set([
-    ...input.assignments.filter(mark => mark.kind === "ABSENCE" || mark.kind === "WORK" || mark.kind === "DUTY").map(mark => holidayWorkKey(mark.employeeId, mark.date)),
+    ...input.assignments.filter(mark => mark.kind === "ABSENCE" || mark.kind === "WORK" || mark.kind === "DUTY" || mark.holidayRestApproved).map(mark => holidayWorkKey(mark.employeeId, mark.date)),
     ...(workforce?.legacyAbsenceDays ?? []).map(([employeeId, day]) => holidayWorkKey(employeeId, day)),
   ]);
   const hidden = new Set(workforce?.openEndedAbsenceEmployeeIds);

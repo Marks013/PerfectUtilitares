@@ -813,10 +813,10 @@ describe("multipart SCHEDULE_XLSX", () => {
   });
 
   it.each([
-    { markedRest: true, ambiguous: false, expected: 200 },
-    { markedRest: false, ambiguous: false, expected: 422 },
-    { markedRest: true, ambiguous: true, expected: 422 },
-  ])("confere a folga salva na semana do Natal (F=$markedRest, ambígua=$ambiguous)", async ({ markedRest, ambiguous, expected }) => {
+    { approved: false, markedRest: true, expected: 422 },
+    { approved: true, markedRest: true, expected: 200 },
+    { approved: false, markedRest: false, expected: 422 },
+  ])("trata aprovação individual no Natal (F=$markedRest, aprovado=$approved)", async ({ approved, markedRest, expected }) => {
     const current = scheduleFixture("02");
     const holiday = "2026-12-25", savedRest = "2026-12-23", sunday = "2026-12-20";
     const dates = dateRange(sunday, "2026-12-26");
@@ -825,13 +825,13 @@ describe("multipart SCHEDULE_XLSX", () => {
     input.scheduleWorkbookDates = dates;
     input.employees = [{ ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
       role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED", fixedOffDays: [] }];
-    const additionalRest = "2026-12-22";
     input.assignments = dates.map((date): EscalaAssignment => ({
       employeeId: "p1", date, locked: false,
-      kind: date === holiday ? "HOLIDAY" : date === savedRest || date === sunday || ambiguous && date === additionalRest ? "OFF" : "DUTY",
+      kind: date === holiday ? "HOLIDAY" : date === savedRest || date === sunday ? "OFF" : "DUTY",
+      ...(date === holiday && approved ? { holidayRestApproved: true } : {}),
     }));
-    const source: EscalaWorkspace = { ...current, input: { ...input, assignments: input.assignments.map(day => ({
-      ...day, kind: day.date === savedRest || day.date === additionalRest ? "DUTY" : day.date === holiday && markedRest ? "OFF" : day.kind,
+    const source: EscalaWorkspace = { ...current, input: { ...input, assignments: input.assignments.map(({ holidayRestApproved: _approval, ...day }) => ({
+      ...day, kind: day.date === savedRest ? "DUTY" : day.date === holiday && markedRest ? "OFF" : day.kind,
     })) } };
     const file = Uint8Array.from(exportEscalaXlsx(source, "rest"));
     await useRealWorkbookSave(current);
@@ -841,16 +841,18 @@ describe("multipart SCHEDULE_XLSX", () => {
     const result = await response.json();
     expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
     if (expected === 422) {
-      expect(result.error.code).toBe("ESCALA_WORKBOOK_CONFLICT");
+      expect(result.error.code).toBe(markedRest ? "ESCALA_WORKBOOK_CONTENT" : "ESCALA_WORKBOOK_CONFLICT");
+      if (markedRest) expect(JSON.stringify(result)).toContain("Aceitar folga neste feriado");
       return;
     }
-    expect(result.preview.holidayRestWarnings).toEqual({ issues: [
-      { line: 5, source: "DRAFT", message: expect.stringContaining("23/12/2026 será mantida") },
-    ] });
+    expect(result.preview.holidayRestWarnings).toBeUndefined();
     const applied = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: result.preview.previewId, confirmNewShifts: false }));
     expect(applied.status, await applied.clone().text()).toBe(200);
     const { workspace } = await applied.json();
-    expect(workspace).toMatchObject({ revision: 5, input: { assignments: input.assignments, employees: [{ fixedOffDays: [] }] } });
+    expect(workspace).toMatchObject({ revision: 5, input: { assignments: expect.arrayContaining([
+      expect.objectContaining({ date: holiday, kind: "HOLIDAY", holidayRestApproved: true }),
+      expect.objectContaining({ date: savedRest, kind: "DUTY" }),
+    ]), employees: [{ fixedOffDays: [] }] } });
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
@@ -1081,10 +1083,10 @@ describe("multipart SCHEDULE_XLSX", () => {
     current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
       sector: "Loja", role: "Operador", activeFrom: "2026-12-01", scheduleMode: "TIMED", offMode: "MIXED", fixedOffDays: [4] }];
     current.input.assignments = [{ employeeId: "p1", date: dates[0], kind: "OFF", locked: true }];
+    if (includesChristmas) current.input.assignments.push({ employeeId: "p1", date: christmas, kind: "HOLIDAY" });
     const source = structuredClone(current);
     source.input.scheduleWorkbookDates = includesChristmas ? [christmas, ...dates] : dates;
     source.input.assignments.push(...dates.slice(1).map(date => ({ employeeId: "p1", date, kind: "WORK" as const, shiftId, locked: false })));
-    if (includesChristmas) source.input.assignments.push({ employeeId: "p1", date: christmas, kind: "OFF" });
     await useRealWorkbookSave(current);
     const [first, , second] = current.input.shifts[0].segments;
     mocks.catalog.mockResolvedValue({ code: 1501, firstIn: first.start, firstOut: first.end,

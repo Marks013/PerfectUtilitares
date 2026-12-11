@@ -316,7 +316,7 @@ describe("closed inventory of the current route files and literal action schemas
 
   it("classifies every literal action of the two discriminated command schemas", () => {
     const expected = ["CREATE", "CREATE_APPROVED", "CREATE_MONTH", "APPLY_PROPOSAL", "ADD_EMPLOYEE", "REMOVE_EMPLOYEE", "ADD_ABSENCE", "REMOVE_ABSENCE", "ADMIN_REBASE", "UPGRADE_CALENDAR",
-      "UPDATE_ABSENCE", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION",
+      "UPDATE_ABSENCE", "SET_CLOSED_HOLIDAY_REST", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION",
       "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"].sort();
     expect(actions(source(""))).toEqual(expected);
     expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);

@@ -73,7 +73,7 @@ export async function planningContext(actor: EscalaActor, id: string, input: Esc
   const published = await readPublishedPlanningPeers(actor, id, input, db);
   const training = await trainingContinuityPeers(db, actor.tenantId, id, input);
   const contextual = preserveCalendarSourceContext(input,
-    preservePublishedDays(publishedPlanningContext(input, [...published, ...training], published), [...published, ...training]));
+    preservePublishedDays(publishedPlanningContext(input, [...published, ...training], published), [...published, ...training], published));
   await assertTrainingBoundary(db, actor.tenantId, id, contextual, [...published, ...training]);
   return contextual;
 }
@@ -115,7 +115,8 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
     for (const [key, day] of current) {
       const other = previous.get(key);
       // Compare schedules to schedules and declared history to schedules. Never treat a plan as time-clock evidence.
-      if (other && (day.scheduled || other.scheduled) && day.signature !== other.signature) {
+      if (other && (day.scheduled || other.scheduled) && (day.signature !== other.signature
+        || day.scheduled && other.scheduled && day.holidayRestApproved !== other.holidayRestApproved)) {
         throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Há divergência com uma escala já publicada desta filial em ${day.date}. Compatibilize as revisões e o histórico informado antes de publicar; o histórico não foi alterado.`);
       }
     }
@@ -127,7 +128,7 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
   for (const peer of published) {
     if (peer.startDate > input.startDate) {
       const earlier = published.filter((other) => other !== peer);
-      assertPublishedBoundary(publishedPlanningContext(peer, [...earlier, input], earlier), publishedPlanningContext(peer, earlier, earlier));
+      assertPublishedBoundary(publishedPlanningContext(peer, [...earlier, input], earlier, [...earlier, input]), publishedPlanningContext(peer, earlier, earlier));
     }
   }
   return contextual;

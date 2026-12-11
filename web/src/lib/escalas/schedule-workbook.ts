@@ -12,7 +12,7 @@ import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
-import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, retainRestOnClosedHoliday } from "./schedule-workbook-planning-rules";
+import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import { clockValues, readWeeklyApplications } from "./schedule-workbook-clocks";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
@@ -266,7 +266,6 @@ type ScheduleWorkbookStats = {
   fixed: { registration: string; days: string[] }[];
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
 };
-type PreservedHolidayRest = { line: number; holiday: string; rest: string };
 
 export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[], replaceManualClockLines: ReadonlySet<number> = new Set()) {
   const effectiveCalendar = applyBranchRestCalendar(input);
@@ -303,7 +302,6 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   const markingWarnings: WorkbookIssue[] = [];
   const manualClockChoices: { line: number; days: number }[] = [];
   const acceptedRows: WorkbookRow[] = [];
-  const preservedHolidayRests: PreservedHolidayRest[] = [];
   const stats: ScheduleWorkbookStats = { people: 0, fixed: [], restChanges: 0, clockChanges: 0, preserved: 0 };
   const protectedAssignment = (old: EscalaAssignment | undefined) => old && (old.locked || preserveImplicitLocks && old.locked !== false);
   const shiftsById = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -364,9 +362,16 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       }
       if (!active(original, date) || row.held.has(date)) return false;
       const weekday = dayOfWeek(date);
+      if (row.rests.has(date) && closedHolidays.has(date) && old?.kind !== "ABSENCE") {
+        if (!old?.holidayRestApproved) {
+          const fill = old?.kind === "HOLIDAY" ? "" : " Preencha primeiro o feriado na grade.";
+          addIssue(rowError(row.line, `${label(date)}: há F em um feriado fechado.${fill} Na Grade de folgas, o administrador pode escolher “Aceitar folga neste feriado” para esta pessoa e data. Depois, confira a planilha novamente. Se não for folga, use FE.`, undefined, "DRAFT"));
+        }
+        return false;
+      }
       if (row.rests.has(date) && (closed.has(date) || old?.kind === "HOLIDAY")) {
         if (old?.kind !== "ABSENCE" && old?.kind !== "HOLIDAY") {
-          const kind = closedHolidays.has(date) ? "HOLIDAY" : weekday === 6 ? "OFF" : undefined;
+          const kind = weekday === 6 ? "OFF" : undefined;
           if (kind && old?.kind !== kind) {
             if (protectedAssignment(old)) {
               if (kind === "OFF") addIssue(rowError(row.line, `${label(date)} está bloqueado. Confira o bloqueio no rascunho antes de importar a folga.`, undefined, "DRAFT"));
@@ -454,13 +459,12 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (row.duties.has(date) && untimed) return "DUTY";
       return row.clocks.has(date) ? "WORK" : prior?.kind;
     };
-    const retainedRests = retainRestOnClosedHoliday({ calendar: effectiveCalendar, person: original, fullWeeks,
-      importedDates: row.dates, requestedRests: row.rests, closedHolidays, fixed, plannedKind, savedDay: rosterDay });
-    const activeDates = editableDates.filter(date => !retainedRests.has(date));
+    const activeDates = editableDates;
     const importedDays = new Set(row.dates);
     const neutralClockDay = (date: string) => importedDays.has(date) && visible.has(date) && active(original, date)
       && (row.rests.has(date) && plannedKind(date) === "OFF"
-        || rosterDay(date)?.kind === "HOLIDAY" && row.heldMarks?.get(date) === "FE"
+        || rosterDay(date)?.kind === "HOLIDAY" && (row.heldMarks?.get(date) === "FE"
+          || row.rests.has(date) && rosterDay(date)?.holidayRestApproved)
         || rosterDay(date)?.kind === "ABSENCE" && row.heldMarks?.get(date) === "AF");
     const clockDates = activeDates.filter(wantsClock);
     const weeks = new Map<string, Set<string>>();
@@ -596,8 +600,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (!code) missing.set(key, marks);
       usedClocks.set(key, marks);
     }
-    for (const [rest, holiday] of retainedRests) preservedHolidayRests.push({ line: row.line, holiday, rest });
-    stats.preserved += preserved + retainedRests.size;
+    stats.preserved += preserved;
     stats.restChanges += restChanges;
     stats.clockChanges += clockChanges;
     stats.people++;
@@ -609,7 +612,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
   }
   if (!collected && issues.length) throw workbookIssuesError({ issues });
   const onlyTraining = acceptedRows.length > 0 && acceptedRows.every(row => row.training?.only);
-  if (onlyTraining) return { input, stats, missing: [...missing.values()], usedClocks, acceptedRows, preservedHolidayRests, markingWarnings, manualClockChoices, onlyTraining };
+  if (onlyTraining) return { input, stats, missing: [...missing.values()], usedClocks, acceptedRows, markingWarnings, manualClockChoices, onlyTraining };
   const importedDates = rows[0]?.dates;
   const transition = isDecember2026Cutover(input);
   const includesLegacyDecember = !isPayrollPeriod(input) && importedDates?.some(isLegacyWorkbookDate);
@@ -631,7 +634,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       : clearsLegacyPrefix || onlyNewPeriod && input.scheduleWorkbookLegacyPrefixOmitted ? true : undefined,
     shifts: [...input.shifts, ...additionalShifts.values()], employees: input.employees.map(person => employees.get(person.registration) ?? person),
     assignments: [...saved.values()], needsRegeneration: false, coverageBasis: undefined });
-  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, preservedHolidayRests, markingWarnings, manualClockChoices, onlyTraining };
+  return { input: { ...next, generationBasis: generationScenarioBasis(next) }, stats, missing: [...missing.values()], usedClocks, acceptedRows, markingWarnings, manualClockChoices, onlyTraining };
 }
 
 export function workbookClockKeys(rows: WorkbookRow[]) {

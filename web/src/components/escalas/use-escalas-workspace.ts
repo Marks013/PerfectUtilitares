@@ -396,6 +396,14 @@ export function useEscalasWorkspace() {
   const teamActions = workspaceTeamActions({
     workspaceId: workspace?.id, canCreate: !dirty && !generated && !recovery,
     canChangeTeam: !generated && !recovery, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice,
+    post, rebaseTarget: () => workspace?.status === "DRAFT" && !dirty && !generated && !recovery ? workspace : null,
+    holidayRestTarget: () => {
+      const target = latestWorkspace.current;
+      return isEscalaAdministrator(latestAccess.current) && target?.canEdit && target.status === "DRAFT"
+        && target.id === workspace?.id && target.revision === workspace.revision && !target.workforce?.needsSync
+        && !latestDirty.current && !generatedReference.current && !generated && !unresolvedRecovery.current
+        && !conflict && saveState === "saved" && !accessLocked.current ? target : null;
+    },
     shiftTarget: () => !mounted.current || sessionRequests.current.signal.aborted || working.current || generatedReference.current
       || unresolvedRecovery.current || latestDirty.current ? null : latestWorkspace.current,
     absenceTarget: () => {
@@ -406,14 +414,6 @@ export function useEscalasWorkspace() {
         && canDisplayEscalaAction(latestAccess.current, "employee.manage", target.input.branchCode) ? target : null;
     },
   });
-
-  function rebaseApproved(approvedPolicyVersionId: string) {
-    if (workspace?.status !== "DRAFT" || dirty || generated || recovery) return;
-    void run("Vinculando configuração aprovada…", async (signal, isCurrent) => {
-      const result = await operationalCommand({ action: "ADMIN_REBASE", id: workspace.id, expectedRevision: workspace.revision, approvedPolicyVersionId }, signal);
-      if (isCurrent()) { acceptWorkspace(result); setNotice("Configuração vinculada em uma nova revisão. Confira os dados e gere outra proposta."); }
-    });
-  }
 
   function upgradeCalendar() {
     const selected = latestWorkspace.current;
@@ -701,7 +701,6 @@ export function useEscalasWorkspace() {
     create,
     ...teamActions,
     replaceImport,
-    rebaseApproved,
     upgradeCalendar,
     save,
     validate,

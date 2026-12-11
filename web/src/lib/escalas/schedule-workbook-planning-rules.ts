@@ -1,12 +1,10 @@
 import { addDays, dayOfWeek } from "./dates";
-import { closedHolidayDates } from "./calendar";
 import { generationScenarioBasis } from "./hours-reference";
 import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "./labor-rules";
-import { regularRestQuality } from "./rest-spacing";
 import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
-import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
+import type { EscalaAssignment, EscalaInput, EscalaShift } from "./types";
 
 export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: ReadonlySet<string>; works: ReadonlySet<string>;
   clocks: ReadonlyMap<string, TurnoClockMarks> }, date: string, untimed: boolean, manual: TurnoClockMarks | undefined) {
@@ -70,48 +68,6 @@ export function clockRangeCanContinue(from: string, to: string, isNeutral: (date
     if (!isNeutral(date) || existing && existing !== original && existing.shiftId !== shiftId) return false;
   }
   return true;
-}
-
-export function retainRestOnClosedHoliday({
-  calendar, person, fullWeeks, importedDates, requestedRests, closedHolidays, fixed, plannedKind, savedDay,
-}: {
-  calendar: EscalaInput; person: EscalaEmployee; fullWeeks: { dates: string[] }[]; importedDates: string[];
-  requestedRests: ReadonlySet<string>; closedHolidays: ReadonlySet<string>; fixed: number[];
-  plannedKind: (date: string) => EscalaAssignment["kind"] | undefined;
-  savedDay: (date: string) => EscalaAssignment | undefined;
-}) {
-  const retained = new Map<string, string>();
-  if (usesFixedWeekendProfile(calendar)
-    || !importedDates.some(date => requestedRests.has(date) && closedHolidays.has(date))) return retained;
-  const imported = new Set(importedDates);
-  const officialClosures = closedHolidayDates(calendar);
-  // A closed holiday cannot replace a regular rest. Retain a unique saved rest
-  // the sheet would displace, but never introduce a new run of three rests.
-  for (const week of fullWeeks) {
-    if (week.dates.some(date => !imported.has(date) || date < person.activeFrom || person.activeUntil && date > person.activeUntil)) continue;
-    const daily = week.dates.map(date => ({ date, kind: plannedKind(date) }));
-    const holidays = daily.filter(day => day.kind === "HOLIDAY");
-    const holiday = holidays[0]?.date;
-    if (!holiday || holidays.length !== 1 || dayOfWeek(holiday) === 6 && officialClosures.has(holiday)
-      || !requestedRests.has(holiday) || !closedHolidays.has(holiday)) continue;
-    if (daily.filter(day => day.kind === "OFF").length !== 1) continue;
-    const work = daily.filter(day => day.kind === "WORK" || day.kind === "DUTY");
-    if (work.length !== 5) continue;
-    const displaced = work.filter(day => savedDay(day.date)?.kind === "OFF");
-    if (displaced.length !== 1) continue;
-    const rest = displaced[0].date;
-    if (!fixed.length && (calendar.restRulesVersion ?? 0) >= 1) {
-      const dates = [-2, -1, 0, 1, 2].map(offset => addDays(rest, offset));
-      const records = dates.flatMap(date => {
-        const prior = savedDay(date), kind = date === rest ? "OFF" : plannedKind(date);
-        return kind ? [prior?.kind === kind ? prior : { employeeId: person.id, date, kind, locked: false }] : [];
-      });
-      const quality = regularRestQuality(calendar, person, records);
-      if ([...quality.longWindows, ...quality.boundaryTriples].some(date => date <= rest && date >= dates[0])) continue;
-    }
-    retained.set(rest, holiday);
-  }
-  return retained;
 }
 
 export function clearImportedLegacyPrefix(saved: Map<string, EscalaAssignment>, importedPeople: ReadonlySet<string>,

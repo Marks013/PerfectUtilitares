@@ -60,6 +60,8 @@ const workspaceCommands = new Map<string, EscalaResourcePolicy>([
     ["canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
   ["UPDATE_ABSENCE", resource("workspace.update-absence", ["workspace.save", "employee.manage"], "workspace",
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
+  ["SET_CLOSED_HOLIDAY_REST", resource("workspace.set-closed-holiday-rest", ["workspace.save", "settings.manage"], "workspace",
+    ["administrator", "canonical-resource", "current-revision", "approved-period-policy", "protected-input-diff", "authorization-recheck"])],
   ["ADMIN_REBASE", resource("workspace.admin-rebase", ["settings.manage", "workspace.save"], "workspace",
     ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck"])],
   ["UPGRADE_CALENDAR", resource("workspace.upgrade-calendar", ["workspace.read", "workspace.save", "workspace.create", "settings.manage"], "workspace",

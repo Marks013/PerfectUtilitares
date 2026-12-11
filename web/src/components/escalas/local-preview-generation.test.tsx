@@ -119,7 +119,7 @@ function model(): ReturnType<typeof useEscalasWorkspace> {
     setPendingOpen: action, update: action, open: action, create: action, createApproved: action, createMonth: action,
     addEmployee: vi.fn(async () => false), removeEmployee: vi.fn(async () => false), changeAbsence: vi.fn(async () => false),
     acceptShiftSwap: vi.fn(() => false), acceptWorkbookImport: vi.fn(() => false), acceptHolidayUpdate: vi.fn(() => false), replaceImport: vi.fn(async () => null),
-    rebaseApproved: action, upgradeCalendar: action, save: action, validate: action,
+    rebaseApproved: action, changeClosedHolidayRest: action, upgradeCalendar: action, save: action, validate: action,
     generate: vi.fn(), canGenerate: true, generationBlockedReason: null, readOnlyDraft: false, applyGenerated: action, undoRoster: vi.fn(async () => false),
     publish: action, discard: action, deleteWorkspace: action, resetKey: 0, cancellable: false,
     cancelLabel: "Cancelar análise", cancelAnalysis: action, dismissProposals: action, canEdit: false,

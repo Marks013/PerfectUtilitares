@@ -3,7 +3,7 @@ import { operationalEscalaInput } from "./eligibility";
 import { EscalaError } from "./errors";
 import type { EscalaAssignment, EscalaInput } from "./types";
 
-type PublishedDay = { date: string; signature: string; scheduled: boolean };
+type PublishedDay = { date: string; signature: string; scheduled: boolean; holidayRestApproved?: true };
 
 export function publishedDayIndex(rawInput: EscalaInput, firstDate: string, lastDate: string) {
   const input = operationalEscalaInput(rawInput);
@@ -22,7 +22,8 @@ export function publishedDayIndex(rawInput: EscalaInput, firstDate: string, last
       if (reservation) return;
       throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Há mais de um vínculo ou registro para a mesma matrícula em ${assignment.date}. Confira a identificação antes de publicar.`);
     }
-    records.set(key, { date: assignment.date, signature, scheduled });
+    records.set(key, { date: assignment.date, signature, scheduled,
+      ...(scheduled && assignment.holidayRestApproved ? { holidayRestApproved: true } : {}) });
   };
   input.assignments.forEach((assignment) => { register(assignment, true); });
   input.employees.forEach((person) => { person.history.forEach((assignment) => { register(assignment, false); }); });

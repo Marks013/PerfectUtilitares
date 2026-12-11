@@ -2,7 +2,8 @@ import { strToU8, zipSync } from "fflate";
 import { escalaDuration } from "./presentation";
 import { ROSTER_STATE_COLORS, rosterStateIndex } from "./roster-colors";
 
-export type SpreadsheetCell = string | number | { value: number; format: "duration" | "decimal" | "date" };
+export type SpreadsheetCell = string | number | { value: number; format: "duration" | "decimal" | "date" }
+  | { value: "F"; format: "holiday-rest" };
 export type Worksheet = {
   name: string; rows: SpreadsheetCell[][]; widths: number[]; grid: boolean; identityColumns: number;
   filterRows?: number;
@@ -25,9 +26,9 @@ const TYPED_STYLES = REPORT_STYLES
     `<xf numFmtId="${numFmtId}" fontId="0" fillId="${fillId}" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>`)).join("")
     + '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>'
     + [0, 3].map(fillId => `<xf numFmtId="166" fontId="0" fillId="${fillId}" borderId="1" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
-const ROSTER_STYLES = TYPED_STYLES.replace('<fills count="7">', '<fills count="14">')
+const ROSTER_STYLES = TYPED_STYLES.replace('<fills count="7">', `<fills count="${7 + ROSTER_STATE_COLORS.length}">`)
   .replace('</fills>', ROSTER_STATE_COLORS.map(color => `<fill><patternFill patternType="solid"><fgColor rgb="FF${color.slice(1)}"/><bgColor indexed="64"/></patternFill></fill>`).join("") + '</fills>')
-  .replace('<cellXfs count="20">', '<cellXfs count="27">')
+  .replace('<cellXfs count="20">', `<cellXfs count="${20 + ROSTER_STATE_COLORS.length}">`)
   .replace('</cellXfs>', ROSTER_STATE_COLORS.map((_, index) => `<xf numFmtId="0" fontId="0" fillId="${7 + index}" borderId="1" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`).join("") + '</cellXfs>');
 
 function column(index: number) {
@@ -50,10 +51,12 @@ export const durationCell = (text: string): SpreadsheetCell => {
   return clock ? { value: (Number(clock[1]) * 60 + Number(clock[2])) / 1440, format: "duration" } : text;
 };
 export const decimalCell = (value: number): SpreadsheetCell => ({ value, format: "decimal" });
+export const approvedHolidayRestCell: SpreadsheetCell = { value: "F", format: "holiday-rest" };
 const spreadsheetValue = (cell: SpreadsheetCell) => typeof cell === "object" ? cell.value : cell;
 const reportPeriod = (value: string) => value.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$3/$2/$1");
 export const spreadsheetText = (cell: SpreadsheetCell): string => typeof cell !== "object" ? String(cell)
-  : cell.format === "duration" ? escalaDuration(Math.round(cell.value * 1440))
+  : cell.format === "holiday-rest" ? cell.value
+    : cell.format === "duration" ? escalaDuration(Math.round(cell.value * 1440))
     : cell.format === "date" ? reportPeriod(new Date((cell.value - 25569) * 86400000).toISOString().slice(0, 10))
       : cell.value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -87,7 +90,8 @@ function sheet({ rows, widths, grid, identityColumns, filterRows = rows.length, 
     return `<row r="${index + 1}" ht="${height}" customHeight="1">${row.map((value, cell) => {
       const raw = spreadsheetValue(value);
       const style = title ? index === 0 || appendixTitle ? 8 : 17 : index === header - 1 || appendixHeader ? dayCell(cell) ? 10 : 1
-        : typeof value === "object" ? (value.format === "duration" ? 11 : value.format === "decimal" ? 13 : 18) + (index % 2 ? 0 : 1)
+        : typeof value === "object" ? value.format === "holiday-rest" ? 20 + rosterStateIndex(value.value, true)
+          : (value.format === "duration" ? 11 : value.format === "decimal" ? 13 : 18) + (index % 2 ? 0 : 1)
           : typeof raw === "number" ? 15 + (index % 2 ? 0 : 1)
             : dayCell(cell) ? 20 + rosterStateIndex(String(value)) : index % 2 ? 2 : 3;
       const text = `<t xml:space="preserve">${xml(raw)}</t>`;

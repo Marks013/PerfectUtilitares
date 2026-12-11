@@ -39,6 +39,8 @@ export function assignmentPresentation(employee: EscalaEmployee, date: string, a
   if (employee.planningEnabled === false) return { code: "X", description: exclusionPresentation(employee).reason };
   if (date < employee.activeFrom || (employee.activeUntil && date > employee.activeUntil)) return { code: "FV", description: "Fora do período de vínculo" };
   if (!assignment) return { code: "NP", description: "Dia não processado: gere a proposta ou selecione um turno, uma folga ou um afastamento" };
+  if (assignment.kind === "HOLIDAY" && assignment.holidayRestApproved)
+    return { code: "F", description: "Folga aceita pelo administrador em feriado fechado", approvedHolidayRest: true as const };
   if (assignment.kind === "HOLIDAY") return assignment.carriedHolidayRest
     ? { code: "FE*", description: "Feriado — loja fechada; coincide com folga mensal herdada" }
     : { code: "FE", description: "Feriado — loja fechada" };
@@ -167,7 +169,8 @@ export function buildEscalaSchedule(raw: EscalaInput, openEndedAbsenceEmployeeId
   const hasMixedWork = restPeople.some(person => person.cells.some(cell => cell.restCode === "T8h" || cell.restCode === "T9h"));
   const legend = referencesOnly ? `${HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}. Nenhum dia de trabalho ou folga foi atribuído.`
     : [ESCALA_LEGEND, hasMixedWork && "T8h = Trabalho de 8h | T9h = Trabalho de 9h",
-      hasCarriedHolidayRest && CARRIED_HOLIDAY_REST_LEGEND].filter(Boolean).join(" | ");
+      hasCarriedHolidayRest && CARRIED_HOLIDAY_REST_LEGEND,
+      restPeople.some(person => person.cells.some(cell => cell.approvedHolidayRest)) && "F laranja: folga aceita em feriado fechado"].filter(Boolean).join(" | ");
   return { dates, codes, people, hoursPeople, restPeople, excluded, legend, calendarLabel, holidayNotes };
 }
 

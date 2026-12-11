@@ -1,0 +1,5 @@
+# Optional App-only runtime override for a revision qualified to read the field.
+services:
+  app:
+    environment:
+      ESCALAS_HOLIDAY_REST_WRITES: ${ESCALAS_HOLIDAY_REST_WRITES:-0}

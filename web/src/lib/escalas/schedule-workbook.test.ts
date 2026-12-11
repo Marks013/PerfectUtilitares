@@ -385,7 +385,7 @@ describe("round trip do XLSX de planejamento", () => {
     expect(plan.missing).toEqual([]);
   });
 
-  it("não preserva folga deslocada pelo Natal quando isso criaria três folgas seguidas", async () => {
+  it("exige decisão individual em F no Natal sem deslocar outras folgas", async () => {
     const target = fixture("02"), source = structuredClone(target);
     const saturday = "2026-12-19", sunday = "2026-12-20", monday = "2026-12-21", holiday = "2026-12-25";
     target.input.restRulesVersion = 3;
@@ -396,13 +396,11 @@ describe("round trip do XLSX de planejamento", () => {
     source.input.assignments = source.input.assignments.map(day => [saturday, sunday, holiday].includes(day.date)
       ? { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false } : day);
     const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "rest")), target.input);
-    const plan = planScheduleWorkbook(target.input, rows, new Map());
-    expect(plan.preservedHolidayRests).toEqual([]);
-    expect(plan.input.assignments.find(day => day.date === monday)?.kind).toBe("WORK");
-    expect(plan.input.assignments.find(day => day.date === holiday)?.kind).toBe("HOLIDAY");
-    const issues = validateEscala(plan.input, { workbookReview: true }).issues.filter(issue => issue.severity === "ERROR");
-    expect(issues).not.toContainEqual(expect.objectContaining({ code: "CONSECUTIVE_REST_LIMIT", date: saturday }));
-    expect(issues).toContainEqual(expect.objectContaining({ code: "FIVE_BY_TWO", date: sunday }));
+    const issues: Parameters<typeof readScheduleWorkbook>[2] = [];
+    const plan = planScheduleWorkbook(target.input, rows, new Map(), false, issues);
+    expect(issues).toEqual([expect.objectContaining({ line: 5, message: expect.stringContaining("Aceitar folga neste feriado") })]);
+    expect(plan.input.assignments.find(day => day.date === monday)?.kind).toBe("OFF");
+    expect(plan.input.assignments.find(day => day.date === holiday)).toMatchObject({ kind: "HOLIDAY" });
   });
 
   it("reúne erros de leitura e de catálogo sem planejar as linhas ilegíveis", async () => {
@@ -425,17 +423,23 @@ describe("round trip do XLSX de planejamento", () => {
     ]);
   });
 
-  it("preserva a folga fixa de Icaraíma quando recai no Natal fechado", async () => {
+  it("reimporta F laranja como a mesma exceção aprovada, sem mudar a folga fixa", async () => {
     const source = fixture("02"), { input } = source;
     const closing = "2026-12-25";
     input.policy.paidHolidayDates = [closing];
     input.employees[0].fixedOffDays = [4];
-    input.assignments = input.assignments.map(day => day.date === closing ? { employeeId: day.employeeId, date: closing, kind: "OFF", locked: false } : day);
+    input.assignments = input.assignments.map(day => day.date === closing
+      ? { employeeId: day.employeeId, date: closing, kind: "HOLIDAY", holidayRestApproved: true, locked: false } : day);
     input.scheduleWorkbookDates = [closing];
-    const rows = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "rest")), input);
+    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
+    const file = unzipSync(bytes);
+    expect(strFromU8(file["xl/worksheets/sheet1.xml"])).toMatch(/<c r="F5" s="27" t="inlineStr"><is><t[^>]*>F<\/t>/);
+    expect(strFromU8(file["xl/styles.xml"])).toContain("FFFDBA74");
+    const rows = await readScheduleWorkbook(bytes, input);
+    expect(rows[0].rests.has(closing)).toBe(true);
     const plan = planScheduleWorkbook(input, rows, new Map());
 
-    expect(plan.input.assignments.find(day => day.date === closing)).toMatchObject({ kind: "HOLIDAY" });
+    expect(plan.input.assignments.find(day => day.date === closing)).toMatchObject({ kind: "HOLIDAY", holidayRestApproved: true });
     expect(plan.input.employees[0].fixedOffDays).toEqual([4]);
     expect(plan.stats.restChanges).toBe(0);
 

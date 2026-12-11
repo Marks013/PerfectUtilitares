@@ -57,6 +57,14 @@ A opção de uma folga de 13 a 19/12/2026 fica desligada por padrão e é salva 
 O migrador da publicação aplica o esquema. Execute a carga inicial somente na
 [primeira instalação com banco novo](../../web/DEPLOY_ORACLE_UBUNTU.md#publicar).
 
+### Corte de Escalas: folga individual em feriado fechado
+
+`ESCALAS_HOLIDAY_REST_WRITES=0` é o padrão. Primeiro promova uma revisão que leia `assignments[].holidayRestApproved` com novas aprovações pausadas. Antes de ativar, qualifique num banco isolado a aprovação, reabertura, exportação e publicação de um rascunho sintético com o campo; com a configuração em `0`, confirme que o alvo de retorno lê os dados, não concede novas exceções e permite retirar uma aprovação. Só então habilite `ESCALAS_HOLIDAY_REST_WRITES=1` na revisão já saudável. Não retorne para imagens que rejeitem o campo depois da primeira gravação.
+
+Para esse segundo passo, inclua `web/ops/escalas-holiday-rest.compose.yml` entre os arquivos Compose da configuração ativa, informe a flag explicitamente e reaplique somente o serviço App, sem reconstrução nem dependências, usando a imagem já validada. O mesmo override com valor `0` pausa novas aprovações sem remover as gravadas. Mantenha o Compose principal e a configuração do Office intactos na implantação emergencial.
+
+Na operação, `F` no feriado fechado solicita conferência; a cor da célula não autoriza nada. O administrador aprova ou retira na célula da Grade de folgas. A decisão vale apenas para aquela pessoa e data, não lança trabalho nem publica automaticamente. Se a data ainda estiver sem marcação, primeiro preencha os feriados da grade.
+
 ### Implantação emergencial sem migração
 
 Use apenas para incidente urgente com autorização explícita do responsável para dispensar a suíte e o recibo. Registre o incidente, o motivo sem dados sensíveis, o SHA integral a implantar e os IDs do App, worker PDF, Solver e sandbox Office. Confirme a distribuição do ambiente e os mounts de produção sem imprimir segredos. Execute o comando abaixo no checkout autorizado e limpo, com a composição de produção carregada, sob o lock exclusivo `/run/lock/server-operations.lock`. O exemplo deve receber o SHA aprovado, não um SHA descoberto implicitamente durante a execução.

@@ -20,7 +20,7 @@ import { isHoursReferenceOnly } from "./hours-reference";
 import { ROSTER_COLOR_LEGEND, rosterPdfColor } from "./roster-colors";
 import { planningWeekLabel } from "./planning-calendar";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
-import { dateCell, decimalCell, durationCell, spreadsheetText, writeWorkbook, type SpreadsheetCell, type Worksheet } from "./export-xlsx-writer";
+import { approvedHolidayRestCell, dateCell, decimalCell, durationCell, spreadsheetText, writeWorkbook, type SpreadsheetCell, type Worksheet } from "./export-xlsx-writer";
 import { trainingDayCode, workbookTraining, workbookTrainingClocks, type TrainingDay, type WorkbookIdentity } from "./export-training";
 
 function reportPeriod(value: string): string {
@@ -38,6 +38,7 @@ function reportLegend(model: ReturnType<typeof buildEscalaPresentation>, grid = 
   const entries = [["T", "Trabalho"], ["T8h", "Trabalho de 8h"], ["T9h", "Trabalho de 9h"], ["F", "Folga"], ["FE", "Feriado, fechado"], ["ENC", "Sem horário fixo"], ["NP", "Não processado"], ["AF", "Afastado"], ["FV", "Fora do vínculo"]];
   return [...entries.filter(([code]) => codes.has(code) || (grid && codes.has(`${code}*`))).map(([code, meaning]) => `${code} = ${meaning}`),
     hasCarriedHolidayRest ? CARRIED_HOLIDAY_REST_LEGEND : "",
+    grid && model.restPeople.some(person => person.cells.some(cell => cell.approvedHolidayRest)) ? "F laranja = folga aceita em feriado fechado" : "",
     model.excluded.length ? "X = Não incluído" : "", ROSTER_COLOR_LEGEND].filter(Boolean).join(". ");
 }
 
@@ -209,7 +210,8 @@ export function exportEscalaXlsx(raw: EscalaWorkspace, mode: EscalaExportMode = 
         ? "ENC — Sem horário fixo" : "Sem trabalho com horário neste período");
     const codes = model.dates.map((date, index) => {
       const day = arrival?.days.get(date);
-      return day ? trainingDayCode[day.kind] : away?.has(date) ? "FV" : cells[index]?.restCode ?? "FV";
+      return day ? trainingDayCode[day.kind] : away?.has(date) ? "FV"
+        : cells[index]?.approvedHolidayRest ? approvedHolidayRestCell : cells[index]?.restCode ?? "FV";
     });
     const row = [employee.sector, employee.registration, employee.name, employee.role, schedule, ...codes];
     // A ordenação das colunas visíveis pode mover a linha sem mover os metadados.
@@ -607,7 +609,7 @@ function renderPdfSection(document: PDFDocument, font: PDFFont, bold: PDFFont, w
     proposed.forEach((line, index) => { write(line, margin, y - names.length * 12 - roles.length * 10 - index * 9, 7); });
     cells.forEach((cell, index) => {
       const x = margin + labelWidth + index * cellWidth;
-      const fill = rgb(...rosterPdfColor(cell.code));
+      const fill = rgb(...rosterPdfColor(cell.code, "approvedHolidayRest" in cell && cell.approvedHolidayRest === true));
       page.drawRectangle({ x, y: y - rowHeight + 12, width: cellWidth, height: rowHeight, color: fill, borderColor: rgb(0.79, 0.83, 0.88), borderWidth: 0.4 });
       const codeSize = cell.restCode.length > 2 ? 7 : 7.5;
       const isRest = cell.code === "F" || cell.code === "F*";

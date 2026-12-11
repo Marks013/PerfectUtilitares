@@ -216,18 +216,13 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   const previewId = createHash("sha256").update(bytes)
     .update(stableEscalaJson([actor.tenantId, actor.userId, actor.moduleSessionId, actor.admin, current.id,
       current.revision, next, plan.stats, [...plan.usedClocks.keys()].map(key => [key, catalog.get(key)]),
-      markingWarnings, plan.preservedHolidayRests, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines,
+      markingWarnings, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines,
       continuityKey])).digest("hex");
   if (command.action === "PREVIEW") {
-    const holidayRestWarnings: ScheduleWorkbookDiagnostics["issues"] = plan.preservedHolidayRests.map(({ line, holiday, rest }) => ({
-      line, source: "DRAFT",
-      message: `A folga de ${rest.split("-").reverse().join("/")} será mantida. A marcação de ${holiday.split("-").reverse().join("/")} permanece como feriado da filial.`,
-    }));
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...absenceNotices,
-      ...(holidayRestWarnings.length ? { holidayRestWarnings: { issues: holidayRestWarnings } } : {}),
       publicationIssues: workbookPublicationIssues(contextualNext, rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);

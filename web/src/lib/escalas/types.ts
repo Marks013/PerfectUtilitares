@@ -16,6 +16,8 @@ export type EscalaAssignment = {
   absenceReason?: EscalaAbsenceReason;
   monthlyCarry?: true;
   carriedHolidayRest?: true;
+  /** Administrative decision for this saved closed holiday only. */
+  holidayRestApproved?: true;
 };
 export type EscalaShift = {
   id: string;

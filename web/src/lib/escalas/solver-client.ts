@@ -32,7 +32,8 @@ type Assignment = EscalaInput["assignments"][number];
 const assignmentKey = (day: Pick<Assignment, "employeeId" | "date">) => `${day.employeeId}\0${day.date}`;
 
 function workerAssignments(days: Assignment[]): Assignment[] {
-  return days.map(({ absenceSource: _absenceSource, absenceReason: _absenceReason, monthlyCarry: _monthlyCarry, carriedHolidayRest: _holidayRest, ...day }) => day);
+  return days.map(({ absenceSource: _absenceSource, absenceReason: _absenceReason, monthlyCarry: _monthlyCarry,
+    carriedHolidayRest: _holidayRest, holidayRestApproved: _approvedHolidayRest, ...day }) => day);
 }
 
 const objectiveName = z.enum(["COVERAGE", "MOVEMENT_COVERAGE", "SUNDAY_COVERAGE", "SUNDAY_PEAK", "CLOSING_COVERAGE", "REST_DISTRIBUTION", "WEEKEND_BALANCE", "SUNDAY_BALANCE", "LEADERSHIP", "REST_SPACING", "UNTIMED_ROTATION", "SATURDAY_BALANCE", "REST_ROTATION", "PEOPLE_CHANGED", "STABILITY", "PREFERENCES", "TIE_BREAK", "SECONDARY_POLISH"]);

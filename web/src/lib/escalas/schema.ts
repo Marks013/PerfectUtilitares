@@ -20,7 +20,7 @@ const assignment = z.strictObject({
   employeeId: identifier, date, kind: z.enum(["WORK", "DUTY", "OFF", "ABSENCE", "HOLIDAY"]),
   shiftId: identifier.optional(), locked: z.boolean().optional(), absenceSource: z.literal("MANUAL").optional(),
   absenceReason: z.enum(escalaAbsenceReasons).optional(),
-  monthlyCarry: z.literal(true).optional(), carriedHolidayRest: z.literal(true).optional(),
+  monthlyCarry: z.literal(true).optional(), carriedHolidayRest: z.literal(true).optional(), holidayRestApproved: z.literal(true).optional(),
 }).superRefine((value, context) => {
   if ((value.kind === "WORK") !== (value.shiftId !== undefined)) {
     context.addIssue({ code: "custom", path: ["shiftId"], message: "Somente trabalho deve ter um turno, e todo trabalho exige turno" });
@@ -36,6 +36,9 @@ const assignment = z.strictObject({
   }
   if (value.monthlyCarry && value.kind === "ABSENCE") {
     context.addIssue({ code: "custom", path: ["monthlyCarry"], message: "Afastamentos não são herdados da escala anterior" });
+  }
+  if (value.holidayRestApproved && value.kind !== "HOLIDAY") {
+    context.addIssue({ code: "custom", path: ["holidayRestApproved"], message: "A exceção individual exige um feriado fechado." });
   }
 });
 

@@ -42,11 +42,18 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const holidayUsesSundayRest = (date: string) => dayOfWeek(date) === 6
     && (officialClosed.has(date) || !closedHolidays.has(date) && isPlanningClosedHoliday(date)
       && (date < input.startDate || date > input.endDate));
+  const approvedHolidayRests = new Set(current.filter(entry => entry.kind === "HOLIDAY" && entry.holidayRestApproved
+    && closedHolidays.has(entry.date)).map(entry => entry.date));
+  // This projection comes only from date-matched published decisions, not from attendance history.
+  for (const entry of [...(person.planningHistory ?? []), ...(person.planningFuture ?? [])]) {
+    if (entry.kind === "HOLIDAY" && entry.holidayRestApproved && (entry.date < input.startDate || entry.date > input.endDate)
+      && byDate.get(entry.date)?.kind === "HOLIDAY") approvedHolidayRests.add(entry.date);
+  }
   const rotationStart = decemberWorkbookRotationStart(input);
-  const isRegularRest = (date: string) => {
+  const isRegularRest = (date: string, usedHolidayRests?: ReadonlySet<string>) => {
     if (rotationStart && date < rotationStart) return false;
     const kind = byDate.get(date)?.kind;
-    return kind === "OFF" || kind === "HOLIDAY" && holidayUsesSundayRest(date);
+    return kind === "OFF" || kind === "HOLIDAY" && (holidayUsesSundayRest(date) || usedHolidayRests?.has(date) === true);
   };
   const closedDates = new Set(input.policy.closedDates);
   const fixedWeekend = usesFixedWeekendProfile(input);
@@ -241,6 +248,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const monthlyPeriod = isMonthlyPlanningPeriod(input);
   const convention = { planningWeekStartsOn: input.planningWeekStartsOn };
   const weeks = planningWeekDates(input);
+  const usedHolidayRests = new Set<string>();
   for (const week of weeks) {
     const start = week[0];
     const activeWeek = week.filter((day) => isActive(person, day));
@@ -338,7 +346,13 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const maxWork = Math.max(0, workCeiling - boundaryWork.length);
     const totalWork = work + (completeBoundary ? boundaryWork.length : 0);
     const totalOff = offs.length + priorOff;
-    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff) || (singleRestAllowed && work === 6 && offs.length === 1);
+    const approvedCoincidences = weeklyEntries.filter(entry => entry && approvedHolidayRests.has(entry.date)
+      && !holidayUsesSundayRest(entry.date)).length;
+    const usedExceptions = totalWork - expectedWork;
+    const usesHolidayRestException = usedExceptions > 0 && usedExceptions <= approvedCoincidences
+      && totalOff === expectedOff - usedExceptions;
+    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff)
+      || usesHolidayRestException || (singleRestAllowed && work === 6 && offs.length === 1);
     const wrongDistribution = !fixedWeekend && enforceRestCount && !validDistribution;
     if (work + savedWork + boundaryWork.length > workCeiling || wrongDistribution) {
       const weekLabel = completeBoundary || firstCutoverWeek
@@ -355,16 +369,29 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
       ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;
     if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
-    if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta, folga semanal nem horas a repor; a ferramenta não calcula folha de pagamento.", start, "WARNING");
-    const regularRests = [...activeWeek, ...(completeBoundary ? boundaryDays : [])].filter(day => {
+    if (closedWeekdays) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal. A ferramenta não calcula folha de pagamento.", start, "WARNING");
+    if (fixedWeekend || person.offPattern !== "CONSECUTIVE") continue;
+    const examinedDays = [...activeWeek, ...(completeBoundary ? boundaryDays : [])];
+    const regularRests = examinedDays.filter(day => {
       const kind = byDate.get(day)?.kind;
       return kind === "OFF" || kind === "HOLIDAY" && holidayUsesSundayRest(day);
     });
-    if (!fixedWeekend && person.offPattern === "CONSECUTIVE" && regularRests.length === 2) {
+    const eligibleCoincidences = usesHolidayRestException ? examinedDays.filter(day => approvedHolidayRests.has(day) && !holidayUsesSundayRest(day)) : [];
+    // Evaluate just the holidays actually needed by this week. A separate
+    // authorization must not turn two unrelated rests into a consecutive pair.
+    const pair = eligibleCoincidences.find(date => (usedExceptions === 1 ? regularRests : eligibleCoincidences)
+      .some(other => addDays(date, 1) === other || addDays(date, -1) === other));
+    const used = pair ? [pair, ...eligibleCoincidences.filter(date => date !== pair)
+      .sort((a, b) => Number(b === addDays(pair, 1) || b === addDays(pair, -1)) - Number(a === addDays(pair, 1) || a === addDays(pair, -1)))]
+      : eligibleCoincidences;
+    const selectedCoincidences = used.slice(0, usesHolidayRestException ? usedExceptions : 0);
+    for (const date of selectedCoincidences) usedHolidayRests.add(date);
+    regularRests.push(...selectedCoincidences);
+    if (regularRests.length === 2) {
       for (const off of regularRests.filter(day => activeWeek.includes(day) && !outsideWorkbook(day))) {
         const before = addDays(off, -1);
         const after = addDays(off, 1);
-        if (isRegularRest(before) || isRegularRest(after) || (reservedOffDates.has(after) && !byDate.has(after))) continue;
+        if (isRegularRest(before, usedHolidayRests) || isRegularRest(after, usedHolidayRests) || (reservedOffDates.has(after) && !byDate.has(after))) continue;
         if ((after > input.endDate && !byDate.has(after)) || (before < input.startDate && !byDate.has(before))) issue("CONSECUTIVE_PENDING", "Folga consecutiva na fronteira depende de outro dia de descanso registrado no período adjacente.", off, "PENDING");
         else issue("CONSECUTIVE_OFF", "Folgas consecutivas obrigatórias não foram respeitadas.", off);
       }
@@ -378,7 +405,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     for (const future of person.planningFuture ?? []) {
       if (future.kind !== "OFF" || future.date !== addDays(input.endDate, 1)) continue;
       const after = addDays(future.date, 1);
-      if (isRegularRest(input.endDate) || isRegularRest(after)) continue;
+      if (isRegularRest(input.endDate, usedHolidayRests) || isRegularRest(after, usedHolidayRests)) continue;
       if (!byDate.has(input.endDate) || !byDate.has(after)) issue("CONSECUTIVE_PENDING", "A primeira folga publicada no próximo período depende de outro descanso adjacente ainda não informado.", future.date, "PENDING");
       else issue("CONSECUTIVE_OFF", "A alteração rompe o par de folgas consecutivas já publicado na fronteira do próximo período.", future.date);
     }
