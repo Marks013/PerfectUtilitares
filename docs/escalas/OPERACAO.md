@@ -22,6 +22,8 @@ Na primeira entrega, a manutenção dessas concessões é administrativa no banc
 
 As sugestões são propostas completas para a filial. Aplicar uma substitui as atribuições da proposta. Alterar jornada, equipe ou outra definição do cenário invalida resultados anteriores e impede baixar um relatório antigo como se pertencesse ao cenário novo. Ajustes manuais de células continuam permitidos e são conferidos sem exigir regeneração apenas por uma alteração de escala. A publicação interna não envia mensagens, não registra ponto e não lança valores na folha.
 
+Em **Administração de Escalas → Filial e planejamento → Excluir planejamento**, somente a administração pode excluir um planejamento, inclusive publicado ou reaberto. Confira a filial, o período e a revisão antes de confirmar: todas as revisões daquele planejamento serão removidas. A proximidade com outro mês não basta para bloquear. Dias compartilhados, histórico usado em outra publicação, vínculos de origem, realocações, horas de feriado registradas e cálculos ativos continuam protegidos. Arquivos já baixados não são cancelados nem alterados.
+
 ### Relatório de 21 a 20
 
 Em **Arquivos → Relatórios**, abra **Relatório de 21 a 20** e selecione o outro planejamento mensal da mesma filial. O painel mostra as duas revisões salvas e as datas do recorte, do dia 21 do mês mais antigo ao dia 20 do seguinte. Um rascunho e uma publicação podem ser combinados, se as revisões estiverem disponíveis para seu acesso.

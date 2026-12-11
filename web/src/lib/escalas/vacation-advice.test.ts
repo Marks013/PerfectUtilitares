@@ -40,9 +40,11 @@ describe("vacation start advice", () => {
     const team = buildTeamVacationAdvice(input, people);
     expect(team).toEqual(people.map(person => ({ employee: person, days: buildVacationAdvice(input, person) })));
     expect(team.map(({ days }) => days.at(-1))).toEqual([
-      { date: "2027-02-28", status: "avoid", reasons: [{ type: "OFF", date: "2027-03-01" }] },
+      { date: "2027-02-28", status: "avoid", reasons: [
+        { type: "SUNDAY_START", date: "2027-02-28" }, { type: "OFF", date: "2027-03-01" },
+      ] },
       { date: "2027-02-28", status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-02-28" }] },
-      { date: "2027-02-28", status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-03-01" }, { type: "UNKNOWN", date: "2027-03-02" }] },
+      { date: "2027-02-28", status: "avoid", reasons: [{ type: "SUNDAY_START", date: "2027-02-28" }] },
     ]);
     expect(team[1].days[1]).toMatchObject({ date: "2027-02-27", status: "avoid", rest: "OFF" });
     expect(input).toEqual(before);
@@ -89,13 +91,13 @@ describe("vacation start advice", () => {
     expect(days[4].reasons).toEqual([{ type: "OFF", date: "2027-02-07" }]);
   });
 
-  it("blocks Saturday as a start even on a worked weekend, without treating a worked Saturday as a weekly rest", () => {
+  it("blocks a worked Saturday or Sunday as a start without treating either day as weekly rest", () => {
     const days = buildVacationAdvice(fixture(), employee);
     expect(days.slice(3, 7)).toEqual([
       { date: "2027-02-04", status: "suggested", reasons: [] },
       { date: "2027-02-05", status: "suggested", reasons: [] },
       { date: "2027-02-06", status: "avoid", reasons: [{ type: "SATURDAY_START", date: "2027-02-06" }] },
-      { date: "2027-02-07", status: "suggested", reasons: [] },
+      { date: "2027-02-07", status: "avoid", reasons: [{ type: "SUNDAY_START", date: "2027-02-07" }] },
     ]);
   });
 
@@ -109,6 +111,12 @@ describe("vacation start advice", () => {
     ]);
     expect(days[12].reasons).toEqual([
       { type: "SATURDAY_START", date: "2027-02-13" }, { type: "HOLIDAY", date: "2027-02-14" },
+    ]);
+    expect(days[6]).toMatchObject({ rest: "OFF", reasons: [
+      { type: "SUNDAY_START", date: "2027-02-07" }, { type: "OFF", date: "2027-02-07" },
+    ] });
+    expect(days[13].reasons).toEqual([
+      { type: "SUNDAY_START", date: "2027-02-14" }, { type: "HOLIDAY", date: "2027-02-14" },
     ]);
   });
 
@@ -155,16 +163,16 @@ describe("vacation start advice", () => {
   });
 
   it("keeps omitted workbook dates and unconfirmed boundary days out of suggestions", () => {
-    const input = fixture();
-    input.scheduleWorkbookDates = ["2027-02-01", "2027-02-03", "2027-02-04", "2027-02-05", "2027-02-28"];
-    const future: EscalaAssignment = { employeeId: employee.id, date: "2027-03-01", kind: "OFF" };
+    const input = fixture([], "2027-03");
+    input.scheduleWorkbookDates = ["2027-03-01", "2027-03-03", "2027-03-04", "2027-03-05", "2027-03-31"];
+    const future: EscalaAssignment = { employeeId: employee.id, date: "2027-04-01", kind: "OFF" };
     input.assignments.push(future);
     const days = buildVacationAdvice(input, employee);
     expect(days.map(day => day.date)).toEqual(input.scheduleWorkbookDates);
-    expect(days[0]).toMatchObject({ status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-02-02" }] });
+    expect(days[0]).toMatchObject({ status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-03-02" }] });
     expect(days[1].status).toBe("suggested");
     expect(days.at(-1)).toMatchObject({
-      status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-03-01" }, { type: "UNKNOWN", date: "2027-03-02" }],
+      status: "unknown", reasons: [{ type: "UNKNOWN", date: "2027-04-01" }, { type: "UNKNOWN", date: "2027-04-02" }],
     });
   });
 
@@ -174,7 +182,11 @@ describe("vacation start advice", () => {
     input.assignments = operationalDates(input).map(date => ({ employeeId: employee.id, date, kind: "DUTY" }));
     const days = buildVacationAdvice(input, employee);
     expect(days[0]).toMatchObject({ date: "2027-01-21", status: "suggested" });
-    expect(days.find(day => day.date === "2027-01-31")).toMatchObject({ status: "suggested" });
+    expect(days.find(day => day.date === "2027-01-29")).toMatchObject({ status: "suggested" });
+    expect(days.find(day => day.date === "2027-01-31")).toMatchObject({
+      status: "avoid", reasons: [{ type: "SUNDAY_START", date: "2027-01-31" }],
+    });
+    expect(days.find(day => day.date === "2027-02-01")).toMatchObject({ status: "suggested" });
     expect(days.at(-1)).toMatchObject({
       date: "2027-02-20", status: "avoid", reasons: [{ type: "SATURDAY_START", date: "2027-02-20" }],
     });
@@ -226,7 +238,7 @@ describe("vacation start advice", () => {
     const input = { ...fixture([], "2099-12"), branchCode: "02", restRulesVersion: 3 as const };
     const days = buildVacationAdvice(input, employee);
     expect(days.find(day => day.date === "2099-12-27")).toMatchObject({
-      status: "avoid", reasons: [{ type: "CLOSURE", date: "2099-12-27" }],
+      status: "avoid", reasons: [{ type: "SUNDAY_START", date: "2099-12-27" }, { type: "CLOSURE", date: "2099-12-27" }],
     });
     expect(days.filter(day => dayOfWeek(day.date) === 6).every(day => day.status === "avoid")).toBe(true);
   });

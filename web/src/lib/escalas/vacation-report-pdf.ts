@@ -7,7 +7,7 @@ import { EscalaError } from "./errors";
 import { sortEmployees } from "./order";
 import { buildEscalaSchedule } from "./presentation";
 import type { EscalaEmployee, EscalaWorkspace } from "./types";
-import { buildTeamVacationAdvice, type VacationAdviceDay } from "./vacation-advice";
+import { buildTeamVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "./vacation-advice";
 
 const width = 595, height = 842, margin = 34, contentWidth = width - margin * 2;
 const textColor = rgb(0.12, 0.18, 0.26);
@@ -18,7 +18,8 @@ const softBlue = rgb(0.93, 0.95, 0.97);
 const green = rgb(0.10, 0.35, 0.25);
 const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 const restrictionLabels = {
-  SATURDAY_START: "início no sábado", OFF: "folga", FIXED_REST: "folga fixa", CLOSURE: "fechamento", HOLIDAY: "feriado", ABSENCE: "afastamento",
+  SATURDAY_START: "início no sábado", SUNDAY_START: "início no domingo", OFF: "folga", FIXED_REST: "folga fixa",
+  CLOSURE: "fechamento", HOLIDAY: "feriado", ABSENCE: "afastamento",
 } as const;
 type PersonAdvice = { employee: EscalaEmployee; days: VacationAdviceDay[] };
 
@@ -121,7 +122,7 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
       }
       y -= 51;
       for (const line of wrap(
-        "Consulta orientativa: considera a data de início e os dois dias seguintes na escala. Não avalia a cobertura da equipe nem aprova férias.",
+        `Consulta orientativa. ${vacationStartRestrictions} Não avalia a cobertura da equipe nem aprova férias.`,
         9, contentWidth,
       )) text(line, 9, regular, muted);
     }

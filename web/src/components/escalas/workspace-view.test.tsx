@@ -157,9 +157,12 @@ describe("Escalas practical accessibility and publication states", () => {
     expect(html).toContain("01/10/2026 a 31/10/2026");
     expect(html).toContain("revisão 4");
     expect(html).toContain("Não pode ser desfeita");
+    expect(html).toContain("publicações anteriores de um rascunho reaberto");
     expect(html).toContain("alterações locais ainda não salvas");
     expect(html).toContain("Manter planejamento");
     expect(onDelete).not.toHaveBeenCalled();
+    expect(renderToStaticMarkup(<DeletePlan workspace={{ ...workspace, status: "PUBLISHED" }} dirty={false} busy={false} onDelete={onDelete} />))
+      .toContain("Excluir esta escala publicada?");
     expect(renderToStaticMarkup(<DeletePlan workspace={{ ...workspace, canEdit: false }} dirty={false} busy={false} onDelete={onDelete} />)).toBe("");
   });
 

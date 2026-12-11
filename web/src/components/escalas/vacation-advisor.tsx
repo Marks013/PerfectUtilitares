@@ -3,7 +3,7 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { dateRange, dayOfWeek, monthBounds, operationalDates } from "@/lib/escalas/dates";
 import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
-import { buildVacationAdvice, type VacationAdviceDay } from "@/lib/escalas/vacation-advice";
+import { buildVacationAdvice, type VacationAdviceDay, vacationStartRestrictions } from "@/lib/escalas/vacation-advice";
 import { buttonClass } from "./controls";
 import styles from "./vacation-advisor.module.css";
 import { displayDate, WEEKDAYS } from "./workspace-model";
@@ -28,6 +28,7 @@ function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string
   const date = displayDate(reason.date);
   switch (reason.type) {
     case "SATURDAY_START": return "As férias não podem começar no sábado.";
+    case "SUNDAY_START": return "As férias não podem começar no domingo.";
     case "OFF": return reason.date === start ? "O início coincide com uma folga." : `Há folga em ${date}, um dos dois dias após o início.`;
     case "FIXED_REST": return `A configuração prevê folga fixa em ${date}. O dia ainda está sem marcação.`;
     case "CLOSURE": return reason.date === start ? "O início coincide com o fechamento da filial." : `A filial fecha em ${date}, um dos dois dias após o início.`;
@@ -89,7 +90,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
       </div>
       <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>Fechar</button>
     </header>
-    <p id={`${id}-description`} className={styles.help}>As férias não podem começar no sábado nem nos dois dias que antecedem uma folga semanal ou feriado. Selecione uma data para ver os motivos. A consulta não avalia a cobertura da equipe nem aprova férias.</p>
+    <p id={`${id}-description`} className={styles.help}>{vacationStartRestrictions} Selecione uma data para ver os motivos. A consulta não avalia a cobertura da equipe nem aprova férias.</p>
 
     <section className={styles.results} aria-labelledby={`${id}-calendar`}>
       <div className={styles.monthNav}>

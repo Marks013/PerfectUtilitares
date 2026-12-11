@@ -91,6 +91,7 @@ describe("vacation advisory PDF", () => {
     expect(text).not.toMatch(/dias de férias|término|ultrapassarem/);
     expect(text).toContain("Rascunho salvo");
     expect(text).toContain("Consulta orientativa");
+    expect(text).toContain("no sábado, no domingo nem nos dois dias");
     expect(text).toContain("Não avalia a cobertura da equipe nem aprova férias.");
     expect(text).toMatch(/1 Com data sugerida 2 Sem sugestão, a conferir 0 Só datas a evitar/);
     const names = ["Caixa", "0007 - Ágata Sintética", "0020 - Zilda Sintética", "Depósito", "0030 - Bianca Sintética"];
@@ -112,8 +113,9 @@ describe("vacation advisory PDF", () => {
     expect(suggestedRow).toContain("Supervisora Início sugerido");
     expect(suggestedRow).toContain(expectedLabeledDates.join(", "));
     expect(suggestedRow).not.toContain("30/01 (sáb)");
-    expect(suggestedRow).toContain("31/01 (dom)");
-    expect(suggestedRow).toMatch(/Evite iniciar em \d+ datas: folga, início no sábado\./);
+    expect(suggestedRow).not.toContain("31/01 (dom)");
+    expect(suggestedRow).toContain("29/01 (sex)");
+    expect(suggestedRow).toMatch(/Evite iniciar em \d+ datas: folga, início no sábado, início no domingo\./);
     expect(text.slice(positions[2] + names[2].length, positions[3])).toMatch(/A conferir \d+ datas a conferir: faltam marcações ou confirmação do vínculo\./);
     expect(text).toContain("faltam marcações ou confirmação do vínculo");
     expect(workspace).toEqual(original);

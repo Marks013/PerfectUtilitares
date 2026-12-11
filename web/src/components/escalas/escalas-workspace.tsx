@@ -701,7 +701,8 @@ export function EscalasWorkspace() {
           <details ref={definitions} id="escala-advanced" tabIndex={-1} className={styles.disclosure}><summary className={styles.disclosureTrigger}>Turnos específicos</summary><Shifts input={input} disabled={!model.canEdit} onChange={model.update} /></details>
         </details>
         <div className={styles.actions}><button type="button" className={buttonClass} disabled={!model.canEdit} onClick={model.validate}>Conferir dados atuais</button><button type="button" className={buttonClass} disabled={!model.dirty || Boolean(model.busy) || model.saveState === "saving"} onClick={model.discard}>Descartar alterações locais</button></div>
-        <DeletePlan workspace={workspace} dirty={model.dirty} busy={Boolean(model.busy)} onDelete={model.deleteWorkspace} />
+        {unrestricted && can("workspace.delete") && <DeletePlan key={`${workspace.id}:${workspace.revision}`}
+          workspace={workspace} dirty={model.dirty} busy={Boolean(model.busy) || model.saveState === "saving"} onDelete={model.deleteWorkspace} />}
       </section>}
     </div>}
   </div>;

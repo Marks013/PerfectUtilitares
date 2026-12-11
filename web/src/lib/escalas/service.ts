@@ -6,12 +6,13 @@ import { branchPermission, EscalaError, requireEscalaPermission, type EscalaActo
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
 import { logSolverRejection } from "./solver-diagnostics";
-import { addDays, operationalDates } from "./dates";
+import { operationalDates } from "./dates";
 import { preserveCalendarSourceContext, sundayCalendarDraft } from "./calendar-upgrade";
 import { hasSplitMonthlyWeek } from "./planning-calendar";
 import { publishedPlanningContext } from "./continuity";
 import { assertPublishedBoundary, assertTrainingWritable, planningContext, preservePublishedContinuity, readPublishedPlanningPeers } from "./planning-context.server";
 import { removeReplacedDraftApprovals } from "./remove-replaced-draft-approvals";
+import { assertNoExternalPlanReferences, assertNoOperationalPlanData, assertPublishedPlanCanBeDeleted } from "./deletion-dependencies.server";
 import { carryWorkforceState, checkWorkforceReady, checkWorkforceWrite, confirmedFpre136EmployeeIds, openEndedAbsenceEmployeeIds, workforceDraftInfo } from "./global-workforce-binding";
 import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
 import { assertTransferredWorkDoesNotOverlap } from "./global-workforce-publication";
@@ -658,26 +659,22 @@ export async function deleteEscala(actor: EscalaActor, id: string, expectedRevis
     const current = await tx.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId } });
     if (!current || current.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a exclusão. Recarregue a lista.");
     await assertCanDeleteTrainingDraft(tx, actor.tenantId, id, expectedRevision);
-    const published = await tx.escalaRevision.findFirst({ where: { tenantId: actor.tenantId, workspaceId: id, status: "PUBLISHED" }, select: { revision: true } });
-    if (published) {
-      requireEscalaPermission(permission, "publish");
-      // Published neighbouring periods may use shared technical days or planning history.
-      // No source IDs were stored in legacy snapshots: fail safely instead of destroying that context.
-      const dependencies = await tx.escalaWorkspace.findMany({ where: {
-        tenantId: actor.tenantId, branchCode: row.branchCode, id: { not: id },
-        startDate: { lte: addDays(row.endDate, 21) }, endDate: { gte: addDays(row.startDate, -21) },
-        revisions: { some: { status: "PUBLISHED", tenantId: actor.tenantId } },
-      }, select: { id: true } });
-      if (dependencies.length) throw new EscalaError(409, "ESCALA_DELETE_DEPENDENCY", "Há planejamentos publicados próximos que podem depender dos dias compartilhados ou do histórico desta filial. Revise essa continuidade antes de excluir; nenhuma revisão foi removida.");
-    }
+    const published = await tx.escalaRevision.findFirst({ where: { tenantId: actor.tenantId, workspaceId: id, status: "PUBLISHED" },
+      orderBy: { revision: "desc" }, select: { revision: true } });
+    if (published) requireEscalaPermission(permission, "publish");
+    await assertNoExternalPlanReferences(tx, current);
     const approvalOrigins = await tx.escalaBranchPolicyVersion.count({ where: { tenantId: actor.tenantId, originWorkspaceId: id } });
     if (approvalOrigins && (!actor.admin || published)) throw new EscalaError(409, "ESCALA_DELETE_DEPENDENCY", "Este histórico de aprovação não pode ser excluído.");
+    await assertNoOperationalPlanData(tx, current);
     if (approvalOrigins) await removeReplacedDraftApprovals(tx, actor.tenantId, current);
+    if (published) await assertPublishedPlanCanBeDeleted(tx, current);
     await preserveLatestEscalaImportedTeamBeforeDelete(tx, actor.tenantId, row.branchCode, id);
     await tx.escalaRevision.deleteMany({ where: { tenantId: actor.tenantId, workspaceId: id } });
     const deleted = await tx.escalaWorkspace.deleteMany({ where: { tenantId: actor.tenantId, id, revision: expectedRevision } });
     if (deleted.count !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O planejamento mudou durante a exclusão. Nenhum dado foi removido.");
-    await tx.auditLog.create({ data: { userId: actor.userId, action: "DELETE", entity: "EscalaWorkspace", entityId: id, metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision: expectedRevision } } });
+    await tx.auditLog.create({ data: { userId: actor.userId, action: "DELETE", entity: "EscalaWorkspace", entityId: id,
+      metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision: expectedRevision,
+        branchCode: current.branchCode, startDate: current.startDate, endDate: current.endDate, lastPublishedRevision: published?.revision ?? null } } });
   }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
   return { deletedId: id };
 }

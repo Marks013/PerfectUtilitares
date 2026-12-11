@@ -79,18 +79,22 @@ describe("vacation consultation", () => {
     expect(html).not.toContain("Baixar PDF da equipe");
   });
 
-  it("explains why a worked Saturday is not a vacation start without marking it as a day off", () => {
+  it.each([
+    ["2026-12-05", "sábado"],
+    ["2026-12-06", "domingo"],
+  ])("explains why worked %s is not a vacation start without marking it as a day off", (date, weekday) => {
     const scenario = fixture();
-    for (const date of ["2026-12-05", "2026-12-06", "2026-12-07"]) {
-      scenario.input.assignments.push({ employeeId: scenario.employee.id, date, kind: "DUTY" });
+    for (const workDate of ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"]) {
+      scenario.input.assignments.push({ employeeId: scenario.employee.id, date: workDate, kind: "DUTY" });
     }
     const render = prepare(scenario);
-    findControl(render(), props => props["data-date"] === "2026-12-05")?.onClick?.();
+    findControl(render(), props => props["data-date"] === date)?.onClick?.();
     const html = renderToStaticMarkup(render());
-    const saturday = html.match(/<button[^>]*data-date="2026-12-05"[^>]*>.*?<\/button>/)?.[0];
-    expect(saturday).toMatch(/data-advice="avoid".*>×<\/span>/);
-    expect(saturday).not.toContain("data-rest");
-    expect(html).toContain("As férias não podem começar no sábado.");
+    const day = html.match(new RegExp(`<button[^>]*data-date="${date}"[^>]*>.*?</button>`))?.[0];
+    expect(day).toMatch(/data-advice="avoid".*>×<\/span>/);
+    expect(day).not.toContain("data-rest");
+    expect(html).toContain("no sábado, no domingo nem nos dois dias");
+    expect(html).toContain(`As férias não podem começar no ${weekday}.`);
   });
 
   it("shows the OFF marking on a holiday while preserving its restriction", () => {
