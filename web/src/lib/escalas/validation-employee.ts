@@ -35,6 +35,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...detail });
   const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
+  const publishedHistory = new Map((person.planningHistory ?? []).map(entry => [entry.date, entry]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
   const closedHolidays = operationalClosedHolidayDates(input);
   const officialClosed = closedHolidayDates(input);
@@ -309,8 +310,18 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
         && !holidayUsesSundayRest(entry.date)).length;
     const closedSundays = weeklyEntries.filter(entry => entry?.kind === "HOLIDAY" && holidayUsesSundayRest(entry.date)).length;
     const firstCutoverWeek = cutover && start === input.startDate;
-    const expectedWork = Math.max(0, (firstCutoverWeek ? 3 : 5) - closedWeekdays), expectedOff = Math.max(0, 2 - closedSundays);
+    const regularWork = Math.max(0, (firstCutoverWeek ? 3 : 5) - closedWeekdays), regularOff = Math.max(0, 2 - closedSundays);
     const absence = weeklyEntries.some((entry) => entry?.kind === "ABSENCE");
+    const priorOff = completeBoundary ? boundaryEntries.filter(entry => entry.kind === "OFF").length : 0;
+    // The new month must not make up days that cannot be recovered from a
+    // published opening week with a closed holiday and excess prior rest.
+    const publishedExtraOff = !input.periodMode && !input.planningCalendarSource && !fixedWeekend && !absence && closedWeekdays > 0 && priorOff > regularOff
+      && boundaryEntries.every(entry => {
+        const published = publishedHistory.get(entry.date);
+        return entry.date < input.startDate && published?.locked === true
+          && published.kind === entry.kind && published.shiftId === entry.shiftId;
+      }) ? priorOff - regularOff : 0;
+    const expectedWork = Math.max(0, regularWork - publishedExtraOff), expectedOff = regularOff + publishedExtraOff;
     const limitedAvailability = active.length < 7 && !completeBoundary || absence;
     const enforceRestCount = wholeActiveWeek && (!limitedAvailability || firstCutoverWeek && active.length === week.length && !absence);
     if (usesMixed42Week(input, person, start)) {
@@ -326,7 +337,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const workCeiling = singleRestAllowed ? 6 : 5;
     const maxWork = Math.max(0, workCeiling - boundaryWork.length);
     const totalWork = work + (completeBoundary ? boundaryWork.length : 0);
-    const totalOff = offs.length + (completeBoundary ? boundaryEntries.filter(entry => entry.kind === "OFF").length : 0);
+    const totalOff = offs.length + priorOff;
     const validDistribution = (totalWork === expectedWork && totalOff === expectedOff) || (singleRestAllowed && work === 6 && offs.length === 1);
     const wrongDistribution = !fixedWeekend && enforceRestCount && !validDistribution;
     if (work + savedWork + boundaryWork.length > workCeiling || wrongDistribution) {

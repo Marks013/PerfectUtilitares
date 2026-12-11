@@ -22,7 +22,7 @@ from model_input import (coverage_advisory_estimate_dates, december_workbook_rot
                          validate_planning_horizon, validate_training_coverage_exclusions)
 from rest_configuration import (add_variable_rest_constraints, effective_rest_input, fixed_weekend_profile,
                                 repeated_variable_pattern, single_rest_december_transition_week)
-from planning_calendar import (is_monthly_planning_period, is_december_cutover, planning_week_end,
+from planning_calendar import (is_civil_month_period, is_monthly_planning_period, is_december_cutover, planning_week_end,
                                planning_week_start, planning_week_starts_on, planning_weeks)
 from optimization import ImprovementContext, RestPresenceCell, Snapshot, improve, improve_sector_presence, remember
 from rest_quality import build_rest_quality, mutable_rest, person_records, visible_month
@@ -503,6 +503,7 @@ def _solve(data, control=None, started=None):
         data = {**data, "demands": [demand for demand in data["demands"] if demand["date"] not in workbook_history]}
     cutover = is_december_cutover(data)
     monthly_period = is_monthly_planning_period(data)
+    unconverted_civil_month = is_civil_month_period(data) and not data.get('planningCalendarSource')
     employees = sorted((p for p in data["employees"] if p.get("planningEnabled") is not False), key=lambda e: e["id"])
     if not 1 <= len(employees) <= 250:
         raise ValueError("model bounds")
@@ -751,8 +752,23 @@ def _solve(data, control=None, started=None):
                     single_rest_days, single_rest_exception = group, 2 - rests
                 else:
                     work_target = max(0, (3 if first_cutover_week else 5) - holiday_workday_reduction)
+                    remaining_rests = max(0, 2 - closed_sundays) - boundary_rests
+                    if (remaining_rests < 0 and holiday_workday_reduction and unconverted_civil_month
+                            and index == 0 and complete_boundary and all(day < dates[0] for day in boundary_days)):
+                        published = {a['date']: a for a in person.get('planningHistory', [])}
+                        confirmed_holiday = bool((holidays_in_group & operational_holidays) - sunday_holidays) or any(
+                            a['kind'] == 'HOLIDAY' and not historical_holiday_uses_sunday_rest(a['date'])
+                            for a in boundary_entries)
+                        if confirmed_holiday and all(
+                                (old := published.get(a['date'])) is not None and old.get('locked') is True
+                                and old['kind'] == a['kind'] and (a['kind'] != 'WORK' or old.get('shiftId') == a.get('shiftId'))
+                                for a in boundary_entries):
+                            # Only a matching publication can settle excess rest
+                            # in the previous month. It consumes work, not new rest.
+                            work_target += remaining_rests
+                            remaining_rests = 0
                     conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target - len(boundary_work)), "DAYS_WORKED")
-                    conflicts.track(model.add(sum(off[pid, d] for d in group) == max(0, 2 - closed_sundays) - boundary_rests), "DAYS_WORKED")
+                    conflicts.track(model.add(sum(off[pid, d] for d in group) == remaining_rests), "DAYS_WORKED")
                 if (complete_week or complete_boundary) and not untimed and not holiday_workday_reduction:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                     == weekly_target - boundary_minutes), "WEEKLY_MINUTES")

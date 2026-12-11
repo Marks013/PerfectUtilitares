@@ -89,6 +89,41 @@ describe("vacation start advice", () => {
     expect(days[4].reasons).toEqual([{ type: "OFF", date: "2027-02-07" }]);
   });
 
+  it("blocks Saturday as a start even on a worked weekend, without treating a worked Saturday as a weekly rest", () => {
+    const days = buildVacationAdvice(fixture(), employee);
+    expect(days.slice(3, 7)).toEqual([
+      { date: "2027-02-04", status: "suggested", reasons: [] },
+      { date: "2027-02-05", status: "suggested", reasons: [] },
+      { date: "2027-02-06", status: "avoid", reasons: [{ type: "SATURDAY_START", date: "2027-02-06" }] },
+      { date: "2027-02-07", status: "suggested", reasons: [] },
+    ]);
+  });
+
+  it("explains both the Saturday restriction and a Sunday holiday or weekly rest", () => {
+    const input = fixture([6]);
+    input.policy.calendarMode = "MANUAL";
+    input.policy.holidayDates = ["2027-02-14"];
+    const days = buildVacationAdvice(input, employee);
+    expect(days[5].reasons).toEqual([
+      { type: "SATURDAY_START", date: "2027-02-06" }, { type: "OFF", date: "2027-02-07" },
+    ]);
+    expect(days[12].reasons).toEqual([
+      { type: "SATURDAY_START", date: "2027-02-13" }, { type: "HOLIDAY", date: "2027-02-14" },
+    ]);
+  });
+
+  it("blocks both days before a confirmed variable rest in the next month", () => {
+    const input = fixture([], "2027-03");
+    const person: EscalaEmployee = { ...employee,
+      planningFuture: [{ employeeId: employee.id, date: "2027-04-01", kind: "OFF" }],
+    };
+    const days = buildVacationAdvice(input, person);
+    expect(days.at(-3)).toMatchObject({ date: "2027-03-29", status: "suggested" });
+    for (const day of days.slice(-2)) {
+      expect(day).toMatchObject({ status: "avoid", reasons: [{ type: "OFF", date: "2027-04-01" }] });
+    }
+  });
+
   it("checks the two days before an open holiday and retains reasons that overlap", () => {
     const input = fixture([5]);
     input.policy.holidayDates = ["2027-02-05"];
@@ -140,11 +175,15 @@ describe("vacation start advice", () => {
     const days = buildVacationAdvice(input, employee);
     expect(days[0]).toMatchObject({ date: "2027-01-21", status: "suggested" });
     expect(days.find(day => day.date === "2027-01-31")).toMatchObject({ status: "suggested" });
-    expect(days.at(-1)).toMatchObject({ date: "2027-02-20", status: "unknown" });
+    expect(days.at(-1)).toMatchObject({
+      date: "2027-02-20", status: "avoid", reasons: [{ type: "SATURDAY_START", date: "2027-02-20" }],
+    });
     const future: EscalaAssignment = { employeeId: employee.id, date: "2027-02-21", kind: "OFF" };
     const confirmed = buildVacationAdvice(input, { ...employee, planningFuture: [future] });
     expect(confirmed.at(-1)).toMatchObject({
-      date: "2027-02-20", status: "avoid", reasons: [{ type: "OFF", date: "2027-02-21" }],
+      date: "2027-02-20", status: "avoid", reasons: [
+        { type: "SATURDAY_START", date: "2027-02-20" }, { type: "OFF", date: "2027-02-21" },
+      ],
     });
   });
 

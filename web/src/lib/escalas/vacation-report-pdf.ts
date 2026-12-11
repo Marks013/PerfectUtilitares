@@ -18,7 +18,7 @@ const softBlue = rgb(0.93, 0.95, 0.97);
 const green = rgb(0.10, 0.35, 0.25);
 const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
 const restrictionLabels = {
-  OFF: "folga", FIXED_REST: "folga fixa", CLOSURE: "fechamento", HOLIDAY: "feriado", ABSENCE: "afastamento",
+  SATURDAY_START: "início no sábado", OFF: "folga", FIXED_REST: "folga fixa", CLOSURE: "fechamento", HOLIDAY: "feriado", ABSENCE: "afastamento",
 } as const;
 type PersonAdvice = { employee: EscalaEmployee; days: VacationAdviceDay[] };
 

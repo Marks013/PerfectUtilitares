@@ -1,11 +1,12 @@
 """Generation preservation regressions for the consolidated production runtime run."""
 import copy
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from model_input import ModelInputError, validate_model_input
 from hints import saturday_rest_forbidden
+from planning_calendar import planning_week_start
 from solver import days_between, retained_disabled_records, solve
 from test_solver import fixture, make_untimed
 
@@ -25,6 +26,136 @@ def complete_baseline(data):
 class GenerationContractsTests(unittest.TestCase):
     def assert_feasible(self, result):
         self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+
+    def published_holiday_boundary(self, mode="DAYS_AND_HOURS", *,
+                                   start="2027-01-01", end="2027-01-31", week_start="SUNDAY"):
+        data = fixture(40, start_date=start)
+        data.update(endDate=end, branchCode="11", planningWeekStartsOn=week_start,
+                    restRulesVersion=3, generationMode=mode)
+        data["policy"].update(validFrom=start, validUntil=end, holidayDates=[start], closedDates=[start],
+                              paidHolidayDates=[start] if start[5:] == "01-01" else [])
+        first = planning_week_start(start, data)
+        last = (date.fromisoformat(start) - timedelta(days=1)).isoformat()
+        prior_days = days_between(first, last)
+        person = data["employees"][0]
+        person["history"] = [a for a in person["history"] if a["date"] < first]
+        person["planningHistory"] = [
+            {"employeeId": "p0", "date": day, "locked": True,
+             **({"kind": "WORK", "shiftId": "day"} if index < len(prior_days) - 3 else {"kind": "OFF"})}
+            for index, day in enumerate(prior_days)
+        ]
+        return data
+
+    def test_month_opening_holiday_accepts_excess_rest_from_published_previous_month(self):
+        for mode in ("DAYS_AND_HOURS", "REST_ONLY", "HOURS_ONLY"):
+            with self.subTest(mode=mode):
+                data = self.published_holiday_boundary(mode)
+                if mode == "HOURS_ONLY":
+                    complete_baseline(data)
+                    january = data["assignments"]
+                    january[0].update(kind="HOLIDAY", locked=True)
+                    del january[0]["shiftId"]
+                    january[1].update(kind="WORK", shiftId="day", locked=True)
+                    # Full Sunday-based weeks retain exactly five workdays.
+                    # The fixture's remaining Saturday/Sunday rests are permitted
+                    # in HOURS_ONLY, which preserves the saved days.
+                before = copy.deepcopy(data)
+                result = solve(data)
+                self.assert_feasible(result)
+                kinds = {a["date"]: a["kind"] for a in result["assignments"]}
+                self.assertEqual(kinds["2027-01-01"], "HOLIDAY")
+                self.assertEqual(kinds["2027-01-02"], "WORK")
+                self.assertEqual(sum(kinds[day] == "WORK" for day in days_between("2027-01-03", "2027-01-09")), 5)
+                if mode == "HOURS_ONLY":
+                    self.assertEqual(result["assignments"], before["assignments"])
+                self.assertEqual(data, before)
+
+    def test_civil_month_opening_with_a_monday_week_and_another_holiday(self):
+        data = self.published_holiday_boundary(start="2027-10-01", end="2027-10-31", week_start="MONDAY")
+        result = solve(data)
+        self.assert_feasible(result)
+        opening = [a["kind"] for a in result["assignments"] if a["date"] <= "2027-10-03"]
+        self.assertEqual(opening, ["HOLIDAY", "WORK", "WORK"])
+
+    def test_month_opening_does_not_replace_an_absence_with_work(self):
+        data = self.published_holiday_boundary()
+        absence = {"employeeId": "p0", "date": "2027-01-02", "kind": "ABSENCE", "locked": True}
+        data["assignments"] = [absence]
+        result = solve(data)
+        self.assert_feasible(result)
+        self.assertIn(absence, result["assignments"])
+
+    def test_opening_boundary_without_a_matching_publication_or_closed_holiday_is_infeasible(self):
+        for condition in ("manual-only", "incomplete-publication", "conflicting-work-shift", "open-holiday", "locked-rest"):
+            with self.subTest(condition=condition):
+                data = self.published_holiday_boundary()
+                person = data["employees"][0]
+                if condition == "manual-only":
+                    person["history"].extend(person.pop("planningHistory"))
+                elif condition == "incomplete-publication":
+                    person["history"].append(person["planningHistory"].pop())
+                elif condition == "conflicting-work-shift":
+                    data["shifts"].append({**data["shifts"][0], "id": "other"})
+                    person["history"].append({**person["planningHistory"][0], "shiftId": "other"})
+                elif condition == "open-holiday":
+                    data["policy"].update(closedDates=[], paidHolidayDates=[])
+                else:
+                    data["assignments"] = [{"employeeId": "p0", "date": "2027-01-02", "kind": "OFF", "locked": True}]
+                self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
+    def test_payroll_opening_boundary_does_not_absorb_excess_rest(self):
+        data = self.published_holiday_boundary(start="2027-05-21", end="2027-06-20", week_start="MONDAY")
+        data["periodMode"] = "PAYROLL_21_20"
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
+    def test_only_a_complete_published_boundary_qualifies_for_the_opening_week(self):
+        for provenance in ("training-draft", "one-unconfirmed-day", "calendar-source"):
+            with self.subTest(provenance=provenance):
+                data = self.published_holiday_boundary()
+                history = data["employees"][0]["planningHistory"]
+                if provenance == "training-draft":
+                    for day in history:
+                        day.pop("locked")
+                elif provenance == "one-unconfirmed-day":
+                    history[0]["locked"] = False
+                else:
+                    data.update(visibleMonth="2027-01", planningCalendarSource={"workspaceId": "source", "revision": 3})
+                validate_model_input(data)
+                result = solve(data)
+                self.assertEqual(result["status"], "INFEASIBLE", result)
+                self.assertTrue(any(item["family"] == "DAYS_WORKED" for item in result["solverDiagnostics"]), result)
+
+    def test_saved_holiday_on_an_open_day_does_not_qualify_for_the_opening_week(self):
+        data = self.published_holiday_boundary()
+        data["policy"].update(closedDates=[], paidHolidayDates=[])
+        data["assignments"] = [{"employeeId": "p0", "date": "2027-01-01", "kind": "HOLIDAY", "locked": True}]
+        validate_model_input(data)
+        result = solve(data)
+        self.assertEqual(result["status"], "INFEASIBLE", result)
+        self.assertTrue(any(item["family"] == "DAYS_WORKED" for item in result["solverDiagnostics"]), result)
+
+    def test_published_holiday_in_previous_month_can_reduce_the_opening_week(self):
+        data = self.published_holiday_boundary()
+        data["policy"].update(holidayDates=[], closedDates=[], paidHolidayDates=[])
+        holiday = data["employees"][0]["planningHistory"][1]
+        holiday["kind"] = "HOLIDAY"
+        del holiday["shiftId"]
+        validate_model_input(data)
+        result = solve(data)
+        self.assert_feasible(result)
+        opening = [a["kind"] for a in result["assignments"] if a["date"] <= "2027-01-02"]
+        self.assertEqual(opening, ["WORK", "WORK"])
+
+    def test_closing_boundary_does_not_absorb_excess_rest_from_next_month(self):
+        data = fixture(40, start_date="2027-06-01")
+        data.update(endDate="2027-06-30", branchCode="11", planningWeekStartsOn="SUNDAY", restRulesVersion=3)
+        data["policy"].update(validFrom=data["startDate"], validUntil=data["endDate"],
+                              holidayDates=["2027-06-29"], closedDates=["2027-06-29"])
+        data["employees"][0]["planningFuture"] = [
+            {"employeeId": "p0", "date": day, "kind": "OFF"}
+            for day in days_between("2027-07-01", "2027-07-03")
+        ]
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
     def test_monthly_split_week_fills_only_the_remainder_on_both_edges(self):
         data = fixture(40, start_date="2027-06-01")

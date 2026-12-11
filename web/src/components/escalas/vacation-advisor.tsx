@@ -27,6 +27,7 @@ const restPresentation = {
 function reasonLabel(reason: VacationAdviceDay["reasons"][number], start: string) {
   const date = displayDate(reason.date);
   switch (reason.type) {
+    case "SATURDAY_START": return "As férias não podem começar no sábado.";
     case "OFF": return reason.date === start ? "O início coincide com uma folga." : `Há folga em ${date}, um dos dois dias após o início.`;
     case "FIXED_REST": return `A configuração prevê folga fixa em ${date}. O dia ainda está sem marcação.`;
     case "CLOSURE": return reason.date === start ? "O início coincide com o fechamento da filial." : `A filial fecha em ${date}, um dos dois dias após o início.`;
@@ -88,7 +89,7 @@ export function VacationAdvisor({ input, employee, initialDate, onClose }: {
       </div>
       <button type="button" className={buttonClass} onClick={() => dialog.current?.close()}>Fechar</button>
     </header>
-    <p id={`${id}-description`} className={styles.help}>A consulta confere a data de início e os dois dias seguintes na escala. Selecione uma data para ver os motivos. A consulta não avalia a cobertura da equipe nem aprova férias.</p>
+    <p id={`${id}-description`} className={styles.help}>As férias não podem começar no sábado nem nos dois dias que antecedem uma folga semanal ou feriado. Selecione uma data para ver os motivos. A consulta não avalia a cobertura da equipe nem aprova férias.</p>
 
     <section className={styles.results} aria-labelledby={`${id}-calendar`}>
       <div className={styles.monthNav}>

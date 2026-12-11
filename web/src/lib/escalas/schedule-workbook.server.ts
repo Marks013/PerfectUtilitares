@@ -190,10 +190,10 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
   // context saved in the draft before the adjacent month was published.
   const split = !plan.onlyTraining && hasSplitMonthlyWeek(current.input);
   const peers = split ? await readPublishedPlanningPeers(actor, current.id, current.input) : [];
-  const contextualNext = split ? publishedPlanningContext(next, peers) : next;
+  const contextualNext = split ? publishedPlanningContext(next, peers, peers) : next;
   const continuityKey = split ? workbookContinuityKey(contextualNext) : null;
   // While AF is unconfirmed, report only conflicts independent of those dates.
-  const conflict = newWorkbookConflict(split ? publishedPlanningContext(configured, peers) : configured,
+  const conflict = newWorkbookConflict(split ? publishedPlanningContext(configured, peers, peers) : configured,
     contextualNext, plan.acceptedRows, issues.length > 0, complete ? [] : pending);
   if (issues.length) throw workbookIssuesError({ issues: [...issues, ...(conflict?.details.issues ?? [])] });
   if (conflict) throw conflict;
@@ -244,8 +244,11 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       ...(localAbsences ? { localAbsences } : {}),
       bind: async (tx, candidate) => {
         await requireCurrentMunicipalHolidays(actor.tenantId, candidate, tx, dates);
-        if (split && workbookContinuityKey(publishedPlanningContext(next, await readPublishedPlanningPeers(actor, current.id, current.input, tx))) !== continuityKey) {
-          throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "O planejamento do mês vizinho mudou. Confira a planilha novamente.");
+        if (split) {
+          const currentPeers = await readPublishedPlanningPeers(actor, current.id, current.input, tx);
+          if (workbookContinuityKey(publishedPlanningContext(next, currentPeers, currentPeers)) !== continuityKey) {
+            throw new EscalaError(409, "ESCALA_WORKBOOK_STALE", "O planejamento do mês vizinho mudou. Confira a planilha novamente.");
+          }
         }
         await lockGlobalTurnoCatalog(tx);
         const codes = new Map<string, number>();

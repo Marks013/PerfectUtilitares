@@ -7,7 +7,7 @@ import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 export type VacationAdviceDay = {
   date: string;
   status: "suggested" | "avoid" | "unknown";
-  reasons: { type: "OFF" | "FIXED_REST" | "CLOSURE" | "HOLIDAY" | "ABSENCE" | "UNKNOWN"; date: string }[];
+  reasons: { type: "SATURDAY_START" | "OFF" | "FIXED_REST" | "CLOSURE" | "HOLIDAY" | "ABSENCE" | "UNKNOWN"; date: string }[];
   rest?: "OFF" | "FIXED_REST" | "CARRIED_OPEN_HOLIDAY_REST" | "CARRIED_CLOSED_HOLIDAY_REST";
 };
 
@@ -59,6 +59,7 @@ function adviceForEmployee({ dates, endDate, nextBoundary, holidays, closures, f
 
     let rest: VacationAdviceDay["rest"];
     const reasons: VacationAdviceDay["reasons"] = [];
+    if (dayOfWeek(date) === 5) reasons.push({ type: "SATURDAY_START", date });
     for (let offset = 0; offset <= 2; offset++) {
       const checkedDate = addDays(date, offset);
       const assignment = inEmployment(checkedDate) ? future.get(checkedDate) ?? assignments?.get(checkedDate) : undefined;

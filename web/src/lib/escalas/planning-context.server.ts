@@ -73,7 +73,7 @@ export async function planningContext(actor: EscalaActor, id: string, input: Esc
   const published = await readPublishedPlanningPeers(actor, id, input, db);
   const training = await trainingContinuityPeers(db, actor.tenantId, id, input);
   const contextual = preserveCalendarSourceContext(input,
-    preservePublishedDays(publishedPlanningContext(input, [...published, ...training]), [...published, ...training]));
+    preservePublishedDays(publishedPlanningContext(input, [...published, ...training], published), [...published, ...training]));
   await assertTrainingBoundary(db, actor.tenantId, id, contextual, [...published, ...training]);
   return contextual;
 }
@@ -121,13 +121,13 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
     }
   }
   const peersWithTraining = [...published, ...await trainingContinuityPeers(tx, actor.tenantId, id, input)];
-  const contextual = preserveCalendarSourceContext(input, publishedPlanningContext(input, peersWithTraining));
+  const contextual = preserveCalendarSourceContext(input, publishedPlanningContext(input, peersWithTraining, published));
   await assertTrainingBoundary(tx, actor.tenantId, id, contextual, peersWithTraining);
   assertPublishedBoundary(contextual, input);
   for (const peer of published) {
     if (peer.startDate > input.startDate) {
       const earlier = published.filter((other) => other !== peer);
-      assertPublishedBoundary(publishedPlanningContext(peer, [...earlier, input]), publishedPlanningContext(peer, earlier));
+      assertPublishedBoundary(publishedPlanningContext(peer, [...earlier, input], earlier), publishedPlanningContext(peer, earlier, earlier));
     }
   }
   return contextual;

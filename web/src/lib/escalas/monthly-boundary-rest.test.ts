@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
+import { publishedPlanningContext } from "./continuity";
 import { addDays } from "./dates";
 import { requiredMonthlyBoundaryRests, withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
 import type { EscalaAssignment } from "./types";
@@ -62,6 +63,77 @@ describe("opening a month after five confirmed work days in its first week", () 
 });
 
 describe("the same 5×2 week on either side of a monthly boundary", () => {
+  function openingWithExcessPublishedRest(branch: string, month: string) {
+    const input = fixture(branch, month);
+    input.policy.calendarMode = "MANUAL";
+    input.policy.holidayDates = [input.startDate];
+    input.policy.closedDates = [input.startDate];
+    if (month === "2027-01") input.policy.paidHolidayDates = [input.startDate];
+    const person = input.employees[0];
+    Object.assign(person, { activeFrom: "2020-01-01", name: "Pessoa teste", sector: "Loja", role: "Encarregado", scheduleMode: "UNTIMED", shiftIds: [] });
+    for (const [index, day] of (person.planningHistory ?? []).entries()) {
+      day.locked = true;
+      if (index % 2 === 0) day.kind = "OFF";
+    }
+    input.assignments = [
+      { employeeId: person.id, date: input.startDate, kind: "HOLIDAY" },
+      { employeeId: person.id, date: addDays(input.startDate, 1), kind: "DUTY" },
+    ];
+    const openingIssues = (code: string) => {
+      const { issues } = validateEscala(input);
+      expect(issues.some(issue => issue.code === "INPUT_INVALID")).toBe(false);
+      return issues.filter(issue => issue.code === code && issue.date === input.startDate);
+    };
+    return { input, person, openingIssues };
+  }
+
+  it.each([["06", "2027-01"], ["11", "2027-10"]])("preserves published excess rest before a closed holiday in %s (%s)", (branch, month) => {
+    const { input, openingIssues } = openingWithExcessPublishedRest(branch, month);
+    const before = structuredClone(input);
+    expect(openingIssues("FIVE_BY_TWO")).toEqual([]);
+    expect(openingIssues("HOLIDAY_WEEK")).toHaveLength(1);
+    expect(input).toEqual(before);
+    input.assignments[1].kind = "OFF";
+    expect(openingIssues("FIVE_BY_TWO")).toEqual([expect.objectContaining({
+      message: expect.stringContaining("são previstos 3 dias de trabalho e 3 folgas regulares"),
+    })]);
+  });
+
+  it("certifies actual marks from a published revision, not lock flags from a draft training peer", () => {
+    const { input, person } = openingWithExcessPublishedRest("06", "2027-01");
+    const prior = newInput("06", "Filial teste", "2026-12", 42);
+    prior.employees = [{ ...person, planningHistory: undefined }];
+    prior.assignments = person.planningHistory ?? [];
+    const withDraftPeer = publishedPlanningContext(input, [prior]);
+    const withPublishedPeer = publishedPlanningContext(input, [prior, structuredClone(prior)], [prior]);
+    const issues = (context: typeof input) => validateEscala(context).issues.filter(issue => issue.code === "FIVE_BY_TWO");
+    expect(withDraftPeer.employees[0].planningHistory?.every(day => day.locked !== true)).toBe(true);
+    expect(issues(withDraftPeer)).toHaveLength(1);
+    expect(withPublishedPeer.employees[0].planningHistory?.every(day => day.locked === true)).toBe(true);
+    expect(issues(withPublishedPeer)).toEqual([]);
+  });
+
+  it.each(["only-manual-history", "unconfirmed-history", "unlocked-planning-history", "conflicting-history", "no-holiday"] as const)(
+    "retains normal weekly distribution with %s", scenario => {
+      const { input, person, openingIssues } = openingWithExcessPublishedRest("06", "2027-01");
+      const previous = person.planningHistory ?? [];
+      if (scenario !== "no-holiday") person.history = structuredClone(previous);
+      if (scenario === "only-manual-history") person.planningHistory = [];
+      if (scenario === "unconfirmed-history") person.planningHistory = previous.slice(1);
+      if (scenario === "unlocked-planning-history") person.planningHistory = previous.map(day => ({ ...day, locked: false }));
+      if (scenario === "conflicting-history") {
+        // Keep three OFFs while contradicting the published dates.
+        person.history[0].kind = "DUTY";
+        person.history[1].kind = "OFF";
+      }
+      if (scenario === "no-holiday") {
+        input.policy.holidayDates = input.policy.closedDates = input.policy.paidHolidayDates = [];
+        input.assignments[0].kind = "DUTY";
+      }
+      expect(openingIssues("FIVE_BY_TWO")).toHaveLength(1);
+    },
+  );
+
   it.each([
     { first: "2027-05-30", last: "2027-06-05", outside: ["2027-05-30", "2027-05-31"] },
     { first: "2027-06-27", last: "2027-07-03", outside: ["2027-07-01", "2027-07-02", "2027-07-03"] },

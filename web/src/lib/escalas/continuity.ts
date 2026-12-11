@@ -3,7 +3,8 @@ import { canonicalBranchCode } from "./branch-code";
 import { createHash } from "node:crypto";
 import { EscalaError } from "./errors";
 import { fixedBoundaryReservations } from "./boundary";
-import { addDays, workbookOptionalHistoryDates } from "./dates";
+import { addDays, operationalDates, workbookOptionalHistoryDates } from "./dates";
+import { isCivilMonthPeriod, planningWeekStart } from "./planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 
 function active(person: EscalaEmployee, date: string) {
@@ -31,10 +32,17 @@ function indexPublishedPeer(peer: EscalaInput, firstDate: string, lastDate: stri
 }
 
 /** Published plans provide planning context only; actual attendance always remains separate. */
-export function publishedPlanningContext(input: EscalaInput, published: EscalaInput[]): EscalaInput {
+export function publishedPlanningContext(input: EscalaInput, published: EscalaInput[],
+  confirmedPublications: readonly EscalaInput[] = []): EscalaInput {
   const firstDate = addDays(input.startDate, -21);
   const lastDate = addDays(input.endDate, 21);
-  const peers = published.map(peer => indexPublishedPeer(peer, firstDate, lastDate));
+  const opening = confirmedPublications.length && isCivilMonthPeriod(input) && !input.planningCalendarSource
+    ? planningWeekStart(input.startDate, { planningWeekStartsOn: input.planningWeekStartsOn }) : input.startDate;
+  const trusted = new Set(confirmedPublications);
+  const peers = published.map(peer => {
+    const actualDates = new Set(trusted.has(peer) ? operationalDates(peer).filter(day => day >= opening && day < input.startDate) : []);
+    return { ...indexPublishedPeer(peer, firstDate, lastDate), confirmedOpening: new Set(peer.assignments.filter(day => actualDates.has(day.date))) };
+  });
   const branchCode = canonicalBranchCode(input.branchCode);
   const referenced = new Set([...input.assignments, ...input.employees.flatMap((person) => person.history)].flatMap((item) => item.shiftId ? [item.shiftId] : []));
   for (const person of input.employees) {
@@ -73,7 +81,11 @@ export function publishedPlanningContext(input: EscalaInput, published: EscalaIn
           if (!existing) copied.set(shiftId, { id: shiftId, name: "Horário de proposta publicada", segments: sourceShift.segments.map((segment) => ({ ...segment })) });
           bySegments.set(segments, shiftId);
         }
-        records.set(assignment.date, { employeeId: person.id, date: assignment.date, kind: assignment.kind, ...(shiftId ? { shiftId } : {}) });
+        // Same-day draft training commitments may complete the history, but only
+        // a real mark from a publication proves the previous slice is settled.
+        const certified = peer.confirmedOpening.has(assignment) || records.get(assignment.date)?.locked === true;
+        records.set(assignment.date, { employeeId: person.id, date: assignment.date, kind: assignment.kind,
+          ...(shiftId ? { shiftId } : {}), ...(certified ? { locked: true as const } : {}) });
       }
     }
     const sorted = [...records.values()].sort((a, b) => a.date.localeCompare(b.date));

@@ -346,7 +346,8 @@ export async function validateEscalaOperational(actor: EscalaActor, id: string, 
   if (current.status === "DRAFT" && hasSplitMonthlyWeek(saved)
     && prepared.branchCode === saved.branchCode && prepared.startDate === saved.startDate && prepared.endDate === saved.endDate
     && prepared.planningWeekStartsOn === saved.planningWeekStartsOn && prepared.periodMode === saved.periodMode) {
-    return validateSavedEscala(publishedPlanningContext(prepared, await readPublishedPlanningPeers(actor, id, saved)));
+    const peers = await readPublishedPlanningPeers(actor, id, saved);
+    return validateSavedEscala(publishedPlanningContext(prepared, peers, peers));
   }
   return validateSavedEscala(prepared);
 }
@@ -560,8 +561,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
         // An adjacent publication can change without altering the draft's
         // signed revision. Recheck the week under the same tenant write lock.
         const peers = await readPublishedPlanningPeers(actor, id, input, tx);
-        assertPublishedBoundary(publishedPlanningContext(materializeManualShiftOverrides(input), peers),
-          publishedPlanningContext(materializeManualShiftOverrides(current.input), peers));
+        assertPublishedBoundary(publishedPlanningContext(materializeManualShiftOverrides(input), peers, peers),
+          publishedPlanningContext(materializeManualShiftOverrides(current.input), peers, peers));
       }
     }
     if ((publish && current.status !== "PUBLISHED") || options.proposalProof || options.rebaseId) await requireCurrentMunicipalHolidays(actor.tenantId, input, tx);
