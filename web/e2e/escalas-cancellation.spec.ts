@@ -41,11 +41,8 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
   let operationId: string | undefined;
   try {
     await page.goto("/escala");
-    await selectEscalasWorkspace(page, created);
-    await openEscalasArea(page, "generate");
     const started = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "START_GENERATION");
-    await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
-    const registration = await started;
+    const [registration] = await Promise.all([started, selectEscalasWorkspace(page, created)]);
     expect(registration.status()).toBe(201);
     operationId = (await registration.json()).operationId;
     expect(operationId).toBeTruthy();
@@ -68,6 +65,7 @@ test("cancels a real generation, preserves the saved roster and allows a new cal
     expect(unchanged).toEqual(await identity.json());
     expect(unchanged.revision).toBe(created.revision);
     expect(unchanged.input.assignments).toEqual(created.input.assignments);
+    await openEscalasArea(page, "generate");
     const completed = page.waitForResponse(result => result.url().endsWith("/api/escalas") && result.request().method() === "POST" && result.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
     await page.getByRole("button", { name: "Gerar escala e horários", exact: true }).click();
     const calculation = await completed;

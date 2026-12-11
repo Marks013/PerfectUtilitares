@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { applyReplacement, downloadBytes, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import { parse } from "csv-parse/sync";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
@@ -199,6 +199,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   expect((await page.request.get("/api/escalas/export?id=" + stale.id + "&revision=" + stale.revision + "&format=xlsx")).status()).toBe(409);
   await page.reload();
   await selectEscalasWorkspace(page, created);
+  await discardOpeningPreview(page);
   const exportedDraft = await prepareBasicExport(page, stale, "PDF", { draftForReview: true });
   const draftLink = page.getByRole("link", { name: "Baixar PDF do rascunho", exact: true });
   await expect(draftLink).toBeVisible();

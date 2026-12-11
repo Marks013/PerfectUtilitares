@@ -185,6 +185,23 @@ function januaryBig() {
   return saved;
 }
 
+it("keeps the automatic opening preview separate from a manually requested proposal", async () => {
+  const saved = januaryBig();
+  saved.input.needsRegeneration = true;
+  await open(saved.id);
+  expect(current.generated?.automatic).toBe(true);
+  expect(current.generated?.candidateReceipt?.workspaceId).toBe(saved.id);
+  expect(generations()).toHaveLength(1);
+  expect(calls.some(({ action }) => action === "APPLY_PROPOSAL" || action === "SAVE")).toBe(false);
+
+  current.dismissProposals(); await settle();
+  expect(current.generated).toBeNull();
+  await generate();
+  expect(current.generated?.automatic).toBeUndefined();
+  expect(current.generated?.candidateReceipt?.workspaceId).toBe(saved.id);
+  expect(generations()).toHaveLength(2);
+});
+
 it("opens the exact saved branch and period after a duplicate create response", async () => {
   const saved = januaryBig();
   const near = { ...saved, id: "near", input: { ...saved.input, startDate: "2026-12-27" } };

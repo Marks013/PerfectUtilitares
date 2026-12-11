@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, ownedAccountScope } from "./escalas-access-fixtures";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
@@ -14,6 +14,7 @@ const previousPayroll = { report: "FPRE136" as const, code: "0026", description:
   weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" };
 
 async function openIntegrationFiles(page: Page) {
+  await discardOpeningPreview(page);
   const company = page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true });
   await revealEscalasControl(company);
   await company.click();

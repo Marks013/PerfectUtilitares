@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { APIResponse, Browser, BrowserContextOptions, Download, Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, revealEscalasControl } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, revealEscalasControl } from "./escalas-selection";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { ImportSyncApplyResult, ImportSyncPreview, ImportSyncPurpose } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaAdministrationView, EscalaApprovedPolicyView, EscalaOperatorAdminHttpCommand, EscalaOperatorView, EscalaPolicyCommand } from "../src/lib/escalas/access-contracts";
@@ -256,6 +256,7 @@ export function isImportResponse(response: Response, action: "PREVIEW_REPLACE" |
 }
 
 export async function importPanel(page: Page, purpose: ImportSyncPurpose): Promise<Locator> {
+  await discardOpeningPreview(page);
   await openEscalasArea(page, "team");
   const summary = page.locator("summary").filter({ hasText: purpose === "EMPLOYEES" ? /^Importar e substituir equipe$/ : /^Importar e substituir afastamentos$/ });
   await revealEscalasControl(summary);

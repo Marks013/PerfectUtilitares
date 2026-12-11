@@ -8,6 +8,7 @@ export type GeneratedProposal = EscalaCandidateResponse & {
   proposalInput: EscalaInput;
   validation: EscalaValidation;
   proposalProof?: string;
+  automatic?: boolean;
 };
 
 /** Save explicitly selected hours before solving the exact returned revision. */

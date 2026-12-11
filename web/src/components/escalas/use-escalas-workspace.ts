@@ -266,7 +266,7 @@ export function useEscalasWorkspace() {
       onSaved: acceptWorkspace,
       onPreview: saved => {
         automaticPreviews.current.set(saved.id, saved.revision);
-        return previewSaved(saved, signal, isCurrent);
+        return previewSaved(saved, signal, isCurrent, null, true);
       },
       setNotice,
     });
@@ -477,7 +477,7 @@ export function useEscalasWorkspace() {
       && Boolean(latestInput.current && sameDraft(latestInput.current, value.input));
   }
 
-  async function previewSaved(saved: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean, previous?: StoredPreview | null) {
+  async function previewSaved(saved: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean, previous: StoredPreview | null, automatic = false) {
     const epoch = selectionEpoch.current;
     const operation = new GenerationOperation(post);
     generationOperation.current = operation;
@@ -486,7 +486,8 @@ export function useEscalasWorkspace() {
       sameContext: samePreviewContext, previous, post, operation,
       onSolving: () => setBusy(saved.input.generationMode === "HOURS_ONLY" ? "Conferindo os horários da filial…" : "Gerando a prévia de folgas e conferindo a cobertura…"),
       onCandidate: (candidate, restored) => {
-        generatedReference.current = candidate; setGenerated(candidate.proposal);
+        const next = automatic && !restored ? { ...candidate, proposal: { ...candidate.proposal, automatic: true } } : candidate;
+        generatedReference.current = next; setGenerated(next.proposal);
         if (!restored) setNotice(generationSuccessNotice(candidate.proposal, saved.canEdit && (["workspace.save", "schedule.apply"] as const).every(action =>
           canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))));
       },

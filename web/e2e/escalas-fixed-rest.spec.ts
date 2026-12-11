@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 
@@ -19,6 +19,7 @@ test("two personal fixed-rest controls save independently and retain disabled we
   async function openEditor() {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, workspace);
+    await discardOpeningPreview(page);
     await openEscalasArea(page, "team");
     const restrictions = page.locator("#escala-team-restrictions");
     if (await restrictions.getAttribute("open") === null) await restrictions.locator(":scope > summary").click();

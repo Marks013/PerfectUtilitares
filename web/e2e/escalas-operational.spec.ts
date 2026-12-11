@@ -2,9 +2,9 @@ import { expect, test } from "./fixtures";
 import { unzipSync, strFromU8 } from "fflate";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 
 async function openWorkspace(page: Page, workspace: EscalaWorkspace) {
   await page.goto("/escala");
@@ -32,6 +32,17 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
   const response = await page.request.post("/api/escalas", {headers:{origin},data:{action:"CREATE",input}});
   expect(response.status()).toBe(201);
   let workspace: EscalaWorkspace = await response.json();
+  const endpoint = "**/api/escalas";
+  const revisionId = workspace.id;
+  let releasePreview = () => {};
+  const conferenceOpened = new Promise<void>((resolve) => { releasePreview = resolve; });
+  const holdPreview = async (route: Route) => {
+    const request = route.request();
+    const body = request.method() === "POST" ? request.postDataJSON() : null;
+    if (body?.action === "GENERATE" && body.id === revisionId) await conferenceOpened;
+    await route.continue();
+  };
+  await page.route(endpoint, holdPreview);
   try {
     await openWorkspace(page, workspace);
     await openEscalasArea(page, "roster");
@@ -40,8 +51,12 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
     await expect(grade).not.toContainText("Pessoa fora da proposta");
     await expect(grade).toContainText("09:36-14:00 / 16:00-20:00");
     await openEscalasArea(page, "review");
+    releasePreview();
+    await expect(page.getByRole("region", { name: "Prévia automática do planejamento", exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(page.locator("#escala-area-review")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Conferência da escala", exact: true })).toBeVisible();
+    await discardOpeningPreview(page);
+    await page.unroute(endpoint, holdPreview);
     await openEscalasArea(page, "files");
     await expect(page.locator("#escala-area-files")).toBeVisible();
     await openEscalasArea(page, "coverage");
@@ -115,6 +130,8 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
     }
     expect((await page.request.get("/api/escalas?id="+workspace.id).then(r=>r.json())).input).toEqual(workspace.input);
   } finally {
+    releasePreview();
+    await page.unroute(endpoint, holdPreview);
     workspace=await page.request.get("/api/escalas?id="+workspace.id).then(r=>r.json());
     expect((await page.request.delete("/api/escalas",{headers:{origin},data:{workspaceId:workspace.id,expectedRevision:workspace.revision}})).status()).toBe(200);
   }
@@ -136,6 +153,7 @@ test("short-journey pause flexibility requires an explicit scenario choice, surv
     await pauseShortcut.click();
     const toggle=page.getByRole("checkbox",{name:"Simular jornada de mais de 4h até 6h sem pausa de 15 minutos",exact:true});
     await expect(toggle).toBeVisible();
+    await expect(toggle).toBeEnabled({ timeout: 60_000 });
     await expect(toggle).not.toBeChecked();
     const saving=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/escalas")&&r.request().postDataJSON()?.action==="SAVE");
     await toggle.check();

@@ -336,6 +336,7 @@ test("a delayed real PREVIEW from the previous plan cannot confirm or modify the
   let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
   let captured!: () => void; const received = new Promise<void>(resolve => { captured = resolve; });
   try {
+    await page.goto("/escala");
     await selectEscalasWorkspace(page, previous);
     const panel = await importPanel(page, "EMPLOYEES");
     await panel.getByLabel("Arquivo de equipe CSV ou XLSX", { exact: true }).setInputFiles({ name: "equipe.csv", mimeType: "text/csv", buffer: employeeCsv(["0002", "0003"]) });

@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { PDFDocument } from "pdf-lib";
@@ -10,6 +10,7 @@ import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 async function openOperationalReports(page: Page) {
+  await discardOpeningPreview(page);
   await openEscalasArea(page, "files");
   const reports = page.locator("#escala-area-files").getByRole("region", { name: "Relatórios e gráficos PDF", exact: true });
   await expect(reports).toBeVisible();

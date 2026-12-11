@@ -36,6 +36,7 @@ test("guided controls, hours ordering, ENC and apprentice exclusion work in the 
     await pauseShortcut.click();
     const pause = page.getByLabel("Simular jornada de mais de 4h até 6h sem pausa de 15 minutos", { exact: true });
     await expect(pause).toBeVisible();
+    await expect(pause).toBeEnabled({ timeout: 60_000 });
     await pause.check();
     await pause.uncheck();
     await openEscalasArea(page, "generate");

@@ -82,6 +82,13 @@ export async function openPlanningPicker(page: Page) {
   if (await existing.count() && await existing.isVisible() && await existing.getAttribute("aria-pressed") !== "true") await existing.click();
 }
 
+/** Mutating tests leave the uncommitted opening preview before exercising saved data. */
+export async function discardOpeningPreview(page: Page) {
+  await expect(page.locator('[role="status"][aria-busy="true"]')).toHaveCount(0, { timeout: 60_000 });
+  const discard = page.getByRole("button", { name: "Descartar sugestão", exact: true });
+  if (await discard.isVisible()) await discard.click();
+}
+
 /** Open actual disclosure controls, from the outermost group to the requested control. */
 export async function revealEscalasControl(control: Locator) {
   await control.waitFor({ state: "attached" });

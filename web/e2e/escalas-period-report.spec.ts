@@ -1,6 +1,6 @@
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
@@ -39,6 +39,7 @@ test("downloads one sector-paginated ENC PDF for two saved drafts", async ({ pag
     }
     await page.goto("/escala");
     await selectEscalasWorkspace(page, sources[0]);
+    await discardOpeningPreview(page);
     await openEscalasArea(page, "files");
     const panel = page.locator("#escala-area-files details").filter({
       has: page.getByText("Relatório de 21 a 20", { exact: true }),
@@ -134,6 +135,7 @@ test("records distinct ENC and ordinary holiday hours without changing the saved
   try {
     await page.goto("/escala");
     await selectEscalasWorkspace(page, source);
+    await discardOpeningPreview(page);
     await openEscalasArea(page, "roster");
     await page.getByRole("button", { name: /Encarregada de teste, 01\/01\/2027: feriado fechado.*Lançar trabalho no feriado · ENC/ }).click();
     const form = page.getByRole("region", { name: "Trabalho no feriado" });
