@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1.7
 FROM cgr.dev/chainguard/wolfi-base:latest@sha256:f451ed0bb366a673c00f8c785c525714aee443096c7e2376b7b98aa0b74c88d7
 USER root
+# Wolfi moved Node.js 24 to its enterprise repository. Keep a signed public LTS package.
 RUN set -eu; \
     apk -U upgrade --no-cache; \
-    apk add --no-cache 'libreoffice-26.8=26.8.3.1-r0' 'nodejs-24=24.22.3-r2' \
+    apk add --no-cache 'libreoffice-26.8=26.8.3.1-r0' 'nodejs-26=26.15.0-r0' \
       'openssl-4.0-libcrypto>=4.0.4-r0' 'openssl-4.0-libssl>=4.0.4-r0' \
       'font-liberation=2.1.5-r7' 'ttf-dejavu=2.37-r10'; \
     addgroup -g 1001 pdf-office; \
