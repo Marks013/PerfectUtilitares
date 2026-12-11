@@ -26,7 +26,7 @@ export async function assertTrainingBoundary(db: Prisma.TransactionClient, tenan
 }
 
 /** Outbound training days are commitments even while the adjacent competence is a draft. */
-export async function trainingContinuityPeers(db: Prisma.TransactionClient, tenantId: string, id: string, input: EscalaInput): Promise<EscalaInput[]> {
+async function trainingContinuityPeers(db: Prisma.TransactionClient, tenantId: string, id: string, input: EscalaInput): Promise<EscalaInput[]> {
   const currentRegistrations = new Set((input.trainingTransfers ?? []).filter(link => link.direction === "OUTBOUND").map(link => link.registration));
   const rows = await db.escalaWorkspace.findMany({
     where: { tenantId, branchCode: input.branchCode, id: { not: id }, status: { in: ["DRAFT", "PUBLISHED"] },

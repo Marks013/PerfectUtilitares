@@ -9,7 +9,7 @@ export function recoveryArea(target: ReviewTarget, context: EscalaRecoveryContex
 }
 
 /** Reveal only the requested section and its ancestors, after React has mounted that area. */
-export function revealRecoveryElement(element: HTMLElement): void {
+function revealRecoveryElement(element: HTMLElement): void {
   for (let current: HTMLElement | null = element; current; current = current.parentElement) {
     if (current.tagName === "DETAILS") (current as HTMLDetailsElement).open = true;
   }
