@@ -1,12 +1,48 @@
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { applyLocalHolidayCalendar, closedHolidayDates, isPlanningClosedHoliday, operationalClosedHolidayDates } from "./calendar";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole } from "./eligibility";
-import { isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "./planning-calendar";
+import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "./planning-calendar";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
 import { usesSoftMonthlyCarry } from "./monthly-carry-guard";
-import type { EscalaAssignment, EscalaInput } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput } from "./types";
 
 const worked = (kind: EscalaAssignment["kind"] | undefined) => kind === "WORK" || kind === "DUTY";
+
+/** Read the opening week when only one ordinary day remains in the new period. */
+export function openingWeekWithOneOpenDay(input: EscalaInput) {
+  if (!isMonthlyPlanningPeriod(input) || isDecember2026Cutover(input) || usesFixedWeekendProfile(input)
+    || input.generationMode === "HOURS_ONLY" || input.scheduleWorkbookDates) return;
+  const convention = { planningWeekStartsOn: input.planningWeekStartsOn };
+  const first = planningWeekStart(input.startDate, convention), last = planningWeekEnd(input.startDate, convention);
+  if (first === input.startDate) return;
+  const closed = operationalClosedHolidayDates(input), official = closedHolidayDates(input);
+  const current = dateRange(input.startDate, last);
+  const [date, ...other] = current.filter(day => !closed.has(day));
+  if (!date || other.length || input.policy.closedDates.includes(date) || input.policy.holidayDates.includes(date)
+    || date < input.policy.validFrom || date > input.policy.validUntil) return;
+  const previous = dateRange(first, addDays(input.startDate, -1));
+  const sundayRest = (day: string) => dayOfWeek(day) === 6
+    && (official.has(day) || day < input.startDate && !closed.has(day) && isPlanningClosedHoliday(day));
+  const currentHolidays = current.filter(day => closed.has(day) && !sundayRest(day)).length;
+  const currentSundayRests = current.filter(day => closed.has(day) && sundayRest(day)).length;
+
+  function confirmed(person: EscalaEmployee) {
+    if (person.activeFrom > first || person.activeUntil && person.activeUntil < last) return;
+    const history = new Map(person.planningHistory?.map(day => [day.date, day.kind]));
+    const attendance = new Map(person.history.map(day => [day.date, day.kind]));
+    let work = 0, rests = currentSundayRests, holidays = currentHolidays;
+    for (const day of previous) {
+      const kind = history.get(day), actual = attendance.get(day);
+      if (actual && actual !== kind && !(worked(actual) && worked(kind))) return;
+      if (worked(kind)) work++;
+      else if (kind === "OFF" || kind === "HOLIDAY" && sundayRest(day)) rests++;
+      else if (kind === "HOLIDAY") holidays++;
+      else return;
+    }
+    return { work, rests, workNeeded: Math.max(0, 5 - holidays) - work };
+  }
+  return { first, last, date, confirmed };
+}
 
 /** Find Saturday rests required by already confirmed work, without changing any records. */
 export function requiredMonthlyBoundaryRests(input: EscalaInput): EscalaAssignment[] {

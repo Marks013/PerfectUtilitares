@@ -142,7 +142,11 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
   };
 
   pageHeading(true);
-  for (const [sectorName, entries] of sectors) {
+  for (const [sectorIndex, [sectorName, entries]] of [...sectors].entries()) {
+    if (sectorIndex > 0) {
+      page = document.addPage([width, height]);
+      pageHeading(false);
+    }
     const sector = sectorName || "Sem setor cadastrado";
     const heading = wrapBold(sector, 11, contentWidth - 16);
     for (const [index, { employee, days }] of entries.entries()) {
@@ -180,7 +184,6 @@ export async function exportVacationReportPdf(workspace: EscalaWorkspace): Promi
       y = top - rowHeight;
       page.drawLine({ start: { x: margin, y: y + 10 }, end: { x: width - margin, y: y + 10 }, thickness: 0.5, color: divider });
     }
-    y -= 12;
   }
 
   const pages = document.getPages();

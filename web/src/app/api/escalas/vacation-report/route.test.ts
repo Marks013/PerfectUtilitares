@@ -54,21 +54,24 @@ beforeEach(() => {
   mocks.limit.mockResolvedValue(null);
 });
 
-async function extractPdfText(response: Response) {
+async function extractPdfPages(response: Response) {
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = pdfjs.getDocument(pdfJsServerDocumentOptions(new Uint8Array(await response.arrayBuffer())));
   const document = await task.promise;
   try {
-    const pages = await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
+    return await Promise.all(Array.from({ length: document.numPages }, async (_, index) => {
       const content = await (await document.getPage(index + 1)).getTextContent();
-      return content.items.filter(item => "str" in item).map(item => item.str).join(" ");
+      return content.items.filter(item => "str" in item).map(item => item.str).join(" ").replace(/\s+/g, " ");
     }));
-    return pages.join(" ").replace(/\s+/g, " ");
   } finally { await task.destroy(); }
 }
 
+async function extractPdfText(response: Response) {
+  return (await extractPdfPages(response)).join(" ");
+}
+
 describe("vacation advisory PDF", () => {
-  it("prints the saved period across months, with the vacation advisor's dates and alphabetical sector groups", async () => {
+  it("prints the saved period and vacation advice with each sector on its own page", async () => {
     const workspace: EscalaWorkspace = await mocks.get();
     const original = structuredClone(workspace);
     const response = await GET(request());
@@ -77,7 +80,13 @@ describe("vacation advisory PDF", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="ferias-equipe-filial-06-r12.pdf"');
     expect(mocks.get).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "tenant-a" }), "synthetic");
-    const text = await extractPdfText(response);
+    const pages = await extractPdfPages(response);
+    expect(pages).toHaveLength(2);
+    expect(pages[0]).toMatch(/Caixa.*0007 - Ágata Sintética.*0020 - Zilda Sintética.*1 \/ 2/);
+    expect(pages[0]).not.toMatch(/Depósito|Bianca Sintética/);
+    expect(pages[1]).toMatch(/Depósito.*0030 - Bianca Sintética.*2 \/ 2/);
+    expect(pages[1]).not.toMatch(/Caixa|Ágata Sintética|Zilda Sintética/);
+    const text = pages.join(" ");
     expect(text).toContain("21/01/2027 a 20/02/2027");
     expect(text).not.toMatch(/dias de férias|término|ultrapassarem/);
     expect(text).toContain("Rascunho salvo");
@@ -143,20 +152,26 @@ describe("vacation advisory PDF", () => {
     expect(mocks.capacity).not.toHaveBeenCalled();
   });
 
-  it("keeps the sector heading on later pages of the same PDF", async () => {
+  it("repeats a long sector's heading and starts the following sector on a fresh page", async () => {
     const workspace = fixture();
     workspace.input.employees = Array.from({ length: 45 }, (_, index) => {
       const serial = String(index + 1).padStart(2, "0");
       return employee(`a${serial}`, serial, `Pessoa ${serial} Sintética`, "Caixa");
     });
+    workspace.input.employees.push(employee("b", "0030", "Bianca Sintética", "Depósito"));
     workspace.input.assignments = [];
     mocks.get.mockResolvedValue(workspace);
     const response = await GET(request());
     expect(response.status).toBe(200);
-    const text = await extractPdfText(response);
-    expect(text).toContain("Caixa (continuação)");
-    expect(text).toContain("Pessoa 01 Sintética");
-    expect(text).toContain("Pessoa 45 Sintética");
+    const pages = await extractPdfPages(response);
+    expect(pages.length).toBeGreaterThan(2);
+    const cashPages = pages.slice(0, -1);
+    expect(cashPages[0]).toContain("Pessoa 01 Sintética");
+    expect(cashPages.at(-1)).toContain("Pessoa 45 Sintética");
+    for (const page of cashPages.slice(1)) expect(page).toContain("Caixa (continuação)");
+    expect(cashPages.join(" ")).not.toMatch(/Depósito|Bianca Sintética/);
+    expect(pages.at(-1)).toMatch(/Depósito.*Bianca Sintética/);
+    expect(pages.at(-1)).not.toMatch(/Caixa|Pessoa \d+ Sintética/);
   });
 
   it("gives the same start dates when an older client still sends a duration", async () => {

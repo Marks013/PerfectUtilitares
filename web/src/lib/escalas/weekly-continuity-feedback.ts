@@ -1,6 +1,9 @@
+import { applyLocalHolidayCalendar } from "./calendar";
 import { dateRange, operationalDates } from "./dates";
 import { assignmentKey } from "./manual-absence";
+import { openingWeekWithOneOpenDay } from "./monthly-boundary-rest";
 import { isDecember2026Cutover, isMonthlyPlanningPeriod, planningWeekEnd, planningWeekStart } from "./planning-calendar";
+import { applyBranchRestCalendar } from "./rest-configuration";
 import type { EscalaGenerationConflict, EscalaInput, EscalaIssue } from "./types";
 
 export const WEEKLY_CONTINUITY_CONFLICT = "WEEKLY_CONTINUITY";
@@ -14,6 +17,7 @@ export function weeklyContinuityConflicts(input: EscalaInput, issues: readonly E
   const saved = new Map(input.assignments.map(day => [assignmentKey(day), day]));
   const visible = new Set(operationalDates(input)), closed = new Set(input.policy.closedDates);
   const convention = { planningWeekStartsOn: input.planningWeekStartsOn };
+  const opening = openingWeekWithOneOpenDay(applyBranchRestCalendar(applyLocalHolidayCalendar(input)));
   const weeks = new Map<string, { person: EscalaInput["employees"][number]; start: string; end: string; items: EscalaIssue[] }>();
   for (const issue of issues) {
     const { employeeId } = issue;
@@ -48,7 +52,13 @@ export function weeklyContinuityConflicts(input: EscalaInput, issues: readonly E
         && mark?.kind !== "ABSENCE" && mark?.kind !== "HOLIDAY";
     });
     const date = editable[0] ?? current[0];
-    const note = editable.length === 1
+    const confirmed = opening && opening.first === start && opening.last === end
+      && items.some(item => item.code === "FIVE_BY_TWO")
+      && current.every(day => day === opening.date || saved.get(`${person.id}\0${day}`)?.kind === "HOLIDAY")
+      ? opening.confirmed(person) : undefined;
+    const note = confirmed && confirmed.workNeeded < 0 && opening
+      ? `O período anterior já tem ${confirmed.work} dias de trabalho nesta semana. Alterar ${display(opening.date)} não resolve o conflito. Confira o planejamento do período anterior.`
+      : editable.length === 1
       ? `Confira ${display(editable[0])} na Grade: é o único dia sem bloqueio explícito neste planejamento para esta semana.`
       : editable.length ? "Confira as folgas e os horários nos dias editáveis da Grade."
         : "Não há dia editável neste planejamento para essa semana. Peça à administração para conferir as marcações protegidas.";

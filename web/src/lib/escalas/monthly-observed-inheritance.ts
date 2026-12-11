@@ -6,6 +6,7 @@ import { fixedRestConfigurationError, fixedRestSlots, withFixedRestSlots } from 
 import { effectiveScheduleMode, fpre136WeeklyMinutes } from "./fpre136-schedule";
 import { paidMinutes } from "./generation-references";
 import { effectiveWeeklyMinutes, isLegacyWorkbookDate, usesMixed42 } from "./labor-rules";
+import { openingWeekWithOneOpenDay } from "./monthly-boundary-rest";
 import { precedesMonthlyPeriod } from "./monthly-creation";
 import { type PlanningWeek, planningWeeks, planningWeekStartsOn } from "./planning-calendar";
 import { fixedWeekendClockReference, importedShiftReference, keepsClockAfterFirstEntry, planningWeeklyHours, preparedShiftSignature } from "./preparation";
@@ -161,6 +162,8 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     if (key && !existingClocks.has(key)) existingClocks.set(key, shift);
   }
   const calendar = applyBranchRestCalendar(applyLocalHolidayCalendar({ ...target, restRulesVersion: 3 }));
+  const opening = openingWeekWithOneOpenDay(calendar);
+  const openingWork: EscalaAssignment[] = [];
   const weeks = planningWeeks(calendar);
   const calendarExceptions = new Set([...calendar.policy.holidayDates, ...calendar.policy.closedDates, ...(calendar.policy.paidHolidayDates ?? [])]);
   const targetDates = operationalDates(calendar).filter(date => !calendarExceptions.has(date));
@@ -185,9 +188,23 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
       && person.offMode === "VARIABLE" && person.fixedRestSlots === undefined && !person.fixedOffDays.length
       && !person.preferredOffDays.length && previous.offPattern === person.offPattern
       && effectiveScheduleMode(person) !== "MISSING" && effectiveScheduleMode(previous) === effectiveScheduleMode(person);
-    const learnedDays = canLearnRest
+    let learnedDays = canLearnRest
       ? confirmedRestWeekdays(previous, sourceDates, rows, exceptional, training.get(previous.id), branchClosesOnSunday(source))
       : [];
+    if (opening && dayOfWeek(opening.date) === 5 && learnedDays.includes(5)
+      && activeDates.includes(opening.date)
+      && !commitments.some(day => day.date <= opening.last && (day.date === opening.date || day.kind !== "HOLIDAY"))
+      && !person.history.some(day => day.date >= target.startDate && day.date <= opening.last)
+      && !target.trainingTransfers?.some(link => link.employeeId === person.id && link.startDate <= opening.last && link.endDate >= opening.first)) {
+      const settled = opening.confirmed(person);
+      if (settled?.rests === 2 && settled.workNeeded === 1) {
+        // A pattern observed in another month must not create a third rest.
+        learnedDays = learnedDays.filter(weekday => weekday !== 5);
+        if (effectiveScheduleMode(person) === "UNTIMED") {
+          openingWork.push({ employeeId: person.id, date: opening.date, kind: "DUTY", locked: false });
+        }
+      }
+    }
     const observedDays = learnedDays.filter(weekday => activeDates.some(day => dayOfWeek(day) === weekday));
     const priorSlots = observedDays.length
       ? fixedRestSlots({ fixedOffDays: observedDays })
@@ -246,6 +263,7 @@ export function inheritObservedMonthlySetup(target: EscalaInput, source: EscalaI
     inherited.clocks++;
     return { ...next, shiftIds, originalShiftIds: [id], fixedImportedShiftId: id };
   });
-  return { input: inherited.clocks || inherited.fixedRest || inherited.restPreferences
-    ? { ...target, employees, shifts: [...shifts.values()] } : target, inherited, observedFixedRests };
+  return { input: inherited.clocks || inherited.fixedRest || inherited.restPreferences || openingWork.length
+    ? { ...target, employees, shifts: [...shifts.values()],
+      assignments: openingWork.length ? [...target.assignments, ...openingWork] : target.assignments } : target, inherited, observedFixedRests };
 }

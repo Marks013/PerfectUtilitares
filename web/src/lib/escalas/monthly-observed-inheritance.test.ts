@@ -1,5 +1,7 @@
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { describe, expect, it, vi } from "vitest";
+import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
+import { publishedPlanningContext } from "./continuity";
 import { dateRange, dayOfWeek } from "./dates";
 import { withFixedRestSlots } from "./fixed-rest";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
@@ -9,7 +11,7 @@ import { inheritMonthlyPattern } from "./monthly-pattern";
 import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaEmployee, EscalaShift } from "./types";
-import { validateEscalaProposal } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 
 const payroll: EscalaShift = { id: "payroll", name: "FPRE136", segments: [
   { start: 480, end: 700, kind: "WORK" }, { start: 700, end: 820, kind: "BREAK" },
@@ -54,7 +56,71 @@ function setup() {
   return { target, source, person, old };
 }
 
+function openingWeekFixture() {
+  const { target, source, person, old } = setup();
+  target.planningWeekStartsOn = source.planningWeekStartsOn = "SUNDAY";
+  target.restRulesVersion = source.restRulesVersion = 3;
+  target.policy.closedDates = target.policy.holidayDates = target.policy.paidHolidayDates = ["2027-01-01"];
+  for (const employee of [person, old]) Object.assign(employee, {
+    scheduleMode: "UNTIMED", offMode: "VARIABLE", fixedOffDays: [], shiftIds: [], fixedImportedShiftId: undefined,
+    manualShiftOverrides: undefined, sourceSchedule: undefined,
+  });
+  source.assignments = (source.scheduleWorkbookDates ?? []).map(date => ({
+    employeeId: old.id, date, kind: date === "2026-12-25" ? "HOLIDAY"
+      : dayOfWeek(date) >= 5 || date === "2026-12-28" ? "OFF" : "DUTY",
+  }));
+  return { input: publishedPlanningContext(target, [source]), source, person };
+}
+
 describe("observed monthly draft inheritance", () => {
+  it("fills work without a clock on the opening Saturday when December already supplied both rests", () => {
+    const { input, source, person } = openingWeekFixture();
+    const before = structuredClone(source);
+    const result = inheritObservedMonthlySetup(input, source, undefined, true, "PUBLISHED");
+    expect(result.input.employees[0].fixedOffDays).toEqual([6]);
+    expect(result.observedFixedRests.get(person.id)).toEqual([6]);
+    const projected = inheritMonthlyPattern(result.input, source, result.observedFixedRests);
+    expect(projected.assignments.filter(day => day.date === "2027-01-02"))
+      .toEqual([{ employeeId: person.id, date: "2027-01-02", kind: "DUTY", locked: false }]);
+    expect(projected.assignments).toContainEqual(expect.objectContaining({ date: "2027-01-10", kind: "OFF" }));
+    const saved = { ...projected, assignments: [...projected.assignments, ...missingClosedHolidayAssignments(projected)] };
+    expect(validateEscala(saved).issues.filter(issue => issue.date === "2027-01-01" && issue.code === "FIVE_BY_TWO")).toEqual([]);
+    expect(saved.employees[0].planningHistory).toEqual(input.employees[0].planningHistory);
+    expect(source).toEqual(before);
+  });
+
+  it("leaves the opening Saturday for generation when a work clock is required", () => {
+    const { input, source } = openingWeekFixture();
+    for (const [plan, shift] of [[input, payroll], [source, observed]] as const) {
+      plan.employees[0].scheduleMode = "TIMED";
+      plan.employees[0].shiftIds = [shift.id];
+    }
+    source.assignments = source.assignments.map(day => day.kind === "DUTY" ? { ...day, kind: "WORK", shiftId: observed.id } : day);
+    const contextual = publishedPlanningContext(input, [source]);
+    const result = inheritObservedMonthlySetup(contextual, source, () => false, true, "PUBLISHED");
+    expect(result.input.employees[0].fixedOffDays).toEqual([6]);
+    const projected = inheritMonthlyPattern(result.input, source, result.observedFixedRests);
+    expect(projected.assignments.some(day => day.date === "2027-01-02")).toBe(false);
+  });
+
+  it.each(["explicit", "locked", "history", "contradiction", "absence", "draft"] as const)(
+    "does not replace a protected assignment or infer work without complete evidence (%s)", scenario => {
+      const { input, source } = openingWeekFixture();
+      const [person] = input.employees;
+      if (scenario === "explicit") Object.assign(person, { offMode: "MIXED", fixedOffDays: [5] });
+      if (scenario === "locked" || scenario === "absence") input.assignments.push({
+        employeeId: person.id, date: "2027-01-02", kind: scenario === "locked" ? "OFF" : "ABSENCE", locked: true,
+      });
+      if (scenario === "history") person.planningHistory = person.planningHistory?.filter(day => day.date !== "2026-12-31");
+      if (scenario === "contradiction") person.history = [{ employeeId: person.id, date: "2026-12-28", kind: "DUTY" }];
+      const before = structuredClone(input);
+      const result = inheritObservedMonthlySetup(input, source, undefined, true, scenario === "draft" ? "DRAFT" : "PUBLISHED");
+      expect(result.input.assignments).toEqual(before.assignments);
+      if (scenario === "explicit") expect(result.input.employees[0].fixedOffDays).toEqual([5]);
+      expect(input).toEqual(before);
+    },
+  );
+
   it("turns only confirmed weekdays of a published grade into editable fixed rests", () => {
     const { target, source, old } = setup();
     Object.assign(old, { offMode: "VARIABLE", fixedOffDays: [] });

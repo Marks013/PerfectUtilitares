@@ -1,6 +1,8 @@
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { expect, it } from "vitest";
+import { dateRange } from "./dates";
 import type { EscalaIssue } from "./types";
+import { validateEscala } from "./validation";
 import { weeklyContinuityConflicts } from "./weekly-continuity-feedback";
 
 it("groups only verified cross-month issues per person and points to a date in the current grade", () => {
@@ -33,4 +35,23 @@ it("identifies the full week of a proved hours excess even when the current grad
   expect(weeklyContinuityConflicts(input, [issue])[0].message).toContain("Semana de 27/12/2026 a 02/01/2027");
   input.employees[0].planningHistory = [];
   expect(weeklyContinuityConflicts(input, [issue])).toEqual([]);
+});
+
+it("points to the published month when its five workdays already exceed a week with a closed holiday", () => {
+  const input = newInput("11", "Castelo", "2027-01", 42);
+  input.planningWeekStartsOn = "SUNDAY";
+  input.policy.calendarMode = "MANUAL";
+  input.policy.holidayDates = input.policy.closedDates = input.policy.paidHolidayDates = ["2027-01-01"];
+  const employeeId = "p1";
+  input.employees = [{ ...newEmployee(42), id: employeeId, registration: "0123", name: "Pessoa de teste",
+    sector: "Loja", role: "Atendimento", activeFrom: "2020-01-01",
+    scheduleMode: "UNTIMED", shiftIds: [], planningHistory: dateRange("2026-12-27", "2026-12-31")
+      .map(date => ({ employeeId, date, kind: "DUTY" })) }];
+  input.assignments = [{ employeeId, date: "2027-01-01", kind: "HOLIDAY" },
+    { employeeId, date: "2027-01-02", kind: "OFF", locked: false }];
+  const { issues } = validateEscala(input);
+  expect(issues).toContainEqual(expect.objectContaining({ code: "FIVE_BY_TWO", periodStart: "2026-12-27" }));
+  const [feedback] = weeklyContinuityConflicts(input, issues);
+  expect(feedback?.message).toContain("O período anterior já tem 5 dias de trabalho nesta semana. Alterar 02/01/2027 não resolve o conflito.");
+  expect(feedback?.message).not.toContain("único dia sem bloqueio");
 });
