@@ -717,6 +717,19 @@ describe("automatic completion of a new month with observed inheritance", () => 
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it("returns named week conflicts with the draft when automatic generation proves it infeasible", async () => {
+    mockAdministrator();
+    const conflict = { code: "WEEKLY_CONTINUITY", target: "roster", employeeId: "p1", date: "2027-01-02",
+      message: "Pessoa teste (matrícula 100) · Semana de 27/12/2026 a 02/01/2027." };
+    mocks.startOperation.mockResolvedValueOnce({ operationId: "generation-1" });
+    mocks.runOperation.mockResolvedValueOnce({ result: { status: "INFEASIBLE", conflicts: [conflict, { code: "SOLVER_REST" }] } });
+    const response = await POST(command(data));
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ revision: 1, status: "DRAFT",
+      monthlyInheritance: { status: "REVIEW", continuityConflicts: [conflict] } });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it("returns inherited settings from an unpublished predecessor without generating or applying a grade", async () => {
     mockAdministrator("DRAFT");
     const response = await POST(command(data));

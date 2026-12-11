@@ -23,6 +23,8 @@ function fixture(branchCode = "11", month = "2027-01") {
 describe("opening a month after five confirmed work days in its first week", () => {
   it.each([["11", "2027-01"], ["06", "2027-10"]])("preserves the work ceiling in branch %s without changing ordinary Saturdays", (branch, month) => {
     const input = fixture(branch, month);
+    input.policy.calendarMode = "MANUAL";
+    input.policy.closedDates = input.policy.holidayDates = [];
     const requiredRest = { employeeId: "person", date: `${month}-02`, kind: "OFF", locked: false };
     const next = withRequiredMonthlyBoundaryRest(input);
     expect(next.assignments).toEqual([requiredRest]);
@@ -143,6 +145,51 @@ describe("Saturday is the only remaining civil day for the second ordinary rest"
       expect(requiredMonthlyBoundaryRests(input)).toEqual([]);
     },
   );
+
+  it.each([true, false, undefined])("only replaces Saturday work explicitly left editable (lock %s)", locked => {
+    const input = fixture("07");
+    const [person] = input.employees;
+    if (!person.planningHistory) throw new Error("Missing published fixture");
+    person.planningHistory[0].kind = "OFF";
+    input.policy.calendarMode = "MANUAL";
+    input.policy.closedDates = input.policy.holidayDates = [input.startDate];
+    const saturday = "2027-01-02";
+    input.assignments = [{ employeeId: person.id, date: saturday, kind: "DUTY", locked }];
+    const before = structuredClone(input);
+    const next = withRequiredMonthlyBoundaryRest(input);
+    expect(next.assignments).toEqual(locked === false
+      ? [{ employeeId: person.id, date: saturday, kind: "OFF", locked: false }] : input.assignments);
+    expect(input).toEqual(before);
+  });
+
+  it("does not infer a Saturday off from five published workdays when the sixth was also worked", () => {
+    const input = fixture("07", "2028-07");
+    const person = input.employees[0];
+    const previousSunday = { employeeId: person.id, date: "2028-06-25", kind: "OFF" as const };
+    person.planningHistory?.push(previousSunday);
+    person.history = [{ ...previousSunday, kind: "DUTY" }];
+    expect(requiredMonthlyBoundaryRests(input)).toEqual([]);
+    person.history = [previousSunday];
+    expect(requiredMonthlyBoundaryRests(input)).toMatchObject([{ date: "2028-07-01", kind: "OFF" }]);
+  });
+
+  it("does not infer a Saturday off as a cure when five previous workdays already exceed a holiday week's target", () => {
+    expect(requiredMonthlyBoundaryRests(fixture("11", "2027-01"))).toEqual([]);
+  });
+
+  it("treats a closed municipal Sunday in the next month as a holiday, not an ordinary rest", () => {
+    const input = fixture("18", "2027-07");
+    input.planningWeekStartsOn = "MONDAY";
+    input.policy.calendarMode = "MANUAL";
+    input.policy.closedDates = input.policy.holidayDates = [];
+    const [person] = input.employees;
+    person.planningHistory = [];
+    person.planningFuture = [{ employeeId: person.id, date: "2027-08-01", kind: "HOLIDAY" }];
+    input.assignments = Array.from({ length: 5 }, (_, i) => ({
+      employeeId: person.id, date: addDays("2027-07-26", i), kind: i === 4 ? "OFF" : "DUTY", locked: true,
+    }));
+    expect(requiredMonthlyBoundaryRests(input)).toMatchObject([{ date: "2027-07-31", kind: "OFF" }]);
+  });
 
   it("works at the other edge of a month with a Monday-start week and a published next day", () => {
     const input = fixture("18", "2027-07");

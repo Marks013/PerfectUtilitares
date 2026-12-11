@@ -1,4 +1,5 @@
 import { missingClosedHolidayAssignments } from "@/lib/escalas/closed-holiday-assignments";
+import type { EscalaApprovedCreationMetadata } from "@/lib/escalas/access-contracts";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escalas/types";
 import { parseSavedWorkspace } from "./draft-persistence";
@@ -15,7 +16,7 @@ const needsPreview = ({ input, validation }: EscalaWorkspace) => input.employees
 
 /** One explicit opening. Finish the revision-bound holiday write before asking for any preview. */
 export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
-  signal, isCurrent, canFill, canGenerate, post, onFilling, onSaved, onPreview, setNotice,
+  signal, isCurrent, canFill, canGenerate, post, onFilling, onSaved, onPreview, onContinuityProblem, setNotice,
 }: {
   signal: AbortSignal;
   isCurrent: () => boolean;
@@ -25,10 +26,18 @@ export async function prepareOpenedPlanning(workspace: EscalaWorkspace, {
   onFilling: () => void;
   onSaved: (workspace: EscalaWorkspace) => void;
   onPreview: (workspace: EscalaWorkspace) => Promise<void>;
+  onContinuityProblem?: (problem: EscalaProblem) => void;
   setNotice: (message: string) => void;
 }): Promise<boolean> {
   const current = () => isCurrent() && !signal.aborted;
   if (!current() || workspace.status !== "DRAFT" || !workspace.canEdit || workspace.workforce?.needsSync) return false;
+  const inheritance = (workspace as EscalaApprovedCreationMetadata).monthlyInheritance;
+  if (inheritance?.status === "REVIEW" && inheritance.continuityConflicts?.length && onContinuityProblem) {
+    onContinuityProblem({ tone: "warning", outcome: "not-generated", message: "Rascunho criado. Confira as semanas que cruzam a virada do mês.",
+      explanation: "A grade inicial foi preservada. Use o atalho de cada aviso para conferir a pessoa e a data na Grade.",
+      conflicts: inheritance.continuityConflicts });
+    return true;
+  }
   const missing = missingClosedHolidayAssignments(workspace.input);
   let saved = workspace;
   if (missing.length) {

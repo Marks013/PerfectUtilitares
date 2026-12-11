@@ -67,7 +67,7 @@ function expectViableWorkerResult(input: EscalaInput) {
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-it.each(["PENDING", "SEEDED", "ABSENCE"] as const)("passes a required boundary rest to the Solver without persisting a lock (%s)", async scenario => {
+it.each(["PENDING", "SEEDED", "EDITABLE_WORK", "ABSENCE"] as const)("passes a required boundary rest to the Solver without persisting a lock (%s)", async scenario => {
   vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
   const input: EscalaInput = { ...fixture(), branchCode: "11", branchName: "Castelo", restRulesVersion: 3,
     planningWeekStartsOn: "SUNDAY", startDate: "2027-10-01", endDate: "2027-10-31" };
@@ -79,7 +79,8 @@ it.each(["PENDING", "SEEDED", "ABSENCE"] as const)("passes a required boundary r
   const friday = { employeeId: "p1", date: "2027-10-01", kind: "OFF" as const, locked: true };
   const saturday = { employeeId: "p1", date: "2027-10-02",
     kind: scenario === "ABSENCE" ? "ABSENCE" as const : "OFF" as const, locked: scenario === "ABSENCE" };
-  input.assignments = scenario === "PENDING" ? [friday] : [friday, saturday];
+  input.assignments = scenario === "PENDING" ? [friday] : [friday, scenario === "EDITABLE_WORK"
+    ? { ...saturday, kind: "WORK", shiftId: "day" } : saturday];
   vi.stubGlobal("fetch", vi.fn(async (_url: URL, request: RequestInit) => {
     const sent = JSON.parse(String(request.body)).input as EscalaInput;
     expect(sent.assignments).toEqual([friday, { ...saturday, locked: true }]);
@@ -88,6 +89,7 @@ it.each(["PENDING", "SEEDED", "ABSENCE"] as const)("passes a required boundary r
   const result = await solveEscala(input);
   expect(result.status).toBe("FEASIBLE");
   expect(result.assignments).toEqual([friday, saturday]);
+  if (scenario === "EDITABLE_WORK") expect(input.assignments[1].kind).toBe("WORK");
 });
 
 it.each([false, true])("locks saved reduced clocks only when the person works that day (substitution=%s)", async substitute => {

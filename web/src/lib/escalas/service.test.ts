@@ -1729,6 +1729,34 @@ describe("Escalas revision service", () => {
 });
 
 describe("Generation conflict explanations", () => {
+  it("locates a divergence in the week completed by a published neighbor without changing either grade", async () => {
+    const june = newInput("06", "Filial de teste", "2027-06", 42);
+    const person = { ...input().employees[0], name: "Pessoa de teste", registration: "0012", activeFrom: "2020-01-01",
+      scheduleMode: "UNTIMED" as const, shiftIds: [] };
+    june.policy.calendarMode = "MANUAL";
+    june.planningWeekStartsOn = "SUNDAY";
+    june.employees = [person];
+    june.assignments = dateRange("2027-06-01", "2027-06-05").map((date, index) => ({
+      employeeId: person.id, date, kind: index < 2 ? "OFF" : "DUTY", locked: false,
+    }));
+    const may = newInput("06", "Filial de teste", "2027-05", 42);
+    may.employees = [person];
+    may.assignments = [{ employeeId: person.id, date: "2027-05-30", kind: "OFF" },
+      { employeeId: person.id, date: "2027-05-31", kind: "DUTY" }];
+    useCurrent(june);
+    mocks.workspace.findMany.mockResolvedValue([{ revisions: [{ input: may }] }]);
+    mocks.solve.mockResolvedValue({ status: "INFEASIBLE", assignments: [], wallTimeSeconds: 0.1, message: "Sem solução" });
+    const before = structuredClone([june, may]);
+    const result = await generateEscala(actor, "w1", 1);
+    expect(result.validation.issues.filter(issue => issue.code === "FIVE_BY_TWO")).toContainEqual(expect.objectContaining({
+      periodStart: "2027-05-30", periodEnd: "2027-06-05",
+    }));
+    expect(result.result.conflicts?.[0]).toMatchObject({ code: "WEEKLY_CONTINUITY", employeeId: person.id,
+      date: "2027-06-01", target: "roster", message: expect.stringContaining("Pessoa de teste (matrícula 0012) · Semana de 30/05/2027 a 05/06/2027") });
+    expect([june, may]).toEqual(before);
+    expect(mocks.revision.create).not.toHaveBeenCalled();
+  });
+
   it.each(["REST_ONLY", "DAYS_AND_HOURS"] as const)("preserves the infeasible diagnosis and offers clock flexibility only for %s", async generationMode => {
     const value = input(); value.generationMode = generationMode;
     value.shifts.push({ ...structuredClone(value.shifts[0]), id: "late",

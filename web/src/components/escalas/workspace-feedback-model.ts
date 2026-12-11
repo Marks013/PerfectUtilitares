@@ -2,6 +2,7 @@ import type { EscalaGenerationConflict, EscalaSolveResult, EscalaWorkspace } fro
 import { retryAfterInstruction } from "@/lib/api/retry-after";
 import type { WorkforceConflictContext } from "@/lib/escalas/workforce-conflict";
 import type { RestOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
+import { WEEKLY_CONTINUITY_CONFLICT } from "@/lib/escalas/weekly-continuity-feedback";
 import type { SaveState } from "./draft-persistence";
 import { shouldShowReviewIssue } from "./validation-guidance";
 
@@ -238,7 +239,13 @@ function interpretSolverProblem(status: string, message: string, conflicts: Esca
       : outcome?.kind === "PROVEN_INFEASIBLE" && outcome.scope === "PROTECTED_MODEL" ? "A busca demonstrou que não há alternativa com a proteção de cobertura usada neste cálculo."
       : evidence === "MODEL_PROOF" ? "A busca demonstrou que o modelo não tem solução com as condições atuais."
         : undefined;
-    if (conflicts.length) return { outcome: "not-generated", tone: "warning", message: "Há condições específicas que impedem esta proposta.", explanation: [stage, "Confira os motivos abaixo. Nenhuma ausência, dia bloqueado ou exigência de cobertura foi alterada automaticamente."].filter(Boolean).join(" "), conflicts, action: conflicts[0].target, actionLabel: recoveryActionLabel(conflicts[0].target) };
+    if (conflicts.length) {
+      const continuity = conflicts.some(conflict => conflict.code === WEEKLY_CONTINUITY_CONFLICT);
+      return { outcome: "not-generated", tone: "warning", message: continuity ? "Confira as semanas que cruzam a virada do mês." : "Há condições específicas que impedem esta proposta.",
+        explanation: [stage, continuity ? "A conferência da grade encontrou as divergências abaixo. Abra cada caso para ver a pessoa e a data. A escala do outro mês não foi alterada."
+          : "Confira os motivos abaixo. Nenhuma ausência, dia bloqueado ou exigência de cobertura foi alterada automaticamente."].filter(Boolean).join(" "),
+        conflicts, action: conflicts[0].target, actionLabel: recoveryActionLabel(conflicts[0].target) };
+    }
     const coverage = message.startsWith("Cobertura sem horário disponível");
     return { outcome: "not-generated", tone: "warning", message: "As condições atuais não permitem montar uma proposta.", explanation: [stage, coverage ? "Confira os horários disponíveis para a cobertura exigida." : "Abra a conferência dos dados; nenhum bloqueio, ausência ou mínimo foi alterado."].filter(Boolean).join(" "), action: coverage ? "coverage" : "team", actionLabel: coverage ? "Conferir cobertura" : "Conferir equipe e restrições" };
   }

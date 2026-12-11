@@ -19,12 +19,11 @@ import { z } from "zod";
 const FIRST_CODE = 1500;
 const LAST_CODE = 2_000_000_000;
 const MAX_CATALOG_ENTRIES = 5000;
-const REFERENCE_BATCH = 24;
+const REFERENCE_BATCH = 8;
 const MAX_REFERENCE_ROWS = 2000;
-const MAX_REFERENCE_BYTES = 128 * 1024 * 1024;
+const MAX_REFERENCE_BATCH_BYTES = 128 * 1024 * 1024;
 const MAX_CHANGES = 250;
 const UNVERIFIED = "Não foi possível conferir todos os vínculos e históricos do catálogo. Nenhum horário pode ser alterado.";
-const TOO_LARGE = "Há referências ou mudanças demais para conferir em uma única operação. Nenhum horário foi alterado.";
 const ACTIVE_SOLVES = ["CREATED", "RUNNING", "CANCEL_REQUESTED"] as const;
 const importedTeam = z.strictObject({ version: z.literal(1), employees: escalaInputSchema.shape.employees, shifts: escalaInputSchema.shape.shifts });
 
@@ -121,7 +120,6 @@ async function readReferences(tx: Prisma.TransactionClient) {
   // A preview manifest is not an emitted TXT; changing the catalog invalidates its stamp instead.
 
   const digest = createHash("sha256");
-  let bytes = 0;
   let count = 0;
   const pins: ReferencePins = { codes: new Set(), markings: new Set(), publishedMarkings: new Set() };
   const revisionKeys = new Set<string>();
@@ -130,12 +128,18 @@ async function readReferences(tx: Prisma.TransactionClient) {
     digest.update(`table:${source}\n`);
     for (let skip = 0; ; skip += REFERENCE_BATCH) {
       const rows = await load({ take: REFERENCE_BATCH, skip });
+      count += rows.length;
+      if (count > MAX_REFERENCE_ROWS) {
+        return "O histórico excede a quantidade de registros que esta operação pode conferir. Nenhum horário foi alterado.";
+      }
+      // Each page is discarded after validation. Only its contribution to the hash and the protected references survive.
+      let batchBytes = 0;
       for (const row of rows) {
-        // Store only the digest. JSONB has stable output order; a different serialization
-        // between preview and apply safely invalidates the preview instead of ignoring it.
         const serialized = JSON.stringify(row);
-        bytes += Buffer.byteLength(serialized);
-        if (++count > MAX_REFERENCE_ROWS || bytes > MAX_REFERENCE_BYTES) return TOO_LARGE;
+        batchBytes += Buffer.byteLength(serialized);
+        if (batchBytes > MAX_REFERENCE_BATCH_BYTES) {
+          return "Um lote de registros do histórico é grande demais para conferir. Nenhum horário foi alterado.";
+        }
         digest.update(serialized).update("\n");
         const issue = visit(row);
         if (issue) return issue;
@@ -210,7 +214,9 @@ async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operat
     select: { id: true, code: true, firstIn: true, firstOut: true, secondIn: true, secondOut: true, archivedAt: true } });
   const catalog: CatalogRow[] = [];
   const blocked = (blockedReason: string, protectedCount = entries.length) => ({ blockedReason, protectedCount, previewId: "", changes: [] as Change[], nextCode: FIRST_CODE });
-  if (entries.length > MAX_CATALOG_ENTRIES) return blocked(TOO_LARGE);
+  if (entries.length > MAX_CATALOG_ENTRIES) {
+    return blocked("O catálogo excede a quantidade de horários que esta operação pode conferir. Nenhum horário foi alterado.");
+  }
   for (const entry of entries) {
     const values = [entry.firstIn, entry.firstOut, entry.secondIn, entry.secondOut].map(minutesClock);
     const markings = values.includes(null) ? null : readTurnoClockMarks(values.join(" "));
@@ -222,7 +228,12 @@ async function snapshot(tx: Prisma.TransactionClient, actor: EscalaActor, operat
   const references = await readReferences(tx);
   if (references.blockedReason !== null) return blocked(references.blockedReason);
   const { changes, protectedCount } = maintenancePlan(catalog, references.pins, operation);
-  if (changes.length > MAX_CHANGES || changes.some(change => (change.nextCode ?? 0) > LAST_CODE)) return blocked(TOO_LARGE, protectedCount);
+  if (changes.length > MAX_CHANGES) {
+    return blocked(`A prévia propõe ${changes.length} alterações. O limite é de ${MAX_CHANGES} por operação. Nenhum horário foi alterado.`, protectedCount);
+  }
+  if (changes.some(change => (change.nextCode ?? 0) > LAST_CODE)) {
+    return blocked("Não há códigos disponíveis para concluir a renumeração. Nenhum horário foi alterado.", protectedCount);
+  }
   const identity = [actor.tenantId, actor.userId, actor.accountSessionId, actor.accountSecurityVersion];
   const previewId = createHash("sha256").update(stableEscalaJson([identity, operation, catalog, sequence, references.digest, changes])).digest("hex");
   return { previewId, changes, protectedCount, blockedReason: null, nextCode: sequence.nextCode };

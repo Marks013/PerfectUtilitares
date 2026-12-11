@@ -263,7 +263,7 @@ export function useEscalasWorkspace() {
         busy: false, pending: Boolean(unresolvedRecovery.current), unsavableEdit: false,
       }) && saved.canEdit && automaticPreviews.current.get(saved.id) !== saved.revision,
       onFilling: () => setBusy("Preenchendo feriados fechados antes da prévia…"),
-      onSaved: acceptWorkspace,
+      onSaved: acceptWorkspace, onContinuityProblem: setProblem,
       onPreview: saved => {
         automaticPreviews.current.set(saved.id, saved.revision);
         return previewSaved(saved, signal, isCurrent, null, true);

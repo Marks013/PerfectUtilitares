@@ -2,7 +2,7 @@ import type { EscalaClientAccess } from "./access-view";
 import { canonicalBranchCode } from "./branch-code";
 import type { EscalaOperatorAdminCommand } from "./operator-admin-input";
 import type { EscalaCapability } from "./permissions";
-import type { EscalaEmployee, EscalaInput } from "./types";
+import type { EscalaEmployee, EscalaGenerationConflict, EscalaInput } from "./types";
 
 /** Stable HTTP v1 contract. This module is safe for type-only frontend imports. */
 export type EscalaSessionResponse = {
@@ -62,6 +62,7 @@ export type EscalaMonthlyInheritance = {
   fixedRest: number;
   restPreferences: number;
   status?: "READY" | "REVIEW";
+  continuityConflicts?: EscalaGenerationConflict[];
 };
 export type EscalaApprovedCreationMetadata = {
   teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION";

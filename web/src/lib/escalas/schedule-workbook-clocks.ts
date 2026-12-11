@@ -11,13 +11,31 @@ const label = (date: string) => date.split("-").reverse().join("/");
 const text = (value: unknown) => String(value ?? "").trim();
 const normalize = (value: unknown) => text(value).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
+const workbookClock = String.raw`\d{1,2}(?:[:：∶]\d{2}|[hH](?:\d{2})?)`;
+const clockPair = new RegExp(String.raw`^(${workbookClock})(?:\s*[-‐‑‒–—−]\s*|\s+)(${workbookClock})$`);
+const clockList = new RegExp(String.raw`^(${workbookClock})\s+(${workbookClock})\s+(${workbookClock})\s+(${workbookClock})$`);
+const legacyClockPairs = /^(\d{2}[:-]\d{2})\s*[-–]\s*(\d{2}[:-]\d{2})(?:\s*\/\s*(\d{2}[:-]\d{2})\s*[-–]\s*(\d{2}[:-]\d{2}))?$/;
+const datedRange = String.raw`\d{2}/\d{2}/\d{4}(?:\s+a\s+\d{2}/\d{2}/\d{4})?`;
+const datedRanges = String.raw`${datedRange}(?:;\s*${datedRange})*`;
+const clockAnnotation = new RegExp(String.raw` — (?:Aplicado: ${datedRanges}(?: \(escolha manual\))?|Referência (?:manual|base): ${datedRanges}(?: \| Referência base: ${datedRanges})?)$`);
+
+const canonicalClock = (value: string) => value.replace(/h$/i, ":00").replace(/[h：∶-]/i, ":").padStart(5, "0");
+
 function parseMarks(value: string): TurnoClockMarks | null {
-  const schedule = value.split(" — ")[0].trim().replace(/^T\d+\s+/, "");
-  const pattern = /^(\d{2}[:-]\d{2})\s*[-–]\s*(\d{2}[:-]\d{2})(?:\s*\/\s*(\d{2}[:-]\d{2})\s*[-–]\s*(\d{2}[:-]\d{2}))?$/;
-  const match = pattern.exec(schedule);
-  // In an explicit period, 13-00 can only denote 13:00. Bounds and order are still validated.
-  return match ? readTurnoClockMarks([match[1], match[2], match[3] ?? "00:00", match[4] ?? "00:00"].map(mark => mark.replace("-", ":")).join(" "))
-    : readTurnoClockMarks(schedule);
+  const schedule = value.replace(clockAnnotation, "").trim().replace(/^T\d+\s+/, "");
+  const legacy = legacyClockPairs.exec(schedule);
+  // Keep the legacy HH-MM notation only inside the explicit two-ended period.
+  if (legacy) {
+    return readTurnoClockMarks([legacy[1], legacy[2], legacy[3] ?? "00:00", legacy[4] ?? "00:00"].map(canonicalClock).join(" "));
+  }
+  const list = clockList.exec(schedule);
+  if (list) return readTurnoClockMarks(list.slice(1).map(canonicalClock).join(" "));
+  const periods = schedule.split(/[/／]/);
+  if (periods.length > 2) return null;
+  const first = clockPair.exec(periods[0].trim());
+  const second = periods.length === 2 ? clockPair.exec(periods[1].trim()) : null;
+  if (!first || (periods.length === 2 && !second)) return null;
+  return readTurnoClockMarks([first[1], first[2], second?.[1] ?? "00:00", second?.[2] ?? "00:00"].map(canonicalClock).join(" "));
 }
 
 function clockRanges(value: string, dates: string[], line: number, marks?: TurnoClockMarks) {
@@ -37,17 +55,18 @@ export async function clockValues(value: string, dates: string[], line: number, 
   const appliedRanges = (entry: string) => / — Aplicado: (.+?)(?: \(escolha manual\))?$/.exec(entry)?.[1];
   const clocks = new Map<string, TurnoClockMarks>();
   const paidBreakDates = new Set<string>();
-  const simple = parseMarks(value);
+  const application = appliedRanges(value);
+  const simple = parseMarks(application === undefined ? value : value.slice(0, value.indexOf(" — Aplicado:")));
   if (simple) {
-    if (value.includes(" — Aplicado:")) clockRanges(appliedRanges(value) ?? "", dates, line, simple);
+    if (application !== undefined) clockRanges(application, dates, line, simple);
     return { clocks: new Map(dates.map(date => [date, simple])), paidBreakDates };
   }
   if (!value || /^(?:(?:ENC|NP|AF|FV)(?:\s+—\s+.+)?|Sem trabalho com horário(?: neste período)?)$/i.test(value)) return { clocks, paidBreakDates };
-  if (!value.startsWith("Varia no mês: ")) throw rowError(line, "Corrija o “Horário proposto”. Informe entrada e saída em ordem, no formato HH:MM, e repita o par se houver intervalo.");
+  if (!value.startsWith("Varia no mês: ")) throw rowError(line, "Corrija o “Horário proposto”. Informe entrada e saída em ordem, por exemplo 08:00 12:00/14:00 18:24.");
   const variants = value.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/).map(variant => {
     const paidBreak = variant.includes(WORKBOOK_PAID_BREAK_MARKER);
     const ranges = appliedRanges(variant);
-    return { ranges, paidBreak, marks: paidBreak ? null : parseMarks(variant) };
+    return { ranges, paidBreak, marks: paidBreak ? null : parseMarks(ranges === undefined ? variant : variant.slice(0, variant.indexOf(" — Aplicado:"))) };
   });
   // The hours report can omit registered reduced variants. Only a complete
   // weekly map can replace dates in a legacy file without explicit ranges.

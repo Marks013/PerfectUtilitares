@@ -35,6 +35,69 @@ function setCell(xml: string, address: string, body: string, type = "inlineStr")
 }
 
 describe("leitura do XLSX de Escalas pelos dados visíveis", () => {
+  it.each([
+    "08:00-12:00 / 14:00-18:24",
+    "08:00 12:00/14:00 18:24",
+    "08:00 12:00 14:00 18:24",
+    "8:00 12h/14h 18h24",
+    "8H – 12h ／ 14：00 — 18∶24",
+    "08-00-12-00 / 14-00-18-24",
+  ])("normaliza os quatro horários de %s na leitura do XLSX", async (clock) => {
+    const { input, bytes } = fixture();
+    const changed = withGrid(bytes, xml => setCell(xml, "E5", `<is><t>${clock}</t></is>`));
+    const rows = await readScheduleWorkbook(changed, input);
+    expect(rows[0].clocks.get("2026-12-15")).toEqual(["08:00", "12:00", "14:00", "18:24"]);
+    expect(rows[0].works.has("2026-12-15")).toBe(true);
+    expect(rows[1].clocks.get("2026-12-15")).toEqual(["08:00", "12:00", "13:00", "17:24"]);
+  });
+
+  it.each(["8h 12h", "8:00‑12:00", "8h 12h"])("lê um único par de horários: %s", async (clock) => {
+    const { input, bytes } = fixture();
+    const changed = withGrid(bytes, xml => setCell(xml, "E5", `<is><t>${clock}</t></is>`));
+    const [row] = await readScheduleWorkbook(changed, input);
+    expect(row.clocks.get("2026-12-15")).toEqual(["08:00", "12:00", "00:00", "00:00"]);
+  });
+
+  it.each([
+    "8 12", "0800 1200", "8.00 12.00", "8:0 12:00", "8h60 12h", "8h 24h",
+    "8h 12h 14h", "8h 12h/14h", "8h/12h 14h 18h24", "8h 12h//14h 18h24",
+    "8h 12h/0h 18h24", "8h 12h/11h 16h", "12h 8h", "0h 0h 0h 0h",
+    "8h 12h turno A", "08:00-12:00 — texto livre",
+  ])("recusa horário inválido ou ambíguo e aponta a linha: %s", async (clock) => {
+    const { input, bytes } = fixture();
+    const changed = withGrid(bytes, xml => setCell(xml, "E5", `<is><t>${clock}</t></is>`));
+    await expect(readScheduleWorkbook(changed, input)).rejects.toMatchObject({
+      code: "ESCALA_WORKBOOK_CONTENT",
+      details: { issues: [expect.objectContaining({ line: 5, message: expect.stringContaining("Horário proposto") })] },
+    });
+  });
+
+  it("mantém as datas explícitas e recusa dois pares para o mesmo dia", async () => {
+    const { input, bytes } = fixture();
+    const variant = (date: string) =>
+      `Varia no mês: T01 8h 12h/13h 17h24 — Aplicado: 15/12/2026 | T02 9h–13h/14h–18h24 — Aplicado: ${date}`;
+    const withVariants = (date: string) => withGrid(bytes, xml => setCell(xml, "E5", `<is><t>${variant(date)}</t></is>`));
+    const [row] = await readScheduleWorkbook(withVariants("16/12/2026"), input);
+    expect(row.clocks.get("2026-12-15")).toEqual(["08:00", "12:00", "13:00", "17:24"]);
+    expect(row.clocks.get("2026-12-16")).toEqual(["09:00", "13:00", "14:00", "18:24"]);
+    await expect(readScheduleWorkbook(withVariants("15/12/2026"), input)).rejects.toMatchObject({ details: { issues: [
+      expect.objectContaining({ line: 5, message: expect.stringContaining("um único horário por dia") }),
+    ] } });
+  });
+
+  it("não converte números do Excel em horários nem ignora a duração marcada", async () => {
+    const { input, bytes } = fixture();
+    const numeric = withGrid(bytes, xml => setCell(xml, "E5", "<v>8</v>", "n"));
+    const incompatible = withGrid(bytes, xml => setCell(setCell(xml, "E5", "<is><t>8h 12h/14h 18h24</t></is>"),
+      "T5", "<is><t>T8H</t></is>"));
+    await expect(readScheduleWorkbook(numeric, input)).rejects.toMatchObject({ details: { issues: [
+      expect.objectContaining({ line: 5, message: expect.stringContaining("Horário proposto") }),
+    ] } });
+    await expect(readScheduleWorkbook(incompatible, input)).rejects.toMatchObject({ details: { issues: [
+      expect.objectContaining({ line: 5, workMinutes: 504, message: expect.stringContaining("não corresponde à duração") }),
+    ] } });
+  });
+
   it("mantém matrículas textuais distintas e recusa a versão convertida para número", async () => {
     const { input, bytes } = fixture();
     const rows = await readScheduleWorkbook(Buffer.from(bytes), input);

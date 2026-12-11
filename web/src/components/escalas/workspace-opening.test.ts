@@ -49,6 +49,19 @@ function harness() {
 }
 
 describe("preparação automática ao abrir o planejamento", () => {
+  it("shows the saved creation conflict without running a second automatic proposal", async () => {
+    const conflict = { code: "WEEKLY_CONTINUITY", employeeId: "missing", date: "2027-01-02", target: "roster" as const,
+      message: "Pessoa de teste · Semana de 27/12/2026 a 02/01/2027." };
+    const saved = { ...confirmed(draft()), monthlyInheritance: { sourceMonth: "2026-12", sourceStatus: "PUBLISHED",
+      clocks: 1, fixedRest: 0, restPreferences: 0, status: "REVIEW", continuityConflicts: [conflict] } };
+    const { post, options } = harness();
+    const onContinuityProblem = vi.fn();
+    expect(await prepareOpenedPlanning(saved, { ...options, onContinuityProblem })).toBe(true);
+    expect(onContinuityProblem).toHaveBeenCalledWith(expect.objectContaining({ tone: "warning", conflicts: [conflict] }));
+    expect(post).not.toHaveBeenCalled();
+    expect(options.onPreview).not.toHaveBeenCalled();
+  });
+
   it("preenche apenas as lacunas em feriados fechados e aguarda confirmação antes da prévia", async () => {
     const workspace = draft(), original = structuredClone(workspace);
     const { post, options } = harness();

@@ -140,7 +140,7 @@ describe("provisional global catalog maintenance", () => {
     tx.escalaRevision.findMany.mockResolvedValueOnce([revision([], [person("missing")])]);
     await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({ changes: [], blockedReason: expect.stringContaining("históricos") });
     tx.globalShiftCatalogEntry.findMany.mockResolvedValueOnce(Array.from({ length: 251 }, (_, index) => row(1500 + index, 300 + index)));
-    await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({ changes: [], blockedReason: expect.stringContaining("demais") });
+    await expect(previewCatalogMaintenance(actor, "DELETE_UNUSED")).resolves.toMatchObject({ changes: [], blockedReason: expect.stringContaining("251 alterações") });
     expect(tx.globalShiftCatalogEntry.deleteMany).not.toHaveBeenCalled();
   });
 
@@ -165,8 +165,39 @@ describe("provisional global catalog maintenance", () => {
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1504, 480)]);
     const preview = await previewCatalogMaintenance(actor, "KEEP_ORDER");
     expect(preview).toMatchObject({ blockedReason: null, changes: [{ code: 1504, nextCode: 1501 }] });
-    expect(tx.escalaRevision.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 24, take: 24 }));
+    expect(tx.escalaRevision.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 24, take: 8 }));
   });
+
+  it("checks an accumulated history over 128 MiB and keeps references from the final page", async () => {
+    const sample = revision([shift(540, "local")], [person("local")]);
+    sample.input.demands = Array.from({ length: 5_200 }, (_, index) => ({
+      id: `cashier-coverage-${index}`,
+      date: "2026-12-15",
+      sector: "Frente de caixa",
+      role: "Operador de caixa",
+      start: 480,
+      end: 540,
+      minimum: 1,
+    }));
+    const historicalRows = 374;
+    expect(Buffer.byteLength(JSON.stringify(sample)) * historicalRows).toBeGreaterThan(230 * 1024 * 1024);
+    const histories = Array.from({ length: historicalRows }, (_, index) => ({
+      ...sample, id: `history-${index}`, revision: index + 1,
+    }));
+    histories.push({
+      ...revision([shift(480, "catalog-1500"), shift(600, "published")], [person("published")]),
+      id: "last-history", revision: historicalRows + 1, status: "PUBLISHED",
+    });
+    tx.escalaRevision.findMany.mockImplementation(async ({ skip, take }) => histories.slice(skip, skip + take));
+    tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 480), row(1503, 600), row(1504, 660)]);
+
+    const preview = await previewCatalogMaintenance(actor, "DELETE_UNUSED");
+    expect(preview).toMatchObject({ blockedReason: null, protectedCount: 2, changes: [{ code: 1504, nextCode: null }] });
+    expect(tx.globalShiftCatalogEntry.deleteMany).not.toHaveBeenCalled();
+    tx.globalShiftCatalogEntry.deleteMany.mockResolvedValue({ count: 1 });
+    await expect(applyCatalogMaintenance(actor, "DELETE_UNUSED", preview.previewId)).resolves.toEqual({ changedCount: 1 });
+    expect(tx.globalShiftCatalogEntry.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { id: { in: ["row-1504"] } } });
+  }, 45_000);
 
   it("rejects preview and apply after sealing even with a previously valid preview", async () => {
     const preview = await previewCatalogMaintenance(actor, "DELETE_UNUSED");

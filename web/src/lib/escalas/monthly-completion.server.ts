@@ -6,6 +6,7 @@ import { isOperationallyReusable } from "./roster-quality";
 import { getEscalaForRead, saveEscala } from "./service";
 import { runGenerationOperation, solveOwner, startGenerationOperation } from "./solve-operations";
 import type { EscalaWorkspace } from "./types";
+import { WEEKLY_CONTINUITY_CONFLICT, weeklyContinuityConflicts } from "./weekly-continuity-feedback";
 
 type MonthlyDraft = EscalaWorkspace & EscalaApprovedCreationMetadata & { openedExisting?: true };
 
@@ -26,6 +27,11 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
     const owner = solveOwner(request, actor);
     const { operationId } = await startGenerationOperation(actor, owner, saved.id, saved.revision);
     const proposal = await runGenerationOperation(actor, owner, operationId, saved.id, saved.revision, request.signal);
+    if (!request.signal.aborted && proposal.result.status === "INFEASIBLE") {
+      const specific = proposal.result.conflicts?.filter(conflict => conflict.code === WEEKLY_CONTINUITY_CONFLICT);
+      const conflicts = specific?.length ? specific : weeklyContinuityConflicts(saved.input, saved.validation?.issues ?? []);
+      if (conflicts.length) return { ...review, monthlyInheritance: { ...review.monthlyInheritance, continuityConflicts: conflicts } };
+    }
     if (request.signal.aborted || (proposal.result.status !== "FEASIBLE" && proposal.result.status !== "OPTIMAL")
       || !proposal.proposalProof || !isOperationallyReusable(proposal.validation)) return review;
 

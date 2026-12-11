@@ -34,6 +34,7 @@ import { assertGenerationRosterReady } from "./generation-readiness";
 import { fpre136ClockPolicy } from "./fpre136-clock-policy";
 import { prepareWithWorkforceClockRecovery } from "./workforce-clock-recovery.server";
 import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./municipal-holiday-projection.server";
+import { weeklyContinuityConflicts } from "./weekly-continuity-feedback";
 
 type GenerationDependencies = Pick<typeof import("./service"), "getEscala" | "parseEscalaInput" | "recheckEscalaGeneration"> & {
   assertRevision: (workspace: EscalaWorkspace, expectedRevision: number) => void;
@@ -142,16 +143,7 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
       onRestSpacingProtected: () => { protectedRestSpacing = true; } }),
     origin && admission.input,
   );
-  let result = calculation.status === "INFEASIBLE" ? {
-    ...calculation, conflicts: [...(fixedHolidayRestConflicts.length ? fixedHolidayRestConflicts : findGenerationConflicts(contextual)),
-      ...(calculation.solverDiagnostics ?? []).map(diagnostic => ({
-      code: `SOLVER_${diagnostic.family}`, message: diagnostic.message,
-      target: diagnostic.family === "COVERAGE" ? "coverage" as const : "team" as const,
-    }))],
-    message: contextual.generationMode === "REST_ONLY"
-      ? `${calculation.message} Neste modo, os horários de entrada e saída são mantidos.${fpre136ClockPolicy(contextual, officialFpre136EmployeeIds).preserveAll
-        ? "" : ' Se puder flexibilizá-los, selecione "Folgas e horários" e gere novamente.'}` : calculation.message,
-  } : calculation;
+  let result = calculation;
   let proposalInput = contextual;
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
     try {
@@ -166,6 +158,17 @@ export async function generateEscalaWith(deps: GenerationDependencies, actor: Es
   catch (error) { logSolverRejection("service-preservation", "LOCK_CHANGED"); throw error; }
   if (!matchesHoursOnlyAssignments(current.input, proposalInput, hoursProtection)) { logSolverRejection("service-preservation", "HOURS_ONLY_CHANGED"); throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED"); }
   let validation = result.status === "FEASIBLE" || result.status === "OPTIMAL" ? validateEscalaProposal(proposalInput, restProtection) : validateEscala(proposalInput, { restProtection });
+  if (result.status === "INFEASIBLE") {
+    const local = fixedHolidayRestConflicts.length ? fixedHolidayRestConflicts : findGenerationConflicts(contextual);
+    result = { ...result, conflicts: [...weeklyContinuityConflicts(contextual, validation.issues), ...local,
+      ...(calculation.solverDiagnostics ?? []).map(diagnostic => ({
+        code: `SOLVER_${diagnostic.family}`, message: diagnostic.message,
+        target: diagnostic.family === "COVERAGE" ? "coverage" as const : "team" as const,
+      }))],
+      message: contextual.generationMode === "REST_ONLY"
+        ? `${calculation.message} Neste modo, os horários de entrada e saída são mantidos.${fpre136ClockPolicy(contextual, officialFpre136EmployeeIds).preserveAll
+          ? "" : ' Se puder flexibilizá-los, selecione "Folgas e horários" e gere novamente.'}` : calculation.message };
+  }
   if (result.status === "FEASIBLE" || result.status === "OPTIMAL") {
     const incomplete = validation.issues.some(issue => issue.code === "DAY_PENDING");
     const referencesChanged = !matchesRestOnlyReferences(contextual, result.assignments, restProtection.lockedDays, officialFpre136EmployeeIds);

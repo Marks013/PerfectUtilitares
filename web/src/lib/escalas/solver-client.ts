@@ -189,15 +189,18 @@ export async function solveEscala(
       implicit.set(key, prepared);
     }
   }
-  const boundaryRests: Assignment[] = [];
+  const boundaryChanges = new Map<string, Assignment>();
+  const newBoundaryDays: Assignment[] = [];
   const requiredRests = requiredMonthlyBoundaryRests(parsed);
   if (requiredRests.length) {
     const days = new Map(parsed.assignments.map(day => [assignmentKey(day), day]));
     for (const rest of requiredRests) {
       const key = assignmentKey(rest), savedRest = days.get(key);
-      if (savedRest?.locked === true) continue;
-      implicit.set(key, savedRest ?? rest);
-      if (!savedRest) boundaryRests.push(rest);
+      if (savedRest?.locked === true || implicit.has(key)) continue;
+      const proposedRest = savedRest?.kind === "OFF" ? savedRest : rest;
+      implicit.set(key, proposedRest);
+      if (proposedRest !== savedRest) boundaryChanges.set(key, proposedRest);
+      if (!savedRest) newBoundaryDays.push(proposedRest);
     }
   }
   const pin = (days: Assignment[]) => implicit.size ? days.map(day =>
@@ -211,7 +214,8 @@ export async function solveEscala(
     return original;
   };
   // Temporary pins constrain the search. Compare and validate the roster with its persisted lock flags.
-  const searchInput = implicit.size ? { ...parsed, assignments: pin([...parsed.assignments, ...boundaryRests]) } : parsed;
+  const searchDays = boundaryChanges.size ? parsed.assignments.map(day => boundaryChanges.get(assignmentKey(day)) ?? day) : parsed.assignments;
+  const searchInput = implicit.size ? { ...parsed, assignments: pin([...searchDays, ...newBoundaryDays]) } : parsed;
   const restProtection = protectedRestFrom(searchInput);
   const hoursProtection = { officialFpre136EmployeeIds, protectedDays: restProtection.lockedDays };
   const reducedClocks = savedReducedClocks(searchInput);
@@ -399,7 +403,8 @@ export async function solveEscala(
         reason = "PROTECTED_ASSIGNMENT_CHANGED";
         if (preserveExcluded(previous) && (proposed?.kind !== previous.kind || proposed.shiftId !== previous.shiftId || proposed.locked !== previous.locked)) throw new Error("Changed excluded record");
         reason = "LOCK_CHANGED";
-        if ((previous.locked || implicit.has(assignmentKey(previous))) && stableEscalaJson(previous) !== stableEscalaJson(proposed)) {
+        const key = assignmentKey(previous);
+        if ((previous.locked || implicit.has(key)) && stableEscalaJson(boundaryChanges.get(key) ?? previous) !== stableEscalaJson(proposed)) {
           throw new Error("Changed locked day");
         }
       }
@@ -534,13 +539,13 @@ export async function solveEscala(
       }
       const finalDays = new Map(finalInput.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
       stage = "preservation"; reason = "PROTECTED_ASSIGNMENT_CHANGED";
-      if (boundaryRests.some(day => stableEscalaJson(day) !== stableEscalaJson(finalDays.get(assignmentKey(day))))
+      if ([...boundaryChanges].some(([key, day]) => stableEscalaJson(day) !== stableEscalaJson(finalDays.get(key)))
         || !monthlyClocks.accepts(finalInput.assignments) || parsed.assignments.some(day => {
         const next = finalDays.get(`${day.employeeId}\0${day.date}`);
         return day.kind === "ABSENCE" && (next?.kind !== "ABSENCE" || next.absenceSource !== day.absenceSource || next.absenceReason !== day.absenceReason)
           || day.kind === "HOLIDAY" && next?.kind !== "HOLIDAY"
           || preserveExcluded(day) && (next?.kind !== day.kind || next.shiftId !== day.shiftId || next.locked !== day.locked)
-          || (day.locked || implicit.has(assignmentKey(day))) && stableEscalaJson(day) !== stableEscalaJson(next);
+          || (day.locked || implicit.has(assignmentKey(day)) && !boundaryChanges.has(assignmentKey(day))) && stableEscalaJson(day) !== stableEscalaJson(next);
       })) throw new EscalaSolverError("SOLVER_PROTECTED_RECORD_CHANGED");
       const finalValidation = monthlyValidation ?? validateProposal(finalInput);
       const operationallyReusable = isOperationallyReusable(finalValidation);
