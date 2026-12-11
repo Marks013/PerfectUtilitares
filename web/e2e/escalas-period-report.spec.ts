@@ -2,6 +2,7 @@ import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
 import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
+import type { HolidayWorkEntry } from "../src/lib/escalas/holiday-work-hours";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 
@@ -137,19 +138,22 @@ test("records distinct ENC and ordinary holiday hours without changing the saved
     await selectEscalasWorkspace(page, source);
     await discardOpeningPreview(page);
     await openEscalasArea(page, "roster");
-    await page.getByRole("button", { name: /Encarregada de teste, 01\/01\/2027: feriado fechado.*Lançar trabalho no feriado · ENC/ }).click();
+    await page.getByRole("button", { name: /Encarregada de teste, 01\/01\/2027: feriado fechado.*Conferir feriado e exceção de folga/ }).click();
     const form = page.getByRole("region", { name: "Trabalho no feriado" });
+    await expect(form).toContainText("Categoria do lançamento: ENC");
     await form.getByLabel("Total trabalhado").fill("04:20");
     await form.getByRole("button", { name: "Salvar horas" }).click();
     await expect(form.getByRole("status")).toContainText("04:20");
     await page.getByRole("button", { name: "Voltar à grade" }).click();
-    await page.getByRole("button", { name: /Colaborador de teste, 01\/01\/2027: feriado fechado.*Lançar trabalho no feriado · colaborador/ }).click();
+    await page.getByRole("button", { name: /Colaborador de teste, 01\/01\/2027: feriado fechado.*Conferir feriado e exceção de folga/ }).click();
+    await expect(form).toContainText("Categoria do lançamento: Colaborador");
     await expect(form.getByRole("button", { name: "Marcar trabalho", exact: true })).toBeVisible();
     await expect(form.getByLabel("Total trabalhado")).toHaveCount(0);
     await form.getByRole("button", { name: "Marcar trabalho", exact: true }).click();
     await expect(form.getByRole("status")).toContainText("Trabalho");
     await page.reload();
     await selectEscalasWorkspace(page, source);
+    await discardOpeningPreview(page);
     await openEscalasArea(page, "roster");
     await expect(page.getByRole("button", { name: /Encarregada de teste, 01\/01\/2027: feriado fechado, ENC 04:20/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Colaborador de teste, 01\/01\/2027: feriado fechado, T trabalho registrado/ })).toBeVisible();
@@ -158,6 +162,18 @@ test("records distinct ENC and ordinary holiday hours without changing the saved
     expect(await read.json()).toMatchObject({ revision: source.revision, status: "DRAFT",
       input: { assignments: source.input.assignments } });
   } finally {
+    // Drafts with active holiday entries are protected from deletion, even after a partial test run.
+    const endpoint = "/api/escalas/holiday-work-hours";
+    const scope = { id: source.id, revision: source.revision };
+    const hours = await page.request.get(endpoint, { params: scope });
+    expect(hours.status()).toBe(200);
+    const { entries } = await hours.json() as { entries: HolidayWorkEntry[] };
+    for (const entry of entries) {
+      if (entry.date !== date || ![employee.id, colleague.id].includes(entry.employeeId)) continue;
+      const removed = await page.request.post(endpoint, { headers,
+        data: { ...scope, employeeId: entry.employeeId, date, expectedVersion: entry.version, value: null } });
+      expect(removed.status()).toBe(200);
+    }
     expect((await page.request.delete("/api/escalas", { headers,
       data: { workspaceId: source.id, expectedRevision: source.revision } })).status()).toBe(200);
   }

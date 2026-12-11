@@ -8,7 +8,7 @@ import { exportEscalaXlsx } from "../src/lib/escalas/export";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "../src/lib/escalas/schedule-workbook-contracts";
 import { minutesClock } from "../src/lib/escalas/shift-catalog/domain";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
-import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { absenceCsv, applyReplacement, employeeCsv, ensureSyntheticFpre136Clock, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -47,6 +47,7 @@ async function createAB(page: Page, period?: Pick<EscalaInput, "startDate" | "en
   input.employees[1].history = [{ employeeId: "B", date: addDays(input.startDate, -1), kind: "OFF" }];
   const created = await createdWorkspace(await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } }));
   await page.goto("/escala"); await selectEscalasWorkspace(page, created);
+  await discardOpeningPreview(page);
   return created;
 }
 
@@ -220,6 +221,7 @@ test("a lost real APPLY acknowledgement reports uncertainty and requires explici
     expect(committed.input.employees.map(person => person.registration).sort()).toEqual(["0002", "0003"]);
     await expect(reviewed.panel).toContainText(`revisão ${created.revision}.`);
     await page.unrouteAll({ behavior: "wait" }); await page.reload(); await selectEscalasWorkspace(page, committed);
+    await discardOpeningPreview(page);
     expect((await readWorkspace(page, committed.id)).revision).toBe(committed.revision); expect(requests).toBe(1);
   } finally { await page.unrouteAll({ behavior: "wait" }); await removeOwnedWorkspace(page, created); }
 });
@@ -348,6 +350,7 @@ test("a delayed real PREVIEW from the previous plan cannot confirm or modify the
     await panel.getByRole("button", { name: "Conferir substituição de equipe", exact: true }).click(); await received;
     await page.goto("/escala"); await selectEscalasWorkspace(page, next);
     release(); await page.unrouteAll({ behavior: "wait" });
+    await discardOpeningPreview(page);
     await openEscalasArea(page, "team");
     await expect(page.getByRole("region", { name: "Conferência da substituição", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Confirmar e salvar substituição de equipe", exact: true })).toHaveCount(0);

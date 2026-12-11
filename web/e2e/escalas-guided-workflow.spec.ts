@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "./fixtures";
-import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, prepareBasicExport } from "./escalas-access-fixtures";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
@@ -106,6 +106,7 @@ test("autosave serializes real writes and a delayed acknowledgement never replac
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
+    await discardOpeningPreview(page);
     await selectStep(page, "generate");
     await expect(journey).toHaveValue("44");
   } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
@@ -132,6 +133,7 @@ test("a lost acknowledgement is reconciled by GET without duplicating a committe
     expect(writes).toBe(1); expect(reads).toBeGreaterThan(0);
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
+    await discardOpeningPreview(page);
     await selectStep(page, "generate");
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
   } finally { await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
