@@ -30,7 +30,8 @@ export function PlanningPeriodFields({ mode, month, onMode, onMonth }: {
   const yearValid = /^20[0-9]{2}$/.test(year);
   const unsupportedPayrollMonth = payroll && month === "2000-01";
   const selectShortcut = (value: string) => { setYearTouched(false); onMonth(value); };
-  return <div role="group" aria-label="Período do planejamento" className={styles.planningPeriodFields}>
+  return <fieldset className={styles.planningPeriodFields}>
+    <legend className="sr-only">Período do planejamento</legend>
     <Field label="Tipo de período" hint={payroll ? "Começa no dia 21 do mês anterior e termina no dia 20 do mês escolhido." : undefined}>
       {id => <select id={id} className={controlClass} value={mode}
       onChange={event => onMode(event.target.value === "PAYROLL_21_20" ? "PAYROLL_21_20" : "CALENDAR_MONTH")}>
@@ -62,5 +63,5 @@ export function PlanningPeriodFields({ mode, month, onMode, onMonth }: {
       {period ? <>Período: <strong>{displayDate(period.startDate)} a {displayDate(period.endDate)}</strong></>
         : "Escolha um mês e informe o ano para conferir as datas."}
     </p>
-  </div>;
+  </fieldset>;
 }
