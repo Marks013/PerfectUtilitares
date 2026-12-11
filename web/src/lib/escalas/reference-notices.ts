@@ -2,6 +2,8 @@ import type { EscalaInput, EscalaIssue } from "./types";
 import { addDays } from "./dates";
 import { CCT_UNTIL, SUPERMARKET_CCT } from "./labor-rules";
 
+export const NIGHT_CREDIT_NOTICE = "A Escala mantém os horários registrados. O Departamento Pessoal confere o excedente noturno no sistema de folha. Este aviso não bloqueia a publicação.";
+
 /** Documentary evidence describes a reference, never permission to use the planning tool. */
 const documentaryCodes = new Set([
   "POLICY_PENDING", "POLICY_VALIDITY", "CCT_VALIDITY", "TRANSITION_WEEK_PENDING",

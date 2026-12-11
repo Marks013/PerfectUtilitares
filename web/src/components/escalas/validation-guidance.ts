@@ -63,7 +63,6 @@ export function reviewNoticeText(code: string): { title: string; message: string
     SHORT_REFERENCE_PRESERVED: { title: "Horário reduzido mantido", message: "A sugestão ajusta as folgas. Para trocar o horário, use a edição manual ou a importação." },
     HISTORY_UNVERIFIED: { title: "Sem dados do mês anterior", message: "A proposta usa os dias conhecidos. Se precisar conferir a passagem entre meses, acrescente o histórico real." },
     HISTORY_UNKNOWN: { title: "Sem dados do mês anterior", message: "O histórico é opcional para o rascunho. Informe somente os dias que você conhece." },
-    NIGHT_REVIEW: { title: "Horário após as 22h", message: "A pessoa continua no rascunho com o horário informado. Confira o cálculo noturno antes do uso definitivo." },
     COVERAGE_PENDING: { title: "Faixas sem estimativa de cobertura", message: "A presença prevista vem da grade. As estimativas são calculadas automaticamente quando há dados suficientes." },
     COVERAGE_REVIEW_PENDING: { title: "Cobertura sugerida automaticamente", message: "Use a estimativa para conferir a distribuição da equipe. Os mínimos confirmados aparecem separadamente." },
     COMPENSATION_REQUIRED: { title: "Jornada acima de 8h no rascunho", message: "A proposta usa a jornada escolhida. A autorização necessária deve ser conferida antes do uso definitivo." },

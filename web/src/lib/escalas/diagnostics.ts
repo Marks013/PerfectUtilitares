@@ -1,6 +1,7 @@
 import { operationalDates } from "./dates";
 import type { EscalaInput, EscalaIssue } from "./types";
 import { buildCoveragePresence, coverageAt, coverageTimeline, sectorCoverageGaps, type CoveragePresence } from "./coverage-presence";
+import { NIGHT_CREDIT_NOTICE } from "./reference-notices";
 
 export type CoverageGap = {
   date: string; sector: string; role?: string; start: number; end: number;
@@ -18,7 +19,7 @@ const globalNotices: Record<string, { code?: string; label: string; message: str
   MISSING_SCHEDULE: { code: "SCHEDULE_UNVERIFIED", label: "Horários não apurados", message: "Há pessoas planejadas por presença diária. Horas, intervalos e cobertura horária dessas pessoas não foram apurados." },
   UNTIMED_REST_UNVERIFIED: { code: "SCHEDULE_UNVERIFIED", label: "Horários não apurados", message: "Há pessoas planejadas por presença diária. Horas, intervalos e cobertura horária dessas pessoas não foram apurados." },
   NIGHT_RULE_PENDING: { code: "NIGHT_REVIEW", label: "Horários noturnos", message: "As referências noturnas exigem conferência específica; os minutos civis não representam a hora noturna reduzida." },
-  NIGHT_CREDIT_PENDING: { code: "NIGHT_REVIEW", label: "Horários noturnos", message: "As referências noturnas exigem conferência específica; os minutos civis não representam a hora noturna reduzida." },
+  NIGHT_CREDIT_PENDING: { code: "NIGHT_REVIEW", label: "Horários noturnos", message: NIGHT_CREDIT_NOTICE },
   POLICY_PENDING: { label: "Regras da filial", message: "Norma e responsável pela conferência ainda não informados. A proposta apoia a revisão, sem certificar conformidade." },
   POLICY_VALIDITY: { label: "Vigência das regras", message: "A norma informada não abrange todo o período do planejamento." },
   COVERAGE_REVIEW_PENDING: { label: "Cobertura estimada", message: "A cobertura automática estima a distribuição da equipe; não comprova a necessidade operacional. Confira os desfalques identificados." },

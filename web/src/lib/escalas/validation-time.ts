@@ -6,6 +6,7 @@ import { exceedsShiftWorkBlock, markingKey, markingsFromShift, TURNO_WORK_BLOCK_
 import { importedPayrollComparison } from "./shift-catalog/export-clock-integrity";
 import { isPreservedImportedPartialClock } from "./reduced-clock";
 import { isDecember2026Cutover } from "./planning-calendar";
+import { NIGHT_CREDIT_NOTICE } from "./reference-notices";
 
 export type WorkJourney = {
   assignment: EscalaAssignment;
@@ -108,10 +109,9 @@ export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbso
       issue("SIMULATION_SHORT_MEAL_FLEX", `${journeyLabel(shift, assignment.date, reference?.person)}: jornada de ${minutes} minutos sem a pausa de 15 minutos. Esse horário pode ser simulado; inclua a pausa antes de publicar.`, "PENDING");
     }
   }
-  if (isNightShift(shift)) {
-    if (!input.policy.nightWorkReviewed) issue("NIGHT_RULE_PENDING", "Horário noturno exige regra específica conferida, inclusive cômputo da hora noturna.", "PENDING");
-    issue("NIGHT_CREDIT_PENDING", "Jornada noturna mantida em rascunho: esta versão calcula minutos civis e ainda não representa a hora noturna reduzida. A conferência da norma, sozinha, não libera a publicação.", "PENDING");
-  }
+  const nightShift = isNightShift(shift);
+  // Payroll validates the night credit externally. The schedule still validates the recorded civil hours.
+  if (nightShift) issue("NIGHT_CREDIT_PENDING", NIGHT_CREDIT_NOTICE, "WARNING");
   for (const day of journey.occupiedDates) {
     if (input.policy.closedDates.includes(day)) issue("CLOSED_DATE", `Há trabalho em data de fechamento obrigatório: ${day}.`, "ERROR", day);
     if (input.policy.holidayDates.includes(day) && !input.policy.authorizedHolidayDates.includes(day)) issue("HOLIDAY_WORK", `Trabalho em feriado sem autorização registrada: ${day}.`, "ERROR", day);
@@ -119,7 +119,7 @@ export function validateJourney(input: EscalaInput, journey: WorkJourney, toAbso
     if (!certificateAuthorizes(input.policy, day, "holidays") && input.policy.holidayDates.includes(day)) issue("CCT_HOLIDAY_CERTIFICATE", "Feriado sem certidão sindical prévia conferida e válida para a filial (cláusula 46).", "ERROR", day);
     const offset = Math.round((toAbsoluteMinute(day, 0) - toAbsoluteMinute(assignment.date, 0)) / 1440) * 1440;
     const after20 = shift.segments.some((segment) => segment.kind !== "BREAK" && segment.start < offset + 1440 && segment.end > offset + 1200);
-    if (after20 && (minutes > 480 || isNightShift(shift)) && !certificateAuthorizes(input.policy, day, "after20")) issue("CCT_NIGHT_CERTIFICATE", "Prorrogação ou trabalho noturno após 20h exige a certidão sindical prévia e revisão do regime (cláusula 46).", "ERROR", day);
+    if (after20 && (minutes > 480 || nightShift) && !certificateAuthorizes(input.policy, day, "after20")) issue("CCT_NIGHT_CERTIFICATE", "Prorrogação ou trabalho noturno após 20h exige a certidão sindical prévia e revisão do regime (cláusula 46).", "ERROR", day);
     if (input.policy.normativeProfile === SUPERMARKET_CCT && ["12-25", "01-01", "05-01"].includes(day.slice(5))) issue("CCT_PUBLIC_SERVICE_PENDING", "A CCT veda atendimento ao público nesta data. Trabalho interno exige classificação e conferência específica, ainda não representada; não foi presumido fechamento de todo trabalho.", "PENDING", day);
   }
   return issues;

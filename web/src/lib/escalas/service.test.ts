@@ -415,6 +415,31 @@ describe("canonical scheduling branch service", () => {
     expect(saved.input.policy.compensationAuthorized).toBe(false);
     expect(mocks.revision.create.mock.calls[0][0].data.input.policy.compensationAuthorized).toBe(false);
   });
+  it.each([
+    { branchCode: "18", branchName: "Anchieta", name: "11:46–16:10 / 18:10–22:10", start: 706, pause: 970, resume: 1090 },
+    { branchCode: "18", branchName: "Anchieta", name: "12:31–17:00 / 18:15–22:10", start: 751, pause: 1020, resume: 1095 },
+    { branchCode: "06", branchName: "Big", name: "11:46–16:10 / 18:10–22:10", start: 706, pause: 970, resume: 1090 },
+  ])("publishes $branchCode clock $name unchanged and leaves night credit to payroll", async ({ branchCode, branchName, name, start, pause, resume }) => {
+    const value = period("2027-01-04");
+    value.branchCode = branchCode;
+    value.branchName = branchName;
+    value.policy.normativeProfile = "CUSTOM";
+    value.policy.validUntil = "2027-12-31";
+    value.policy.dailyLimitMinutes = 528;
+    value.storeClosingMinutes = 1330;
+    value.demands = [];
+    value.shifts[0] = { id: "day", name, segments: [
+      { start, end: pause, kind: "WORK" }, { start: pause, end: resume, kind: "BREAK" },
+      { start: resume, end: 1330, kind: "WORK" },
+    ] };
+    useCurrent(value);
+    const saved = await saveEscala(actor, "w1", 1, value, true);
+    expect(saved).toMatchObject({ status: "PUBLISHED", input: { shifts: value.shifts, assignments: value.assignments }, validation: { readyToPublish: true } });
+    expect(saved.validation.issues).toContainEqual(expect.objectContaining({ code: "NIGHT_CREDIT_PENDING", severity: "WARNING" }));
+    const persisted = mocks.revision.create.mock.calls[0][0].data;
+    expect(persisted).toMatchObject({ status: "PUBLISHED", input: { shifts: value.shifts, assignments: value.assignments } });
+    expect(persisted.input.policy.nightWorkReviewed).toBe(false);
+  });
   it.each([["11", "Castelo"], ["16", "Multi Atacado"]])(
     "publishes the branch %s transition week with the original hours, one rest and an excess warning", async (branchCode, branchName) => {
     const dates = dateRange("2026-12-13", "2026-12-19");

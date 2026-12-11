@@ -577,16 +577,39 @@ describe("independent Escalas validation", () => {
     expect(codes(input)).toContain("HOLIDAY_REST");
   });
 
-  it("accepts overnight offsets structurally but blocks unreviewed night rules and occupied off days", () => {
+  it.each([false, true])("reports night credit without blocking when the old review flag is %s", reviewed => {
+    const input = fixture();
+    input.demands = [];
+    input.policy.nightWorkReviewed = reviewed;
+    input.storeClosingMinutes = 1330;
+    input.shifts[0].segments = [{ start: 706, end: 970, kind: "WORK" }, { start: 970, end: 1090, kind: "BREAK" }, { start: 1090, end: 1330, kind: "WORK" }];
+    const validation = validateSavedEscala(input);
+    const notices = validation.issues.filter(issue => issue.code.startsWith("NIGHT_"));
+    expect(notices).toHaveLength(5);
+    expect(notices.every(issue => issue.code === "NIGHT_CREDIT_PENDING" && issue.severity === "WARNING" && issue.message.includes("Departamento Pessoal"))).toBe(true);
+    expect(validation.readyToPublish).toBe(true);
+    expect(validation.summaries[0].workedMinutes).toBe(42 * 60);
+  });
+
+  it("does not report night credit for a shift that finishes at 22:00", () => {
+    const input = fixture();
+    input.demands = [];
+    input.storeClosingMinutes = 1320;
+    input.shifts[0].segments = [{ start: 696, end: 970, kind: "WORK" }, { start: 970, end: 1090, kind: "BREAK" }, { start: 1090, end: 1320, kind: "WORK" }];
+    const validation = validateSavedEscala(input);
+    expect(validation.issues.some(issue => issue.code === "NIGHT_CREDIT_PENDING")).toBe(false);
+    expect(validation.readyToPublish).toBe(true);
+  });
+
+  it("reports an overnight warning but still blocks when work occupies a scheduled day off", () => {
     const input = fixture(40);
     input.demands = [];
     input.shifts[0].segments = [{ start: 1320, end: 1560, kind: "WORK" }, { start: 1560, end: 1620, kind: "BREAK" }, { start: 1620, end: 1860, kind: "WORK" }];
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
-    expect(codes(input)).toEqual(expect.arrayContaining(["NIGHT_RULE_PENDING", "OFF_OCCUPIED"]));
-    input.policy.nightWorkReviewed = true;
-    expect(codes(input)).not.toContain("NIGHT_RULE_PENDING");
-    expect(codes(input)).toContain("NIGHT_CREDIT_PENDING");
-    expect(validateEscala(input).readyToPublish).toBe(false);
+    const validation = validateEscala(input);
+    expect(validation.issues).toContainEqual(expect.objectContaining({ code: "NIGHT_CREDIT_PENDING", severity: "WARNING" }));
+    expect(validation.issues).toContainEqual(expect.objectContaining({ code: "OFF_OCCUPIED", severity: "ERROR" }));
+    expect(validation.readyToPublish).toBe(false);
   });
 
   it("checks Sunday-night history that still occupies a closed Monday", () => {

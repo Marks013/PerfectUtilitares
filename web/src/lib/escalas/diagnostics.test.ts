@@ -16,6 +16,17 @@ function fixture(): EscalaInput {
 }
 
 describe("actionable Escalas diagnostics", () => {
+  it("groups night credit by cause while retaining affected people and dates", () => {
+    const issues: EscalaIssue[] = [
+      { code: "NIGHT_CREDIT_PENDING", severity: "WARNING", message: "night credit", date: "2026-11-02", employeeId: "p1" },
+      { code: "NIGHT_CREDIT_PENDING", severity: "WARNING", message: "night credit", date: "2026-11-02", employeeId: "p2" },
+      { code: "NIGHT_CREDIT_PENDING", severity: "WARNING", message: "night credit", date: "2026-11-03", employeeId: "p1" },
+    ];
+    expect(buildEscalaDiagnostics(fixture(), issues).notices).toEqual([expect.objectContaining({
+      code: "NIGHT_REVIEW", severity: "WARNING", count: 3, message: expect.stringContaining("Departamento Pessoal"),
+      dates: ["2026-11-02", "2026-11-03"], employeeIds: ["p1", "p2"],
+    })]);
+  });
   it("does not label an estimate as a mandatory minimum because of a legacy global review flag", () => {
     const input = fixture(); input.policy.coverageReview = "CONFIRMED";
     input.demands = [{ id: "auto", date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 480, end: 600, minimum: 2, estimated: true }];

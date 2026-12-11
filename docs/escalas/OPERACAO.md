@@ -96,7 +96,7 @@ No recálculo de folgas de dezembro de 2026, dias abertos com pelo menos 75% de 
 ## Limites explícitos desta entrega
 
 - Planejamento de uma a seis semanas completas, até 250 colaboradores, 120 horários e 12.000 faixas de cobertura por proposta/filial. As filiais são independentes, sem deslocamento automático de pessoal entre elas.
-- Jornadas noturnas podem ser registradas e conferidas em rascunho. A publicação permanece pendente porque ainda falta representar o crédito de hora noturna reduzida, mesmo que alguém tenha marcado revisão normativa.
+- Em todas as filiais, a Escala conserva os horários de trabalho noturno e confere a grade pelos minutos do relógio. O crédito noturno é conferido pelo Departamento Pessoal no sistema de folha; o aviso em Conferência → Informações não impede a publicação interna. As demais regras do planejamento continuam valendo.
 - Ausências e vínculo parcial reduzem a disponibilidade. Não geram pendência repetida a cada semana nem horas a repor fictícias; os dias indisponíveis são explicados por período, sem conversão de licença em folga.
 - Feriado não trabalhado que não pode compensar o descanso semanal exige um estado/regra própria ainda não modelado. A geração informa configuração específica pendente; não inventa ausência nem diagnostica falta de funcionários.
 - Somente as faixas operacionais declaradas são conferidas. Revisão normativa/municipal e cobertura de funcionamento são configurações por filial. Histórico real não é obrigatório; quando ausente, o sistema permite publicar o planejamento com aviso de abrangência e sem certificar a execução ou a continuidade real anterior.
