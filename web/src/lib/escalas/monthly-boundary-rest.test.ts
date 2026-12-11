@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays } from "./dates";
-import { withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
+import { requiredMonthlyBoundaryRests, withRequiredMonthlyBoundaryRest } from "./monthly-boundary-rest";
 import type { EscalaAssignment } from "./types";
-import { validateEscala } from "./validation";
+import { protectedRestFrom, validateEscala } from "./validation";
 
 function fixture(branchCode = "11", month = "2027-01") {
   const input = newInput(branchCode, "Filial teste", month, 42);
@@ -97,5 +97,66 @@ describe("the same 5×2 week on either side of a monthly boundary", () => {
     person.planningHistory = person.planningHistory.slice(1);
     person.planningFuture = person.planningFuture.slice(1);
     expect(issues()).toEqual([]);
+  });
+});
+
+describe("Saturday is the only remaining civil day for the second ordinary rest", () => {
+  it.each([["16", "2027-01"], ["07", "2027-10"]])("accepts a closed Friday holiday in branch %s, %s", (branch, month) => {
+    const input = fixture(branch, month);
+    const [person] = input.employees;
+    const firstDay = person.planningHistory?.[0];
+    if (!firstDay) throw new Error("Missing published fixture");
+    firstDay.kind = "OFF";
+    input.policy.calendarMode = "MANUAL";
+    input.policy.closedDates = input.policy.holidayDates = [input.startDate];
+    const holiday = { employeeId: person.id, date: input.startDate, kind: "HOLIDAY" } as const;
+    input.assignments = [holiday];
+    const date = addDays(input.startDate, 1);
+    const rest = { employeeId: person.id, date, kind: "OFF", locked: false };
+    expect(requiredMonthlyBoundaryRests(input)).toEqual([rest]);
+    const next = withRequiredMonthlyBoundaryRest(input);
+    expect(next.assignments).toEqual([holiday, rest]);
+    expect(protectedRestFrom(input).saturdayRests.size).toBe(1);
+    expect(protectedRestFrom(input).lockedDays.size).toBe(0);
+    expect(withRequiredMonthlyBoundaryRest(next)).toBe(next);
+    expect(input.assignments).toEqual([holiday]);
+  });
+
+  it.each(["open-holiday", "missing-history", "absence", "disagrees", "protected-work", "second-rest-already-used", "editable-friday"] as const)(
+    "does not make an exception with %s", scenario => {
+      const input = fixture("16");
+      const [person] = input.employees;
+      const history = person.planningHistory;
+      if (!history) throw new Error("Missing published fixture");
+      history[0].kind = "OFF";
+      input.policy.calendarMode = "MANUAL";
+      input.policy.closedDates = input.policy.holidayDates = [input.startDate];
+      switch (scenario) {
+        case "open-holiday": input.policy.closedDates = []; break;
+        case "missing-history": history.pop(); break;
+        case "absence": history[1].kind = "ABSENCE"; break;
+        case "disagrees": person.history = [{ ...history[0], kind: "DUTY" }]; break;
+        case "protected-work": input.assignments = [{ employeeId: person.id, date: "2027-01-02", kind: "DUTY", locked: true }]; break;
+        case "second-rest-already-used": history[1].kind = "OFF"; break;
+        case "editable-friday": input.policy.holidayDates = input.policy.closedDates = []; break;
+      }
+      expect(requiredMonthlyBoundaryRests(input)).toEqual([]);
+    },
+  );
+
+  it("works at the other edge of a month with a Monday-start week and a published next day", () => {
+    const input = fixture("18", "2027-07");
+    input.planningWeekStartsOn = "MONDAY";
+    input.policy.calendarMode = "MANUAL";
+    input.policy.closedDates = input.policy.holidayDates = ["2027-07-30"];
+    const [person] = input.employees;
+    person.planningHistory = [];
+    person.planningFuture = [{ employeeId: person.id, date: "2027-08-01", kind: "OFF" }];
+    input.assignments = Array.from({ length: 4 }, (_, i) => ({
+      employeeId: person.id, date: addDays("2027-07-26", i), kind: "DUTY", locked: true,
+    }));
+    expect(requiredMonthlyBoundaryRests(input)).toEqual([{ employeeId: person.id, date: "2027-07-31", kind: "OFF", locked: false }]);
+    input.assignments[2].locked = false;
+    expect(requiredMonthlyBoundaryRests(input)).toEqual([]);
   });
 });
