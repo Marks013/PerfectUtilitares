@@ -43,6 +43,31 @@ function readNamedLinks(document: PDFDocument, index: number) {
 }
 
 describe("copyPagesWithLocalLinks", () => {
+  it("avoids hidden duplicate pages through non-link annotation backlinks", async () => {
+    const source = await PDFDocument.create();
+    const page = source.addPage();
+    const { context } = source;
+    const note = context.obj({
+      Type: "Annot", Subtype: "Text", P: page.ref, Rect: [0, 0, 20, 20],
+      Contents: PDFString.of("Nota"),
+    });
+    page.node.set(PDFName.of("Annots"), context.obj([context.register(note)]));
+    const output = await PDFDocument.create();
+    for (const copied of await copyPagesWithLocalLinks(output, source, [0, 0])) {
+      output.addPage(copied);
+    }
+    const result = await PDFDocument.load(await output.save());
+    const pages = result.context.enumerateIndirectObjects().filter(([, obj]) =>
+      obj instanceof PDFDict && obj.get(PDFName.of("Type")) === PDFName.of("Page"));
+    expect(pages).toHaveLength(2);
+    for (const copied of result.getPages()) {
+      const copiedNote = copied.node.Annots()?.lookup(0, PDFDict);
+      expect(copiedNote?.get(PDFName.of("P"))).toBe(copied.ref);
+      expect(copiedNote?.lookup(PDFName.of("Contents"), PDFString).decodeText()).toBe("Nota");
+    }
+    expect(note.get(PDFName.of("P"))).toBe(page.ref);
+  });
+
   it.each(["name tree", "legacy"] as const)("remaps named destinations from a %s", async (format) => {
     const output = await PDFDocument.create();
     const source = await sourceWithNamedDestination(format);

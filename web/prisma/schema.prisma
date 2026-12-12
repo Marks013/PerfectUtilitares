@@ -218,6 +218,8 @@ model Tenant {
   unimedDocumentTemplates UnimedDocumentTemplate[]
   unimedEmailEvents       UnimedEmailEvent[]
   presenceEvents          PresenceEvent[]
+  presencePhotos          PresenceCoverPhoto[]
+  presenceTemplates       PresenceInvitationTemplate[]
   escalaModuleSessions    EscalaModuleSession[]
   escalaOperators         EscalaOperator[]
   escalaOperatorGrants    EscalaOperatorBranchGrant[]
@@ -525,6 +527,35 @@ model PdfFileDeletion {
   @@index([availableAt])
 }
 
+model PresenceCoverPhoto {
+  id         String                       @id @default(cuid())
+  tenantId   String
+  tenant     Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bytes      Bytes
+  createdAt  DateTime                     @default(now())
+  events     PresenceEvent[]
+  templates  PresenceInvitationTemplate[]
+
+  @@unique([tenantId, id])
+  @@index([createdAt])
+}
+
+model PresenceInvitationTemplate {
+  id           String              @id @default(cuid())
+  tenantId     String
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  theme        Json
+  content      Json?
+  coverPhotoId String?
+  coverPhoto   PresenceCoverPhoto? @relation(fields: [tenantId, coverPhotoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, coverPhotoId])
+}
+
 model PresenceEvent {
   id                   String                 @id @default(cuid())
   tenantId             String
@@ -541,6 +572,8 @@ model PresenceEvent {
   timeZone             String                 @default("America/Sao_Paulo")
   status               PresenceEventStatus    @default(DRAFT)
   theme                Json?
+  coverPhotoId         String?
+  coverPhoto           PresenceCoverPhoto? @relation(fields: [tenantId, coverPhotoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   publicRevision       Int                    @default(0)
   reminderAt           DateTime?
   reminderProcessedAt  DateTime?
@@ -554,6 +587,7 @@ model PresenceEvent {
   updatedAt            DateTime               @updatedAt
 
   @@index([tenantId, status])
+  @@index([tenantId, coverPhotoId])
   @@index([createdById])
   @@index([status, reminderAt, reminderProcessedAt])
   @@index([retentionUntil])

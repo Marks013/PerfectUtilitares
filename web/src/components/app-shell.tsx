@@ -40,7 +40,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     ...(activeSession ? [{ href: "/conta", label: "Conta" }] : []),
     ...(activeSession?.user.role === "ADMIN"
       ? [
-          ...(isEventsEnabled() ? [{ href: "/admin/presencas", label: "Eventos" }] : []),
+          ...(isEventsEnabled() && activeSession.user.tenantId ? [{ href: "/admin/presencas", label: "Convites e eventos" }] : []),
           ...(activeSession.user.tenantId
             ? [{ href: "/admin/ferias", label: "Férias" }]
             : []),

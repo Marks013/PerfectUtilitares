@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   deleteSessions: vi.fn(),
   deleteWebhooks: vi.fn(),
   deleteEvents: vi.fn(),
+  deletePhotos: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -13,6 +14,7 @@ vi.mock("@/lib/prisma", () => ({
     presenceGuestSession: { deleteMany: mocks.deleteSessions },
     presenceWebhookEvent: { deleteMany: mocks.deleteWebhooks },
     presenceEvent: { deleteMany: mocks.deleteEvents },
+    presenceCoverPhoto: { deleteMany: mocks.deletePhotos },
     $transaction: mocks.transaction,
   },
 }));
@@ -23,10 +25,12 @@ describe("presence retention", () => {
     mocks.deleteSessions.mockReturnValue("sessions-query");
     mocks.deleteWebhooks.mockReturnValue("webhooks-query");
     mocks.deleteEvents.mockReturnValue("events-query");
+    mocks.deletePhotos.mockReturnValue("photos-query");
     mocks.transaction.mockResolvedValue([
       { count: 3 },
       { count: 4 },
       { count: 1 },
+      { count: 2 },
     ]);
   });
 
@@ -36,6 +40,13 @@ describe("presence retention", () => {
       sessions: 3,
       webhookEvents: 4,
       events: 1,
+      photos: 2,
+    });
+    expect(mocks.deletePhotos).toHaveBeenCalledWith({
+      where: {
+        createdAt: { lt: new Date("2026-08-12T12:00:00.000Z") },
+        events: { none: {} }, templates: { none: {} },
+      },
     });
     expect(mocks.deleteEvents).toHaveBeenCalledWith({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },
@@ -50,6 +61,7 @@ describe("presence retention", () => {
       "sessions-query",
       "webhooks-query",
       "events-query",
+      "photos-query",
     ]);
   });
 });

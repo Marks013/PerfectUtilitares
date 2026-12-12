@@ -33,8 +33,17 @@ test("presence event customization, private invitation and report work together"
   const slug = `evento-e2e-${Date.now()}`;
 
   await page.goto("/admin/presencas");
+  await expect(page.getByRole("heading", { name: "Convites", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Atualizar", exact: true })).toBeEnabled();
+  const newEvent = page.getByRole("button", { name: "Novo evento", exact: true });
+  if (await newEvent.isVisible()) await newEvent.click();
   const create = page.getByRole("form", { name: "Novo evento" });
-  await create.getByLabel("Nome", { exact: true }).fill("Celebração E2E");
+  await create.getByLabel("Nome do evento", { exact: true }).fill("Celebração E2E");
+  await create.getByRole("button", { name: "Estilo" }).click();
+  await create.getByRole("button", { name: "Encontro", exact: true }).click();
+  await create.getByRole("button", { name: "Opções" }).click();
+  await create.getByLabel("Traje sugerido").fill("Esporte fino");
+  await expect(page.getByLabel("Prévia do convite", { exact: true })).toContainText("Esporte fino");
   await create.getByLabel("Endereço curto").fill(slug);
   const creation = page.waitForResponse((response) =>
     response.url().endsWith("/api/admin/presencas") &&
@@ -44,8 +53,17 @@ test("presence event customization, private invitation and report work together"
   const created = await creation;
   expect(created.status()).toBe(201);
   const event = await created.json();
-  await expect(page.getByRole("button", { name: /Celebração E2E/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Celebração E2E", level: 2 })).toBeVisible();
+  await page.getByText("Meus eventos", { exact: true }).click();
+  await expect(page.getByRole("button", { name: /Celebração E2E/, pressed: true })).toHaveCount(1);
+  await page.getByText("Meus eventos", { exact: true }).click();
+  await expect(page.getByLabel("Prévia do convite", { exact: true })).toContainText("Esporte fino");
   await expect(page.getByRole("combobox", { name: "Situação do evento" })).toHaveValue("DRAFT");
+  await page.getByRole("button", { name: "Ampliar prévia" }).click();
+  const preview = page.getByRole("dialog", { name: "Prévia ampliada" });
+  await expect(preview).toContainText("Esporte fino");
+  await page.keyboard.press("Escape");
+  await expect(preview).not.toBeVisible();
 
   const guestCreated = await page.request.post(
     `/api/admin/presencas/${event.id}/convidados`,
@@ -125,6 +143,9 @@ test("presence event customization, private invitation and report work together"
           cover: "WEDDING",
           accent: "GREEN",
           welcomeTitle: "Vamos celebrar juntos",
+          dressCode: "Esporte fino",
+          signature: "Com carinho, os anfitriões",
+          layout: "PORTRAIT",
         },
         reminderAt: reminderAt.toISOString(),
         retentionUntil: retentionUntil.toISOString(),
@@ -143,6 +164,8 @@ test("presence event customization, private invitation and report work together"
   await page.goto(guest.shortUrl);
   await expect(page.getByRole("heading", { name: "Celebração E2E" })).toBeVisible();
   await expect(page.getByText("Vamos celebrar juntos")).toBeVisible();
+  await expect(page.getByText("Esporte fino")).toBeVisible();
+  await expect(page.getByText("Com carinho, os anfitriões")).toBeVisible();
   await expect(page.getByText("Olá, Convidada E2E.")).toBeVisible();
   await expect(page.locator("header img")).toHaveAttribute(
     "src",
@@ -181,7 +204,7 @@ test("presence event customization, private invitation and report work together"
 test("disabled Events blocks access and hides the administrator menu", async ({ page }) => {
   test.skip(process.env.EVENTS_ENABLED === "true", "Events is explicitly enabled");
   await login(page);
-  await expect(page.getByRole("link", { name: "Eventos", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Convites e eventos", exact: true })).toHaveCount(0);
   for (const path of ["/admin/presencas", "/api/admin/presencas", "/presenca/teste/convidado", "/p/teste", "/api/webhooks/resend"]) {
     const response = await page.request.get(path);
     expect(response.status()).toBe(503);

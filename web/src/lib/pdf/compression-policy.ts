@@ -1,4 +1,5 @@
 // PERFECT_PDF_FULL32_V2_2
+import type { PdfCompressionProfile } from "./compression-analyzer";
 import type {
   PdfCompressionColorPolicy,
   PdfCompressionMethod,
@@ -43,6 +44,17 @@ export const PDF_COMPRESSION_PRESETS: Record<
     monochromeThreshold: 160,
   },
 };
+
+// The median describes the document, but it can hide a few much larger scans.
+// Only use the upper bound for engines that can target individual images.
+export function imageSourceDpi(profile: PdfCompressionProfile, preserveDetectedColor: boolean) {
+  const jpegScan = (profile.contentKind === "SCANNED" || profile.contentKind === "SCANNED_OCR") &&
+    profile.pageCount > 1 && profile.predominantImageEncoding === "JPEG" && profile.bitsPerComponent === 8;
+  if (preserveDetectedColor && (jpegScan || profile.optimizationClass === "MIXED_WITH_HEAVY_IMAGES")) {
+    return profile.maximumDpi ?? profile.sourceDpi;
+  }
+  return profile.sourceDpi;
+}
 
 export function hasEarlyJpegSavings(
   inputBytes: number,

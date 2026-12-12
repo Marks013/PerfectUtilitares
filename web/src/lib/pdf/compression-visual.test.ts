@@ -5,6 +5,7 @@ import { PDFDocument, PDFName, PDFNumber } from "pdf-lib";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateStructuralCandidate } from "./compression-visual";
+import { validateSemanticCandidate } from "./compression-semantic";
 import { runWithPdfAbortSignal } from "./execution-abort";
 
 const mocks = vi.hoisted(() => ({
@@ -95,6 +96,14 @@ describe("structural candidate validation with Poppler", () => {
     vi.unstubAllEnvs();
   });
 
+  it("reuses the geometry documents for every Poppler sample and reads each fingerprint once", async () => {
+    await validateSemanticCandidate(inputPath, candidatePath);
+    const reads = mocks.readFile.mock.calls.map(([file]) => file).filter((file) => file.endsWith(".pdf"));
+    expect(reads).toEqual([inputPath, candidatePath, inputPath, candidatePath]);
+    expect(mocks.spawn).toHaveBeenCalledTimes(10);
+    expect(activeDirectories.size).toBe(0);
+  });
+
   it("loads each PDF once and compares only one sampled pair at a time", async () => {
     const load = vi.spyOn(PDFDocument, "load");
 
@@ -137,6 +146,13 @@ describe("structural candidate validation with Poppler", () => {
 
     await expect(validateStructuralCandidate(inputPath, candidatePath))
       .rejects.toMatchObject({ code: "PDF_IMAGE_TOO_LARGE" });
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
+  it("rejects a physical scale change before rendering", async () => {
+    fixtures.set(candidatePath, await pdfBytes({ userUnit: 2 }));
+    await expect(validateStructuralCandidate(inputPath, candidatePath))
+      .rejects.toMatchObject({ code: "PDF_STRUCTURAL_INTEGRITY_FAILED" });
     expect(mocks.spawn).not.toHaveBeenCalled();
   });
 

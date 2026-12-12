@@ -162,6 +162,19 @@ function hasNotice() {
 }
 
 describe("PresenceAdmin event detail polling", () => {
+  it("keeps the first invitation editor open when a refresh discovers another event", async () => {
+    read.mockResolvedValueOnce(Response.json([]));
+    await start();
+    expect(heading("Novo evento")).toBe(true);
+    click("Atualizar");
+    await settle();
+    expect(tracked).toHaveLength(1);
+    tracked[0].response.resolve(detail("A", "Evento externo"));
+    await settle();
+    expect(heading("Novo evento")).toBe(true);
+    expect(heading("Evento externo")).toBe(false);
+  });
+
   it("applies a six-second read despite the polling deadline and stops after unmount", async () => {
     await start();
     expect(control("Atualizando...").disabled).toBe(true);
@@ -242,6 +255,7 @@ describe("PresenceAdmin event detail polling", () => {
     expect(heading("A recuperado")).toBe(true);
 
     await vi.advanceTimersByTimeAsync(5_000);
+    click("Presentes");
     const onRefresh = render().find((node) => node.props.onRefresh)?.props.onRefresh;
     if (!onRefresh) throw new Error("Atualização depois da mutação indisponível");
     const refreshed = onRefresh();

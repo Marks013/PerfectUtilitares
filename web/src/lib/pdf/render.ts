@@ -3,17 +3,17 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PDFDocument, PDFName, PDFNumber } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
 import type { PdfManifest } from "@/lib/pdf/schema";
 import { ensureServerLocalStorage } from "@/lib/pdf/server-runtime";
 import { buildStructuralPdf } from "@/lib/pdf/structural";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
+import { pageUserUnit, USER_UNIT } from "./page-units";
 
 const MAX_JPEG_PIXELS = 40_000_000;
 const MAX_JPEG_DIMENSION = 8_192;
-const USER_UNIT = PDFName.of("UserUnit");
 
 function assertJpegDimensions(width: number, height: number) {
   if (
@@ -170,12 +170,9 @@ async function renderPageToPng(
     return renderPdfPageWithPdfJs(options);
   }
 
-  assertPopplerPageLimits(
-    source ?? await loadPdfForRendering(options.inputPath),
-    [options.pageNumber],
-    popplerDpi,
-    options.cropBox,
-  );
+  const document = source ?? await loadPdfForRendering(options.inputPath);
+  assertPopplerPageLimits(document, [options.pageNumber], popplerDpi, options.cropBox);
+  const scale = options.cropBox ? pageUserUnit(document.getPage(options.pageNumber - 1)) : 1;
   const temporaryDirectory = await mkdtemp(
     path.join(tmpdir(), "perfect-pdf-render-"),
   );
@@ -191,7 +188,7 @@ async function renderPageToPng(
       "-singlefile",
       "-png",
       "-r",
-      String(popplerDpi),
+      String(popplerDpi * scale),
       options.inputPath,
       outputPrefix,
     ]);
@@ -243,7 +240,7 @@ function assertPopplerPageLimits(
     }
     const page = source.getPage(number - 1);
     const box = cropBox ? page.getCropBox() : page.getMediaBox();
-    const userUnit = page.node.lookupMaybe(USER_UNIT, PDFNumber)?.asNumber() ?? 1;
+    const userUnit = pageUserUnit(page);
     const width = Math.ceil(box.width * dpi / 72 * userUnit);
     const height = Math.ceil(box.height * dpi / 72 * userUnit);
     assertJpegDimensions(width, height);
@@ -259,13 +256,17 @@ function assertBatchPixels(pixels: number) {
 }
 
 export async function renderPdfPagesToPng({
+  cropBox = false,
   dpi,
   inputPath,
   pageNumbers,
+  sourceDocument,
 }: {
+  cropBox?: boolean;
   dpi: number;
   inputPath: string;
   pageNumbers: number[];
+  sourceDocument?: PDFDocument;
 }) {
   const uniquePages = [...new Set(pageNumbers)].sort((a, b) => a - b);
   const result = new Map<number, Buffer>();
@@ -280,6 +281,7 @@ export async function renderPdfPagesToPng({
     try {
       let totalPixels = 0;
       for (const pageNumber of uniquePages) {
+        throwIfPdfExecutionAborted();
         const page = await document.getPage(pageNumber);
         const viewport = page.getViewport({ scale: dpi / 72 });
         const width = Math.ceil(viewport.width);
@@ -290,6 +292,7 @@ export async function renderPdfPagesToPng({
       }
       assertBatchPixels(totalPixels);
       for (const pageNumber of uniquePages) {
+        throwIfPdfExecutionAborted();
         const page = await document.getPage(pageNumber);
         try {
           const viewport = page.getViewport({ scale: dpi / 72 });
@@ -317,12 +320,15 @@ export async function renderPdfPagesToPng({
   const first = uniquePages[0];
   const last = uniquePages[uniquePages.length - 1];
   if (first === undefined || last === undefined) return result;
-  const source = await loadPdfForRendering(inputPath);
-  assertPopplerPageLimits(source, uniquePages, dpi);
+  const source = sourceDocument ?? await loadPdfForRendering(inputPath);
+  assertPopplerPageLimits(source, uniquePages, dpi, cropBox);
   const contiguous = last - first + 1 === uniquePages.length;
-  if (!contiguous) {
+  // pdftoppm takes one resolution for the entire range and ignores /UserUnit.
+  const unit = cropBox ? pageUserUnit(source.getPage(first - 1)) : 1;
+  const mixedUnits = cropBox && uniquePages.some((number) => pageUserUnit(source.getPage(number - 1)) !== unit);
+  if (!contiguous || mixedUnits) {
     for (const pageNumber of uniquePages) {
-      result.set(pageNumber, await renderPageToPng({ dpi, inputPath, pageNumber }, source));
+      result.set(pageNumber, await renderPageToPng({ cropBox, dpi, inputPath, pageNumber }, source));
     }
     return result;
   }
@@ -330,13 +336,14 @@ export async function renderPdfPagesToPng({
   const outputPrefix = path.join(temporaryDirectory, "page");
   try {
     await runPoppler([
+      ...(cropBox ? ["-cropbox"] : []),
       "-f",
       String(first),
       "-l",
       String(last),
       "-png",
       "-r",
-      String(dpi),
+      String(dpi * unit),
       inputPath,
       outputPrefix,
     ]);
@@ -402,7 +409,7 @@ export async function renderPdfPagesToJpeg({
     let normalizeUnits = false;
     const pageDpis = preparedDocument.getPages().map((page) => {
       const box = page.getCropBox();
-      const userUnit = page.node.lookupMaybe(USER_UNIT, PDFNumber)?.asNumber() ?? 1;
+      const userUnit = pageUserUnit(page);
       const physicalDpi = dpi * userUnit;
       assertJpegDimensions(
         Math.ceil(box.width * physicalDpi / 72),

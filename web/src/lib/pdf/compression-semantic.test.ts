@@ -2,7 +2,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PDFDocument, PDFName, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFNumber, rgb } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { validateSemanticCandidate } from "./compression-semantic";
 
@@ -34,6 +34,17 @@ afterEach(async () => {
 });
 
 describe("validateSemanticCandidate", () => {
+  it("rejects loss of physical page scale even without visual sampling", async () => {
+    const files = await tempPaths();
+    const document = await PDFDocument.create();
+    const page = document.addPage([100, 150]);
+    await writeFile(files.candidate, await document.save());
+    page.node.set(PDFName.of("UserUnit"), PDFNumber.of(2));
+    await writeFile(files.source, await document.save());
+    await expect(validateSemanticCandidate(files.source, files.candidate, { visual: false }))
+      .rejects.toMatchObject({ code: "PDF_SEMANTIC_INTEGRITY_FAILED" });
+  });
+
   it("rejects a chart-key recoloring invisible to grayscale comparison", async () => {
     const files = await tempPaths();
     const documentWithColor = async (color: ReturnType<typeof rgb>) => {

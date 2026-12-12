@@ -8,9 +8,10 @@ import {
 } from "pdf-lib";
 import sharp from "sharp";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import { renderPdfPageToPng } from "@/lib/pdf/render";
+import { openPdfPageRenderer } from "@/lib/pdf/render";
 import { PdfToolError } from "./compression-types";
 import { throwIfPdfExecutionAborted } from "./execution-abort";
+import { pageUserUnit } from "./page-units";
 
 type SemanticFingerprint = {
   text: string;
@@ -165,9 +166,9 @@ async function normalizeAnnotations(
   );
 }
 
-async function pdfJsFingerprint(path: string) {
+async function pdfJsFingerprint(source: Buffer) {
   throwIfPdfExecutionAborted();
-  const bytes = new Uint8Array(await readFile(path));
+  const bytes = new Uint8Array(source);
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   throwIfPdfExecutionAborted();
   const loadingTask = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
@@ -272,11 +273,13 @@ function sameBox(left: PageBox, right: PageBox) {
   );
 }
 
-async function validateGeometry(inputPath: string, candidatePath: string) {
-  const [source, candidate] = await Promise.all([
-    PDFDocument.load(await readFile(inputPath), { updateMetadata: false }),
-    PDFDocument.load(await readFile(candidatePath), { updateMetadata: false }),
+async function validatePages(inputPath: string, candidatePath: string, color: VisualColorComparison | false) {
+  const [sourceRenderer, candidateRenderer] = await Promise.all([
+    openPdfPageRenderer(inputPath),
+    openPdfPageRenderer(candidatePath),
   ]);
+  const source = sourceRenderer.document;
+  const candidate = candidateRenderer.document;
   if (source.getPageCount() !== candidate.getPageCount()) {
     throw new PdfToolError(
       "PDF_SEMANTIC_INTEGRITY_FAILED",
@@ -288,6 +291,7 @@ async function validateGeometry(inputPath: string, candidatePath: string) {
     const sourcePage = source.getPage(index);
     const candidatePage = candidate.getPage(index);
     if (
+      pageUserUnit(sourcePage) !== pageUserUnit(candidatePage) ||
       sourcePage.getRotation().angle !== candidatePage.getRotation().angle ||
       !kinds.every((kind) =>
         sameBox(box(sourcePage, kind), box(candidatePage, kind)),
@@ -299,6 +303,7 @@ async function validateGeometry(inputPath: string, candidatePath: string) {
       );
     }
   }
+  if (color) await validateLossyVisual(sourceRenderer, candidateRenderer, color);
 }
 
 function samplePages(pageCount: number) {
@@ -383,18 +388,15 @@ function averageColorError(source: Buffer, candidate: Buffer) {
   return coloredPixels >= 32 ? error / coloredPixels : 0;
 }
 
-async function validateLossyVisual(inputPath: string, candidatePath: string, color: VisualColorComparison) {
-  const sourcePdf = await PDFDocument.load(await readFile(inputPath), {
-    updateMetadata: false,
-  });
-  for (const pageNumber of samplePages(sourcePdf.getPageCount())) {
+type PageRenderer = Awaited<ReturnType<typeof openPdfPageRenderer>>;
+
+async function validateLossyVisual(original: PageRenderer, compressed: PageRenderer, color: VisualColorComparison) {
+  for (const pageNumber of samplePages(original.document.getPageCount())) {
+    throwIfPdfExecutionAborted();
+    const options = { pageNumber, dpi: 96 };
     const [sourcePng, candidatePng] = await Promise.all([
-      renderPdfPageToPng({ inputPath, pageNumber, dpi: 96 }),
-      renderPdfPageToPng({
-        inputPath: candidatePath,
-        pageNumber,
-        dpi: 96,
-      }),
+      original.renderPage(options),
+      compressed.renderPage(options),
     ]);
     const [source, candidate] = await Promise.all([
       normalizedVisual(sourcePng, color),
@@ -438,7 +440,7 @@ async function fingerprint(path: string): Promise<SemanticFingerprint> {
   const pdf = await PDFDocument.load(bytes, {
     updateMetadata: false,
   });
-  const pdfjs = await pdfJsFingerprint(path);
+  const pdfjs = await pdfJsFingerprint(bytes);
   return {
     text: pdfjs.text,
     outline: pdfjs.outline,
@@ -464,12 +466,8 @@ export async function validateSemanticCandidate(
   options: { visual?: boolean; visualColor?: VisualColorComparison } = {},
 ) {
   throwIfPdfExecutionAborted();
-  await validateGeometry(inputPath, candidatePath);
+  await validatePages(inputPath, candidatePath, options.visual === false ? false : options.visualColor ?? "RGB");
   throwIfPdfExecutionAborted();
-  if (options.visual !== false) {
-    await validateLossyVisual(inputPath, candidatePath, options.visualColor ?? "RGB");
-    throwIfPdfExecutionAborted();
-  }
 
   // Sequencial de propósito: PDFs podem ter até 100 MB e dois fingerprints
   // simultâneos elevam desnecessariamente o pico de memória do worker.

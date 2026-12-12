@@ -8,7 +8,7 @@ import {
 import { readFile, rm, stat } from "node:fs/promises";
 import { PDFDocument, PDFName } from "pdf-lib";
 import type { PdfCompressionProfile } from "./compression-analyzer";
-import { hasEarlyJpegSavings } from "./compression-policy";
+import { hasEarlyJpegSavings, imageSourceDpi } from "./compression-policy";
 import type {
   PdfCompressionColorMode,
   PdfCompressionEffectiveOptions,
@@ -411,10 +411,9 @@ export async function buildPreservingImageCandidates({
     prioritizeJpegSavings && profile.pageCount > 300 && profile.pageCount <= 900;
 
   const mixedWithHeavyImages = profile.optimizationClass === "MIXED_WITH_HEAVY_IMAGES";
-  const sourceDpi = preserveDetectedColor && mixedWithHeavyImages
-    ? profile.maximumDpi ?? profile.sourceDpi
-    : profile.sourceDpi;
+  const sourceDpi = imageSourceDpi(profile, preserveDetectedColor);
   const needsDownsample = sourceDpi !== null && options.dpi < sourceDpi;
+  const downsampleOnly = preserveDetectedColor && !options.userOverrides.imageQuality && needsDownsample;
 
   if (
     (profile.contentKind === "SCANNED" ||
@@ -445,23 +444,14 @@ export async function buildPreservingImageCandidates({
           "--mode",
           !preserveDetectedColor && options.colorMode === "GRAYSCALE" ? "grayscale" : "preserve",
           ...(preserveDetectedColor ? ["--allow-partial"] : []),
+          ...(downsampleOnly ? ["--downsample-only"] : []),
           ...(prioritizeJpegSavings ? ["--prioritize-savings"] : []),
           ...(extendedJpegBudget ? ["--extended-budget"] : []),
         ],
         Math.min(compressionToolTimeoutMs(), extendedJpegBudget ? 120_000 : 30_000),
       );
-      const [input, output] = await Promise.all([
-        stat(inputPath),
-        stat(jpegPath),
-      ]);
-      if (
-        output.size > 0 &&
-        hasRequiredPdfSavings(
-          input.size,
-          output.size,
-          minimumAdaptiveMonoSavingsRatio,
-        )
-      ) {
+      const [input, output] = await Promise.all([stat(inputPath), stat(jpegPath)]);
+      if (hasRequiredPdfSavings(input.size, output.size, minimumAdaptiveMonoSavingsRatio)) {
         await validateVisualCandidate(
           inputPath, jpegPath, !preserveDetectedColor && options.colorMode === "GRAYSCALE",
         );
@@ -489,6 +479,11 @@ export async function buildPreservingImageCandidates({
     if (!candidates.length) {
       await rm(jpegPath, { force: true }).catch(() => undefined);
     }
+  }
+  // An oversized outlier alone does not justify transcoding every other scan.
+  // The caller can still optimize the structure without changing pixels.
+  if (downsampleOnly && !mixedWithHeavyImages && profile.sourceDpi !== null && profile.sourceDpi <= options.dpi) {
+    return candidates;
   }
 
   const adaptiveMonoTargetDpi = resolveAdaptiveMonoXObjectTargetDpi(

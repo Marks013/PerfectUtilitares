@@ -1,8 +1,9 @@
-import { Download, Gift, MailCheck, Users } from "lucide-react";
+import { Download, MailCheck, Users } from "lucide-react";
+import { useState } from "react";
 import type { PresenceEventDetail } from "./presence-admin-model";
 
 const metricClass =
-  "min-w-0 border-l-2 border-[color:var(--app-action-blue)] px-3 py-1";
+  "min-w-0 rounded-xl bg-[color:var(--app-surface)] px-4 py-3";
 
 export function PresenceAdminOverview({
   detail,
@@ -10,11 +11,13 @@ export function PresenceAdminOverview({
   detail: PresenceEventDetail;
 }) {
   const { analytics } = detail;
+  const [exportStatus, setExportStatus] = useState("ALL");
   const deliveryTotal = Object.values(analytics.deliveries).reduce(
     (total, value) => total + (value ?? 0),
     0,
   );
   const delivered = analytics.deliveries.DELIVERED ?? 0;
+  const answered = analytics.rsvp.CONFIRMED + analytics.rsvp.DECLINED;
 
   return (
     <div className="mt-5 border-y border-[color:var(--app-border)] py-4">
@@ -22,10 +25,12 @@ export function PresenceAdminOverview({
         <div className={metricClass}>
           <p className="text-xs text-[color:var(--app-muted)]">Convites aceitos</p>
           <p className="mt-1 text-2xl font-black tabular-nums">
-            {analytics.rsvp.CONFIRMED}/{detail.guests.length}
+            {detail.guests.length ? `${analytics.rsvp.CONFIRMED} de ${detail.guests.length}` : "—"}
           </p>
           <p className="mt-1 text-xs text-[color:var(--app-muted)]">
-            {analytics.rsvp.PENDING} aguardando · {analytics.rsvp.DECLINED} recusado(s)
+            {detail.guests.length
+              ? `${analytics.rsvp.PENDING} aguardando · ${analytics.rsvp.DECLINED} ${analytics.rsvp.DECLINED === 1 ? "recusado" : "recusados"}`
+              : "Nenhum convidado adicionado"}
           </p>
         </div>
         <div className={metricClass}>
@@ -34,19 +39,25 @@ export function PresenceAdminOverview({
             {analytics.rsvp.expectedAttendance}
           </p>
           <p className="mt-1 text-xs text-[color:var(--app-muted)]">
-            {analytics.rsvp.adultsExpected} adulto(s) · {analytics.rsvp.childrenExpected} criança(s)
+            {analytics.rsvp.adultsExpected} {analytics.rsvp.adultsExpected === 1 ? "adulto" : "adultos"} · {analytics.rsvp.childrenExpected} {analytics.rsvp.childrenExpected === 1 ? "criança" : "crianças"}
           </p>
         </div>
         <div className={metricClass}>
           <p className="text-xs text-[color:var(--app-muted)]">Presentes escolhidos</p>
           <p className="mt-1 text-2xl font-black tabular-nums">
-            {analytics.gifts.reserved}/{analytics.gifts.active}
+            {analytics.gifts.active ? `${analytics.gifts.reserved} de ${analytics.gifts.active}` : "—"}
+          </p>
+          <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+            {analytics.gifts.active ? "Itens da lista com ao menos uma escolha" : "Nenhum presente visível"}
           </p>
         </div>
         <div className={metricClass}>
           <p className="text-xs text-[color:var(--app-muted)]">E-mails entregues</p>
           <p className="mt-1 text-2xl font-black tabular-nums">
-            {delivered}/{deliveryTotal}
+            {deliveryTotal ? `${delivered} de ${deliveryTotal}` : "—"}
+          </p>
+          <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+            {deliveryTotal ? "Entregas confirmadas pelo serviço de e-mail" : "Nenhum envio registrado"}
           </p>
         </div>
       </div>
@@ -73,16 +84,27 @@ export function PresenceAdminOverview({
             />
           </div>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[color:var(--app-muted)]">
-            <span className="inline-flex items-center gap-1"><MailCheck className="size-3.5" /> {analytics.rsvp.CONFIRMED + analytics.rsvp.DECLINED} de {detail.guests.length} responderam</span>
-            <span className="inline-flex items-center gap-1"><Gift className="size-3.5" /> Contagem de pessoas informada pelos convidados</span>
+            <span className="inline-flex items-center gap-1"><MailCheck aria-hidden="true" className="size-3.5" /> {answered ? `${answered} de ${detail.guests.length} ${answered === 1 ? "respondeu" : "responderam"}` : "Nenhuma resposta recebida"}</span>
           </p>
         </div>
-        <a
-          href={`/api/admin/presencas/${detail.id}/relatorio?status=ALL`}
-          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm font-semibold hover:border-[color:var(--app-action-blue)]"
-        >
-          <Download className="size-4" aria-hidden="true" /> Exportar lista
-        </a>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-sm">
+            Respostas no relatório
+            <select className="min-h-11 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-input)] px-3"
+              value={exportStatus} onChange={(event) => setExportStatus(event.target.value)}>
+              <option value="ALL">Todos</option>
+              <option value="PENDING">Aguardando</option>
+              <option value="CONFIRMED">Confirmados</option>
+              <option value="DECLINED">Não participarão</option>
+            </select>
+          </label>
+          <a
+            href={`/api/admin/presencas/${detail.id}/relatorio?status=${exportStatus}`}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm font-semibold hover:border-[color:var(--app-action-blue)]"
+          >
+            <Download className="size-4" aria-hidden="true" /> Exportar CSV
+          </a>
+        </div>
       </div>
     </div>
   );

@@ -89,6 +89,27 @@ describe("planPdfCompression full32", () => {
     expect(plan.effectiveOptions.dpi).toBe(dpi);
   });
 
+  it.each(["SCANNED", "SCANNED_OCR"] as const)(
+    "targets oversized JPEG pages in %s even when the median scan is already optimized",
+    (contentKind) => {
+      const scan = {
+        ...profile, contentKind, pageCount: 3, imageCount: 3,
+        minimumDpi: 120, sourceDpi: 120, maximumDpi: 300,
+        alreadyOptimized: true, optimizationClass: "OPTIMIZED_JPEG" as const,
+      };
+      for (const quality of ["AUTOMATIC", "BALANCED", "PRINT"] as const) {
+        const dpi = quality === "PRINT" ? 220 : 150;
+        const plan = planPdfCompression(options({ quality, dpi }), scan);
+        expect(plan.strategy).toBe("IMAGE_RECOMPRESSION");
+        expect(plan.effectiveOptions.dpi).toBe(dpi);
+        expect(plan.preservesSemantics).toBe(true);
+      }
+      expect(planPdfCompression(options({ method: "LOSSLESS" }), scan).strategy).toBe("STRUCTURAL");
+      expect(planPdfCompression(options({ dpi: 300 }), scan).strategy).toBe("SKIP");
+      expect(planPdfCompression(options(), { ...scan, predominantImageEncoding: "JPX" }).strategy).toBe("SKIP");
+    },
+  );
+
   it("não usa a tonalidade predominante para converter a página inteira ao rasterizar com preservação de cor", () => {
     const raster = options({ method: "RASTER", preserveTextLayer: false, allowSemanticLoss: true });
     expect(planPdfCompression(raster, profile).effectiveOptions.colorMode).toBe("COLOR");

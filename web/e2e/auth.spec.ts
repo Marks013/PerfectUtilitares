@@ -21,7 +21,7 @@ test("login, session projection and authenticated navigation", async ({
   await expect(page.getByRole("form", { name: "Perfil" }).getByLabel("Nome do usuário")).not.toHaveValue("");
   await expect(page.getByRole("form", { name: "Senha" }).getByRole("button", { name: "Trocar senha" })).toBeEnabled();
   await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const events = page.getByRole("link", { name: "Eventos", exact: true });
+  const events = page.getByRole("link", { name: "Convites e eventos", exact: true });
   if (process.env.EVENTS_ENABLED === "true") {
     await expect(events).toHaveAttribute("href", "/admin/presencas");
   } else {

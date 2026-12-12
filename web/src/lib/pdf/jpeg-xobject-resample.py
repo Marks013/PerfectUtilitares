@@ -8,6 +8,7 @@ import selectors
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 
 import pikepdf
 from PIL import Image
@@ -70,7 +71,7 @@ def list_images(source):
             raise NotApplicable()
 
 
-def get_uses(source, grayscale, *, max_images=None):
+def get_uses(source, grayscale, *, page_units, max_images=None):
     if max_images is None:
         max_images = MAX_IMAGES
     uses = {}
@@ -84,7 +85,10 @@ def get_uses(source, grayscale, *, max_images=None):
         width, height = int(row[3]), int(row[4])
         # Poppler reports integer PPI. Use the lower bound of the rounded value
         # and the lowest PPI over all uses, so a reused image is not over-reduced.
-        dpi = min(int(row[12]), int(row[13])) - 0.5
+        page_number = int(row[0])
+        if not 1 <= page_number <= len(page_units):
+            raise NotApplicable()
+        dpi = (min(int(row[12]), int(row[13])) - 0.5) / page_units[page_number - 1]
         supported = (
             row[8] == "jpeg"
             and row[7] == "8"
@@ -135,13 +139,19 @@ def estimated_gain_priority(pdf, use, target_dpi):
     return (-gain / pixels, -gain, key)
 
 
-def transform(source, output, target_dpi, quality, grayscale, allow_partial=False, *, prioritize_savings=False, extended_budget=False):
+def transform(
+    source, output, target_dpi, quality, grayscale, allow_partial=False, *,
+    prioritize_savings=False, extended_budget=False, downsample_only=False,
+):
+    if downsample_only and grayscale:
+        raise ValueError("Selective downsampling cannot convert colors")
     if extended_budget and not prioritize_savings:
         raise ValueError("Extended budget requires savings prioritization")
     if prioritize_savings and (grayscale or not allow_partial):
         raise ValueError("Savings prioritization requires partial, tone-preserving recompression")
     max_pages = EXTENDED_MAX_PAGES if extended_budget else MAX_PAGES
     max_pixels = EXTENDED_MAX_TOTAL_PIXELS if extended_budget else MAX_TOTAL_PIXELS
+    skip_over_budget = prioritize_savings or (downsample_only and allow_partial)
     changed = 0
     pixels = 0
     skipped = 0
@@ -160,7 +170,13 @@ def transform(source, output, target_dpi, quality, grayscale, allow_partial=Fals
         ):
             raise NotApplicable()
 
-        uses = get_uses(source, grayscale, max_images=EXTENDED_MAX_IMAGES if extended_budget else None).items()
+        page_units = [float(page.obj.get("/UserUnit", 1)) for page in pdf.pages]
+        if any(not math.isfinite(unit) or unit <= 0 for unit in page_units):
+            raise NotApplicable()
+        uses = get_uses(
+            source, grayscale, page_units=page_units,
+            max_images=EXTENDED_MAX_IMAGES if extended_budget else None,
+        ).items()
         if prioritize_savings:
             uses = sorted(uses, key=lambda use: estimated_gain_priority(pdf, use, target_dpi))
         decode_deadline = time.monotonic() + EXTENDED_DECODE_SECONDS if extended_budget else None
@@ -170,7 +186,7 @@ def transform(source, output, target_dpi, quality, grayscale, allow_partial=Fals
                 break
             if grayscale and not supported and color not in ("gray", "mono"):
                 raise NotApplicable()
-            if not supported:
+            if not supported or (downsample_only and dpi <= target_dpi):
                 continue
             obj = pdf.get_object(key)
             expected = pikepdf.Name.DeviceRGB if color == "rgb" else pikepdf.Name.DeviceGray
@@ -195,7 +211,7 @@ def transform(source, output, target_dpi, quality, grayscale, allow_partial=Fals
                     raise NotApplicable()
                 continue
             if width < 1 or height < 1 or width * height > MAX_IMAGE_PIXELS:
-                if prioritize_savings:
+                if skip_over_budget:
                     skipped += 1
                     continue
                 raise NotApplicable()
@@ -204,7 +220,7 @@ def transform(source, output, target_dpi, quality, grayscale, allow_partial=Fals
                 # Keep work already done only for a tone-preserving request.
                 if allow_partial and not grayscale:
                     skipped += 1
-                    if prioritize_savings:
+                    if skip_over_budget:
                         continue
                     stopped_early = True
                     break
@@ -223,10 +239,16 @@ def transform(source, output, target_dpi, quality, grayscale, allow_partial=Fals
                     continue
                 ratio = min(1, target_dpi / dpi)
                 size = (math.ceil(width * ratio), math.ceil(height * ratio))
-                with jpeg.convert("L" if to_gray else jpeg.mode) as converted:
-                    with converted.resize(size, Image.Resampling.LANCZOS) as image:
-                        encoded = io.BytesIO()
-                        image.save(encoded, format="JPEG", quality=quality, optimize=True)
+                # Preserve-mode scans are already RGB or L. Avoid a second
+                # full-resolution buffer before resizing large pages.
+                with ExitStack() as buffers:
+                    image = jpeg
+                    if to_gray:
+                        image = buffers.enter_context(jpeg.convert("L"))
+                    if size != jpeg.size:
+                        image = buffers.enter_context(image.resize(size, Image.Resampling.LANCZOS))
+                    encoded = io.BytesIO()
+                    image.save(encoded, format="JPEG", quality=quality, optimize=True)
                 replacement = encoded.getvalue()
             if not to_gray and len(replacement) >= len(raw):
                 continue
@@ -258,10 +280,13 @@ def main():
     parser.add_argument("--quality", type=int, required=True, choices=range(1, 96), metavar="1..95")
     parser.add_argument("--mode", choices=("grayscale", "preserve"), required=True)
     parser.add_argument("--allow-partial", action="store_true")
+    parser.add_argument("--downsample-only", action="store_true", help="Leave JPEGs at or below the target DPI untouched")
     parser.add_argument("--prioritize-savings", action="store_true", help="Order eligible JPEGs by estimated savings per source pixel")
     parser.add_argument("--extended-budget", action="store_true", help="Use bounded long-document limits with savings prioritization")
     parser.add_argument("--report", action="store_true", help="Print aggregate recompression counters after success")
     args = parser.parse_args()
+    if args.downsample_only and args.mode != "preserve":
+        parser.error("--downsample-only requires --mode preserve")
     if args.prioritize_savings and (not args.allow_partial or args.mode != "preserve"):
         parser.error("--prioritize-savings requires --mode preserve and --allow-partial")
     if args.extended_budget and not args.prioritize_savings:
@@ -271,6 +296,7 @@ def main():
         stats = transform(
             args.input, args.output, args.target_dpi, args.quality, args.mode == "grayscale", args.allow_partial,
             prioritize_savings=args.prioritize_savings, extended_budget=args.extended_budget,
+            downsample_only=args.downsample_only,
         )
     except NotApplicable:
         return 2

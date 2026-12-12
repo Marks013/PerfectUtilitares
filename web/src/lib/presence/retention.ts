@@ -10,7 +10,7 @@ export async function cleanupPresenceData(now = new Date()) {
     now.getTime() - WEBHOOK_EVENT_RETENTION_MS,
   );
 
-  const [sessions, webhookEvents, events] = await prisma.$transaction([
+  const [sessions, webhookEvents, events, photos] = await prisma.$transaction([
     prisma.presenceGuestSession.deleteMany({
       where: {
         OR: [
@@ -30,11 +30,19 @@ export async function cleanupPresenceData(now = new Date()) {
     prisma.presenceEvent.deleteMany({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },
     }),
+    prisma.presenceCoverPhoto.deleteMany({
+      where: {
+        createdAt: { lt: new Date(now.getTime() - 86_400_000) },
+        events: { none: {} },
+        templates: { none: {} },
+      },
+    }),
   ]);
 
   return {
     sessions: sessions.count,
     webhookEvents: webhookEvents.count,
     events: events.count,
+    photos: photos.count,
   };
 }

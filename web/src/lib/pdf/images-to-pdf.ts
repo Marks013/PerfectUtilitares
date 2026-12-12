@@ -1,4 +1,5 @@
-import { PDFDocument } from "pdf-lib";
+import { createHash } from "node:crypto";
+import { PDFDocument, type PDFImage } from "pdf-lib";
 import sharp from "sharp";
 import {
   JPG_TO_PDF_PRINT_DPI,
@@ -6,6 +7,7 @@ import {
   MAX_PDF_IMAGE_PIXELS,
   type JpgToPdfImageMode,
 } from "@/lib/pdf/constants";
+import { throwIfPdfExecutionAborted } from "@/lib/pdf/execution-abort";
 import { resolvePdfStorageKey } from "@/lib/pdf/storage";
 
 type ImageInput = {
@@ -37,6 +39,7 @@ export async function buildPdfFromImages({
   const images = [];
   let batchPixels = 0;
   for (const input of inputs) {
+    throwIfPdfExecutionAborted();
     const path = resolvePdfStorageKey(input.storageKey);
     const metadata = await sharp(path, IMAGE_INPUT_OPTIONS).metadata();
     const width = metadata.width;
@@ -54,7 +57,9 @@ export async function buildPdfFromImages({
   }
 
   const document = await PDFDocument.create();
+  const embeddedImages = new Map<string, PDFImage>();
   for (const [index, { path, width: imageWidth, height: imageHeight }] of images.entries()) {
+    throwIfPdfExecutionAborted();
     const dimensions =
       pageSize === "IMAGE"
         ? ([
@@ -76,9 +81,17 @@ export async function buildPdfFromImages({
         withoutEnlargement: true,
       });
     }
-    const image = await document.embedJpg(await pipeline
+    const jpeg = await pipeline
       .jpeg({ chromaSubsampling: "4:4:4", mozjpeg: true, quality: imageMode === "PRINT" ? 88 : 92 })
-      .toBuffer());
+      .toBuffer();
+    throwIfPdfExecutionAborted();
+    // Compare normalized output, including orientation, flattening and print scaling.
+    const digest = createHash("sha256").update(jpeg).digest("hex");
+    let image = embeddedImages.get(digest);
+    if (!image) {
+      image = await document.embedJpg(jpeg);
+      embeddedImages.set(digest, image);
+    }
     const scale = Math.min(
       availableWidth / imageWidth,
       availableHeight / imageHeight,
@@ -95,8 +108,11 @@ export async function buildPdfFromImages({
     await onProgress?.(10 + ((index + 1) / inputs.length) * 78);
   }
 
-  return document.save({
+  throwIfPdfExecutionAborted();
+  const bytes = await document.save({
     addDefaultPage: false,
     useObjectStreams: true,
   });
+  throwIfPdfExecutionAborted();
+  return bytes;
 }

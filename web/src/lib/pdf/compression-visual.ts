@@ -1,5 +1,5 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
-import { degrees, PDFDocument, type PDFPage } from "pdf-lib";
+import { degrees, PDFDocument, PDFNumber, type PDFPage } from "pdf-lib";
 import sharp from "sharp";
 import { openPdfPageRenderer, renderPdfPagesToPng } from "@/lib/pdf/render";
 import { ensureServerLocalStorage } from "@/lib/pdf/server-runtime";
@@ -9,6 +9,7 @@ import {
   type PdfCompressionEffectiveOptions,
 } from "./compression-types";
 import { throwIfPdfExecutionAborted } from "./execution-abort";
+import { pageUserUnit, USER_UNIT } from "./page-units";
 // PERFECT_PDF_FULL32_V2_2
 
 export async function optimizeMonochromeRasterCandidate({
@@ -50,6 +51,7 @@ type PdfPageGeometry = {
   mediaBox: PdfPageBox;
   rotation: number;
   trimBox: PdfPageBox;
+  userUnit: number;
 };
 
 function readPageGeometry(page: PDFPage): PdfPageGeometry {
@@ -60,6 +62,7 @@ function readPageGeometry(page: PDFPage): PdfPageGeometry {
     mediaBox: page.getMediaBox(),
     rotation: ((page.getRotation().angle % 360) + 360) % 360,
     trimBox: page.getTrimBox(),
+    userUnit: pageUserUnit(page),
   };
 }
 
@@ -77,6 +80,7 @@ function applyPageGeometry(page: PDFPage, geometry: PdfPageGeometry) {
   setPageBox(page.setTrimBox.bind(page), geometry.trimBox);
   setPageBox(page.setArtBox.bind(page), geometry.artBox);
   page.setRotation(degrees(geometry.rotation));
+  if (geometry.userUnit !== 1) page.node.set(USER_UNIT, PDFNumber.of(geometry.userUnit));
 }
 
 function readPixelByte(buffer: Buffer, index: number) {
@@ -228,7 +232,8 @@ export async function validateStructuralCandidate(
     const boxesMatch = (
       ["mediaBox", "cropBox", "bleedBox", "trimBox", "artBox"] as const
     ).every((box) => samePageBox(sourceGeometry[box], candidateGeometry[box]));
-    if (!boxesMatch || sourceGeometry.rotation !== candidateGeometry.rotation) {
+    if (!boxesMatch || sourceGeometry.rotation !== candidateGeometry.rotation ||
+        sourceGeometry.userUnit !== candidateGeometry.userUnit) {
       throw new PdfToolError(
         "PDF_STRUCTURAL_INTEGRITY_FAILED",
         "A compactação alterou a geometria das páginas e foi descartada.",
@@ -332,64 +337,32 @@ export async function rasterizePdfForCompression({
         candidate += 1
       ) {
         const sourcePage = source.getPage(candidate - 1);
-        const geometry = readPageGeometry(sourcePage);
-        const rotated = geometry.rotation === 90 || geometry.rotation === 270;
-        const width = Math.max(
-          1,
-          Math.ceil(
-            (rotated ? geometry.mediaBox.height : geometry.mediaBox.width) *
-              (options.dpi / 72),
-          ),
-        );
-        const height = Math.max(
-          1,
-          Math.ceil(
-            (rotated ? geometry.mediaBox.width : geometry.mediaBox.height) *
-              (options.dpi / 72),
-          ),
-        );
-        const pagePixels = width * height;
+        const box = sourcePage.getCropBox();
+        const scale = options.dpi * pageUserUnit(sourcePage) / 72;
+        const pagePixels = Math.ceil(box.width * scale) * Math.ceil(box.height * scale);
+        if (!Number.isFinite(pagePixels) || scale <= 0 || pagePixels > 25_000_000) {
+          throw new PdfToolError(
+            "PDF_PAGE_RENDER_LIMIT_EXCEEDED",
+            "Uma página ficou grande demais para o DPI escolhido. Reduza a resolução.",
+          );
+        }
         if (pageNumbers.length > 0 && estimatedPixels + pagePixels > targetPixels) {
           break;
         }
         pageNumbers.push(candidate);
         estimatedPixels += pagePixels;
       }
-      if (!pageNumbers.length) pageNumbers.push(chunkStart);
-
-      for (const pageIndex of pageNumbers) {
-        const sourcePage = source.getPage(pageIndex - 1);
-        const geometry = readPageGeometry(sourcePage);
-        const rotated = geometry.rotation === 90 || geometry.rotation === 270;
-        const canvasWidth = Math.max(
-          1,
-          Math.ceil(
-            (rotated ? geometry.mediaBox.height : geometry.mediaBox.width) *
-              (options.dpi / 72),
-          ),
-        );
-        const canvasHeight = Math.max(
-          1,
-          Math.ceil(
-            (rotated ? geometry.mediaBox.width : geometry.mediaBox.height) *
-              (options.dpi / 72),
-          ),
-        );
-        if (canvasWidth * canvasHeight > 25_000_000) {
-          throw new PdfToolError(
-            "PDF_PAGE_RENDER_LIMIT_EXCEEDED",
-            "Uma página ficou grande demais para o DPI escolhido. Reduza a resolução.",
-          );
-        }
-      }
 
       const renderedPages = await renderPdfPagesToPng({
+        cropBox: true,
         dpi: options.dpi,
         inputPath,
         pageNumbers,
+        sourceDocument: source,
       });
 
       for (const pageIndex of pageNumbers) {
+        throwIfPdfExecutionAborted();
         const sourcePage = source.getPage(pageIndex - 1);
         const geometry = readPageGeometry(sourcePage);
         const renderedPage = renderedPages.get(pageIndex);

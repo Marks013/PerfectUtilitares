@@ -5,6 +5,7 @@ import { PDFDocument, PDFName, PDFNumber, PDFRawStream } from "pdf-lib";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildPdfFromImages } from "@/lib/pdf/images-to-pdf";
+import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 
 const originalStorageDirectory = process.env.PDF_STORAGE_DIR;
 let temporaryDirectory: string | null = null;
@@ -40,6 +41,43 @@ async function createImage(storageKey: string, width: number, height: number) {
 }
 
 describe("images to PDF", () => {
+  it("embeds identical images only once while preserving page order and count", async () => {
+    temporaryDirectory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-"));
+    process.env.PDF_STORAGE_DIR = temporaryDirectory;
+    await createImage("a.png", 160, 90);
+    await createImage("b.png", 90, 160);
+    await createImage("c.png", 160, 90);
+    const bytes = await buildPdfFromImages({
+      inputs: ["a.png", "b.png", "c.png"].map((storageKey) => ({ storageKey, originalName: storageKey })),
+      margin: 0,
+      pageSize: "IMAGE",
+    });
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPages().map((page) => page.getWidth())).toEqual([120, 67.5, 120]);
+    const images = pdf.context.enumerateIndirectObjects().filter(([, object]) =>
+      object instanceof PDFRawStream && object.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"));
+    expect(images).toHaveLength(2);
+  });
+
+  it("stops processing an image batch immediately after cancellation", async () => {
+    temporaryDirectory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-"));
+    process.env.PDF_STORAGE_DIR = temporaryDirectory;
+    await createImage("a.png", 160, 90);
+    const controller = new AbortController();
+    const progress: number[] = [];
+    const image = { storageKey: "a.png", originalName: "a.png" };
+    await expect(runWithPdfAbortSignal(controller.signal, () => buildPdfFromImages({
+      inputs: [image, image],
+      margin: 0,
+      pageSize: "IMAGE",
+      onProgress(value) {
+        progress.push(value);
+        controller.abort(new Error("cancelled"));
+      },
+    }))).rejects.toThrow("cancelled");
+    expect(progress).toHaveLength(1);
+  });
+
   it("creates one A4 page per ordered image", async () => {
     temporaryDirectory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-"));
     process.env.PDF_STORAGE_DIR = temporaryDirectory;

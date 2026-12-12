@@ -36,6 +36,7 @@ vi.mock("node:fs/promises", () => ({
 vi.mock("pdf-lib", () => ({
   degrees: (angle: number) => ({ angle }),
   PDFName: { of: (name: string) => name },
+  PDFNumber: class {},
   PDFDocument: {
     create: mocks.pdfCreate,
     load: mocks.pdfLoad,
@@ -124,6 +125,7 @@ function pdfPage(width = 595, height = 842) {
   const box = { x: 0, y: 0, width, height };
 
   return {
+    node: { lookupMaybe: () => undefined },
     getArtBox: () => box,
     getBleedBox: () => box,
     getCropBox: () => box,

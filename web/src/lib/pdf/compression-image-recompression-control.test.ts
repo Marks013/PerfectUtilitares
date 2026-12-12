@@ -240,7 +240,7 @@ describe("PDF image recompression process control", () => {
         }),
       });
       expect(vi.mocked(spawn).mock.calls[0]?.[1].slice(9)).toEqual([
-        "--allow-partial", ...flags,
+        "--allow-partial", "--downsample-only", ...flags,
       ]);
       expect(candidates[0]).toMatchObject({
         kind: "JPEG_XOBJECT_RECOMPRESSION", visualOptionsScopedToImages: true,
@@ -249,6 +249,42 @@ describe("PDF image recompression process control", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("respects explicit quality changes even when the median DPI is below the target", async () => {
+    const inputPath = join(directory, "input.pdf");
+    await writeFile(inputPath, await inputPdf());
+    processMock.jpegBytes = 700;
+    const request = options();
+    request.userOverrides.imageQuality = true;
+    await buildPreservingImageCandidates({
+      inputPath, baseOutputPath: join(directory, "candidate"), preserveDetectedColor: true,
+      options: request,
+      profile: profile({ pageCount: 3, sourceDpi: 120, minimumDpi: 120, maximumDpi: 300 }),
+    });
+    const args = vi.mocked(spawn).mock.calls[0]?.[1];
+    expect(args).toContain("--allow-partial");
+    expect(args).not.toContain("--downsample-only");
+  });
+
+  it.each([0, 800, 970])("restricts a high-DPI outlier to selective JPEG work (%i bytes)", async (jpegBytes) => {
+    const inputPath = join(directory, "input.pdf");
+    await writeFile(inputPath, await inputPdf());
+    processMock.jpegBytes = jpegBytes;
+    const candidates = await buildPreservingImageCandidates({
+      inputPath,
+      baseOutputPath: join(directory, "candidate"),
+      preserveDetectedColor: true,
+      options: options(),
+      profile: profile({
+        pageCount: 3, imageCount: 3, sourceDpi: 120, minimumDpi: 120, maximumDpi: 300,
+        alreadyOptimized: true, optimizationClass: "OPTIMIZED_JPEG",
+      }),
+    });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toContain("--downsample-only");
+    expect(candidates).toHaveLength(jpegBytes === 800 ? 1 : 0);
+    expect(validateSemanticCandidate).toHaveBeenCalledTimes(candidates.length);
   });
 
   it.each(["SCREEN", "BALANCED", "PRINT"] as const)(

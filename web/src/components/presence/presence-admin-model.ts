@@ -1,3 +1,5 @@
+import type { PresenceTheme } from "@/lib/presence/schema";
+
 export type PresenceStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "ARCHIVED";
 export type RsvpStatus = "PENDING" | "CONFIRMED" | "DECLINED";
 export type PresenceDeliveryStatus =
@@ -11,18 +13,7 @@ export type PresenceDeliveryStatus =
   | "SUPPRESSED"
   | "FAILED";
 
-export type PresenceTheme = {
-  preset: "CELEBRATION" | "ELEGANT" | "GARDEN" | "NIGHT";
-  cover:
-    | "EVENT_TABLE"
-    | "WEDDING"
-    | "BIRTHDAY"
-    | "KITCHEN_TEA"
-    | "BABY_SHOWER"
-    | "NONE";
-  accent: "CORAL" | "BLUE" | "GREEN" | "GOLD";
-  welcomeTitle: string | null;
-};
+export type { PresenceTheme };
 
 type PresenceDeliveryAdmin = {
   id: string;
@@ -155,7 +146,8 @@ export function slugifyPresence(value: string) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
+    .slice(0, 80)
+    .replace(/-+$/, "");
 }
 
 export async function presenceApi<T>(url: string, init?: RequestInit): Promise<T> {
@@ -171,9 +163,4 @@ export async function presenceApi<T>(url: string, init?: RequestInit): Promise<T
     throw new Error(typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? "Não foi possível concluir a operação. Tente novamente.");
   }
   return (await response.json()) as T;
-}
-
-export function localDateInput(date: Date) {
-  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return shifted.toISOString().slice(0, 16);
 }

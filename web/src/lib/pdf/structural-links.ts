@@ -34,13 +34,11 @@ type LinkEntry = {
   view: PDFObject[];
 };
 
-function linkAnnotation(page: PDFPage, index: number) {
+function pageAnnotation(page: PDFPage, index: number) {
   const annotations = page.node.lookup(annotationsKey);
   if (!(annotations instanceof PDFArray)) return undefined;
   const annotation = annotations.lookup(index);
-  return annotation instanceof PDFDict && annotation.lookup(subtypeKey) === linkSubtype
-    ? annotation
-    : undefined;
+  return annotation instanceof PDFDict ? annotation : undefined;
 }
 
 function localAction(annotation: PDFDict) {
@@ -135,15 +133,16 @@ function linkEntries(page: PDFPage, resolve: ReturnType<typeof resolveLocalDesti
   if (!(annotations instanceof PDFArray)) return entries;
 
   for (let i = 0; i < annotations.size(); i += 1) {
-    const annotation = linkAnnotation(page, i);
+    const annotation = pageAnnotation(page, i);
     if (!annotation) continue;
 
-    // The optional backlink is redundant with the page's Annots array. Do not
-    // copy the original page a second time through this reference.
+    // Notes, widgets and other annotations can also point back to the page.
+    // Remap the backlink after copying instead of following it recursively.
     const backlink = annotation.get(annotationPageKey);
     if (backlink) entries.push({
       index: i, key: annotationPageKey, owner: annotation, value: backlink, target: undefined, view: [],
     });
+    if (annotation.lookup(subtypeKey) !== linkSubtype) continue;
 
     const direct = localDestination(annotation, directKey, i, resolve);
     if (direct) entries.push(direct);
@@ -178,13 +177,31 @@ export async function copyPagesWithLocalLinks(
   const selectedTargets = new Map<PDFRef, PDFRef>();
   for (const [index, page] of pages.entries()) {
     const sourceRef = sourcePages[indexes[index]].ref;
-    if (!selectedTargets.has(sourceRef)) selectedTargets.set(sourceRef, page.ref);
+    const duplicate = selectedTargets.has(sourceRef);
+    if (!duplicate) selectedTargets.set(sourceRef, page.ref);
+    // pdf-lib shares annotation arrays when a page is repeated. Each backlink
+    // needs its own dictionary, while images and appearance streams can be shared.
+    let privateAnnotations: PDFArray | undefined;
+    for (const entry of entriesByIndex.get(indexes[index]) ?? []) {
+      if (entry.key !== annotationPageKey) continue;
+      const annotation = pageAnnotation(page, entry.index);
+      if (!annotation) continue;
+      if (duplicate) {
+        privateAnnotations ??= page.node.Annots()?.clone();
+        const copy = annotation.clone();
+        copy.set(annotationPageKey, page.ref);
+        privateAnnotations?.set(entry.index, output.context.register(copy));
+      } else {
+        annotation.set(annotationPageKey, page.ref);
+      }
+    }
+    if (privateAnnotations) page.node.set(annotationsKey, privateAnnotations);
   }
   for (const [index, page] of pages.entries()) {
     for (const entry of entriesByIndex.get(indexes[index]) ?? []) {
       if (entry.key === annotationPageKey) continue;
       const destination = entry.target instanceof PDFRef && selectedTargets.get(entry.target);
-      const annotation = linkAnnotation(page, entry.index);
+      const annotation = pageAnnotation(page, entry.index);
       if (!annotation) continue;
       if (destination && entry.view.length) {
         const owner = entry.key === directKey ? annotation : localAction(annotation);
