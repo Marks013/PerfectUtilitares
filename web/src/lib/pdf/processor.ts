@@ -22,13 +22,13 @@ import {
   type PdfExecution,
   STRUCTURAL_OPERATIONS,
   createOutputName,
-  createSplitOutputName,
   parseAnnotations,
   parseManifest,
   requireFirstInput,
   requireStructuralManifest,
   updateProgress,
 } from "./processor-support";
+import { numberedPageName } from "./numbered-output";
 import {
   removePdfStorageKey,
   writeBinaryOutput,
@@ -396,9 +396,6 @@ export async function processPdfJob(
       const options = pdfToJpgOptionsSchema.parse(savedOptions.jpg ?? savedOptions);
       const outputs: Array<Awaited<ReturnType<typeof writeBinaryOutput>>> = [];
       const firstInput = requireFirstInput(inputArtifacts);
-      const baseName =
-        firstInput.originalName.replace(/\.pdf$/i, "") || "documento";
-
       await renderPdfPagesToJpeg({
         dpi: options.dpi,
         inputs: artifactsById,
@@ -406,12 +403,9 @@ export async function processPdfJob(
         quality: options.quality,
         onProgress: reportProgress,
         async onOutput(_instruction, bytes, outputIndex) {
-          const suffix = `-pagina-${String(outputIndex + 1).padStart(3, "0")}`;
-          // Storage caps the base at 170 UTF-16 units; reserve the page number.
-          const pageBase = baseName.slice(0, 170 - suffix.length).replace(/[\uD800-\uDBFF]$/, "");
           const output = await writeBinaryOutput(
             job.id,
-            `${pageBase}${suffix}.jpg`,
+            numberedPageName(firstInput.originalName, outputIndex + 1, "jpg"),
             "jpg",
             bytes,
           );
@@ -466,7 +460,7 @@ export async function processPdfJob(
         async onOutput(_instruction, bytes, outputIndex) {
           const output = await writePdfOutput(
             job.id,
-            createSplitOutputName(firstInput.originalName, outputIndex + 1),
+            numberedPageName(firstInput.originalName, outputIndex + 1, "pdf"),
             bytes,
           );
           writtenStorageKeys.push(output.storageKey);

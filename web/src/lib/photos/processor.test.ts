@@ -260,6 +260,23 @@ describe("photo processor", () => {
     ]);
   });
 
+  it("avoids case-insensitive collisions with both original and suffixed ZIP entries", async () => {
+    const image = await makeImageBuffer();
+    const originals = ["foto.jpg", "FOTO-2.jpg", "FOTO.jpg", "foto.jpg"];
+    const photos = await Promise.all(originals.map((name) => processPhoto(
+      { name, type: "image/jpeg", buffer: image },
+      { ...settings, replaceOriginal: true },
+    )));
+    const failureReport = "Uma imagem não pôde ser processada.";
+    const zip = await JSZip.loadAsync(await buildPhotoZip(photos, failureReport));
+
+    expect(Object.keys(zip.files)).toEqual([
+      "foto.jpg", "FOTO-2.jpg", "FOTO-3.jpg", "foto-4.jpg", "falhas.txt",
+    ]);
+    await expect(zip.file("FOTO-3.jpg")?.async("nodebuffer")).resolves.toEqual(photos[2].buffer);
+    await expect(zip.file("falhas.txt")?.async("string")).resolves.toBe(failureReport);
+  });
+
   it("applies legacy-style brightness, contrast and border settings", async () => {
     const photo = await processPhoto(
       {

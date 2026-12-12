@@ -1,5 +1,6 @@
 import type { PdfArtifact, PdfJob } from "@/generated/prisma/client";
 import { publicPdfFailure } from "./public-failure";
+import { orderedPageArtifacts } from "./numbered-output";
 
 type JobWithArtifacts = PdfJob & { artifacts?: PdfArtifact[] };
 
@@ -27,7 +28,7 @@ export function serializePdfJob(job: JobWithArtifacts) {
     expiresAt: job.expiresAt,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
-    artifacts: job.artifacts?.map((artifact) => ({
+    artifacts: job.artifacts && orderedPageArtifacts(job.operation, job.artifacts).map((artifact) => ({
       id: artifact.id,
       kind: artifact.kind,
       originalName: artifact.originalName,

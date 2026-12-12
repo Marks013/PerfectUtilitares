@@ -11,6 +11,7 @@ import {
   uniqueDownloadName,
 } from "@/lib/pdf/downloads";
 import { openPdfStorageDownload } from "@/lib/pdf/storage";
+import { orderedPageArtifacts } from "@/lib/pdf/numbered-output";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -40,6 +41,7 @@ export async function GET(request: Request, context: RouteContext) {
     where: { id, ...pdfJobAccessWhere(owner) },
     select: {
       id: true,
+      operation: true,
       status: true,
       artifacts: {
         where: { kind: "OUTPUT" },
@@ -86,7 +88,7 @@ export async function GET(request: Request, context: RouteContext) {
     }
   }
   try {
-    for (const artifact of job.artifacts) {
+    for (const artifact of orderedPageArtifacts(job.operation, job.artifacts)) {
       request.signal.throwIfAborted();
       files.push({ ...await openPdfStorageDownload(artifact.storageKey), originalName: artifact.originalName });
     }

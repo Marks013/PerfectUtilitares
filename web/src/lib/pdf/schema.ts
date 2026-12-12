@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PDF_MANIFEST_PAGES } from "./constants";
 import { PDF_COMPRESSION_PRESETS } from "./compression-policy";
 import { NO_PDF_COMPRESSION_OVERRIDES } from "./compression-types";
 // PERFECT_PDF_FULL32_V2_2
@@ -138,7 +139,9 @@ const pdfPageInstructionSchema = z.object({
 
 export const pdfManifestSchema = z.object({
   version: z.literal(1),
-  pages: z.array(pdfPageInstructionSchema).min(1).max(1_000),
+  pages: z.array(pdfPageInstructionSchema).min(1).max(MAX_PDF_MANIFEST_PAGES)
+    .refine(pages => new Set(pages.map(page => page.id)).size === pages.length,
+      "Cada página precisa de um identificador próprio."),
 });
 
 const normalizedCoordinateSchema = z.number().min(0).max(1);

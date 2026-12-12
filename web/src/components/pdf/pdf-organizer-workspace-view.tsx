@@ -1,12 +1,13 @@
 "use client";
 
+import { ArrowDownUp } from "lucide-react";
 import { PDF_RESULT_RETENTION_MINUTES } from "@/lib/pdf/constants";
 import type { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
 
 type Model = ReturnType<typeof usePdfOrganizerWorkspaceController>;
 
 export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
-  const { Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, open, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload } = model;
+  const { Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPreviewPage, documents, duplicate, error, finalizePdf, getInputProps, getRootProps, open, handleDragEnd, handleDragStart, handleSelect, isDragActive, jobId, menuPageId, movePage, operation, pages, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins, setError, setMenuPageId, undo, upload } = model;
   return (
     <div
       {...getRootProps({
@@ -63,7 +64,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           <button
             type="button"
             onClick={undo}
-            disabled={!past.current.length || processingLocked}
+            disabled={!model.canUndo}
             title="Desfazer"
           >
             <Undo2 className="size-4" aria-hidden="true" />
@@ -72,14 +73,25 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
           <button
             type="button"
             onClick={redo}
-            disabled={!future.current.length || processingLocked}
+            disabled={!model.canRedo}
             title="Refazer"
           >
             <Redo2 className="size-4" aria-hidden="true" />
             Refazer
           </button>
-          <span className="sr-only">{historyVersion}</span>
         </div>
+
+        {model.showReverse ? (
+          <button
+            type="button"
+            onClick={model.reversePages}
+            disabled={!model.canReverse}
+            title="Inverter todas as páginas, da última para a primeira"
+          >
+            <ArrowDownUp className="size-4" aria-hidden="true" />
+            Inverter ordem
+          </button>
+        ) : null}
 
         <div className="pdf-toolbar-group pdf-toolbar-group--selection">
           <button
@@ -111,7 +123,7 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
             <button
               type="button"
               className="pdf-icon-button"
-              onClick={() => setSelectedIds(new Set())}
+              onClick={model.clearSelection}
               disabled={processingLocked}
               title="Limpar seleção"
             >
@@ -274,7 +286,10 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {pages.length ? (
-        <p className="pdf-organizer__hint">Arraste as páginas para mudar a ordem ou use o menu de ações de cada página.</p>
+        <p className="pdf-organizer__hint">
+          Arraste as páginas ou use o menu de cada uma.
+          {model.showReverse && pages.length > 1 ? " Inverter ordem coloca todas as páginas da última para a primeira, mesmo com uma seleção." : null}
+        </p>
       ) : null}
 
       {pages.length ? (

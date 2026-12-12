@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import sharp, { type Sharp } from "sharp";
+import { uniqueZipEntryName } from "@/lib/zip-entry-name";
 import {
   PHOTO_CONTENT_TYPES,
   type CropArea,
@@ -282,7 +283,7 @@ export async function buildPhotoZip(photos: ProcessedPhoto[], failureReport?: st
   const usedNames = new Set<string>();
 
   photos.forEach((photo) => {
-    const uniqueName = getUniqueZipName(photo.fileName, usedNames);
+    const uniqueName = uniqueZipEntryName(photo.fileName, usedNames);
     zip.file(uniqueName, photo.buffer);
   });
   if (failureReport) zip.file("falhas.txt", failureReport);
@@ -292,24 +293,4 @@ export async function buildPhotoZip(photos: ProcessedPhoto[], failureReport?: st
     compression: "DEFLATE",
     compressionOptions: { level: 6 },
   });
-}
-
-function getUniqueZipName(fileName: string, usedNames: Set<string>) {
-  if (!usedNames.has(fileName)) {
-    usedNames.add(fileName);
-    return fileName;
-  }
-
-  const extensionMatch = fileName.match(/(\.[^.]+)$/);
-  const extension = extensionMatch?.[1] ?? "";
-  const base = extension ? fileName.slice(0, -extension.length) : fileName;
-  let suffix = 2;
-
-  while (usedNames.has(`${base}-${suffix}${extension}`)) {
-    suffix += 1;
-  }
-
-  const uniqueName = `${base}-${suffix}${extension}`;
-  usedNames.add(uniqueName);
-  return uniqueName;
 }

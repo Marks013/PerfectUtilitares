@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import { usePdfOrganizerWorkspaceController } from "./pdf-organizer-workspace";
 
 const runtime = vi.hoisted(() => ({
@@ -53,12 +54,16 @@ vi.mock("@dnd-kit/core", async (original) => ({
   ...await original<typeof import("@dnd-kit/core")>(),
   useSensor: vi.fn(), useSensors: vi.fn(),
 }));
+const drop = vi.hoisted(() => ({ select: async (_files: File[]) => {} }));
 vi.mock("react-dropzone", () => ({
-  useDropzone: () => ({ fileRejections: [], getInputProps: vi.fn(), getRootProps: vi.fn() }),
+  useDropzone: ({ onDrop }: { onDrop: typeof drop.select }) => {
+    drop.select = onDrop;
+    return { fileRejections: [], getInputProps: vi.fn(), getRootProps: vi.fn() };
+  },
 }));
 vi.mock("@/lib/pdf/pdfjs-client", () => ({
   disposePdfPreviewDocument: vi.fn(),
-  loadPdfPreviewDocument: vi.fn(async () => ({ numPages: 1 })),
+  loadPdfPreviewDocument: vi.fn(async () => ({ numPages: 1_000 })),
 }));
 
 const fetcher = vi.fn<typeof fetch>();
@@ -77,6 +82,16 @@ function render() {
   return model;
 }
 
+async function reopenPages(count: number) {
+  const pages = Array.from({ length: count }, (_, i) => ({
+    ...manifest.pages[0], id: `p${i + 1}`, sourcePage: i + 1,
+  }));
+  fetcher.mockReset().mockResolvedValueOnce(draftResponse({ manifest: { version: 1, pages } }));
+  render();
+  await vi.advanceTimersByTimeAsync(0);
+  return render();
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   runtime.slots = [];
@@ -93,6 +108,95 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("organizer page order", () => {
+  it("disposes an oversized preview and avoids a job or an upload when the input cannot be edited", async () => {
+    window.location.search = "";
+    const large = { numPages: 1_001 } as Awaited<ReturnType<typeof loadPdfPreviewDocument>>;
+    vi.mocked(loadPdfPreviewDocument).mockResolvedValueOnce(large)
+      .mockRejectedValueOnce(Object.assign(new Error("locked"), { name: "PasswordException" }));
+    const pdf = new File(["pdf"], "synthetic.pdf");
+    render();
+    await drop.select([pdf]);
+    expect(render().error).toContain("1.000");
+    expect(disposePdfPreviewDocument).toHaveBeenCalledWith(large);
+    await drop.select([pdf]);
+    expect(render().error).toContain("exige senha");
+    expect(render().upload).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("reverses the current order as a single undoable edit and saves the visible sequence", async () => {
+    const initial = await reopenPages(4);
+    initial.movePage("p2", 4);
+    render().rotate(new Set(["p3"]));
+    const before = render();
+    before.reversePages();
+    const reversed = render();
+    expect(reversed.pages.map(p => p.sourcePage)).toEqual([2, 4, 3, 1]);
+    expect(reversed.pages[2].rotation).toBe(90);
+    expect(before.pages.map(p => p.sourcePage)).toEqual([1, 3, 4, 2]);
+    reversed.undo();
+    expect(render().pages).toEqual(before.pages);
+    render().redo();
+    expect(render().pages).toEqual(reversed.pages);
+    fetcher.mockImplementationOnce(echoSave);
+    await vi.advanceTimersByTimeAsync(700);
+    const sent = JSON.parse(String(fetcher.mock.calls[1][1]?.body));
+    expect(sent.manifest.pages.map((p: { id: string }) => p.id)).toEqual(["p2", "p4", "p3", "p1"]);
+    expect(render().saveState).toBe("saved");
+    render().reversePages();
+    expect(render().pages).toEqual(before.pages);
+  });
+
+  it("keeps the selection anchored to the page, not its old position", async () => {
+    const model = await reopenPages(5);
+    model.handleSelect({} as React.MouseEvent, "p1");
+    render().reversePages();
+    expect([...render().selectedIds]).toEqual(["p1"]);
+    render().handleSelect({ shiftKey: true } as React.MouseEvent, "p2");
+    expect([...render().selectedIds]).toEqual(["p2", "p1"]);
+    render().clearSelection();
+    render().handleSelect({ shiftKey: true } as React.MouseEvent, "p5");
+    expect([...render().selectedIds]).toEqual(["p5"]);
+  });
+
+  it("does not create a history entry for a single page or during recovery", async () => {
+    render();
+    const loading = render();
+    expect(loading.canReverse).toBe(false);
+    loading.reversePages();
+    await vi.advanceTimersByTimeAsync(0);
+    const single = render();
+    expect(single.canReverse).toBe(false);
+    single.reversePages();
+    expect(render().canUndo).toBe(false);
+    expect(render().pages).toBe(single.pages);
+  });
+
+  it("reopens an unchanged draft without rewriting it or allowing an unsavable duplicate", async () => {
+    const model = await reopenPages(1_000);
+    model.duplicate(new Set(["p1"]));
+    const next = render();
+    expect(next.error).toContain("1.000");
+    expect(next.pages).toBe(model.pages);
+    expect(next.canUndo).toBe(false);
+    expect(next.saveState).toBe("saved");
+    await vi.advanceTimersByTimeAsync(800);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not restore a partial draft if one source is missing", async () => {
+    fetcher.mockReset().mockResolvedValueOnce(draftResponse({ manifest: {
+      version: 1, pages: [...manifest.pages, { ...manifest.pages[0], id: "p2", artifactId: "missing" }],
+    } }));
+    render();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(render().error).toContain("arquivo");
+    expect(render().pages).toHaveLength(0);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("organizer autosave feedback", () => {

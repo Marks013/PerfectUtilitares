@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PDFDict, PDFDocument, PDFName, PDFPageLeaf, PDFString } from "pdf-lib";
+import { degrees, PDFDict, PDFDocument, PDFName, PDFPageLeaf, PDFString } from "pdf-lib";
 import { afterEach, describe, expect, it } from "vitest";
 import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 import type { PdfManifest } from "@/lib/pdf/schema";
@@ -92,6 +92,28 @@ function numberOfPageObjects(document: PDFDocument) {
 }
 
 describe("structural PDF processing", () => {
+  it("reopens reversed pages with their own dimensions, rotations, crops and link targets", async () => {
+    const inputs = await createLinkedInput();
+    const first = inputs.get("source");
+    if (!first || !temporaryDirectory) throw new Error("Missing linked PDF");
+    const extra = await PDFDocument.create();
+    extra.addPage([375, 450]).setRotation(degrees(270));
+    const storageKey = "job/input/extra.pdf";
+    await writeInput(storageKey, extra);
+    inputs.set("extra", { id: "extra", originalName: "extra.pdf", storageKey });
+    const manifest = linkedManifest([1, 2]);
+    manifest.pages[0].crop = { x: 12, y: 14, width: 105, height: 140 };
+    manifest.pages[1].rotation = 90;
+    manifest.pages.splice(1, 0, { id: "other", artifactId: "extra", sourcePage: 1, rotation: 0 });
+    manifest.pages.reverse();
+    const output = await PDFDocument.load(await buildStructuralPdf({ inputs, manifest }));
+    expect(output.getPages().map(p => [p.getWidth(), p.getHeight(), p.getRotation().angle])).toEqual([
+      [250, 300, 90], [375, 450, 270], [150, 200, 0],
+    ]);
+    expect(output.getPage(2).getCropBox()).toEqual(manifest.pages[2].crop);
+    expect(readLinks(output, 2).goTo).toBe(`[ ${output.getPage(0).ref.toString()} /Fit ]`);
+  });
+
   it("maps local links to the first included target and preserves external links", async () => {
     const inputs = await createLinkedInput();
     const bytes = await buildStructuralPdf({ inputs, manifest: linkedManifest([2, 1, 2, 1]) });

@@ -170,7 +170,7 @@ export const WORKSPACE_COPY: Record<
     title: "Organizar páginas",
     emptyTitle: "Adicione o primeiro PDF",
     emptyDescription:
-      "As páginas aparecerão aqui para você arrastar, selecionar e reorganizar.",
+      "Mova páginas ou inverta a ordem de todas de uma vez. Confira a prévia antes de finalizar.",
     finishLabel: "Finalizar PDF",
   },
 };
@@ -339,6 +339,7 @@ export function SortablePage({
           className="pdf-page-card__menu-button"
           ref={actionsButton}
           title="Ações da página"
+          aria-label={`Ações da página ${index + 1}`}
           aria-expanded={menuOpen}
           aria-controls={menuOpen && !locked ? menuId : undefined}
           disabled={locked}
@@ -356,6 +357,7 @@ export function SortablePage({
         type="button"
         className="pdf-page-card__select"
         aria-label={`Selecionar página ${index + 1}: ${page.fileName}`}
+        aria-description={`Página original ${page.sourcePage}`}
         aria-pressed={selected}
         disabled={locked}
         onClick={(event) => onSelect(event, page.id)}
@@ -373,6 +375,7 @@ export function SortablePage({
 
       <footer className="pdf-page-card__footer">
         <strong>Página {index + 1}</strong>
+        {page.sourcePage !== index + 1 ? <small>Original: {page.sourcePage}</small> : null}
         <span title={page.fileName}>{page.fileName}</span>
         {page.rotation ? <small>{page.rotation}°</small> : null}
       </footer>

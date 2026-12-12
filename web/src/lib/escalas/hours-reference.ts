@@ -111,17 +111,20 @@ function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: 
   const fixed = new Set(person.fixedOffDays);
   const closed = new Set(input.policy.closedDates);
   const mixed = usesMixed42Week(input, person, days[0]);
+  const durations = (ids: string[]) => [...new Set(ids.flatMap(id => {
+    const shift = shifts.get(id);
+    if (!shift) return [];
+    const duration = shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
+    if (mixed && duration !== 480 && !(duration === 540 && isMixed42LongShift(shift))) return [];
+    return [duration];
+  }))];
+  const regularMinutes = durations(person.shiftIds);
   let reachable = new Map<number, Set<number>>([[0, new Set([0])]]);
   for (const day of days) {
+    if (closed.has(day) || fixed.has(dayOfWeek(day))) continue;
     const assigned = manualShiftAt(person, day);
-    const options = assigned ? [assigned] : person.shiftIds;
-    const minutes = [...new Set(options.flatMap(id => {
-      const shift = shifts.get(id);
-      if (!shift) return [];
-      const duration = shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
-      if (mixed && duration !== 480 && !(duration === 540 && isMixed42LongShift(shift))) return [];
-      return [duration];
-    }))];
+    // Dated overrides are specific to this day; the regular catalog is stable within the week.
+    const minutes = assigned ? durations([assigned]) : regularMinutes;
     const next = new Map<number, Set<number>>();
     const add = (count: number, total: number) => {
       if (count > maximumDays || total > target) return;
@@ -130,7 +133,7 @@ function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: 
       next.set(count, totals);
     };
     for (const [count, totals] of reachable) for (const total of totals) {
-      if (!closed.has(day) && !fixed.has(dayOfWeek(day))) for (const duration of minutes) add(count + 1, total + duration);
+      for (const duration of minutes) add(count + 1, total + duration);
       add(count, total);
     }
     reachable = next;

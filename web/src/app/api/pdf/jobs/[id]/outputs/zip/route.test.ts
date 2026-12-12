@@ -38,6 +38,31 @@ vi.mock("@/lib/pdf/storage", () => ({
 const routePath = "/api/pdf/jobs/test-id/outputs/zip";
 
 describe("/api/pdf/jobs/test-id/outputs/zip route", () => {
+  it("streams split pages in numeric order even if the database returns a batch out of order", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "pdf-zip-order-"));
+    try {
+      const artifacts = await Promise.all([1000, 999, 1].map(async number => {
+        const originalName = `original-pagina-${String(number).padStart(3, "0")}.pdf`;
+        const storageKey = join(directory, originalName);
+        const pdf = await PDFDocument.create();
+        pdf.addPage([number + 100, 400]);
+        await writeFile(storageKey, await pdf.save());
+        return { originalName, storageKey };
+      }));
+      findFirst.mockResolvedValueOnce({ id: "test-id", operation: "SPLIT", status: "SUCCEEDED", artifacts });
+      const response = await GET(new Request(`http://localhost${routePath}`), {
+        params: Promise.resolve({ id: "test-id" }),
+      });
+      expect(response.status).toBe(200);
+      const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
+      expect(Object.keys(entries)).toEqual(["original-pagina-001.pdf", "original-pagina-999.pdf", "original-pagina-1000.pdf"]);
+      const pages = await Promise.all(Object.values(entries).map(bytes => PDFDocument.load(bytes)));
+      expect(pages.map(pdf => pdf.getPage(0).getWidth())).toEqual([101, 1099, 1100]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("streams a ZIP with unique filenames and the original PDF bytes", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pdf-zip-route-"));
     try {

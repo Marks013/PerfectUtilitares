@@ -35,6 +35,29 @@ async function clearWorkspace(page: Page, accept: boolean) {
   await clickPromise;
 }
 
+test("reverses every page, supports undo and downloads the previewed order", async ({ page }) => {
+  const source = await PDFDocument.create();
+  for (const width of [240, 320, 400]) source.addPage([width, 500]);
+  await page.goto("/pdf/organizar");
+  const reverse = page.getByRole("button", { name: "Inverter ordem", exact: true });
+  await expect(reverse).toBeDisabled();
+  await upload(page, Buffer.from(await source.save()));
+  const grid = page.getByRole("region", { name: "Páginas do documento" });
+  await grid.getByRole("button", { name: /^Selecionar página 1:/ }).click();
+  await reverse.press("Enter");
+  await expect(grid.getByRole("article").first()).toContainText("Original: 3");
+  await expect(grid.getByRole("button", { name: /^Selecionar página 3:/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Desfazer", exact: true }).click();
+  await expect(grid.getByRole("article").first()).not.toContainText("Original: 3");
+  await page.getByRole("button", { name: "Refazer", exact: true }).click();
+  await expect(grid.getByRole("article").first()).toContainText("Original: 3");
+  const download = page.waitForEvent("download", { timeout: 90_000 });
+  await page.getByRole("button", { name: "Finalizar PDF" }).click();
+  const result = await PDFDocument.load(await readFile(await (await download).path()));
+  expect(result.getPages().map(p => p.getWidth())).toEqual([400, 320, 240]);
+  await expect(reverse).toBeDisabled();
+});
+
 test("crop saves the visible adjustment without a separate Apply click", async ({ page }) => {
   const input = await inputPdf();
   const source = await PDFDocument.load(input);
