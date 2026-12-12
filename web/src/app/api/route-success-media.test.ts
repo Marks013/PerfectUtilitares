@@ -74,6 +74,7 @@ vi.mock("@/lib/photos/processor", () => {
 });
 
 vi.mock("@/lib/pdf/access", () => ({
+  refreshPdfGuestAccess: vi.fn(async () => undefined),
   getPdfOwnerContext: vi.fn(async () => ({
     session: {
       user: {
