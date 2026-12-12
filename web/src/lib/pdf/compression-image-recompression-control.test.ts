@@ -5,13 +5,11 @@ import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PdfCompressionProfile } from "./compression-analyzer";
-import {
-  buildPreservingImageCandidates,
-  optimizeMonochromeRasterCandidate,
-} from "./compression-image-recompression";
+import { buildPreservingImageCandidates } from "./compression-image-recompression";
 import { hasEarlyJpegSavings } from "./compression-policy";
 import { validateSemanticCandidate } from "./compression-semantic";
 import type { PdfCompressionEffectiveOptions } from "./compression-types";
+import { optimizeMonochromeRasterCandidate } from "./compression-visual";
 
 it("uses a distinct stop target per compression profile", () => {
   expect(hasEarlyJpegSavings(1_000, 820, "PRINT")).toBe(true);

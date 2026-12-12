@@ -25,6 +25,31 @@ describe("normalizarHorarioLote", () => {
 });
 
 describe("validarJornadaBatchXlsx", () => {
+  it("mantém linhas ilegíveis, incompletas e ENC com o número original", async () => {
+    const contents = ["08:00 às 12:00", "por conferir", "08:00 12:00 / ilegível", "NÃO SUBORNIDADO Á HORÁRIO", ""];
+    const buffer = await createWorkbook(`<worksheet><sheetData><row r="12"><c r="A12" t="inlineStr"><is><t>Matrícula</t></is></c></row>${contents.map((value, index) => {
+      const row = index * 2 + 3;
+      return `<row r="${row}"><c r="A${row}"><v>${index + 1}</v></c><c r="B${row}" t="inlineStr"><is><t>${value}</t></is></c></row>`;
+    }).join("")}</sheetData></worksheet>`);
+    const report = await validarJornadaBatchXlsx({
+      buffer, fileName: "jornadas.xlsx",
+      config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true },
+      rules: DEFAULT_JORNADA_RULES,
+    });
+    expect(report).toMatchObject({ linhasLidas: 6, linhasIgnoradas: 1, totalLinhas: 5, validos: 2, erros: 3 });
+    expect(report.linhasComErro.map(({ numeroLinha, matricula }) => [numeroLinha, matricula])).toEqual([[5, "2"], [7, "3"], [11, "5"]]);
+    expect(report.linhas[3].resultado?.mensagem).toBe("Não subordinado a horário");
+  });
+
+  it("não emite relatório sem nenhuma linha avaliável", async () => {
+    const buffer = await createWorkbook('<worksheet><sheetData><row r="3"><c r="A3" t="inlineStr"><is><t>Matrícula</t></is></c></row></sheetData></worksheet>');
+    await expect(validarJornadaBatchXlsx({
+      buffer, fileName: "jornadas.xlsx",
+      config: { ...DEFAULT_JORNADA_BATCH_CONFIG, usarHorariosAgrupados: true },
+      rules: DEFAULT_JORNADA_RULES,
+    })).rejects.toThrow("Nenhuma linha de colaborador");
+  });
+
   it("aplica o mesmo limite às horas trabalhadas do manual, descontando o intervalo", async () => {
     const markings = ["07:36 11:30 13:30 18:00", "05:00 10:00 11:00 16:01"];
     const rules = [
@@ -223,7 +248,7 @@ describe("validarJornadaBatchXlsx", () => {
     expect(report.linhas[0]?.resultado?.duracaoCalculada).toBe("08:00");
   });
 
-  it("lê linha de sábado sem nome e não duplica erro igual da jornada principal", async () => {
+  it("lê linha de sábado sem nome e aponta cada linha com erro", async () => {
     const buffer = await createWorkbook(`<?xml version="1.0" encoding="UTF-8"?>
       <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
         <sheetData>
@@ -258,8 +283,8 @@ describe("validarJornadaBatchXlsx", () => {
     expect(report.linhas[1]?.cargo).toBe("BALCONISTA - Sábado");
     expect(report.linhas[0]?.resultado?.valido).toBe(false);
     expect(report.linhas[1]?.resultado?.valido).toBe(false);
-    expect(report.erros).toBe(1);
-    expect(report.linhasComErro).toHaveLength(1);
+    expect(report.erros).toBe(2);
+    expect(report.linhasComErro.map((line) => line.numeroLinha)).toEqual([3, 4]);
   });
 
   it.each([

@@ -20,7 +20,10 @@ const FIRST_CODE = 1500;
 const LAST_CODE = 2_000_000_000;
 const MAX_CATALOG_ENTRIES = 5000;
 const REFERENCE_BATCH = 8;
-const MAX_REFERENCE_ROWS = 2000;
+const MAX_NON_REVISION_ROWS = 2000;
+const MAX_PIN_CACHE = 512;
+// Only clock geometries and global codes, never rosters, names, assignments or permissions.
+const validatedPins = new Map<string, Pins>();
 const MAX_REFERENCE_BATCH_BYTES = 128 * 1024 * 1024;
 const MAX_CHANGES = 250;
 const UNVERIFIED = "Não foi possível conferir todos os vínculos e históricos do catálogo. Nenhum horário pode ser alterado.";
@@ -112,6 +115,60 @@ function maintenancePlan(rows: readonly CatalogRow[], pins: ReferencePins, opera
   return { changes, protectedCount: reserved.size };
 }
 
+type RevisionPageRow = {
+  id: string; workspaceId: string; revision: number; status: string; approvedPolicyVersionId: string | null;
+  fingerprint: string; bytes: number; input: unknown;
+};
+
+async function scanRevisions(tx: Prisma.TransactionClient, digest: ReturnType<typeof createHash>, pins: ReferencePins, keys: Set<string>) {
+  digest.update("table:revisions\n");
+  let after = "";
+  for (;;) {
+    // Snapshot the cache for this query: another preview may evict keys while it runs.
+    const known = new Map(validatedPins);
+    const rows: RevisionPageRow[] = await tx.$queryRaw<RevisionPageRow[]>`
+      WITH page AS MATERIALIZED (
+        SELECT id, "workspaceId", revision, status::text AS status, "approvedPolicyVersionId", input,
+          encode(sha256(convert_to(input::text, 'UTF8')), 'hex') AS fingerprint,
+          octet_length(input::text) AS bytes
+        FROM "EscalaRevision" WHERE id > ${after} ORDER BY id LIMIT ${REFERENCE_BATCH}
+      )
+      SELECT id, "workspaceId", revision, status, "approvedPolicyVersionId", fingerprint, bytes,
+        CASE WHEN fingerprint = ANY(${[...known.keys()]}::text[]) OR sum(bytes) OVER () > ${MAX_REFERENCE_BATCH_BYTES}
+          THEN NULL ELSE input END AS input
+      FROM page ORDER BY id`;
+    if (rows.reduce((n, row) => n + row.bytes, 0) > MAX_REFERENCE_BATCH_BYTES) {
+      return "Um lote de registros do histórico é grande demais para conferir. Nenhum horário foi alterado.";
+    }
+    for (const { input, ...meta } of rows) {
+      if (!/^[0-9a-f]{64}$/.test(meta.fingerprint)) return UNVERIFIED;
+      digest.update(JSON.stringify(meta)).update("\n");
+      keys.add(referenceKey(meta.workspaceId, meta.revision));
+      let links = known.get(meta.fingerprint);
+      if (!links) {
+        const parsed = escalaInputSchema.safeParse(input);
+        if (!parsed.success) return UNVERIFIED;
+        links = { codes: new Set(), markings: new Set() };
+        const { shifts, employees, assignments } = parsed.data;
+        const issue = pinUsedShifts(links, shifts, pinPeopleAndAssignments(links, shifts, employees, assignments));
+        if (issue) return issue;
+        if (links.codes.size + links.markings.size <= 1000) {
+          known.set(meta.fingerprint, links);
+          validatedPins.set(meta.fingerprint, links);
+          if (validatedPins.size > MAX_PIN_CACHE) validatedPins.delete(validatedPins.keys().next().value ?? "");
+        }
+      }
+      for (const code of links.codes) pins.codes.add(code);
+      const target = meta.status === "PUBLISHED" ? pins.publishedMarkings : pins.markings;
+      for (const key of links.markings) target.add(key);
+    }
+    if (rows.length < REFERENCE_BATCH) return;
+    const next = rows.at(-1)?.id;
+    if (!next || next === after) return UNVERIFIED;
+    after = next;
+  }
+}
+
 async function readReferences(tx: Prisma.TransactionClient) {
   const now = new Date();
   if (await tx.escalaSolveOperation.findFirst({
@@ -129,7 +186,7 @@ async function readReferences(tx: Prisma.TransactionClient) {
     for (let skip = 0; ; skip += REFERENCE_BATCH) {
       const rows = await load({ take: REFERENCE_BATCH, skip });
       count += rows.length;
-      if (count > MAX_REFERENCE_ROWS) {
+      if (count > MAX_NON_REVISION_ROWS) {
         return "O histórico excede a quantidade de registros que esta operação pode conferir. Nenhum horário foi alterado.";
       }
       // Each page is discarded after validation. Only its contribution to the hash and the protected references survive.
@@ -148,15 +205,8 @@ async function readReferences(tx: Prisma.TransactionClient) {
     }
   }
 
-  const blockedReason = await scan("revisions", page => tx.escalaRevision.findMany({ orderBy: { id: "asc" }, ...page,
-    select: { id: true, workspaceId: true, revision: true, status: true, approvedPolicyVersionId: true, input: true } }), row => {
-    const parsed = escalaInputSchema.safeParse(row.input);
-    if (!parsed.success) return UNVERIFIED;
-    revisionKeys.add(referenceKey(row.workspaceId, row.revision));
-    const target: Pins = row.status === "PUBLISHED" ? { codes: pins.codes, markings: pins.publishedMarkings } : pins;
-    const ids = pinPeopleAndAssignments(target, parsed.data.shifts, parsed.data.employees, parsed.data.assignments);
-    return pinUsedShifts(target, parsed.data.shifts, ids);
-  }) ?? await scan("workspaces", page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page,
+  const blockedReason = await scanRevisions(tx, digest, pins, revisionKeys)
+    ?? await scan("workspaces", page => tx.escalaWorkspace.findMany({ orderBy: { id: "asc" }, ...page,
     select: { id: true, revision: true, workforceState: true } }), row => {
     if (!revisionKeys.has(referenceKey(row.id, row.revision))) return UNVERIFIED;
     try { parseWorkforceDraftState(row.workforceState); }

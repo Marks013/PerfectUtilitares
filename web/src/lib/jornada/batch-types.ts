@@ -15,6 +15,7 @@ export type JornadaBatchLine = {
   horarios: string[];
   horariosOriginais: string;
   jornadaCompleta: string;
+  erroEntrada?: string;
   linhaSabado?: boolean;
   jornadaReferenciaMinutos?: number | null;
   resultado?: JornadaBatchValidationResult;
@@ -34,6 +35,8 @@ export type JornadaBatchValidationResult = {
 export type JornadaBatchReport = {
   arquivoOrigem: string;
   nomePlanilha: string;
+  linhasLidas: number;
+  linhasIgnoradas: number;
   totalLinhas: number;
   validos: number;
   erros: number;

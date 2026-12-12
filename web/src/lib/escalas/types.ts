@@ -223,6 +223,8 @@ export type EscalaEmployeeSummary = {
   workedMinutes: number;
   workDays: number;
   offDays: number;
+  /** Subset of displayed rests, not extra days or a store opening. */
+  holidayOffDays?: number;
   maxStreak: number;
   sundaysWorked: number;
 };

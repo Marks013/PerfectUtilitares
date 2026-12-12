@@ -60,7 +60,9 @@ describe("aprovação individual da folga em feriado fechado", () => {
     const review = validateSavedEscala(approved);
     expect(distribution(approved)).toEqual([]);
     expect(review.readyToPublish, JSON.stringify(review.issues)).toBe(true);
-    expect(review.summaries[0]).toMatchObject({ workedMinutes: 2520, workDays: 5 });
+    expect(review.summaries[0]).toMatchObject({ workedMinutes: 2520, workDays: 5, offDays: 2, holidayOffDays: 1 });
+    expect(validateSavedEscala(input).summaries[0]).toMatchObject({ offDays: 1 });
+    expect(validateSavedEscala(input).summaries[0].holidayOffDays).toBeUndefined();
     expect(distribution(editClosedHolidayRest(approved, { ...approval, approved: false }))).toEqual(["p1"]);
   });
 

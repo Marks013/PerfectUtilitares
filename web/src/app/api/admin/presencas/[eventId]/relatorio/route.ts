@@ -97,8 +97,11 @@ export async function GET(request: Request, context: RouteContext) {
               kind: true,
               status: true,
               providerStatus: true,
+              providerEventAt: true,
               sentAt: true,
               deliveredAt: true,
+              openedAt: true,
+              clickedAt: true,
             },
           },
         },
@@ -134,6 +137,12 @@ export async function GET(request: Request, context: RouteContext) {
     ],
     ...event.guests.map((guest) => {
       const delivery = guest.deliveries[0];
+      const providerAt = delivery?.providerEventAt?.getTime() ?? 0;
+      const openedAt = delivery?.openedAt?.getTime() ?? 0;
+      const clickedAt = delivery?.clickedAt?.getTime() ?? 0;
+      const providerStatus = clickedAt > providerAt && clickedAt >= openedAt
+        ? "clicked"
+        : openedAt > providerAt ? "opened" : delivery?.providerStatus;
       return [
         guest.name,
         guest.email,
@@ -145,8 +154,8 @@ export async function GET(request: Request, context: RouteContext) {
         guest.reservedGifts.map((gift) => gift.title).join(" | "),
         delivery ? deliveryKindLabel[delivery.kind] : null,
         delivery ? deliveryStatusLabel[delivery.status] : null,
-        delivery?.providerStatus
-          ? providerStatusLabel[delivery.providerStatus] ?? "Atualizado"
+        providerStatus
+          ? providerStatusLabel[providerStatus] ?? "Atualizado"
           : null,
         delivery?.sentAt?.toISOString() ?? null,
         delivery?.deliveredAt?.toISOString() ?? null,

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { UNLINKED_WEBHOOK_RETENTION_MS } from "@/lib/presence/webhook";
 
 const REVOKED_SESSION_GRACE_MS = 7 * 24 * 60 * 60 * 1_000;
 const WEBHOOK_EVENT_RETENTION_MS = 180 * 24 * 60 * 60 * 1_000;
@@ -19,7 +20,12 @@ export async function cleanupPresenceData(now = new Date()) {
       },
     }),
     prisma.presenceWebhookEvent.deleteMany({
-      where: { createdAt: { lte: webhookBefore } },
+      where: {
+        OR: [
+          { createdAt: { lte: webhookBefore } },
+          { deliveryId: null, createdAt: { lte: new Date(now.getTime() - UNLINKED_WEBHOOK_RETENTION_MS) } },
+        ],
+      },
     }),
     prisma.presenceEvent.deleteMany({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },

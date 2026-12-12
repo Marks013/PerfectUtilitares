@@ -12,6 +12,7 @@ import {
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { prisma } from "@/lib/prisma";
+import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
 import {
   MAX_IMAGE_BYTES,
   PhotoProcessingError,
@@ -68,6 +69,7 @@ export async function POST(request: Request) {
     windowMs: 60_000,
     dailyLimit: 60,
     authenticated: Boolean(session),
+    userQuota: { userId: session?.user.id, limit: 30, dailyLimit: 240 },
   });
   if (rateLimit) {
     return rateLimit;
@@ -88,6 +90,9 @@ export async function POST(request: Request) {
     multiplier: 4,
   });
   if (capacityError) return capacityError;
+
+  const slot = reservePhotoProcessing("single");
+  if (!slot.ok) return slot.response;
 
   try {
     const parsedForm = await readMultipartBody(request, MAX_IMAGE_BYTES + 64_000);
@@ -114,15 +119,9 @@ export async function POST(request: Request) {
           action: "PHOTO_3X4_PROCESSED",
           entity: "Foto3x4",
           metadata: {
-            output: photo.fileName,
-            width: photo.width,
-            height: photo.height,
             format: settings.format,
-            contrast: settings.contrast,
-            brightness: settings.brightness,
-            addBorder: settings.addBorder,
-            replaceOriginal: settings.replaceOriginal,
-            convertToJpg: settings.convertToJpg,
+            total: 1,
+            processed: 1,
           },
         },
       });
@@ -147,5 +146,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     return processingErrorResponse(error);
+  } finally {
+    slot.release();
   }
 }

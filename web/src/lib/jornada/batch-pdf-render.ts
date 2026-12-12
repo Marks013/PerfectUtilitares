@@ -110,13 +110,13 @@ export function drawSummary(doc: PDFKit.PDFDocument, report: JornadaBatchReport,
     });
 
   const cardY = y + 42;
-  drawSummaryCard(doc, margin, cardY, cardWidth, "Total", report.totalLinhas);
+  drawSummaryCard(doc, margin, cardY, cardWidth, "Conferidas", report.totalLinhas);
   drawSummaryCard(
     doc,
     margin + cardWidth + cardGap,
     cardY,
     cardWidth,
-    "Validos",
+    "Válidas",
     report.validos,
     "#166534",
   );
@@ -138,6 +138,9 @@ export function drawSummary(doc: PDFKit.PDFDocument, report: JornadaBatchReport,
     successRate,
     report.erros === 0 ? "#166534" : "#92400e",
   );
+  doc.fillColor("#475569").font("Helvetica").fontSize(9)
+    .text(`Lidas: ${report.linhasLidas}  |  Ignoradas: ${report.linhasIgnoradas} (sem identificação ou estruturais)`,
+      margin, cardY + 52, { width });
 }
 
 function ensureSpace(doc: PDFKit.PDFDocument, y: number, needed: number) {
@@ -203,7 +206,7 @@ export function drawErrors(doc: PDFKit.PDFDocument, report: JornadaBatchReport, 
     }
 
     doc.fillColor("#0f172a").font("Helvetica").fontSize(8);
-    drawTextCell(doc, formatBatchLineLabel(line), columns[0].x, currentY, columns[0].width);
+    drawTextCell(doc, `Linha ${line.numeroLinha} · ${formatBatchLineLabel(line)}`, columns[0].x, currentY, columns[0].width);
     drawTextCell(
       doc,
       line.jornadaCompleta,

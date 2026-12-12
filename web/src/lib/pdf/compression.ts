@@ -8,7 +8,6 @@ import { withRasterCompressionSlot } from "./compression-concurrency";
 import {
   buildPreservingImageCandidates,
   hasRequiredPdfSavings,
-  optimizeMonochromeRasterCandidate,
   type PdfCompressionCandidate,
 } from "./compression-image-recompression";
 import { planPdfCompression } from "./compression-planner";
@@ -22,6 +21,7 @@ import {
   type PdfCompressionOptions,
 } from "./compression-types";
 import {
+  optimizeMonochromeRasterCandidate,
   rasterizePdfForCompression,
   validateStructuralCandidate,
 } from "./compression-visual";
@@ -136,6 +136,13 @@ function minimumSavingsRatio() {
   return Number.isFinite(configured) && configured >= 0 && configured <= 0.25
     ? configured
     : 0.005;
+}
+
+function isCandidateIntegrityRejection(error: unknown) {
+  return error instanceof PdfToolError &&
+    (error.code === "PDF_STRUCTURAL_INTEGRITY_FAILED" ||
+      error.code === "PDF_SEMANTIC_INTEGRITY_FAILED" ||
+      error.code === "PDF_VISUAL_INTEGRITY_FAILED");
 }
 
 function visualMinimumSavingsRatio() {
@@ -358,6 +365,7 @@ export async function compressPdfFile({
         belowMinimumSavings = selection.belowMinimumSavings;
       } catch (error) {
         throwIfPdfExecutionAborted();
+        if (!isCandidateIntegrityRejection(error)) throw error;
         if (options.method === "LOSSLESS") {
           throw new PdfToolError(
             "PDF_COMPRESSION_NO_VALID_CANDIDATE",
@@ -365,6 +373,7 @@ export async function compressPdfFile({
             error instanceof Error ? error.message : String(error),
           );
         }
+        integrityRejected = true;
         await copyFile(inputPath, reservation.temporaryPath);
         outcome = "UNCHANGED";
       }
@@ -425,9 +434,11 @@ export async function compressPdfFile({
           } else if (output.size > 0 && output.size < input.size) {
             belowMinimumSavings = true;
           }
-        } catch {
+        } catch (error) {
           throwIfPdfExecutionAborted();
-          // O candidato estrutural é opcional.
+          if (isCandidateIntegrityRejection(error)) integrityRejected = true;
+          else if (!candidates.length) throw error;
+          // A falha de um refinamento opcional não elimina candidatos já verificados.
         }
       }
       semanticValidated = candidates.length > 0;

@@ -521,6 +521,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   let validation = validateSavedEscala(input);
   const status = publish ? "PUBLISHED" : "DRAFT";
   const alreadyPublished = publish && current.status === "PUBLISHED";
+  const unchangedDraft = !publish && current.status === "DRAFT" && !Object.keys(options).length
+    && approvalId === current.approvedPolicyVersionId && stableEscalaJson(current.input) === stableEscalaJson(input);
   const revision = expectedRevision + 1;
   const updatedAt = new Date();
   let restHiddenEmployeeIds: string[] = [];
@@ -620,7 +622,8 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       if (!validation.readyToPublish) throw new EscalaError(422, "ESCALA_NOT_READY", "A escala possui impedimentos ou pendências. Resolva a conferência antes de publicar.");
       if (workforce) restHiddenEmployeeIds = openEndedAbsenceEmployeeIds(input, workforce.snapshot);
     }
-    if (alreadyPublished) {
+    if (alreadyPublished || unchangedDraft) {
+      if (unchangedDraft) await assertTrainingWritable(tx, actor.tenantId, id, current.input, input, false);
       const latest = await tx.escalaWorkspace.findFirst({ where: { id, tenantId: actor.tenantId, revision: expectedRevision }, select: { revision: true } });
       if (!latest) throw new EscalaError(409, "ESCALA_STALE_REVISION", "Esta escala foi alterada por outra pessoa. Recarregue a versão atual antes de continuar.");
       return;
@@ -653,7 +656,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
         ...(removal ? { removedEmployeeId: removal.employeeId } : {}),
         ...(options.serverEnrollment ? { employeeId: options.serverEnrollment.employeeId, regimeModelId: options.serverEnrollment.regimeModelId } : {}) } } });
   }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 15000 });
-  if (alreadyPublished) return current;
+  if (alreadyPublished || unchangedDraft) return current;
   const { workforce: draftWorkforce, ...metadata } = current;
   const workforce = publish
     ? (restHiddenEmployeeIds.length ? { needsSync: false, openEndedAbsenceEmployeeIds: restHiddenEmployeeIds } : undefined)

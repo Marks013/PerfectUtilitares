@@ -28,12 +28,14 @@ import { inheritedMonthlyClocks } from "./monthly-carry-clock";
 import { requiredMonthlyBoundaryRests } from "./monthly-boundary-rest";
 import { refineInheritedMonthlyRest } from "./monthly-rest-refinement";
 import type { MonthlySolverHints } from "./monthly-solver-hints";
+import { operationalClosedHolidayDates } from "./calendar";
 type Assignment = EscalaInput["assignments"][number];
 const assignmentKey = (day: Pick<Assignment, "employeeId" | "date">) => `${day.employeeId}\0${day.date}`;
 
-function workerAssignments(days: Assignment[]): Assignment[] {
+function workerAssignments(days: Assignment[], approvals?: ReadonlySet<string>): Assignment[] {
   return days.map(({ absenceSource: _absenceSource, absenceReason: _absenceReason, monthlyCarry: _monthlyCarry,
-    carriedHolidayRest: _holidayRest, holidayRestApproved: _approvedHolidayRest, ...day }) => day);
+    carriedHolidayRest: _holidayRest, holidayRestApproved, ...day }) =>
+    holidayRestApproved && day.kind === "HOLIDAY" && approvals?.has(day.date) ? { ...day, holidayRestApproved } : day);
 }
 
 const objectiveName = z.enum(["COVERAGE", "MOVEMENT_COVERAGE", "SUNDAY_COVERAGE", "SUNDAY_PEAK", "CLOSING_COVERAGE", "REST_DISTRIBUTION", "WEEKEND_BALANCE", "SUNDAY_BALANCE", "LEADERSHIP", "REST_SPACING", "UNTIMED_ROTATION", "SATURDAY_BALANCE", "REST_ROTATION", "PEOPLE_CHANGED", "STABILITY", "PREFERENCES", "TIE_BREAK", "SECONDARY_POLISH"]);
@@ -311,17 +313,20 @@ export async function solveEscala(
   }
   const preparationSeconds = (performance.now() - started) / 1000;
   let transportTimedOut = false;
+  const closedHolidays = operationalClosedHolidayDates(searchInput);
+  const publishedDates = (entries: Assignment[]) => new Set(entries.filter(day =>
+    day.date < searchInput.startDate || day.date > searchInput.endDate).map(day => day.date));
   const payload = await requestSolver({
     ...searchInput,
-    assignments: workerAssignments(searchInput.assignments),
+    assignments: workerAssignments(searchInput.assignments, closedHolidays),
     employees: searchInput.employees.map(person => ({
       ...monthlyClocks.forWorker(person), history: workerAssignments(person.history),
       ...(reducedClocks.has(person.id) || person.manualShiftByDate ? { manualShiftByDate: {
         ...reducedClocks.get(person.id),
         ...Object.fromEntries(Object.entries(person.manualShiftByDate ?? {}).filter(([date]) => !workbookHistory.has(date))),
       } } : {}),
-      ...(person.planningHistory ? { planningHistory: workerAssignments(person.planningHistory) } : {}),
-      ...(person.planningFuture ? { planningFuture: workerAssignments(person.planningFuture) } : {}),
+      ...(person.planningHistory ? { planningHistory: workerAssignments(person.planningHistory, publishedDates(person.planningHistory)) } : {}),
+      ...(person.planningFuture ? { planningFuture: workerAssignments(person.planningFuture, publishedDates(person.planningFuture)) } : {}),
     })),
   }, {
     ...transportOptions,

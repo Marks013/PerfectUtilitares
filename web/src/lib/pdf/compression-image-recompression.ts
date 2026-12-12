@@ -691,33 +691,3 @@ export async function buildPreservingImageCandidates({
 
   return candidates;
 }
-
-export async function optimizeMonochromeRasterCandidate({
-  inputPath,
-  outputPath,
-  options,
-}: {
-  inputPath: string;
-  outputPath: string;
-  options: PdfCompressionEffectiveOptions;
-}) {
-  if (options.colorMode !== "MONOCHROME") return false;
-  try {
-    await runTool("gs", [
-      "-q",
-      "-dNOPAUSE",
-      "-dBATCH",
-      "-dSAFER",
-      "-sDEVICE=pdfwrite",
-      "-dCompatibilityLevel=1.7",
-      "-dMonoImageFilter=/CCITTFaxEncode",
-      "-dDownsampleMonoImages=false",
-      `-sOutputFile=${outputPath}`,
-      inputPath,
-    ]);
-    return (await stat(outputPath)).size > 0;
-  } catch {
-    throwIfPdfExecutionAborted();
-    return false;
-  }
-}

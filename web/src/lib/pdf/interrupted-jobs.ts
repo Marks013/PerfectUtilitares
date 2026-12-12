@@ -1,7 +1,7 @@
 import { fromPrisma, type PgBoss } from "pg-boss";
 import { getPdfResultExpiry } from "@/lib/pdf/constants";
 import {
-  getPdfOfficeActiveExpiry,
+  getPdfActiveExpiry,
   isPdfOfficeOperation,
   PDF_OFFICE_QUEUE_PRIORITY,
   readPdfOfficeDeliveryBudget,
@@ -79,6 +79,7 @@ export async function reconcileInterruptedPdfJobs(
       job.artifacts.length > 0
     ) {
       const recoveryId = getPdfQueueJobId(job.id, PDF_RECOVERY_ATTEMPT);
+      const expiresAt = getPdfActiveExpiry(now, officeBudget);
       await prisma.$transaction(async (tx) => {
         const claimed = await tx.pdfJob.updateMany({
           where: { ...snapshot, expiresAt: { gt: now } },
@@ -90,7 +91,7 @@ export async function reconcileInterruptedPdfJobs(
             errorCode: null,
             errorMessage: null,
             progress: 0,
-            ...(officeBudget === undefined ? {} : { expiresAt: getPdfOfficeActiveExpiry(now, officeBudget) }),
+            expiresAt,
           },
         });
         if (claimed.count !== 1) return;
@@ -105,6 +106,7 @@ export async function reconcileInterruptedPdfJobs(
             group: { id: job.principalKey, tier },
             id: recoveryId,
             retryLimit: 0,
+            retentionSeconds: (expiresAt.getTime() - now.getTime()) / 1_000,
             ...(officeBudget === undefined ? {} : { expireInSeconds: officeBudget, priority: PDF_OFFICE_QUEUE_PRIORITY }),
           },
         );

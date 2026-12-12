@@ -5,7 +5,7 @@
 # Keep pinned Alpine releases and signature checks; permit an official HTTPS
 # mirror when the default CDN is unreachable from the build network.
 ARG ALPINE_APK_MIRROR=dl-cdn.alpinelinux.org
-FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 ARG ALPINE_APK_MIRROR
 RUN case "$ALPINE_APK_MIRROR" in dl-cdn.alpinelinux.org|dl-3.alpinelinux.org) ;; *) exit 64 ;; esac \
     && sed -i "s|https://dl-cdn.alpinelinux.org/alpine/|https://${ALPINE_APK_MIRROR}/alpine/|g" /etc/apk/repositories \
@@ -22,6 +22,7 @@ RUN case "$ALPINE_APK_MIRROR" in dl-cdn.alpinelinux.org|dl-3.alpinelinux.org) ;;
     && apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
       'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' ca-certificates libc6-compat libstdc++ openssl
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
+RUN test "$(node --version)" = "v24.24.0"
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 

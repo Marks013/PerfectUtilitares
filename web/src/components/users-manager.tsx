@@ -18,7 +18,7 @@ export function UsersManager(props: UsersManagerProps) {
   return (
     <div className={styles.workspace}>
       <div className={styles.managementGrid}>
-        <ManagedUsersList model={{
+        <ManagedUsersList page={props.userPage} model={{
           ...model,
           editUser(user) {
             model.editUser(user);

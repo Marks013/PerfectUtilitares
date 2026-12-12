@@ -269,16 +269,20 @@ export async function readPayrollCalendars(db: Prisma.TransactionClient, tenantI
 }[]) {
   const periodMode = "PAYROLL_21_20" as const;
   const candidates = rows.filter(row => isPayrollPeriod({ ...row, periodMode }));
-  if (!candidates.length) return new Map<string, { periodMode: typeof periodMode; planningWeekStartsOn?: "SUNDAY" }>();
-  const identity = candidates.map(row => Prisma.sql`(${row.id}::text, ${row.revision}::integer)`);
-  const selected = await db.$queryRaw<{ id: string; startsOn: string | null }[]>`
-    SELECT r."workspaceId" AS id, r.input->>'planningWeekStartsOn' AS "startsOn"
-    FROM "EscalaRevision" r
-    WHERE r."tenantId" = ${tenantId} AND r.input->>'periodMode' = ${periodMode}
-      AND (r."workspaceId", r.revision) IN (${Prisma.join(identity)})
-  `;
-  return new Map(selected.map(row => [row.id, { periodMode,
-    ...(row.startsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" as const } : {}) }]));
+  const calendars = new Map<string, { periodMode: typeof periodMode; planningWeekStartsOn?: "SUNDAY" }>();
+  const batchSize = 200;
+  for (let index = 0; index < candidates.length; index += batchSize) {
+    const identity = candidates.slice(index, index + batchSize).map(row => Prisma.sql`(${row.id}::text, ${row.revision}::integer)`);
+    const selected = await db.$queryRaw<{ id: string; startsOn: string | null }[]>`
+      SELECT r."workspaceId" AS id, r.input->>'planningWeekStartsOn' AS "startsOn"
+      FROM "EscalaRevision" r
+      WHERE r."tenantId" = ${tenantId} AND r.input->>'periodMode' = ${periodMode}
+        AND (r."workspaceId", r.revision) IN (${Prisma.join(identity)})
+    `;
+    for (const row of selected) calendars.set(row.id, { periodMode,
+      ...(row.startsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" as const } : {}) });
+  }
+  return calendars;
 }
 
 export async function findMonthlyApproval(db: Prisma.TransactionClient, actor: EscalaActor, input: EscalaInput, preferred?: string) {

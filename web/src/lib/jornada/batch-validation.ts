@@ -5,7 +5,6 @@ import {
 } from "./batch-input";
 import type {
   JornadaBatchConfig,
-  JornadaBatchLine,
   JornadaBatchReport,
   JornadaBatchValidationResult,
 } from "./batch-types";
@@ -33,7 +32,7 @@ export const DEFAULT_JORNADA_BATCH_CONFIG: JornadaBatchConfig = {
   colunaHorariosAgrupados: 2,
 };
 
-export const NON_SUBORDINATE_SCHEDULE_LABEL = "NÃO SUBORNIDADO Á HORÁRIO";
+export const NON_SUBORDINATE_SCHEDULE_LABEL = "Não subordinado a horário";
 
 function createError(message: string): JornadaBatchValidationResult {
   return {
@@ -259,25 +258,6 @@ function validarHorariosLote(
   return createSuccess(rule, totalDuration, interval, horarios.join(" "), codigoByHorario, Boolean(context.linhaSabado));
 }
 
-function errorDedupeKey(line: JornadaBatchLine) {
-  return [
-    line.matricula.trim().toUpperCase(),
-    line.nome.trim().toUpperCase(),
-    line.jornadaCompleta.trim(),
-    line.resultado?.mensagem.trim() ?? "",
-  ].join("|");
-}
-
-function dedupeErrorLines(lines: JornadaBatchLine[]) {
-  const seen = new Set<string>();
-  return lines.filter((line) => {
-    const key = errorDedupeKey(line);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 export async function validarJornadaBatchXlsx({
   buffer,
   fileName,
@@ -292,8 +272,11 @@ export async function validarJornadaBatchXlsx({
   codigoByHorario?: Map<string, string>;
 }): Promise<JornadaBatchReport> {
   const sheet = await parseJornadaBatchXlsx(buffer);
+  const linhasLidas = sheet.rows.reduce((count, row, index) => count + (
+    index + 1 >= config.linhaInicio && row.some((cell) => cell != null && String(cell).trim() !== "") ? 1 : 0
+  ), 0);
   const linhas = lerLinhasParaValidacao(sheet.rows, config).map((line) => {
-    const resultado = validarHorariosLote(
+    const resultado = line.erroEntrada ? createError(line.erroEntrada) : validarHorariosLote(
       line.horarios,
       config,
       rules,
@@ -304,7 +287,7 @@ export async function validarJornadaBatchXlsx({
       },
     );
     const isNonSubordinate =
-      line.horarios.length > 0 &&
+      !line.erroEntrada && line.horarios.length > 0 &&
       line.horarios.every((horario) => horario === "00:00");
 
     return {
@@ -318,23 +301,26 @@ export async function validarJornadaBatchXlsx({
         : line.jornadaCompleta,
     };
   });
+  if (linhas.length === 0) {
+    throw new Error("Nenhuma linha de colaborador foi encontrada. Confira a linha inicial, as colunas e o formato selecionados.");
+  }
   const jornadasRepetidas: Record<string, number> = {};
 
   linhas.forEach((line) => {
-    if (line.horarios.length >= 2) {
+    if (!line.erroEntrada && line.horarios.length >= 2) {
       jornadasRepetidas[line.jornadaCompleta] =
         (jornadasRepetidas[line.jornadaCompleta] ?? 0) + 1;
     }
   });
 
   const validos = linhas.filter((line) => line.resultado?.valido).length;
-  const linhasComErro = dedupeErrorLines(
-    linhas.filter((line) => line.resultado?.valido === false),
-  );
+  const linhasComErro = linhas.filter((line) => line.resultado?.valido === false);
 
   return {
     arquivoOrigem: fileName,
     nomePlanilha: sheet.name,
+    linhasLidas,
+    linhasIgnoradas: linhasLidas - linhas.length,
     totalLinhas: linhas.length,
     validos,
     erros: linhasComErro.length,

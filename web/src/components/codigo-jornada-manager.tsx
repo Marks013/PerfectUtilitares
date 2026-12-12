@@ -30,6 +30,8 @@ type ImportResult = {
   totalLido: number;
   importados: number;
   ignorados: number;
+  repetidos?: number;
+  conflitantes?: number;
   erros: Array<{ linha: number; mensagem: string }>;
 };
 
@@ -295,9 +297,10 @@ export function CodigoJornadaManager({
           {importResult ? (
             <div className="mt-3 space-y-2 text-sm app-text-muted">
               <p role="status">
-                {importResult.importados} de {importResult.totalLido} linhas
-                importadas · {importResult.ignorados} ignoradas ·{" "}
-                {importResult.erros.length} com erro
+                {importResult.totalLido} lidas · {importResult.importados} salvas
+                · {importResult.repetidos ?? 0} repetidas · {importResult.ignorados} ignoradas
+                · {importResult.conflitantes ?? 0} com códigos conflitantes
+                · {importResult.erros.length - (importResult.conflitantes ?? 0)} com outros erros
               </p>
               {importResult.erros.length > 0 && (
                 <details className="app-radius-md border app-border p-3">

@@ -29,6 +29,12 @@ export function referenceNotices(issues: EscalaIssue[]): EscalaIssue[] {
   });
 }
 
+export function customExpiryReminder(input: Pick<EscalaInput, "policy" | "endDate">) {
+  const until = input.policy.validUntil;
+  if (input.policy.normativeProfile !== "CUSTOM" || !until || input.endDate > until || input.endDate < addDays(until, -30)) return;
+  return `A configuração personalizada vale até ${until.split("-").reverse().join("/")}. Confira a vigência antes de abrir o próximo período.`;
+}
+
 /** Advance reference reminder follows the planned period, not the machine clock. */
 export function referenceExpiryNotice(input: Pick<EscalaInput, "policy" | "startDate" | "endDate">): EscalaIssue[] {
   if (input.policy.normativeProfile !== SUPERMARKET_CCT || input.endDate > CCT_UNTIL

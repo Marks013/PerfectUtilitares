@@ -7,7 +7,7 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
-import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
+import { getPdfOwnerContext, pdfJobAccessWhere, refreshPdfGuestAccess } from "@/lib/pdf/access";
 import {
   PdfPublicCapacityError,
   reservePdfJobForQueue,
@@ -59,14 +59,16 @@ function readManifest(options: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
-async function currentJobResponse(jobId: string, status = 202) {
+async function currentJobResponse(jobId: string, owner: Awaited<ReturnType<typeof getPdfOwnerContext>>, status = 202) {
   const current = await prisma.pdfJob.findUnique({
     where: { id: jobId },
     include: { artifacts: { orderBy: { createdAt: "asc" } } },
   });
-  return current
-    ? NextResponse.json({ job: serializePdfJob(current) }, { status })
-    : jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
+  if (!current) return jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
+  if (current.status === "QUEUED" || current.status === "RUNNING") {
+    await refreshPdfGuestAccess(owner, "QUEUED");
+  }
+  return NextResponse.json({ job: serializePdfJob(current) }, { status });
 }
 
 export async function POST(request: Request, context: RouteContext) {
@@ -99,7 +101,7 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (["QUEUED", "RUNNING", "SUCCEEDED"].includes(job.status)) {
-    return currentJobResponse(job.id, job.status === "SUCCEEDED" ? 200 : 202);
+    return currentJobResponse(job.id, owner, job.status === "SUCCEEDED" ? 200 : 202);
   }
 
   if (job.status !== "DRAFT") {
@@ -229,6 +231,7 @@ export async function POST(request: Request, context: RouteContext) {
     ) {
       return currentJobResponse(
         job.id,
+        owner,
         current.status === "SUCCEEDED" ? 200 : 202,
       );
     }
@@ -274,6 +277,7 @@ export async function POST(request: Request, context: RouteContext) {
     include: { artifacts: { orderBy: { createdAt: "asc" } } },
   });
 
+  await refreshPdfGuestAccess(owner, "QUEUED");
   return NextResponse.json(
     { job: serializePdfJob(queuedJob) },
     { status: 202 },

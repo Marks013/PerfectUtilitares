@@ -2219,7 +2219,11 @@ describe("Shared operational provenance", () => {
     }) });
     expect(mocks.revision.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ createdById: null, accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: "operational-session", tenantId: "company-a", approvedPolicyVersionId: "approval" }) });
     mocks.revision.findUnique.mockResolvedValue({ ...version(created.input), approvedPolicyVersionId: "approval" });
-    const saved = await saveEscala(shared, "w1", 1, created.input);
+    const unchanged = await saveEscala(shared, "w1", 1, created.input);
+    expect(unchanged.revision).toBe(1);
+    expect(mocks.revision.create).toHaveBeenCalledTimes(1);
+    const saved = await saveEscala(shared, "w1", 1, { ...created.input, employees: created.input.employees.map(person =>
+      ({ ...person, name: "Pessoa atualizada" })) });
     expect(saved.revision).toBe(2);
     expect(mocks.audit.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ userId: null, metadata: expect.objectContaining({ accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: "operational-session", tenantId: "company-a", previousRevision: 1 }) }) });
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));

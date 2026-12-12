@@ -4,7 +4,6 @@ import time
 import unittest
 from unittest.mock import patch
 import solver
-import solver
 from hints import balanced_rest_hints, closed_holiday_dates, paid_holiday_dates
 from test_solver import fixture
 
@@ -22,13 +21,27 @@ def holiday_data(day="2026-12-25", start="2026-12-21", closed=True):
 
 class HolidayTests(unittest.TestCase):
     def models(self):
-        return (solver, solver)
+        return (solver,)
 
     def feasible(self, module, data):
         with patch.object(module, "MAX_SECONDS", 2):
             result = module.solve(data)
         self.assertIn(result["status"], ("FEASIBLE", "OPTIMAL"), result)
         return result["assignments"]
+
+    def test_individual_approval_allows_five_workdays_without_opening_christmas(self):
+        data = holiday_data()
+        data["assignments"] = [
+            {"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+             "locked": True, "holidayRestApproved": True},
+            *[{"employeeId": "p0", "date": f"2026-12-{day}", "kind": "WORK",
+               "shiftId": data["shifts"][0]["id"], "locked": True} for day in (21, 22, 23, 24, 26)],
+        ]
+        entries = self.feasible(solver, data)
+        self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
+        self.assertEqual(next(a for a in entries if a["date"] == "2026-12-25")["kind"], "HOLIDAY")
+        del data["assignments"][0]["holidayRestApproved"]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
 
     def test_open_sunday_holiday_can_be_a_regular_rest_even_under_cct(self):
         for module in self.models():

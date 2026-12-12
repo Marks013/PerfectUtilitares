@@ -311,9 +311,18 @@ function readIndividualHours(row: unknown[]) {
 
 function readGroupedHours(row: unknown[], config: JornadaBatchConfig) {
   const text = getCellText(row, config.colunaHorariosAgrupados - 1);
+  const label = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toUpperCase().replace(/\s+/g, " ");
+  if (/^(?:ENC(?:\s*[–—-]\s*SEM HORARIO FIXO)?|NAO SUBOR(?:DINADO|NIDADO) (?:A )?HORARIO)$/.test(label)) {
+    return { text, horarios: ["00:00", "00:00"], malformed: false };
+  }
+  const horarios = text ? extrairHorariosDoTexto(text) : [];
+  const remainder = text.replace(GROUPED_HOUR_PATTERN, "")
+    .normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .replace(/\b(?:as|a|ate|e)\b/gi, "").replace(/[\s/;,:–—-]+/g, "");
   return {
     text,
-    horarios: text ? extrairHorariosDoTexto(text) : [],
+    horarios,
+    malformed: Boolean(text) && (horarios.length === 0 || remainder !== ""),
   };
 }
 
@@ -364,8 +373,6 @@ export function lerLinhasParaValidacao(
       ? readGroupedHours(row, config)
       : null;
     const horarios = grouped ? grouped.horarios : readIndividualHours(row);
-    if (horarios.length === 0) return;
-
     const linha: JornadaBatchLine = {
       numeroLinha,
       matricula: getCellText(row, 0),
@@ -375,6 +382,11 @@ export function lerLinhasParaValidacao(
       horariosOriginais: grouped ? grouped.text : horarios.join(" "),
       jornadaCompleta: horarios.join(" - "),
     };
+    if (grouped?.malformed) {
+      linha.erroEntrada = "Horário inválido. Informe as marcações completas ou identifique o colaborador como ENC.";
+    } else if (horarios.length === 0) {
+      linha.erroEntrada = "Horário não preenchido para este colaborador.";
+    }
 
     if (!config.usarHorariosAgrupados) {
       const hasRegularName =

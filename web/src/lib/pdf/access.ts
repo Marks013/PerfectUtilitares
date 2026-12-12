@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import type { Prisma } from "@/generated/prisma/client";
 import { auth, type AppSession } from "@/auth";
 import { getRateLimitKey } from "@/lib/api/rate-limit";
+import { PDF_RESULT_RETENTION_MINUTES } from "./constants";
+import { getPdfGuestQueueAccessSeconds } from "./office-queue-budget";
 
 const PDF_OWNER_COOKIE = "perfectutilitares.pdf-owner";
 const DEFAULT_OWNER_TTL_MINUTES = 120;
@@ -32,6 +34,16 @@ function hashOwnerToken(token: string) {
   return createHmac("sha256", secret).update(token).digest("hex");
 }
 
+function writeOwnerCookie(store: Awaited<ReturnType<typeof cookies>>, token: string, maxAge: number) {
+  store.set(PDF_OWNER_COOKIE, token, {
+    httpOnly: true,
+    maxAge,
+    path: "/",
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+  });
+}
+
 export async function getPdfOwnerContext(options?: {
   createAnonymous?: boolean;
 }): Promise<PdfOwnerContext> {
@@ -44,20 +56,23 @@ export async function getPdfOwnerContext(options?: {
 
   if (!session && !token && options?.createAnonymous) {
     token = randomBytes(32).toString("base64url");
-    const ttlMinutes = getOwnerTtlMinutes();
-    cookieStore.set(PDF_OWNER_COOKIE, token, {
-      httpOnly: true,
-      maxAge: ttlMinutes * 60,
-      path: "/",
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-    });
+    writeOwnerCookie(cookieStore, token, getOwnerTtlMinutes() * 60);
   }
 
   return {
     session,
     ownerSessionHash: token ? hashOwnerToken(token) : null,
   };
+}
+
+export async function refreshPdfGuestAccess(owner: PdfOwnerContext, state: "DRAFT" | "QUEUED") {
+  if (owner.session || !owner.ownerSessionHash) return;
+  const store = await cookies();
+  const token = store.get(PDF_OWNER_COOKIE)?.value;
+  if (!token || hashOwnerToken(token) !== owner.ownerSessionHash) return;
+  const configured = getOwnerTtlMinutes() * 60;
+  const minimum = state === "QUEUED" ? getPdfGuestQueueAccessSeconds(PDF_RESULT_RETENTION_MINUTES) : 0;
+  writeOwnerCookie(store, token, Math.max(configured, minimum));
 }
 
 export function pdfJobAccessWhere(

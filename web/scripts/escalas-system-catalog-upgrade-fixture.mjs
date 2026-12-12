@@ -183,7 +183,7 @@ $$;
 COMMIT;
 `;
 
-export async function verifySystemShiftCatalogMigration(execute, migration, legacyCatalogMigrations) {
+export async function verifySystemShiftCatalogMigration(execute, migration, legacyCatalogMigrations, { freshSessionPerCommand = false } = {}) {
   const run = sql => execute(selectScope + sql);
   async function setup() {
     await execute(`CREATE SCHEMA "${scope}";`);
@@ -193,7 +193,7 @@ export async function verifySystemShiftCatalogMigration(execute, migration, lega
   async function rejected(reason, legacyCount = 4) {
     await assert.rejects(async () => run(migration), error => reason.test(error.stderr?.toString() || error.message));
     // psql closes after a failure; embedded PostgreSQL clients may retain the aborted transaction.
-    await execute("ROLLBACK;");
+    if (!freshSessionPerCommand) await execute("ROLLBACK;");
     await run(String.raw`
       DO $$ BEGIN
         IF to_regclass('"GlobalShiftCatalogEntry"') IS NOT NULL OR (SELECT COUNT(*) FROM "ShiftCatalogEntry") <> ${legacyCount}

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { boundedRequestBody, RequestBodyReadError } from "@/lib/api/bounded-body";
 import { verifyResendWebhook } from "@/lib/email/resend";
 import {
   jsonError,
@@ -15,13 +16,26 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_WEBHOOK_BYTES = 256 * 1024;
+const MAX_WEBHOOK_READ_MS = 10_000;
+
+async function readWebhookPayload(request: Request) {
+  if (!request.body) throw new Error("EMPTY_WEBHOOK_BODY");
+  const bounded = boundedRequestBody(request.body, MAX_WEBHOOK_BYTES, MAX_WEBHOOK_READ_MS);
+  try {
+    const bytes = await new Response(bounded.stream).arrayBuffer();
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } finally {
+    bounded.cancel();
+  }
+}
 
 export async function POST(request: Request) {
-  const contentLengthError = requireMaxContentLength(
-    request,
-    MAX_WEBHOOK_BYTES,
-  );
-  if (contentLengthError) return contentLengthError;
+  const contentLengthError = requireMaxContentLength(request, MAX_WEBHOOK_BYTES);
+  if (contentLengthError) {
+    return contentLengthError.status === 413
+      ? jsonError(413, "PAYLOAD_TOO_LARGE", "Webhook muito grande.")
+      : contentLengthError;
+  }
 
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().startsWith("application/json")) {
@@ -35,9 +49,16 @@ export async function POST(request: Request) {
     return jsonError(400, "INVALID_WEBHOOK_HEADERS", "Webhook inválido.");
   }
 
-  const payload = await request.text();
-  if (Buffer.byteLength(payload, "utf8") > MAX_WEBHOOK_BYTES) {
-    return jsonError(413, "PAYLOAD_TOO_LARGE", "Webhook muito grande.");
+  let payload: string;
+  try {
+    payload = await readWebhookPayload(request);
+  } catch (error) {
+    if (error instanceof RequestBodyReadError) {
+      return error.code === "PAYLOAD_TOO_LARGE"
+        ? jsonError(413, error.code, "Webhook muito grande.")
+        : jsonError(408, error.code, "O recebimento do webhook excedeu o tempo permitido.");
+    }
+    return jsonError(400, "INVALID_WEBHOOK_BODY", "Não foi possível ler o webhook.");
   }
 
   let verifiedEvent: unknown;

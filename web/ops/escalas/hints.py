@@ -192,6 +192,8 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         holiday_workday_reduction = sum(weekdays[day] < 5 and (day in holidays or day in policy['closedDates']) for day in group)
     complete = len(group) == 7 and not absent
     rest_target = max(0, 2 - closed_sundays)
+    approved_rests = sum(day in closed_holidays and (weekdays[day] != 6 or _additional_holiday(policy, day))
+                         and baseline.get((pid, day), {}).get("holidayRestApproved") is True for day in holidays)
     single_rest = single_rest_december_transition_week(policy, person, group, absent | holidays, mixed=mixed)
     untimed = person.get('scheduleMode') in ('UNTIMED', 'MISSING')
     six_day_clocks = {}
@@ -206,6 +208,8 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         sizes = (len(forced),)
     elif single_rest:
         sizes = (2, 1)
+    elif approved_rests and (complete or cutover_first and not absent):
+        sizes = range(rest_target, max(0, rest_target - approved_rests) - 1, -1)
     else:
         sizes = (rest_target,) if complete or (cutover_first and not absent) else range(min(rest_target, len(group)), -1, -1)
     masks = (known_rests,) if known_rests is not None else (
@@ -216,7 +220,8 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
         six_days = single_rest and len(rests) == 1
         if (not rests <= set(group) or len(rests) not in sizes or not forced <= rests
                 or rests & forbidden or work_days > (6 if six_days else 5)
-                or not fixed_weekend and not six_days and complete and work_days != max(0, 5 - holiday_workday_reduction)):
+                or not fixed_weekend and not six_days and complete
+                and not 0 <= work_days - max(0, 5 - holiday_workday_reduction) <= approved_rests):
             continue
         entries = {day: {'kind': 'ABSENCE' if day in absent else 'HOLIDAY' if day in holidays
                     else 'OFF' if day in rests else 'DUTY' if untimed else 'WORK'} for day in group}

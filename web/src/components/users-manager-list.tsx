@@ -1,6 +1,7 @@
 "use client";
 
 import { UserRound, Pencil, Trash2 } from "lucide-react";
+import Link from "next/link";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,32 +13,70 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { userStatusClass, userStatusLabel } from "./users-manager-model";
+import {
+  userStatusClass,
+  userStatusLabel,
+  type UsersManagerProps,
+} from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
 import styles from "./portal-admin.module.css";
 
 export function ManagedUsersList({
   model,
+  page,
 }: {
   model: Pick<
     UsersManagerState,
     "users" | "currentUserId" | "editUser" | "deleteMutation"
   >;
+  page: UsersManagerProps["userPage"];
 }) {
   const { users, currentUserId, editUser, deleteMutation } = model;
+  function pageUrl(key: "after" | "before", cursor: string) {
+    const params = new URLSearchParams({ [key]: cursor });
+    if (page.q) params.set("q", page.q);
+    return `/admin/usuarios?${params}#lista-usuarios`;
+  }
   return (
-    <section className={styles.panel}>
+    <section className={styles.panel} aria-labelledby="lista-usuarios">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b app-border px-4 py-3">
         <div>
-          <h2 className="text-base font-semibold app-text">Usuários</h2>
+          <h2 id="lista-usuarios" tabIndex={-1} className="text-base font-semibold app-text">Usuários</h2>
           <p className="mt-1 text-sm app-text-muted">
             Edite cadastro, empresa e status. Senha fica com o usuário.
           </p>
         </div>
         <span className="rounded-full app-bg-surface px-3 py-1 text-xs font-medium app-text-muted">
-          {users.length} cadastro(s)
+          {users.length} nesta página
         </span>
       </div>
+      <form action="/admin/usuarios#lista-usuarios" className="flex flex-wrap items-end gap-2 border-b app-border px-4 py-3">
+        <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-sm app-text">
+          Buscar por nome ou e-mail
+          <input
+            type="search"
+            name="q"
+            defaultValue={page.q}
+            maxLength={120}
+            className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3"
+          />
+        </label>
+        <button type="submit" className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+          Buscar
+        </button>
+        {page.q ? (
+          <Link href="/admin/usuarios#lista-usuarios" className="inline-flex min-h-11 items-center px-3 text-sm app-text">
+            Limpar busca
+          </Link>
+        ) : null}
+      </form>
+      {page.invalidPage ? (
+        <p className="px-4 py-3 text-sm app-text-muted">
+          Página indisponível. Faça uma nova busca ou <Link href="/admin/usuarios#lista-usuarios" className="underline">volte ao início da lista</Link>.
+        </p>
+      ) : users.length === 0 ? (
+        <p className="px-4 py-3 text-sm app-text-muted">Nenhum usuário encontrado.</p>
+      ) : null}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="app-bg-surface app-text-muted">
@@ -127,6 +166,20 @@ export function ManagedUsersList({
           </tbody>
         </table>
       </div>
+      {page.previousCursor || page.nextCursor ? (
+        <nav aria-label="Páginas de usuários" className="flex flex-wrap gap-2 border-t app-border px-4 py-3">
+          {page.previousCursor ? (
+            <Link href={pageUrl("before", page.previousCursor)} className="inline-flex min-h-11 items-center app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+              Página anterior
+            </Link>
+          ) : null}
+          {page.nextCursor ? (
+            <Link href={pageUrl("after", page.nextCursor)} className="inline-flex min-h-11 items-center app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+              Próxima página
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
       {deleteMutation.isError ? (
         <p role="alert" className="border-t app-border-danger app-bg-danger-soft px-4 py-3 text-sm app-text-danger">
           {deleteMutation.error.message}

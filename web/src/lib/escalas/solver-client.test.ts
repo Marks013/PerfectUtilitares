@@ -851,6 +851,25 @@ describe("isolated schedule processor client", () => {
       expect(worker).toHaveBeenCalledOnce();
     } finally { local.mockRestore(); }
   });
+  it("shares a confirmed closed-holiday rest with the worker and leaves the saved day untouched", async () => {
+    vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
+    const input = fixture();
+    const date = "2026-11-02";
+    input.policy.holidayDates = [date];
+    input.policy.closedDates = [date];
+    input.policy.authorizedHolidayDates = [date];
+    const holiday = { employeeId: "p1", date, kind: "HOLIDAY", holidayRestApproved: true, locked: true } as const;
+    input.assignments = [holiday];
+    let sent: EscalaInput | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (_url: URL, options: RequestInit) => {
+      sent = JSON.parse(String(options.body)).input;
+      return Response.json({ status: "INFEASIBLE", assignments: [], message: "Synthetic", wallTimeSeconds: 1 });
+    }));
+    await solveEscala(input);
+    expect(sent?.assignments).toContainEqual(holiday);
+    expect(input.assignments).toEqual([holiday]);
+  });
+
   it("sends scoped history without repeating IDs and preserves every scheduling field", async () => {
     vi.stubEnv("ESCALAS_SOLVER_URL", "http://escalas-solver:8080");
     const input = fixture();

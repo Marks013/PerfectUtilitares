@@ -81,10 +81,13 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   }
   const monthly = current.filter((assignment) => visible.has(assignment.date));
   const allWork = [...journeys].sort((left, right) => left.start - right.start);
+  const ordinaryRests = new Set(monthly.filter(entry => entry.kind === "OFF").map(entry => entry.date));
+  const holidayOffDays = new Set(monthly.filter(entry => entry.kind === "HOLIDAY" && approvedHolidayRests.has(entry.date)
+    && !ordinaryRests.has(entry.date)).map(entry => entry.date)).size;
   const summary: EscalaEmployeeSummary = {
     employeeId: person.id, workedMinutes,
     workDays: monthly.filter((assignment) => assignment.kind === "WORK" || assignment.kind === "DUTY").length,
-    offDays: monthly.filter((assignment) => assignment.kind === "OFF").length,
+    offDays: ordinaryRests.size + holidayOffDays, ...(holidayOffDays ? { holidayOffDays } : {}),
     maxStreak: 0, sundaysWorked: 0,
   };
   if (person.planningEnabled === false) {

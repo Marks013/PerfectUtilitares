@@ -58,12 +58,14 @@ describe("reconcileInterruptedPdfJobs", () => {
       data: {
         status: "QUEUED", recoveryAttempt: 1, startedAt: null, completedAt: null,
         errorCode: null, errorMessage: null, progress: 0,
+        expiresAt: new Date("2026-11-05T18:50:00Z"),
       },
     });
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing",
       { jobId: "job-1", recoveryAttempt: 1 },
       {
-        id: "delivery-job-1-1", retryLimit: 0, group: { id: row.principalKey, tier: "authenticated" },
+        id: "delivery-job-1-1", retryLimit: 0, retentionSeconds: 3_000,
+        group: { id: row.principalKey, tier: "authenticated" },
         db: { executeSql: expect.any(Function) },
       },
     );
@@ -89,7 +91,8 @@ describe("reconcileInterruptedPdfJobs", () => {
       data: expect.objectContaining({ status: "QUEUED", recoveryAttempt: 1, expiresAt: new Date("2026-11-05T19:10:00Z") }),
     });
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing", { jobId: row.id, recoveryAttempt: 1 }, expect.objectContaining({
-      priority: 1, expireInSeconds: 2_400, retryLimit: 0, group: { id: row.principalKey, tier: "authenticated" },
+      priority: 1, expireInSeconds: 2_400, retryLimit: 0, retentionSeconds: 4_200,
+      group: { id: row.principalKey, tier: "authenticated" },
     }));
   });
 

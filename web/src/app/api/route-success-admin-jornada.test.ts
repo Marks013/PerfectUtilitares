@@ -73,6 +73,8 @@ vi.mock("@/lib/codigos/repository", () => ({
     totalLido: parsed.totalLido,
     importados: parsed.importaveis.length,
     ignorados: parsed.ignorados,
+    repetidos: 0,
+    conflitantes: 0,
     erros: parsed.erros,
   })),
 }));
@@ -650,7 +652,7 @@ describe("functional success paths for account, admin and Jornada routes", () =>
     }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ totalLido: 2, importados: 1, ignorados: 1, erros: [] });
+    expect(await response.json()).toEqual({ totalLido: 2, importados: 1, ignorados: 1, repetidos: 0, conflitantes: 0, erros: [] });
   });
 
   it("rejects an invalid batch workbook before querying rules", async () => {

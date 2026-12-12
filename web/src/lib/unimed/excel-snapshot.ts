@@ -183,6 +183,8 @@ export async function createUnimedExcelSnapshot(
         contractEndDate: isoDate(loan.contractEndDate),
         companyCnpj: loan.companyCnpj,
         matchMethod: loan.matchMethod,
+        sourceCpfNormalized: loan.sourceCpfNormalized,
+        sourceIdentityRecorded: loan.sourceIdentityRecorded,
       })),
     })),
     configuration: {

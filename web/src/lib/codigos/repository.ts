@@ -5,6 +5,8 @@ import type { CodigoImportParseResult } from "./importer";
 
 export type CodigoImportPersistResult = CodigoImportParseResult & {
   importados: number;
+  repetidos: number;
+  conflitantes: number;
 };
 
 const IMPORT_BATCH_SIZE = 50;
@@ -40,13 +42,46 @@ export async function persistCodigoImport(
   prisma: PrismaClient,
   parsed: CodigoImportParseResult,
 ): Promise<CodigoImportPersistResult> {
-  // A repeated clock keeps the last line's code and needs only one write.
-  const lastByClock = new Map<string, (typeof parsed.importaveis)[number]>();
-  for (const row of parsed.importaveis) lastByClock.set(row.horariosNormalizado, row);
-  const rows = [...lastByClock.values()].sort((left, right) =>
+  const byClock = new Map<string, typeof parsed.importaveis>();
+  for (const row of parsed.importaveis) {
+    const group = byClock.get(row.horariosNormalizado);
+    if (group) group.push(row);
+    else byClock.set(row.horariosNormalizado, [row]);
+  }
+  const accepted: typeof parsed.importaveis = [];
+  const errors = [...parsed.erros];
+  let repetidos = 0;
+  let conflitantes = 0;
+  for (const [first, ...others] of byClock.values()) {
+    const code = formatCodigoJornada(first.codigo);
+    const conflict = others.find((row) => formatCodigoJornada(row.codigo) !== code);
+    if (!conflict) {
+      accepted.push(first);
+      repetidos += others.length;
+      continue;
+    }
+    for (const row of [first, ...others]) {
+      const other = formatCodigoJornada(row.codigo) === code ? conflict : first;
+      errors.push({
+        linha: row.linha,
+        mensagem: `O código ${row.codigo} diverge do código ${other.codigo} da linha ${other.linha} para o mesmo horário. Confirme o código correto antes de reenviar.`,
+      });
+      conflitantes += 1;
+    }
+  }
+  const rows = accepted.sort((left, right) =>
     left.horariosNormalizado.localeCompare(right.horariosNormalizado)
   );
 
+  const result = {
+    ...parsed,
+    importaveis: rows,
+    erros: errors.sort((left, right) => left.linha - right.linha),
+    importados: rows.length,
+    repetidos,
+    conflitantes,
+  };
+  if (!rows.length) return result;
   return prisma.$transaction(
     async (transaction) => {
       for (let offset = 0; offset < rows.length; offset += IMPORT_BATCH_SIZE) {
@@ -75,10 +110,7 @@ export async function persistCodigoImport(
         );
       }
 
-      return {
-        ...parsed,
-        importados: parsed.importaveis.length,
-      };
+      return result;
     },
     {
       maxWait: 10_000,

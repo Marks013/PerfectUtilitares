@@ -16,6 +16,7 @@ from diagnostics import ConflictRegistry
 from hints import (balanced_rest_hints, closed_holiday_dates, december_holiday_rest_forbidden,
                    historical_holiday_uses_sunday_rest, holiday_rest_forbidden, paid_holiday_dates,
                    saturday_rest_forbidden)
+from holiday_week import holiday_rest_credit, published_holiday_counts, settled_previous_week
 from leadership import PRIORITY, leadership_objective, leadership_summary, movement_priority
 from model_input import (coverage_advisory_estimate_dates, december_workbook_rotation_start, optional_workbook_history_dates,
                          training_coverage_exclusions, validate_fixed_rest_settings, validate_manual_shifts,
@@ -710,6 +711,10 @@ def _solve(data, control=None, started=None):
                                  or d in generated_holidays}
             closed_sundays = len(holidays_in_group & sunday_holidays)
             holiday_workday_reduction = len(holidays_in_group) - closed_sundays
+            approved_rests = sum(
+                day in operational_holidays and day not in sunday_holidays
+                and baseline.get((pid, day), {}).get("holidayRestApproved") is True
+                for day in holidays_in_group)
             first_cutover_week = cutover and index == 0 and len(group) == len(week['dates'])
             complete_week = len(group) == 7
             boundary_days = []
@@ -726,12 +731,10 @@ def _solve(data, control=None, started=None):
             if complete_boundary:
                 boundary_rests = sum(a['kind'] == 'OFF' for a in boundary_entries)
                 absences.extend(a['date'] for a in boundary_entries if a['kind'] == 'ABSENCE')
-                for a in boundary_entries:
-                    if a['kind'] == 'HOLIDAY':
-                        if historical_holiday_uses_sunday_rest(a['date']):
-                            closed_sundays += 1
-                        else:
-                            holiday_workday_reduction += 1
+                sundays, weekdays, approvals = published_holiday_counts(person, boundary_entries)
+                closed_sundays += sundays
+                holiday_workday_reduction += weekdays
+                approved_rests += approvals
             boundary_minutes = sum(metrics[a['shiftId']][0] for a in boundary_work
                                    if a['kind'] == 'WORK' and a.get('shiftId') in metrics)
             if fixed_weekend:
@@ -755,20 +758,13 @@ def _solve(data, control=None, started=None):
                     remaining_rests = max(0, 2 - closed_sundays) - boundary_rests
                     if (remaining_rests < 0 and holiday_workday_reduction and unconverted_civil_month
                             and index == 0 and complete_boundary and all(day < dates[0] for day in boundary_days)):
-                        published = {a['date']: a for a in person.get('planningHistory', [])}
-                        confirmed_holiday = bool((holidays_in_group & operational_holidays) - sunday_holidays) or any(
-                            a['kind'] == 'HOLIDAY' and not historical_holiday_uses_sunday_rest(a['date'])
-                            for a in boundary_entries)
-                        if confirmed_holiday and all(
-                                (old := published.get(a['date'])) is not None and old.get('locked') is True
-                                and old['kind'] == a['kind'] and (a['kind'] != 'WORK' or old.get('shiftId') == a.get('shiftId'))
-                                for a in boundary_entries):
-                            # Only a matching publication can settle excess rest
-                            # in the previous month. It consumes work, not new rest.
+                        closed_weekday = bool((holidays_in_group & operational_holidays) - sunday_holidays)
+                        if settled_previous_week(person, boundary_entries, closed_weekday):
                             work_target += remaining_rests
                             remaining_rests = 0
-                    conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target - len(boundary_work)), "DAYS_WORKED")
-                    conflicts.track(model.add(sum(off[pid, d] for d in group) == remaining_rests), "DAYS_WORKED")
+                    used = holiday_rest_credit(model, approved_rests, remaining_rests, work_target, pid, index)
+                    conflicts.track(model.add(sum(work[pid, d] for d in group) == work_target + used - len(boundary_work)), "DAYS_WORKED")
+                    conflicts.track(model.add(sum(off[pid, d] for d in group) == remaining_rests - used), "DAYS_WORKED")
                 if (complete_week or complete_boundary) and not untimed and not holiday_workday_reduction:
                     conflicts.track(model.add(sum(metrics[s][0] * v for d in group for s, v in choices[pid, d].items())
                                     == weekly_target - boundary_minutes), "WEEKLY_MINUTES")

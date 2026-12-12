@@ -58,6 +58,10 @@ def _assignments(entries, path, maximum, employee_ids, shift_ids, scoped=False):
         _date(entry.get("date"), prefix + ".date")
         if "locked" in entry:
             _require(type(entry["locked"]) is bool, prefix + ".locked", "EXPECTED_BOOLEAN")
+        if "holidayRestApproved" in entry:
+            _require(entry["holidayRestApproved"] is True and entry.get("kind") == "HOLIDAY"
+                     and (path == "assignments" or path.endswith((".planningHistory", ".planningFuture"))),
+                     prefix + ".holidayRestApproved", "INVALID_FIELDS")
         if not scoped:
             _require(entry.get("employeeId") in employee_ids, prefix + ".employeeId", "UNKNOWN_REFERENCE")
         _require(entry.get("kind") in ("WORK", "DUTY", "OFF", "ABSENCE", "HOLIDAY"), prefix + ".kind")

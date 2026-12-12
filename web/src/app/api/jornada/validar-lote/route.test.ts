@@ -253,6 +253,8 @@ describe("Jornada batch validation upload", () => {
     zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>
       <row r="3"><c r="A3" t="inlineStr"><is><t>TESTE01</t></is></c>
       <c r="B3" t="inlineStr"><is><t>08:00 às 12:00 e 13:00 às 17:00</t></is></c></row>
+      <row r="5"><c r="A5" t="inlineStr"><is><t>TESTE02</t></is></c>
+      <c r="B5" t="inlineStr"><is><t>Marcação ilegível</t></is></c></row>
       </sheetData></worksheet>`);
     const bytes = await zip.generateAsync({ type: "uint8array" });
     const form = new FormData();
@@ -267,10 +269,14 @@ describe("Jornada batch validation upload", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       nomePlanilha: "Jornada importada",
-      totalLinhas: 1,
+      totalLinhas: 2,
       validos: 1,
-      erros: 0,
-      linhas: [{ matricula: "TESTE01", resultado: { duracaoCalculada: "08:00" } }],
+      erros: 1,
+      linhas: [
+        { matricula: "TESTE01", resultado: { duracaoCalculada: "08:00" } },
+        { matricula: "TESTE02", resultado: { valido: false } },
+      ],
+      linhasComErro: [{ numeroLinha: 5, matricula: "TESTE02" }],
     });
   });
 

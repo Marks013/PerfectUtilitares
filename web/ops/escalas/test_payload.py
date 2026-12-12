@@ -6,6 +6,21 @@ from test_solver import fixture
 
 
 class ModelInputTests(unittest.TestCase):
+    def test_holiday_rest_is_not_a_work_flag_or_an_ordinary_history_field(self):
+        data = fixture()
+        entry = {"employeeId": "p0", "date": "2026-11-02", "kind": "HOLIDAY",
+                 "locked": True, "holidayRestApproved": True}
+        data["policy"]["closedDates"] = data["policy"]["holidayDates"] = [entry["date"]]
+        data["assignments"] = [entry]
+        validate_model_input(data)
+        data["assignments"] = [dict(entry, kind="OFF")]
+        with self.assertRaises(ModelInputError):
+            validate_model_input(data)
+        data["assignments"] = []
+        data["employees"][0]["history"] = [dict(entry, date="2026-11-01")]
+        with self.assertRaises(ModelInputError):
+            validate_model_input(data)
+
     def test_real_valid_fixture_and_scoped_history_are_accepted(self):
         data = fixture(40, people=2)
         for person in data["employees"]:

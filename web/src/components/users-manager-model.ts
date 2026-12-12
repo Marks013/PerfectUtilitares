@@ -46,6 +46,12 @@ export type UsersManagerProps = {
   initialTenants: Tenant[];
   initialInvitations: Invitation[];
   currentUserId: string;
+  userPage: {
+    q: string;
+    nextCursor: string | null;
+    previousCursor: string | null;
+    invalidPage: boolean;
+  };
 };
 
 const tenantIdField = z.string().min(1, "Selecione uma empresa.");

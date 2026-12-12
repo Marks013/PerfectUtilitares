@@ -741,6 +741,22 @@ describe("automatic completion of a new month with observed inheritance", () => 
     mocks.create.mockResolvedValueOnce({ ...draft, monthlyInheritance: { ...inheritance, sourceStatus } });
   }
 
+  it("returns the existing draft with the actual retry delay when just the solve is throttled", async () => {
+    mockAdministrator();
+    mocks.rate.mockImplementation(async (_: Request, policy: { keyPrefix: string }) => policy.keyPrefix === "escalas-solver"
+      ? new Response(null, { status: 429, headers: { "Retry-After": "47" } }) : null);
+    try {
+      const response = await POST(command(data));
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ id: "w1", revision: 1, monthlyInheritance: {
+        status: "REVIEW", reviewReason: "RATE_LIMIT", retryAfterSeconds: 47,
+      } });
+      expect(mocks.create).toHaveBeenCalledOnce();
+      expect(mocks.startOperation).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally { mocks.rate.mockReset(); }
+  });
+
   it("saves a verified inherited schedule in a second draft revision using the signed proposal", async () => {
     mockAdministrator();
     const proposalInput = { ...draft.input, needsRegeneration: false };
@@ -763,7 +779,7 @@ describe("automatic completion of a new month with observed inheritance", () => 
     mocks.runOperation.mockResolvedValueOnce({ result: { status: "UNKNOWN" } });
     const response = await POST(command(data));
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ revision: 1, status: "DRAFT", monthlyInheritance: { ...inheritance, status: "REVIEW" } });
+    expect(await response.json()).toMatchObject({ revision: 1, status: "DRAFT", monthlyInheritance: { ...inheritance, status: "REVIEW", reviewReason: "INCOMPLETE" } });
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
@@ -785,7 +801,7 @@ describe("automatic completion of a new month with observed inheritance", () => 
     const response = await POST(command(data));
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ revision: 1, status: "DRAFT",
-      monthlyInheritance: { ...inheritance, sourceStatus: "DRAFT", status: "REVIEW" } });
+      monthlyInheritance: { ...inheritance, sourceStatus: "DRAFT", status: "REVIEW", reviewReason: "UNPUBLISHED" } });
     expect(mocks.startOperation).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
   });
@@ -803,7 +819,7 @@ describe("automatic completion of a new month with observed inheritance", () => 
       }] } });
     const response = await POST(command(data));
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ revision: 1, monthlyInheritance: { ...inheritance, status: "REVIEW" } });
+    expect(await response.json()).toMatchObject({ revision: 1, monthlyInheritance: { ...inheritance, status: "REVIEW", reviewReason: "ACCESS" } });
     expect(mocks.startOperation).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled();
   });

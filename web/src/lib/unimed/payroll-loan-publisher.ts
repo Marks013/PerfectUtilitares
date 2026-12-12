@@ -6,6 +6,7 @@ import type {
   ParsedPayrollLoan,
   ParsedPayrollLoanSource,
 } from "@/lib/unimed/importer";
+import { createPayrollLoanMatcher } from "@/lib/unimed/payroll-loan-identity";
 import { UnimedPublishError } from "@/lib/unimed/publisher";
 import { retryUnimedWriteConflicts } from "@/lib/unimed/transaction-retry";
 
@@ -41,48 +42,22 @@ type PayrollLoanBeneficiary = {
   id: string;
   cpf: string | null;
   registration: string | null;
+  fullName: string;
+  companyCnpj: string | null;
 };
 
 export function matchPayrollLoanRows(
   loans: ParsedPayrollLoan[],
   beneficiaries: PayrollLoanBeneficiary[],
 ) {
-  const unique = <T>(items: T[], key: (item: T) => string | null) => {
-    const grouped = new Map<string, T[]>();
-    for (const item of items) {
-      const value = key(item);
-      if (!value) continue;
-      grouped.set(value, [...(grouped.get(value) ?? []), item]);
-    }
-    return new Map(
-      [...grouped.entries()]
-        .filter(([, matches]) => matches.length === 1)
-        .map(([value, matches]) => [value, matches[0]]),
-    );
-  };
-  const byCpf = unique(beneficiaries, (row) => row.cpf);
-  const byRegistration = unique(beneficiaries, (row) => row.registration);
+  const match = createPayrollLoanMatcher(beneficiaries);
   let matchedByCpf = 0;
   let matchedByRegistration = 0;
   const rows = loans.map((loan) => {
-    const beneficiary = loan.cpfNormalized
-      ? byCpf.get(loan.cpfNormalized)
-      : loan.registration
-        ? byRegistration.get(loan.registration)
-        : undefined;
-    const matchMethod = beneficiary
-      ? loan.cpfNormalized
-        ? "CPF"
-        : "REGISTRATION"
-      : null;
-    if (matchMethod === "CPF") matchedByCpf += 1;
-    if (matchMethod === "REGISTRATION") matchedByRegistration += 1;
-    return {
-      loan,
-      beneficiary,
-      matchMethod,
-      cpfNormalized: loan.cpfNormalized ?? beneficiary?.cpf ?? null,
-    };
+    const linked = match(loan);
+    if (linked.matchMethod === "CPF") matchedByCpf += 1;
+    if (linked.matchMethod === "REGISTRATION") matchedByRegistration += 1;
+    return { loan, ...linked };
   });
   return {
     rows,
@@ -219,7 +194,7 @@ export async function publishPayrollLoanImport(
           competencyId: competency.id,
           category: "HOLDER",
         },
-        select: { id: true, cpf: true, registration: true },
+        select: { id: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
       });
       const matched = matchPayrollLoanRows(input.loans.rows, beneficiaries);
       const total = input.loans.rows.reduce(
@@ -272,6 +247,8 @@ export async function publishPayrollLoanImport(
               sourceRow: loan.sourceRow,
               competence: loan.competence,
               cpfNormalized,
+              sourceCpfNormalized: loan.cpfNormalized,
+              sourceIdentityRecorded: true,
               registration: loan.registration,
               employeeName: loan.employeeName,
               contractNumber: loan.contractNumber,

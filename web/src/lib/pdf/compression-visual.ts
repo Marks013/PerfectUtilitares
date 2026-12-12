@@ -1,14 +1,45 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { degrees, PDFDocument, type PDFPage } from "pdf-lib";
 import sharp from "sharp";
 import { openPdfPageRenderer, renderPdfPagesToPng } from "@/lib/pdf/render";
 import { ensureServerLocalStorage } from "@/lib/pdf/server-runtime";
+import { runCompressionTool } from "./compression-process";
 import {
   PdfToolError,
   type PdfCompressionEffectiveOptions,
 } from "./compression-types";
 import { throwIfPdfExecutionAborted } from "./execution-abort";
 // PERFECT_PDF_FULL32_V2_2
+
+export async function optimizeMonochromeRasterCandidate({
+  inputPath,
+  outputPath,
+  options,
+}: {
+  inputPath: string;
+  outputPath: string;
+  options: PdfCompressionEffectiveOptions;
+}) {
+  if (options.colorMode !== "MONOCHROME") return false;
+  try {
+    await runCompressionTool("gs", [
+      "-q",
+      "-dNOPAUSE",
+      "-dBATCH",
+      "-dSAFER",
+      "-sDEVICE=pdfwrite",
+      "-dCompatibilityLevel=1.7",
+      "-dMonoImageFilter=/CCITTFaxEncode",
+      "-dDownsampleMonoImages=false",
+      `-sOutputFile=${outputPath}`,
+      inputPath,
+    ]);
+    return (await stat(outputPath)).size > 0;
+  } catch {
+    throwIfPdfExecutionAborted();
+    return false;
+  }
+}
 
 type PdfPageBox = ReturnType<PDFPage["getMediaBox"]>;
 

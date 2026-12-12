@@ -1,5 +1,6 @@
 "use client";
 
+import { customExpiryReminder } from "@/lib/escalas/reference-notices";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
 import { memo, useMemo, useRef, useState } from "react";
 import { buildEscalaDiagnostics, type EscalaDiagnosticNotice } from "@/lib/escalas/diagnostics";
@@ -311,6 +312,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
   const access = useEscalaClientAccess();
   const analytics = canReadEscalaCoverage(access, input.branchCode);
   const canManageRules = canDisplayEscalaAction(access, "settings.manage", input.branchCode);
+  const expiry = canManageRules && customExpiryReminder(input);
   const diagnostics = useActiveDiagnostics(input, validation?.issues, active);
   const emptySectors = useMemo(() => active && input.assignments.some(record => record.kind === "WORK" || record.kind === "DUTY") ? sectorPresenceGaps(input) : [], [input, active]);
   const sundayCounts = useMemo(() => monthlySundays(input), [input]);
@@ -331,6 +333,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
     <p className="text-sm">{errors.length ? "Corrija os itens em Erros e confira a revisão novamente." : reviews.length ? "Confira as pendências desta revisão. A disponibilidade de publicação aparece em Publicação interna." : "Nenhum erro ou pendência encontrado nesta conferência."}</p>
     <RestDistributionSummary input={input} />
     <fieldset className={styles.reviewTabs}><legend className="sr-only">Tipo de revisão</legend>{menus.map(menu => <button type="button" key={menu.id} className={buttonClass} aria-pressed={view === menu.id} aria-controls="escala-review-content" onClick={() => { setView(menu.id); onSectionChange?.(menu.id); }}>{menu.label} ({menu.count})</button>)}</fieldset>
+    {expiry && <p className={styles.muted}>{expiry}</p>}
     <section id="escala-review-content" className={styles.reviewScroller} aria-label={(menus.find(menu => menu.id === view)?.label ?? "Revisão") + " da escala"}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to scroll the review region.
       tabIndex={0}>
@@ -349,7 +352,7 @@ export const ValidationResults = memo(function ValidationResults({ input: nextIn
         <table className="w-full text-left text-sm"><caption className="py-2 text-left font-semibold">Apuração por colaborador</caption><thead><tr><th scope="col" className="p-2">Setor / cargo / colaborador</th><th scope="col" className="p-2">Horas</th><th scope="col" className="p-2">Trabalho / folgas</th><th scope="col" className="p-2">Sequência máxima</th><th scope="col" className="p-2">Domingos no mês</th></tr></thead><tbody>{employees.map(person => {
           const summary = validation.summaries.find(item => item.employeeId === person.id);
           const sunday = sundayCounts.get(person.id);
-          return summary ? <tr key={person.id}><th scope="row" className="p-2 font-normal">{person.sector} / {person.role}<span className="block font-semibold">{person.name} · {person.registration}</span></th><td className="p-2">{person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING" ? "Sem horário fixo" : clock(summary.workedMinutes)}</td><td className="p-2">{summary.workDays} / {summary.offDays}</td><td className="p-2">{summary.maxStreak} dias</td><td className="p-2">{sunday?.off ?? 0} folga(s) / {sunday?.available ?? 0} disponíveis<span className="block text-xs text-[color:var(--app-muted)]">{sunday?.worked ?? 0} trabalhado(s) · {sunday?.absent ?? 0} afastado(s){sunday?.unknown ? ` · ${sunday.unknown} sem definição` : ""}</span></td></tr> : null;
+          return summary ? <tr key={person.id}><th scope="row" className="p-2 font-normal">{person.sector} / {person.role}<span className="block font-semibold">{person.name} · {person.registration}</span></th><td className="p-2">{person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING" ? "Sem horário fixo" : clock(summary.workedMinutes)}</td><td className="p-2">{summary.workDays} / {summary.offDays}{!!summary.holidayOffDays && <span className="block text-xs">{summary.offDays - summary.holidayOffDays} comuns · {summary.holidayOffDays} em feriado</span>}</td><td className="p-2">{summary.maxStreak} dias</td><td className="p-2">{sunday?.off ?? 0} folga(s) / {sunday?.available ?? 0} disponíveis<span className="block text-xs text-[color:var(--app-muted)]">{sunday?.worked ?? 0} trabalhado(s) · {sunday?.absent ?? 0} afastado(s){sunday?.unknown ? ` · ${sunday.unknown} sem definição` : ""}</span></td></tr> : null;
         })}</tbody></table>
       </div>}
     </section>

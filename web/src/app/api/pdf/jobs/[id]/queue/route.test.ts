@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   findUniqueOrThrow: vi.fn(),
   getOwner: vi.fn(),
+  refreshGuest: vi.fn(),
   recordUsage: vi.fn(),
   reserve: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock("@/lib/api/resource-capacity", () => ({
 vi.mock("@/lib/pdf/access", () => ({
   getPdfOwnerContext: mocks.getOwner,
   pdfJobAccessWhere: vi.fn().mockReturnValue({ userId: "user-1" }),
+  refreshPdfGuestAccess: mocks.refreshGuest,
 }));
 
 vi.mock("@/lib/pdf/capacity", () => ({
@@ -157,6 +159,29 @@ describe("POST /api/pdf/jobs/:id/queue", () => {
     expect(await response.json()).toMatchObject({ job: { id: workbook.id, status: "QUEUED" } });
     expect(mocks.publisher).toHaveBeenCalledExactlyOnceWith(workbook.id, { key: workbook.principalKey, tier: "authenticated" });
     expect(mocks.publish).toHaveBeenCalledOnce();
+  });
+
+  it("renews guest access after a new conversion is admitted", async () => {
+    const owner = { session: null, ownerSessionHash: "guest-owner" };
+    mocks.getOwner.mockResolvedValueOnce(owner);
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ job: { id: draftJob.id, status: "QUEUED" } });
+    expect(mocks.refreshGuest).toHaveBeenCalledExactlyOnceWith(owner, "QUEUED");
+    expect(mocks.refreshGuest.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.publish.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("does not renew guest access when the owner lookup cannot find the job", async () => {
+    mocks.getOwner.mockResolvedValueOnce({ session: null, ownerSessionHash: "other-owner" });
+    mocks.findFirst.mockResolvedValueOnce(null);
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(404);
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.refreshGuest).not.toHaveBeenCalled();
   });
 
   it("returns the current job for an idempotent queued request", async () => {

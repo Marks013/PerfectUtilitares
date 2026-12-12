@@ -235,7 +235,8 @@ SELECT NOT EXISTS (SELECT FROM "EscalaWorkspace" WHERE "workforceState" IS NOT N
     psql(db, payrollReferenceProof);
   }
   await verifySystemShiftCatalogMigration(input => psql(legacyDb, input), read(migrations, systemCatalog + "/migration.sql"),
-    ["20261113041144_escala_shift_catalog", "20261130120000_escalas_catalog_archive"].map(path => read(migrations, path + "/migration.sql")));
+    ["20261113041144_escala_shift_catalog", "20261130120000_escalas_catalog_archive"].map(path => read(migrations, path + "/migration.sql")),
+    { freshSessionPerCommand: true });
   console.log("Synthetic Escalas legacy upgrade, rollback, restore and constraint checks passed.");
 } finally {
   for (const db of created.reverse()) pg("dropdb", ["--if-exists", db]);

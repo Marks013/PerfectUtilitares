@@ -17,6 +17,9 @@ vi.mock("node:fs/promises", () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: vi.fn().mockResolvedValue([]) } }));
+vi.mock("@/lib/seo/web-vitals-retention", () => ({
+  runWebVitalsRetention: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/lib/pdf/processor", () => ({ processPdfJob: vi.fn() }));
 vi.mock("@/lib/auth/password-recovery-worker", () => ({
   registerPasswordRecoveryWorker: vi.fn().mockResolvedValue(undefined),

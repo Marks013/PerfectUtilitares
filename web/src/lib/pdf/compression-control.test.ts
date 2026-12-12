@@ -432,7 +432,7 @@ describe("PDF compression control paths", () => {
     });
   });
 
-  it("reports no valid candidate when qpdf is unavailable in lossless mode", async () => {
+  it("reports tool unavailability separately from an integrity rejection in lossless mode", async () => {
     mockQpdfUnavailable();
 
     await expect(
@@ -443,7 +443,7 @@ describe("PDF compression control paths", () => {
         outputName: "compressed.pdf",
       }),
     ).rejects.toMatchObject({
-      code: "PDF_COMPRESSION_NO_VALID_CANDIDATE",
+      code: "PDF_TOOL_UNAVAILABLE",
     });
 
     expect(mocks.copyFile).not.toHaveBeenCalled();

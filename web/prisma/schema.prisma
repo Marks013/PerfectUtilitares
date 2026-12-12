@@ -1057,6 +1057,8 @@ model UnimedPayrollLoan {
   sourceRow         Int
   competence        String
   cpfNormalized     String?
+  sourceCpfNormalized String?
+  sourceIdentityRecorded Boolean @default(false)
   registration      String?
   employeeName      String
   contractNumber    String

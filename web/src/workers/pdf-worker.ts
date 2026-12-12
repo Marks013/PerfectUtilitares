@@ -8,10 +8,11 @@ import { processPdfJob } from "@/lib/pdf/processor";
 import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 import { guardPdfExecution } from "@/lib/pdf/execution-guard";
 import { isNonRetryablePdfError } from "@/lib/pdf/retry-policy";
+import { publicPdfFailure } from "@/lib/pdf/public-failure";
 import { getPdfResultExpiry } from "@/lib/pdf/constants";
 import { PdfOfficeError } from "@/lib/pdf/office-error";
 import {
-  getPdfOfficeActiveExpiry,
+  getPdfActiveExpiry,
   OFFICE_BATCH_SETTLEMENT_SECONDS,
   PDF_DEFAULT_QUEUE_PRIORITY,
   PDF_OFFICE_OPERATIONS,
@@ -82,6 +83,7 @@ const workOptions = {
 } as const;
 
 type PdfDelivery = { jobId: string; recoveryAttempt?: number };
+const safeNativeFailureCodes = new Set(["EACCES", "EAGAIN", "EIO", "EMFILE", "ENOSPC", "ETIMEDOUT"]);
 
 const processDelivery =
   async ([job]: JobWithMetadata<PdfDelivery>[]) => {
@@ -109,7 +111,7 @@ const processDelivery =
         progress: 1,
         startedAt,
         status: "RUNNING",
-        ...(officeBudget === undefined ? {} : { expiresAt: getPdfOfficeActiveExpiry(startedAt, officeBudget) }),
+        expiresAt: getPdfActiveExpiry(startedAt, officeBudget),
       },
     });
     if (claimed.count !== 1) {
@@ -169,12 +171,14 @@ const processDelivery =
     } catch (error) {
       // The queue already owns settlement when this delivery is aborted.
       // A late converter must not put the application job back in QUEUED.
-      if (guard.signal.aborted) throw error;
+      if (guard.signal.aborted) throw new Error("PDF_PROCESSING_INTERRUPTED");
 
       const failure: unknown = deadline?.signal.aborted ? deadline.signal.reason : error;
-      const errorCode = failure instanceof Error && "code" in failure && typeof failure.code === "string"
-        ? failure.code : "PDF_PROCESSING_FAILED";
-      const nonRetryable = isNonRetryablePdfError(errorCode);
+      const failureCode = invalidCompletedOutput ? "PDF_OUTPUT_INVALID"
+        : failure instanceof Error && "code" in failure && typeof failure.code === "string"
+          ? failure.code : "PDF_PROCESSING_FAILED";
+      const publicFailure = publicPdfFailure(failureCode, job.data.jobId);
+      const nonRetryable = isNonRetryablePdfError(failureCode);
       const willRetry = !nonRetryable && job.retryCount < job.retryLimit;
       const completedAt = willRetry ? null : new Date();
       await prisma.pdfJob.updateMany({
@@ -184,25 +188,24 @@ const processDelivery =
         },
         data: {
           completedAt,
-          errorCode,
-          errorMessage:
-            failure instanceof Error
-              ? failure.message
-              : "Não foi possível concluir o processamento do PDF.",
+          errorCode: publicFailure.code,
+          errorMessage: publicFailure.message,
           status: willRetry ? "QUEUED" : "FAILED",
           ...(completedAt ? { expiresAt: getPdfResultExpiry(completedAt) } : {}),
         },
       });
-      Sentry.captureException(error, {
+      Sentry.captureMessage(publicFailure.code, {
+        level: "error",
         tags: {
           pdfJobId: job.data.jobId,
           queueRetry: job.retryCount,
+          ...(safeNativeFailureCodes.has(failureCode) ? { pdfNativeFailureCode: failureCode } : {}),
         },
       });
       await Sentry.flush(2_000);
       // Acknowledge the queue delivery; the user-facing job remains FAILED.
       if (nonRetryable) return;
-      throw error;
+      throw new Error(publicFailure.message);
     } finally {
       clearTimeout(timeout);
       guard.stop();
@@ -336,12 +339,26 @@ function runPresenceMaintenance() {
 }
 
 void runRetentionCleanup();
+let seoMaintenancePromise: Promise<void> | null = null;
+function runSeoMaintenance() {
+  if (seoMaintenancePromise) return;
+  seoMaintenancePromise = import("@/lib/seo/web-vitals-retention")
+    .then(({ runWebVitalsRetention }) => runWebVitalsRetention())
+    .catch(() => logPdfWorkerFailure("web_vitals_retention_failed"))
+    .finally(() => {
+      seoMaintenancePromise = null;
+    });
+}
+runSeoMaintenance();
 if (isEventsEnabled()) void runPresenceMaintenance();
 await refreshWorkerHeartbeat();
 const heartbeatTimer = setInterval(() => void refreshWorkerHeartbeat(), 15_000);
 heartbeatTimer.unref();
 const retentionTimer = setInterval(
-  () => void runRetentionCleanup(),
+  () => {
+    void runRetentionCleanup();
+    runSeoMaintenance();
+  },
   5 * 60 * 1_000,
 );
 retentionTimer.unref();
@@ -358,6 +375,7 @@ async function shutdown(signal: string) {
   if (presenceMaintenanceTimer) clearInterval(presenceMaintenanceTimer);
   await heartbeatPromise;
   await cleanupPromise;
+  await seoMaintenancePromise;
   await presenceMaintenancePromise;
   await stopPdfQueue();
   await prisma.$disconnect();

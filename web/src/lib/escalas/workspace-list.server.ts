@@ -9,10 +9,19 @@ import { isDecember2026Cutover } from "./planning-calendar";
 
 export async function listEscalas(actor: EscalaActor) {
   const branches = await allowedBranches(actor);
-  const rows = await prisma.escalaWorkspace.findMany({
-    where: { tenantId: actor.tenantId, ...(branches ? { branchCode: { in: branches } } : {}) },
-    orderBy: [{ branchCode: "asc" }, { startDate: "desc" }, { id: "asc" }],
+  const pageSize = 200;
+  const listPage = (after?: string) => prisma.escalaWorkspace.findMany({
+    take: pageSize,
+    select: { id: true, branchCode: true, branchName: true, startDate: true, endDate: true, status: true, revision: true, updatedAt: true },
+    where: { tenantId: actor.tenantId, ...(after ? { id: { gt: after } } : {}), ...(branches ? { branchCode: { in: branches } } : {}) },
+    orderBy: { id: "asc" },
   });
+  let page = await listPage();
+  const rows = [...page];
+  while (page.length === pageSize) {
+    page = await listPage(page[page.length - 1].id);
+    rows.push(...page);
+  }
   const activeRows = await excludeSupersededDecemberDrafts(actor.tenantId, rows);
   const payroll = await readPayrollCalendars(prisma, actor.tenantId, activeRows);
   return activeRows

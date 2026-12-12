@@ -67,21 +67,25 @@ describe("persistCodigoImport", () => {
     expect(result.importados).toBe(0);
   });
 
-  it("writes each repeated clock once and keeps the last line as the saved code", async () => {
+  it("counts exact duplicates and rejects all lines with a conflicting clock", async () => {
     const upsert = vi.fn().mockResolvedValue({});
     const transaction = vi.fn(async (callback) => callback({ codigoJornada: { upsert } }));
     const parsed = parsedRows(2);
     const [first, other] = parsed.importaveis;
-    parsed.importaveis = [other, first, { ...first, codigo: "0073", linha: 3 }];
+    parsed.importaveis = [first, other, { ...first, codigo: "0073", linha: 3 }, { ...other, linha: 4 }];
     parsed.totalLido = parsed.importaveis.length;
 
     const result = await persistCodigoImport({ $transaction: transaction } as unknown as PrismaClient, parsed);
 
-    expect(result.importados).toBe(3);
-    expect(upsert).toHaveBeenCalledTimes(2);
-    expect(upsert).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      where: { horariosNormalizado: first.horariosNormalizado },
-      update: expect.objectContaining({ codigo: "0073", linha: 3 }),
+    expect(result).toMatchObject({ importados: 1, repetidos: 1, conflitantes: 2 });
+    expect(result.erros.map(({ linha, mensagem }) => [linha, mensagem])).toEqual([
+      [1, expect.stringContaining("linha 3")],
+      [3, expect.stringContaining("linha 1")],
+    ]);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { horariosNormalizado: other.horariosNormalizado },
+      update: expect.objectContaining({ codigo: other.codigo, linha: other.linha }),
     }));
   });
 });

@@ -90,7 +90,7 @@ export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly Esca
   const dates = operationalDates(input);
   const visible = new Set(dates), presence = buildCoveragePresence(input), coverage = coverageGaps(input, visible, presence);
   const coverageGroups = sectorCoverageGaps(input, presence, dates);
-  const groups = new Map<string, EscalaDiagnosticNotice>();
+  const groups = new Map<string, Omit<EscalaDiagnosticNotice, "dates" | "employeeIds"> & { dates: Set<string>; employeeIds: Set<string> }>();
   let technicalIssueCount = 0;
   for (const issue of issues) {
     const definition = input.simulation && issue.code === "HOLIDAY_WORK" && issue.severity !== "ERROR"
@@ -104,16 +104,17 @@ export function buildEscalaDiagnostics(input: EscalaInput, issues: readonly Esca
     const code = definition?.code ?? issue.code, global = Boolean(definition);
     const key = JSON.stringify([code, global ? "" : issue.severity, global ? "" : issue.message, global ? "" : issue.employeeId ?? ""]);
     const group = groups.get(key) ?? { code, severity: issue.severity, label: definition?.label ?? issueLabels[code] ?? (issue.severity === "ERROR" ? "Impedimento" : issue.severity === "PENDING" ? "Atenção" : "Informação"),
-      message: definition?.message ?? issue.message, count: 0, dates: [], employeeIds: [], global };
+      message: definition?.message ?? issue.message, count: 0, dates: new Set<string>(), employeeIds: new Set<string>(), global };
     if (["ERROR", "PENDING", "WARNING"].indexOf(issue.severity) < ["ERROR", "PENDING", "WARNING"].indexOf(group.severity)) group.severity = issue.severity;
     group.count++;
-    if (issue.date && !group.dates.includes(issue.date)) group.dates.push(issue.date);
-    if (issue.periodEnd && !group.dates.includes(issue.periodEnd)) group.dates.push(issue.periodEnd);
-    if (issue.employeeId && !group.employeeIds.includes(issue.employeeId)) group.employeeIds.push(issue.employeeId);
+    if (issue.date) group.dates.add(issue.date);
+    if (issue.periodEnd) group.dates.add(issue.periodEnd);
+    if (issue.employeeId) group.employeeIds.add(issue.employeeId);
     groups.set(key, group);
   }
-  const notices = [...groups.values()];
-  for (const notice of notices) { notice.dates.sort(); notice.employeeIds.sort(); }
+  const notices: EscalaDiagnosticNotice[] = Array.from(groups.values(), group => ({
+    ...group, dates: [...group.dates].sort(), employeeIds: [...group.employeeIds].sort(),
+  }));
   notices.sort((left, right) => ["ERROR", "PENDING", "WARNING"].indexOf(left.severity) - ["ERROR", "PENDING", "WARNING"].indexOf(right.severity) || Number(left.global) - Number(right.global) || left.label.localeCompare(right.label, "pt-BR"));
   return { coverage, coverageGroups, notices, technicalIssueCount, totalIssueCount: issues.length };
 }

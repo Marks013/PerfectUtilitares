@@ -64,6 +64,9 @@ describe("PDF queue publication", () => {
     );
     expect(mocks.send.mock.calls[0]?.[2]).not.toHaveProperty("expireInSeconds");
     expect(mocks.send.mock.calls[0]?.[2]).not.toHaveProperty("priority");
+    expect(mocks.send.mock.calls[0]?.[2]).toMatchObject({
+      retentionSeconds: 86_400, retryBackoff: true, retryLimit: 2, retryDelayMax: 60,
+    });
     expect(mocks.send.mock.calls[1]?.[2]).toEqual(
       expect.objectContaining({ id: expectedId, singletonKey: "job-12345678" }),
     );

@@ -79,5 +79,27 @@ describe("PDF job serialization", () => {
     expect(serialized.artifacts?.[0]).not.toHaveProperty("jobId");
     expect(serialized.artifacts?.[0]).not.toHaveProperty("storageKey");
     expect(serialized.artifacts?.[0]).not.toHaveProperty("sha256");
+
+    const unsafe = serializePdfJob({
+      ...job, status: "FAILED", artifacts: [], errorCode: "ENOSPC",
+      errorMessage: "ENOSPC while writing /private/person.pdf",
+    });
+    expect(unsafe).toMatchObject({
+      errorCode: "PDF_PROCESSING_FAILED",
+      errorMessage: expect.stringContaining("referência job-1"),
+    });
+    expect(JSON.stringify(unsafe)).not.toContain("/private");
+
+    const known = serializePdfJob({
+      ...job, status: "FAILED", artifacts: [], errorCode: "PDF_OFFICE_PAGE_LIMIT",
+      errorMessage: "Parser error /private/person.pdf",
+    });
+    expect(known.errorMessage).toContain("até 100 páginas");
+    expect(JSON.stringify(known)).not.toContain("/private");
+
+    const partial = serializePdfJob({
+      ...job, errorCode: "PDF_COMPRESSION_PARTIAL", errorMessage: "1 de 2 arquivo(s) falharam",
+    });
+    expect(partial.errorMessage).toContain("1 de 2 arquivo(s)");
   });
 });

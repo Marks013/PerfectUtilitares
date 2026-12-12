@@ -8,6 +8,9 @@ import {
   isPdfOfficeOperation,
   PDF_OFFICE_QUEUE_PRIORITY,
   PDF_QUEUE_DEFAULT_EXPIRY_SECONDS,
+  PDF_QUEUE_DELIVERY_RETENTION_SECONDS,
+  PDF_QUEUE_RETRY_DELAY_MAX_SECONDS,
+  PDF_QUEUE_RETRY_LIMIT,
 } from "@/lib/pdf/office-queue-budget";
 
 export const PDF_PROCESSING_QUEUE = "perfect-pdf-processing";
@@ -25,11 +28,11 @@ async function startPdfQueue() {
       expireInSeconds: PDF_QUEUE_DEFAULT_EXPIRY_SECONDS,
       heartbeatSeconds: 60,
       notify: true,
-      retentionSeconds: 24 * 60 * 60,
+      retentionSeconds: PDF_QUEUE_DELIVERY_RETENTION_SECONDS,
       retryBackoff: true,
       retryDelay: 5,
-      retryDelayMax: 60,
-      retryLimit: 2,
+      retryDelayMax: PDF_QUEUE_RETRY_DELAY_MAX_SECONDS,
+      retryLimit: PDF_QUEUE_RETRY_LIMIT,
     });
   }
 
@@ -86,6 +89,10 @@ export async function createPdfQueuePublisher(jobId: string, principal: PdfPrinc
           group: { id: principal.key, tier: principal.tier },
           ...(officeBudget === undefined ? {} : { expireInSeconds: officeBudget, priority: PDF_OFFICE_QUEUE_PRIORITY }),
           id: deliveryId,
+          retentionSeconds: PDF_QUEUE_DELIVERY_RETENTION_SECONDS,
+          retryBackoff: true,
+          retryLimit: PDF_QUEUE_RETRY_LIMIT,
+          retryDelayMax: PDF_QUEUE_RETRY_DELAY_MAX_SECONDS,
           singletonKey: jobId,
           singletonSeconds: 24 * 60 * 60,
         },

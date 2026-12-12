@@ -60,6 +60,15 @@ describe("createPdfDraftWithCapacity", () => {
       PdfPublicCapacityError,
     );
     expect(mocks.tx.pdfJob.create).not.toHaveBeenCalled();
+    expect(mocks.tx.pdfJob.count).toHaveBeenCalledWith({
+      where: {
+        principalKey: draftRequest.principalKey,
+        OR: [
+          { status: "DRAFT", expiresAt: { gt: expect.any(Date) } },
+          { status: { in: ["QUEUED", "RUNNING"] } },
+        ],
+      },
+    });
     expect(mocks.tx.$queryRaw.mock.calls[0]?.[1]).toBe(
       `pdf:principal:${draftRequest.principalKey}`,
     );
@@ -121,6 +130,8 @@ describe("reservePdfJobForQueue", () => {
         id: "job-1", status: "DRAFT", expiresAt: { gt: expect.any(Date) },
       },
     }));
+    const claim = mocks.tx.pdfJob.updateMany.mock.calls[0]?.[0];
+    expect(claim.data.expiresAt.getTime() - claim.where.expiresAt.gt.getTime()).toBe(24 * 60 * 60_000);
   });
 
   it("does not claim a job when the global queue is full", async () => {

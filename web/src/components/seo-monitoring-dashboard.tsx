@@ -7,6 +7,7 @@ type WebVitalsSnapshot = {
   days: number;
   metrics: VitalSummary[];
   totalSamples: number;
+  truncated: boolean;
   routes: Array<{ path: string; count: number }>;
 };
 
@@ -153,6 +154,11 @@ export function SeoMonitoringDashboard({
             <p className="mt-1 text-xs text-[color:var(--app-muted)]">
               Percentil 75 dos últimos {vitals.days} dias · {formatNumber(vitals.totalSamples)} amostras
             </p>
+            {vitals.truncated ? (
+              <p className="mt-1 text-xs text-[color:var(--app-muted)]">
+                Limite atingido. Os números usam apenas as {formatNumber(vitals.totalSamples)} amostras mais recentes do período.
+              </p>
+            ) : null}
           </div>
         </div>
         <div className={styles.metrics}>

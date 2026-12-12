@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { canUseUnimed } from "@/lib/unimed/access";
 import {
   CORE_IMPORT_SOURCES,
+  detachPayrollLoans,
   pruneImportBatches,
   relinkPayrollLoans,
 } from "@/lib/unimed/publisher-maintenance";
@@ -459,6 +460,7 @@ export async function publishUnimedImport(
       await tx.unimedInvoiceItem.deleteMany({
         where: { competencyId: competency.id },
       });
+      const payrollLoans = await detachPayrollLoans(tx, competency.id);
       await tx.unimedBeneficiary.deleteMany({
         where: { competencyId: competency.id },
       });
@@ -544,7 +546,7 @@ export async function publishUnimedImport(
           })),
         });
       }
-      await relinkPayrollLoans(tx, competency.id);
+      await relinkPayrollLoans(tx, competency.id, payrollLoans);
 
       const chronologicalCompetencies = await tx.unimedCompetency.findMany({
         where: {

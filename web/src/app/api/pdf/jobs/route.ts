@@ -9,7 +9,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { getPdfOwnerContext, getPdfPrincipal } from "@/lib/pdf/access";
+import { getPdfOwnerContext, getPdfPrincipal, refreshPdfGuestAccess } from "@/lib/pdf/access";
 import {
   createPdfDraftWithCapacity,
   PdfPublicCapacityError,
@@ -83,6 +83,7 @@ export async function POST(request: Request) {
       expiresAt: getPdfJobExpiry(),
     });
 
+    await refreshPdfGuestAccess(owner, "DRAFT");
     return NextResponse.json({ job: serializePdfJob(job) }, { status: 201 });
   } catch (error) {
     if (error instanceof PdfPublicCapacityError) {

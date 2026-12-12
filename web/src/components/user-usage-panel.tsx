@@ -12,6 +12,8 @@ type UsageResponse = {
   period: UsagePeriod;
   start: string;
   endExclusive: string;
+  nextCursor: string | null;
+  previousCursor: string | null;
   users: Array<{
     id: string;
     name: string;
@@ -54,9 +56,20 @@ function statusLabel(status: UserStatus) {
   }[status];
 }
 
-async function loadUsage(period: UsagePeriod): Promise<UsageResponse> {
-  const response = await fetch(`/api/admin/usage?period=${period}`, {
+type UsagePage = { direction: "after" | "before"; cursor: string } | null;
+
+async function loadUsage(
+  period: UsagePeriod,
+  search: string,
+  page: UsagePage,
+  signal: AbortSignal,
+): Promise<UsageResponse> {
+  const params = new URLSearchParams({ period });
+  if (search) params.set("q", search);
+  if (page) params.set(page.direction, page.cursor);
+  const response = await fetch(`/api/admin/usage?${params}`, {
     cache: "no-store",
+    signal,
   });
   if (!response.ok) throw new Error("Não foi possível carregar o uso agora.");
   return response.json() as Promise<UsageResponse>;
@@ -64,14 +77,18 @@ async function loadUsage(period: UsagePeriod): Promise<UsageResponse> {
 
 export function UserUsagePanel() {
   const [period, setPeriod] = useState<UsagePeriod>("day");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState<UsagePage>(null);
   const usage = useQuery({
-    queryKey: ["admin", "usage", period],
-    queryFn: () => loadUsage(period),
+    queryKey: ["admin", "usage", period, search, page],
+    queryFn: ({ signal }) => loadUsage(period, search, page, signal),
     staleTime: 30_000,
   });
 
   const totalOperations =
     usage.data?.users.reduce((total, user) => total + user.total, 0) ?? 0;
+  const previousCursor = usage.data?.previousCursor;
+  const nextCursor = usage.data?.nextCursor;
 
   return (
     <section className={styles.panel}>
@@ -92,7 +109,10 @@ export function UserUsagePanel() {
             <button
               key={item.value}
               type="button"
-              onClick={() => setPeriod(item.value)}
+              onClick={() => {
+                if (item.value !== period) setPage(null);
+                setPeriod(item.value);
+              }}
               aria-pressed={period === item.value}
               className={`rounded px-3 py-1.5 text-sm font-medium transition ${
                 period === item.value
@@ -105,19 +125,55 @@ export function UserUsagePanel() {
           ))}
         </fieldset>
       </div>
+      <form
+        className="flex flex-wrap items-end gap-2 border-b app-border px-4 py-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const submitted = new FormData(event.currentTarget).get("usuario-uso");
+          setSearch(typeof submitted === "string" ? submitted.trim() : "");
+          setPage(null);
+        }}
+      >
+        <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1 text-sm app-text">
+          Buscar no uso por nome ou e-mail
+          <input
+            name="usuario-uso"
+            type="search"
+            maxLength={120}
+            className="min-h-11 w-full app-radius-md border app-border app-bg-surface px-3"
+          />
+        </label>
+        <button type="submit" className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+          Buscar uso
+        </button>
+        {search ? (
+          <button
+            type="reset"
+            onClick={() => {
+              setSearch("");
+              setPage(null);
+            }}
+            className="min-h-11 px-3 text-sm app-text"
+          >
+            Limpar busca de uso
+          </button>
+        ) : null}
+      </form>
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b app-border px-4 py-3 text-sm app-text-muted">
         <span className="inline-flex items-center gap-1.5">
           <CalendarDays className="size-4" aria-hidden="true" />
           {periods.find((item) => item.value === period)?.label}
         </span>
-        <span className="font-medium app-text">
-          {totalOperations.toLocaleString("pt-BR")} operações
-        </span>
+        {usage.data ? (
+          <span className="font-medium app-text">
+            {totalOperations.toLocaleString("pt-BR")} operações nesta página
+          </span>
+        ) : null}
       </div>
 
       {usage.isPending ? (
-        <div className="flex min-h-36 items-center justify-center gap-2 text-sm app-text-muted">
+        <div role="status" className="flex min-h-36 items-center justify-center gap-2 text-sm app-text-muted">
           <TimerReset className="size-4 animate-spin" aria-hidden="true" />
           Atualizando os números...
         </div>
@@ -125,6 +181,8 @@ export function UserUsagePanel() {
         <div role="alert" className="m-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           {usage.error.message}
         </div>
+      ) : !usage.data.users.length ? (
+        <p className="p-4 text-sm app-text-muted">Nenhum usuário nesta página.</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-sm">
@@ -181,6 +239,25 @@ export function UserUsagePanel() {
           </table>
         </div>
       )}
+      {page || nextCursor || previousCursor ? (
+        <nav aria-label="Páginas de uso" className="flex flex-wrap gap-2 border-t app-border px-4 py-3">
+          {page ? (
+            <button type="button" onClick={() => setPage(null)} className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+              Primeira página de uso
+            </button>
+          ) : null}
+          {previousCursor ? (
+            <button type="button" onClick={() => setPage({ direction: "before", cursor: previousCursor })} className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+              Página de uso anterior
+            </button>
+          ) : null}
+          {nextCursor ? (
+            <button type="button" onClick={() => setPage({ direction: "after", cursor: nextCursor })} className="min-h-11 app-radius-md border app-border px-3 text-sm app-text app-hover-surface">
+              Próxima página de uso
+            </button>
+          ) : null}
+        </nav>
+      ) : null}
     </section>
   );
 }

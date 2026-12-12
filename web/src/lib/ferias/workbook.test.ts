@@ -71,6 +71,13 @@ const makeResults = async (buffer: Buffer) =>
 	}));
 
 describe("Ferias workbook", () => {
+	it("rejects duplicate vacation periods and accepts different splits for the same employee", async () => {
+		const samePerson = (period: string) => employee(5, period).replace("10005", "010004");
+		const duplicate = fixture(employee(4) + samePerson("03/08/2026 a 01/09/2026"));
+		await expect(parseFeriasWorkbook(pack(duplicate))).rejects.toThrow(/Linhas 4 e 5.*mesmo período/);
+		const split = fixture(employee(4, "03/08/2026 a 07/08/2026") + samePerson("17/08/2026 a 21/08/2026"));
+		await expect(parseFeriasWorkbook(pack(split))).resolves.toMatchObject({ rows: [{ row: 4 }, { row: 5 }] });
+	});
 	it("accepts next year's competency, crosses New Year and rejects mixed start months", async () => {
 		const january = fixture(employee(4, "04/01/2027 a 02/02/2027"));
 		replace(january, "xl/worksheets/sheet1.xml", "AGOSTO / 2026", "JANEIRO / 2027");

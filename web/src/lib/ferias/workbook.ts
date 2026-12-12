@@ -209,6 +209,7 @@ function parseRows(input: ReturnType<typeof load>) {
 			fail("Os cabeçalhos da linha 3 não correspondem ao modelo de férias.");
 	}
 	const rows: FeriasInputRow[] = [];
+	const periodsByEmployee = new Map<string, number>();
 	for (const row of input.rowNodes.keys()) {
 		if (row < 4) continue;
 		const name = input.value(`D${row}`).trim();
@@ -234,6 +235,11 @@ function parseRows(input: ReturnType<typeof load>) {
 		const end = `${dates[6]}-${dates[5]}-${dates[4]}`;
 		try {
 			const { days, highlight } = vacationHighlight(start, end);
+			const key = JSON.stringify([normalized(branch).replace(/^0+(?=\d+$)/, ""), registration.replace(/^0+(?=\d)/, ""), start, end]);
+			const originalRow = periodsByEmployee.get(key);
+			if (originalRow !== undefined)
+				fail(`Linhas ${originalRow} e ${row}: mesmo período de férias para a mesma filial e matrícula. Remova a linha duplicada.`);
+			periodsByEmployee.set(key, row);
 			rows.push({
 				row,
 				registration,

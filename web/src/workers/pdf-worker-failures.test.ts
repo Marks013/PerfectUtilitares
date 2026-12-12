@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   cleanupExpired: vi.fn(),
   cleanupInputs: vi.fn(),
   cleanupPresence: vi.fn(),
+  cleanupVitals: vi.fn(),
   findUnique: vi.fn(),
   init: vi.fn(),
   processJob: vi.fn(),
@@ -56,6 +57,9 @@ vi.mock("@/lib/pdf/retention", () => ({
 vi.mock("@/lib/auth/invitation-retention", () => ({
   cleanupExpiredAccountInvitations: vi.fn(),
 }));
+vi.mock("@/lib/seo/web-vitals-retention", () => ({
+  runWebVitalsRetention: mocks.cleanupVitals,
+}));
 vi.mock("@/lib/presence/delivery", () => ({
   processDuePresenceReminders: mocks.reminders,
   retryDuePresenceDeliveries: mocks.retries,
@@ -76,7 +80,7 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
   for (const mock of [
     mocks.access, mocks.cleanupExpired, mocks.cleanupInputs,
-    mocks.cleanupPresence, mocks.processJob, mocks.queryRaw,
+    mocks.cleanupPresence, mocks.cleanupVitals, mocks.processJob, mocks.queryRaw,
     mocks.reconcile,
     mocks.reminders, mocks.rename, mocks.retries, mocks.work, mocks.writeFile,
   ]) mock.mockResolvedValue(undefined);

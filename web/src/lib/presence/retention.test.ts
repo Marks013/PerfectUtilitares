@@ -40,6 +40,12 @@ describe("presence retention", () => {
     expect(mocks.deleteEvents).toHaveBeenCalledWith({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },
     });
+    expect(mocks.deleteWebhooks).toHaveBeenCalledWith({
+      where: { OR: [
+        { createdAt: { lte: new Date(now.getTime() - 180 * 86_400_000) } },
+        { deliveryId: null, createdAt: { lte: new Date(now.getTime() - 86_400_000) } },
+      ] },
+    });
     expect(mocks.transaction).toHaveBeenCalledWith([
       "sessions-query",
       "webhooks-query",

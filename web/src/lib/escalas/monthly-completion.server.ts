@@ -1,6 +1,6 @@
 import { enforcePersistentRateLimit } from "@/lib/api/security";
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "./access";
-import type { EscalaApprovedCreationMetadata } from "./access-contracts";
+import type { EscalaApprovedCreationMetadata, EscalaMonthlyInheritance } from "./access-contracts";
 import { decideEscalaPermission } from "./permissions";
 import { isOperationallyReusable } from "./roster-quality";
 import { getEscalaForRead, saveEscala } from "./service";
@@ -15,14 +15,24 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
   const inheritance = saved.monthlyInheritance;
   if (!inheritance || saved.openedExisting || saved.status !== "DRAFT") return saved;
   const review = { ...saved, monthlyInheritance: { ...inheritance, status: "REVIEW" as const } };
-  if (inheritance.sourceStatus !== "PUBLISHED" || !saved.canEdit || saved.input.generationMode === "HOURS_ONLY" || request.signal.aborted) return review;
+  const stop = (reviewReason: NonNullable<EscalaMonthlyInheritance["reviewReason"]>, retryAfterSeconds?: number) => ({
+    ...review, monthlyInheritance: { ...review.monthlyInheritance, reviewReason, ...(retryAfterSeconds ? { retryAfterSeconds } : {}) },
+  });
+  if (inheritance.sourceStatus !== "PUBLISHED") return stop("UNPUBLISHED");
+  if (!saved.canEdit) return stop("ACCESS");
+  if (saved.input.generationMode === "HOURS_ONLY") return stop("HOURS_ONLY");
+  if (request.signal.aborted) return stop("INTERRUPTED");
 
   try {
     const context = await requireEscalaCapability(actor, "schedule.generate", saved.input.branchCode);
     if (!decideEscalaPermission(context, "workspace.save").allowed || !decideEscalaPermission(context, "schedule.apply").allowed)
-      return review;
+      return stop("ACCESS");
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-solver", limit: 6, windowMs: 120_000 });
-    if (limited || request.signal.aborted) return review;
+    if (limited) {
+      const seconds = Number(limited.headers.get("Retry-After"));
+      return stop("RATE_LIMIT", Number.isSafeInteger(seconds) && seconds > 0 ? seconds : undefined);
+    }
+    if (request.signal.aborted) return stop("INTERRUPTED");
 
     const owner = solveOwner(request, actor);
     const { operationId } = await startGenerationOperation(actor, owner, saved.id, saved.revision);
@@ -30,18 +40,21 @@ export async function completeMonthlyDraft(actor: EscalaActor, request: Request,
     if (!request.signal.aborted && proposal.result.status === "INFEASIBLE") {
       const specific = proposal.result.conflicts?.filter(conflict => conflict.code === WEEKLY_CONTINUITY_CONFLICT);
       const conflicts = specific?.length ? specific : weeklyContinuityConflicts(saved.input, saved.validation?.issues ?? []);
-      if (conflicts.length) return { ...review, monthlyInheritance: { ...review.monthlyInheritance, continuityConflicts: conflicts } };
+      return { ...review, monthlyInheritance: { ...review.monthlyInheritance, reviewReason: "CONFLICT", ...(conflicts.length ? { continuityConflicts: conflicts } : {}) } };
     }
-    if (request.signal.aborted || (proposal.result.status !== "FEASIBLE" && proposal.result.status !== "OPTIMAL")
-      || !proposal.proposalProof || !isOperationallyReusable(proposal.validation)) return review;
+    if (request.signal.aborted) return stop("INTERRUPTED");
+    if ((proposal.result.status !== "FEASIBLE" && proposal.result.status !== "OPTIMAL")
+      || !proposal.proposalProof || !isOperationallyReusable(proposal.validation)) return stop("INCOMPLETE");
 
     const complete = await saveEscala(actor, saved.id, saved.revision, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
-    return { ...complete, monthlyInheritance: { ...inheritance, status: isOperationallyReusable(complete.validation) ? "READY" : "REVIEW" } };
+    return { ...complete, monthlyInheritance: isOperationallyReusable(complete.validation)
+      ? { ...inheritance, status: "READY" } : stop("INCOMPLETE").monthlyInheritance };
   } catch (error) {
-    if (request.signal.aborted) return review;
+    if (request.signal.aborted) return stop("INTERRUPTED");
     console.warn({ event: "escala_monthly_auto_completion_stopped", status: error instanceof EscalaError ? error.status : undefined });
     // The initial draft is already stored. Recheck access and return the current
     // revision, including if another session changed it during the calculation.
-    return { ...await getEscalaForRead(actor, saved.id), monthlyInheritance: review.monthlyInheritance };
+    const reason = error instanceof EscalaError && (error.status === 401 || error.status === 403) ? "ACCESS" : "TECHNICAL";
+    return { ...await getEscalaForRead(actor, saved.id), monthlyInheritance: stop(reason).monthlyInheritance };
   }
 }

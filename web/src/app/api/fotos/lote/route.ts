@@ -12,6 +12,7 @@ import {
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { prisma } from "@/lib/prisma";
+import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
 import {
   buildPhotoZip,
   MAX_BATCH_BYTES,
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
     windowMs: 60_000,
     dailyLimit: 12,
     authenticated: Boolean(session),
+    userQuota: { userId: session?.user.id, limit: 10, dailyLimit: 48 },
   });
   if (rateLimit) {
     return rateLimit;
@@ -96,6 +98,9 @@ export async function POST(request: Request) {
     multiplier: 5,
   });
   if (capacityError) return capacityError;
+
+  const slot = reservePhotoProcessing("batch");
+  if (!slot.ok) return slot.response;
 
   try {
     const parsedForm = await readMultipartBody(request, MAX_BATCH_BYTES + 96_000);
@@ -176,14 +181,7 @@ export async function POST(request: Request) {
             total: files.length,
             imported: processed.length,
             errors: errors.length,
-            width: settings.width,
-            height: settings.height,
             format: settings.format,
-            contrast: settings.contrast,
-            brightness: settings.brightness,
-            addBorder: settings.addBorder,
-            replaceOriginal: settings.replaceOriginal,
-            convertToJpg: settings.convertToJpg,
           },
         },
       });
@@ -211,5 +209,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     return batchErrorResponse(error);
+  } finally {
+    slot.release();
   }
 }

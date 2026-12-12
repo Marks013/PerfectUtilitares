@@ -15,8 +15,7 @@ import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } 
 import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
 import { pendingNavigation, sameWorkspacePeriod, type WorkspacePeriod } from "./workspace-navigation";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
-import type { ImportSyncCommand } from "@/lib/escalas/import-sync-contracts";
-import { requestImportReplacement, type ImportReplacementResult } from "./import-replacement-client";
+import { workspaceImportAction } from "./workspace-import-action";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
 import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
@@ -338,36 +337,11 @@ export function useEscalasWorkspace() {
     preview: workforcePreview, setPreview: setWorkforcePreview, post, run, acceptWorkspace, setNotice, setProblem,
   });
 
-  async function replaceImport(file: File, command: ImportSyncCommand, externalSignal: AbortSignal): Promise<ImportReplacementResult | null> {
-    if (access?.channel !== "ACCOUNT" || !access.administrator || !access.allBranches) throw new Error("Somente o administrador pode importar arquivos.");
-    if (working.current || conflict || recovery || generated || !latestWorkspace.current?.canEdit) throw new Error("Conclua a operação, o conflito, o rascunho recuperável ou a proposta pendente antes de importar.");
-    const target = latestWorkspace.current;
-    if (target.id !== command.workspaceId || target.revision !== command.expectedRevision) throw new Error("O planejamento mudou. Confira o arquivo novamente.");
-    let result: ImportReplacementResult | null = null;
-    let failure: unknown;
-    await run("Conferindo importação administrativa…", async (signal, isCurrent) => {
-      try {
-        const combined = AbortSignal.any([signal, externalSignal, sessionRequests.current.signal]);
-        combined.throwIfAborted();
-        if (command.action === "APPLY_REPLACE" && latestDirty.current) throw new Error("Há alterações não salvas. Confira o arquivo novamente após salvar.");
-        const saved = await flushDraft();
-        combined.throwIfAborted();
-        if (!saved || !isCurrent() || saved.id !== target.id) return;
-        if (command.action === "APPLY_REPLACE" && saved.revision !== command.expectedRevision) throw new Error("A revisão mudou. Confira o arquivo novamente.");
-        const request = { ...command, expectedRevision: saved.revision };
-        const received = await requestImportReplacement(file, request, saved, combined);
-        if (!isCurrent() || combined.aborted || latestWorkspace.current?.id !== saved.id || latestWorkspace.current.revision !== saved.revision || latestDirty.current) return;
-        if ("workspace" in received) {
-          clearRecovery(saved.id);
-          acceptWorkspace(received.workspace);
-          setNotice(`Importação confirmada e salva na revisão ${received.workspace.revision}. Confira a escala; nenhuma publicação foi realizada.`);
-        }
-        result = received;
-      } catch (cause) { failure = cause; }
-    });
-    if (failure) throw failure;
-    return result;
-  }
+  const replaceImport = workspaceImportAction({
+    administrator: access?.channel === "ACCOUNT" && access.administrator && access.allBranches,
+    blocked: () => Boolean(working.current || conflict || recovery || generated),
+    latestWorkspace, latestDirty, sessionRequests, run, flushDraft, acceptWorkspace, clearRecovery, setNotice,
+  });
 
   function create(next: EscalaInput) {
     if (latestDirty.current || generatedReference.current || unresolvedRecovery.current) {

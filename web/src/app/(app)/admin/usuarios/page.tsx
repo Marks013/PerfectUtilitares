@@ -4,15 +4,24 @@ import { auth } from "@/auth";
 import { UsersManager } from "@/components/users-manager";
 import { UserUsagePanel } from "@/components/user-usage-panel";
 import styles from "@/components/portal-admin.module.css";
-import { prisma } from "@/lib/prisma";
+import {
+  adminUserPageArgs,
+  adminUserPageResult,
+  adminUserPaginationSchema,
+} from "@/lib/admin-user-pagination";
 import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
+import { prisma } from "@/lib/prisma";
 
 export const metadata = {
   robots: { index: false, follow: false },
   title: "Usuários",
 };
 
-export default async function UsuariosPage() {
+export default async function UsuariosPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await auth();
 
   if (
@@ -22,8 +31,12 @@ export default async function UsuariosPage() {
     redirect("/dashboard");
   }
 
-  const [users, tenants, invitations] = await Promise.all([
+  const { q, after, before } = await searchParams;
+  const parsed = adminUserPaginationSchema.safeParse({ q, after, before });
+  const pagination = parsed.success ? parsed.data : { q: "" };
+  const [rows, tenants, invitations] = await Promise.all([
     prisma.user.findMany({
+      ...adminUserPageArgs(pagination),
       select: {
         id: true,
         tenantId: true,
@@ -35,9 +48,9 @@ export default async function UsuariosPage() {
         createdAt: true,
         updatedAt: true,
       },
-      orderBy: [{ status: "asc" }, { name: "asc" }],
     }),
     prisma.tenant.findMany({
+      select: { id: true, name: true, slug: true, createdAt: true, updatedAt: true },
       orderBy: { name: "asc" },
       take: 200,
     }),
@@ -58,6 +71,7 @@ export default async function UsuariosPage() {
       take: 50,
     }),
   ]);
+  const { users, nextCursor, previousCursor } = adminUserPageResult(rows, pagination);
 
   return (
     <div className={styles.workspace}>
@@ -66,9 +80,16 @@ export default async function UsuariosPage() {
         <p>Gerencie contas, convites e empresas. Consulte o uso por usuário.</p>
       </header>
 
-      <Providers>
+      <Providers key={session.user.id}>
         <UsersManager
+          key={JSON.stringify(pagination)}
           currentUserId={session.user.id}
+          userPage={{
+            q: pagination.q,
+            nextCursor,
+            previousCursor,
+            invalidPage: !parsed.success || Boolean((after || before) && !users.length),
+          }}
           initialInvitations={invitations.map((invitation) => ({
             ...invitation,
             createdAt: invitation.createdAt.toISOString(),

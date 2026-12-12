@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { newInput } from "@/components/escalas/workspace-model";
 import { buildEscalaApprovedPolicy } from "../approved-policy";
@@ -8,6 +9,7 @@ const access = vi.hoisted(() => ({ lock: vi.fn(), capability: vi.fn(), global: v
 vi.mock("../access", () => ({ lockEscalaAccess: access.lock, requireEscalaCapability: access.capability }));
 vi.mock("./catalog", () => ({ lockGlobalTurnoCatalog: access.global }));
 const tx = {
+  $queryRaw: vi.fn(),
   $executeRaw: vi.fn(async (_sql: TemplateStringsArray) => 0),
   globalShiftCatalogSequence: { findUnique: vi.fn(), update: vi.fn() },
   globalShiftCatalogEntry: { findMany: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
@@ -49,6 +51,18 @@ describe("provisional global catalog maintenance", () => {
     tx.globalShiftCatalogEntry.findMany.mockResolvedValue([row(1500, 540), row(1501, 480), row(1503, 600, archived)]);
     tx.escalaSolveOperation.findFirst.mockResolvedValue(null);
     tx.escalaRevision.findMany.mockResolvedValue([]);
+    let offset = 0;
+    tx.$queryRaw.mockImplementation(async (sql: TemplateStringsArray, after: string, take: number, known: string[]) => {
+      expect(sql.join("?")).toContain("sha256");
+      if (!after) offset = 0;
+      const rows: ReturnType<typeof revision>[] = await tx.escalaRevision.findMany({ take, skip: offset });
+      offset += rows.length;
+      return rows.map(({ input, ...meta }) => {
+        const text = JSON.stringify(input);
+        const fingerprint = createHash("sha256").update(text).digest("hex");
+        return { ...meta, fingerprint, bytes: Buffer.byteLength(text), input: known.includes(fingerprint) ? null : input };
+      });
+    });
     tx.escalaBranchPolicyVersion.findMany.mockResolvedValue([]);
     tx.escalaWorkforce.findMany.mockResolvedValue([]);
     tx.escalaImportedTeam.findMany.mockResolvedValue([]);
@@ -166,6 +180,18 @@ describe("provisional global catalog maintenance", () => {
     const preview = await previewCatalogMaintenance(actor, "KEEP_ORDER");
     expect(preview).toMatchObject({ blockedReason: null, changes: [{ code: 1504, nextCode: 1501 }] });
     expect(tx.escalaRevision.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 24, take: 8 }));
+  });
+
+  it("keeps the last reference beyond 2,000 retained revisions and rechecks modified input on confirmation", async () => {
+    const histories = Array.from({ length: 2010 }, (_, i) => ({ ...revision([]), revision: i + 1, id: `r-${i}` }));
+    histories[2009].input.shifts = [shift(420, "catalog-1500")];
+    tx.escalaRevision.findMany.mockImplementation(async ({ skip, take }) => histories.slice(skip, skip + take));
+    const preview = await previewCatalogMaintenance(actor, "DELETE_UNUSED");
+    expect(preview.blockedReason).toBeNull();
+    expect(preview.changes.some(change => change.code === 1500)).toBe(false);
+    histories[2009].input.shifts = [shift(420, "catalog-1501")];
+    await expect(applyCatalogMaintenance(actor, "DELETE_UNUSED", preview.previewId)).rejects.toMatchObject({ status: 409 });
+    expect(tx.globalShiftCatalogEntry.deleteMany).not.toHaveBeenCalled();
   });
 
   it("checks an accumulated history over 128 MiB and keeps references from the final page", async () => {

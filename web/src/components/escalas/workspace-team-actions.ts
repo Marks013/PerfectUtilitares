@@ -1,8 +1,22 @@
-import type { EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaMonthlyInheritance, EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
 import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
 import { operationalCommand } from "./operational-client";
+
+function inheritedDraftNotice({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
+  switch (reviewReason) {
+    case "UNPUBLISHED": return "Rascunho criado. O mês anterior não foi publicado. Confira as referências antes de gerar a proposta.";
+    case "ACCESS": return "Rascunho criado. Peça ao administrador acesso para gerar, aplicar e salvar a proposta nesta filial.";
+    case "HOURS_ONLY": return "Rascunho criado no modo de horários. Confira as folgas da grade antes de calcular os horários.";
+    case "RATE_LIMIT": return `Rascunho salvo. Aguarde${retryAfterSeconds ? ` ${retryAfterSeconds} s` : " um pouco"} e gere a proposta neste mesmo planejamento.`;
+    case "CONFLICT": return "Rascunho salvo. Confira os impedimentos da equipe e a continuidade das semanas antes de gerar a proposta.";
+    case "INCOMPLETE": return "Rascunho salvo. O cálculo não encontrou uma grade pronta. Confira a equipe e as marcações antes de tentar novamente.";
+    case "INTERRUPTED":
+    case "TECHNICAL": return "O cálculo foi interrompido. Reabra o planejamento salvo e tente gerar a proposta novamente.";
+    default: return "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento.";
+  }
+}
 
 type Revision = Pick<EscalaWorkspace, "id" | "revision">;
 type TeamCommand =
@@ -52,7 +66,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
       } else if (saved.monthlyInheritance?.status === "READY") {
         setNotice("Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho.");
       } else if (saved.monthlyInheritance) {
-        setNotice("As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento.");
+        setNotice(inheritedDraftNotice(saved.monthlyInheritance));
       } else {
         setNotice("Planejamento criado. Confira a equipe antes de gerar a escala.");
       }

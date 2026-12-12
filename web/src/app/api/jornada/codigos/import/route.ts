@@ -117,6 +117,8 @@ export async function POST(request: Request) {
       totalLido: result.totalLido,
       importados: result.importados,
       ignorados: result.ignorados,
+      repetidos: result.repetidos,
+      conflitantes: result.conflitantes,
       erros: result.erros,
     });
   } catch {

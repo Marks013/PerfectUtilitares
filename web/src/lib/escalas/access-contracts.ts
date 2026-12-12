@@ -62,6 +62,8 @@ export type EscalaMonthlyInheritance = {
   fixedRest: number;
   restPreferences: number;
   status?: "READY" | "REVIEW";
+  reviewReason?: "UNPUBLISHED" | "ACCESS" | "HOURS_ONLY" | "RATE_LIMIT" | "INTERRUPTED" | "CONFLICT" | "INCOMPLETE" | "TECHNICAL";
+  retryAfterSeconds?: number;
   continuityConflicts?: EscalaGenerationConflict[];
 };
 export type EscalaApprovedCreationMetadata = {

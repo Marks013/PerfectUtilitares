@@ -121,6 +121,7 @@ beforeEach(() => {
     competency,
     sourceFile,
     sourceSheet: "Plan1",
+    company: "1 - EMPRESA TESTE",
     rows: [{
       competency,
       sourceFile,
@@ -347,6 +348,20 @@ describe("salary adjustment PDF API", () => {
     expect((await mixed.json()).error.code).toBe("REAJUSTE_STRUCTURE_INVALID");
     expect(mocks.generatePdf).not.toHaveBeenCalled();
     expect(mocks.recordUsage).not.toHaveBeenCalled();
+  });
+
+  it("keeps the company boundary in ordinary payroll consolidation without events", async () => {
+    await useRealPipeline();
+    const first = monthlyWorkbook();
+    const mixed = await POST(request([first, monthlyWorkbook("07-2026.xlsx", "170,00", "OUTRA EMPRESA")]));
+    expect(mixed.status).toBe(400);
+    expect((await mixed.json()).error.code).toBe("REAJUSTE_STRUCTURE_INVALID");
+    expect(mocks.generatePdf).not.toHaveBeenCalled();
+
+    const response = await POST(request([first, monthlyWorkbook("07-2026.xlsx")]));
+    expect(response.status).toBe(200);
+    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect(mocks.generatePdf).toHaveBeenCalledTimes(1);
   });
 
   it("supports a single configured event and rejects historic overrides outside uploaded months", async () => {
