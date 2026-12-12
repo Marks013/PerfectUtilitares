@@ -125,6 +125,7 @@ const malformedContexts: { label: string; context: unknown; access?: "ACCOUNT" }
   { label: "duplicate branch", context: { ...operatorContext(), branches: [...operatorContext().branches, ...operatorContext().branches] } },
   { label: "canonical alias duplicate", context: { ...operatorContext(), branches: [...operatorContext().branches, { code: "002", label: "Alias", capabilities: [] }] } },
   { label: "unknown context property", context: { ...operatorContext(), principalId: "private-id" } },
+  { label: "malformed recovery namespace", context: { ...operatorContext(), recoveryScope: "private-id" } },
   { label: "unknown grant property", context: { ...operatorContext(), branches: [{ ...operatorContext().branches[0], tenantId: "private-id" }] } },
   { label: "invalid expiry type", context: { ...operatorContext(), expiresAt: 1 } },
   { label: "non-ISO expiry", context: { ...operatorContext(), expiresAt: "2026-11-22" } },
@@ -205,7 +206,7 @@ describe("real entry page with scoped context", () => {
   it("preserves the authenticated administrator and never reads or unions the nominal cookie", async () => {
     mocks.account.mockResolvedValue({ user: { id: "admin", tenantId: "account-tenant", status: "ACTIVE", role: "ADMIN" } });
     mocks.module.mockResolvedValue(scope()); await mount(await EscalaPage());
-    expect(mocks.workspace).toHaveBeenLastCalledWith(administrator); expect(html).toContain("Planejamento protegido");
+    expect(mocks.workspace).toHaveBeenLastCalledWith({ ...administrator, recoveryScope: expect.stringMatching(/^[a-f0-9]{64}$/) }); expect(html).toContain("Planejamento protegido");
     expect(html).not.toContain("Nome cadastrado"); expect(mocks.module).not.toHaveBeenCalled(); expect(mocks.grants).not.toHaveBeenCalled();
   });
   it("keeps a non-admin account scoped instead of promoting it or using the nominal cookie", async () => {
@@ -223,7 +224,7 @@ describe("real entry page with scoped context", () => {
   });
   it("mounts a verified nominal session with its canonical branch and no internal identifiers", async () => {
     mocks.module.mockResolvedValue(scope()); await mount(await EscalaPage());
-    expect(mocks.workspace).toHaveBeenLastCalledWith(operatorContext()); expect(html).toContain("Bloquear Escalas");
+    expect(mocks.workspace).toHaveBeenLastCalledWith({ ...operatorContext(), recoveryScope: expect.stringMatching(/^[a-f0-9]{64}$/) }); expect(html).toContain("Bloquear Escalas");
     expect(html).not.toContain("synthetic-session-id"); expect(html).not.toContain("synthetic-operator-id"); expect(html).not.toContain("synthetic-tenant-id");
   });
   it.each(["authentication", "account-context", "nominal-session"])("reports %s infrastructure failure without an anonymous fallback", async source => {
