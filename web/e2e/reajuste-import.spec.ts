@@ -34,8 +34,19 @@ async function fixture(name: string, rows: Array<Array<string | number | null>>)
 }
 
 async function assertPdfDownload(page: Page, buttonName: string) {
+  const endpoint = buttonName === "Gerar PDF de reajuste"
+    ? "/api/reajuste-salarial/reajuste/gerar"
+    : "/api/reajuste-salarial/gerar";
+  const responsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && new URL(response.url()).pathname === endpoint,
+  );
   const pending = page.waitForEvent("download");
+  // A rejected HTTP response never creates a download. Report the HTTP error first.
+  void pending.catch(() => undefined);
   await page.getByRole("button", { name: buttonName, exact: true }).click();
+  const response = await responsePromise;
+  expect(response.status(), `Resposta de geração do PDF em ${endpoint}`).toBe(200);
+  expect(response.headers()["content-type"]).toMatch(/^application\/pdf\b/i);
   const download = await pending;
   expect(await download.failure()).toBeNull();
   expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
@@ -60,6 +71,7 @@ test.beforeEach(async ({ page }) => {
 
 test("monthly payroll imports and generates the salary advance PDF", async ({ page }) => {
   const files = await Promise.all([6, 7, 8].map(month => fixture(`0${month}-2026.xlsx`, [
+    ["0001", "EMPRESA TESTE", "Pág.:", 1],
     ["FOLHA DE PAGAMENTO"],
     ["Local:", "08  TIRADENTES"],
     ["Colaborador:", "001 - ANA TESTE"],

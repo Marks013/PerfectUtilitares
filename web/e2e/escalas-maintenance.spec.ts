@@ -462,13 +462,24 @@ test("the December upgrade limits the draft to the month and preserves its legac
     expect(unchanged.revision).toBe(original.revision);
     expect(unchanged.input).toEqual(original.input);
     const client = structuredClone(upgraded.input); client.employees[0].planningFuture = [];
-    const savedResponse = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "SAVE", id: upgraded.id, expectedRevision: upgraded.revision, input: client } });
+    // The server restores the legacy boundary. With no other changes this is an idempotent save.
+    const request = { action: "SAVE", id: upgraded.id, expectedRevision: upgraded.revision, input: client };
+    const unchangedSave = await page.request.post("/api/escalas", { headers: { origin }, data: request });
+    expect(unchangedSave.status()).toBe(200);
+    const preserved: EscalaWorkspace = await unchangedSave.json();
+    expect(preserved.revision).toBe(upgraded.revision);
+    expect(preserved.input).toEqual(upgraded.input);
+
+    client.employees[0].name = "Pessoa sintética revisada";
+    const savedResponse = await page.request.post("/api/escalas", { headers: { origin }, data: request });
     expect(savedResponse.status()).toBe(200);
     const saved: EscalaWorkspace = await savedResponse.json();
     expect(saved.revision).toBe(upgraded.revision + 1);
+    expect(saved.input.employees[0].name).toBe(client.employees[0].name);
     expect(saved.input.employees[0].planningFuture).toEqual([boundary]);
     expect(saved.input.assignments).toEqual(upgraded.input.assignments);
     const reloaded: EscalaWorkspace = await (await page.request.get(`/api/escalas?id=${saved.id}`)).json();
+    expect(reloaded.revision).toBe(saved.revision);
     expect(reloaded.input).toEqual(saved.input);
   } finally {
     for (const id of [upgraded?.id, original.id].filter((id): id is string => Boolean(id))) {
