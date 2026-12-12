@@ -194,12 +194,15 @@ test("an external revision conflict preserves both the newer server content and 
     await expect(page.getByRole("alert", { name: "Rascunho recuperável", exact: true })).toBeVisible();
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("42");
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toBeDisabled();
-    const preserved = await page.evaluate(id => sessionStorage.getItem("perfectutilitares.escalas.draft:" + id), workspace.id);
+    const { context } = await (await page.request.get("/api/escalas/access/session")).json();
+    expect(context.recoveryScope).toMatch(/^[a-f0-9]{64}$/);
+    const storageKey = `perfectutilitares.escalas.draft:${context.recoveryScope}:${workspace.id}`;
+    const preserved = await page.evaluate(key => sessionStorage.getItem(key), storageKey);
     if (!preserved) throw new Error("The recoverable draft must exist before reloading");
     expect(JSON.parse(preserved).input.defaultWeeklyHours).toBe(40);
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
-    expect(await page.evaluate(id => sessionStorage.getItem("perfectutilitares.escalas.draft:" + id), workspace.id)).toBe(preserved);
+    expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBe(preserved);
     expect((await read(page, workspace.id)).input.branchName).toBe("Edição externa preservada");
   } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
 });

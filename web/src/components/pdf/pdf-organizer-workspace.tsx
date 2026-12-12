@@ -46,10 +46,12 @@ import {
   type MouseEvent,
 } from "react";
 import { useDropzone } from "react-dropzone";
-import { isAbortError, PdfWorkspaceError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
+import { isAbortError, PdfWorkspaceError } from "@/components/pdf/pdf-job-polling";
 import { PdfVisualCropEditor } from "@/components/pdf/pdf-visual-crop-editor";
 import { cropWorkspacePages } from "./pdf-organizer-crop";
-import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
+import { finishPdfEditingJob, savePdfEditingDraft } from "./pdf-editing-jobs";
+import { createEditorPersistenceQueue } from "./pdf-editor-persistence";
+import { PdfWorkspaceResetBoundary, type PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import {
   combinePageRotation,
   sourceMarginsToDisplay,
@@ -85,7 +87,10 @@ export function usePdfOrganizerWorkspaceController({
   const recoveryStarted = useRef(false);
   const processingAbort = useRef<AbortController | null>(null);
   const lifetime = useRef(new AbortController());
-  const manifestSave = useRef<Promise<void>>(Promise.resolve());
+  const manifestSave = useRef(createEditorPersistenceQueue());
+  const blockedDraft = useRef<string | null>(null);
+  const lastManifestAttempt = useRef<{ jobId: string; body: string } | null>(null);
+  const saveVersion = useRef(0);
   const past = useRef<WorkspacePage[][]>([]);
   const future = useRef<WorkspacePage[][]>([]);
   const lastSelectedIndex = useRef<number | null>(null);
@@ -96,9 +101,11 @@ export function usePdfOrganizerWorkspaceController({
   const [jobId, setJobId] = useState<string | null>(null);
   const [upload, setUpload] = useState<UploadState>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saveState, setSaveState] = useState<
-    "idle" | "saving" | "saved" | "error"
-  >("idle");
+  const [lastSave, setLastSave] = useState<{
+    jobId: string;
+    body: string;
+    status: "saving" | "saved" | "error";
+  } | null>(null);
   const [processing, setProcessing] = useState<ProcessingState>({
     status: "IDLE",
     progress: 0,
@@ -114,6 +121,18 @@ export function usePdfOrganizerWorkspaceController({
   const [cropPending, setCropPending] = useState(false);
   const [applyingCrop, setApplyingCrop] = useState(false);
   const [jpgOptions, setJpgOptions] = useState({ dpi: 200, quality: 90 });
+  const encodeManifest = useCallback((pagesToSave: WorkspacePage[]) => JSON.stringify({
+    ...(operation === "PDF_TO_JPG" ? { jpg: jpgOptions } : {}),
+    manifest: {
+      version: 1,
+      pages: pagesToSave.map(({ id, artifactId, sourcePage, rotation, crop }) => ({
+        id, artifactId, sourcePage, rotation, crop,
+      })),
+    },
+  }), [operation, jpgOptions]);
+  const currentManifest = useMemo(() => encodeManifest(pages), [encodeManifest, pages]);
+  const saveState = lastSave?.jobId === jobId && lastSave.body === currentManifest
+    ? lastSave.status : jobId && pages.length ? "pending" : "idle";
   const processingLocked =
     applyingCrop ||
     processing.status === "QUEUED" ||
@@ -263,7 +282,6 @@ export function usePdfOrganizerWorkspaceController({
         setJobId(body.job.id);
         setPages(recoveredPages);
         setSelectedIds(new Set());
-        setSaveState("saved");
         setProcessing({ outputs: [], progress: 0, status: "IDLE" });
       } catch (caught) {
         if (signal.aborted) return;
@@ -357,55 +375,44 @@ export function usePdfOrganizerWorkspaceController({
   }, [fileRejections]);
 
   const persistManifest = useCallback(async (pagesToSave = pages) => {
-    // Keep the final snapshot after any autosave already in flight.
-    const save = manifestSave.current.catch(() => undefined).then(async () => {
     if (!jobId || !pagesToSave.length) {
       throw new PdfWorkspaceError("Adicione ao menos uma página ao documento.");
     }
-    setSaveState("saving");
-    const response = await fetch(`/api/pdf/jobs/${jobId}`, {
-      method: "PATCH",
-      signal: lifetime.current.signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...(operation === "PDF_TO_JPG" ? { jpg: jpgOptions } : {}),
-        manifest: {
-          version: 1,
-          pages: pagesToSave.map((page) => ({
-            id: page.id,
-            artifactId: page.artifactId,
-            sourcePage: page.sourcePage,
-            rotation: page.rotation,
-            crop: page.crop,
-          })),
-        },
-      }),
-    });
-
-    if (!response.ok) {
-      const body = (await response.json()) as ApiError;
-      setSaveState("error");
-      throw new PdfWorkspaceError(
-        readApiError(body, "Não foi possível salvar a organização."),
-      );
+    const body = encodeManifest(pagesToSave);
+    const snapshot = { body, jobId };
+    lastManifestAttempt.current = snapshot;
+    const version = ++saveVersion.current;
+    const signal = lifetime.current.signal;
+    setLastSave({ ...snapshot, status: "saving" });
+    try {
+      await manifestSave.current(() => savePdfEditingDraft(jobId, body, signal));
+      if (!signal.aborted && version === saveVersion.current) {
+        setLastSave({ ...snapshot, status: "saved" });
+      }
+    } catch (caught) {
+      if (!signal.aborted && version === saveVersion.current) {
+        setLastSave({ ...snapshot, status: "error" });
+      }
+      throw caught;
     }
-
-    setSaveState("saved");
-    });
-    manifestSave.current = save;
-    return save;
-  }, [jobId, pages, operation, jpgOptions]);
+  }, [encodeManifest, jobId, pages]);
 
   useEffect(() => {
     if (!jobId || !pages.length || processingLocked) return;
 
     const timer = window.setTimeout(() => {
-      if (processingAbort.current || lifetime.current.signal.aborted) return;
+      if (processingAbort.current || lifetime.current.signal.aborted || blockedDraft.current === jobId) return;
+      if (lastManifestAttempt.current?.jobId === jobId && lastManifestAttempt.current.body === currentManifest) return;
       void persistManifest().catch(() => undefined);
     }, 700);
 
     return () => window.clearTimeout(timer);
-  }, [jobId, pages, persistManifest, processingLocked]);
+  }, [currentManifest, jobId, pages, persistManifest, processingLocked]);
+
+  function retrySave() {
+    if (!jobId || upload || processingAbort.current || processingLocked || blockedDraft.current === jobId) return;
+    void persistManifest().catch(() => undefined);
+  }
 
   function handleSelect(event: MouseEvent, id: string) {
     const index = pages.findIndex((page) => page.id === id);
@@ -546,61 +553,42 @@ export function usePdfOrganizerWorkspaceController({
   }
 
   async function finalizePdf() {
-    if (!jobId || !pages.length || processingLocked || upload) return;
+    if (!jobId || !pages.length || processingLocked || upload || processingAbort.current) return;
 
-    processingAbort.current?.abort();
     const controller = new AbortController();
     processingAbort.current = controller;
     setError(null);
     setProcessing({ status: "QUEUED", progress: 0, outputs: [] });
 
     try {
-      const finalPages = operation === "CROP" && cropPending
+      const prepareDraft = async () => {
+        const finalPages = operation === "CROP" && cropPending
         ? await cropWorkspacePages(pages,
             selectedIds.size ? selectedIds : new Set([pages[0].id]),
             cropMargins, documents.current)
         : pages;
-      if (operation === "CROP" && !finalPages.some((page) => page.crop)) {
-        throw new PdfWorkspaceError("Ajuste a área de recorte antes de salvar o PDF.");
-      }
-      if (controller.signal.aborted || lifetime.current.signal.aborted) return;
-      if (finalPages !== pages) {
-        commitPages(() => finalPages);
-        setCropPending(false);
-      }
-      await persistManifest(finalPages);
-      if (controller.signal.aborted) return;
-      const queueResponse = await fetch(`/api/pdf/jobs/${jobId}/queue`, {
-        method: "POST",
-        signal: controller.signal,
-      });
-      const queueBody = (await queueResponse.json()) as
-        { job: PdfJobResult } | ApiError;
-      if (controller.signal.aborted) return;
-
-      if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new PdfWorkspaceError(
-          readApiError(queueBody, "Não foi possível iniciar o processamento."),
-        );
-      }
-
-      setProcessing({
-        status:
-          queueBody.job.status === "SUCCEEDED"
-            ? "RUNNING"
-            : queueBody.job.status,
-        progress: queueBody.job.progress,
-        outputs: [],
-      });
-
-      const outputs = await pollPdfJob<
+        if (operation === "CROP" && !finalPages.some((page) => page.crop)) {
+          throw new PdfWorkspaceError("Ajuste a área de recorte antes de salvar o PDF.");
+        }
+        controller.signal.throwIfAborted();
+        if (finalPages !== pages) {
+          commitPages(() => finalPages);
+          setCropPending(false);
+        }
+        await persistManifest(finalPages);
+      };
+      const outputs = await finishPdfEditingJob<
         PdfJobResult["artifacts"][number],
         PdfOutput
       >({
         jobId,
         signal: controller.signal,
+        prepareDraft,
+        onCanWriteDraft(canWrite) {
+          blockedDraft.current = canWrite ? null : jobId;
+        },
         isOutput: (artifact): artifact is PdfOutput =>
-          artifact.kind === "OUTPUT",
+          artifact?.kind === "OUTPUT" && typeof artifact.id === "string" && artifact.id.length > 0,
         onConnectionIssue(message) {
           setError(
             (current) =>
@@ -630,6 +618,7 @@ export function usePdfOrganizerWorkspaceController({
         outputs.length > 1
           ? `/api/pdf/jobs/${jobId}/outputs/zip`
           : `/api/pdf/jobs/${jobId}/outputs/${firstOutput.id}`;
+      controller.signal.throwIfAborted();
       triggerDownload(downloadUrl);
     } catch (caught) {
       if (isAbortError(caught) || controller.signal.aborted) return;
@@ -661,13 +650,27 @@ export function usePdfOrganizerWorkspaceController({
     setCropPending(true);
   }
 
-    return { jpgOptions, setJpgOptions, Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPending, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, open, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins: updateCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload };
+    return { jpgOptions, setJpgOptions, Archive, ArrowLeft, Check, Copy, Crop, DndContext, Download, DragOverlay, GripVertical, Link, Loader2, PdfVisualCropEditor, Redo2, RotateCw, Save, SortableContext, SortablePage, Trash2, Undo2, Upload, X, activePage, applyCrop, closestCenter, copy, cropMargins, cropPending, cropPreviewPage, documents, duplicate, error, finalizePdf, future, getInputProps, getRootProps, open, handleDragEnd, handleDragStart, handleSelect, historyVersion, isDragActive, jobId, menuPageId, movePage, operation, pages, past, processing, processingLocked, rectSortingStrategy, redo, remove, retrySave, rotate, saveState, selected, selectedIds, sensors, setActiveId, setCropMargins: updateCropMargins, setError, setMenuPageId, setSelectedIds, undo, upload };
 }
 
-function OrganizerContent(props: Parameters<typeof usePdfOrganizerWorkspaceController>[0]) {
-  return <PdfOrganizerWorkspaceView model={usePdfOrganizerWorkspaceController(props)} />;
+function OrganizerContent({
+  reportActivity,
+  ...props
+}: Parameters<typeof usePdfOrganizerWorkspaceController>[0] & {
+  reportActivity: PdfWorkspaceActivityReporter;
+}) {
+  const model = usePdfOrganizerWorkspaceController(props);
+  const hasWork = Boolean(model.jobId || model.upload || model.pages.length);
+  const processing = Boolean(model.upload || model.saveState === "saving" ||
+    (model.processingLocked && model.processing.status !== "SUCCEEDED"));
+  useEffect(() => reportActivity({ hasWork, processing }), [hasWork, processing, reportActivity]);
+  return <PdfOrganizerWorkspaceView model={model} />;
 }
 
 export function PdfOrganizerWorkspace(props: Parameters<typeof usePdfOrganizerWorkspaceController>[0]) {
-  return <PdfWorkspaceResetBoundary><OrganizerContent {...props} /></PdfWorkspaceResetBoundary>;
+  return (
+    <PdfWorkspaceResetBoundary>
+      {({ reportActivity }, key) => <OrganizerContent key={key} {...props} reportActivity={reportActivity} />}
+    </PdfWorkspaceResetBoundary>
+  );
 }

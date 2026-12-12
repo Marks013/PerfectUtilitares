@@ -228,7 +228,7 @@
 
 .pdf-page-card__footer small {
   flex: 0 0 auto;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
   font-size: 0.64rem;
   font-weight: 850;
 }
@@ -340,7 +340,7 @@
   height: 4rem;
   border-radius: 8px;
   background: color-mix(in srgb, var(--app-teal) 14%, var(--app-surface));
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-empty-workspace h2 {

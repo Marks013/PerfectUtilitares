@@ -18,6 +18,7 @@ import { useDropzone } from "react-dropzone";
 import { getPdfInputFileLimit } from "@/lib/pdf/constants";
 import { PdfJobUnavailableError, PdfOutputMissingError, PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
+import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
 type OfficeOperation =
@@ -27,7 +28,17 @@ type OfficeOperation =
   | "EXCEL_TO_PDF";
 
 export function PdfOfficeConvertWorkspace(props: { operation: OfficeOperation }) {
-  return <PdfWorkspaceResetBoundary><PdfOfficeConvertWorkspaceSession {...props} /></PdfWorkspaceResetBoundary>;
+  return (
+    <PdfWorkspaceResetBoundary>
+      {({ reportActivity }, key) => (
+        <PdfOfficeConvertWorkspaceSession
+          key={key}
+          {...props}
+          reportActivity={reportActivity}
+        />
+      )}
+    </PdfWorkspaceResetBoundary>
+  );
 }
 type ApiError = { error?: { message?: string } };
 type OutputArtifact = {
@@ -216,8 +227,10 @@ function uploadFile({
 
 function PdfOfficeConvertWorkspaceSession({
   operation,
+  reportActivity,
 }: {
   operation: OfficeOperation;
+  reportActivity: PdfWorkspaceActivityReporter;
 }) {
   const processingAbort = useRef<AbortController | null>(null);
   const resumableJob = useRef<string | null>(null);
@@ -237,6 +250,13 @@ function PdfOfficeConvertWorkspaceSession({
   const locked =
     phase === "UPLOADING" || phase === "QUEUED" || phase === "RUNNING";
   const protectFiles = locked || phase === "PAUSED";
+
+  useEffect(() => {
+    reportActivity({
+      hasWork: Boolean(files.length || jobId || outputs.length),
+      processing: locked || phase === "PAUSED",
+    });
+  }, [files.length, jobId, locked, outputs.length, phase, reportActivity]);
 
   const clearJob = useCallback(() => {
     resumableJob.current = null;

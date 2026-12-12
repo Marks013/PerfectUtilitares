@@ -45,7 +45,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
             </div>
             <button
               type="button"
-              onClick={() => void loadConfiguration()}
+              onClick={() => void loadConfiguration(model.savedReloadPending)}
               disabled={saving}
               className={styles.secondaryAction}
             >
@@ -54,6 +54,16 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
             </button>
           </div>
         </header>
+
+        {model.savedReloadPending ? (
+          <p
+            role="alert"
+            className="app-radius-md border app-border app-bg-warning-soft p-3 text-sm app-text"
+          >
+            Configurações salvas, mas não foi possível atualizar a tela.
+            Use Recarregar para consultar os valores sem salvar novamente.
+          </p>
+        ) : null}
 
         <UnimedNoticeToast
           notice={
@@ -636,7 +646,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           <button
             type="button"
             onClick={() => void saveConfiguration()}
-            disabled={saving}
+            disabled={saving || model.savedReloadPending}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-6 py-3 text-sm font-black text-[color:var(--app-action-text)] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
           >
             {saving ? (

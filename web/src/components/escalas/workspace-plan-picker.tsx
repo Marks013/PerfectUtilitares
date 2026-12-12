@@ -10,7 +10,7 @@ import styles from "./escalas.module.css";
 
 type PeriodAction = "open" | "create";
 type PickerModel = Pick<ReturnType<typeof useEscalasWorkspace>,
-  "busy" | "error" | "createMonth" | "dirty" | "recovery" | "generated" | "conflict" | "pendingOpen"
+  "indexFailed" | "retryIndex" | "busy" | "error" | "createMonth" | "dirty" | "recovery" | "generated" | "conflict" | "pendingOpen"
   | "saveState" | "canEdit" | "saveAndOpen" | "open" | "setPendingOpen">;
 
 export function WorkspacePlanPicker({ model, plans, currentId, picker, show, canClose, canCreate, canSaveDraft, unrestricted,
@@ -57,6 +57,7 @@ export function WorkspacePlanPicker({ model, plans, currentId, picker, show, can
         ? <PlanSelector plans={plans} selectedId={currentId} disabled={Boolean(busy || pendingId)}
           onSelect={id => { onRequest(id); model.open(id); }} showSummary={!currentId} />
         : <p className={styles.muted}>{busy ? "Carregando planejamentos…" : model.error ? "Não foi possível carregar os planejamentos. Confira a orientação abaixo." : "Nenhum planejamento disponível para este acesso."}</p>)}
+    {model.indexFailed && !busy && <button type="button" className={buttonClass} onClick={model.retryIndex}>Carregar planejamentos novamente</button>}
     {pendingId && <section className={styles.feedback} data-tone="warning" aria-labelledby="escala-switch-title">
       <h3 id="escala-switch-title" ref={switchTitle} tabIndex={-1} className={`${styles.sectionTitle} ${styles.feedbackFocus}`}>Confirme a troca de planejamento</h3>
       {destination ? <p><strong>Destino</strong> · Filial {destination.input.branchCode} · {destination.input.branchName} · {planPeriod(destination).label} · revisão {destination.revision}</p>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DraftSaveQueue, parseSavedWorkspace, sameDraft, type SaveState } from "./draft-persistence";
 import { isCurrentRosterChange } from "./roster-model";
-import { clearRecovery, readRecovery, saveRecovery, type RecoverableDraft } from "./draft-recovery";
+import { recoveryFor, type RecoverableDraft } from "./draft-recovery";
 import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
 import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
 import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational-input-policy";
@@ -13,6 +13,7 @@ import { EscalaRequestError, generationBlockReason, generationSuccessNotice, inv
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
+import { loadWorkspaceIndex } from "./workspace-index";
 import { pendingNavigation, sameWorkspacePeriod, type WorkspacePeriod } from "./workspace-navigation";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { workspaceImportAction } from "./workspace-import-action";
@@ -27,7 +28,11 @@ export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status
 
 export function useEscalasWorkspace() {
   const access = useEscalaClientAccess();
+  // OperationalAccess remounts the workspace on every change of identity.
+  const [{ readRecovery, saveRecovery, clearRecovery }] = useState(() => recoveryFor(access?.recoveryScope));
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [indexFailed, setIndexFailed] = useState(false);
+  const [deferredRecovery, setDeferredRecovery] = useState(false);
   const [canCreate, setCanCreate] = useState(false);
   const [workspace, setWorkspace] = useState<EscalaWorkspace | null>(null);
   const [input, setInput] = useState<EscalaInput | null>(null);
@@ -99,7 +104,7 @@ export function useEscalasWorkspace() {
       });
     }, 850);
     return () => { clearTimeout(timer); clearTimeout(recoveryTimer); };
-  }, [access, dirty, input, workspace, saveState, recovery, sessionLocked, saveQueue, busy]);
+  }, [access, dirty, input, workspace, saveState, recovery, sessionLocked, saveQueue, busy, saveRecovery]);
 
   useEffect(() => {
     const preserve = (event: BeforeUnloadEvent) => {
@@ -109,7 +114,7 @@ export function useEscalasWorkspace() {
     };
     window.addEventListener("beforeunload", preserve);
     return () => window.removeEventListener("beforeunload", preserve);
-  }, []);
+  }, [saveRecovery]);
 
   async function flushDraft() {
     if (latestDirty.current && (!latestWorkspace.current?.canEdit || !latestInput.current
@@ -123,11 +128,22 @@ export function useEscalasWorkspace() {
 
   const refreshIndex = useCallback(async (signal: AbortSignal) => {
     const version = ++indexVersion.current;
-    const result = await requestWorkspaceJson<{ workspaces: WorkspaceSummary[]; canCreate: boolean }>("/api/escalas", { signal });
-    if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
-    setWorkspaces(result.workspaces);
-    setCanCreate(result.canCreate);
-    return result.workspaces;
+    try {
+      const result = await loadWorkspaceIndex(signal);
+      if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
+      setIndexFailed(false);
+      setWorkspaces(result.workspaces);
+      setCanCreate(result.canCreate);
+      return result.workspaces;
+    } catch (cause) {
+      if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
+      if (cause instanceof EscalaRequestError && (cause.status === 401 || cause.status === 403)) {
+        setCanCreate(false);
+        setWorkspaces([]);
+        window.dispatchEvent(new Event("escalas:unlock-required"));
+      } else setIndexFailed(true);
+      throw cause;
+    }
   }, []);
 
   useEffect(() => {
@@ -153,7 +169,7 @@ export function useEscalasWorkspace() {
       window.removeEventListener("pagehide", stopGeneration);
       stopGeneration();
     };
-  }, [refreshIndex]);
+  }, [refreshIndex, saveRecovery]);
 
   const acceptWorkspace = useCallback((value: EscalaWorkspace, preserveOutdated = false) => {
     const next = parseSavedWorkspace(value);
@@ -164,7 +180,10 @@ export function useEscalasWorkspace() {
     setError("");
     latestWorkspace.current = next; latestInput.current = next.input; latestDirty.current = false;
     saveQueue.select(next);
-    const recoverable = readRecovery(next);
+    const ownCopy = readRecovery(next);
+    const recoverable = next.status === "DRAFT" && next.canEdit && !next.workforce?.needsSync &&
+      canDisplayEscalaAction(latestAccess.current, "workspace.save", next.input.branchCode) ? ownCopy : null;
+    setDeferredRecovery(Boolean(ownCopy && !recoverable));
     unresolvedRecovery.current = recoverable; setRecovery(recoverable);
     setWorkspace(next);
     setInput(next.input);
@@ -175,7 +194,7 @@ export function useEscalasWorkspace() {
     generatedReference.current = null;
     setGenerated(null);
     setWorkspaces((previous) => [next, ...previous.filter((item) => item.id !== next.id)]);
-  }, [saveQueue]);
+  }, [saveQueue, readRecovery]);
 
   const run = useCallback(
     async (
@@ -412,7 +431,8 @@ export function useEscalasWorkspace() {
   }
 
   function recoverDraft() {
-    if (!recovery || !workspace?.canEdit || working.current) return;
+    if (!recovery || !workspace?.canEdit || workspace.status !== "DRAFT" || workspace.workforce?.needsSync
+      || working.current || accessLocked.current || !canDisplayEscalaAction(latestAccess.current, "workspace.save", workspace.input.branchCode)) return;
     saveQueue.select(workspace);
     const draft = recovery.input;
     saveQueue.edit(draft);
@@ -652,6 +672,9 @@ export function useEscalasWorkspace() {
     localBackup,
     saveAndOpen,
     isCurrentRevision: (saved: EscalaWorkspace) => latestWorkspace.current?.id === saved.id && latestWorkspace.current.revision === saved.revision && !latestDirty.current && Boolean(latestInput.current && sameDraft(latestInput.current, saved.input)),
+    deferredRecovery,
+    indexFailed,
+    retryIndex: () => { if (indexFailed) void run("Listar planejamentos", async signal => { await refreshIndex(signal); }); },
     recovery,
     recoverDraft,
     ignoreRecovery,

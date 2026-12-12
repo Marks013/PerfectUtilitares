@@ -25,6 +25,16 @@ async function upload(page: Page, buffer: Buffer, name = "documento.pdf") {
   await expect(page.getByRole("region", { name: "Páginas do documento" })).toBeVisible({ timeout: 60_000 });
 }
 
+async function clearWorkspace(page: Page, accept: boolean) {
+  const dialogPromise = page.waitForEvent("dialog");
+  const clickPromise = page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  const dialog = await dialogPromise;
+  expect(dialog.message()).toContain("sairão desta tela");
+  if (accept) await dialog.accept();
+  else await dialog.dismiss();
+  await clickPromise;
+}
+
 test("crop saves the visible adjustment without a separate Apply click", async ({ page }) => {
   const input = await inputPdf();
   const source = await PDFDocument.load(input);
@@ -57,7 +67,9 @@ test("long PDF names process and a completed workspace can be cleared and reused
   expect(download.suggestedFilename().length).toBeLessThanOrEqual(180);
   expect(download.suggestedFilename()).toMatch(/\.pdf$/i);
   expect(download.suggestedFilename()).toContain("100% %20");
-  await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  await clearWorkspace(page, false);
+  await expect(page.getByText("PDF pronto", { exact: true })).toBeVisible();
+  await clearWorkspace(page, true);
   await expect(page.getByText("Adicione o PDF que será recortado", { exact: true })).toBeVisible();
   await expect(page.getByText("PDF pronto", { exact: true })).toHaveCount(0);
   await upload(page, await inputPdf(), "novo.pdf");
@@ -75,7 +87,7 @@ test("crop explains a missing adjustment instead of returning the original", asy
   await page.getByRole("button", { name: "Salvar PDF recortado", exact: true }).click();
   await expect(page.locator(".pdf-workspace").getByRole("alert")).toContainText("Ajuste a área de recorte antes de salvar o PDF.");
   expect(queueCalls).toBe(0);
-  await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  await clearWorkspace(page, true);
   await expect(page.locator(".pdf-workspace").getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Adicione o PDF que será recortado", { exact: true })).toBeVisible();
 });

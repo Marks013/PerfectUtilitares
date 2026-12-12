@@ -1,7 +1,7 @@
 import { buffer } from "node:stream/consumers";
 import { unzipSync } from "fflate";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { expect, test } from "./fixtures";
+import { expect, test, type Page } from "./fixtures";
 import { PDFDocument } from "pdf-lib";
 import { loginAsAdmin } from "./admin-session";
 import { officeFile, officeFixtureText, officeFormats } from "./office-synthetic-fixture";
@@ -28,6 +28,16 @@ async function firstPageText(bytes: Uint8Array) {
   } finally {
     await task.destroy();
   }
+}
+
+async function clearWorkspace(page: Page, accept: boolean) {
+  const dialogPromise = page.waitForEvent("dialog");
+  const clickPromise = page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  const dialog = await dialogPromise;
+  expect(dialog.message()).toContain("sairão desta tela");
+  if (accept) await dialog.accept();
+  else await dialog.dismiss();
+  await clickPromise;
 }
 
 for (const format of officeFormats) {
@@ -119,7 +129,9 @@ for (const format of ["Word", "Excel"] as const) {
     await input.setInputFiles(await Promise.all(Array.from({ length: 5 }, (_, index) => pdfFile(`extra-${index}.pdf`))));
     await expect(page.locator(".pdf-workspace").getByRole("alert")).toHaveText("Selecione no máximo 5 arquivos por conversão.");
     await expect(page.locator(".pdf-convert-files article")).toHaveCount(1);
-    await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+    await clearWorkspace(page, false);
+    await expect(page.getByText("primeiro.pdf", { exact: true })).toBeVisible();
+    await clearWorkspace(page, true);
     await expect(page.getByText("primeiro.pdf", { exact: true })).toHaveCount(0);
     await expect(convert).toBeDisabled();
     expect(await input.inputValue()).toBe("");
@@ -146,7 +158,9 @@ test("PDF para JPG: salva resolução e qualidade e restaura o padrão ao limpar
   expect(stored.status()).toBe(200);
   const payload = await stored.json();
   expect(payload.job.options.jpg).toEqual({ dpi: 300, quality: 95 });
-  await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  await clearWorkspace(page, false);
+  await expect(resolution).toHaveValue("300");
+  await clearWorkspace(page, true);
   await expect(resolution).toHaveValue("200");
   await expect(quality).toHaveValue("90");
 });

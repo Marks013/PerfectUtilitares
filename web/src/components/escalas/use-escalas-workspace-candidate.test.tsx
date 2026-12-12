@@ -115,7 +115,7 @@ function generations() { return calls.filter(body => body.action === "GENERATE")
 
 beforeEach(async () => {
   hooks.slots = []; hooks.deps = []; hooks.cleanup = []; hooks.effects = []; hooks.cursor = 0; hooks.changed = false;
-  access = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+  access = { channel: "ACCOUNT", recoveryScope: "a".repeat(64), roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-14T10:00:00Z"));
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("sessionStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() });
@@ -347,6 +347,38 @@ it("flushes local changes before opening a different draft and discards an aband
       ["START_GENERATION", "plan-08", 3], ["GENERATE", "plan-08", 3],
     ]);
     expect(current.generated?.candidateReceipt).toMatchObject({ workspaceId: "plan-08", revision: 3 });
+});
+
+describe("workspace list and protected local drafts", () => {
+  it("retries only the index after an invalid list without losing existing plans", async () => {
+    const before = current.workspaces;
+    indexPlans = [null as unknown as EscalaWorkspace];
+    await remountAccessScope();
+    expect(current.indexFailed).toBe(true);
+    expect(current.workspaces).toEqual([]);
+    indexPlans = null;
+    current.retryIndex(); await settle();
+    expect(current.indexFailed).toBe(false);
+    expect(current.workspaces).toHaveLength(before.length);
+    expect(calls).toEqual([]);
+  });
+
+  it("keeps local recovery out of read-only workspaces, even if there is a copy in this tab", async () => {
+    const plan = sources.get("plan-08");
+    if (!plan) throw new Error("Missing test workspace");
+    plan.status = "PUBLISHED";
+    plan.canEdit = false;
+    vi.mocked(sessionStorage.getItem).mockReturnValue(JSON.stringify({
+      input: { ...plan.input, branchName: "Cópia local" }, baseRevision: 1, savedAt: Date.now(),
+    }));
+    await open();
+    expect(current.deferredRecovery).toBe(true);
+    expect(current.recovery).toBeNull();
+    current.recoverDraft(); await settle();
+    expect(current.input?.branchName).toBe(plan.input.branchName);
+    expect(current.dirty).toBe(false);
+    expect(sessionStorage.removeItem).not.toHaveBeenCalled();
+  });
 });
 
 describe("scoped preview and independent application authority", () => {

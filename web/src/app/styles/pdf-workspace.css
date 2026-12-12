@@ -43,7 +43,7 @@
 
 .pdf-eyebrow {
   margin: 0;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
   font-size: 0.72rem;
   font-weight: 900;
   letter-spacing: 0.08em;
@@ -109,7 +109,7 @@ a.pdf-tool-item:hover {
   height: 2.2rem;
   border-radius: 7px;
   background: color-mix(in srgb, var(--app-teal) 16%, var(--app-surface));
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-tool-item strong,
@@ -282,8 +282,34 @@ a.pdf-tool-item:hover {
 .pdf-icon-button {
   display: inline-grid;
   place-items: center;
-  width: 2.4rem;
+  flex: none;
+  width: 2.75rem;
   padding: 0;
+}
+
+.pdf-workspace__title > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pdf-secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  color: var(--app-fg);
+  background: var(--app-surface);
+  font-weight: 650;
+  font-size: 0.875rem;
+}
+
+.pdf-secondary-button:hover:not(:disabled) {
+  border-color: var(--app-action-blue);
+  background: var(--app-surface-strong);
 }
 
 .pdf-workspace__toolbar button:hover:not(:disabled),
@@ -328,12 +354,12 @@ a.pdf-tool-item:hover {
 }
 
 .pdf-dropzone strong {
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-dropzone small {
   flex-basis: 100%;
-  color: var(--app-subtle);
+  color: var(--app-muted);
   text-align: center;
 }
 
@@ -440,7 +466,7 @@ a.pdf-tool-item:hover {
 }
 
 .pdf-processing-panel > b {
-  color: var(--app-teal);
+  color: var(--app-action-blue);
   font-size: 0.8rem;
 }
 

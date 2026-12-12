@@ -177,8 +177,9 @@ export async function saveUnimedConfiguration(
           }),
           tx.unimedAddonPriceVersion.findMany({
             where: { tenantId, validFrom: { gt: validFrom } },
-            select: { code: true, validFrom: true },
+            select: { validFrom: true },
             orderBy: { validFrom: "asc" },
+            take: 1,
           }),
           tx.unimedBillingSetting.findFirst({
             where: { tenantId, validFrom: { gt: validFrom } },
@@ -198,12 +199,15 @@ export async function saveUnimedConfiguration(
           nextPlanValidFrom.set(key, version.validFrom);
         }
       }
-      const nextAddonValidFrom = new Map<string, Date>();
-      for (const version of futureAddonPrices) {
-        if (!nextAddonValidFrom.has(version.code)) {
-          nextAddonValidFrom.set(version.code, version.validFrom);
-        }
-      }
+      const futureAddonStart = futureAddonPrices[0]?.validFrom;
+      const futureConfigurationStart = nextBilling?.validFrom;
+      // The next complete configuration also supersedes a renamed add-on.
+      const nextAddonPeriod =
+        futureAddonStart &&
+        (!futureConfigurationStart ||
+          futureAddonStart < futureConfigurationStart)
+          ? futureAddonStart
+          : futureConfigurationStart;
 
       await tx.unimedPlanPriceVersion.updateMany({
         where: {
@@ -259,8 +263,16 @@ export async function saveUnimedConfiguration(
         },
         data: { validTo },
       });
+      const addonCodes = input.addonPrices.map(({ code }) => code);
+      await tx.unimedAddonPriceVersion.deleteMany({
+        where: {
+          tenantId,
+          validFrom,
+          ...(addonCodes.length > 0 ? { code: { notIn: addonCodes } } : {}),
+        },
+      });
+      const addonValidTo = validToBefore(nextAddonPeriod);
       for (const addon of input.addonPrices) {
-        const addonValidTo = validToBefore(nextAddonValidFrom.get(addon.code));
         await tx.unimedAddonPriceVersion.upsert({
           where: {
             tenantId_code_validFrom: {

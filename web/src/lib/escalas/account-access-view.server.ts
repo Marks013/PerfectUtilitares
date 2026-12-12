@@ -1,3 +1,4 @@
+import { recoveryScope } from "./recovery-scope.server";
 import type { AppSession } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import type { EscalaClientAccess } from "./access-view";
@@ -10,7 +11,7 @@ export async function getEscalaAccountClientAccess(session: AppSession | null): 
   if (!user?.id || user.status !== "ACTIVE" || !user.tenantId?.trim()) return null;
   const tenantId = user.tenantId;
   if (user.role === "ADMIN") {
-    return { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+    return { channel: "ACCOUNT", recoveryScope: recoveryScope("ACCOUNT", tenantId, user.id), roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
   }
   if (user.role !== "OPERATOR") return null;
   const accessPolicy = await prisma.escalaModuleAccessPolicy.findUnique({ where: { tenantId }, select: { mode: true } });
@@ -26,5 +27,5 @@ export async function getEscalaAccountClientAccess(session: AppSession | null): 
     const capabilities = ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission({ principal, tenantId, branchCode: code, mode: accessPolicy?.mode ?? "ADMIN_ONLY" }, capability).allowed);
     return capabilities.length ? [{ code, label: `Filial ${code}`, capabilities }] : [];
   });
-  return { channel: "ACCOUNT", roleLabel: "Operador", administrator: false, allBranches: false, branches };
+  return { channel: "ACCOUNT", recoveryScope: recoveryScope("ACCOUNT", tenantId, user.id), roleLabel: "Operador", administrator: false, allBranches: false, branches };
 }

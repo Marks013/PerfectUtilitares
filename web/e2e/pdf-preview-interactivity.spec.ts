@@ -38,7 +38,10 @@ async function mockPdfJobs(page: Page, files: Awaited<ReturnType<typeof makePdf>
       : route.fulfill({ status: 404 });
   });
   await page.route("**/api/pdf/jobs/preview-test", (route) =>
-    route.fulfill({ json: { job: { id: "preview-test" } } }));
+    route.fulfill({ json: { job: {
+      id: "preview-test", status: "DRAFT", progress: 0, artifacts: [],
+      options: route.request().method() === "PATCH" ? route.request().postDataJSON() : undefined,
+    } } }));
   return inputDownloads;
 }
 

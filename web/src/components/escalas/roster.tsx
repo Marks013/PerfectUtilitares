@@ -5,6 +5,7 @@ import { hasFpre136FortyHourWeek } from "@/lib/escalas/fpre136-schedule";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useRosterKeyboard } from "./roster-keyboard";
 import styles from "./escalas.module.css";
 import filtersStyles from "./planning-controls.module.css";
 import { dateRange, dayOfWeek, escalaDuration, operationalDates } from "@/lib/escalas/dates";
@@ -152,6 +153,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   const rosterElement = useRef<HTMLElement>(null);
   const rosterHeading = useRef<HTMLHeadingElement>(null);
   const pageIndicator = useRef<HTMLSpanElement>(null);
+  const calendar = useRosterKeyboard();
   const searchInput = useRef<HTMLInputElement>(null);
   const editorOrigin = useRef<HTMLButtonElement | null>(null);
   const bulkWorkToggle = useRef<HTMLButtonElement>(null);
@@ -353,6 +355,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   return <section ref={rosterElement} className={`${panelClass} ${styles.roster}`} aria-label={mode === "hours" ? "Tabela de horários da filial" : "Grade mensal da filial"}>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 ref={rosterHeading} id="escala-roster-title" tabIndex={-1} className={`${styles.areaTitle} ${styles.feedbackFocus}`}>{mode === "hours" ? "Horários" : mode === "rest" ? "Folgas" : hoursOnly ? "Escala de horários" : "Escala de folgas e horários"}</h2>
+      {view !== "hours" && displayed.length > 0 && <button type="button" className={buttonClass} onClick={calendar.focusCalendar}>Ir aos dias da grade</button>}
       {canEditRosterDays && <button type="button" className={buttonClass} disabled={!canUndo} onClick={() => {
         if (!undo || !isCurrentRosterChange(undo.applied, input)) return;
         if (onUndo) { void onUndo(undo.previous, undo.applied).then(restored => { if (restored) { setUndo(null); setSelected(null); setNotice("Última alteração desfeita e salva. A proposta anterior foi restaurada."); } }); return; }
@@ -463,7 +466,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       <button type="button" className={buttonClass} disabled={currentPage + 1 === pages} onClick={() => changePage(currentPage + 1)}>Próxima</button>
     </nav>}
     {view !== "hours" && displayed.length > 0 && <><h3 className={styles.sectionTitle}>Escala de folgas</h3>
-    <section className={styles.rosterScroll}
+    <p className={styles.muted}>Na grade, use as setas para mudar de dia ou pessoa e Enter para abrir o dia.</p>
+    <section ref={calendar.ref} className={styles.rosterScroll}
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The monthly table must remain keyboard-scrollable in read-only mode.
       tabIndex={0} aria-label="Grade mensal da equipe, com rolagem horizontal e vertical">
       <table className={styles.rosterTable}>
@@ -486,8 +490,9 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
             <tr key={employee.id}>
               <th scope="row" className={styles.nameCell}>
                 <span className={styles.personIdentity} title={employee.name}>{employee.registration} - {employee.name}</span>
+                <details className={styles.rosterFacts}><summary aria-label={`Horários e opções de ${employee.name}`}>Horários e opções</summary>
+                <strong className="block whitespace-normal">{employee.name}</strong>
                 <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.role}</span>
-                <details className={styles.rosterFacts}><summary>Consultar horários na escala</summary>
                 <span className="block text-xs font-normal text-[color:var(--app-muted)]">{employee.scheduleMode === "UNTIMED" || employee.scheduleMode === "MISSING" ? "Folgas planejadas · sem horário fixo" : hasFpre136FortyHourWeek(employee) ? "40h por semana · 8h por dia" : employee.simulationDailyMinutes !== undefined ? clock(employee.simulationDailyMinutes) + " por dia · horário reduzido mantido" : employee.weeklyHours + "h por semana"}</span>
                 <p className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.length && (scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 ? "Varia no mês; consulte os horários" : scheduleByEmployee.get(employee.id)?.proposedSchedule}</p>
                 {(scheduleByEmployee.get(employee.id)?.proposedVariants.length ?? 0) > 1 && <details className="font-normal"><summary className="min-h-8 cursor-pointer py-1 text-xs">Ver variação dos horários</summary><ul className="max-w-64 whitespace-normal text-xs">{scheduleByEmployee.get(employee.id)?.proposedVariants.map((variant) => <li key={variant.shiftId}>{variant.code} · {variant.schedule} · dias {variant.dates.map((date) => date.slice(8)).join(", ")}</li>)}</ul></details>}
@@ -496,13 +501,13 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                   {!!summary.holidayOffDays && <span className="block">{summary.offDays - summary.holidayOffDays} comuns · {summary.holidayOffDays} em feriado</span>}
                 </span>}
                 {employee.planningEnabled === false && <span className="block text-xs font-normal text-[color:var(--app-coral)]">Não incluído · {employee.planningExclusionReason || "Conferência necessária"}</span>}
-                </details>
                 {scheduleAction(employee)}
                 {canConsultVacation && <button type="button" className={styles.vacationAction} aria-haspopup="dialog"
                   aria-label={`Consultar início de férias de ${employee.name}`}
                   onClick={event => { vacationOrigin.current = event.currentTarget; setVacationEmployeeId(employee.id); }}>
                   Consultar início de férias
                 </button>}
+                </details>
               </th>
               {restDates.map((date) => {
                 const assignment = assignments.get(`${employee.id}:${date}`);
@@ -535,7 +540,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const colors = rosterCellColors(holiday && !approvedHolidayRest ? "FE" : label.code, approvedHolidayRest);
                 return <td key={date} className={styles.dayCell}>
                   {employee.planningEnabled === false || inactive || training || assignment?.kind === "HOLIDAY" && !holiday && !holidayRest ? <span className={styles.inactiveCell} style={colors} title={label.description}><span aria-hidden="true">{code}</span><span className="sr-only">{employee.name}, {displayDate(date)}: {label.description}</span></span>
-                    : <button type="button" disabled={unavailableInBulk} onClick={event => {
+                    : <button type="button" data-roster-day={date} tabIndex={-1} onKeyDown={calendar.move}
+                      onFocus={event => calendar.select(event.currentTarget)} disabled={unavailableInBulk} onClick={event => {
                       if (bulk) toggleBulkDay(employee, date, assignment);
                       else openEditor({ employeeId: employee.id, date }, event.currentTarget);
                     }}

@@ -60,6 +60,7 @@ export * from "./pdf-compress-workspace-model";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
 import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
+import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 
 async function mapClientWithConcurrency<T, R>(
   items: readonly T[],
@@ -498,10 +499,27 @@ export function usePdfCompressWorkspaceController() {
     return { Archive, ArrowLeft, ChevronDown, COLOR_OPTIONS, Check, Download, FileSearch, FileText, Gauge, Link, Loader2, METHOD_OPTIONS, Minimize2, Palette, Printer, QUALITY_OPTIONS, ScanLine, ShieldCheck, SlidersHorizontal, Sparkles, Upload, X, analyses, analysisProgress, analysisSummary, analyzing, applyDocumentRecommendation, applyPreset, busy, error, files, formatBytes, getColorModeLabel, getContentKindLabel, getDetectedDpiLabel, getFileKey, getInputProps, getRootProps, inputBytes, isDragActive, jobId, outputBytes, outputs, processFiles, removeFile, savedPercent, setError, setWarning, settings, updateSettings, warning, work };
 }
 
-function PdfCompressWorkspaceSession() {
-  return <PdfCompressWorkspaceView model={usePdfCompressWorkspaceController()} />;
+function PdfCompressWorkspaceSession({
+  reportActivity,
+}: {
+  reportActivity: PdfWorkspaceActivityReporter;
+}) {
+  const model = usePdfCompressWorkspaceController();
+  useEffect(() => {
+    reportActivity({
+      hasWork: Boolean(model.files.length || model.outputs.length || model.jobId),
+      processing: model.busy,
+    });
+  }, [model.busy, model.files.length, model.jobId, model.outputs.length, reportActivity]);
+  return <PdfCompressWorkspaceView model={model} />;
 }
 
 export function PdfCompressWorkspace() {
-  return <PdfWorkspaceResetBoundary><PdfCompressWorkspaceSession /></PdfWorkspaceResetBoundary>;
+  return (
+    <PdfWorkspaceResetBoundary>
+      {({ reportActivity }, key) => (
+        <PdfCompressWorkspaceSession key={key} reportActivity={reportActivity} />
+      )}
+    </PdfWorkspaceResetBoundary>
+  );
 }

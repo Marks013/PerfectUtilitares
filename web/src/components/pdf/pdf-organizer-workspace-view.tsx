@@ -348,8 +348,13 @@ export function PdfOrganizerWorkspaceView({ model }: { model: Model }) {
               Alterações salvas
             </>
           ) : null}
-          {saveState === "error" ? "Falha ao salvar" : null}
+          {saveState === "error" || saveState === "pending" ? "Alterações não salvas" : null}
         </div>
+        {saveState === "error" && !processingLocked ? (
+          <button type="button" className="pdf-secondary-button" disabled={Boolean(upload)} onClick={model.retrySave}>
+            Tentar salvar novamente
+          </button>
+        ) : null}
         <button
           type="button"
           className="pdf-primary-button pdf-organizer__finish"

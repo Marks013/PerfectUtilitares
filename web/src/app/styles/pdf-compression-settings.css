@@ -61,7 +61,7 @@
   min-width: 0;
   align-items: center;
   gap: 0.4rem;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-quality-control label[data-active="true"] {
@@ -106,7 +106,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--app-teal) 10%, transparent);
   padding: 0.28rem 0.55rem;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
   font-size: 0.66rem;
   font-weight: 850;
 }
@@ -143,7 +143,7 @@
   min-width: 0;
   align-items: center;
   gap: 0.55rem;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-compression-advanced > summary > span:first-child > span {
@@ -163,7 +163,7 @@
 }
 
 .pdf-compression-advanced__state[data-custom="true"] {
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-compression-advanced__state svg {
@@ -197,7 +197,7 @@
   min-width: 0;
   align-items: center;
   gap: 0.6rem;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
 }
 
 .pdf-compression-detected__heading > span,
@@ -281,7 +281,7 @@
 
 .pdf-compression-option > span b {
   margin-left: auto;
-  color: var(--app-teal);
+  color: var(--app-action-blue);
   font-size: 0.7rem;
 }
 

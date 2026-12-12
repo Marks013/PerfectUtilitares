@@ -137,6 +137,78 @@ beforeEach(() => {
 });
 
 describe("Unimed configuration history", () => {
+  it.each(["previous", "future"] as const)("reconciles same-date add-ons with a %s period", async (side) => {
+    const tenantId = "tenant-12345678";
+    const validFrom = new Date("2026-08-01");
+    const previous = { tenantId, code: "AEROMEDICO", validFrom: new Date("2026-07-01"), validTo: new Date("2026-07-31") };
+    const current = { tenantId, code: "AEROMEDICO", validFrom, validTo: new Date("2026-08-31") };
+    const future = { tenantId, code: "AEROMEDICO", validFrom: new Date("2026-09-01"), validTo: null };
+    const other = { ...current, tenantId: "another-tenant" };
+    const neighboring = side === "previous" ? previous : future;
+    let rows = [neighboring, current, other];
+    const tx = transactionClient();
+    tx.unimedPlanPriceVersion.findMany.mockImplementation(async (args) =>
+      args.where.validFrom
+        ? []
+        : side === "future"
+          ? [{ validFrom: future.validFrom }, { validFrom }]
+          : [{ validFrom }, { validFrom: previous.validFrom }],
+    );
+    if (side === "previous") {
+      tx.unimedAddonPriceVersion.findMany.mockResolvedValue([]);
+      tx.unimedBillingSetting.findFirst.mockResolvedValue(null);
+    }
+    tx.unimedAddonPriceVersion.deleteMany.mockImplementation(async ({ where }) => {
+      rows = rows.filter((row) => {
+        if (row.tenantId !== where.tenantId) return true;
+        if (where.validFrom instanceof Date) {
+          return row.validFrom.getTime() !== where.validFrom.getTime() ||
+            where.code?.notIn.includes(row.code);
+        }
+        return where.validFrom.notIn.some(
+          (date: Date) => date.getTime() === row.validFrom.getTime(),
+        );
+      });
+    });
+    tx.unimedAddonPriceVersion.upsert.mockImplementation(async ({ create }) => {
+      rows = rows.filter((row) =>
+        row.tenantId !== create.tenantId ||
+        row.code !== create.code ||
+        row.validFrom.getTime() !== create.validFrom.getTime(),
+      );
+      rows.push(create);
+    });
+    mocks.findAddonPrices.mockImplementation(async ({ where }) =>
+      rows.filter((row) =>
+        row.tenantId === where.tenantId &&
+        row.validFrom <= where.validFrom.lte &&
+        (!row.validTo || row.validTo >= where.validFrom.lte),
+      ),
+    );
+    mocks.transaction.mockImplementation(async (callback) => callback(tx));
+
+    const read = async (date: string, tenant = tenantId) =>
+      (await getUnimedCalculationConfiguration(tenant, new Date(date))).addonPrices.map(
+        ({ code }) => code,
+      );
+
+    const replacement = {
+      ...validConfiguration,
+      addonPrices: [{ code: "NOVO", label: "Novo adicional", amount: 12.5 }],
+    };
+    await saveUnimedConfiguration(tenantId, "user-1", replacement);
+    await saveUnimedConfiguration(tenantId, "user-1", replacement);
+
+    expect(await read("2026-08-15")).toEqual(["NOVO"]);
+    await saveUnimedConfiguration(tenantId, "user-1", {
+      ...validConfiguration,
+      addonPrices: [],
+    });
+    expect(await read("2026-08-15")).toEqual([]);
+    expect(await read(side === "previous" ? "2026-07-15" : "2026-09-15")).toEqual(["AEROMEDICO"]);
+    expect(await read("2026-08-15", other.tenantId)).toEqual(["AEROMEDICO"]);
+  });
+
   it("loads only the four data sets required by the calculation", async () => {
     const referenceDate = new Date("2026-08-15T00:00:00.000Z");
 

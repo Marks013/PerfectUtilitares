@@ -184,7 +184,7 @@ html[data-theme="light"] .photo-studio {
   place-content: center;
   gap: 0.75rem;
   padding: 1rem;
-  color: var(--app-muted);
+  color: var(--app-on-canvas);
   text-align: center;
 }
 

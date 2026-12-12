@@ -65,6 +65,28 @@ describe("pollPdfJob", () => {
     expect(onUpdate).toHaveBeenCalledTimes(1);
   });
 
+  it("continua consultando o mesmo trabalho após HTTP 503", async () => {
+    vi.useFakeTimers();
+    const fetchJob = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "Retry-After": "2" } }))
+      .mockResolvedValueOnce(Response.json(job("SUCCEEDED", [{ id: "out", kind: "OUTPUT" }])));
+    vi.stubGlobal("fetch", fetchJob);
+
+    const polling = pollPdfJob<Artifact, Artifact>({
+      jobId: "images-to-pdf-job",
+      signal: new AbortController().signal,
+      isOutput: (artifact): artifact is Artifact => artifact.kind === "OUTPUT",
+      onConnectionIssue: vi.fn(),
+      onUpdate: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(polling).resolves.toEqual([{ id: "out", kind: "OUTPUT" }]);
+    expect(fetchJob.mock.calls.map(([url]) => url)).toEqual([
+      "/api/pdf/jobs/images-to-pdf-job",
+      "/api/pdf/jobs/images-to-pdf-job",
+    ]);
+  });
+
   it("does not turn a client-side callback failure into another network request", async () => {
     const failure = new TypeError("view failed");
     const fetchJob = vi.fn().mockResolvedValueOnce(Response.json(job("RUNNING")))

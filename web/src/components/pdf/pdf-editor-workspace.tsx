@@ -23,7 +23,7 @@ import {
 } from "react";
 import { useDropzone } from "react-dropzone";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
-import { isAbortError, PdfWorkspaceError, pollPdfJob } from "@/components/pdf/pdf-job-polling";
+import { isAbortError, PdfWorkspaceError } from "@/components/pdf/pdf-job-polling";
 import { disposePdfPreviewDocument, loadPdfPreviewDocument } from "@/lib/pdf/pdfjs-client";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import {
@@ -43,8 +43,9 @@ import {
 } from "./pdf-editor-workspace-model";
 export * from "./pdf-editor-workspace-model";
 import { PdfEditorWorkspaceView } from "./pdf-editor-workspace-view";
-import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
-import { createEditorPersistenceQueue, saveEditorDraft } from "./pdf-editor-persistence";
+import { PdfWorkspaceResetBoundary, type PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
+import { createEditorPersistenceQueue } from "./pdf-editor-persistence";
+import { finishPdfEditingJob, savePdfEditingDraft } from "./pdf-editing-jobs";
 
 export function usePdfEditorWorkspaceController({
   operation,
@@ -54,6 +55,7 @@ export function usePdfEditorWorkspaceController({
   const recoveryStarted = useRef(false);
   const saveQueue = useRef(createEditorPersistenceQueue());
   const saveVersion = useRef(0);
+  const blockedDraft = useRef<string | null>(null);
   const finishingRef = useRef(false);
   const [finishing, setFinishing] = useState(false);
   const processingAbort = useRef<AbortController | null>(null);
@@ -307,7 +309,7 @@ export function usePdfEditorWorkspaceController({
     const signal = lifetimeAbort.current?.signal;
     setSaveState("saving");
     try {
-      await saveQueue.current(() => saveEditorDraft(jobId, body, signal));
+      await saveQueue.current(() => savePdfEditingDraft(jobId, body, signal));
       if (!signal?.aborted && version === saveVersion.current) {
         setSaveState("saved");
       }
@@ -322,7 +324,7 @@ export function usePdfEditorWorkspaceController({
   useEffect(() => {
     if (!jobId || !pages.length || locked) return;
     const timer = window.setTimeout(() => {
-      if (finishingRef.current) return;
+      if (finishingRef.current || blockedDraft.current === jobId) return;
       void persist().catch(() => undefined);
     }, 700);
     return () => window.clearTimeout(timer);
@@ -337,37 +339,18 @@ export function usePdfEditorWorkspaceController({
     processingAbort.current = controller;
     setError(null);
     try {
-      await persist();
-      controller.signal.throwIfAborted();
-      const queueResponse = await fetch(`/api/pdf/jobs/${jobId}/queue`, {
-        method: "POST",
-        signal: controller.signal,
-      });
-      const queueBody = (await queueResponse.json()) as
-        { job: PdfJobResult } | ApiError;
-      if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new PdfWorkspaceError(
-          readApiError(queueBody, "Não foi possível iniciar o processamento."),
-        );
-      }
-
-      setProcessing({
-        output: null,
-        progress: queueBody.job.progress,
-        status:
-          queueBody.job.status === "SUCCEEDED"
-            ? "RUNNING"
-            : queueBody.job.status,
-      });
-
-      const outputs = await pollPdfJob<
+      const outputs = await finishPdfEditingJob<
         PdfJobResult["artifacts"][number],
         OutputArtifact
       >({
         jobId,
         signal: controller.signal,
+        prepareDraft: persist,
+        onCanWriteDraft(canWrite) {
+          blockedDraft.current = canWrite ? null : jobId;
+        },
         isOutput: (artifact): artifact is OutputArtifact =>
-          artifact.kind === "OUTPUT",
+          artifact?.kind === "OUTPUT" && typeof artifact.id === "string" && artifact.id.length > 0,
         onConnectionIssue(message) {
           setError(
             (current) =>
@@ -439,10 +422,24 @@ export function usePdfEditorWorkspaceController({
     return { ArrowLeft, Check, Download, EditorCanvas, Eraser, Link, Loader2, PdfPageThumbnail, Redo2, Save, TOOL_OPTIONS, Trash2, Undo2, Upload, annotations, color, commitAnnotations, document, error, fileName, finish, fontSize, future, getInputProps, getRootProps, historyVersion, isDragActive, jobId, lineWidth, locked, opacity, operation, pageAnnotations, pages, past, processing, recovering, redo, saveState, selectedPage, setColor, setFontSize, setLineWidth, setOpacity, setSelectedPageId, setText, setTool, text, tool, triggerDownload, undo, uploadProgress };
 }
 
-function PdfEditorWorkspaceSession(props: Parameters<typeof usePdfEditorWorkspaceController>[0]) {
-  return <PdfEditorWorkspaceView model={usePdfEditorWorkspaceController(props)} />;
+function PdfEditorWorkspaceSession({
+  reportActivity,
+  ...props
+}: Parameters<typeof usePdfEditorWorkspaceController>[0] & {
+  reportActivity: PdfWorkspaceActivityReporter;
+}) {
+  const model = usePdfEditorWorkspaceController(props);
+  const hasWork = Boolean(model.jobId || model.recovering || model.uploadProgress !== null);
+  const processing = model.recovering || model.uploadProgress !== null ||
+    model.saveState === "saving" || (model.locked && model.processing.status !== "SUCCEEDED");
+  useEffect(() => reportActivity({ hasWork, processing }), [hasWork, processing, reportActivity]);
+  return <PdfEditorWorkspaceView model={model} />;
 }
 
 export function PdfEditorWorkspace(props: Parameters<typeof usePdfEditorWorkspaceController>[0]) {
-  return <PdfWorkspaceResetBoundary><PdfEditorWorkspaceSession {...props} /></PdfWorkspaceResetBoundary>;
+  return (
+    <PdfWorkspaceResetBoundary>
+      {({ reportActivity }, key) => <PdfEditorWorkspaceSession key={key} {...props} reportActivity={reportActivity} />}
+    </PdfWorkspaceResetBoundary>
+  );
 }
