@@ -175,12 +175,56 @@ describe("presence invitation delivery", () => {
   it("bloqueia o reenvio manual depois que a garantia de idempotência expira", async () => {
     mocks.prisma.presenceDelivery.findFirst.mockResolvedValue({
       id: delivery.id, status: "FAILED", createdAt: new Date("2024-01-01T00:00:00Z"),
+      event,
     });
     const { eventId, tenantId, actorUserId, baseUrl } = sendRequest;
     expect(await retryPresenceInvitation({ eventId, tenantId, actorUserId, baseUrl, deliveryId: delivery.id }))
       .toEqual({ kind: "DELIVERY_UNCONFIRMED" });
     expect(mocks.send).not.toHaveBeenCalled();
     expect(mocks.prisma.presenceDelivery.updateMany).not.toHaveBeenCalled();
+  });
+
+  it.each([{ status: "ARCHIVED", confirmationDeadline: event.confirmationDeadline }, {
+    status: "PUBLISHED", confirmationDeadline: new Date(0),
+  }])("does not reserve a manual retry when the event is closed: %j", async (closed) => {
+    mocks.prisma.presenceDelivery.findFirst.mockResolvedValue({
+      id: delivery.id, status: "FAILED", createdAt: new Date(), event: closed,
+    });
+    const { eventId, tenantId, actorUserId, baseUrl } = sendRequest;
+    await expect(retryPresenceInvitation({ eventId, tenantId, actorUserId, baseUrl, deliveryId: delivery.id }))
+      .resolves.toEqual({ kind: "EVENT_CLOSED" });
+    expect(mocks.prisma.presenceDelivery.updateMany).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the event state and pending RSVP when reserving a retry", async () => {
+    mocks.prisma.presenceDelivery.findFirst.mockResolvedValue({
+      id: delivery.id, status: "FAILED", createdAt: new Date(), event, providerMessageId: null,
+    });
+    mocks.prisma.presenceDelivery.updateMany.mockResolvedValueOnce({ count: 0 });
+    const { eventId, tenantId, actorUserId, baseUrl } = sendRequest;
+    await expect(retryPresenceInvitation({ eventId, tenantId, actorUserId, baseUrl, deliveryId: delivery.id }))
+      .resolves.toEqual({ kind: "DELIVERY_BUSY" });
+    expect(mocks.prisma.presenceDelivery.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        event: { tenantId, status: "PUBLISHED", confirmationDeadline: { gt: expect.any(Date) } },
+        AND: [{ OR: [{ kind: { not: "REMINDER" } }, { guest: { rsvpStatus: "PENDING" } }] }],
+      }),
+    }));
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("does not call the provider when the event closes after the link was prepared", async () => {
+    mocks.prisma.presenceDelivery.findUnique
+      .mockResolvedValueOnce(delivery)
+      .mockResolvedValueOnce({ id: delivery.id })
+      .mockResolvedValueOnce(null);
+    const result = await deliverPresenceInvitations(sendRequest);
+    expect(result).toMatchObject({ kind: "OK", results: [{ status: "FAILED" }] });
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.prisma.presenceGuest.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ tokenHash: delivery.guest.tokenHash, accessVersion: delivery.guest.accessVersion }),
+    }));
   });
 
   it("records a retryable failure without leaking the provider payload", async () => {
@@ -236,6 +280,7 @@ describe("presence invitation delivery", () => {
     mocks.prisma.presenceDelivery.findFirst.mockResolvedValue({
       id: delivery.id, status: "FAILED", createdAt: new Date(),
       lastErrorCode: "RECIPIENT_CHANGED", providerMessageId: null,
+      event,
     });
     const { eventId, tenantId, actorUserId, baseUrl } = sendRequest;
     await expect(retryPresenceInvitation({ eventId, tenantId, actorUserId, baseUrl, deliveryId: delivery.id }))

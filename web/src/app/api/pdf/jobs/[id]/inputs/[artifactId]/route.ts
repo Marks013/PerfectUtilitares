@@ -1,4 +1,3 @@
-import { access } from "node:fs/promises";
 import { Readable } from "node:stream";
 import {
   enforceSharedRateLimit,
@@ -7,10 +6,7 @@ import {
 } from "@/lib/api/security";
 import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
 import { createAttachmentHeader } from "@/lib/pdf/downloads";
-import {
-  createPdfStorageReadStream,
-  resolvePdfStorageKey,
-} from "@/lib/pdf/storage";
+import { openPdfStorageDownload } from "@/lib/pdf/storage";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -46,9 +42,8 @@ export async function GET(request: Request, context: RouteContext) {
     );
   }
 
-  try {
-    await access(resolvePdfStorageKey(artifact.storageKey));
-  } catch {
+  const download = await openPdfStorageDownload(artifact.storageKey).catch(() => null);
+  if (!download) {
     return jsonError(
       410,
       "PDF_INPUT_EXPIRED",
@@ -56,12 +51,12 @@ export async function GET(request: Request, context: RouteContext) {
     );
   }
 
-  const stream = createPdfStorageReadStream(artifact.storageKey);
+  const stream = download.handle.createReadStream();
   return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
     headers: {
       "Cache-Control": "private, no-store",
       "Content-Disposition": createAttachmentHeader(artifact.originalName),
-      "Content-Length": artifact.sizeBytes.toString(),
+      "Content-Length": String(download.stats.size),
       "Content-Type": artifact.mimeType,
       "X-Content-Type-Options": "nosniff",
     },

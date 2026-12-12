@@ -33,7 +33,7 @@ beforeEach(() => {
   mocks.currentRevision.mockResolvedValue({ input: { schemaVersion: 1 } });
   mocks.peers.mockResolvedValue([]);
   mocks.publishedInputs.mockResolvedValue([]);
-  mocks.holidayWork.mockResolvedValue(null);
+  mocks.holidayWork.mockResolvedValue([]);
   mocks.approvalOrigins.mockResolvedValue(0);
   mocks.importedTeam.mockResolvedValue(null);
   mocks.deleteVersions.mockResolvedValue({ count: 2 });
@@ -43,7 +43,7 @@ beforeEach(() => {
     escalaWorkspace: { findFirst: mocks.row, findMany: mocks.peers, deleteMany: mocks.deleteWorkspace },
     escalaRevision: { findFirst: mocks.revisions, findUnique: mocks.currentRevision, findMany: mocks.publishedInputs,
       updateMany: mocks.unlinkApprovals, deleteMany: mocks.deleteVersions },
-    escalaHolidayWorkHours: { findFirst: mocks.holidayWork },
+    escalaHolidayWorkHours: { findMany: mocks.holidayWork },
     auditLog: { create: mocks.audit },
     escalaBranchPolicyVersion: { count: mocks.approvalOrigins, findMany: mocks.approvalRows, findFirst: mocks.activePolicy, deleteMany: mocks.deleteApprovals },
     escalaImportedTeam: { findUnique: mocks.importedTeam },
@@ -146,7 +146,7 @@ describe("safe planning deletion", () => {
   it.each(["explicit", "holiday", "calculation", "training"] as const)("retains records with a confirmed %s dependency", async dependency => {
     selectJanuaryForDeletion();
     if (dependency === "explicit") mocks.revisions.mockResolvedValueOnce({ id: "other-period" });
-    if (dependency === "holiday") mocks.holidayWork.mockResolvedValueOnce({ date: "2027-01-01" });
+    if (dependency === "holiday") mocks.holidayWork.mockResolvedValueOnce([{ employeeId: "p", date: "2027-01-01", revision: 2, removed: false }]);
     if (dependency === "calculation") mocks.solveOperation.mockResolvedValueOnce({ id: "running" });
     if (dependency === "training") mocks.revisions.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "published-training" });
     const code = dependency === "holiday" ? "ESCALA_DELETE_HOLIDAY_HOURS"
@@ -155,12 +155,39 @@ describe("safe planning deletion", () => {
     for (const write of [mocks.deleteVersions, mocks.deleteWorkspace, mocks.audit]) expect(write).not.toHaveBeenCalled();
   });
   it.each(["holiday", "calculation"] as const)("preserves %s in a draft that was never published", async dependency => {
-    if (dependency === "holiday") mocks.holidayWork.mockResolvedValueOnce({ date: "2026-12-01" });
+    if (dependency === "holiday") mocks.holidayWork.mockResolvedValueOnce([{ employeeId: "p", date: "2026-12-01", revision: 2, removed: false }]);
     if (dependency === "calculation") mocks.solveOperation.mockResolvedValueOnce({ id: "running" });
     const code = dependency === "holiday" ? "ESCALA_DELETE_HOLIDAY_HOURS" : "ESCALA_DELETE_SOLVE_ACTIVE";
     await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ code, status: 409 });
     expect(mocks.deleteVersions).not.toHaveBeenCalled();
     expect(mocks.deleteWorkspace).not.toHaveBeenCalled();
+  });
+  const entry = { employeeId: "p", date: "2026-12-01", revision: 1, removed: false };
+  const removal = { ...entry, revision: 2, removed: true };
+  it("allows deletion after a withdrawal not affecting a publication", async () => {
+    mocks.holidayWork.mockResolvedValue([removal, entry]);
+    expect(await deleteEscala(actor, row.id, 2)).toEqual({ deletedId: row.id });
+    expect(mocks.holidayWork).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: row.tenantId, workspaceId: row.id }, orderBy: { revision: "desc" },
+    }));
+  });
+  it.each([
+    [{ ...entry, revision: 3 }, removal, entry],
+    [removal, { ...entry, employeeId: "q" }, entry],
+    [removal, { ...entry, date: "2026-11-30" }, entry],
+  ])("keeps the latest active hours for each person and date", async (...events) => {
+    mocks.holidayWork.mockResolvedValue(events);
+    await expect(deleteEscala(actor, row.id, 2)).rejects.toMatchObject({ code: "ESCALA_DELETE_HOLIDAY_HOURS" });
+    expect(mocks.deleteVersions).not.toHaveBeenCalled();
+  });
+  it("protects hours inherited by a publication before a later withdrawal", async () => {
+    selectJanuaryForDeletion();
+    mocks.holidayWork.mockResolvedValue([{ ...removal, revision: 4 }, entry]);
+    mocks.publishedInputs.mockResolvedValueOnce([{ revision: 3 }]);
+    await expect(deleteEscala(actor, row.id, 4)).rejects.toMatchObject({
+      code: "ESCALA_DELETE_DEPENDENCY", message: expect.stringContaining("publicada"),
+    });
+    expect(mocks.deleteVersions).not.toHaveBeenCalled();
   });
   it("allows an administrator to delete an isolated published plan but denies planners and approvers", async () => {
     mocks.revisions.mockResolvedValueOnce({ revision: 1 });

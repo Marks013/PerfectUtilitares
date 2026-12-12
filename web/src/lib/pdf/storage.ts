@@ -15,8 +15,8 @@ export {
 
 export {
   commitPdfOutput,
-  createPdfStorageReadStream,
   discardPdfOutput,
+  openPdfStorageDownload,
   readPdfStorageFile,
   removePdfJobFiles,
   removePdfStorageKey,

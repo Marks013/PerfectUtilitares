@@ -110,6 +110,7 @@ describe("DELETE /api/pdf/jobs/:id", () => {
       },
       data: {
         completedAt: expect.any(Date),
+        expiresAt: expect.any(Date),
         status: "EXPIRED",
       },
     });
@@ -130,8 +131,10 @@ describe("DELETE /api/pdf/jobs/:id", () => {
     expect(removeFilesOrder).toBeLessThan(deleteOrder);
   });
 
-  it("preserves expired metadata when filesystem cleanup fails", async () => {
+  it("makes a formerly queued job eligible for cleanup immediately if removal fails", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ id: "job-12345678", status: "QUEUED" });
     mocks.removeJobFiles.mockRejectedValueOnce(new Error("disk unavailable"));
+    const now = Date.now();
 
     const response = await DELETE(
       new Request("https://example.com/api/pdf/jobs/job-12345678", {
@@ -141,6 +144,10 @@ describe("DELETE /api/pdf/jobs/:id", () => {
     );
 
     expect(response.status).toBe(503);
+    const { completedAt, expiresAt } = mocks.updateMany.mock.calls[0][0].data;
+    expect(expiresAt).toEqual(completedAt);
+    expect(expiresAt.getTime()).toBeGreaterThanOrEqual(now);
+    expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
     expect(mocks.deleteMany).not.toHaveBeenCalled();
     expect(mocks.captureException).toHaveBeenCalledOnce();
   });

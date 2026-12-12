@@ -24,6 +24,7 @@ import {
 import {
   isUploadedFile,
   parseBatchCropAreas,
+  parseBatchEdits,
   parsePhotoSettings,
   readPhotoInput,
   zodIssues,
@@ -35,8 +36,20 @@ export const runtime = "nodejs";
 
 type BatchError = {
   fileName: string;
+  position: number;
   message: string;
 };
+
+function describeBatchFailure(file: File, index: number, error: unknown): BatchError {
+  const basename = file.name.split(/[\\/]/u).at(-1) ?? "";
+  return {
+    fileName: basename.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 120) || "Foto sem nome",
+    position: index + 1,
+    message: error instanceof PhotoProcessingError
+      ? error.message
+      : "Não foi possível processar esta foto. Confira o formato e tente novamente.",
+  };
+}
 
 function batchErrorResponse(error: unknown) {
   if (error instanceof z.ZodError) {
@@ -136,27 +149,23 @@ export async function POST(request: Request) {
     }
 
     const settings = parsePhotoSettings(formData);
-    const cropAreas = parseBatchCropAreas(formData);
+    const edits = parseBatchEdits(formData, files.length);
+    const cropAreas = edits ? undefined : parseBatchCropAreas(formData);
     const processed: ProcessedPhoto[] = [];
     const errors: BatchError[] = [];
 
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
+      const edit = edits?.[index];
       try {
         processed.push(
           await processPhoto(
             await readPhotoInput(file),
-            settings,
-            cropAreas[file.name],
+            edit ? { ...settings, brightness: edit.brightness, contrast: edit.contrast } : settings,
+            edit?.crop ?? (cropAreas && Object.hasOwn(cropAreas, file.name) ? cropAreas[file.name] : undefined),
           ),
         );
       } catch (error) {
-        errors.push({
-          fileName: file.name,
-          message:
-            error instanceof Error
-              ? error.message
-              : "Não foi possível processar esta imagem.",
-        });
+        errors.push(describeBatchFailure(file, index, error));
       }
     }
 
@@ -169,7 +178,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const zip = await buildPhotoZip(processed);
+    const failureReport = errors.length
+      ? ["Fotos não incluídas no ZIP (ordem da seleção original):", "",
+        ...errors.map(({ position, fileName, message }) => `${position}. ${fileName}: ${message}`), ""].join("\n")
+      : undefined;
+    const zip = await buildPhotoZip(processed, failureReport);
 
     if (session) {
       await prisma.auditLog.create({

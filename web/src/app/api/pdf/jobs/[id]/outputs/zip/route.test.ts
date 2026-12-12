@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { type FileHandle, mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
@@ -15,6 +15,7 @@ vi.mock("@/auth", () => ({
 }));
 
 const { findFirst } = vi.hoisted(() => ({ findFirst: vi.fn() }));
+const opened: FileHandle[] = [];
 vi.mock("@/lib/prisma", () => ({
   prisma: { pdfJob: { findFirst } },
 }));
@@ -27,7 +28,11 @@ vi.mock("@/lib/pdf/access", () => ({
   pdfJobAccessWhere: vi.fn(() => ({ tenantId: "test-tenant" })),
 }));
 vi.mock("@/lib/pdf/storage", () => ({
-  resolvePdfStorageKey: (key: string) => key,
+  openPdfStorageDownload: async (key: string) => {
+    const handle = await open(key, "r");
+    opened.push(handle);
+    return { handle, stats: await handle.stat() };
+  },
 }));
 
 const routePath = "/api/pdf/jobs/test-id/outputs/zip";
@@ -57,6 +62,7 @@ describe("/api/pdf/jobs/test-id/outputs/zip route", () => {
       });
       expect(response.status).toBe(200);
       expect(response.headers.get("X-Output-Count")).toBe("2");
+      await rename(artifacts[1].storageKey, join(directory, "removed.pdf"));
       const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
       expect(Object.keys(entries).sort()).toEqual([
         "resultado-2.pdf",
@@ -65,6 +71,37 @@ describe("/api/pdf/jobs/test-id/outputs/zip route", () => {
       for (const entry of Object.values(entries)) {
         expect(Buffer.from(entry)).toEqual(bytes);
       }
+      findFirst.mockResolvedValueOnce({ id: "test-id", status: "SUCCEEDED", artifacts });
+      expect((await GET(new Request(`http://localhost${routePath}`), {
+        params: Promise.resolve({ id: "test-id" }),
+      })).status).toBe(410);
+      expect(opened.at(-1)?.fd).toBe(-1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("closes the remaining descriptors when the body is canceled", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "pdf-zip-cancel-"));
+    try {
+      const key = join(directory, "download.pdf");
+      await writeFile(key, "conteúdo");
+      findFirst.mockResolvedValueOnce({
+        id: "test-id",
+        status: "SUCCEEDED",
+        artifacts: [
+          { originalName: "primeiro.pdf", storageKey: key },
+          { originalName: "segundo.pdf", storageKey: key },
+        ],
+      });
+      const response = await GET(new Request(`http://localhost${routePath}`), {
+        params: Promise.resolve({ id: "test-id" }),
+      });
+      expect(response.status).toBe(200);
+      const handles = opened.slice(-2);
+      expect(handles).toHaveLength(2);
+      await response.body?.cancel();
+      await vi.waitFor(() => expect(handles.every(({ fd }) => fd === -1)).toBe(true));
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

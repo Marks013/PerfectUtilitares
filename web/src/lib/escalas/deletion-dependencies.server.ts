@@ -61,8 +61,27 @@ function officialDays(input: EscalaInput, firstDate: string, lastDate: string) {
 
 export async function assertNoOperationalPlanData(db: Prisma.TransactionClient, { id, tenantId }: Plan) {
   const scope = { tenantId, workspaceId: id };
-  const holidayWork = await db.escalaHolidayWorkHours.findFirst({ where: { ...scope, removed: false }, select: { date: true } });
-  if (holidayWork) throw new EscalaError(409, "ESCALA_DELETE_HOLIDAY_HOURS", "Há horas de feriado registradas neste planejamento. A exclusão foi interrompida para preservar os lançamentos.");
+  const events = await db.escalaHolidayWorkHours.findMany({
+    where: scope, orderBy: { revision: "desc" },
+    select: { employeeId: true, date: true, revision: true, removed: true },
+  });
+  // An event applies until the next change for that person and date, including
+  // publications made without a new entry. A withdrawal does not erase those.
+  const newer = new Map<string, number>();
+  let publications: { revision: number }[] | undefined;
+  for (const event of events) {
+    const key = dayKey(event.employeeId, event.date);
+    const until = newer.get(key);
+    newer.set(key, event.revision);
+    if (event.removed) continue;
+    if (until === undefined) throw new EscalaError(409, "ESCALA_DELETE_HOLIDAY_HOURS", "Há horas de feriado registradas neste planejamento. A exclusão foi interrompida para preservar os lançamentos.");
+    publications ??= await db.escalaRevision.findMany({
+      where: { ...scope, status: "PUBLISHED" }, select: { revision: true },
+    });
+    if (publications.some(({ revision }) => revision >= event.revision && revision < until)) {
+      throw dependency("Uma revisão publicada contém trabalho em feriado. A retirada posterior não apaga esse histórico.");
+    }
+  }
   const calculation = await db.escalaSolveOperation.findFirst({
     where: { ...scope, state: { in: ["CREATED", "RUNNING", "CANCEL_REQUESTED"] }, expiresAt: { gt: new Date() } },
     select: { id: true },

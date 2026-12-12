@@ -83,16 +83,18 @@ export async function POST(request: Request) {
   }
 
   try {
-    const tenant = await prisma.tenant.create({ data: parsed.data });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "CREATE",
-        entity: "Tenant",
-        entityId: tenant.id,
-        metadata: parsed.data,
-      },
+    const tenant = await prisma.$transaction(async (tx) => {
+      const created = await tx.tenant.create({ data: parsed.data });
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "CREATE",
+          entity: "Tenant",
+          entityId: created.id,
+          metadata: parsed.data,
+        },
+      });
+      return created;
     });
 
     return NextResponse.json(tenant, { status: 201 });

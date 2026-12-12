@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import * as security from "@/lib/api/security";
 import {
   expectMethodNotAllowed,
   expectOriginRequired,
@@ -7,6 +8,7 @@ import {
 import { GET, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({
+  transaction: vi.fn(),
   auth: vi.fn<() => Promise<unknown>>(async () => null),
   findRules: vi.fn(),
   findCodes: vi.fn<() => Promise<{ horariosNormalizado: string; codigo: string }[]>>(async () => []),
@@ -20,6 +22,7 @@ vi.mock("@/auth", () => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: mocks.transaction,
     jornadaRule: { findMany: mocks.findRules },
     codigoJornada: { findMany: mocks.findCodes },
     jornadaException: { findMany: mocks.findExceptions },
@@ -31,6 +34,23 @@ vi.mock("@/lib/prisma", () => ({
 const routePath = "/api/jornada/validar";
 
 describe("/api/jornada/validar route", () => {
+  it("validates both days anonymously without opening a transaction", async () => {
+    const quota = vi.spyOn(security, "enforceSharedRateLimit").mockResolvedValueOnce(null);
+    mocks.auth.mockResolvedValueOnce(null);
+    mocks.findRules.mockResolvedValueOnce([]);
+    mocks.transaction.mockClear();
+    mocks.saveValidation.mockClear();
+    const origin = "https://app.example.test";
+    const response = await POST(new Request(`${origin}${routePath}`, {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ modo: "interjornada", horarios: "08:00 12:00", horarios2: "09:00 13:00" }),
+    }));
+    quota.mockRestore();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ids: [], savedToHistory: false });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.saveValidation).not.toHaveBeenCalled();
+  });
   it("returns the exact catalog code using only the normalized input", async () => {
     mocks.auth.mockResolvedValueOnce({ user: { id: "operator-1", role: "OPERATOR", status: "ACTIVE" } });
     mocks.findRules.mockResolvedValueOnce([{

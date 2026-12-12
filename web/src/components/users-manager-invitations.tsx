@@ -120,6 +120,15 @@ export function UserInvitationForm({
               <p className="font-medium text-emerald-950">
                 Convite criado para {inviteSent.email}.
               </p>
+              {inviteSent.deliveryStatus === "PENDING" || inviteSent.deliveryStatus === "REJECTED" ? (
+                <p className="mt-1">
+                  {inviteSent.deliveryStatus === "REJECTED" ? "O envio por e-mail foi recusado." : "O envio por e-mail ainda não foi confirmado."}
+                  {" "}O convite continua válido. Copie o link ou envie o mesmo formulário novamente para repetir o envio com segurança.
+                </p>
+              ) : null}
+              {inviteSent.deliveryStatus === "MANUAL_REVIEW" ? (
+                <p className="mt-1">O envio não pode ser repetido automaticamente. Confira a entrega anterior{inviteSent.inviteUrl ? " ou copie o link abaixo" : ""}.</p>
+              ) : null}
               {inviteSent.inviteUrl ? (
                 <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
                   <input

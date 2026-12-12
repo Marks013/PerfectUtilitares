@@ -119,6 +119,7 @@ export async function cleanupExpiredPdfJobs(now = new Date()) {
           errorCode: "PDF_JOB_STALE",
           errorMessage:
             "O processamento foi interrompido e os arquivos expiraram.",
+          expiresAt: now,
           status: "EXPIRED",
         },
       });
@@ -150,6 +151,14 @@ export async function cleanupExpiredPdfJobs(now = new Date()) {
           pdfJobId: job.id,
           pdfRetentionCleanup: true,
         },
+      });
+      // A failed removal must not keep a full page of expired jobs at the
+      // front of the maintenance queue on every pass.
+      await prisma.pdfJob.updateMany({
+        where: { id: job.id, status: "EXPIRED", expiresAt: { lte: now } },
+        data: { expiresAt: new Date(now.getTime() + FILE_DELETION_RETRY_MS) },
+      }).catch((retryError) => {
+        Sentry.captureException(retryError, { tags: { pdfRetentionReschedule: true } });
       });
     }
   }

@@ -35,6 +35,7 @@ export type Invitation = {
   acceptedAt: string | Date | null;
   createdAt: string | Date;
   inviteUrl?: string;
+  deliveryStatus?: "SENT" | "MANUAL" | "PENDING" | "REJECTED" | "MANUAL_REVIEW";
 };
 
 type ApiErrorBody = {

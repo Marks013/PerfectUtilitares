@@ -119,23 +119,26 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.codigoJornada.update({
-      where: { id },
-      data: {
-        ...parsed.data,
-        origem: "MANUAL",
-        linha: null,
-      },
-    });
+    const codigo = await prisma.$transaction(async (tx) => {
+      const changed = await tx.codigoJornada.update({
+        where: { id },
+        data: {
+          ...parsed.data,
+          origem: "MANUAL",
+          linha: null,
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "UPDATE",
-        entity: "CodigoJornada",
-        entityId: codigo.id,
-        metadata: parsed.data,
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "UPDATE",
+          entity: "CodigoJornada",
+          entityId: changed.id,
+          metadata: parsed.data,
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(codigo);
@@ -170,19 +173,22 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.codigoJornada.delete({ where: { id } });
+    const codigo = await prisma.$transaction(async (tx) => {
+      const changed = await tx.codigoJornada.delete({ where: { id } });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "DELETE",
-        entity: "CodigoJornada",
-        entityId: codigo.id,
-        metadata: {
-          codigo: codigo.codigo,
-          horariosNormalizado: codigo.horariosNormalizado,
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "DELETE",
+          entity: "CodigoJornada",
+          entityId: changed.id,
+          metadata: {
+            codigo: changed.codigo,
+            horariosNormalizado: changed.horariosNormalizado,
+          },
         },
-      },
+      });
+      return changed;
     });
 
     return NextResponse.json({ id: codigo.id });

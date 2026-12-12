@@ -277,7 +277,7 @@ export async function processPhoto(
   };
 }
 
-export async function buildPhotoZip(photos: ProcessedPhoto[]) {
+export async function buildPhotoZip(photos: ProcessedPhoto[], failureReport?: string) {
   const zip = new JSZip();
   const usedNames = new Set<string>();
 
@@ -285,6 +285,7 @@ export async function buildPhotoZip(photos: ProcessedPhoto[]) {
     const uniqueName = getUniqueZipName(photo.fileName, usedNames);
     zip.file(uniqueName, photo.buffer);
   });
+  if (failureReport) zip.file("falhas.txt", failureReport);
 
   return zip.generateAsync({
     type: "nodebuffer",

@@ -19,9 +19,11 @@ vi.mock("@/lib/unimed/configuration", () => ({
   getUnimedPriceHistory: mocks.getUnimedPriceHistory,
   saveUnimedConfiguration: mocks.saveUnimedConfiguration,
   UnimedConfigurationRetentionError: class extends Error {},
+  UnimedCurrentConfigurationRequiredError: class extends Error {},
 }));
 
 import { GET, POST, PUT } from "@/app/api/unimed/configuration/route";
+import { UnimedCurrentConfigurationRequiredError } from "@/lib/unimed/configuration";
 
 const validConfiguration = {
   validFrom: "2026-08-01",
@@ -337,6 +339,13 @@ describe("Unimed configuration API", () => {
     expect(response.status).toBe(403);
     expect(mocks.requireUnimedAccess).toHaveBeenCalledWith("MANAGE_CONFIG");
     expect(mocks.saveUnimedConfiguration).not.toHaveBeenCalled();
+  });
+
+  it("returns a distinct conflict when saving would displace the configuration in use", async () => {
+    mocks.saveUnimedConfiguration.mockRejectedValueOnce(new UnimedCurrentConfigurationRequiredError());
+    const response = await PUT(putRequest(validConfiguration));
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "UNIMED_CURRENT_CONFIGURATION_REQUIRED" } });
   });
 
   it("enforces JSON content type and the 128KB body limit", async () => {

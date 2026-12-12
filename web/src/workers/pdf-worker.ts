@@ -286,26 +286,35 @@ let reconciliationCursor: string | undefined;
 
 function runRetentionCleanup() {
   if (cleanupPromise) return cleanupPromise;
-  cleanupPromise = cleanupExpiredPdfJobs()
-    .then(async () => {
-      const { cleanupExpiredAccountInvitations } = await import("@/lib/auth/invitation-retention");
-      await Promise.all([
-        cleanupDeletedPdfFiles(),
-        cleanupExpiredAccountInvitations(),
-        reconcileInterruptedPdfJobs(boss, reconciliationCursor).then((cursor) => {
-          reconciliationCursor = cursor;
-        }),
-      ]);
-    })
-    .catch((error) => {
+  async function safely(stage: string, work: () => Promise<unknown>) {
+    try {
+      await work();
+    } catch (error) {
       logPdfWorkerFailure("pdf_worker_retention_failed");
       Sentry.captureException(error, {
-        tags: { pdfRetentionCleanup: true },
+        tags: { pdfRetentionCleanup: true, pdfRetentionStage: stage },
       });
-    })
-    .finally(() => {
-      cleanupPromise = null;
-    });
+    }
+  }
+  cleanupPromise = Promise.allSettled([
+    (async () => {
+      await safely("expire", cleanupExpiredPdfJobs);
+      await safely("reconcile", async () => {
+        reconciliationCursor = await reconcileInterruptedPdfJobs(boss, reconciliationCursor);
+      });
+    })(),
+    safely("remove_files", cleanupDeletedPdfFiles),
+    safely("remove_invitations", async () => {
+      const { cleanupExpiredAccountInvitations } = await import("@/lib/auth/invitation-retention");
+      await cleanupExpiredAccountInvitations();
+    }),
+    safely("retain_escala_operations", async () => {
+      const { cleanupExpiredEscalaOperations } = await import("@/lib/escalas/operational-retention");
+      await cleanupExpiredEscalaOperations();
+    }),
+  ]).finally(() => {
+    cleanupPromise = null;
+  });
   return cleanupPromise;
 }
 

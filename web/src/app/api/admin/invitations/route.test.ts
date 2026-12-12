@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   findTenant: vi.fn(),
   createInvitation: vi.fn(),
   createAuditLog: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
@@ -22,9 +23,11 @@ vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
 vi.mock("@/lib/email/resend", () => ({
   getAppUrl: () => "http://localhost:3000",
   sendInvitationEmail: vi.fn(),
+  invitationEmailFingerprint: vi.fn().mockReturnValue(null),
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: mocks.transaction,
     tenant: { findUnique: mocks.findTenant },
     user: { findUnique: vi.fn().mockResolvedValue(null) },
     userInvitation: { findMany: mocks.findInvitations, create: mocks.createInvitation },
@@ -70,6 +73,12 @@ describe("/api/admin/invitations route", () => {
     mocks.findTenant.mockResolvedValueOnce({ id: tenantId, name: "Outra Empresa" });
     const invitation = { id: "invitation-other", tenantId, ...data };
     mocks.createInvitation.mockResolvedValueOnce(invitation);
+    mocks.transaction.mockImplementationOnce((run) => run({
+      $queryRaw: vi.fn(),
+      user: { findUnique: vi.fn().mockResolvedValue(null) },
+      userInvitation: { findFirst: vi.fn().mockResolvedValue(null), create: mocks.createInvitation },
+      auditLog: { create: mocks.createAuditLog },
+    }));
     const response = await POST(request(tenantId));
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({ ...invitation, inviteUrl: expect.stringMatching(/\/convite\/[A-Za-z0-9_-]{43}$/) });

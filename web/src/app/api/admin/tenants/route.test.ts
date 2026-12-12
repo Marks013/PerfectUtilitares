@@ -9,6 +9,7 @@ import { DELETE, GET, PATCH, POST } from "./route";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(async (): Promise<unknown> => null), findTenants: vi.fn(),
   createTenant: vi.fn(), createAuditLog: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: mocks.auth }));
@@ -18,6 +19,7 @@ vi.mock("@/lib/api/rate-limit", async (importOriginal) => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: mocks.transaction,
     tenant: { findMany: mocks.findTenants, create: mocks.createTenant },
     auditLog: { create: mocks.createAuditLog },
   },
@@ -46,6 +48,9 @@ describe("/api/admin/tenants route", () => {
     const created = { id: "tenant-new", ...data };
     mocks.auth.mockResolvedValueOnce({ user });
     mocks.createTenant.mockResolvedValueOnce(created);
+    mocks.transaction.mockImplementationOnce((run) => run({
+      tenant: { create: mocks.createTenant }, auditLog: { create: mocks.createAuditLog },
+    }));
     const result = await POST(createRequest());
     expect(result.status).toBe(201);
     expect(await result.json()).toEqual(created);
@@ -53,6 +58,34 @@ describe("/api/admin/tenants route", () => {
     expect(mocks.createAuditLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       data: expect.objectContaining({ action: "CREATE", entityId: created.id }),
     }));
+  });
+
+  it("does not keep a company if its audit record fails", async () => {
+    const user = { id: "admin", tenantId: null, role: "ADMIN", status: "ACTIVE" };
+    const origin = "http://localhost:3000";
+    const data = { name: "Empresa Segura", slug: "segura" };
+    const pending = { id: "tenant-pending", ...data };
+    const failure = new Error("trilha indisponível");
+    const committed: typeof pending[] = [];
+    const request = () => new Request(origin + routePath, {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(data),
+    });
+    const tx = async (run: (db: unknown) => unknown) => {
+      const staged: typeof pending[] = [];
+      const result = await run({
+        tenant: { create: async () => { staged.push(pending); return pending; } },
+        auditLog: { create: mocks.createAuditLog },
+      });
+      committed.push(...staged);
+      return result;
+    };
+    mocks.transaction.mockImplementationOnce(tx).mockImplementationOnce(tx);
+    mocks.auth.mockResolvedValueOnce({ user }).mockResolvedValueOnce({ user });
+    mocks.createAuditLog.mockRejectedValueOnce(failure).mockResolvedValueOnce({});
+    await expect(POST(request())).rejects.toBe(failure);
+    expect(committed).toEqual([]);
+    expect((await POST(request())).status).toBe(201);
+    expect(committed).toEqual([pending]);
   });
 
   it.each([

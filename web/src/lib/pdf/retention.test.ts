@@ -174,18 +174,23 @@ describe("PDF storage cleanup", () => {
     });
   });
 
-  it("keeps an expired record when filesystem cleanup fails", async () => {
+  it("reschedules an expired record when filesystem cleanup fails", async () => {
+    const now = new Date("2026-07-29T12:00:00.000Z");
     mocks.jobFindMany.mockResolvedValue([
       { id: "job-retry", status: "EXPIRED" },
     ]);
     mocks.removeJobFiles.mockRejectedValueOnce(new Error("disk busy"));
 
     await expect(
-      cleanupExpiredPdfJobs(new Date("2026-07-29T12:00:00.000Z")),
+      cleanupExpiredPdfJobs(now),
     ).resolves.toEqual({ cleaned: 0, scanned: 1 });
 
     expect(mocks.jobDeleteMany).not.toHaveBeenCalled();
     expect(mocks.captureException).toHaveBeenCalledOnce();
+    expect(mocks.jobUpdateMany).toHaveBeenCalledWith({
+      where: { id: "job-retry", status: "EXPIRED", expiresAt: { lte: now } },
+      data: { expiresAt: new Date("2026-07-29T12:05:00.000Z") },
+    });
   });
 
   it("reconciles only running jobs without activity for six hours", async () => {
@@ -230,6 +235,7 @@ describe("PDF storage cleanup", () => {
         errorCode: "PDF_JOB_STALE",
         errorMessage:
           "O processamento foi interrompido e os arquivos expiraram.",
+        expiresAt: now,
         status: "EXPIRED",
       },
     });

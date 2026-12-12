@@ -104,13 +104,14 @@ export async function DELETE(request: Request, context: RouteContext) {
         };
       }
 
+      const now = new Date();
       const expired = await tx.pdfJob.updateMany({
         where: {
           id: job.id,
           status: { not: "RUNNING" },
           ...cleanupAccess,
         },
-        data: { completedAt: new Date(), status: "EXPIRED" },
+        data: { completedAt: now, expiresAt: now, status: "EXPIRED" },
       });
       return expired.count
         ? { jobId: job.id, ok: true as const }

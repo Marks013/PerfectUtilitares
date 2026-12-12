@@ -69,6 +69,18 @@ const eligibleRecipient = {
   ],
 };
 
+const openDeliveryEvent = (now: Date) => ({
+  status: "PUBLISHED" as const,
+  confirmationDeadline: { gt: now },
+});
+
+const eligibleReminder = {
+  OR: [
+    { kind: { not: "REMINDER" as const } },
+    { guest: { rsvpStatus: "PENDING" as const } },
+  ],
+};
+
 async function processPresenceDelivery(
   deliveryId: string,
   baseUrl: string,
@@ -79,7 +91,8 @@ async function processPresenceDelivery(
     where: {
       id: deliveryId,
       providerMessageId: null,
-      AND: [eligibleRecipient],
+      event: openDeliveryEvent(now),
+      AND: [eligibleRecipient, eligibleReminder],
       OR: [
         { status: "PENDING" },
         {
@@ -192,7 +205,11 @@ async function processPresenceDelivery(
       if (!prepared.count) return false;
 
       const active = await tx.presenceDelivery.findUnique({
-        where: { id: delivery.id, status: "SENDING", attemptCount: delivery.attemptCount },
+        where: {
+          id: delivery.id, status: "SENDING", attemptCount: delivery.attemptCount,
+          event: openDeliveryEvent(new Date(Math.max(now.getTime(), Date.now()))),
+          AND: [eligibleReminder],
+        },
         select: { id: true },
       });
       if (!active) throw new Error("PRESENCE_DELIVERY_NO_LONGER_ACTIVE");
@@ -210,6 +227,16 @@ async function processPresenceDelivery(
       });
       return { deliveryId, guestId: delivery.guestId, status: "SKIPPED" };
     }
+
+    const stillOpen = await prisma.presenceDelivery.findUnique({
+      where: {
+        id: delivery.id, status: "SENDING", attemptCount: delivery.attemptCount,
+        event: openDeliveryEvent(new Date(Math.max(now.getTime(), Date.now()))),
+        AND: [eligibleReminder],
+      },
+      select: { id: true },
+    });
+    if (!stillOpen) throw new Error("PRESENCE_DELIVERY_NO_LONGER_ACTIVE");
 
     const sendEmail =
       delivery.kind === "REMINDER"
@@ -385,31 +412,50 @@ export async function retryPresenceInvitation(input: {
   actorUserId: string;
   baseUrl: string;
 }) {
+  const now = new Date();
   const delivery = await prisma.presenceDelivery.findFirst({
     where: {
       id: input.deliveryId,
       eventId: input.eventId,
       event: { tenantId: input.tenantId },
     },
-    select: { id: true, status: true, createdAt: true, providerMessageId: true, lastErrorCode: true },
+    select: {
+      id: true, status: true, createdAt: true, providerMessageId: true, lastErrorCode: true,
+      event: { select: { status: true, confirmationDeadline: true } },
+    },
   });
   if (!delivery) return { kind: "DELIVERY_NOT_FOUND" as const };
+  if (delivery.event.status !== "PUBLISHED" || delivery.event.confirmationDeadline <= now) {
+    return { kind: "EVENT_CLOSED" as const };
+  }
   if (delivery.lastErrorCode === "RECIPIENT_CHANGED" || delivery.lastErrorCode === "INVITATION_CHANGED") {
     return { kind: "DELIVERY_RECIPIENT_CHANGED" as const };
   }
   if (delivery.status === "SENT" || delivery.status === "DELIVERED") {
     return { kind: "ALREADY_SENT" as const };
   }
-  if (delivery.providerMessageId || delivery.createdAt < retryWindow(new Date()).gte) {
+  if (delivery.providerMessageId || delivery.createdAt < retryWindow(now).gte) {
     return { kind: "DELIVERY_UNCONFIRMED" as const };
   }
   if (delivery.status === "SENDING") return { kind: "DELIVERY_BUSY" as const };
 
   const reset = await prisma.presenceDelivery.updateMany({
-    where: { id: delivery.id, status: delivery.status, lastErrorCode: delivery.lastErrorCode, providerMessageId: null },
+    where: {
+      id: delivery.id, status: delivery.status, lastErrorCode: delivery.lastErrorCode, providerMessageId: null,
+      event: { ...openDeliveryEvent(new Date()), tenantId: input.tenantId },
+      AND: [eligibleReminder],
+    },
     data: { status: "PENDING", nextAttemptAt: null },
   });
-  if (!reset.count) return { kind: "DELIVERY_BUSY" as const };
+  if (!reset.count) {
+    const current = await prisma.presenceEvent.findFirst({
+      where: { id: input.eventId, tenantId: input.tenantId },
+      select: { status: true, confirmationDeadline: true },
+    });
+    return current && (current.status !== "PUBLISHED" || current.confirmationDeadline <= new Date())
+      ? { kind: "EVENT_CLOSED" as const }
+      : { kind: "DELIVERY_BUSY" as const };
+  }
   const result = await processPresenceDelivery(
     delivery.id,
     input.baseUrl,

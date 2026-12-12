@@ -6,7 +6,7 @@ import type { Area } from "react-easy-crop";
 import type { PhotoSettings } from "@/lib/photos/schema";
 import {
   appendSettings,
-  appendBatchCrops,
+  appendBatchPhotoEdits,
   describePhotoZipResult,
   getErrorMessage,
   PhotoWorkspaceError,
@@ -98,7 +98,7 @@ export function usePhotoProcessing({
       formData.append("files", file);
     });
     appendSettings(formData, values);
-    appendBatchCrops(formData, files, editorStates);
+    appendBatchPhotoEdits(formData, files, editorStates);
 
     const response = await fetch("/api/fotos/lote", {
       method: "POST",

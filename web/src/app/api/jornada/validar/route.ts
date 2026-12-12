@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { formatCodigoJornada } from "@/lib/codigos/code-format";
@@ -27,6 +28,7 @@ import type {
 export const runtime = "nodejs";
 
 const requestSchema = z.object({
+  requestId: z.uuid().optional(),
   modo: z
     .enum(["simples", "interjornada", "sabado-combinado"])
     .default("simples"),
@@ -117,29 +119,24 @@ export async function POST(request: Request) {
     codigoByHorario.get(horariosNormalizado);
   const authorizedExceptions = exceptions as JornadaExceptionInput[];
 
-  async function saveValidation(
+  function validationData(
     result: JornadaValidationResult,
     horariosOriginal: string,
+    userId: string,
   ) {
-    if (!userId) {
-      return null;
-    }
-
-    return prisma.jornadaValidation.create({
-      data: {
-        userId,
-        horariosOriginal,
-        horariosNormalizado: result.horariosNormalizado,
-        valido: result.valido,
-        mensagem: result.mensagem,
-        duracaoCalculada: result.duracaoCalculada,
-        tipoDia: result.tipoDia,
-        codigo: result.codigo,
-        horasSemanais: result.horasSemanais,
-        horasMensais: result.horasMensais,
-        intervalo: result.intervalo,
-      },
-    });
+    return {
+      userId,
+      horariosOriginal,
+      horariosNormalizado: result.horariosNormalizado,
+      valido: result.valido,
+      mensagem: result.mensagem,
+      duracaoCalculada: result.duracaoCalculada,
+      tipoDia: result.tipoDia,
+      codigo: result.codigo,
+      horasSemanais: result.horasSemanais,
+      horasMensais: result.horasMensais,
+      intervalo: result.intervalo,
+    };
   }
 
   if (parsed.data.modo !== "simples") {
@@ -163,10 +160,33 @@ export async function POST(request: Request) {
       authorizedExceptions,
     );
 
-    const [saved1, saved2] = await Promise.all([
-      saveValidation(result.jornada1, parsed.data.horarios),
-      saveValidation(result.jornada2, parsed.data.horarios2),
-    ]);
+    const ids: string[] = [];
+    if (userId) {
+      const pair = [
+        validationData(result.jornada1, parsed.data.horarios, userId),
+        validationData(result.jornada2, parsed.data.horarios2, userId),
+      ];
+      // A retry belongs to this account, these inputs and this exact calculation.
+      const group = createHash("sha256")
+        .update(JSON.stringify([parsed.data.requestId ?? randomUUID(), parsed.data.modo, pair]))
+        .digest("hex").slice(0, 23);
+      // The existing history export accepts CUID-shaped identifiers only.
+      ids.push(`c${group}1`, `c${group}2`);
+      const incomplete = new Error("Incomplete history pair");
+      try {
+        await prisma.$transaction(async tx => {
+          const saved = await tx.jornadaValidation.createMany({
+            data: pair.map((entry, index) => ({ ...entry, id: ids[index] })),
+            skipDuplicates: true,
+          });
+          // Two = new pair, zero = replay. Never recreate one deleted record.
+          if (saved.count === 1) throw incomplete;
+        });
+      } catch (error) {
+        if (error !== incomplete) throw error;
+        return jsonError(409, "HISTORY_CHANGED", "O histórico mudou. Confira os registros antes de validar novamente.");
+      }
+    }
     await recordUserUsage({
       userId,
       module: "JORNADA",
@@ -179,7 +199,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ...result,
-      ids: [saved1?.id, saved2?.id].filter(Boolean),
+      ids,
       savedToHistory: Boolean(userId),
     });
   }
@@ -195,7 +215,9 @@ export async function POST(request: Request) {
     authorizedExceptions,
   );
 
-  const saved = await saveValidation(result, parsed.data.horarios);
+  const saved = userId ? await prisma.jornadaValidation.create({
+    data: validationData(result, parsed.data.horarios, userId),
+  }) : null;
   await recordUserUsage({
     userId,
     module: "JORNADA",

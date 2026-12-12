@@ -61,6 +61,7 @@ import { JornadaValidationFormView } from "./jornada-validation-form-view";
 
 export function useJornadaValidationFormController({ userId }: { userId: string }) {
   const sessionRequest = useRef(new AbortController());
+  const pendingPair = useRef<{ body: string; requestId: string } | null>(null);
   useEffect(() => {
     sessionRequest.current = new AbortController();
     return () => sessionRequest.current.abort();
@@ -418,18 +419,25 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
             horarios: horariosFormatados,
           };
 
+      const body = JSON.stringify(payload);
+      if (hasAccount && payload.modo !== "simples" && pendingPair.current?.body !== body) {
+        pendingPair.current = { body, requestId: crypto.randomUUID() };
+      }
+      const pair = pendingPair.current?.body === body ? pendingPair.current : null;
       const response = await fetch("/api/jornada/validar", {
         signal: sessionRequest.current.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: pair ? JSON.stringify({ ...payload, requestId: pair.requestId }) : body,
       });
 
       if (!response.ok) {
         throw new Error(await getErrorMessage(response));
       }
 
-      return (await response.json()) as ValidationResponse;
+      const result = (await response.json()) as ValidationResponse;
+      if (pendingPair.current === pair) pendingPair.current = null;
+      return result;
     },
     onSuccess: () => {
       if (sessionRequest.current.signal.aborted) return;

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { randomBytes, createHash } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   enforcePersistentRateLimit,
   jsonError,
@@ -10,7 +10,7 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { getAppUrl, sendInvitationEmail } from "@/lib/email/resend";
+import { getAppUrl, invitationEmailFingerprint, sendInvitationEmail } from "@/lib/email/resend";
 import { invitationCreateSchema, zodIssueDetails } from "@/lib/users/schema";
 import { prisma } from "@/lib/prisma";
 import { invitationHistoryWhere } from "@/lib/auth/invitation-retention";
@@ -20,6 +20,14 @@ export const runtime = "nodejs";
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
+
+const SAFE_RETRY_MS = 23 * 60 * 60_000;
+const invitationRetrySelect = {
+  invitationOrigin: true,
+  deliveryFingerprint: true,
+  deliverySentAt: true,
+  tokenHash: true,
+} as const;
 
 const invitationSelect = {
   id: true,
@@ -115,53 +123,99 @@ export async function POST(request: Request) {
     );
   }
 
-  const existingUser = await prisma.user.findUnique({ where: { email: parsed.data.email }, select: { id: true } });
-  if (existingUser) {
+  const actor = guard.session.user.id;
+  const secret = process.env.AUTH_SECRET;
+  if (!secret && process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL) {
+    return jsonError(503, "INVITATION_CONFIGURATION_REQUIRED", "O envio de convites não está configurado. Nenhum convite foi criado.");
+  }
+  const origin = getAppUrl(request);
+  const tokenFor = (id: string) => secret
+    ? createHmac("sha256", secret).update(`account-invitation:v1:${id}`).digest("base64url")
+    : randomBytes(32).toString("base64url");
+  const payloadFor = (inviteUrl: string) => ({
+    to: parsed.data.email, name: parsed.data.name, tenantName: tenant.name, inviteUrl,
+  });
+  const prepared = await prisma.$transaction(async (tx) => {
+    // Serialize submissions for the same account without keeping a DB lock during delivery.
+    const accountLock = `account-invitation:${hashToken(parsed.data.email)}`;
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${accountLock}, 0))::text AS "lock"`;
+    const existingUser = await tx.user.findUnique({ where: { email: parsed.data.email }, select: { id: true } });
+    if (existingUser) return null;
+    const now = new Date();
+    const previous = secret ? await tx.userInvitation.findFirst({
+      where: {
+        ...parsed.data, invitedById: actor, purpose: "INVITATION", acceptedAt: null,
+        expiresAt: { gt: now }, invitationOrigin: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { ...invitationSelect, ...invitationRetrySelect },
+    }) : null;
+    if (previous) {
+      const token = tokenFor(previous.id);
+      return {
+        invitation: previous,
+        inviteUrl: hashToken(token) === previous.tokenHash ? `${previous.invitationOrigin}/convite/${token}` : null,
+        created: false,
+      };
+    }
+    const id = randomUUID();
+    const token = tokenFor(id);
+    const inviteUrl = `${origin}/convite/${token}`;
+    const invitation = await tx.userInvitation.create({
+      data: {
+        ...parsed.data, id, invitedById: actor, tokenHash: hashToken(token),
+        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60_000),
+        invitationOrigin: secret ? origin : null,
+        deliveryFingerprint: invitationEmailFingerprint(payloadFor(inviteUrl)),
+      },
+      select: { ...invitationSelect, ...invitationRetrySelect },
+    });
+    await tx.auditLog.create({
+      data: {
+        userId: actor, action: "INVITE", entity: "UserInvitation", entityId: invitation.id,
+        metadata: { tenantId: invitation.tenantId, role: invitation.role },
+      },
+    });
+    return { invitation, inviteUrl, created: true };
+  });
+  if (!prepared) {
     return jsonError(409, "USER_EMAIL_EXISTS", "Este e-mail já está cadastrado. Use a recuperação de senha; altere permissões pela administração de usuários.");
   }
-
-  const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  const inviteUrl = `${getAppUrl(request)}/convite/${token}`;
-  const invitation = await prisma.userInvitation.create({
-    data: {
-      ...parsed.data,
-      invitedById: guard.session.user.id,
-      tokenHash: hashToken(token),
-      expiresAt,
-    },
-    select: invitationSelect,
-  });
-
-  if (process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL) {
+  const { invitation, inviteUrl, created } = prepared;
+  const now = new Date();
+  const { deliveryFingerprint } = invitation;
+  const payload = inviteUrl ? payloadFor(inviteUrl) : null;
+  let deliveryStatus = invitation.deliverySentAt ? "SENT" : deliveryFingerprint ? "PENDING" : "MANUAL";
+  if (!inviteUrl) deliveryStatus = "MANUAL_REVIEW";
+  if (deliveryStatus === "PENDING" && (!payload || invitationEmailFingerprint(payload) !== deliveryFingerprint
+    || now.getTime() - invitation.createdAt.getTime() >= SAFE_RETRY_MS)) {
+    deliveryStatus = "MANUAL_REVIEW";
+  }
+  if (deliveryStatus === "PENDING" && payload && deliveryFingerprint) {
     try {
-      await sendInvitationEmail({
-        to: parsed.data.email,
-        name: parsed.data.name,
-        tenantName: tenant.name,
-        inviteUrl,
+      const active = await prisma.userInvitation.findFirst({
+        where: {
+          id: invitation.id, purpose: "INVITATION", acceptedAt: null,
+          expiresAt: { gt: now },
+        },
+        select: { deliverySentAt: true },
       });
+      if (!active) {
+        return jsonError(409, "INVITATION_NO_LONGER_ACTIVE", "Este convite foi aceito ou expirou antes do envio. Confira a lista de convites.");
+      }
+      if (!active.deliverySentAt) {
+        await sendInvitationEmail(payload, { idempotencyKey: `account-invitation/${invitation.id}`, fingerprint: deliveryFingerprint });
+        await prisma.userInvitation.updateMany({
+          where: { id: invitation.id, deliverySentAt: null },
+          data: { deliverySentAt: new Date() },
+        });
+      }
+      deliveryStatus = "SENT";
     } catch (error) {
-      await prisma.userInvitation
-        .delete({ where: { id: invitation.id } })
-        .catch(() => {});
-      throw error;
+      if (error instanceof Error && error.message === "RESEND_DELIVERY_REJECTED") deliveryStatus = "REJECTED";
+      console.warn(JSON.stringify({ event: "account_invitation_delivery_unconfirmed", status: deliveryStatus }));
     }
   }
-
-  await prisma.auditLog.create({
-    data: {
-      userId: guard.session.user.id,
-      action: "INVITE",
-      entity: "UserInvitation",
-      entityId: invitation.id,
-      metadata: {
-        email: invitation.email,
-        tenantId: invitation.tenantId,
-        role: invitation.role,
-      },
-    },
-  });
 
   return NextResponse.json(
     {
@@ -174,8 +228,9 @@ export async function POST(request: Request) {
       expiresAt: invitation.expiresAt,
       acceptedAt: invitation.acceptedAt,
       createdAt: invitation.createdAt,
-      inviteUrl,
+      ...(inviteUrl ? { inviteUrl } : {}),
+      deliveryStatus,
     },
-    { status: 201 },
+    { status: created ? 201 : 200, headers: { "Cache-Control": "private, no-store" } },
   );
 }

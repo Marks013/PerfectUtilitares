@@ -95,21 +95,24 @@ export async function POST(request: Request) {
   }
 
   try {
-    const codigo = await prisma.codigoJornada.create({
-      data: {
-        ...parsed.data,
-        origem: "MANUAL",
-      },
-    });
+    const codigo = await prisma.$transaction(async (tx) => {
+      const changed = await tx.codigoJornada.create({
+        data: {
+          ...parsed.data,
+          origem: "MANUAL",
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "CREATE",
-        entity: "CodigoJornada",
-        entityId: codigo.id,
-        metadata: parsed.data,
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "CREATE",
+          entity: "CodigoJornada",
+          entityId: changed.id,
+          metadata: parsed.data,
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(codigo, { status: 201 });

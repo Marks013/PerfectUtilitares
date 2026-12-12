@@ -196,8 +196,16 @@ export async function discardPdfOutput(
   await rm(reservation.finalPath, { force: true });
 }
 
-export function createPdfStorageReadStream(storageKey: string) {
-  return createReadStream(resolveInsideStorage(storageKey));
+export async function openPdfStorageDownload(storageKey: string) {
+  const handle = await open(resolveInsideStorage(storageKey), "r");
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) throw new Error("Artefato não é um arquivo.");
+    return { handle, stats };
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function readPdfStorageFile(storageKey: string) {
