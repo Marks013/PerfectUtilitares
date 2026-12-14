@@ -33,7 +33,7 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
   const formatDate = (date: string) => `${date.slice(8)}/${date.slice(5, 7)}/${date.slice(0, 4)}`;
   const issue = (code: string, message: string, date?: string, severity: EscalaIssue["severity"] = "ERROR", detail?: Pick<EscalaIssue, "periodStart" | "periodEnd" | "actualMinutes" | "referenceMinutes">) =>
     issues.push({ code, message, severity, employeeId: person.id, ...(date ? { date } : {}), ...detail });
-  const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
+  const all = [...new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? []), ...current].map((item) => [item.date, item])).values()].sort((left, right) => left.date.localeCompare(right.date));
   const byDate = new Map(all.map((assignment) => [assignment.date, assignment]));
   const publishedHistory = new Map((person.planningHistory ?? []).map(entry => [entry.date, entry]));
   const reservedOffDates = new Set(reservations.map((assignment) => assignment.date));
@@ -401,6 +401,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     }
   }
   for (const future of person.planningFuture ?? []) {
+    // Future commitments are relevant only after this plan; stale overlaps must not contradict its current grid.
+    if (future.date <= input.endDate) continue;
     if (future.kind === "OFF" && allWork.some((journey) => journey.assignment.date <= input.endDate && journey.occupiedDates.includes(future.date)))
       issue("OFF_OCCUPIED", "Uma jornada deste período ocupa uma folga já publicada no próximo período.", future.date);
   }
