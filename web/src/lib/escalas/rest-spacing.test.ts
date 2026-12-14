@@ -119,6 +119,28 @@ describe("regular variable rest spacing", () => {
     expect(validateEscala(input).issues.some(issue => issue.code === "FIVE_BY_TWO")).toBe(false);
   });
 
+  it("keeps a current closed-holiday mark when future continuity overlaps that date", () => {
+    const { input, person: basePerson } = fixture();
+    const shiftId = input.shifts[0]?.id;
+    if (!shiftId) throw new Error("Horário de teste ausente.");
+    const person = { ...basePerson, scheduleMode: "TIMED" as const, shiftIds: [shiftId] };
+    input.employees = [person];
+    input.startDate = "2026-12-20";
+    input.endDate = "2026-12-26";
+    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: ["2026-12-25"],
+      closedDates: ["2026-12-25"], authorizedHolidayDates: [], paidHolidayDates: [] };
+    input.assignments = [
+      { employeeId: person.id, date: "2026-12-20", kind: "OFF" },
+      ...["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"]
+        .map(date => ({ employeeId: person.id, date, kind: "WORK" as const, shiftId })),
+      { employeeId: person.id, date: "2026-12-25", kind: "HOLIDAY" },
+      { employeeId: person.id, date: "2026-12-26", kind: "OFF" },
+    ];
+    person.planningFuture = [{ employeeId: person.id, date: "2026-12-25", kind: "OFF" }];
+    expect(validateEscala(input).issues.some(issue =>
+      ["FIVE_BY_TWO", "WEEKLY_MINUTES"].includes(issue.code))).toBe(false);
+  });
+
   it("uses the actual week convention instead of treating every Sunday as a boundary", () => {
     const { input, person } = fixture();
     input.planningWeekStartsOn = "MONDAY";
