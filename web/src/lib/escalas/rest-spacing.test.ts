@@ -82,11 +82,11 @@ describe("regular variable rest spacing", () => {
   });
 
   it("prefers current workbook workdays over stale overlapping future OFF records", () => {
-    const { input, person } = fixture();
+    const { input, person: basePerson } = fixture();
     const shiftId = input.shifts[0]?.id;
     if (!shiftId) throw new Error("Horário de teste ausente.");
-    person.scheduleMode = "TIMED";
-    person.shiftIds = [shiftId];
+    const person = { ...basePerson, scheduleMode: "TIMED" as const, shiftIds: [shiftId] };
+    input.employees = [person];
     input.assignments = [
       { employeeId: person.id, date: "2026-11-08", kind: "OFF" },
       { employeeId: person.id, date: "2026-11-09", kind: "OFF" },
