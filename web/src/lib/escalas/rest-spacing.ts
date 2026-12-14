@@ -10,7 +10,7 @@ export function regularRestQuality(input: EscalaInput, person: EscalaEmployee,
   const longWindows: string[] = [], boundaryTriples: string[] = [];
   if (person.planningEnabled === false || person.offMode !== "VARIABLE") return { adjacentPairs: 0, longWindows, boundaryTriples };
   const rotationStart = decemberWorkbookRotationStart(input);
-  const records = new Map([...(person.planningHistory ?? []), ...person.history, ...current, ...(person.planningFuture ?? [])]
+  const records = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? []), ...current]
     .filter(record => !rotationStart || record.date >= rotationStart).map(record => [record.date, record]));
   const closed = new Set(input.policy.closedDates);
   const mutable = (day: string) => {
