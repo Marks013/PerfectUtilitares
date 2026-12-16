@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PhotoSettings } from "@/lib/photos/schema";
 import {
-  appendBatchPhotoEdits,
+  appendBatchCrops,
   appendSettings,
   describePhotoZipResult,
   detectFaceInFrame,
@@ -35,7 +35,7 @@ describe("photo 3x4 workspace model helpers", () => {
         3,
       ),
     ).toEqual({
-      label: "2 de 3 fotos processadas. 1 não entrou no ZIP. Veja falhas.txt.",
+      label: "2 de 3 fotos processadas. 1 não entrou no ZIP.",
       hasWarning: true,
     });
     expect(
@@ -136,7 +136,7 @@ describe("photo 3x4 workspace model helpers", () => {
     });
   });
 
-  it("serializes individual adjustments and available crops in upload order", () => {
+  it("serializes only available manual crops", () => {
     const formData = new FormData();
     const files = [
       { name: "a.jpg" } as File,
@@ -154,19 +154,20 @@ describe("photo 3x4 workspace model helpers", () => {
     const editorStates: Record<string, EditorState> = {
       "a.jpg": {
         ...base,
-        brightness: 0.75,
-        contrast: 1.5,
         croppedArea: { x: 1, y: 2, width: 100, height: 120 },
       },
       "b.jpg": base,
     };
 
-    appendBatchPhotoEdits(formData, files, editorStates);
+    appendBatchCrops(formData, files, editorStates);
 
-    expect(JSON.parse(String(formData.get("photoEdits")))).toEqual([
-      { brightness: 0.75, contrast: 1.5, crop: { x: 1, y: 2, width: 100, height: 120 } },
-      { brightness: 1, contrast: 1 },
-    ]);
+    expect(JSON.parse(String(formData.get("crops")))).toEqual({
+      "a.jpg": { x: 1, y: 2, width: 100, height: 120 },
+    });
+
+    const empty = new FormData();
+    appendBatchCrops(empty, [{ name: "b.jpg" } as File], editorStates);
+    expect(empty.has("crops")).toBe(false);
   });
 
   it("returns stored editor state or the default state", () => {

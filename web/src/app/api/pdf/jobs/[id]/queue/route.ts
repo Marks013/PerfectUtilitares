@@ -7,18 +7,13 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
-import { getPdfOwnerContext, pdfJobAccessWhere, refreshPdfGuestAccess } from "@/lib/pdf/access";
+import { getPdfOwnerContext, pdfJobAccessWhere } from "@/lib/pdf/access";
 import {
   PdfPublicCapacityError,
   reservePdfJobForQueue,
 } from "@/lib/pdf/capacity";
+import { enqueuePdfJob } from "@/lib/pdf/queue";
 import { readPdfWorkerCompatibility } from "@/lib/pdf/compression-worker-revision";
-import {
-  isPdfOfficeExport,
-  MAX_PDF_OFFICE_EXPORT_FILES,
-  PDF_OFFICE_BATCH_LIMIT_MESSAGE,
-} from "@/lib/pdf/constants";
-import { createPdfQueuePublisher, PdfQueueUnavailableError } from "@/lib/pdf/queue";
 import {
   jpgToPdfOptionsSchema,
   pdfCompressionOptionsSchema,
@@ -59,16 +54,46 @@ function readManifest(options: unknown) {
   return parsed.success ? parsed.data : null;
 }
 
-async function currentJobResponse(jobId: string, owner: Awaited<ReturnType<typeof getPdfOwnerContext>>, status = 202) {
+async function currentJobResponse(jobId: string, status = 202) {
   const current = await prisma.pdfJob.findUnique({
     where: { id: jobId },
     include: { artifacts: { orderBy: { createdAt: "asc" } } },
   });
-  if (!current) return jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
-  if (current.status === "QUEUED" || current.status === "RUNNING") {
-    await refreshPdfGuestAccess(owner, "QUEUED");
+  return current
+    ? NextResponse.json({ job: serializePdfJob(current) }, { status })
+    : jsonError(404, "PDF_JOB_NOT_FOUND", "Trabalho PDF não encontrado.");
+}
+
+async function ensurePdfJobPublished(
+  job: { id: string; principalKey: string; recoveryAttempt: number },
+  tier: "authenticated" | "public",
+) {
+  // A recovery delivery is already published atomically with its QUEUED state.
+  if (job.recoveryAttempt > 0) return null;
+
+  try {
+    await enqueuePdfJob(job.id, { key: job.principalKey, tier });
+    await prisma.pdfJob.updateMany({
+      where: { id: job.id, status: "QUEUED", recoveryAttempt: 0 },
+      data: { errorCode: null, errorMessage: null },
+    });
+    return null;
+  } catch (error) {
+    await prisma.pdfJob.updateMany({
+      where: { id: job.id, status: "QUEUED", recoveryAttempt: 0 },
+      data: {
+        errorCode: "QUEUE_UNAVAILABLE",
+        errorMessage:
+          "O processamento está temporariamente indisponível. Tente novamente.",
+      },
+    });
+    Sentry.captureException(error, { tags: { pdfJobId: job.id } });
+    return jsonError(
+      503,
+      "PDF_QUEUE_UNAVAILABLE",
+      "O processamento está temporariamente indisponível. Tente novamente.",
+    );
   }
-  return NextResponse.json({ job: serializePdfJob(current) }, { status });
 }
 
 export async function POST(request: Request, context: RouteContext) {
@@ -101,7 +126,14 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (["QUEUED", "RUNNING", "SUCCEEDED"].includes(job.status)) {
-    return currentJobResponse(job.id, owner, job.status === "SUCCEEDED" ? 200 : 202);
+    if (job.status === "QUEUED") {
+      const publishError = await ensurePdfJobPublished(
+        job,
+        owner.session ? "authenticated" : "public",
+      );
+      if (publishError) return publishError;
+    }
+    return currentJobResponse(job.id, job.status === "SUCCEEDED" ? 200 : 202);
   }
 
   if (job.status !== "DRAFT") {
@@ -118,10 +150,6 @@ export async function POST(request: Request, context: RouteContext) {
       "PDF_INPUT_REQUIRED",
       "Adicione ao menos um arquivo.",
     );
-  }
-
-  if (isPdfOfficeExport(job.operation) && job.artifacts.length > MAX_PDF_OFFICE_EXPORT_FILES) {
-    return jsonError(409, "PDF_OFFICE_BATCH_LIMIT", PDF_OFFICE_BATCH_LIMIT_MESSAGE);
   }
 
   const expectedMimeType =
@@ -155,6 +183,17 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (
+    job.operation === "COMPRESS" &&
+    !pdfCompressionOptionsSchema.safeParse(job.options ?? {}).success
+  ) {
+    return jsonError(
+      400,
+      "PDF_COMPRESSION_OPTIONS_INVALID",
+      "Revise as opções selecionadas para compactação.",
+    );
+  }
+
+  if (
     job.operation === "JPG_TO_PDF" &&
     !jpgToPdfOptionsSchema.safeParse(job.options ?? {}).success
   ) {
@@ -166,50 +205,20 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   if (job.operation === "COMPRESS") {
-    const options = pdfCompressionOptionsSchema.safeParse(job.options ?? {});
-    if (!options.success) {
-      return jsonError(
-        400,
-        "PDF_COMPRESSION_OPTIONS_INVALID",
-        "Revise as opções selecionadas para compactação.",
-      );
-    }
     const worker = await readPdfWorkerCompatibility();
     if (!worker.ok) {
       return jsonError(503, worker.code, worker.message);
-    }
-    if (
-      options.data.sourceRevision &&
-      options.data.sourceRevision !== worker.expectedRevision
-    ) {
-      return jsonError(
-        409,
-        "PDF_JOB_REVISION_OUTDATED",
-        "O serviço foi atualizado desde a criação deste trabalho. Inicie uma nova compactação com os arquivos originais.",
-      );
     }
   }
 
   let claimed = false;
   try {
-    const publish = await createPdfQueuePublisher(job.id, {
-      key: job.principalKey,
-      tier: owner.session ? "authenticated" : "public",
-    });
     claimed = await reservePdfJobForQueue({
       isAuthenticated: Boolean(owner.session),
       jobId: job.id,
       principalKey: job.principalKey,
-    }, publish);
+    });
   } catch (error) {
-    if (error instanceof PdfQueueUnavailableError) {
-      Sentry.captureException(error, { tags: { pdfJobId: job.id } });
-      return jsonError(
-        503,
-        "PDF_QUEUE_UNAVAILABLE",
-        "O processamento está temporariamente indisponível. Seus arquivos foram mantidos; tente novamente.",
-      );
-    }
     if (error instanceof PdfPublicCapacityError) {
       return jsonError(429, error.code, error.message, {
         action: { href: "/login", label: "Entrar na conta" },
@@ -223,15 +232,21 @@ export async function POST(request: Request, context: RouteContext) {
   if (!claimed) {
     const current = await prisma.pdfJob.findUnique({
       where: { id: job.id },
-      select: { status: true },
+      select: { status: true, recoveryAttempt: true },
     });
     if (
       current &&
       ["QUEUED", "RUNNING", "SUCCEEDED"].includes(current.status)
     ) {
+      if (current.status === "QUEUED") {
+        const publishError = await ensurePdfJobPublished(
+          { ...job, recoveryAttempt: current.recoveryAttempt },
+          owner.session ? "authenticated" : "public",
+        );
+        if (publishError) return publishError;
+      }
       return currentJobResponse(
         job.id,
-        owner,
         current.status === "SUCCEEDED" ? 200 : 202,
       );
     }
@@ -241,6 +256,12 @@ export async function POST(request: Request, context: RouteContext) {
       "Este trabalho já foi enviado para processamento.",
     );
   }
+
+  const publishError = await ensurePdfJobPublished(
+    job,
+    owner.session ? "authenticated" : "public",
+  );
+  if (publishError) return publishError;
 
   const sideEffects = await Promise.allSettled([
     prisma.auditLog.create({
@@ -277,7 +298,6 @@ export async function POST(request: Request, context: RouteContext) {
     include: { artifacts: { orderBy: { createdAt: "asc" } } },
   });
 
-  await refreshPdfGuestAccess(owner, "QUEUED");
   return NextResponse.json(
     { job: serializePdfJob(queuedJob) },
     { status: 202 },

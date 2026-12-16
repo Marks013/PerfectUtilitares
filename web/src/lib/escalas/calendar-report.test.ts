@@ -79,7 +79,6 @@ describe("concise holiday identification in real reports", () => {
     day.kind = "WORK"; day.shiftId = "day";
     const model = buildEscalaPresentation(workspace);
     expect(model.people[0].cells.find(entry => entry.date === date)?.code).toBe("T01");
-    expect(model.people[0].cells.find(entry => entry.date === date)?.restCode).toBe("T");
     expect(model.holidayNotes).toContain("15/11 Proclamação da República");
     expect(model.holidayNotes).not.toContain("15/11 Proclamação da República (fechado)");
     expect(model.calendarLabel).toBe("Calendário: Umuarama-PR");
@@ -87,7 +86,7 @@ describe("concise holiday identification in real reports", () => {
     const holiday = rows[3].indexOf("15*\nDom");
     expect(holiday).toBeGreaterThan(4);
     expect(rows[3].filter(value => value === "15*\nDom")).toHaveLength(1);
-    expect(rows[4][holiday]).toBe("T");
+    expect(rows[4][holiday]).toBe("T01");
   });
 
   it("identifies manual dates without claiming an automatic municipal profile", () => {
@@ -114,8 +113,8 @@ describe("concise holiday identification in real reports", () => {
     expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Horarios"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     const rows = await readSheet(Buffer.from(bytes), "Horarios");
-    expect(rows[3].slice(0, 4)).toEqual(["Setor", "Matrícula", "Colaborador", "Cargo"]);
-    expect(rows.slice(4)).toEqual([]);
+    expect(rows.slice(4).map(row => row[0])).toEqual(Array(10).fill("Caixa"));
+    expect(new Set(rows.slice(4).map(row => row[1])).size).toBe(10);
     expect(nominal.referencePeople).toBe(10); expect(nominal.withoutReferencePeople).toBe(0);
     expect(nominal.referenceCapacityHours).toBe(440);
     expect(nominal.scenarios.map(scenario => scenario.capacityHours)).toEqual([420, 400]);
@@ -130,7 +129,7 @@ describe("concise holiday identification in real reports", () => {
     expect(capacity.knownWorkPersonMinutes).toBe(0);
     const pdf = (await readPdf(await exportEscalaPdf(workspace, "hours"))).join(" ").replace(/\s+/g, " ");
     expect(pdf).toContain("Nominal semanal: 440h; 10 com origem.");
-    expect(pdf).toContain("Cadastro importado: 44h (10)");
+    expect(pdf).toContain("FPRE136: 44h (10)");
     expect(pdf).toContain("42h: 420h; 40h: 400h");
     const current = minimum === maximum ? minimum.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : number(minimum) + "–" + number(maximum);
     expect(pdf).toContain("Atual: " + current + " h/sem.");

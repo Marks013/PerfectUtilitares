@@ -7,7 +7,6 @@ import { newEmployee, newInput } from "./workspace-model";
 import { useEscalasWorkspace } from "./use-escalas-workspace";
 import { EscalaAccessProvider } from "./access-context";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 
 // Run the real hook, queue, requests and generation helper with stateful hook primitives.
 // This exercises async lifecycles without installing a DOM/browser test dependency.
@@ -80,14 +79,6 @@ let calls: Record<string, unknown>[];
 let generation: (body: Record<string, unknown>, sequence: number) => Promise<Reply>;
 let count: number;
 let pendingSave: Promise<Reply> | null;
-let pendingSync: Promise<Reply> | null;
-const workforcePreview = {
-  proof: "workforce-review-proof", addedEmployees: 1, removedEmployees: 0, updatedEmployees: 2,
-  addedAbsences: 0, removedAbsences: 1, changedDays: 3, pendingDays: 2,
-};
-let createReply: Reply;
-let indexPlans: EscalaWorkspace[] | null;
-let reads: Array<string | null>;
 let access: EscalaClientAccess | null;
 
 function Harness() {
@@ -115,14 +106,13 @@ function generations() { return calls.filter(body => body.action === "GENERATE")
 
 beforeEach(async () => {
   hooks.slots = []; hooks.deps = []; hooks.cleanup = []; hooks.effects = []; hooks.cursor = 0; hooks.changed = false;
-  access = { channel: "ACCOUNT", recoveryScope: "a".repeat(64), roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
+  access = { channel: "ACCOUNT", roleLabel: "Administrador", administrator: true, allBranches: true, branches: [] };
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-14T10:00:00Z"));
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal("sessionStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() });
   vi.stubGlobal("localStorage", { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() });
   sources = new Map([["plan-08", workspace()], ["plan-07", workspace("plan-07", "07")]]);
-  calls = []; count = 0; pendingSave = null; pendingSync = null; indexPlans = null; reads = [];
-  createReply = { status: 409, body: { error: { code: "ESCALA_ALREADY_EXISTS", message: "Detalhe privado do servidor" } } };
+  calls = []; count = 0; pendingSave = null;
   generation = async (body, sequence) => {
     const source = sources.get(String(body.id));
     if (!source) throw new Error("Unknown synthetic workspace");
@@ -132,13 +122,11 @@ beforeEach(async () => {
     let reply: Reply;
     if (!init?.method) {
       const id = new URL(url, "https://synthetic.invalid").searchParams.get("id");
-      reads.push(id);
-      reply = { status: 200, body: url.includes("/export") ? { downloaded: true } : id ? sources.get(id) : { workspaces: indexPlans ?? [...sources.values()], canCreate: true } };
+      reply = { status: 200, body: url.includes("/export") ? { downloaded: true } : id ? sources.get(id) : { workspaces: [...sources.values()], canCreate: true } };
     } else {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       calls.push(body);
-      if (body.action === "CREATE" || body.action === "CREATE_MONTH") reply = createReply;
-      else if (body.action === "GENERATE" || body.action === "UPGRADE_CALENDAR") reply = await generation(body, ++count);
+      if (body.action === "GENERATE" || body.action === "UPGRADE_CALENDAR") reply = await generation(body, ++count);
       else if (body.action === "SAVE") {
         const previous = sources.get(String(body.id));
         if (!previous) throw new Error("Unknown synthetic workspace");
@@ -147,20 +135,11 @@ beforeEach(async () => {
           const saved = { ...previous, revision: previous.revision + 1, input: structuredClone(body.input as EscalaInput) };
           sources.set(saved.id, saved); reply = { status: 200, body: saved };
         }
-      } else if (body.action === "PREVIEW_WORKFORCE_SYNC") {
-        const previous = sources.get(String(body.id));
-        if (!previous || previous.revision !== body.expectedRevision) throw new Error("Unexpected workforce preview target");
-        reply = { status: 200, body: { preview: workforcePreview } };
       } else if (body.action === "SYNC_WORKFORCE") {
         const previous = sources.get(String(body.id));
-        if (!previous || previous.revision !== body.expectedRevision || body.previewProof !== workforcePreview.proof) {
-          throw new Error("Unexpected workforce sync target or proof");
-        }
-        if (pendingSync) reply = await pendingSync;
-        else {
-          const saved = { ...previous, revision: previous.revision + 1, workforce: { needsSync: false } };
-          sources.set(saved.id, saved); reply = { status: 200, body: saved };
-        }
+        if (!previous || previous.revision !== body.expectedRevision) throw new Error("Unexpected workforce sync target");
+        const saved = { ...previous, revision: previous.revision + 1, workforce: { needsSync: false } };
+        sources.set(saved.id, saved); reply = { status: 200, body: saved };
       } else if (body.action === "APPLY_PROPOSAL") {
         const previous = sources.get(String(body.id)); if (!previous) throw new Error("Unknown synthetic workspace");
         const saved = { ...previous, revision: previous.revision + 1, input: structuredClone(body.input as EscalaInput) };
@@ -176,153 +155,7 @@ afterEach(() => {
   vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
-function januaryBig() {
-  const saved = workspace("january-big", "06");
-  saved.revision = 5;
-  Object.assign(saved.input, { branchName: "BIG", startDate: "2027-01-01", endDate: "2027-01-31", visibleMonth: "2027-01",
-    assignments: [{ employeeId: "person", date: "2027-01-04", kind: "OFF" }] });
-  sources.set(saved.id, saved);
-  return saved;
-}
-
-it("keeps the automatic opening preview separate from a manually requested proposal", async () => {
-  const saved = januaryBig();
-  saved.input.needsRegeneration = true;
-  await open(saved.id);
-  expect(current.generated?.automatic).toBe(true);
-  expect(current.generated?.candidateReceipt?.workspaceId).toBe(saved.id);
-  expect(generations()).toHaveLength(1);
-  expect(calls.some(({ action }) => action === "APPLY_PROPOSAL" || action === "SAVE")).toBe(false);
-
-  current.dismissProposals(); await settle();
-  expect(current.generated).toBeNull();
-  await generate();
-  expect(current.generated?.automatic).toBeUndefined();
-  expect(current.generated?.candidateReceipt?.workspaceId).toBe(saved.id);
-  expect(generations()).toHaveLength(2);
-});
-
-it("opens the exact saved branch and period after a duplicate create response", async () => {
-  const saved = januaryBig();
-  const near = { ...saved, id: "near", input: { ...saved.input, startDate: "2026-12-27" } };
-  const otherBranch = { ...saved, id: "other", input: { ...saved.input, branchCode: "07" } };
-  indexPlans = [near, otherBranch, saved];
-  reads = [];
-  current.create(newInput("006", "BIG", "2027-01", 40)); await settle();
-  expect(reads).toEqual([null, saved.id]);
-  expect(calls.map(call => call.action)).toEqual(["CREATE"]);
-  expect(current.workspace).toEqual(saved);
-  expect(current.error).toBe("");
-  expect(current.notice).toContain("Planejamento existente aberto");
-});
-
-it("offers the selector instead of guessing if the refreshed list has multiple exact matches", async () => {
-  const saved = januaryBig();
-  indexPlans = [saved, { ...saved, id: "duplicate" }];
-  reads = [];
-  current.create(newInput("06", "BIG", "2027-01", 40)); await settle();
-  expect(reads).toEqual([null]);
-  expect(current.workspace?.id).toBe("plan-08");
-  expect(current.problem).toMatchObject({ action: "select-plan", actionLabel: "Selecionar planejamento existente" });
-});
-
-it("requires the authorized GET to confirm the same period before opening a duplicate", async () => {
-  const saved = januaryBig();
-  indexPlans = [{ ...saved, input: { ...saved.input } }];
-  saved.input.branchCode = "07";
-  reads = [];
-  current.create(newInput("06", "BIG", "2027-01", 40)); await settle();
-  expect(reads).toEqual([null, saved.id]);
-  expect(current.workspace?.id).toBe("plan-08");
-  expect(current.problem?.action).toBe("select-plan");
-});
-
-it("keeps the saved January roster through a preview conflict and requires a fresh confirmation", async () => {
-  const saved = januaryBig();
-  saved.workforce = { needsSync: true };
-  const rejected = deferred<Reply>();
-  pendingSync = rejected.promise;
-  await open(saved.id);
-  expect(current.workspace).toEqual(saved);
-  expect(calls).toHaveLength(0);
-  expect(current.busy).toBe("");
-  current.previewWorkforceUpdate(); await settle();
-  expect(current.workforcePreview).toMatchObject(workforcePreview);
-  expect(calls.map(call => call.action)).toEqual(["PREVIEW_WORKFORCE_SYNC"]);
-  current.applyWorkforceUpdate(); await settle();
-  expect(current.busy).not.toBe("");
-
-  rejected.resolve({ status: 409, body: { error: { code: "ESCALA_WORKFORCE_PREVIEW_STALE", message: "Detalhe privado do servidor" } } });
-  await settle();
-  expect(current.workspace).toEqual(saved);
-  expect(current.input?.assignments).toEqual(saved.input.assignments);
-  expect(current.busy).toBe("");
-  expect(current.error).toBe("");
-  expect(current.problem).toMatchObject({ tone: "warning", action: "reload", actionLabel: "Conferir revisão atual",
-    diagnostic: { operation: "Atualizar somente o necessário", code: "ESCALA_WORKFORCE_PREVIEW_STALE" } });
-  expect(current.workforcePreview).toBeNull();
-  expect(current.canEdit).toBe(false);
-
-  pendingSync = null;
-  sources.set(saved.id, { ...saved, revision: 6 });
-  await open(saved.id);
-  current.previewWorkforceUpdate(); await settle();
-  current.applyWorkforceUpdate(); await settle();
-  expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
-    ["PREVIEW_WORKFORCE_SYNC", saved.id, 5], ["SYNC_WORKFORCE", saved.id, 5],
-    ["PREVIEW_WORKFORCE_SYNC", saved.id, 6], ["SYNC_WORKFORCE", saved.id, 6],
-  ]);
-  expect(current.workspace).toMatchObject({ id: saved.id, revision: 7, workforce: { needsSync: false } });
-  expect(current.problem).toBeNull();
-});
-
-it("accepts an idempotent workforce update without announcing a new revision", async () => {
-  const saved = januaryBig();
-  saved.workforce = { needsSync: true };
-  await open(saved.id);
-  current.previewWorkforceUpdate(); await settle();
-  pendingSync = Promise.resolve({ status: 200, body: { ...saved, workforce: { needsSync: false } } });
-  current.applyWorkforceUpdate(); await settle();
-  expect(current.workspace).toMatchObject({ id: saved.id, revision: saved.revision, workforce: { needsSync: false } });
-  expect(current.notice).toBe("A equipe já está atualizada nesta revisão.");
-  expect(current.problem).toBeNull();
-});
-
-it("opens an existing month for a scoped operator without updating it until confirmation", async () => {
-  const saved = januaryBig();
-  saved.workforce = { needsSync: true };
-  access = { channel: "USERNAME", administrator: false, allBranches: false, roleLabel: "Filial BIG",
-    branches: [{ code: "06", label: "BIG", capabilities: ["workspace.read", "workspace.create", "workspace.save"] }] };
-  createReply = { status: 200, body: { ...saved, openedExisting: true } };
-  pendingSync = Promise.resolve({ status: 503, body: { error: { code: "ESCALA_INTERNAL_ERROR", message: "Detalhe privado do servidor" } } });
-  current.createMonth("06", "2027-01"); await settle();
-  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH"]);
-  current.previewWorkforceUpdate(); await settle();
-  current.dismissWorkforceUpdate(); await settle();
-  current.applyWorkforceUpdate(); await settle();
-  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "PREVIEW_WORKFORCE_SYNC"]);
-  current.previewWorkforceUpdate(); await settle();
-  current.applyWorkforceUpdate(); await settle();
-  expect(calls.map(call => call.action)).toEqual(["CREATE_MONTH", "PREVIEW_WORKFORCE_SYNC", "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"]);
-  expect(current.workspace).toMatchObject({ id: saved.id, revision: 5, workforce: { needsSync: true } });
-  expect(current.problem?.tone).toBe("warning");
-  expect(current.error).toBe("");
-});
-
-it("accepts the same revision when the base is already up to date", async () => {
-  const saved = januaryBig();
-  saved.workforce = { needsSync: true };
-  await open(saved.id);
-  current.previewWorkforceUpdate(); await settle();
-  pendingSync = Promise.resolve({ status: 200, body: { ...saved, workforce: { needsSync: false } } });
-  current.applyWorkforceUpdate(); await settle();
-  expect(current.workspace).toMatchObject({ id: saved.id, revision: saved.revision, workforce: { needsSync: false } });
-  expect(current.input?.assignments).toEqual(saved.input.assignments);
-  expect(current.problem).toBeNull();
-  expect(current.notice).toContain("já está atualizada");
-});
-
-it("flushes local changes before opening a different draft and discards an abandoned preview", async () => {
+it("flushes local changes before opening and synchronizing a different draft", async () => {
   const destination = sources.get("plan-07");
   if (!destination || !current.input) throw new Error("Expected synthetic drafts");
   destination.workforce = { needsSync: true };
@@ -334,51 +167,12 @@ it("flushes local changes before opening a different draft and discards an aband
   expect(current.pendingOpen).toBe(destination.id);
   current.saveAndOpen(destination.id);
   await settle();
-  expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([["SAVE", "plan-08", 2]]);
+  expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
+    ["SAVE", "plan-08", 2], ["SYNC_WORKFORCE", destination.id, 2],
+  ]);
   expect(sources.get("plan-08")?.input.employees[0]?.name).toBe(edited.employees[0]?.name);
-  expect(current.workspace).toMatchObject({ id: destination.id, revision: 2, workforce: { needsSync: true } });
+  expect(current.workspace).toMatchObject({ id: destination.id, revision: 3, workforce: { needsSync: false } });
   expect(current.pendingOpen).toBeNull();
-  current.previewWorkforceUpdate(); await settle();
-  await open();
-  expect(current.workforcePreview).toBeNull();
-  current.applyWorkforceUpdate(); await settle();
-    expect(calls.map(({ action, id, expectedRevision }) => [action, id, expectedRevision])).toEqual([
-      ["SAVE", "plan-08", 2], ["PREVIEW_WORKFORCE_SYNC", destination.id, 2],
-      ["START_GENERATION", "plan-08", 3], ["GENERATE", "plan-08", 3],
-    ]);
-    expect(current.generated?.candidateReceipt).toMatchObject({ workspaceId: "plan-08", revision: 3 });
-});
-
-describe("workspace list and protected local drafts", () => {
-  it("retries only the index after an invalid list without losing existing plans", async () => {
-    const before = current.workspaces;
-    indexPlans = [null as unknown as EscalaWorkspace];
-    await remountAccessScope();
-    expect(current.indexFailed).toBe(true);
-    expect(current.workspaces).toEqual([]);
-    indexPlans = null;
-    current.retryIndex(); await settle();
-    expect(current.indexFailed).toBe(false);
-    expect(current.workspaces).toHaveLength(before.length);
-    expect(calls).toEqual([]);
-  });
-
-  it("keeps local recovery out of read-only workspaces, even if there is a copy in this tab", async () => {
-    const plan = sources.get("plan-08");
-    if (!plan) throw new Error("Missing test workspace");
-    plan.status = "PUBLISHED";
-    plan.canEdit = false;
-    vi.mocked(sessionStorage.getItem).mockReturnValue(JSON.stringify({
-      input: { ...plan.input, branchName: "Cópia local" }, baseRevision: 1, savedAt: Date.now(),
-    }));
-    await open();
-    expect(current.deferredRecovery).toBe(true);
-    expect(current.recovery).toBeNull();
-    current.recoverDraft(); await settle();
-    expect(current.input?.branchName).toBe(plan.input.branchName);
-    expect(current.dirty).toBe(false);
-    expect(sessionStorage.removeItem).not.toHaveBeenCalled();
-  });
 });
 
 describe("scoped preview and independent application authority", () => {
@@ -387,9 +181,7 @@ describe("scoped preview and independent application authority", () => {
 
   it("generates twice from a clean saved revision without SAVE and sends its candidate receipt, without granting edit or apply", async () => {
     const source = sources.get("plan-08"); if (!source) throw new Error("Workspace not found");
-    source.canEdit = false; source.canPublish = false; access = previewAccess();
-    (source as EscalaWorkspace & EscalaWorkspaceAccessMetadata).approvedPolicyVersionId = null;
-    await open();
+    source.canEdit = false; source.canPublish = false; access = previewAccess(); await open();
     const original = structuredClone(source);
     expect(current.canEdit).toBe(false); expect(current.canGenerate).toBe(true);
     await generate(); const first = current.generated; await generate();
@@ -401,16 +193,6 @@ describe("scoped preview and independent application authority", () => {
     expect(current.dirty).toBe(false); expect(current.input).toEqual(original.input);
     expect(sources.get("plan-08")).toEqual(original);
     expect(calls.some(body => ["SAVE", "APPLY_PROPOSAL", "PUBLISH"].includes(String(body.action)))).toBe(false);
-  });
-
-  it("shows the reason and does not generate when the linked configuration is revoked", async () => {
-    const source = sources.get("plan-08"); if (!source) throw new Error("Workspace not found");
-    Object.assign(source, { canEdit: false, canPublish: false, approvedPolicyVersionId: "synthetic-approval", approvedPolicyRevoked: true });
-    access = previewAccess(); await open();
-    expect(current.canGenerate).toBe(false);
-    expect(current.generationBlockedReason).toContain("revogada");
-    await generate();
-    expect(calls.some(body => body.action === "START_GENERATION" || body.action === "GENERATE")).toBe(false);
   });
 
   it("does not send a dirty draft after SAVE permission is removed", async () => {
@@ -603,50 +385,27 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
   });
 
   describe("generation intent epoch", () => {
-    it("does not flush or start generation while a revision conflict is open", async () => {
-      const server = workspace(); server.revision = 7; server.input.defaultWeeklyHours = 40;
-      sources.set(server.id, server);
-      current.compareLatest(); await settle();
-      const edited = structuredClone(current.input);
-      if (!edited) throw new Error("Workspace not open");
-      edited.employees[0].name = "Edição em conflito";
-      current.update(edited); await settle();
-      expect(current.conflict?.revision).toBe(7);
-      expect(current.canGenerate).toBe(false);
-      await generate();
-      expect(calls).toEqual([]);
-    });
-
     async function pendingDraftWithConflict() {
       await generate();
       const selected = workspace(); selected.revision = 7; selected.input.defaultWeeklyHours = 40;
       sources.set(selected.id, selected);
       current.compareLatest(); await settle();
       expect(current.conflict?.revision).toBe(7);
-      // Simulate a server-selection handler retained from the conflict UI.
-      // The live UI blocks generation until the conflict panel is closed.
-      const selectServerRevision = current.useServerRevision;
-      current.closeConflict(); await settle();
       const edited = structuredClone(current.input);
       if (!edited) throw new Error("Workspace not open");
       edited.employees[0].name = "Edição antes da geração";
       current.update(edited); await settle();
-      const queuedDraft = current.input;
-      expect(queuedDraft?.employees[0].name).toBe("Edição antes da geração");
       const pending = deferred<Reply>(); pendingSave = pending.promise;
-      expect(current.canGenerate).toBe(true);
       current.generate(); await settle();
-      expect(calls.filter(body => body.action === "SAVE")).toEqual([
-        { action: "SAVE", id: selected.id, expectedRevision: 2, input: queuedDraft },
-      ]);
+      expect(calls.filter(body => body.action === "SAVE")).toHaveLength(1);
       expect(generations()).toHaveLength(1);
-      return { pending, queuedDraft, selectServerRevision };
+      return { pending, edited, selected };
     }
 
     it("does not redirect generation after a successful old SAVE when the server revision was selected during the flush", async () => {
-      const { pending, queuedDraft, selectServerRevision } = await pendingDraftWithConflict();
-      selectServerRevision(); await settle();
-      pending.resolve({ status: 200, body: { ...workspace(), revision: 3, input: queuedDraft } }); await settle();
+      const { pending, edited } = await pendingDraftWithConflict();
+      current.useServerRevision(); await settle();
+      pending.resolve({ status: 200, body: { ...workspace(), revision: 3, input: edited } }); await settle();
       expect(current.workspace?.revision).toBe(7); expect(current.input?.defaultWeeklyHours).toBe(40);
       expect(current.generated).toBeNull(); expect(current.error).toBe(""); expect(current.busy).toBe("");
       expect(calls.filter(body => body.action === "START_GENERATION")).toHaveLength(1);
@@ -654,8 +413,8 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     });
 
     it("ignores a rejected old SAVE without showing its error or restoring a proposal in the newly selected context", async () => {
-      const { pending, selectServerRevision } = await pendingDraftWithConflict();
-      selectServerRevision(); await settle();
+      const { pending } = await pendingDraftWithConflict();
+      current.useServerRevision(); await settle();
       const notice = current.notice;
       pending.reject(new TypeError("Falha do SAVE antigo")); await settle();
       expect(current.workspace?.revision).toBe(7); expect(current.input?.defaultWeeklyHours).toBe(40);
@@ -765,12 +524,9 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     await generate();
     const server = workspace(); server.revision = 3; server.input.defaultWeeklyHours = 40; sources.set(server.id, server);
     current.compareLatest(); await settle(); expect(current.conflict?.revision).toBe(3);
-    const selectServerRevision = current.useServerRevision;
-    current.closeConflict(); await settle();
     const pending = deferred<Reply>(); generation = () => pending.promise;
     current.generate(); await settle();
-    expect(generations()[1]).toMatchObject({ id: server.id, expectedRevision: 2 });
-    selectServerRevision(); await settle();
+    current.useServerRevision(); await settle();
     pending.resolve({ status: 200, body: candidate(workspace(), 2) }); await settle();
     expect(current.workspace?.revision).toBe(3); expect(current.input?.defaultWeeklyHours).toBe(40); expect(current.generated).toBeNull();
   });
@@ -780,13 +536,8 @@ describe("trusted candidate lifecycle in the real workspace hook", () => {
     const server = workspace("plan-07", "07");
     sources.set("plan-08", { ...server, id: "plan-08", revision: 3 });
     current.compareLatest(); await settle();
-    expect(current.conflict?.revision).toBe(3);
-    const selectServerRevision = current.useServerRevision;
-    current.closeConflict(); await settle();
     const pending = deferred<Reply>(); generation = () => pending.promise;
-    current.generate(); await settle();
-    expect(generations()[1]).toMatchObject({ id: "plan-08", expectedRevision: 2 });
-    selectServerRevision(); await settle();
+    current.generate(); await settle(); current.useServerRevision(); await settle();
     pending.resolve({ status: 503, body: { error: { code: "UNAVAILABLE", message: "Tente novamente." } } }); await settle();
     expect(current.input?.branchCode).toBe("07"); expect(current.generated).toBeNull();
     expect(current.error).toBe("");

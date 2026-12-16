@@ -1,6 +1,18 @@
 import { z } from "zod";
 
-import { presenceThemeSchema } from "./schema";
+const presenceThemeContractSchema = z.object({
+  preset: z.enum(["CELEBRATION", "ELEGANT", "GARDEN", "NIGHT"]),
+  cover: z.enum([
+    "EVENT_TABLE",
+    "WEDDING",
+    "BIRTHDAY",
+    "KITCHEN_TEA",
+    "BABY_SHOWER",
+    "NONE",
+  ]),
+  accent: z.enum(["CORAL", "BLUE", "GREEN", "GOLD"]),
+  welcomeTitle: z.string().nullable(),
+});
 
 export const presenceStateContractSchema = z.object({
   revision: z.number().int().nonnegative(),
@@ -14,7 +26,7 @@ export const presenceStateContractSchema = z.object({
     confirmationDeadline: z.iso.datetime(),
     timeZone: z.string(),
     status: z.enum(["DRAFT", "PUBLISHED", "CLOSED", "ARCHIVED"]),
-    theme: presenceThemeSchema,
+    theme: presenceThemeContractSchema,
     confirmationOpen: z.boolean(),
   }),
   guest: z.object({

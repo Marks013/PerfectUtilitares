@@ -36,14 +36,13 @@
     "build:unimed-worker": "node scripts/build-unimed-worker.mjs",
     "docker:build": "node scripts/docker-production.mjs build",
     "docker:deploy": "node scripts/docker-production.mjs deploy",
-    "docker:deploy:emergency": "node scripts/docker-production.mjs deploy-emergency",
     "security:containers": "node scripts/audit-container-images.mjs",
     "security:python": "node scripts/audit-python-locks.mjs",
     "postbuild": "npm run clean:optional-wasm",
     "start": "node server.js",
     "worker:pdf": "node dist/pdf-worker.mjs",
     "test": "vitest run",
-    "test:ops": "node --test scripts/verify-pr-change-scope.test.mjs scripts/check-toolchain.test.mjs ops/perfectutilitares-backup-config.test.mjs ops/server-resource-guard.test.mjs ops/perfectutilitares-backup-verify.test.mjs scripts/audit-container-images.test.mjs scripts/audit-python-locks.test.mjs scripts/cleanup-artifacts.test.mjs scripts/docker-production.test.mjs scripts/release-quality.test.mjs scripts/release-test-postgres.test.mjs scripts/e2e-pdf-runtime.test.mjs ops/pdf-office-sandbox/server.test.mjs",
+    "test:ops": "node --test scripts/verify-pr-change-scope.test.mjs scripts/check-toolchain.test.mjs ops/perfectutilitares-backup-config.test.mjs ops/server-resource-guard.test.mjs ops/perfectutilitares-backup-verify.test.mjs scripts/audit-container-images.test.mjs scripts/audit-python-locks.test.mjs scripts/cleanup-artifacts.test.mjs scripts/docker-production.test.mjs scripts/release-quality.test.mjs scripts/release-test-postgres.test.mjs scripts/e2e-pdf-runtime.test.mjs",
     "test:e2e": "playwright test",
     "test:e2e:isolated": "node scripts/run-isolated-e2e.mjs",
     "test:e2e:smoke": "playwright test e2e/auth.spec.ts",
@@ -61,7 +60,7 @@
     "prisma:validate": "prisma validate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
-    "db:deploy": "prisma migrate deploy",
+    "db:deploy": "prisma migrate deploy && npm run prisma:seed",
     "build:deploy": "npm run build && npm run db:deploy",
     "prisma:smoke": "tsx scripts/prisma7-smoke.ts",
     "presence:concurrency-smoke": "tsx scripts/presence-concurrency-smoke.ts",
@@ -120,7 +119,7 @@
     "@playwright/test": "1.62.1",
     "@tailwindcss/postcss": "4.3.3",
     "@types/archiver": "8.0.0",
-    "@types/node": "24.19.4",
+    "@types/node": "26.4.1",
     "@types/nodemailer": "8.0.1",
     "@types/pdfkit": "^0.17.6",
     "@types/pg": "8.23.1",
@@ -143,12 +142,8 @@
     "esbuild": "0.28.2",
     "mysql2": "3.24.4",
     "fast-uri": "3.1.9",
-    "glob": {
-      ".": "14.0.6",
-      "minimatch": "11.0.10"
-    },
     "readdir-glob": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.4"
     },
     "vite": {
       "lightningcss": "1.32.0"

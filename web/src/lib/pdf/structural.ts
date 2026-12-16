@@ -1,8 +1,6 @@
 import { degrees, PDFDocument, type PDFPage } from "pdf-lib";
-import { throwIfPdfExecutionAborted } from "@/lib/pdf/execution-abort";
 import type { PdfManifest } from "@/lib/pdf/schema";
 import { readPdfStorageFile } from "@/lib/pdf/storage";
-import { copyPagesWithLocalLinks } from "@/lib/pdf/structural-links";
 
 type StructuralInput = {
   id: string;
@@ -68,7 +66,6 @@ export async function buildStructuralPdf({
   manifest,
   onProgress,
 }: BuildStructuralPdfOptions) {
-  throwIfPdfExecutionAborted();
   const outputDocument = await PDFDocument.create();
   const copiedPages = new Map<string, PDFPage>();
   const pagesByArtifact = new Map<string, PdfManifest["pages"]>();
@@ -81,7 +78,6 @@ export async function buildStructuralPdf({
 
   let completedSources = 0;
   for (const [artifactId, instructions] of pagesByArtifact) {
-    throwIfPdfExecutionAborted();
     const artifact = inputs.get(artifactId);
     if (!artifact) {
       throw new PdfStructureError(
@@ -91,7 +87,6 @@ export async function buildStructuralPdf({
     }
 
     const sourceBytes = await readPdfStorageFile(artifact.storageKey);
-    throwIfPdfExecutionAborted();
     let sourceDocument: PDFDocument;
 
     try {
@@ -103,7 +98,6 @@ export async function buildStructuralPdf({
       );
     }
 
-    throwIfPdfExecutionAborted();
     const invalidPage = instructions.find(
       (instruction) => instruction.sourcePage > sourceDocument.getPageCount(),
     );
@@ -117,8 +111,7 @@ export async function buildStructuralPdf({
     const sourceIndexes = instructions.map(
       (instruction) => instruction.sourcePage - 1,
     );
-    const pages = await copyPagesWithLocalLinks(
-      outputDocument,
+    const pages = await outputDocument.copyPages(
       sourceDocument,
       sourceIndexes,
     );
@@ -155,13 +148,10 @@ export async function buildStructuralPdf({
   }
 
   await onProgress?.(88);
-  throwIfPdfExecutionAborted();
-  const bytes = await outputDocument.save({
+  return outputDocument.save({
     addDefaultPage: false,
     useObjectStreams: true,
   });
-  throwIfPdfExecutionAborted();
-  return bytes;
 }
 
 export async function splitStructuralPdf({
@@ -185,7 +175,6 @@ export async function splitStructuralPdf({
   let completedPages = 0;
 
   for (const [artifactId, instructions] of instructionsByArtifact) {
-    throwIfPdfExecutionAborted();
     const artifact = inputs.get(artifactId);
     if (!artifact) {
       throw new PdfStructureError(
@@ -207,7 +196,6 @@ export async function splitStructuralPdf({
     }
 
     for (const instruction of instructions) {
-      throwIfPdfExecutionAborted();
       if (instruction.sourcePage > sourceDocument.getPageCount()) {
         throw new PdfStructureError(
           "PAGE_NOT_FOUND",
@@ -216,7 +204,7 @@ export async function splitStructuralPdf({
       }
 
       const outputDocument = await PDFDocument.create();
-      const [page] = await copyPagesWithLocalLinks(outputDocument, sourceDocument, [
+      const [page] = await outputDocument.copyPages(sourceDocument, [
         instruction.sourcePage - 1,
       ]);
 
@@ -243,9 +231,7 @@ export async function splitStructuralPdf({
         );
       }
 
-      throwIfPdfExecutionAborted();
       await onOutput(instruction, bytes, outputIndex);
-      throwIfPdfExecutionAborted();
 
       completedPages += 1;
       await onProgress?.(

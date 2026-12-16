@@ -53,7 +53,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.24.0
+          node-version: 24.19.0
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Audit PR tree and deletion intent
@@ -71,8 +71,8 @@ jobs:
           npm --prefix ops/pdf-worker audit --audit-level=moderate
           npm --prefix ops/migrator audit --audit-level=moderate
           npm run security:python
-      - name: Migrate and seed the disposable database
-        run: npm run prisma:generate && npm run db:deploy && npm run prisma:seed
+      - name: Deploy database migrations
+        run: npm run prisma:generate && npm run db:deploy
       - name: Verify synthetic Escalas upgrade and recovery
         timeout-minutes: 6
         env:
@@ -114,7 +114,7 @@ jobs:
           exit "$result"
       - name: Keep source-bound synthetic quality evidence
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: quality-source-evidence
           path: ${{ runner.temp }}/quality-evidence/
@@ -139,7 +139,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.24.0
+          node-version: 24.19.0
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
@@ -192,7 +192,6 @@ jobs:
       APP_URL: http://localhost:3002
       SOURCE_REVISION: ${{ github.sha }}
       E2E_PDF_WORKER_IMAGE: web-pdf-worker-e2e
-      E2E_PDF_OFFICE_SANDBOX_IMAGE: web-pdf-office-sandbox-e2e
       SENTRY_ORG: ${{ vars.SENTRY_ORG }}
       SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
     steps:
@@ -201,7 +200,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.24.0
+          node-version: 24.19.0
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install dependencies
@@ -214,7 +213,6 @@ jobs:
         run: |
           docker build -t web-escalas-solver ops/escalas
           docker build --target pdf-worker --build-arg SOURCE_REVISION="$SOURCE_REVISION" --tag "$E2E_PDF_WORKER_IMAGE" .
-          docker build --build-arg SOURCE_REVISION="$SOURCE_REVISION" --build-arg BUILD_DATE="$(git show -s --format=%cI HEAD)" --tag "$E2E_PDF_OFFICE_SANDBOX_IMAGE" ops/pdf-office-sandbox
       - name: Build web application
         run: npm run build
         env:
@@ -225,9 +223,10 @@ jobs:
         run: npm run test:e2e:isolated
         env:
           E2E_PRODUCTION: "1"
+          E2E_EMPTY_TURNO_CATALOG: "1"
       - name: Keep scheduling interface audit evidence
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: escalas-interface-evidence
           path: outputs/escalas-e2e-harness/**/test-results/**/escalas-audit-*.png
@@ -235,7 +234,7 @@ jobs:
           if-no-files-found: ignore
       - name: Keep synthetic browser failure evidence
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: synthetic-browser-failures
           path: outputs/escalas-e2e-harness/**/test-results/**/error-context.md
@@ -251,14 +250,13 @@ jobs:
     timeout-minutes: 45
     env:
       COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
-      SOURCE_REVISION: ${{ github.sha }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 24.24.0
+          node-version: 24.19.0
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Prepare non-secret CI environment
@@ -271,7 +269,4 @@ jobs:
         run: docker compose config --quiet
       - name: Build every runtime image
         working-directory: web
-        run: BUILD_DATE="$(git show -s --format=%cI HEAD)" docker compose build app migrate pdf-worker pdf-office-sandbox escalas-solver
-      - name: Audit every application runtime image
-        working-directory: web
-        run: npm run security:containers
+        run: docker compose build app migrate pdf-worker escalas-solver

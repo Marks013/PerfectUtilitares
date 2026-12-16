@@ -12,16 +12,13 @@ test("login, session projection and authenticated navigation", async ({
 }) => {
   test.setTimeout(90_000);
   await page.goto("/login?callbackUrl=%2Fconta");
-  const login = page.getByRole("form", { name: "Entrar" });
-  await login.getByLabel("E-mail").fill(adminEmail!);
-  await login.getByLabel("Senha", { exact: true }).fill(adminPassword!);
-  await login.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.locator('input[name="email"]').fill(adminEmail!);
+  await page.locator('input[name="password"]').fill(adminPassword!);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
 
   await expect(page).toHaveURL(/\/conta(?:\?|$)/, { timeout: 30_000 });
-  await expect(page.getByRole("form", { name: "Perfil" }).getByLabel("Nome do usuário")).not.toHaveValue("");
-  await expect(page.getByRole("form", { name: "Senha" }).getByRole("button", { name: "Trocar senha" })).toBeEnabled();
   await page.getByRole("button", { name: "Menu", exact: true }).click();
-  const events = page.getByRole("link", { name: "Convites e eventos", exact: true });
+  const events = page.getByRole("link", { name: "Eventos", exact: true });
   if (process.env.EVENTS_ENABLED === "true") {
     await expect(events).toHaveAttribute("href", "/admin/presencas");
   } else {

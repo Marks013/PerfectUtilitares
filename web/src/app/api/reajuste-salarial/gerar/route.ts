@@ -40,7 +40,6 @@ import { parseSalaryAdvanceScopeSettings } from "@/lib/reajuste-salarial/payroll
 import { runWithReajusteProcessingSlot } from "@/lib/reajuste-salarial/processing-gate";
 import { hasDeclaredReajusteContentLength } from "@/lib/reajuste-salarial/request-security";
 import { parseSalaryAdvanceWorkbook } from "@/lib/reajuste-salarial/parser";
-import { assertSamePayrollCompany } from "@/lib/reajuste-salarial/payroll-company";
 import { generateSalaryAdvancePdf } from "@/lib/reajuste-salarial/pdf";
 import type { SalaryAdvancePdfKind } from "@/lib/reajuste-salarial/types";
 import { prepareXlsxArchive, XlsxSecurityError } from "@/lib/spreadsheets/xlsx-security";
@@ -193,7 +192,6 @@ export async function POST(request: Request) {
     }
 
     stage = "consolidate";
-    assertSamePayrollCompany(parsedFiles);
     const report = consolidateSalaryAdvanceFiles(
       parsedFiles,
       scopeSettings.percentageBasisPoints,

@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Pencil, Plus, Power, Save, X } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   jornadaRuleSchema,
@@ -72,7 +72,6 @@ export function JornadaRulesManager({
 }) {
   const [rules, setRules] = useState(() => sortRules(initialRules));
   const [editingId, setEditingId] = useState<string | null>(null);
-  const editorVersion = useRef(0);
 
   const form = useForm<JornadaRuleFormInput, unknown, JornadaRuleFormValues>({
     resolver: zodResolver(jornadaRuleSchema),
@@ -96,19 +95,11 @@ export function JornadaRulesManager({
   );
 
   const saveMutation = useMutation({
-    mutationFn: async ({
-      id,
-      values,
-    }: {
-      id: string | null;
-      values: JornadaRuleFormValues;
-      version: number;
-      draft: string;
-    }) => {
+    mutationFn: async (values: JornadaRuleFormValues) => {
       const response = await fetch(
-        id ? `/api/jornada/regras/${id}` : "/api/jornada/regras",
+        editingId ? `/api/jornada/regras/${editingId}` : "/api/jornada/regras",
         {
-          method: id ? "PATCH" : "POST",
+          method: editingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(values),
         },
@@ -120,7 +111,7 @@ export function JornadaRulesManager({
 
       return (await response.json()) as JornadaRule;
     },
-    onSuccess(rule, submitted) {
+    onSuccess(rule) {
       setRules((current) => {
         const exists = current.some((item) => item.id === rule.id);
         const next = exists
@@ -129,12 +120,8 @@ export function JornadaRulesManager({
 
         return sortRules(next);
       });
-      if (
-        editorVersion.current === submitted.version &&
-        JSON.stringify(form.getValues()) === submitted.draft
-      ) {
-        newRule();
-      }
+      setEditingId(null);
+      form.reset(defaultValues);
     },
   });
 
@@ -155,13 +142,13 @@ export function JornadaRulesManager({
         sortRules(current.map((item) => (item.id === rule.id ? rule : item))),
       );
       if (editingId === rule.id) {
-        newRule();
+        setEditingId(null);
+        form.reset(defaultValues);
       }
     },
   });
 
   function editRule(rule: JornadaRule) {
-    editorVersion.current += 1;
     setEditingId(rule.id);
     form.reset({
       nome: rule.nome,
@@ -177,18 +164,11 @@ export function JornadaRulesManager({
   }
 
   function newRule() {
-    editorVersion.current += 1;
     setEditingId(null);
     form.reset(defaultValues);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    const version = editorVersion.current;
-    const draft = JSON.stringify(form.getValues());
-    return form.handleSubmit((values) =>
-      saveMutation.mutate({ id: editingId, values, version, draft }),
-    )(event);
-  }
+  const submit = form.handleSubmit((values) => saveMutation.mutate(values));
 
   return (
     <div className="grid gap-4 xl:grid-cols-[400px_minmax(0,1fr)]">

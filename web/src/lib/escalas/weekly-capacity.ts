@@ -1,10 +1,8 @@
 import { planningWeekDates } from "./dates";
 import { isEscalaPlanningParticipant, isRestPlanningExcludedRole } from "./eligibility";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { effectiveWeeklyHours } from "./labor-rules";
 import { compareSectors } from "./order";
 import { planningWeeklyHours } from "./preparation";
-import { reducedClockMinutes } from "./reduced-clock";
 import type { EscalaInput, WeeklyHours } from "./types";
 import { weeklySectorAvailability } from "./weekly-availability";
 
@@ -29,7 +27,7 @@ export type WeeklySectorCapacity = {
   untimedPeopleDays: number;
 };
 
-export const weeklyCapacityCaveat = "Comparação nominal, antes de afastamentos, feriados, treinamentos e disponibilidade no mês. Não comprova cobertura nem indica contratação.";
+export const weeklyCapacityCaveat = "Comparação nominal, antes de afastamentos, feriados e disponibilidade no mês. Não comprova cobertura nem indica contratação.";
 const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
 /** A hypothetical 44h baseline compares capacity; it is not an imported contract or authorization. */
@@ -38,7 +36,7 @@ export function weeklySectorCapacity(input: EscalaInput): WeeklySectorCapacity[]
   if (!weeks.length) return [];
   const availability = weeklySectorAvailability(input);
   const scenarioWeeklyHours = Math.min(...weeks.map(week => effectiveWeeklyHours({ weeklyHours: input.defaultWeeklyHours }, week, input))) as WeeklyHours;
-  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
+  const shifts = new Set(input.shifts.map(shift => shift.id));
   const sectors = new Map<string, { row: WeeklySectorCapacity; current: number[] }>();
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person) || isRestPlanningExcludedRole(person.role) || person.activeFrom > input.endDate
@@ -57,13 +55,12 @@ export function weeklySectorCapacity(input: EscalaInput): WeeklySectorCapacity[]
       continue;
     }
     // A short civil reference does not reveal a full weekly contract. Do not turn it into 44h of capacity.
-    if (person.simulationDailyMinutes !== undefined || reducedClockMinutes(person, shifts) !== undefined) {
+    if (person.simulationDailyMinutes !== undefined) {
       row.shortReferencePeople++;
       continue;
     }
     row.people++;
-    const individualHours = hasFpre136FortyHourWeek(person) ? 40 : person.weeklyHoursMode === "INDIVIDUAL" ? person.weeklyHours : undefined;
-    const hypothetical = (hours: WeeklyHours) => individualHours === undefined ? hours : Math.min(individualHours, hours);
+    const hypothetical = (hours: WeeklyHours) => person.weeklyHoursMode === "INDIVIDUAL" ? Math.min(person.weeklyHours, hours) : hours;
     row.referenceHours += hypothetical(44);
     row.hours42 += hypothetical(42);
     row.hours40 += hypothetical(40);

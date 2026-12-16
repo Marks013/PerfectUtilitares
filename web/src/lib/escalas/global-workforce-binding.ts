@@ -1,11 +1,10 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { EscalaAbsenceCommand } from "./access-contracts";
 import { canonicalBranchCode } from "./branch-code";
-import { applyLocalHolidayCalendar } from "./calendar";
-import { operationalDates } from "./dates";
+import { visibleDates } from "./dates";
 import { EscalaError } from "./errors";
 import { parseWorkforceDraftState, readWorkforceForDraft } from "./global-workforce-draft";
-import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot, workforcePeopleInDraft } from "./global-workforce-domain";
+import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { stableEscalaJson } from "./operational-input-policy";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
@@ -13,14 +12,6 @@ const outdated = () => new EscalaError(409, "ESCALA_WORKFORCE_SYNC_REQUIRED", "A
 
 export function checkWorkforceReady(workspace: Pick<EscalaWorkspace, "workforce">) {
   if (workspace.workforce?.needsSync) throw outdated();
-}
-
-export function confirmedFpre136EmployeeIds(input: EscalaInput, snapshot: EscalaWorkforceSnapshot): string[] {
-  const sources = new Map(workforcePeopleInDraft(snapshot, input.branchCode, input.startDate, input.endDate)
-    .filter(({ employee }) => employee.sourceSchedule?.report === "FPRE136")
-    .map(({ employee }) => [employee.registration, stableEscalaJson(employee.sourceSchedule)]));
-  return input.employees.filter(person => person.sourceSchedule?.report === "FPRE136"
-    && sources.get(person.registration) === stableEscalaJson(person.sourceSchedule)).map(person => person.id);
 }
 
 /** Only local employees with an actual visible absence in the confirmed branch. */
@@ -35,7 +26,7 @@ export function openEndedAbsenceEmployeeIds(input: EscalaInput, snapshot: Escala
     if (!start || event.startDate < start) openStarts.set(event.registration, event.startDate);
   }
   if (!openStarts.size) return [];
-  const visible = new Set(operationalDates(input));
+  const visible = new Set(visibleDates(input));
   const people = new Map(input.employees.map(person => [person.id, person]));
   const hidden = new Set<string>();
   for (const day of input.assignments) {
@@ -55,7 +46,7 @@ function removableLegacyDays(input: EscalaInput, state: NonNullable<ReturnType<t
   snapshot: EscalaWorkforceSnapshot): [string, string][] {
   const candidates = input.assignments.filter(day => day.kind === "ABSENCE" && !day.locked);
   if (!candidates.length) return [];
-  const days = new Set(operationalDates(input));
+  const days = new Set(visibleDates(input));
   const owned = new Set(state.managedAbsenceKeys.map(pair => JSON.stringify(pair)));
   const registrations = new Map(input.employees.map(person => [person.id, person.registration]));
   const { absenceDates } = projectEscalaWorkforceDraft(snapshot, input.branchCode, input.startDate, input.endDate);
@@ -69,8 +60,7 @@ export async function workforceDraftInfo(tx: Prisma.TransactionClient, tenantId:
   const state = parseWorkforceDraftState(stored);
   if (state?.baseRevision !== base.revision) return { needsSync: true };
   const hidden = openEndedAbsenceEmployeeIds(input, base.snapshot);
-  return { needsSync: false, officialFpre136EmployeeIds: confirmedFpre136EmployeeIds(input, base.snapshot),
-    legacyAbsenceDays: removableLegacyDays(input, state, base.snapshot),
+  return { needsSync: false, legacyAbsenceDays: removableLegacyDays(input, state, base.snapshot),
     ...(hidden.length ? { openEndedAbsenceEmployeeIds: hidden } : {}) };
 }
 
@@ -84,32 +74,9 @@ export function carryWorkforceState(input: EscalaInput, stored: unknown) {
   };
 }
 
-/** A narrower workbook keeps outside days as history, not as an up-to-date projection. */
-export function assertWorkbookAbsenceScope(before: EscalaInput, next: EscalaInput, snapshot: EscalaWorkforceSnapshot) {
-  if (!before.scheduleWorkbookDates || !snapshot.absences.length) return;
-  const visibleBefore = new Set(before.scheduleWorkbookDates);
-  const added = operationalDates(next).filter(date => !visibleBefore.has(date));
-  if (!added.length) return;
-  const policy = applyLocalHolidayCalendar(next).policy;
-  const closed = new Set(policy.closedDates), holidays = new Set(policy.holidayDates);
-  const marks = new Map(next.assignments.map(day => [`${day.employeeId}\0${day.date}`, day.kind]));
-  const { absenceDates } = projectEscalaWorkforceDraft(snapshot, next.branchCode, next.startDate, next.endDate);
-  for (const person of next.employees) {
-    const official = absenceDates.get(person.registration);
-    if (!official) continue;
-    for (const date of added) {
-      if (!official.has(date) || closed.has(date) || date < person.activeFrom || person.activeUntil && date > person.activeUntil) continue;
-      const mark = marks.get(`${person.id}\0${date}`);
-      if (mark === "ABSENCE" || mark === "HOLIDAY" && holidays.has(date)) continue;
-      throw new EscalaError(409, "ESCALA_WORKBOOK_ABSENCE_SCOPE",
-        `A Base Global tem um afastamento em ${date.split("-").reverse().join("/")} ainda não refletido no rascunho. Mantenha o recorte anterior ou abra um novo planejamento com a Base Global atualizada.`);
-    }
-  }
-}
-
 export async function checkWorkforceWrite(tx: Prisma.TransactionClient, tenantId: string,
   workspace: Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">, next?: EscalaInput,
-  options: { legacyTeamWrite?: boolean; absenceCommand?: EscalaAbsenceCommand; verifiedWorkbookScope?: EscalaInput } = {}) {
+  options: { legacyTeamWrite?: boolean; absenceCommand?: EscalaAbsenceCommand } = {}) {
   if (workspace.status !== "DRAFT") return;
   const base = await readWorkforceForDraft(tx, tenantId, workspace.input.branchCode);
   if (!base) return;
@@ -133,6 +100,5 @@ export async function checkWorkforceWrite(tx: Prisma.TransactionClient, tenantId
     stableEscalaJson(expected) !== stableEscalaJson(absence(next))) {
     throw new EscalaError(409, "ESCALA_WORKFORCE_MANAGED", "Atualize cadastros, admissões e afastamentos na base global da filial.");
   }
-  assertWorkbookAbsenceScope(workspace.input, options.verifiedWorkbookScope ?? next, base.snapshot);
   return base;
 }

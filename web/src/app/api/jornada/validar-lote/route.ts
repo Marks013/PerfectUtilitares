@@ -11,7 +11,6 @@ import {
   requireSameOrigin,
 } from "@/lib/api/security";
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
-import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import {
   DEFAULT_JORNADA_BATCH_CONFIG,
   validarJornadaBatchXlsx,
@@ -177,7 +176,7 @@ export async function POST(request: Request) {
       prisma.codigoJornada.findMany(),
     ]);
     const codigoByHorario = new Map(
-      codigos.map((codigo) => [codigo.horariosNormalizado, formatCodigoJornada(codigo.codigo)]),
+      codigos.map((codigo) => [codigo.horariosNormalizado, codigo.codigo]),
     );
     const report = await validarJornadaBatchXlsx({
       buffer,

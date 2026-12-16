@@ -125,7 +125,6 @@ const malformedContexts: { label: string; context: unknown; access?: "ACCOUNT" }
   { label: "duplicate branch", context: { ...operatorContext(), branches: [...operatorContext().branches, ...operatorContext().branches] } },
   { label: "canonical alias duplicate", context: { ...operatorContext(), branches: [...operatorContext().branches, { code: "002", label: "Alias", capabilities: [] }] } },
   { label: "unknown context property", context: { ...operatorContext(), principalId: "private-id" } },
-  { label: "malformed recovery namespace", context: { ...operatorContext(), recoveryScope: "private-id" } },
   { label: "unknown grant property", context: { ...operatorContext(), branches: [{ ...operatorContext().branches[0], tenantId: "private-id" }] } },
   { label: "invalid expiry type", context: { ...operatorContext(), expiresAt: 1 } },
   { label: "non-ISO expiry", context: { ...operatorContext(), expiresAt: "2026-11-22" } },
@@ -134,7 +133,7 @@ const malformedContexts: { label: string; context: unknown; access?: "ACCOUNT" }
   { label: "account global flag without administrator", access: "ACCOUNT", context: { ...administrator, administrator: false } },
   { label: "account administrator without global flag", access: "ACCOUNT", context: { ...administrator, allBranches: false } },
   { label: "non-admin account administrative capability", access: "ACCOUNT", context: { ...operatorContext(), channel: "ACCOUNT", branches: [{ code: "02", label: "Filial 02", capabilities: ["settings.manage"] }] } },
-  ...["workspace.reopen", "workspace.unlock", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"].map(capability => ({
+  ...["workspace.publish", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"].map(capability => ({
     label: `nominal forbidden ${capability}`, context: { ...operatorContext(), branches: [{ code: "02", label: "Filial 02", capabilities: [capability] }] },
   })),
 ];
@@ -206,7 +205,7 @@ describe("real entry page with scoped context", () => {
   it("preserves the authenticated administrator and never reads or unions the nominal cookie", async () => {
     mocks.account.mockResolvedValue({ user: { id: "admin", tenantId: "account-tenant", status: "ACTIVE", role: "ADMIN" } });
     mocks.module.mockResolvedValue(scope()); await mount(await EscalaPage());
-    expect(mocks.workspace).toHaveBeenLastCalledWith({ ...administrator, recoveryScope: expect.stringMatching(/^[a-f0-9]{64}$/) }); expect(html).toContain("Planejamento protegido");
+    expect(mocks.workspace).toHaveBeenLastCalledWith(administrator); expect(html).toContain("Planejamento protegido");
     expect(html).not.toContain("Nome cadastrado"); expect(mocks.module).not.toHaveBeenCalled(); expect(mocks.grants).not.toHaveBeenCalled();
   });
   it("keeps a non-admin account scoped instead of promoting it or using the nominal cookie", async () => {
@@ -224,7 +223,7 @@ describe("real entry page with scoped context", () => {
   });
   it("mounts a verified nominal session with its canonical branch and no internal identifiers", async () => {
     mocks.module.mockResolvedValue(scope()); await mount(await EscalaPage());
-    expect(mocks.workspace).toHaveBeenLastCalledWith({ ...operatorContext(), recoveryScope: expect.stringMatching(/^[a-f0-9]{64}$/) }); expect(html).toContain("Bloquear Escalas");
+    expect(mocks.workspace).toHaveBeenLastCalledWith(operatorContext()); expect(html).toContain("Bloquear Escalas");
     expect(html).not.toContain("synthetic-session-id"); expect(html).not.toContain("synthetic-operator-id"); expect(html).not.toContain("synthetic-tenant-id");
   });
   it.each(["authentication", "account-context", "nominal-session"])("reports %s infrastructure failure without an anonymous fallback", async source => {
@@ -240,17 +239,13 @@ describe("real entry page with scoped context", () => {
 });
 
 describe("real nominal boundary and session client", () => {
-  it("submits only username and mounts the granted nominal publication and XLSX capabilities", async () => {
+  it("submits only username and mounts the returned provider on success", async () => {
     await mount(<EscalaAccessBoundary initialAccess={null}><EscalasWorkspace /></EscalaAccessBoundary>);
-    const response = operatorResponse(), grant = response.context.branches[0];
-    const context: EscalaClientAccess = { ...response.context, branches: [
-      { ...grant, capabilities: [...grant.capabilities, "workspace.publish", "import.schedule.xlsx"] },
-    ] };
-    vi.mocked(fetch).mockResolvedValueOnce(reply(200, { ...response, context })); fill("  Operador sintético  ");
+    vi.mocked(fetch).mockResolvedValueOnce(reply(200, operatorResponse())); fill("  Operador sintético  ");
     await submit(); await settle();
     expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({ username: "Operador sintético" });
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/escalas/access/session");
-    expect(mocks.workspace).toHaveBeenLastCalledWith(context); expect(html).toContain("Planejamento protegido");
+    expect(mocks.workspace).toHaveBeenLastCalledWith(operatorContext()); expect(html).toContain("Planejamento protegido");
     expect(html).not.toContain("Nome cadastrado"); expect(html).not.toContain("tenantId");
   });
   it("uses an account response as the whole context without unioning the submitted name", async () => {

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { MAX_PDF_MANIFEST_PAGES } from "./constants";
 import { PDF_COMPRESSION_PRESETS } from "./compression-policy";
 import { NO_PDF_COMPRESSION_OVERRIDES } from "./compression-types";
 // PERFECT_PDF_FULL32_V2_2
@@ -31,7 +30,7 @@ export const pdfJobCreateSchema = z.object({
 export const pdfCompressionOptionsSchema = z
   .object({
     quality: z
-      .enum(["SOURCE", "AUTOMATIC", "CUSTOM", "SCREEN", "BALANCED", "PRINT"])
+      .enum(["SOURCE", "CUSTOM", "SCREEN", "BALANCED", "PRINT"])
       .default("BALANCED"),
     method: z.enum(["AUTO", "LOSSLESS", "RASTER"]).optional(),
     dpi: z.number().int().min(72).max(300).optional(),
@@ -89,16 +88,7 @@ export const pdfCompressionOptionsSchema = z
         options.monochromeThreshold ?? preset.monochromeThreshold,
       userOverrides: {
         ...NO_PDF_COMPRESSION_OVERRIDES,
-        ...(options.userOverrides ??
-          (options.quality === "AUTOMATIC"
-            ? {
-                method: options.method !== undefined,
-                dpi: options.dpi !== undefined,
-                colorMode: options.colorMode !== undefined,
-                imageQuality: options.imageQuality !== undefined,
-                monochromeThreshold: options.monochromeThreshold !== undefined,
-              }
-            : {})),
+        ...(options.userOverrides ?? {}),
       },
       preserveTextLayer: options.preserveTextLayer,
       allowSemanticLoss: options.allowSemanticLoss,
@@ -112,7 +102,6 @@ export const pdfToJpgOptionsSchema = z.object({
 });
 
 export const jpgToPdfOptionsSchema = z.object({
-  imageMode: z.enum(["PRESERVE", "PRINT"]).default("PRESERVE"),
   margin: z.number().int().min(0).max(72).default(24),
   pageSize: z.enum(["A4", "IMAGE"]).default("A4"),
 });
@@ -139,9 +128,7 @@ const pdfPageInstructionSchema = z.object({
 
 export const pdfManifestSchema = z.object({
   version: z.literal(1),
-  pages: z.array(pdfPageInstructionSchema).min(1).max(MAX_PDF_MANIFEST_PAGES)
-    .refine(pages => new Set(pages.map(page => page.id)).size === pages.length,
-      "Cada página precisa de um identificador próprio."),
+  pages: z.array(pdfPageInstructionSchema).min(1).max(1_000),
 });
 
 const normalizedCoordinateSchema = z.number().min(0).max(1);

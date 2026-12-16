@@ -5,7 +5,6 @@ import { boundedRequestBody, RequestBodyReadError } from "@/lib/api/bounded-body
 import {
   checkRateLimit,
   checkSharedRateLimit,
-  getHashedRateLimitKey,
   getRateLimitKey,
   SharedRateLimitUnavailableError,
 } from "@/lib/api/rate-limit";
@@ -323,32 +322,27 @@ export async function enforceSharedRateLimit(
     keyPrefix: string;
     dailyLimit?: number;
     authenticated?: boolean;
-    userQuota?: { userId?: string; limit: number; dailyLimit: number };
   },
 ): Promise<NextResponse | null> {
   const authenticated =
     options.authenticated ?? Boolean(await getOptionalSession());
-  const accountQuota = authenticated && options.userQuota?.userId ? options.userQuota : undefined;
-  if (authenticated && !options.userQuota) {
+  if (authenticated) {
     return null;
   }
 
-  const identityKey = accountQuota?.userId
-    ? getHashedRateLimitKey("user", accountQuota.userId)
-    : getRateLimitKey("ip", request.headers);
-  const dailyLimit = accountQuota?.dailyLimit ?? options.dailyLimit;
+  const ipKey = getRateLimitKey("ip", request.headers);
   const checks = [
     {
-      key: `${options.keyPrefix}:burst:${identityKey}`,
-      limit: accountQuota?.limit ?? options.limit,
+      key: `${options.keyPrefix}:burst:${ipKey}`,
+      limit: options.limit,
       windowMs: options.windowMs,
       scope: "burst",
     },
-    ...(dailyLimit
+    ...(options.dailyLimit
       ? [
           {
-            key: `${options.keyPrefix}:daily:${identityKey}`,
-            limit: dailyLimit,
+            key: `${options.keyPrefix}:daily:${ipKey}`,
+            limit: options.dailyLimit,
             windowMs: 24 * 60 * 60 * 1_000,
             scope: "daily",
           },
@@ -383,20 +377,12 @@ export async function enforceSharedRateLimit(
     );
     const response = jsonError(
       429,
-      accountQuota ? "ACCOUNT_LIMIT_REACHED" : "PUBLIC_LIMIT_REACHED",
-      accountQuota
-        ? check.scope === "daily"
-          ? "Sua conta atingiu o limite diário desta operação. Aguarde a renovação da franquia."
-          : "Sua conta fez muitas operações em sequência. Aguarde alguns instantes e tente novamente."
-        : options.userQuota
-          ? check.scope === "daily"
-            ? "Você atingiu o limite diário de visitante. Aguarde a renovação da franquia ou entre em uma conta ativa para usar o limite ampliado."
-            : "Você atingiu o limite de visitante por minuto. Aguarde alguns instantes ou entre em uma conta ativa para usar o limite ampliado."
-          : check.scope === "daily"
+      "PUBLIC_LIMIT_REACHED",
+      check.scope === "daily"
         ? "Você aproveitou toda a franquia pública deste período. Ela se renova automaticamente em até 24 horas. Para continuar agora sem limite de frequência, entre na sua conta ou solicite um convite ao administrador."
         : "Você fez várias operações em sequência e atingiu uma pausa rápida de segurança. Respire um pouquinho e tente novamente em instantes, ou entre na sua conta para continuar sem limite de frequência.",
       {
-        action: accountQuota ? undefined : {
+        action: {
           href: "/login",
           label: "Entrar na conta",
         },

@@ -199,7 +199,6 @@ model Tenant {
   unimedModuleSessions    UnimedModuleSession[]
   reajusteSessions        ReajusteSalarialSession[]
   unimedExcelDevices      UnimedExcelDevice[]
-  unimedExcelSnapshotRevision UnimedExcelSnapshotRevision?
   unimedCompetencies      UnimedCompetency[]
   unimedImportBatches     UnimedImportBatch[]
   unimedImportSnapshots   UnimedImportSnapshot[]
@@ -218,8 +217,6 @@ model Tenant {
   unimedDocumentTemplates UnimedDocumentTemplate[]
   unimedEmailEvents       UnimedEmailEvent[]
   presenceEvents          PresenceEvent[]
-  presencePhotos          PresenceCoverPhoto[]
-  presenceTemplates       PresenceInvitationTemplate[]
   escalaModuleSessions    EscalaModuleSession[]
   escalaOperators         EscalaOperator[]
   escalaOperatorGrants    EscalaOperatorBranchGrant[]
@@ -227,14 +224,11 @@ model Tenant {
   escalaWorkspaces        EscalaWorkspace[]
   escalaImportedTeams     EscalaImportedTeam[]
   escalaWorkforce         EscalaWorkforce?
-  escalaMunicipalHolidaySettings EscalaMunicipalHolidaySettings?
-  escalaHolidayWorkDenials EscalaHolidayWorkDenial[]
   escalaApprovedPolicies  EscalaBranchPolicyVersion[]
   escalaAccesses          EscalaBranchAccess[]
   shiftCatalogSequence    ShiftCatalogSequence?
   shiftCatalogEntries     ShiftCatalogEntry[]
   turnoExportManifests    TurnoExportManifest[]
-  turnoExportCheckpoints EscalaTurnoExportCheckpoint[]
   createdAt               DateTime                       @default(now())
   updatedAt               DateTime                       @updatedAt
 }
@@ -258,23 +252,6 @@ model EscalaWorkforce {
   revision  Int
   snapshot  Json
   updatedAt DateTime @updatedAt
-}
-
-model EscalaMunicipalHolidaySettings {
-  tenantId  String   @id
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  revision  Int
-  snapshot  Json
-  updatedAt DateTime @updatedAt
-}
-
-model EscalaHolidayWorkDenial {
-  tenantId     String
-  tenant       Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  municipality String
-  date         String
-
-  @@id([tenantId, municipality, date])
 }
 
 model EscalaWorkspace {
@@ -342,28 +319,11 @@ model EscalaRevision {
   approvedPolicyVersionId String?
   approvedPolicyVersion EscalaBranchPolicyVersion? @relation("EscalaRevisionPolicy", fields: [tenantId, approvedPolicyVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   policyOrigins EscalaBranchPolicyVersion[] @relation("EscalaPolicyOrigin")
-  holidayWorkHours EscalaHolidayWorkHours[]
   createdAt   DateTime @default(now())
 
   @@unique([tenantId, workspaceId, revision])
   @@index([tenantId, workspaceId, createdAt])
   @@index([tenantId, approvedPolicyVersionId], map: "EscalaRevision_approved_policy_idx")
-}
-
-model EscalaHolidayWorkHours {
-  tenantId      String
-  workspaceId   String
-  revision      Int
-  source        EscalaRevision @relation(fields: [tenantId, workspaceId, revision], references: [tenantId, workspaceId, revision], onDelete: Cascade, map: "EscalaHolidayWorkHours_revision_fkey")
-  employeeId    String
-  date          String
-  version       Int
-  category      String
-  workedMinutes Int?
-  removed       Boolean @default(false)
-  punches       String[]
-
-  @@id([tenantId, workspaceId, revision, employeeId, date], map: "EscalaHolidayWorkHours_pkey")
 }
 
 // SQL checks and immutable-content trigger: migration 20261114072100_escalas_scoped_access.
@@ -426,40 +386,9 @@ model ShiftCatalogEntry {
   secondIn   Int
   secondOut  Int
   createdAt  DateTime @default(now())
-  archivedAt DateTime?
 
   @@unique([tenantId, code], map: "shift_catalog_tenant_code_key")
   @@unique([tenantId, firstIn, firstOut, secondIn, secondOut], map: "shift_catalog_tenant_clocks_key")
-}
-
-model GlobalShiftCatalogSequence {
-  id            String    @id
-  nextCode      Int       @default(1500)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  sealedAt      DateTime?
-  firstIssuedAt DateTime?
-}
-
-model GlobalShiftCatalogEntry {
-  id         String   @id @default(cuid())
-  code       Int      @unique
-  firstIn    Int
-  firstOut   Int
-  secondIn   Int
-  secondOut  Int
-  createdAt  DateTime @default(now())
-  archivedAt DateTime?
-
-  @@unique([firstIn, firstOut, secondIn, secondOut], map: "global_shift_catalog_clocks_key")
-}
-
-model EscalaPayrollShiftReference {
-  code      Int      @id
-  markings  String   @unique
-  source    String
-  linkOnly  Boolean  @default(false)
-  createdAt DateTime @default(now())
 }
 
 model TurnoExportManifest {
@@ -477,27 +406,7 @@ model TurnoExportManifest {
   @@index([tenantId, expiresAt], map: "turno_export_manifest_tenant_expires_idx")
 }
 
-enum EscalaTurnoExportFormat {
-  CADASTRO
-  VINCULOS
-}
-
-model EscalaTurnoExportCheckpoint {
-  tenantId  String
-  tenant    Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  format    EscalaTurnoExportFormat
-  subject   String                  @db.VarChar(64)
-  signature String                  @db.Char(64)
-  batchId   String                  @db.Uuid
-  emittedAt DateTime
-
-  @@id([tenantId, format, subject])
-}
-
 model UserInvitation {
-  invitationOrigin   String?
-  deliveryFingerprint String?
-  deliverySentAt     DateTime?
   purpose     String    @default("INVITATION")
   resetUserId String?
   resetStamp  String?
@@ -520,42 +429,6 @@ model UserInvitation {
   @@index([expiresAt])
 }
 
-model PdfFileDeletion {
-  jobId       String   @id
-  availableAt DateTime @default(now())
-
-  @@index([availableAt])
-}
-
-model PresenceCoverPhoto {
-  id         String                       @id @default(cuid())
-  tenantId   String
-  tenant     Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  bytes      Bytes
-  createdAt  DateTime                     @default(now())
-  events     PresenceEvent[]
-  templates  PresenceInvitationTemplate[]
-
-  @@unique([tenantId, id])
-  @@index([createdAt])
-}
-
-model PresenceInvitationTemplate {
-  id           String              @id @default(cuid())
-  tenantId     String
-  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name         String
-  theme        Json
-  content      Json?
-  coverPhotoId String?
-  coverPhoto   PresenceCoverPhoto? @relation(fields: [tenantId, coverPhotoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  createdAt    DateTime            @default(now())
-  updatedAt    DateTime            @updatedAt
-
-  @@unique([tenantId, name])
-  @@index([tenantId, coverPhotoId])
-}
-
 model PresenceEvent {
   id                   String                 @id @default(cuid())
   tenantId             String
@@ -572,8 +445,6 @@ model PresenceEvent {
   timeZone             String                 @default("America/Sao_Paulo")
   status               PresenceEventStatus    @default(DRAFT)
   theme                Json?
-  coverPhotoId         String?
-  coverPhoto           PresenceCoverPhoto? @relation(fields: [tenantId, coverPhotoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   publicRevision       Int                    @default(0)
   reminderAt           DateTime?
   reminderProcessedAt  DateTime?
@@ -587,7 +458,6 @@ model PresenceEvent {
   updatedAt            DateTime               @updatedAt
 
   @@index([tenantId, status])
-  @@index([tenantId, coverPhotoId])
   @@index([createdById])
   @@index([status, reminderAt, reminderProcessedAt])
   @@index([retentionUntil])
@@ -973,7 +843,6 @@ model UnimedExcelDevice {
   tokenPrefix String
   label       String
   createdBy   String
-  snapshotScope UnimedExcelSnapshotScope @default(FULL)
   expiresAt   DateTime
   revokedAt   DateTime?
   lastUsedAt  DateTime?
@@ -981,17 +850,6 @@ model UnimedExcelDevice {
   updatedAt   DateTime  @updatedAt
 
   @@index([tenantId, revokedAt, expiresAt])
-}
-
-enum UnimedExcelSnapshotScope {
-  FULL
-  CALCULATION
-}
-
-model UnimedExcelSnapshotRevision {
-  tenantId String @id
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  revision BigInt @default(0)
 }
 
 model UnimedCompetency {
@@ -1094,8 +952,6 @@ model UnimedPayrollLoan {
   sourceRow         Int
   competence        String
   cpfNormalized     String?
-  sourceCpfNormalized String?
-  sourceIdentityRecorded Boolean @default(false)
   registration      String?
   employeeName      String
   contractNumber    String
@@ -1297,7 +1153,6 @@ model UnimedBillingSetting {
   closingDay Int?
   validFrom  DateTime             @db.Date
   validTo    DateTime?            @db.Date
-  ageBracketSnapshot Json?
   createdAt  DateTime             @default(now())
   updatedAt  DateTime             @updatedAt
 
@@ -1371,8 +1226,6 @@ model UnimedEmailEvent {
   attempts        Int                  @default(1)
   operatorName    String
   recipientCount  Int?
-  rejectedRecipientCount Int?
-  recipientOutcomes Json?
   subjectSequence Int?
   errorCode       String?
   completedAt     DateTime?

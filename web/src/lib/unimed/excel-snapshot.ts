@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import type { Prisma, UnimedExcelSnapshotScope } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  getUnimedSnapshotConfiguration,
+  getUnimedConfiguration,
   getUnimedPriceHistory,
 } from "@/lib/unimed/configuration";
 
@@ -14,89 +13,43 @@ function decimal(value: { toFixed(digits: number): string } | null | undefined) 
   return value ? value.toFixed(2) : null;
 }
 
-export async function getUnimedExcelSnapshotVersion(
-  db: Prisma.TransactionClient,
-  tenantId: string,
-  scope: UnimedExcelSnapshotScope,
-  asOf: Date,
-) {
-  const row = await db.unimedExcelSnapshotRevision.findUnique({
-    where: { tenantId },
-    select: { revision: true },
-  });
-  return createHash("sha256")
-    .update(JSON.stringify([1, tenantId, scope, row?.revision.toString() ?? "0", isoDate(asOf)]))
-    .digest("hex");
-}
-
-export async function createUnimedExcelSnapshot(
-  tenantId: string,
-  {
-    db = prisma,
-    scope = "FULL",
-    asOf = new Date(),
-    version,
-  }: {
-    db?: Prisma.TransactionClient;
-    scope?: UnimedExcelSnapshotScope;
-    asOf?: Date;
-    version?: string;
-  } = {},
-) {
-  const full = scope === "FULL";
-  // These reads share the snapshot transaction's PostgreSQL connection.
-  const competencies = await db.unimedCompetency.findMany({
-    where: { tenantId, status: { not: "DRAFT" } },
-    orderBy: [{ year: "desc" }, { month: "desc" }],
-    take: 2,
-    include: {
-      beneficiaries: {
-        orderBy: [{ fullName: "asc" }, { sourceKey: "asc" }],
-        select: {
-          sourceKey: true,
-          registration: true,
-          fullName: true,
-          birthDate: true,
-          inclusionDate: true,
-          category: true,
-          relationship: true,
-          planCode: true,
-          planName: true,
-          accommodation: true,
-          companyCnpj: true,
-          hasAddon: true,
-          cpf: full,
-          rg: full,
-          address: full,
-          branch: { select: { code: true } },
-          holder: { select: { sourceKey: true } },
+export async function createUnimedExcelSnapshot(tenantId: string) {
+  const [competencies, branches, priceHistory] = await Promise.all([
+    prisma.unimedCompetency.findMany({
+      where: { tenantId, status: { not: "DRAFT" } },
+      orderBy: [{ year: "desc" }, { month: "desc" }],
+      take: 2,
+      include: {
+        beneficiaries: {
+          orderBy: [{ fullName: "asc" }, { sourceKey: "asc" }],
+          include: {
+            address: true,
+            branch: { select: { code: true } },
+            holder: { select: { sourceKey: true } },
+          },
+        },
+        invoiceItems: {
+          orderBy: [{ beneficiaryName: "asc" }, { sourceKey: "asc" }],
+          include: {
+            branch: { select: { code: true } },
+            beneficiary: { select: { sourceKey: true } },
+          },
+        },
+        payrollLoans: {
+          orderBy: [{ employeeName: "asc" }, { sourceKey: "asc" }],
+          include: { beneficiary: { select: { sourceKey: true } } },
         },
       },
-      invoiceItems: {
-        orderBy: [{ beneficiaryName: "asc" }, { sourceKey: "asc" }],
-        include: {
-          branch: { select: { code: true } },
-          beneficiary: { select: { sourceKey: true } },
-        },
-      },
-    },
-  });
-  const branches = await db.unimedBranch.findMany({
-    where: { tenantId },
-    orderBy: [{ active: "desc" }, { code: "asc" }],
-  });
-  const priceHistory = await getUnimedPriceHistory(tenantId, db);
+    }),
+    prisma.unimedBranch.findMany({
+      where: { tenantId },
+      orderBy: [{ active: "desc" }, { code: "asc" }],
+    }),
+    getUnimedPriceHistory(tenantId),
+  ]);
 
-  const referenceDate = priceHistory[0]?.validFrom ??
-    new Date(`${isoDate(asOf)}T00:00:00.000Z`);
-  const configuration = await getUnimedSnapshotConfiguration(tenantId, referenceDate, db);
-  const payrollLoans = full && competencies.length > 0
-    ? await db.unimedPayrollLoan.findMany({
-        where: { tenantId, competencyId: { in: competencies.map(({ id }) => id) } },
-        orderBy: [{ employeeName: "asc" }, { sourceKey: "asc" }],
-        include: { beneficiary: { select: { sourceKey: true } } },
-      })
-    : [];
+  const referenceDate = priceHistory[0]?.validFrom ?? new Date();
+  const configuration = await getUnimedConfiguration(tenantId, referenceDate);
 
   const payload = {
     schemaVersion: 1,
@@ -125,8 +78,8 @@ export async function createUnimedExcelSnapshot(
         branchCode: beneficiary.branch?.code ?? null,
         registration: beneficiary.registration,
         fullName: beneficiary.fullName,
-        cpf: full ? beneficiary.cpf : null,
-        rg: full ? beneficiary.rg : null,
+        cpf: beneficiary.cpf,
+        rg: beneficiary.rg,
         birthDate: isoDate(beneficiary.birthDate),
         inclusionDate: isoDate(beneficiary.inclusionDate),
         category: beneficiary.category,
@@ -136,7 +89,7 @@ export async function createUnimedExcelSnapshot(
         accommodation: beneficiary.accommodation,
         companyCnpj: beneficiary.companyCnpj,
         hasAddon: beneficiary.hasAddon,
-        address: full && beneficiary.address
+        address: beneficiary.address
           ? {
               addressLine: beneficiary.address.addressLine,
               number: beneficiary.address.number,
@@ -162,7 +115,7 @@ export async function createUnimedExcelSnapshot(
         planCode: item.planCode,
         planName: item.planName,
       })),
-      payrollLoans: payrollLoans.filter((loan) => loan.competencyId === competency.id).map((loan) => ({
+      payrollLoans: competency.payrollLoans.map((loan) => ({
         sourceKey: loan.sourceKey,
         beneficiarySourceKey: loan.beneficiary?.sourceKey ?? null,
         sourceRow: loan.sourceRow,
@@ -183,8 +136,6 @@ export async function createUnimedExcelSnapshot(
         contractEndDate: isoDate(loan.contractEndDate),
         companyCnpj: loan.companyCnpj,
         matchMethod: loan.matchMethod,
-        sourceCpfNormalized: loan.sourceCpfNormalized,
-        sourceIdentityRecorded: loan.sourceIdentityRecorded,
       })),
     })),
     configuration: {
@@ -240,7 +191,7 @@ export async function createUnimedExcelSnapshot(
     },
   };
 
-  const snapshotVersion = version ?? createHash("sha256")
+  const snapshotVersion = createHash("sha256")
     .update(JSON.stringify(payload), "utf8")
     .digest("hex");
 

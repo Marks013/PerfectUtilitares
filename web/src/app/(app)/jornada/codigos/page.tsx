@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { CodigoJornadaManager } from "@/components/codigo-jornada-manager";
-import { listCodigoJornadaPage } from "@/lib/codigos/repository";
 import { prisma } from "@/lib/prisma";
 
 export const metadata = {
@@ -19,7 +18,10 @@ export default async function CodigosPage() {
     redirect("/dashboard");
   }
 
-  const initialPage = await listCodigoJornadaPage(prisma);
+  const codigos = await prisma.codigoJornada.findMany({
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+  });
 
   return (
     <div className="space-y-4">
@@ -31,7 +33,12 @@ export default async function CodigosPage() {
       </div>
 
       <CodigoJornadaManager
-        initialPage={initialPage}
+        canManage
+        initialCodigos={codigos.map((codigo) => ({
+          ...codigo,
+          createdAt: codigo.createdAt.toISOString(),
+          updatedAt: codigo.updatedAt.toISOString(),
+        }))}
       />
     </div>
   );

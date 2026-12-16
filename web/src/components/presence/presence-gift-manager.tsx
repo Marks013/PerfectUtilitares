@@ -3,17 +3,14 @@
 import {
   ChevronDown,
   ChevronUp,
-  Eye,
-  EyeOff,
-  FolderOpen,
   Gift,
-  Pencil,
+  ListFilter,
   Plus,
-  RotateCcw,
+  Save,
   Search,
   Trash2,
 } from "lucide-react";
-import { type FormEvent, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +27,12 @@ import {
   type PresenceGiftAdmin,
   presenceApi,
 } from "./presence-admin-model";
-import styles from "./presence-gift-manager.module.css";
+
+const panel = "rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 shadow-[var(--app-panel-shadow)] sm:p-5";
+const field = "mt-1 min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm text-[color:var(--app-fg)] outline-none focus:border-[color:var(--app-action-blue)]";
+const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-4 text-sm font-bold text-[color:var(--app-action-text)] hover:bg-[color:var(--app-action-blue-hover)] disabled:opacity-50";
+const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm font-semibold text-[color:var(--app-fg)] hover:border-[color:var(--app-action-blue)] disabled:opacity-50";
+const danger = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-danger)] px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50";
 
 const categoryEmojiOptions = [
   ["🏠", "Casa"],
@@ -120,203 +122,124 @@ const giftEmojiOptions = [
   ["✨", "Outro"],
 ] as const;
 
-type GiftCategory = PresenceEventDetail["giftCategories"][number];
-
-function IconSelect({
-  value,
+function EmojiPicker({
+  name,
+  label,
+  defaultValue,
   options,
 }: {
-  value: string;
+  name: string;
+  label: string;
+  defaultValue: string;
   options: ReadonlyArray<readonly [string, string]>;
 }) {
+  const [value, setValue] = useState(defaultValue);
+
   return (
-    <label className={styles.field}>
-      Ícone
-      <select name="emoji" defaultValue={value}>
-        {!options.some(([icon]) => icon === value) && <option value={value}>{value}</option>}
-        {options.map(([icon, label]) => (
-          <option key={icon} value={icon}>{icon} {label}</option>
-        ))}
+    <fieldset className="min-w-0">
+      <legend className="text-xs font-semibold">{label}</legend>
+      <input type="hidden" name={name} value={value} />
+      <details className="relative mt-1 min-w-0">
+        <summary
+          className="flex min-h-11 w-full cursor-pointer list-none items-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm font-semibold hover:border-[color:var(--app-action-blue)]"
+          aria-label={`${label}: ${value}`}
+        >
+          <span className="text-2xl" aria-hidden="true">{value}</span>
+          <span>Escolher</span>
+        </summary>
+        <div className="absolute left-0 top-full z-20 mt-2 grid w-80 max-w-[calc(100vw-3rem)] grid-cols-5 gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-2 shadow-[var(--app-panel-shadow)] sm:grid-cols-6">
+          {options.map(([emoji, optionLabel]) => (
+            <button
+              key={`${emoji}-${optionLabel}`}
+              type="button"
+              className={`grid min-h-11 place-items-center app-radius-lg border text-xl transition duration-150 ${
+                value === emoji
+                  ? "border-[color:var(--app-action-blue)] bg-[color:var(--app-surface)]"
+                  : "border-transparent hover:border-[color:var(--app-border)]"
+              }`}
+              aria-label={optionLabel}
+              aria-pressed={value === emoji}
+              title={optionLabel}
+              onClick={(event) => {
+                setValue(emoji);
+                event.currentTarget.closest("details")?.removeAttribute("open");
+              }}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      </details>
+    </fieldset>
+  );
+}
+
+function reservationPayload(value: string) {
+  if (value.startsWith("guest:")) {
+    return { reservedManually: false, reservedByGuestId: value.slice(6) };
+  }
+  return {
+    reservedManually: value === "MARKED",
+    reservedByGuestId: null,
+  };
+}
+
+function reservationValue(gift: PresenceGiftAdmin) {
+  if (gift.reservedByGuest) return `guest:${gift.reservedByGuest.id}`;
+  return gift.reservedManually ? "MARKED" : "AVAILABLE";
+}
+
+function ReservationSelect({ detail, gift }: { detail: PresenceEventDetail; gift?: PresenceGiftAdmin }) {
+  const id = `gift-reservation-${gift?.id ?? "new"}`;
+  return (
+    <label className="text-sm font-semibold" htmlFor={id}>
+      Situação
+      <select id={id} name="reservation" defaultValue={gift ? reservationValue(gift) : "AVAILABLE"} className={field}>
+        <option value="AVAILABLE">Disponível</option>
+        <option value="MARKED">Já escolhido</option>
+        <optgroup label="Vincular a uma pessoa">
+          {detail.guests.map((guest) => <option key={guest.id} value={`guest:${guest.id}`}>{guest.name}</option>)}
+        </optgroup>
       </select>
     </label>
   );
 }
 
-function CategoryOptions({ categories }: { categories: GiftCategory[] }) {
-  return categories.map((category) => (
-    <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>
-  ));
-}
-
-function GiftForm({
-  detail,
-  gift,
-  busy,
-  saving,
-  onCancel,
-  onSubmit,
-}: {
-  detail: PresenceEventDetail;
-  gift?: PresenceGiftAdmin;
-  busy: boolean;
-  saving: boolean;
-  onCancel: () => void;
-  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
-}) {
-  const [unlimited, setUnlimited] = useState(gift?.quantity === null);
+function QuantityFields({ gift }: { gift?: PresenceGiftAdmin }) {
   return (
-    <form className={styles.editor} onSubmit={onSubmit}>
-      <fieldset className={styles.giftFields} disabled={busy}>
-        <label className={`${styles.field} ${styles.wide}`}>
-          Nome do presente
-          <input name="title" required maxLength={160} defaultValue={gift?.title} />
-        </label>
-        <IconSelect options={giftEmojiOptions} value={gift?.emoji ?? "🎁"} />
-        <label className={styles.field}>
-          Categoria
-          <select name="categoryId" defaultValue={gift?.categoryId ?? ""}>
-            <option value="">Sem categoria</option>
-            <CategoryOptions categories={detail.giftCategories} />
-          </select>
-        </label>
-        <label className={styles.field}>
-          Disponibilidade
-          <select name="availability" value={unlimited ? "UNLIMITED" : "LIMITED"} onChange={(event) => setUnlimited(event.target.value === "UNLIMITED")}>
-            <option value="LIMITED">Quantidade definida</option>
-            <option value="UNLIMITED">Ilimitado</option>
-          </select>
-        </label>
-        <label className={styles.field} hidden={unlimited}>
-          Quantidade
-          <input name="quantity" type="number" min={1} max={9999} defaultValue={gift?.quantity ?? 1} disabled={unlimited} />
-        </label>
-        <label className={`${styles.field} ${styles.wide}`}>
-          Situação
-          <select name="reservation" defaultValue={gift ? "KEEP" : "AVAILABLE"}>
-            {gift && (
-              <option value="KEEP">
-                {gift.reservedCount === 1 && gift.reservedByGuest
-                  ? `Manter escolha de ${gift.reservedByGuest.name}`
-                  : "Manter situação atual"}
-              </option>
-            )}
-            <option value="AVAILABLE">{gift?.reservedCount ? "Disponível (liberar todas as escolhas)" : "Disponível"}</option>
-            <option value="MARKED">Marcar como já escolhido</option>
-            <optgroup label="Vincular a uma pessoa">
-              {detail.guests.map((guest) => <option key={guest.id} value={`guest:${guest.id}`}>{guest.name}</option>)}
-            </optgroup>
-          </select>
-        </label>
-        <label className={`${styles.field} ${styles.wide}`}>
-          Link (opcional)
-          <input name="externalUrl" type="url" maxLength={2000} defaultValue={gift?.externalUrl ?? ""} />
-        </label>
-        <label className={`${styles.field} ${styles.full}`}>
-          Descrição (opcional)
-          <textarea name="description" maxLength={500} rows={2} defaultValue={gift?.description ?? ""} />
-        </label>
-      </fieldset>
-      <div className={styles.actions}>
-        <button type="button" className={styles.button} onClick={onCancel} disabled={busy}>Cancelar</button>
-        <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={busy}>
-          {saving ? "Salvando…" : gift ? "Salvar presente" : "Adicionar presente"}
-        </button>
-      </div>
-    </form>
+    <>
+      <label className="text-sm font-semibold">
+        Disponibilidade
+        <select
+          name="availability"
+          defaultValue={gift?.quantity === null ? "UNLIMITED" : "LIMITED"}
+          className={field}
+        >
+          <option value="LIMITED">Quantidade definida</option>
+          <option value="UNLIMITED">Ilimitado</option>
+        </select>
+      </label>
+      <label className="text-sm font-semibold">
+        Quantidade
+        <input
+          name="quantity"
+          type="number"
+          min={1}
+          max={9_999}
+          defaultValue={gift?.quantity ?? 1}
+          className={field}
+        />
+      </label>
+    </>
   );
 }
 
-function ReorderButtons({
-  name,
-  first,
-  last,
-  disabled,
-  onMove,
-}: {
-  name: string;
-  first: boolean;
-  last: boolean;
-  disabled: boolean;
-  onMove: (delta: number) => void;
-}) {
-  return (
-    <div className={styles.reorder}>
-      <button type="button" className={styles.iconButton} aria-label={`Mover ${name} para cima`} disabled={disabled || first} onClick={() => onMove(-1)}>
-        <ChevronUp aria-hidden="true" />
-      </button>
-      <button type="button" className={styles.iconButton} aria-label={`Mover ${name} para baixo`} disabled={disabled || last} onClick={() => onMove(1)}>
-        <ChevronDown aria-hidden="true" />
-      </button>
-    </div>
-  );
+function giftIsFull(gift: PresenceGiftAdmin) {
+  return gift.quantity !== null && gift.reservedCount >= gift.quantity;
 }
 
-function ConfirmAction({
-  action,
-  title,
-  description,
-  disabled,
-  onConfirm,
-}: {
-  action: "Excluir" | "Liberar";
-  title: string;
-  description: string;
-  disabled: boolean;
-  onConfirm: () => void;
-}) {
-  const Icon = action === "Excluir" ? Trash2 : RotateCcw;
-  return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <button type="button" className={styles.button} disabled={disabled} aria-label={`${action} ${title}`}>
-          <Icon aria-hidden="true" /> {action}
-        </button>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{action} {title}?</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel className={styles.button}>Cancelar</AlertDialogCancel>
-          <AlertDialogAction
-            className={`${styles.button} ${action === "Excluir" ? styles.danger : styles.primary}`}
-            onClick={onConfirm}
-          >
-            {action}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-function normalizeSearch(text: string) {
-  return text.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/\p{M}/gu, "");
-}
-
-function giftIsAvailable(gift: PresenceGiftAdmin) {
-  return gift.active && (gift.quantity === null || gift.reservedCount < gift.quantity);
-}
-
-function giftPayload(data: FormData) {
-  const reservation = String(data.get("reservation") ?? "AVAILABLE");
-  const parsedQuantity = Number(data.get("quantity") ?? 1);
-  const quantity = Number.isFinite(parsedQuantity) && parsedQuantity >= 1
-    ? Math.min(9999, Math.trunc(parsedQuantity))
-    : 1;
-  return {
-    categoryId: String(data.get("categoryId") ?? "") || null,
-    emoji: String(data.get("emoji") ?? "🎁") || "🎁",
-    title: String(data.get("title") ?? ""),
-    description: String(data.get("description") ?? ""),
-    externalUrl: String(data.get("externalUrl") ?? "") || null,
-    quantity: data.get("availability") === "UNLIMITED" ? null : quantity,
-    ...(reservation === "KEEP" ? {} : {
-      reservedManually: reservation === "MARKED",
-      reservedByGuestId: reservation.startsWith("guest:") ? reservation.slice(6) : null,
-    }),
-  };
+function giftHasSelections(gift: PresenceGiftAdmin) {
+  return gift.reservedCount > 0;
 }
 
 export function PresenceGiftManager({
@@ -329,301 +252,291 @@ export function PresenceGiftManager({
   onError: (message: string) => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
-  const [giftEditor, setGiftEditor] = useState<string | null>(null);
-  const [categoryEditor, setCategoryEditor] = useState<string | null>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
-  const editorTrigger = useRef<HTMLButtonElement>(null);
-  const categoryTrigger = useRef<HTMLButtonElement>(null);
-  const giftUrl = `/api/admin/presencas/${detail.id}/presentes`;
-  const categoryUrl = `/api/admin/presencas/${detail.id}/categorias-presentes`;
 
-  async function run(key: string, url: string, method: "POST" | "PATCH" | "DELETE", message: string, body?: object) {
-    if (busy) return false;
+  async function run(key: string, action: () => Promise<void>) {
     setBusy(key);
-    setNotice("");
     try {
-      await presenceApi(url, { method, ...(body && { body: JSON.stringify(body) }) });
+      await action();
       await onRefresh();
-      setNotice(message);
-      return true;
     } catch (error) {
       onError(error instanceof Error ? error.message : "Não foi possível atualizar a lista de presentes.");
-      return false;
     } finally {
       setBusy(null);
     }
   }
 
-  function openGiftEditor(key: string, trigger: HTMLButtonElement) {
-    editorTrigger.current = trigger;
-    setGiftEditor(key);
+  function categoryPayload(form: HTMLFormElement) {
+    const data = new FormData(form);
+    return {
+      name: String(data.get("name") ?? ""),
+      emoji: String(data.get("emoji") ?? "🏠") || "🏠",
+    };
   }
 
-  function closeGiftEditor() {
-    setGiftEditor(null);
-    const trigger = editorTrigger.current;
-    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-    else searchInput.current?.focus();
+  function giftPayload(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const availability = String(data.get("availability") ?? "LIMITED");
+    const parsedQuantity = Number(data.get("quantity") ?? 1);
+    const normalizedQuantity =
+      Number.isFinite(parsedQuantity) && parsedQuantity >= 1
+        ? Math.min(9_999, Math.trunc(parsedQuantity))
+        : 1;
+    return {
+      categoryId: String(data.get("categoryId") ?? "") || null,
+      emoji: String(data.get("emoji") ?? "🎁") || "🎁",
+      title: String(data.get("title") ?? ""),
+      description: String(data.get("description") ?? ""),
+      externalUrl: String(data.get("externalUrl") ?? "") || null,
+      quantity: availability === "UNLIMITED" ? null : normalizedQuantity,
+      ...reservationPayload(String(data.get("reservation") ?? "AVAILABLE")),
+    };
   }
 
-  function toggleCategoryEditor(key: string, trigger: HTMLButtonElement) {
-    categoryTrigger.current = trigger;
-    setCategoryEditor(categoryEditor === key ? null : key);
-  }
-
-  function closeCategoryEditor() {
-    setCategoryEditor(null);
-    const trigger = categoryTrigger.current;
-    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
-    else searchInput.current?.focus();
-  }
-
-  async function saveGift(event: FormEvent<HTMLFormElement>, gift?: PresenceGiftAdmin) {
-    event.preventDefault();
-    const payload = giftPayload(new FormData(event.currentTarget));
-    const saved = gift
-      ? await run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", "Presente atualizado.", payload)
-      : await run("new-gift", giftUrl, "POST", "Presente adicionado.", { ...payload, active: true });
-    if (saved) closeGiftEditor();
-  }
-
-  async function saveCategory(event: FormEvent<HTMLFormElement>, category?: GiftCategory) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const payload = { name: String(data.get("name") ?? ""), emoji: String(data.get("emoji") ?? "🏠") || "🏠" };
-    const saved = category
-      ? await run(category.id, `${categoryUrl}/${category.id}`, "PATCH", "Categoria atualizada.", payload)
-      : await run("new-category", categoryUrl, "POST", "Categoria adicionada.", payload);
-    if (saved) closeCategoryEditor();
-  }
-
-  async function deleteCategory(category: GiftCategory) {
-    if (await run(category.id, `${categoryUrl}/${category.id}`, "DELETE", "Categoria excluída.")) {
-      if (categoryFilter === category.id) setCategoryFilter("ALL");
-      if (categoryEditor === category.id) setCategoryEditor(null);
-    }
-  }
-
-  function moveCategory(index: number, delta: number) {
-    const orderedIds = detail.giftCategories.map(({ id }) => id);
+  async function moveCategory(index: number, delta: number) {
+    const categories = [...detail.giftCategories];
     const target = index + delta;
-    if (target < 0 || target >= orderedIds.length) return;
-    [orderedIds[index], orderedIds[target]] = [orderedIds[target], orderedIds[index]];
-    void run("category-order", categoryUrl, "PATCH", "Ordem das categorias atualizada.", { orderedIds });
+    if (target < 0 || target >= categories.length) return;
+    [categories[index], categories[target]] = [categories[target], categories[index]];
+    await run("category-order", () => presenceApi(`/api/admin/presencas/${detail.id}/categorias-presentes`, {
+      method: "PATCH",
+      body: JSON.stringify({ orderedIds: categories.map((category) => category.id) }),
+    }));
   }
 
-  function moveGift(gift: PresenceGiftAdmin, delta: number) {
+  async function moveGift(gift: PresenceGiftAdmin, delta: number) {
     const peers = detail.gifts.filter((item) => item.categoryId === gift.categoryId);
-    const target = peers[peers.findIndex((item) => item.id === gift.id) + delta];
-    if (!target) return;
-    const orderedIds = detail.gifts.map(({ id }) => id === gift.id ? target.id : id === target.id ? gift.id : id);
-    void run("gift-order", giftUrl, "PATCH", "Ordem dos presentes atualizada.", { orderedIds });
+    const peerIndex = peers.findIndex((item) => item.id === gift.id);
+    const target = peerIndex + delta;
+    if (target < 0 || target >= peers.length) return;
+    const ordered = [...detail.gifts];
+    const left = ordered.findIndex((item) => item.id === peers[peerIndex].id);
+    const right = ordered.findIndex((item) => item.id === peers[target].id);
+    [ordered[left], ordered[right]] = [ordered[right], ordered[left]];
+    await run("gift-order", () => presenceApi(`/api/admin/presencas/${detail.id}/presentes`, {
+      method: "PATCH",
+      body: JSON.stringify({ orderedIds: ordered.map((item) => item.id) }),
+    }));
   }
 
-  function clearFilters() {
-    setQuery("");
-    setStatusFilter("ALL");
-    setCategoryFilter("ALL");
-    searchInput.current?.focus();
-  }
-
-  const normalizedQuery = normalizeSearch(query.trim());
+  const normalizedQuery = query.trim().toLocaleLowerCase("pt-BR");
+  const filteredGifts = useMemo(
+    () => detail.gifts.filter((gift) => {
+      const selected = giftHasSelections(gift);
+      const matchesQuery =
+        !normalizedQuery ||
+        gift.title.toLocaleLowerCase("pt-BR").includes(normalizedQuery) ||
+        gift.description?.toLocaleLowerCase("pt-BR").includes(normalizedQuery);
+      const matchesStatus =
+        statusFilter === "ALL" ||
+        (statusFilter === "AVAILABLE" && gift.active && !giftIsFull(gift)) ||
+        (statusFilter === "RESERVED" && selected) ||
+        (statusFilter === "HIDDEN" && !gift.active);
+      const matchesCategory =
+        categoryFilter === "ALL" ||
+        (categoryFilter === "UNCATEGORIZED" && !gift.categoryId) ||
+        gift.categoryId === categoryFilter;
+      return matchesQuery && matchesStatus && matchesCategory;
+    }).sort((left, right) => {
+      const selectedFirst =
+        Number(giftHasSelections(right)) - Number(giftHasSelections(left));
+      if (selectedFirst !== 0) return selectedFirst;
+      return left.position - right.position;
+    }),
+    [categoryFilter, detail.gifts, normalizedQuery, statusFilter],
+  );
   const hasFilters = Boolean(normalizedQuery) || statusFilter !== "ALL" || categoryFilter !== "ALL";
-  const filteredGifts = detail.gifts.filter((gift) => {
-    const matchesQuery =
-      !normalizedQuery ||
-      normalizeSearch(gift.title).includes(normalizedQuery) ||
-      normalizeSearch(gift.description ?? "").includes(normalizedQuery);
-    const matchesStatus =
-      statusFilter === "ALL" ||
-      (statusFilter === "AVAILABLE" && giftIsAvailable(gift)) ||
-      (statusFilter === "RESERVED" && gift.reservedCount > 0) ||
-      (statusFilter === "HIDDEN" && !gift.active);
-    const matchesCategory =
-      categoryFilter === "ALL" ||
-      (categoryFilter === "UNCATEGORIZED" && !gift.categoryId) ||
-      gift.categoryId === categoryFilter;
-    return matchesQuery && matchesStatus && matchesCategory;
-  });
-  const groups = [
-    ...detail.giftCategories.map(({ id, emoji, name }) => ({ id, emoji, name })),
-    { id: null, emoji: "", name: "Sem categoria" },
-  ].map((group) => ({
-    ...group,
-    gifts: filteredGifts.filter((gift) => gift.categoryId === group.id),
-  })).filter((group) => group.gifts.length > 0);
-  const available = detail.gifts.filter(giftIsAvailable).length;
-  const reserved = detail.gifts.reduce((total, gift) => total + gift.reservedCount, 0);
-
-  function categoryForm(category?: GiftCategory) {
-    return (
-      <form className={styles.editor} onSubmit={(event) => void saveCategory(event, category)}>
-        <fieldset className={styles.categoryFields} disabled={Boolean(busy)}>
-          <label className={styles.field}>
-            Nome da categoria
-            <input name="name" maxLength={80} required defaultValue={category?.name} />
-          </label>
-          <IconSelect options={categoryEmojiOptions} value={category?.emoji ?? "🏠"} />
-        </fieldset>
-        <div className={styles.actions}>
-          <button type="button" className={styles.button} disabled={Boolean(busy)} onClick={closeCategoryEditor}>Cancelar</button>
-          <button type="submit" className={`${styles.button} ${styles.primary}`} disabled={Boolean(busy)}>
-            {busy === (category?.id ?? "new-category") ? "Salvando…" : category ? "Salvar categoria" : "Criar categoria"}
-          </button>
-        </div>
-      </form>
-    );
-  }
+  const categoryGroups = useMemo(
+    () => [
+      ...detail.giftCategories.map((category) => ({
+        ...category,
+        gifts: filteredGifts.filter((gift) => gift.categoryId === category.id),
+      })),
+      {
+        id: "uncategorized",
+        name: "Sem categoria",
+        emoji: "🎁",
+        position: Number.MAX_SAFE_INTEGER,
+        _count: { gifts: 0 },
+        gifts: filteredGifts.filter((gift) => !gift.categoryId),
+      },
+    ].filter((group) =>
+      hasFilters
+        ? group.gifts.length > 0
+        : group.id !== "uncategorized" || group.gifts.length > 0,
+    ).sort((left, right) => {
+      const selectedFirst =
+        Number(right.gifts.some(giftHasSelections)) -
+        Number(left.gifts.some(giftHasSelections));
+      if (selectedFirst !== 0) return selectedFirst;
+      return left.position - right.position;
+    }),
+    [detail.giftCategories, filteredGifts, hasFilters],
+  );
+  const reservedCount = detail.gifts.reduce(
+    (total, gift) => total + gift.reservedCount,
+    0,
+  );
 
   return (
-    <section className={styles.manager} aria-label="Lista de presentes">
-      <header className={styles.header}>
-        <div className={styles.heading}>
-          <span className={styles.headingIcon}><Gift aria-hidden="true" /></span>
-          <div>
-            <h2>Lista de presentes</h2>
-            <p className={styles.counts}>
-              <span>{detail.gifts.length} {detail.gifts.length === 1 ? "presente" : "presentes"}</span>
-              <span>{available} {available === 1 ? "item disponível" : "itens disponíveis"}</span>
-              <span>{reserved} {reserved === 1 ? "escolha" : "escolhas"}</span>
-            </p>
-          </div>
-        </div>
-        <button type="button" className={`${styles.button} ${styles.primary}`} aria-expanded={giftEditor === "new"} disabled={Boolean(busy)} onClick={(event) => giftEditor === "new" ? closeGiftEditor() : openGiftEditor("new", event.currentTarget)}>
-          <Plus aria-hidden="true" /> Novo presente
-        </button>
-      </header>
+    <section className={panel}>
+      <div className="flex items-center gap-2">
+        <Gift className="size-5 text-[color:var(--app-action-green)]" aria-hidden="true" />
+        <div><h2 className="text-lg font-bold">Lista de presentes</h2><p className="text-sm text-[color:var(--app-muted)]">Organize por cômodo ou por qualquer categoria que faça sentido. Itens escolhidos aparecem primeiro e ficam destacados.</p></div>
+      </div>
 
-      {giftEditor === "new" && (
-        <GiftForm detail={detail} busy={Boolean(busy)} saving={busy === "new-gift"} onCancel={closeGiftEditor} onSubmit={(event) => void saveGift(event)} />
-      )}
-
-      <details className={styles.categories}>
-        <summary className={styles.categorySummary}>
-          <FolderOpen aria-hidden="true" />
-          <span>Categorias</span>
-          <span className={styles.muted}>({detail.giftCategories.length})</span>
-          <ChevronDown className={styles.chevron} aria-hidden="true" />
-        </summary>
-        <div className={styles.categoryList}>
-          <button type="button" className={styles.button} aria-expanded={categoryEditor === "new"} disabled={Boolean(busy)} onClick={(event) => toggleCategoryEditor("new", event.currentTarget)}>
-            <Plus aria-hidden="true" /> Nova categoria
-          </button>
-          {categoryEditor === "new" && categoryForm()}
+      <details className="mt-5 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
+        <summary className="cursor-pointer font-bold">Categorias</summary>
+        <form
+          className="mt-3 grid gap-3 sm:grid-cols-[9rem_minmax(0,1fr)_auto]"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            void run("category-create", async () => {
+              await presenceApi(`/api/admin/presencas/${detail.id}/categorias-presentes`, { method: "POST", body: JSON.stringify(categoryPayload(form)) });
+              form.reset();
+            });
+          }}
+        >
+          <EmojiPicker
+            name="emoji"
+            label="Ícone"
+            defaultValue="🏠"
+            options={categoryEmojiOptions}
+          />
+          <label className="text-sm font-semibold">Nome da categoria<input name="name" required maxLength={80} className={field} placeholder="Cozinha, quarto, sala..." /></label>
+          <button type="submit" className={`${primary} self-end`} disabled={busy === "category-create"}><Plus className="size-4" /> Criar</button>
+        </form>
+        <div className="mt-4 divide-y divide-[color:var(--app-border)]">
           {detail.giftCategories.map((category, index) => (
-            <div key={category.id} className={styles.categoryItem}>
-              <div className={styles.row}>
-                <div className={styles.itemIdentity}>
-                  <span className={styles.emoji} aria-hidden="true">{category.emoji}</span>
-                  <div>
-                    <p className={styles.itemName}>{category.name}</p>
-                    <p className={styles.detail}>{category._count.gifts} {category._count.gifts === 1 ? "presente" : "presentes"}</p>
-                  </div>
-                </div>
-                <div className={styles.actions}>
-                  <ReorderButtons name={category.name} first={index === 0} last={index === detail.giftCategories.length - 1} disabled={Boolean(busy)} onMove={(delta) => moveCategory(index, delta)} />
-                  <button type="button" className={styles.button} aria-expanded={categoryEditor === category.id} aria-label={`Editar categoria ${category.name}`} disabled={Boolean(busy)} onClick={(event) => toggleCategoryEditor(category.id, event.currentTarget)}>
-                    <Pencil aria-hidden="true" /> Editar
-                  </button>
-                  <ConfirmAction action="Excluir" title={`a categoria ${category.name}`} description="Os presentes da categoria serão mantidos e movidos para “Sem categoria”." disabled={Boolean(busy)} onConfirm={() => void deleteCategory(category)} />
-                </div>
-              </div>
-              {categoryEditor === category.id && categoryForm(category)}
-            </div>
+            <form
+              key={category.id}
+              className="grid gap-2 py-3 sm:grid-cols-[auto_9rem_minmax(0,1fr)_auto] sm:items-end"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = event.currentTarget;
+                void run(`category-${category.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/categorias-presentes/${category.id}`, { method: "PATCH", body: JSON.stringify(categoryPayload(form)) }));
+              }}
+            >
+              <div className="flex gap-1 self-end"><button type="button" className={secondary} aria-label={`Mover ${category.name} para cima`} disabled={index === 0 || busy === "category-order"} onClick={() => void moveCategory(index, -1)}><ChevronUp className="size-4" /></button><button type="button" className={secondary} aria-label={`Mover ${category.name} para baixo`} disabled={index === detail.giftCategories.length - 1 || busy === "category-order"} onClick={() => void moveCategory(index, 1)}><ChevronDown className="size-4" /></button></div>
+              <EmojiPicker
+                name="emoji"
+                label="Ícone"
+                defaultValue={category.emoji}
+                options={categoryEmojiOptions}
+              />
+              <label className="text-xs font-semibold">Categoria<input name="name" required maxLength={80} defaultValue={category.name} className={field} /></label>
+              <div className="flex gap-2 self-end"><button type="submit" className={secondary} disabled={busy === `category-${category.id}`}><Save className="size-4" /> Salvar</button><AlertDialog><AlertDialogTrigger asChild><button type="button" className={danger} aria-label={`Excluir categoria ${category.name}`}><Trash2 className="size-4" /></button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir esta categoria?</AlertDialogTitle><AlertDialogDescription>Os {category._count.gifts} presentes serão mantidos e movidos para “Sem categoria”.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => void run(`category-${category.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/categorias-presentes/${category.id}`, { method: "DELETE" }))}>Excluir categoria</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
+            </form>
           ))}
+          {!detail.giftCategories.length && <p className="py-4 text-sm text-[color:var(--app-muted)]">Crie sua primeira categoria, por exemplo Cozinha ou Quarto.</p>}
         </div>
       </details>
 
-      <div className={styles.filters}>
-        <label className={styles.field}>
-          Buscar presente
-          <span className={styles.search}>
-            <Search aria-hidden="true" />
-            <input ref={searchInput} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nome ou descrição" />
-          </span>
-        </label>
-        <label className={styles.field}>
-          Categoria
-          <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
-            <option value="ALL">Todas as categorias</option>
-            <option value="UNCATEGORIZED">Sem categoria</option>
-            <CategoryOptions categories={detail.giftCategories} />
-          </select>
-        </label>
-        <label className={styles.field}>
-          Situação
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-            <option value="ALL">Todas as situações</option>
-            <option value="AVAILABLE">Disponíveis</option>
-            <option value="RESERVED">Escolhidos</option>
-            <option value="HIDDEN">Ocultos</option>
-          </select>
-        </label>
-        {hasFilters && <button type="button" className={styles.button} onClick={clearFilters}>Limpar filtros</button>}
+      <form
+        className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = event.currentTarget;
+          void run("gift-create", async () => {
+            await presenceApi(`/api/admin/presencas/${detail.id}/presentes`, { method: "POST", body: JSON.stringify({ ...giftPayload(form), active: true }) });
+            form.reset();
+          });
+        }}
+      >
+        <EmojiPicker
+          name="emoji"
+          label="Ícone"
+          defaultValue="🎁"
+          options={giftEmojiOptions}
+        />
+        <label className="text-sm font-semibold">Presente<input name="title" required maxLength={160} className={field} placeholder="Nome do presente" /></label>
+        <label className="text-sm font-semibold">Categoria<select name="categoryId" className={field}><option value="">Sem categoria</option>{detail.giftCategories.map((category) => <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>)}</select></label>
+        <ReservationSelect detail={detail} />
+        <QuantityFields />
+        <label className="text-sm font-semibold">Link opcional<input name="externalUrl" type="url" maxLength={2_000} className={field} /></label>
+        <label className="text-sm font-semibold md:col-span-2 xl:col-span-4">Descrição<input name="description" maxLength={500} className={field} /></label>
+        <button type="submit" className={`${primary} self-end`} disabled={busy === "gift-create"}><Plus className="size-4" /> Adicionar presente</button>
+      </form>
+
+      <div className="mt-6 grid gap-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3 lg:grid-cols-[1fr_auto] lg:items-end">
+        <div>
+          <div className="flex flex-wrap gap-2 text-xs font-semibold tabular-nums text-[color:var(--app-muted)]">
+            <span>{detail.gifts.length} presentes</span>
+            <span aria-hidden="true">•</span>
+            <span>{detail.gifts.filter((gift) => gift.active && !giftIsFull(gift)).length} disponíveis</span>
+            <span aria-hidden="true">•</span>
+            <span>{reservedCount} escolhas</span>
+          </div>
+          <div className="relative mt-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[color:var(--app-muted)]" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className={`${field} mt-0 pl-9`}
+              placeholder="Buscar presente"
+              aria-label="Buscar presente"
+            />
+          </div>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold">
+            Situação
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className={field}>
+              <option value="ALL">Todas</option>
+              <option value="AVAILABLE">Disponíveis</option>
+              <option value="RESERVED">Escolhidos</option>
+              <option value="HIDDEN">Ocultos</option>
+            </select>
+          </label>
+          <label className="text-xs font-semibold">
+            Categoria
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className={field}>
+              <option value="ALL">Todas</option>
+              <option value="UNCATEGORIZED">Sem categoria</option>
+              {detail.giftCategories.map((category) => <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>)}
+            </select>
+          </label>
+        </div>
       </div>
 
-      <p className={styles.status} role="status">
-        {busy ? "Atualizando lista…" : notice}
-        {hasFilters && <span>{filteredGifts.length} {filteredGifts.length === 1 ? "resultado" : "resultados"}</span>}
-      </p>
-
-      {groups.map((group) => (
-        <section key={group.id ?? "uncategorized"} className={styles.group}>
-          <h3>{group.emoji && <span aria-hidden="true">{group.emoji}</span>} {group.name}</h3>
-          <ul className={styles.gifts}>
-            {group.gifts.map((gift, index) => (
-              <li key={gift.id}>
-                <div className={styles.row}>
-                  <div className={styles.itemIdentity}>
-                    <span className={styles.emoji} aria-hidden="true">{gift.emoji}</span>
-                    <div>
-                      <div className={styles.itemTitle}>
-                        <p className={styles.itemName}>{gift.title}</p>
-                        {gift.reservedCount > 0 && <span className={styles.chosen}>Escolhido</span>}
-                        {!gift.active && <span className={styles.hiddenBadge}>Oculto</span>}
-                      </div>
-                      <p className={styles.detail}>
-                        {gift.quantity === null
-                          ? `Ilimitado · ${gift.reservedCount} ${gift.reservedCount === 1 ? "escolha" : "escolhas"}`
-                          : `${gift.reservedCount} de ${gift.quantity} · ${gift.availableCount ?? 0} ${gift.availableCount === 1 ? "disponível" : "disponíveis"}`}
-                      </p>
-                      {gift.description && <p className={styles.description}>{gift.description}</p>}
+      <div className="mt-6 space-y-5">
+        {categoryGroups.map((group) => (
+          <section key={group.id} aria-labelledby={`admin-gift-category-${group.id}`}>
+            <div className="mb-2 flex items-center gap-2"><span className="grid size-9 place-items-center app-radius-lg bg-[color:var(--app-surface)] text-xl" aria-hidden="true">{group.emoji}</span><h3 id={`admin-gift-category-${group.id}`} className="font-bold">{group.name}</h3><span className="text-xs tabular-nums text-[color:var(--app-muted)]">{group.gifts.length}</span></div>
+            <div className="space-y-2">
+              {group.gifts.map((gift, index) => (
+                <div
+                  key={gift.id}
+                  className={`rounded-xl border p-3 transition ${
+                    giftHasSelections(gift)
+                      ? "border-2 border-[color:var(--app-action-green)] bg-[color:var(--app-card)] app-shadow"
+                      : "border-[color:var(--app-border)] bg-[color:var(--app-surface)]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-3"><div className="flex gap-1"><button type="button" className={secondary} aria-label={`Mover ${gift.title} para cima`} disabled={index === 0 || busy === "gift-order"} onClick={() => void moveGift(gift, -1)}><ChevronUp className="size-4" /></button><button type="button" className={secondary} aria-label={`Mover ${gift.title} para baixo`} disabled={index === group.gifts.length - 1 || busy === "gift-order"} onClick={() => void moveGift(gift, 1)}><ChevronDown className="size-4" /></button></div><span className="grid size-11 place-items-center app-radius-lg bg-[color:var(--app-card)] text-2xl" aria-hidden="true">{gift.emoji}</span><div className="min-w-48 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className={`font-bold ${gift.active ? "" : "line-through opacity-60"}`}>{gift.title}</p>
+                      {giftHasSelections(gift) && (
+                        <span className="inline-flex rounded-full bg-[color:var(--app-action-green)] px-2 py-0.5 text-[11px] font-bold text-white">
+                          Escolhido · {gift.reservedCount}
+                        </span>
+                      )}
                     </div>
-                  </div>
-                  <div className={styles.actions}>
-                    {!hasFilters && <ReorderButtons name={gift.title} first={index === 0} last={index === group.gifts.length - 1} disabled={Boolean(busy)} onMove={(delta) => moveGift(gift, delta)} />}
-                    <button type="button" className={styles.button} aria-expanded={giftEditor === gift.id} aria-label={`Editar ${gift.title}`} disabled={Boolean(busy)} onClick={(event) => giftEditor === gift.id ? closeGiftEditor() : openGiftEditor(gift.id, event.currentTarget)}>
-                      <Pencil aria-hidden="true" /> Editar
-                    </button>
-                    <button type="button" className={styles.button} aria-label={`${gift.active ? "Ocultar" : "Exibir"} ${gift.title}`} disabled={Boolean(busy)} onClick={() => void run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", gift.active ? "Presente ocultado." : "Presente exibido.", { active: !gift.active })}>
-                      {gift.active ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                      {gift.active ? "Ocultar" : "Exibir"}
-                    </button>
-                    {gift.reservedCount > 0 ? (
-                      <ConfirmAction action="Liberar" title={gift.title} description="Todas as escolhas deste presente serão liberadas." disabled={Boolean(busy)} onConfirm={() => void run(gift.id, `${giftUrl}/${gift.id}`, "PATCH", "Escolhas liberadas.", { clearReservation: true })} />
-                    ) : (
-                      <ConfirmAction action="Excluir" title={gift.title} description="O presente será removido da lista." disabled={Boolean(busy)} onConfirm={() => void run(gift.id, `${giftUrl}/${gift.id}`, "DELETE", "Presente excluído.")} />
-                    )}
-                  </div>
+                    <p className="text-xs text-[color:var(--app-muted)]">{gift.quantity === null ? `Ilimitado · ${gift.reservedCount} escolha(s)` : `${gift.reservedCount}/${gift.quantity} escolhido(s) · ${gift.availableCount ?? 0} disponível(is)`}</p>
+                  </div><label className="text-xs font-semibold text-[color:var(--app-muted)]"><span className="sr-only">Mover {gift.title} para outra categoria</span><select aria-label={`Mover ${gift.title} para outra categoria`} defaultValue={gift.categoryId ?? ""} className="min-h-10 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] px-2 text-sm text-[color:var(--app-fg)]" disabled={busy === `gift-${gift.id}`} onChange={(event) => void run(`gift-${gift.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/presentes/${gift.id}`, { method: "PATCH", body: JSON.stringify({ categoryId: event.target.value || null }) }))}><option value="">Sem categoria</option>{detail.giftCategories.map((category) => <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>)}</select></label><button type="button" className={secondary} onClick={() => void run(`gift-${gift.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/presentes/${gift.id}`, { method: "PATCH", body: JSON.stringify({ active: !gift.active }) }))}>{gift.active ? "Ocultar" : "Exibir"}</button>{(gift.reservedCount > 0) ? <button type="button" className={secondary} onClick={() => void run(`gift-${gift.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/presentes/${gift.id}`, { method: "PATCH", body: JSON.stringify({ clearReservation: true }) }))}>Liberar</button> : <AlertDialog><AlertDialogTrigger asChild><button type="button" className={danger} aria-label={`Excluir ${gift.title}`}><Trash2 className="size-4" /></button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir presente?</AlertDialogTitle><AlertDialogDescription>{gift.title} será removido da lista.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => void run(`gift-${gift.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/presentes/${gift.id}`, { method: "DELETE" }))}>Excluir</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>}</div>
+                  <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-[color:var(--app-muted)]">Editar presente</summary><form className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-5" onSubmit={(event) => { event.preventDefault(); const form = event.currentTarget; void run(`gift-${gift.id}`, () => presenceApi(`/api/admin/presencas/${detail.id}/presentes/${gift.id}`, { method: "PATCH", body: JSON.stringify(giftPayload(form)) })); }}><EmojiPicker name="emoji" label="Ícone" defaultValue={gift.emoji} options={giftEmojiOptions} /><label className="font-semibold">Presente<input name="title" required defaultValue={gift.title} className={field} /></label><label className="font-semibold">Categoria<select name="categoryId" defaultValue={gift.categoryId ?? ""} className={field}><option value="">Sem categoria</option>{detail.giftCategories.map((category) => <option key={category.id} value={category.id}>{category.emoji} {category.name}</option>)}</select></label><ReservationSelect detail={detail} gift={gift} /><QuantityFields gift={gift} /><label className="font-semibold">Link<input name="externalUrl" type="url" defaultValue={gift.externalUrl ?? ""} className={field} /></label><label className="font-semibold md:col-span-2 xl:col-span-5">Descrição<input name="description" defaultValue={gift.description ?? ""} className={field} /></label><button type="submit" className={`${primary} md:col-span-2 md:justify-self-start xl:col-span-5`} disabled={busy === `gift-${gift.id}`}><Save className="size-4" /> Salvar presente</button></form></details>
                 </div>
-                {giftEditor === gift.id && (
-                  <GiftForm key={gift.id} detail={detail} gift={gift} busy={Boolean(busy)} saving={busy === gift.id} onCancel={closeGiftEditor} onSubmit={(event) => void saveGift(event, gift)} />
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {!groups.length && (
-        <div className={styles.empty}>
-          {hasFilters ? <Search aria-hidden="true" /> : <Gift aria-hidden="true" />}
-          <p>{hasFilters ? "Nenhum presente corresponde aos filtros." : "A lista ainda não tem presentes."}</p>
-        </div>
-      )}
+              ))}
+            </div>
+          </section>
+        ))}
+        {detail.gifts.length > 0 && filteredGifts.length === 0 && <div className="rounded-xl border border-dashed border-[color:var(--app-border)] p-8 text-center"><ListFilter className="mx-auto size-5 text-[color:var(--app-muted)]" aria-hidden="true" /><p className="mt-2 text-sm text-[color:var(--app-muted)]">Nenhum presente corresponde aos filtros.</p></div>}
+        {!detail.gifts.length && <p className="rounded-xl border border-dashed border-[color:var(--app-border)] p-8 text-center text-sm text-[color:var(--app-muted)]">Adicione o primeiro presente da lista.</p>}
+      </div>
     </section>
   );
 }

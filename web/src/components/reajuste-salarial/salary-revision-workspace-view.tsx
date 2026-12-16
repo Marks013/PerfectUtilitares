@@ -16,7 +16,6 @@ import {
 import { useMemo } from "react";
 import { bytesLabel } from "./reajuste-salarial-workspace-model";
 import type { useSalaryRevisionWorkspaceController } from "./salary-revision-workspace";
-import styles from "./reajuste-salarial.module.css";
 import {
   candidatesForRule,
   createEmployeeSearchMatcher,
@@ -38,8 +37,8 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
   );
   const matchesSearch = createEmployeeSearchMatcher(model.search);
   return (
-    <div className={styles.workflow}>
-      <section className={styles.panel}>
+    <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(290px,0.7fr)]">
+      <section className="rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-5 app-shadow sm:p-7">
         <div className="flex items-start gap-3">
           <span className="grid size-10 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
             <FileSpreadsheet className="size-5" aria-hidden="true" />
@@ -307,13 +306,13 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
         ) : null}
 
         {model.state.status === "error" ? (
-          <div className="mt-5 rounded-xl border app-border-danger app-bg-danger-soft p-4 text-sm app-text-danger" role="alert">
+          <div className="mt-5 rounded-xl border border-[color:var(--app-coral)]/30 bg-[color:var(--app-danger-soft)] p-4 text-sm text-[color:var(--app-fg)]" role="alert">
             <p className="font-black">Revise os dados:</p>
             <ul className="mt-2 list-disc space-y-1 pl-5">{model.state.messages.map((message) => <li key={message}>{message}</li>)}</ul>
           </div>
         ) : null}
         {model.state.status === "success" ? (
-          <div className="mt-5 rounded-xl border app-border-success app-bg-success-soft p-4 text-sm app-text-success [overflow-wrap:anywhere]" role="status"><strong>PDF gerado.</strong> Baixando {model.state.fileName}.</div>
+          <div className="mt-5 rounded-xl border border-[color:var(--app-lime)]/40 bg-[color:var(--app-success-soft)] p-4 text-sm text-[color:var(--app-fg)]" role="status"><strong>PDF gerado.</strong> Download iniciado: {model.state.fileName}</div>
         ) : null}
         {model.state.status === "generating" ? (
           <div className="mt-5" aria-live="polite"><div className="flex justify-between text-xs font-bold text-[color:var(--app-muted)]"><span>{model.state.progress < 99 ? "Enviando arquivo" : "Validando regras e gerando PDF"}</span><span>{model.state.progress < 99 ? `${model.state.progress}%` : "Processando"}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[color:var(--app-surface-strong)]"><div className={`h-full rounded-full bg-[color:var(--app-teal)] ${model.state.progress >= 99 ? "animate-pulse" : ""}`} style={{ width: `${model.state.progress}%` }} /></div></div>
@@ -326,7 +325,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
       </section>
 
       <aside className="space-y-4">
-        <section className={styles.panel}>
+        <section className="rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-5 app-shadow">
           <Users className="size-6 text-[color:var(--app-teal)]" />
           <h2 className="mt-3 font-black text-[color:var(--app-fg)]">Distribuição atual</h2>
           <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
@@ -334,7 +333,7 @@ export function SalaryRevisionWorkspaceView({ model }: { model: Model }) {
             <div className="rounded-xl bg-[color:var(--app-surface-strong)] p-3"><dt className="text-[color:var(--app-subtle)]">Regras especiais</dt><dd className="mt-1 font-black text-[color:var(--app-fg)]">{model.specialCount.toLocaleString("pt-BR")}</dd></div>
           </dl>
         </section>
-        <section className={styles.panel}>
+        <section className="rounded-3xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-5 app-shadow">
           <AlertCircle className="size-6 text-[color:var(--app-amber)]" />
           <h2 className="mt-3 font-black text-[color:var(--app-fg)]">Regra de cálculo</h2>
           <p className="mt-2 text-sm leading-6 text-[color:var(--app-muted)]">

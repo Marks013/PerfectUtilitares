@@ -8,10 +8,9 @@ import {
 } from "pdf-lib";
 import sharp from "sharp";
 import { pdfJsServerDocumentOptions } from "@/lib/pdf/pdfjs-server";
-import { openPdfPageRenderer } from "@/lib/pdf/render";
+import { renderPdfPageToPng } from "@/lib/pdf/render";
 import { PdfToolError } from "./compression-types";
 import { throwIfPdfExecutionAborted } from "./execution-abort";
-import { pageUserUnit } from "./page-units";
 
 type SemanticFingerprint = {
   text: string;
@@ -166,9 +165,9 @@ async function normalizeAnnotations(
   );
 }
 
-async function pdfJsFingerprint(source: Buffer) {
+async function pdfJsFingerprint(path: string) {
   throwIfPdfExecutionAborted();
-  const bytes = new Uint8Array(source);
+  const bytes = new Uint8Array(await readFile(path));
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   throwIfPdfExecutionAborted();
   const loadingTask = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
@@ -273,13 +272,11 @@ function sameBox(left: PageBox, right: PageBox) {
   );
 }
 
-async function validatePages(inputPath: string, candidatePath: string, color: VisualColorComparison | false) {
-  const [sourceRenderer, candidateRenderer] = await Promise.all([
-    openPdfPageRenderer(inputPath),
-    openPdfPageRenderer(candidatePath),
+async function validateGeometry(inputPath: string, candidatePath: string) {
+  const [source, candidate] = await Promise.all([
+    PDFDocument.load(await readFile(inputPath), { updateMetadata: false }),
+    PDFDocument.load(await readFile(candidatePath), { updateMetadata: false }),
   ]);
-  const source = sourceRenderer.document;
-  const candidate = candidateRenderer.document;
   if (source.getPageCount() !== candidate.getPageCount()) {
     throw new PdfToolError(
       "PDF_SEMANTIC_INTEGRITY_FAILED",
@@ -291,7 +288,6 @@ async function validatePages(inputPath: string, candidatePath: string, color: Vi
     const sourcePage = source.getPage(index);
     const candidatePage = candidate.getPage(index);
     if (
-      pageUserUnit(sourcePage) !== pageUserUnit(candidatePage) ||
       sourcePage.getRotation().angle !== candidatePage.getRotation().angle ||
       !kinds.every((kind) =>
         sameBox(box(sourcePage, kind), box(candidatePage, kind)),
@@ -303,7 +299,6 @@ async function validatePages(inputPath: string, candidatePath: string, color: Vi
       );
     }
   }
-  if (color) await validateLossyVisual(sourceRenderer, candidateRenderer, color);
 }
 
 function samplePages(pageCount: number) {
@@ -323,18 +318,16 @@ const VISUAL_SAMPLE_SIZE = 384;
 const VISUAL_DARK_THRESHOLD = 248;
 const VISUAL_POSITION_TOLERANCE_PX = 2;
 
-type VisualColorComparison = "RGB" | "LUMINANCE";
-
-async function normalizedVisual(bytes: Buffer, color: VisualColorComparison) {
-  const flattened = sharp(bytes, { failOn: "error" })
+async function normalizedVisual(bytes: Buffer) {
+  return sharp(bytes, { failOn: "error" })
     .flatten({ background: "#FFFFFF" })
-    .resize(VISUAL_SAMPLE_SIZE, VISUAL_SAMPLE_SIZE, { fit: "fill" });
-  return (color === "LUMINANCE" ? flattened.grayscale() : flattened.toColourspace("srgb"))
+    .grayscale()
+    .resize(VISUAL_SAMPLE_SIZE, VISUAL_SAMPLE_SIZE, { fit: "fill" })
     .raw()
     .toBuffer();
 }
 
-function nearbyDarkMask(candidate: Uint8Array) {
+function nearbyDarkMask(candidate: Buffer) {
   const mask = new Uint8Array(candidate.length);
   for (let index = 0; index < candidate.length; index += 1) {
     if ((candidate[index] ?? 255) > VISUAL_DARK_THRESHOLD) continue;
@@ -360,47 +353,22 @@ function nearbyDarkMask(candidate: Uint8Array) {
   return mask;
 }
 
-function visualLuminance(bytes: Buffer, channels: number) {
-  if (channels === 1) return bytes;
-  const result = new Uint8Array(bytes.length / channels);
-  for (let index = 0; index < result.length; index += 1) {
-    const offset = index * channels;
-    result[index] = Math.round(
-      0.2126 * bytes[offset] + 0.7152 * bytes[offset + 1] + 0.0722 * bytes[offset + 2],
-    );
-  }
-  return result;
-}
-
-function averageColorError(source: Buffer, candidate: Buffer) {
-  let error = 0;
-  let coloredPixels = 0;
-  for (let offset = 0; offset < source.length; offset += 3) {
-    const sr = source[offset] - source[offset + 1];
-    const sb = source[offset + 2] - source[offset + 1];
-    if (Math.max(Math.abs(sr), Math.abs(sb), Math.abs(sr - sb)) < 40) continue;
-    const cr = candidate[offset] - candidate[offset + 1];
-    const cb = candidate[offset + 2] - candidate[offset + 1];
-    error += Math.max(Math.abs(sr - cr), Math.abs(sb - cb));
-    coloredPixels += 1;
-  }
-  // Ignore a few isolated resampling artifacts, not a small colored chart key.
-  return coloredPixels >= 32 ? error / coloredPixels : 0;
-}
-
-type PageRenderer = Awaited<ReturnType<typeof openPdfPageRenderer>>;
-
-async function validateLossyVisual(original: PageRenderer, compressed: PageRenderer, color: VisualColorComparison) {
-  for (const pageNumber of samplePages(original.document.getPageCount())) {
-    throwIfPdfExecutionAborted();
-    const options = { pageNumber, dpi: 96 };
+async function validateLossyVisual(inputPath: string, candidatePath: string) {
+  const sourcePdf = await PDFDocument.load(await readFile(inputPath), {
+    updateMetadata: false,
+  });
+  for (const pageNumber of samplePages(sourcePdf.getPageCount())) {
     const [sourcePng, candidatePng] = await Promise.all([
-      original.renderPage(options),
-      compressed.renderPage(options),
+      renderPdfPageToPng({ inputPath, pageNumber, dpi: 96 }),
+      renderPdfPageToPng({
+        inputPath: candidatePath,
+        pageNumber,
+        dpi: 96,
+      }),
     ]);
     const [source, candidate] = await Promise.all([
-      normalizedVisual(sourcePng, color),
-      normalizedVisual(candidatePng, color),
+      normalizedVisual(sourcePng),
+      normalizedVisual(candidatePng),
     ]);
     if (source.length !== candidate.length) {
       throw new PdfToolError(
@@ -408,24 +376,22 @@ async function validateLossyVisual(original: PageRenderer, compressed: PageRende
         "O candidato alterou as dimensões visuais.",
       );
     }
-    const sourceLuminance = visualLuminance(source, color === "RGB" ? 3 : 1);
-    const candidateDarkNearby = nearbyDarkMask(visualLuminance(candidate, color === "RGB" ? 3 : 1));
+    const candidateDarkNearby = nearbyDarkMask(candidate);
     let absoluteError = 0;
     let darkSource = 0;
     let missingDark = 0;
     for (let index = 0; index < source.length; index += 1) {
-      absoluteError += Math.abs(source[index] - candidate[index]);
-    }
-    for (let index = 0; index < sourceLuminance.length; index += 1) {
-      if (sourceLuminance[index] < 220) {
+      const left = source[index] ?? 255;
+      const right = candidate[index] ?? 255;
+      absoluteError += Math.abs(left - right);
+      if (left < 220) {
         darkSource += 1;
         if (!candidateDarkNearby[index]) missingDark += 1;
       }
     }
     const meanError = absoluteError / Math.max(1, source.length);
     const missingRatio = darkSource > 0 ? missingDark / darkSource : 0;
-    if (meanError > 24 || missingRatio > 0.025 ||
-      (color === "RGB" && averageColorError(source, candidate) > 48)) {
+    if (meanError > 24 || missingRatio > 0.025) {
       throw new PdfToolError(
         "PDF_VISUAL_INTEGRITY_FAILED",
         "A recompressão alterou excessivamente o conteúdo visual.",
@@ -440,7 +406,7 @@ async function fingerprint(path: string): Promise<SemanticFingerprint> {
   const pdf = await PDFDocument.load(bytes, {
     updateMetadata: false,
   });
-  const pdfjs = await pdfJsFingerprint(bytes);
+  const pdfjs = await pdfJsFingerprint(path);
   return {
     text: pdfjs.text,
     outline: pdfjs.outline,
@@ -463,11 +429,15 @@ function sameJson(left: unknown, right: unknown) {
 export async function validateSemanticCandidate(
   inputPath: string,
   candidatePath: string,
-  options: { visual?: boolean; visualColor?: VisualColorComparison } = {},
+  options: { visual?: boolean } = {},
 ) {
   throwIfPdfExecutionAborted();
-  await validatePages(inputPath, candidatePath, options.visual === false ? false : options.visualColor ?? "RGB");
+  await validateGeometry(inputPath, candidatePath);
   throwIfPdfExecutionAborted();
+  if (options.visual !== false) {
+    await validateLossyVisual(inputPath, candidatePath);
+    throwIfPdfExecutionAborted();
+  }
 
   // Sequencial de propósito: PDFs podem ter até 100 MB e dois fingerprints
   // simultâneos elevam desnecessariamente o pico de memória do worker.

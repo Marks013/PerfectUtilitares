@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { checkCover, missingCover } from "@/lib/presence/cover-access";
 import { Prisma } from "@/generated/prisma/client";
 import {
   enforcePersistentRateLimit,
@@ -310,14 +309,11 @@ export async function PATCH(request: Request, context: RouteContext) {
     );
   }
 
-  const problem = await checkCover(tenantId, parsed.data.theme?.coverPhotoId);
-  if (problem) return problem;
   try {
     const event = await prisma.presenceEvent.update({
-      where: { id: current.id, tenantId },
+      where: { id: current.id },
       data: {
         ...parsed.data,
-        coverPhotoId: parsed.data.theme ? parsed.data.theme.coverPhotoId ?? null : undefined,
         startsAt: parsed.data.startsAt ? startsAt : undefined,
         confirmationDeadline: parsed.data.confirmationDeadline
           ? confirmationDeadline
@@ -355,7 +351,6 @@ export async function PATCH(request: Request, context: RouteContext) {
       headers: { "Cache-Control": "private, no-store" },
     });
   } catch (error) {
-    if (parsed.data.theme?.coverPhotoId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") return missingCover();
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"

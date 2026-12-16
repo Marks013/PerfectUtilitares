@@ -1,3 +1,4 @@
+import { CalendarDays } from "lucide-react";
 import {
   FieldError,
   FieldLabel,
@@ -7,7 +8,6 @@ import type {
   FormValues,
   UnimedExclusionReasonOption,
 } from "./unimed-calculation-types";
-import styles from "./unimed.module.css";
 
 type MovementSectionProps = {
   form: FormValues;
@@ -28,11 +28,23 @@ export function UnimedCalculationMovementSection({
   updateExclusionDate,
 }: MovementSectionProps) {
   return (
-    <section className={styles.section}>
-      <h2 className={styles.panelTitle}>Dados da exclusão</h2>
+    <section className="unimed-sheet-panel border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 sm:p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-gold)]">
+          <CalendarDays className="size-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+            2. Informações complementares
+          </h2>
+          <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+            Motivo, datas e situação do fechamento da fatura.
+          </p>
+        </div>
+      </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <div className="lg:col-span-2">
+      <div className="grid gap-5 md:grid-cols-2">
+        <div className="md:col-span-2">
           <FieldLabel htmlFor="unimed-reason" required>
             Motivo da exclusão
           </FieldLabel>
@@ -111,7 +123,7 @@ export function UnimedCalculationMovementSection({
           />
         </div>
 
-        <fieldset className="min-w-0 lg:col-span-2">
+        <fieldset className="md:col-span-2">
           <legend className="mb-2 text-sm font-bold text-[color:var(--app-fg)]">
             Fechamento da fatura
           </legend>
@@ -128,7 +140,7 @@ export function UnimedCalculationMovementSection({
             ).map(([value, title, description]) => (
               <label
                 key={value}
-                className="flex cursor-pointer gap-2 rounded-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-2.5 transition has-[:checked]:border-[color:var(--app-teal)]"
+                className="flex cursor-pointer gap-3 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-4 transition has-[:checked]:border-[color:var(--app-teal)] has-[:checked]:bg-[color:var(--app-success-soft)]"
               >
                 <input
                   type="radio"

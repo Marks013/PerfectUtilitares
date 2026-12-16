@@ -5,12 +5,11 @@ import type { ReasonForm } from "./unimed-configuration-manager-model";
 import { UnimedConfigurationPriceHistory } from "./unimed-configuration-manager-price-history";
 import { UnimedConfigurationPlansSection } from "./unimed-configuration-manager-unimed-configuration-plans-section";
 import { UnimedExcelDevices } from "./unimed-excel-devices";
-import styles from "./unimed.module.css";
 
 type Model = ReturnType<typeof useUnimedConfigurationManagerController>;
 
 export function UnimedConfigurationManagerView({ model }: { model: Model }) {
-  const { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, TextInput, Trash2, UnimedNoticeToast, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newPlanPrice, newReason, saveConfiguration, saving, setFeedback, setForm, updateAddon, updatePlan, updateReason } = model;
+  const { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, Settings2, TextInput, Trash2, UnimedNoticeToast, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newPlanPrice, newReason, saveConfiguration, saving, setFeedback, setForm, updateAddon, updatePlan, updateReason } = model;
   if (loading) {
     return (
 <div className="grid min-h-[30rem] place-items-center" role="status">
@@ -32,38 +31,32 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
       value={{ errors: fieldErrors, clear: clearFieldError }}
     >
       <div className="space-y-6">
-        <header className={styles.managementHeader}>
-          <div className={styles.managementActions}>
+        <header className="rounded-(--app-radius-lg) border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-5 shadow-[var(--app-shadow)] sm:p-7">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <h1 className={styles.title}>
+              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 py-1.5 text-xs font-black tracking-wide text-[color:var(--app-teal)] uppercase">
+                <Settings2 className="size-3.5" aria-hidden="true" />
+                Unimed · Administração
+              </div>
+              <h1 className="mt-4 text-3xl font-black tracking-tight text-[color:var(--app-fg)] sm:text-4xl">
                 Configurações e valores
               </h1>
-              <p className={styles.subtitle}>
+              <p className="mt-3 max-w-3xl text-sm leading-6 text-[color:var(--app-muted)] sm:text-base">
                 O sistema mantém a tabela ativa e a competência anterior.
                 Valores financeiros usam duas casas decimais.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => void loadConfiguration(model.savedReloadPending)}
+              onClick={() => void loadConfiguration()}
               disabled={saving}
-              className={styles.secondaryAction}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border-strong)] bg-[color:var(--app-surface)] px-4 py-2.5 text-sm font-black text-[color:var(--app-fg)] disabled:opacity-50"
             >
               <RefreshCw className="size-4" aria-hidden="true" />
               Recarregar
             </button>
           </div>
         </header>
-
-        {model.savedReloadPending ? (
-          <p
-            role="alert"
-            className="app-radius-md border app-border app-bg-warning-soft p-3 text-sm app-text"
-          >
-            Configurações salvas, mas não foi possível atualizar a tela.
-            Use Recarregar para consultar os valores sem salvar novamente.
-          </p>
-        ) : null}
 
         <UnimedNoticeToast
           notice={
@@ -646,7 +639,7 @@ export function UnimedConfigurationManagerView({ model }: { model: Model }) {
           <button
             type="button"
             onClick={() => void saveConfiguration()}
-            disabled={saving || model.savedReloadPending}
+            disabled={saving}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-6 py-3 text-sm font-black text-[color:var(--app-action-text)] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-55"
           >
             {saving ? (

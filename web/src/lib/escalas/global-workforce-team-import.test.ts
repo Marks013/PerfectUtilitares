@@ -7,19 +7,18 @@ const startDate = "2026-12-01";
 const endDate = "2026-12-31";
 const empty: EscalaWorkforceSnapshot = { version: 1, people: [], catalogs: [], absences: [] };
 const header = [["0001", "-", "Empresa", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"]];
-type Person = { registration: string; untimed?: boolean; name?: string; role?: string; finish?: string; saturdayOff?: boolean };
+type Person = { registration: string; untimed?: boolean };
 type Team = { branch: string; people: Person[] };
 
 function previews(teams: Team[], tail: string[][] = []) {
   const rows = [...header, ...teams.flatMap(({ branch, people }) => [
     [`${branch}.01 , FILIAL SINTÉTICA, LOJA`],
     ["Horário:", "0026", "-", "Referência"],
-    ...people.flatMap(({ registration, untimed, name = "Pessoa sintética", role = "Operador", finish = "16:20", saturdayOff }) => {
-      const [start, pause, resume, end] = untimed ? ["00:00", "00:00", "00:00", "00:00"] : ["07:00", "11:00", "13:00", finish];
-      const [saturdayStart, saturdayPause, saturdayResume, saturdayEnd] = saturdayOff ? ["00:00", "00:00", "00:00", "00:00"] : [start, pause, resume, end];
+    ...people.flatMap(({ registration, untimed }) => {
+      const [start, pause, resume, end] = untimed ? ["00:00", "00:00", "00:00", "00:00"] : ["07:00", "11:00", "13:00", "16:20"];
       return [
-        [registration, "-", name, role, start, "-", pause, resume, "-", end],
-        ["Sábado:", saturdayStart, "-", saturdayPause, saturdayResume, "-", saturdayEnd, saturdayStart, "0026"],
+        [registration, "-", "Pessoa sintética", "Operador", start, "-", pause, resume, "-", end],
+        ["Sábado:", start, "-", pause, resume, "-", end, start, "0026"],
       ];
     }),
   ]), ...tail];
@@ -29,93 +28,7 @@ function previews(teams: Team[], tail: string[][] = []) {
 const apply = (snapshot: EscalaWorkforceSnapshot, teams: Team[]) =>
   applyEscalaWorkforceFpre136(snapshot, previews(teams), teams.map(({ branch }) => branch));
 
-const localShiftId = "global-clock-referencia-sintetica";
-const primaryTeam: Team = { branch: "02", people: [{ registration: "0007" }, { registration: "0008" }] };
-const secondaryTeam: Team = { branch: "06", people: [{ registration: "0009" }] };
-
-function pickedDefault() {
-  const original = apply(empty, [primaryTeam, secondaryTeam]);
-  const person = original.people.find(({ employee }) => employee.registration === "0007");
-  const catalog = original.catalogs.find(({ branchCode }) => branchCode === "02");
-  if (!person || !catalog) throw new Error("Fixture sintética incompleta");
-  catalog.shifts.push({
-    id: localShiftId, name: "08:00 12:00 14:00 17:20",
-    segments: [{ kind: "WORK", start: 480, end: 720 }, { kind: "BREAK", start: 720, end: 840 },
-      { kind: "WORK", start: 840, end: 1040 }],
-  });
-  Object.assign(person.employee, { shiftIds: [localShiftId], originalShiftIds: [localShiftId], fixedImportedShiftId: localShiftId });
-  return { original, person, catalog };
-}
-
 describe("importação global da equipe FPRE136", () => {
-  it("refreshes a FPRE136-derived 40h week on reimport while preserving an explicit individual contract", () => {
-    const team = (finish: string): Team => ({ branch: "02", people: [{ registration: "0007", finish, saturdayOff: true }] });
-    const previous = apply(empty, [team("17:00")]);
-    const loaded = previous.people[0].employee;
-    expect(loaded).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "BRANCH" });
-    expect(apply(previous, [team("17:24")]).people[0].employee).toMatchObject({
-      weeklyHours: 42, weeklyHoursMode: "BRANCH", sourceSchedule: { weekday: "07:00-11:00 / 13:00-17:24" },
-    });
-    const explicit = structuredClone(previous).people[0].employee;
-    if (!explicit) throw new Error("Expected a matched workforce record");
-    explicit.weeklyHoursMode = "INDIVIDUAL";
-    const manualBase = { ...previous, people: [{ ...previous.people[0], employee: explicit }] };
-    expect(apply(manualBase, [team("17:24")]).people[0].employee).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "INDIVIDUAL" });
-  });
-  it("mantém a escolha de horário da mesma filial e fonte em importação idêntica ou com alteração de nome e cargo", () => {
-    const { original, person, catalog } = pickedDefault();
-    const saved = structuredClone(original);
-    expect(apply(original, [primaryTeam, secondaryTeam])).toBe(original);
-    const renamed = { branch: "02", people: [{ ...primaryTeam.people[0], name: "Nome atualizado", role: "Caixa" }, primaryTeam.people[1]] };
-    const updated = apply(original, [renamed, secondaryTeam]);
-    expect(updated.people.find(({ employee }) => employee.registration === "0007")?.employee).toMatchObject({
-      name: "Nome atualizado", role: "Caixa", sourceSchedule: person.employee.sourceSchedule,
-      shiftIds: [localShiftId], originalShiftIds: [localShiftId], fixedImportedShiftId: localShiftId,
-    });
-    expect(updated.catalogs.find(item => item.branchCode === "02")).toEqual(catalog);
-    expect(apply(updated, [renamed, secondaryTeam])).toBe(updated);
-    expect(original).toEqual(saved);
-  });
-
-  it("retoma o relógio oficial quando mudam a fonte, a carga efetiva ou um cadastro deixa de estar coerente", () => {
-    const { original, person } = pickedDefault();
-    const changes = (result: EscalaWorkforceSnapshot) => result.people.find(({ employee }) => employee.registration === "0007")?.employee;
-    const changedClock = { branch: "02", people: [{ ...primaryTeam.people[0], finish: "17:20" }, primaryTeam.people[1]] };
-    const changed = changes(apply(original, [changedClock, secondaryTeam]));
-    expect(changed).toMatchObject({ sourceSchedule: { weekday: "07:00-11:00 / 13:00-17:20" } });
-    expect(changed?.shiftIds).not.toContain(localShiftId);
-    expect(changed?.fixedImportedShiftId).toBeUndefined();
-    expect(changed?.originalShiftIds).toBeUndefined();
-
-    const [newLoad] = previews([primaryTeam]);
-    newLoad.employees[0].weeklyHours = 40;
-    const contract = changes(applyEscalaWorkforceFpre136(original, [newLoad], ["02"]));
-    expect(contract).toMatchObject({ weeklyHours: 40 });
-    expect(contract?.fixedImportedShiftId).toBeUndefined();
-
-    person.employee.scheduleMode = "MISSING";
-    expect(changes(apply(original, [primaryTeam, secondaryTeam]))?.fixedImportedShiftId).toBeUndefined();
-    person.employee.scheduleMode = "TIMED";
-    const untimed = { branch: "02", people: [{ ...primaryTeam.people[0], untimed: true }, primaryTeam.people[1]] };
-    expect(changes(apply(original, [untimed, secondaryTeam]))).toMatchObject({ scheduleMode: "UNTIMED", shiftIds: [] });
-  });
-
-  it("não transfere o horário escolhido para outra filial ainda que o arquivo traga a mesma jornada", () => {
-    const { original, person } = pickedDefault();
-    const moved = apply(original, [
-      { branch: "02", people: [primaryTeam.people[1]] },
-      { branch: "06", people: [primaryTeam.people[0], ...secondaryTeam.people] },
-    ]);
-    const transferred = moved.people.find(({ employee }) => employee.registration === person.employee.registration);
-    expect(transferred).toMatchObject({ branchCode: "06", previousBranchCodes: ["02"], employee: {
-      id: person.employee.id, sourceSchedule: person.employee.sourceSchedule, scheduleMode: "TIMED",
-    } });
-    expect(transferred?.employee.fixedImportedShiftId).toBeUndefined();
-    expect(transferred?.employee.shiftIds).not.toContain(localShiftId);
-    expect(moved.catalogs.find(({ branchCode }) => branchCode === "06")?.shifts.map(shift => shift.id)).not.toContain(localShiftId);
-    expect(moved.catalogs.find(({ branchCode }) => branchCode === "02")?.shifts.map(shift => shift.id)).toContain(localShiftId);
-  });
-
   it("mantém matrícula e ID na mudança entre filiais do mesmo lote e guarda a admissão conhecida", () => {
     const original = apply(empty, [
       { branch: "02", people: [{ registration: "0007" }, { registration: "0008" }] },

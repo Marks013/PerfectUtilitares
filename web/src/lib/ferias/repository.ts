@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { unimedPricesWithAgeBracketSnapshot } from "@/lib/unimed/configuration";
 import type { FeriasSnapshot } from "./contracts";
 import { FeriasError } from "./errors";
 
@@ -80,7 +79,7 @@ export async function readFeriasSnapshot(tenantId: string, competency: string): 
         cpfNormalized: true, contractNumber: true, installmentAmount: true,
         competence: true, startCompetence: true, endCompetence: true, bankCode: true, companyCnpj: true },
     });
-    const storedPrices = await tx.unimedPlanPriceVersion.findMany({
+    const prices = await tx.unimedPlanPriceVersion.findMany({
       where: { tenantId, validFrom: { lte: referenceDate },
         OR: [{ validTo: null }, { validTo: { gte: referenceDate } }] },
       take: MAX_SOURCE_ROWS + 1, orderBy: { id: "asc" },
@@ -88,13 +87,6 @@ export async function readFeriasSnapshot(tenantId: string, competency: string): 
         validFrom: true, validTo: true, updatedAt: true,
         ageBracket: { select: { code: true, minAge: true, maxAge: true } } },
     });
-    const pricingPeriod = storedPrices.length ? await tx.unimedBillingSetting.findFirst({
-      where: { tenantId, validFrom: { lte: referenceDate },
-        OR: [{ validTo: null }, { validTo: { gte: referenceDate } }] },
-      orderBy: { validFrom: "desc" },
-      select: { ageBracketSnapshot: true },
-    }) : null;
-    const prices = unimedPricesWithAgeBracketSnapshot(storedPrices, pricingPeriod?.ageBracketSnapshot);
     if ([branches, beneficiaries, invoices, loans, prices].some((rows) => rows.length > MAX_SOURCE_ROWS)) {
       throw new FeriasError("FERIAS_SOURCE_LIMIT", "A base excede o limite desta conferência. Solicite a revisão do limite ao administrador.", 413);
     }

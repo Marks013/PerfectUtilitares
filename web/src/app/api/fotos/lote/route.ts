@@ -12,7 +12,6 @@ import {
 import { requireResourceCapacity } from "@/lib/api/resource-capacity";
 import { readMultipartBody } from "@/lib/api/multipart";
 import { prisma } from "@/lib/prisma";
-import { reservePhotoProcessing } from "@/lib/photos/processing-slots";
 import {
   buildPhotoZip,
   MAX_BATCH_BYTES,
@@ -24,7 +23,6 @@ import {
 import {
   isUploadedFile,
   parseBatchCropAreas,
-  parseBatchEdits,
   parsePhotoSettings,
   readPhotoInput,
   zodIssues,
@@ -36,20 +34,8 @@ export const runtime = "nodejs";
 
 type BatchError = {
   fileName: string;
-  position: number;
   message: string;
 };
-
-function describeBatchFailure(file: File, index: number, error: unknown): BatchError {
-  const basename = file.name.split(/[\\/]/u).at(-1) ?? "";
-  return {
-    fileName: basename.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim().slice(0, 120) || "Foto sem nome",
-    position: index + 1,
-    message: error instanceof PhotoProcessingError
-      ? error.message
-      : "Não foi possível processar esta foto. Confira o formato e tente novamente.",
-  };
-}
 
 function batchErrorResponse(error: unknown) {
   if (error instanceof z.ZodError) {
@@ -90,7 +76,6 @@ export async function POST(request: Request) {
     windowMs: 60_000,
     dailyLimit: 12,
     authenticated: Boolean(session),
-    userQuota: { userId: session?.user.id, limit: 10, dailyLimit: 48 },
   });
   if (rateLimit) {
     return rateLimit;
@@ -111,9 +96,6 @@ export async function POST(request: Request) {
     multiplier: 5,
   });
   if (capacityError) return capacityError;
-
-  const slot = reservePhotoProcessing("batch");
-  if (!slot.ok) return slot.response;
 
   try {
     const parsedForm = await readMultipartBody(request, MAX_BATCH_BYTES + 96_000);
@@ -149,23 +131,27 @@ export async function POST(request: Request) {
     }
 
     const settings = parsePhotoSettings(formData);
-    const edits = parseBatchEdits(formData, files.length);
-    const cropAreas = edits ? undefined : parseBatchCropAreas(formData);
+    const cropAreas = parseBatchCropAreas(formData);
     const processed: ProcessedPhoto[] = [];
     const errors: BatchError[] = [];
 
-    for (const [index, file] of files.entries()) {
-      const edit = edits?.[index];
+    for (const file of files) {
       try {
         processed.push(
           await processPhoto(
             await readPhotoInput(file),
-            edit ? { ...settings, brightness: edit.brightness, contrast: edit.contrast } : settings,
-            edit?.crop ?? (cropAreas && Object.hasOwn(cropAreas, file.name) ? cropAreas[file.name] : undefined),
+            settings,
+            cropAreas[file.name],
           ),
         );
       } catch (error) {
-        errors.push(describeBatchFailure(file, index, error));
+        errors.push({
+          fileName: file.name,
+          message:
+            error instanceof Error
+              ? error.message
+              : "Não foi possível processar esta imagem.",
+        });
       }
     }
 
@@ -178,11 +164,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const failureReport = errors.length
-      ? ["Fotos não incluídas no ZIP (ordem da seleção original):", "",
-        ...errors.map(({ position, fileName, message }) => `${position}. ${fileName}: ${message}`), ""].join("\n")
-      : undefined;
-    const zip = await buildPhotoZip(processed, failureReport);
+    const zip = await buildPhotoZip(processed);
 
     if (session) {
       await prisma.auditLog.create({
@@ -194,7 +176,14 @@ export async function POST(request: Request) {
             total: files.length,
             imported: processed.length,
             errors: errors.length,
+            width: settings.width,
+            height: settings.height,
             format: settings.format,
+            contrast: settings.contrast,
+            brightness: settings.brightness,
+            addBorder: settings.addBorder,
+            replaceOriginal: settings.replaceOriginal,
+            convertToJpg: settings.convertToJpg,
           },
         },
       });
@@ -222,7 +211,5 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     return batchErrorResponse(error);
-  } finally {
-    slot.release();
   }
 }

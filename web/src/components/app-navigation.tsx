@@ -14,35 +14,25 @@ export function AppNavigation({
   const navigation = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = navigation.current;
-    if (!element || !open) return;
-    const closeOutside = (event: Event) => {
-      if (event.target instanceof Node && !element.contains(event.target))
-        setOpen(false);
-    };
+    if (!element) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      setOpen(false);
-      element.querySelector("button")?.focus();
+      if (event.key === "Escape") {
+        setOpen(false);
+        element.querySelector("button")?.focus();
+      }
     };
     const onClick = (event: MouseEvent) => {
+      // Native link clicks also cover keyboard activation with Enter.
       if (event.target instanceof Element && event.target.closest("a"))
         setOpen(false);
     };
-    const desktop = compact ? null : window.matchMedia?.("(min-width: 1280px)");
-    const close = () => setOpen(false);
-    desktop?.addEventListener("change", close);
-    document.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", closeOutside, true);
-    document.addEventListener("focusin", closeOutside);
+    element.addEventListener("keydown", onKeyDown);
     element.addEventListener("click", onClick);
     return () => {
-      desktop?.removeEventListener("change", close);
-      document.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", closeOutside, true);
-      document.removeEventListener("focusin", closeOutside);
+      element.removeEventListener("keydown", onKeyDown);
       element.removeEventListener("click", onClick);
     };
-  }, [open, compact]);
+  }, []);
   return (
     <div
       ref={navigation}

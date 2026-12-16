@@ -1,17 +1,7 @@
-import { fromPrisma, type PgBoss } from "pg-boss";
-import type { Prisma } from "@/generated/prisma/client";
+import type { PgBoss } from "pg-boss";
 import { getWorkQueue, stopWorkQueue } from "@/lib/jobs/queue";
 import { createHash } from "node:crypto";
 import type { PdfPrincipal } from "@/lib/pdf/access";
-import {
-  getPdfOfficeBatchBudget,
-  isPdfOfficeOperation,
-  PDF_OFFICE_QUEUE_PRIORITY,
-  PDF_QUEUE_DEFAULT_EXPIRY_SECONDS,
-  PDF_QUEUE_DELIVERY_RETENTION_SECONDS,
-  PDF_QUEUE_RETRY_DELAY_MAX_SECONDS,
-  PDF_QUEUE_RETRY_LIMIT,
-} from "@/lib/pdf/office-queue-budget";
 
 export const PDF_PROCESSING_QUEUE = "perfect-pdf-processing";
 export const PDF_RECOVERY_ATTEMPT = 1;
@@ -25,14 +15,14 @@ async function startPdfQueue() {
   if (!(await boss.getQueue(PDF_PROCESSING_QUEUE))) {
     await boss.createQueue(PDF_PROCESSING_QUEUE, {
       deleteAfterSeconds: 24 * 60 * 60,
-      expireInSeconds: PDF_QUEUE_DEFAULT_EXPIRY_SECONDS,
+      expireInSeconds: 20 * 60,
       heartbeatSeconds: 60,
       notify: true,
-      retentionSeconds: PDF_QUEUE_DELIVERY_RETENTION_SECONDS,
+      retentionSeconds: 24 * 60 * 60,
       retryBackoff: true,
       retryDelay: 5,
-      retryDelayMax: PDF_QUEUE_RETRY_DELAY_MAX_SECONDS,
-      retryLimit: PDF_QUEUE_RETRY_LIMIT,
+      retryDelayMax: 60,
+      retryLimit: 2,
     });
   }
 
@@ -64,44 +54,18 @@ export function getPdfQueueJobId(jobId: string, recoveryAttempt = 0) {
   ].join("-");
 }
 
-export class PdfQueueUnavailableError extends Error {
-  constructor(cause?: unknown) {
-    super("PDF_QUEUE_UNAVAILABLE", { cause });
-  }
-}
-
-export async function createPdfQueuePublisher(jobId: string, principal: PdfPrincipal) {
-  const boss = await getPdfQueue().catch((error: unknown) => {
-    throw new PdfQueueUnavailableError(error);
-  });
-  const deliveryId = getPdfQueueJobId(jobId);
-  return async (tx: Prisma.TransactionClient, operation: string) => {
-    try {
-      // Count in the winning admission transaction, after upload/queue locking.
-      const officeBudget = isPdfOfficeOperation(operation)
-        ? getPdfOfficeBatchBudget(await tx.pdfArtifact.count({ where: { jobId, kind: "INPUT" } }))
-        : undefined;
-      const published = await boss.send(
-        PDF_PROCESSING_QUEUE,
-        { jobId },
-        {
-          db: fromPrisma(tx),
-          group: { id: principal.key, tier: principal.tier },
-          ...(officeBudget === undefined ? {} : { expireInSeconds: officeBudget, priority: PDF_OFFICE_QUEUE_PRIORITY }),
-          id: deliveryId,
-          retentionSeconds: PDF_QUEUE_DELIVERY_RETENTION_SECONDS,
-          retryBackoff: true,
-          retryLimit: PDF_QUEUE_RETRY_LIMIT,
-          retryDelayMax: PDF_QUEUE_RETRY_DELAY_MAX_SECONDS,
-          singletonKey: jobId,
-          singletonSeconds: 24 * 60 * 60,
-        },
-      );
-      if (published !== deliveryId) throw new Error("PDF_DELIVERY_NOT_CREATED");
-    } catch (error) {
-      throw new PdfQueueUnavailableError(error);
-    }
-  };
+export async function enqueuePdfJob(jobId: string, principal: PdfPrincipal) {
+  const boss = await getPdfQueue();
+  return boss.send(
+    PDF_PROCESSING_QUEUE,
+    { jobId },
+    {
+      group: { id: principal.key, tier: principal.tier },
+      id: getPdfQueueJobId(jobId),
+      singletonKey: jobId,
+      singletonSeconds: 24 * 60 * 60,
+    },
+  );
 }
 
 export async function stopPdfQueue() {

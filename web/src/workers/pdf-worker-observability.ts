@@ -2,8 +2,7 @@ type WorkerFailureEvent =
   | "pdf_worker_input_cleanup_failed"
   | "pdf_worker_heartbeat_failed"
   | "pdf_worker_retention_failed"
-  | "pdf_worker_presence_maintenance_failed"
-  | "web_vitals_retention_failed";
+  | "pdf_worker_presence_maintenance_failed";
 
 const FAILURE_LOG_INTERVAL_MS = 5 * 60 * 1_000;
 const lastFailureAt = new Map<WorkerFailureEvent, number>();

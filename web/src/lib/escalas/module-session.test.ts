@@ -45,10 +45,6 @@ describe("scoped session cookie primitives and revocation", () => {
     expect(mocks.lock).not.toHaveBeenCalled();
   });
   it("bounds session lifetime without changing any global configuration", () => {
-    vi.stubEnv("ESCALAS_ACCESS_SESSION_TTL_MINUTES", "60");
-    vi.stubEnv("UNIMED_ACCESS_SESSION_TTL_MINUTES", "120");
-    expect(escalaSessionTtlMinutes()).toBe(60);
-    vi.stubEnv("ESCALAS_ACCESS_SESSION_TTL_MINUTES", "");
     for (const minutes of [15, 480, 1440]) { vi.stubEnv("UNIMED_ACCESS_SESSION_TTL_MINUTES", String(minutes)); expect(escalaSessionTtlMinutes()).toBe(minutes); }
     for (const minutes of ["14", "1441", "", "not-a-number"]) { vi.stubEnv("UNIMED_ACCESS_SESSION_TTL_MINUTES", minutes); expect(escalaSessionTtlMinutes()).toBe(480); }
   });

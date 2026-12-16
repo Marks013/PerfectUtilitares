@@ -5,19 +5,12 @@ import { join } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PdfCompressionProfile } from "./compression-analyzer";
-import { buildPreservingImageCandidates } from "./compression-image-recompression";
-import { hasEarlyJpegSavings } from "./compression-policy";
+import {
+  buildPreservingImageCandidates,
+  optimizeMonochromeRasterCandidate,
+} from "./compression-image-recompression";
 import { validateSemanticCandidate } from "./compression-semantic";
 import type { PdfCompressionEffectiveOptions } from "./compression-types";
-import { optimizeMonochromeRasterCandidate } from "./compression-visual";
-
-it("uses a distinct stop target per compression profile", () => {
-  expect(hasEarlyJpegSavings(1_000, 820, "PRINT")).toBe(true);
-  expect(hasEarlyJpegSavings(1_000, 820, "BALANCED")).toBe(false);
-  expect(hasEarlyJpegSavings(1_000, 780, "AUTOMATIC")).toBe(true);
-  expect(hasEarlyJpegSavings(1_000, 780, "SCREEN")).toBe(false);
-  expect(hasEarlyJpegSavings(1_000, 690, "SCREEN")).toBe(true);
-});
 
 const processMock = vi.hoisted(() => ({
   jpegBytes: 0,
@@ -175,7 +168,7 @@ describe("PDF image recompression process control", () => {
     async ({ colorMode, sourceDpi, mode }) => {
       const inputPath = join(directory, "input.pdf");
       await writeFile(inputPath, await inputPdf());
-      processMock.jpegBytes = 750;
+      processMock.jpegBytes = 850;
 
       const candidates = await buildPreservingImageCandidates({
         inputPath,
@@ -227,7 +220,7 @@ describe("PDF image recompression process control", () => {
     try {
       const inputPath = join(directory, "input.pdf");
       await writeFile(inputPath, await inputPdf());
-      processMock.jpegBytes = 750;
+      processMock.jpegBytes = 850;
       const candidates = await buildPreservingImageCandidates({
         inputPath,
         baseOutputPath: join(directory, "candidate"),
@@ -240,7 +233,7 @@ describe("PDF image recompression process control", () => {
         }),
       });
       expect(vi.mocked(spawn).mock.calls[0]?.[1].slice(9)).toEqual([
-        "--allow-partial", "--downsample-only", ...flags,
+        "--allow-partial", ...flags,
       ]);
       expect(candidates[0]).toMatchObject({
         kind: "JPEG_XOBJECT_RECOMPRESSION", visualOptionsScopedToImages: true,
@@ -249,42 +242,6 @@ describe("PDF image recompression process control", () => {
     } finally {
       vi.unstubAllEnvs();
     }
-  });
-
-  it("respects explicit quality changes even when the median DPI is below the target", async () => {
-    const inputPath = join(directory, "input.pdf");
-    await writeFile(inputPath, await inputPdf());
-    processMock.jpegBytes = 700;
-    const request = options();
-    request.userOverrides.imageQuality = true;
-    await buildPreservingImageCandidates({
-      inputPath, baseOutputPath: join(directory, "candidate"), preserveDetectedColor: true,
-      options: request,
-      profile: profile({ pageCount: 3, sourceDpi: 120, minimumDpi: 120, maximumDpi: 300 }),
-    });
-    const args = vi.mocked(spawn).mock.calls[0]?.[1];
-    expect(args).toContain("--allow-partial");
-    expect(args).not.toContain("--downsample-only");
-  });
-
-  it.each([0, 800, 970])("restricts a high-DPI outlier to selective JPEG work (%i bytes)", async (jpegBytes) => {
-    const inputPath = join(directory, "input.pdf");
-    await writeFile(inputPath, await inputPdf());
-    processMock.jpegBytes = jpegBytes;
-    const candidates = await buildPreservingImageCandidates({
-      inputPath,
-      baseOutputPath: join(directory, "candidate"),
-      preserveDetectedColor: true,
-      options: options(),
-      profile: profile({
-        pageCount: 3, imageCount: 3, sourceDpi: 120, minimumDpi: 120, maximumDpi: 300,
-        alreadyOptimized: true, optimizationClass: "OPTIMIZED_JPEG",
-      }),
-    });
-    expect(spawn).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(spawn).mock.calls[0]?.[1]).toContain("--downsample-only");
-    expect(candidates).toHaveLength(jpegBytes === 800 ? 1 : 0);
-    expect(validateSemanticCandidate).toHaveBeenCalledTimes(candidates.length);
   });
 
   it.each(["SCREEN", "BALANCED", "PRINT"] as const)(
@@ -374,7 +331,7 @@ describe("PDF image recompression process control", () => {
     expect(onIntegrityRejection).toHaveBeenCalledTimes(mode === "rejected" ? 1 : 0);
     expect(onInsufficientSavings).toHaveBeenCalledTimes(mode === "below minimum" ? 1 : 0);
     if (fallback) {
-      expect(validateSemanticCandidate).toHaveBeenCalledWith(inputPath, `${baseOutputPath}.gs-images.pdf`, { visualColor: "LUMINANCE" });
+      expect(validateSemanticCandidate).toHaveBeenCalledWith(inputPath, `${baseOutputPath}.gs-images.pdf`);
       await expect(readFile(`${baseOutputPath}.mono-xobject-jbig2.pdf`)).rejects.toMatchObject({ code: "ENOENT" });
     }
   });

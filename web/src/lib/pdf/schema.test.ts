@@ -85,12 +85,6 @@ describe("pdf schemas", () => {
     ).toBe(false);
   });
 
-  it("accepts two copies of one page only when their edit IDs are distinct", () => {
-    const copy = { ...page, id: "copy" };
-    expect(pdfManifestSchema.safeParse({ version: 1, pages: [page, copy] }).success).toBe(true);
-    expect(pdfManifestSchema.safeParse({ version: 1, pages: [page, { ...page, sourcePage: 2 }] }).success).toBe(false);
-  });
-
   it("rejects arbitrary rotations and empty documents", () => {
     expect(
       pdfManifestSchema.safeParse({

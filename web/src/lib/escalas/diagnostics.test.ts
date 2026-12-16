@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { buildEscalaDiagnostics } from "./diagnostics";
 import type { EscalaEmployee, EscalaInput, EscalaIssue } from "./types";
 
@@ -16,17 +16,6 @@ function fixture(): EscalaInput {
 }
 
 describe("actionable Escalas diagnostics", () => {
-  it("groups night credit by cause while retaining affected people and dates", () => {
-    const issues: EscalaIssue[] = [
-      { code: "NIGHT_CREDIT_PENDING", severity: "WARNING", message: "night credit", date: "2026-11-02", employeeId: "p1" },
-      { code: "NIGHT_CREDIT_PENDING", severity: "WARNING", message: "night credit", date: "2026-11-02", employeeId: "p2" },
-      { code: "NIGHT_CREDIT_PENDING", severity: "WARNING", message: "night credit", date: "2026-11-03", employeeId: "p1" },
-    ];
-    expect(buildEscalaDiagnostics(fixture(), issues).notices).toEqual([expect.objectContaining({
-      code: "NIGHT_REVIEW", severity: "WARNING", count: 3, message: expect.stringContaining("Departamento Pessoal"),
-      dates: ["2026-11-02", "2026-11-03"], employeeIds: ["p1", "p2"],
-    })]);
-  });
   it("does not label an estimate as a mandatory minimum because of a legacy global review flag", () => {
     const input = fixture(); input.policy.coverageReview = "CONFIRMED";
     input.demands = [{ id: "auto", date: "2026-11-02", sector: "Padaria", role: "Padeiro", start: 480, end: 600, minimum: 2, estimated: true }];
@@ -67,44 +56,6 @@ describe("actionable Escalas diagnostics", () => {
     const input = fixture();
     input.demands = [{ id: "a", date: "2026-11-02", sector: "Padaria", start: 480, end: 600, minimum: 3, estimated: true }, { id: "b", date: "2026-11-02", sector: "Padaria", start: 540, end: 600, minimum: 4, estimated: true }];
     expect(buildEscalaDiagnostics(input, []).coverage.map(row => [row.start, row.end, row.minimum, row.missing])).toEqual([[480, 540, 3, 1], [540, 600, 4, 2]]);
-  });
-
-  it("keeps exact coverage ordered across dates and sectors without rescanning all demands", () => {
-    const date = "2026-12-13", sector = "Padaria", role = "Padeiro";
-    const base = fixture();
-    const input: EscalaInput = {
-      ...base,
-      startDate: "2026-12-01",
-      endDate: "2026-12-31",
-      visibleMonth: "2026-12",
-      scheduleWorkbookDates: Array.from({ length: 19 }, (_, index) => `2026-12-${index + 13}`),
-      assignments: base.assignments.map(assignment => ({ ...assignment, date })),
-    };
-    const demand = { date, sector, role, start: 480, end: 660, minimum: 2 };
-    input.demands = [
-      { ...demand, id: "later", date: "2026-12-14", end: 600 },
-      { ...demand, id: "estimated", end: 600, estimated: true },
-      { ...demand, id: "different-sector", sector: "Açougue", end: 600 },
-      { ...demand, id: "different-role", role: "Balconista", end: 600 },
-      { ...demand, id: "zero", start: 540, end: 570, minimum: 0 },
-      { ...demand, id: "confirmed" },
-      { ...demand, id: "outside-workbook", date: "2026-12-12" },
-      { ...demand, id: "administrative", sector: "Afastados" },
-    ];
-    const fullScan = vi.spyOn(input.demands, "filter");
-    const rows = buildEscalaDiagnostics(input, []).coverage;
-    const scans = fullScan.mock.calls.length;
-    fullScan.mockRestore();
-    expect(rows).toEqual([
-      { date, sector: "Açougue", role, start: 480, end: 600, present: 0, minimum: 2, missing: 2, estimated: false },
-      { date, sector, role: "Balconista", start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: false },
-      { date, sector, role, start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: false },
-      { date, sector, role, start: 480, end: 600, present: 1, minimum: 2, missing: 1, estimated: true },
-      { date, sector, role, start: 600, end: 630, present: 0, minimum: 2, missing: 2, estimated: false },
-      { date, sector, role, start: 630, end: 660, present: 1, minimum: 2, missing: 1, estimated: false },
-      { date: "2026-12-14", sector, role, start: 480, end: 600, present: 0, minimum: 2, missing: 2, estimated: false },
-    ]);
-    expect(scans).toBe(0);
   });
 
   it("counts real overnight boundary work once, including prior published context", () => {

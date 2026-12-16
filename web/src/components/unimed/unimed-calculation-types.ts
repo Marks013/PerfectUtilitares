@@ -49,7 +49,7 @@ export type FieldErrors = Partial<
 >;
 
 export type ApiErrorBody = {
-  error?: string | { message?: string; details?: unknown };
+  error?: string | { message?: string };
   details?: Array<{ message?: string }>;
 };
 

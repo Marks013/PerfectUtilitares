@@ -46,26 +46,6 @@ describe("presence delivery retry route", () => {
     });
   });
 
-  it("asks for a new invitation after the recipient changes", async () => {
-    retryMock.mockResolvedValue({ kind: "DELIVERY_RECIPIENT_CHANGED" });
-    const response = await POST(
-      new Request(`https://perfect.example.test${routePath}`, { method: "POST", headers: { origin: "https://perfect.example.test" } }),
-      context,
-    );
-    expect(response.status).toBe(409);
-    expect((await response.json()).error.code).toBe("DELIVERY_RECIPIENT_CHANGED");
-  });
-
-  it("explains why a closed event cannot retry a delivery", async () => {
-    retryMock.mockResolvedValue({ kind: "EVENT_CLOSED" });
-    const response = await POST(
-      new Request(`https://perfect.example.test${routePath}`, { method: "POST", headers: { origin: "https://perfect.example.test" } }),
-      context,
-    );
-    expect(response.status).toBe(409);
-    expect((await response.json()).error.code).toBe("EVENT_CLOSED");
-  });
-
   it.each([
     { method: "GET", handler: GET },
     { method: "PATCH", handler: PATCH },

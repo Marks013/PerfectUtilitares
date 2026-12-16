@@ -50,23 +50,6 @@ describe("read-only operational report adapter", () => {
     workspace.input.demands[0].estimated = true;
     expect(buildOperationalReport(workspace, options).calendar.days[0]).toMatchObject({ minimum: null, balance: null });
   });
-  it("counts each day independently and includes hidden absence rows in daily totals", () => {
-    const workspace = fixture();
-    workspace.workforce = { needsSync: false, openEndedAbsenceEmployeeIds: ["b"] };
-    workspace.input.assignments.push(
-      { employeeId: "a", date: "2026-12-02", kind: "OFF" },
-      { employeeId: "b", date: "2026-12-02", kind: "ABSENCE" },
-      { employeeId: "b", date: "2026-12-03", kind: "HOLIDAY" },
-    );
-    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["calendar"] });
-    const { calendar } = buildOperationalReport(workspace, options);
-    expect(calendar.people.map(person => person.employeeId)).toEqual(["a"]);
-    expect(calendar.days.slice(0, 3)).toMatchObject([
-      { date: "2026-12-01", working: 2, knownWorking: 2, duty: 1, off: 0, knownOff: 0, absence: 0, holiday: 0, unassigned: 0 },
-      { date: "2026-12-02", working: 0, knownWorking: 0, duty: 0, off: 1, knownOff: 1, absence: 1, holiday: 0, unassigned: 0 },
-      { date: "2026-12-03", working: null, knownWorking: 0, duty: 0, off: null, knownOff: 0, absence: 0, holiday: 1, unassigned: 1 },
-    ]);
-  });
   it.each([["MONDAY", "2026-11-30"], ["SUNDAY", "2026-12-01"]] as const)("counts %s civil-week groups and actual DUTY without fabricating clock hours", (weekStartsOn, firstWeek) => {
     const workspace = fixture();
     const period = planningMonthPeriod("2026-12", { planningWeekStartsOn: weekStartsOn });
@@ -98,69 +81,6 @@ describe("read-only operational report adapter", () => {
     expect(model.presenceWindows.find(window => window.start === 15)).toMatchObject({ end: 360, present: 1, pause: 0 });
     expect(model.presenceWindows.reduce((sum, window) => sum + window.present * (window.end - window.start), 0)).toBe(345);
     expect(model.calendar.people.find(row => row.employeeId === "a")?.totals).toMatchObject({ worked: 2, timedWorkMinutes: 1005 });
-  });
-  it("uses the same civil clocks in the aggregate and named views without renumbering an overnight block", () => {
-    const workspace = fixture();
-    workspace.input.shifts.push({ id: "night", name: "Noturno", segments: [
-      { start: 1320, end: 1440, kind: "WORK" }, { start: 1440, end: 1470, kind: "BREAK" },
-      { start: 1470, end: 1680, kind: "WORK" },
-    ] });
-    workspace.input.assignments[0].shiftId = "night";
-    const options = operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision,
-      month: "2026-12", sections: ["coverage-map", "presence"], date: "2026-12-02" });
-    const result = buildOperationalReport(workspace, options);
-    expect(result.coverageMaps[0]?.map.windows).toMatchObject([
-      { start: 0, end: 30, meal: 1 }, { start: 30, end: 240, first: 0, later: 1 },
-    ]);
-    expect(result.presence.find(row => row.employeeId === "a")?.segments).toEqual([
-      { start: 0, end: 30, kind: "BREAK" }, { start: 30, end: 240, kind: "WORK", block: "LATER" },
-    ]);
-    expect(result.operations.dates).toEqual(["2026-12-02"]);
-  });
-  it("isolates presence by employee and sector across overnight work, pauses and untimed statuses", () => {
-    const workspace = fixture(), input = workspace.input, date = "2026-12-02";
-    input.shifts.push({ id: "night", name: "Noturno", segments: [
-      { start: 1320, end: 1440, kind: "WORK" },
-      { start: 1440, end: 1455, kind: "PAID_BREAK" },
-      { start: 1455, end: 1470, kind: "WORK" },
-      { start: 1470, end: 1485, kind: "BREAK" },
-      { start: 1485, end: 1560, kind: "WORK" },
-    ] });
-    const [base, enc] = input.employees;
-    const people = Array.from({ length: 60 }, (_, index) => ({
-      ...base, id: `p${index}`, registration: String(index + 100), name: `Pessoa ${index}`,
-      sector: index % 2 === 0 ? "Setor A" : "Setor B", scheduleMode: "TIMED" as const,
-    }));
-    input.employees = [...people, enc,
-      { ...base, id: "duty", registration: "03", scheduleMode: "TIMED" },
-      { ...base, id: "missing", registration: "04", scheduleMode: "MISSING" }];
-    input.assignments = [
-      ...people.map((employee, index) => ({ employeeId: employee.id, kind: "WORK" as const,
-        date: index % 3 === 0 ? "2026-12-01" : date, shiftId: index % 3 === 0 ? "night" : "day" })),
-      { employeeId: enc.id, date, kind: "WORK", shiftId: "day" },
-      { employeeId: "duty", date: "2026-12-01", kind: "WORK", shiftId: "night" },
-      { employeeId: "duty", date, kind: "DUTY" },
-      { employeeId: "missing", date, kind: "WORK", shiftId: "day" },
-    ];
-    const options = operationalReportOptionsSchema.parse({ workspaceId: workspace.id, revision: workspace.revision,
-      month: "2026-12", sections: ["presence"], sectors: ["Setor A"], date });
-    const model = buildOperationalReport(workspace, options);
-    const byEmployee = new Map(model.presence.map(row => [row.employeeId, row]));
-    expect(model.presence).toHaveLength(33);
-    expect(byEmployee.has("p1")).toBe(false);
-    for (let index = 0; index < 60; index += 2) {
-      expect(byEmployee.get(`p${index}`)?.segments).toEqual(index % 3 === 0 ? [
-        { start: 0, end: 15, kind: "PAID_BREAK" }, { start: 15, end: 30, kind: "WORK" },
-        { start: 30, end: 45, kind: "BREAK" }, { start: 45, end: 120, kind: "WORK" },
-      ] : [
-        { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 900, kind: "BREAK" },
-        { start: 900, end: 1200, kind: "WORK" },
-      ]);
-    }
-    for (const employeeId of [enc.id, "duty", "missing"]) expect(byEmployee.get(employeeId)?.segments).toEqual([]);
-    expect(byEmployee.get("duty")?.state).toBe("Plantão (PL), sem horário informado");
-    expect(model.presenceWindows.find(window => window.start === 0)).toEqual({ start: 0, end: 15, present: 0, pause: 10 });
-    expect(model.presenceWindows.find(window => window.start === 480)).toEqual({ start: 480, end: 720, present: 20, pause: 0 });
   });
   it("orders the daily map by the common sector, role and actual daily clock before names", () => {
     const workspace = fixture();
@@ -266,21 +186,5 @@ describe("read-only operational report adapter", () => {
     if (!row?.peak) throw new Error("Expected a known role-limited peak");
     expect(coverageObservation(row)).toContain("Outra função");
     expect(coverageObservation(row)).not.toMatch(/remanejar|contratar/i);
-  });
-  it("keeps coverage findings in order and prioritizes incomplete data over a zero target", () => {
-    const workspace = fixture();
-    workspace.input.demands = [{ id: "role", date: "2026-12-01", sector: "Setor A", start: 540, end: 600, minimum: 1, estimated: false }];
-    const options = operationalReportOptionsSchema.parse({ workspaceId: "synthetic", revision: 19, month: "2026-12", sections: ["coverage"], date: "2026-12-01" });
-    const coverage = buildOperationalReport(workspace, options).coverage;
-    if (!coverage?.rows.length) throw new Error("Expected coverage data");
-    const [base] = coverage.rows;
-    const zero = { ...base, requiredPersonMinutes: 0, status: "NO_REFERENCE" as const };
-    const unknownZero = { ...zero, sector: "Setor B", status: "UNKNOWN" as const };
-    const unknownTarget = { ...zero, requiredPersonMinutes: null, status: "UNKNOWN" as const };
-    const firstZero = { ...zero, sector: "Setor C" };
-    const rows = [zero, { ...zero, sector: "Setor B" }, firstZero, base, unknownZero, unknownTarget, { ...firstZero }];
-    const result = coverageReportRows({ ...coverage, rows });
-    expect(result).toHaveLength(4);
-    [firstZero, base, unknownZero, unknownTarget].forEach((row, i) => { expect(result[i]).toBe(row); });
   });
 });

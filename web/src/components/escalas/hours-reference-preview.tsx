@@ -1,55 +1,23 @@
 "use client";
 
 import { useMemo } from "react";
-import { isAdministrativeEscalaSector, isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "@/lib/escalas/export-labels";
-import { sortEmployees } from "@/lib/escalas/order";
-import type { EscalaEmployee, EscalaInput } from "@/lib/escalas/types";
+import type { EscalaInput } from "@/lib/escalas/types";
+import { hoursProposalGroups } from "./hours-proposal";
 import { panelClass } from "./controls";
-import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import styles from "./escalas.module.css";
-
-function savedClockGroups(input: EscalaInput) {
-  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
-  const groups = new Map<string, {
-    sector: string;
-    role: string;
-    imported: string;
-    status: string;
-    clocks: ReturnType<typeof savedEmployeeClocks>;
-    people: EscalaEmployee[];
-  }>();
-  for (const person of sortEmployees(input.employees)) {
-    if (isAdministrativeEscalaSector(person.sector)) continue;
-    const { sector, role, sourceSchedule } = person;
-    const imported = [sourceSchedule?.weekday, sourceSchedule?.saturday && `Sábado ${sourceSchedule.saturday}`]
-      .filter(Boolean).join(" · ");
-    const status = !isEscalaPlanningParticipant(person) ? person.planningExclusionReason || "Fora da geração"
-      : person.scheduleMode === "MISSING" ? "Sem horário fixo · informe uma referência para propor a jornada"
-      : person.scheduleMode === "UNTIMED" ? "ENC · sem horário fixo, nenhum horário foi atribuído"
-      : "";
-    const clocks = status ? { base: [], dated: [] } : savedEmployeeClocks(person, shifts);
-    const key = JSON.stringify([sector, role, imported, status, clocks]);
-    const group = groups.get(key) ?? { sector, role, imported, status, clocks, people: [] };
-    group.people.push(person);
-    groups.set(key, group);
-  }
-  return [...groups].map(([key, group]) => ({ key, ...group }));
-}
 
 /** References are not daily attendance; no calendar cells or coverage claims are created. */
 export function HoursReferencePreview({ input }: { input: EscalaInput }) {
-  const groups = useMemo(() => savedClockGroups(input), [input]);
+  const groups = useMemo(() => hoursProposalGroups(input, input).filter(group => group.people.length), [input]);
   return <section className={panelClass} aria-labelledby="escala-hour-references-title">
-    <h2 id="escala-hour-references-title" className={styles.sectionTitle}>{HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}</h2>
-    <p className={styles.muted}>Nas datas de vigência, o horário salvo vale se houver trabalho. Nenhum dia de trabalho ou folga foi criado. A cobertura diária depende da grade.</p>
+    <h2 id="escala-hour-references-title" className={styles.sectionTitle}>Referências de horários</h2>
+    <p className={styles.muted}>Horários propostos para conferir e exportar. Nenhum dia de trabalho ou folga foi criado; ainda não há cobertura diária calculada.</p>
     <ul className="space-y-3">
       {groups.map(group => <li key={group.key} className="min-w-0 break-words border-t border-[color:var(--app-border)] pt-3 text-sm">
         <h3 className="font-semibold">{group.sector || "Setor não informado"} · {group.role || "Cargo não informado"}</h3>
-        {group.imported && <p><strong>Horário original do cadastro:</strong> {group.imported}</p>}
-        {group.status && <p>{group.status}</p>}
-        <SavedEmployeeClocks {...group.clocks} />
-        <details><summary className={styles.disclosureTrigger}>{group.people.length} colaborador(es)</summary><ul>{group.people.map(person => <li key={person.id}>{person.name} · {person.registration}</li>)}</ul></details>
+        <p><strong>Original importado:</strong> {group.original}</p>
+        <p><strong>Referência proposta:</strong> {group.proposal.join("; ")}</p>
+        <details><summary className={styles.disclosureTrigger}>{group.people.length} colaborador(es)</summary><ul>{group.people.map(person => <li key={person}>{person}</li>)}</ul></details>
       </li>)}
     </ul>
   </section>;

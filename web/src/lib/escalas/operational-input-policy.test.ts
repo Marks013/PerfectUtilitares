@@ -27,26 +27,6 @@ describe("raw operational field comparison", () => {
       expect(() => assertEscalaOperationalInput(old, next, ["schedule.apply", "employee.manage", "shift.manage"])).toThrow();
     }
   });
-  it("lets a branch retain the approved transition option but never activate or remove it", () => {
-    const old = { ...fixture(), startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" as const };
-    const enabled = { ...old, policy: { ...old.policy, allowSingleRestDec2026Transition: true } };
-    const capabilities = ["workspace.save", "schedule.generate", "schedule.apply", "employee.manage"] as const;
-    expect(() => assertEscalaOperationalInput(enabled, structuredClone(enabled), capabilities)).not.toThrow();
-    expect(() => assertEscalaOperationalInput(old, enabled, capabilities)).toThrow();
-    expect(() => assertEscalaOperationalInput(enabled, old, capabilities)).toThrow();
-  });
-  it("allows an authorized branch to configure generation without accepting administrative fields or removing mandatory coverage", () => {
-    const old = { ...fixture(), defaultWeeklyHours: 42 as const, demands: [] };
-    old.employees[0].weeklyHoursMode = "INDIVIDUAL";
-    const next = { ...old, defaultWeeklyHours: 40 as const, storeClosingMinutes: 1140,
-      needsRegeneration: true, generationMode: "REST_ONLY" as const };
-    const granted = ["workspace.save", "schedule.generate"] as const;
-    expect(() => assertEscalaOperationalInput(old, next, granted)).not.toThrow();
-    expect(() => assertEscalaOperationalInput(old, next, ["workspace.save"])).toThrow();
-    expect(() => assertEscalaOperationalInput(old, { ...next, branchCode: "07" }, granted)).toThrow();
-    expect(() => assertEscalaOperationalInput(old, { ...next, policy: { ...old.policy, maxConsecutiveWorkDays: 7 } }, granted)).toThrow();
-    expect(() => assertEscalaOperationalInput(old, { ...next, employees: [{ ...old.employees[0], weeklyHours: 44 }] }, granted)).toThrow();
-  });
   it("allows manual assignment only with apply and preserves absences and unknown locks", () => {
     const old = fixture(), next = structuredClone(old);
     next.assignments[0] = { ...next.assignments[0], kind: "OFF", shiftId: undefined };
@@ -57,16 +37,6 @@ describe("raw operational field comparison", () => {
     delete old.assignments[0].locked;
     next.assignments = [{ ...old.assignments[0], locked: false }, old.assignments[1]];
     expect(() => assertEscalaOperationalInput(old, next, ["schedule.apply"])).toThrow();
-  });
-  it("permits retaining a previously locked clock outside the weekend profile's automatic choices", () => {
-    const old = fixture();
-    old.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
-    old.assignments[0] = { ...old.assignments[0], locked: true, shiftId: "historic" };
-    const next = structuredClone(old);
-    next.employees[0].name = "Atualizado";
-    expect(() => assertEscalaOperationalInput(old, next, ["employee.manage"])).not.toThrow();
-    next.assignments[0].shiftId = "different";
-    expect(() => assertEscalaOperationalInput(old, next, ["employee.manage", "schedule.apply"])).toThrow();
   });
   it("permits only an unlocked work shift change through the authorized catalog operation", () => {
     const old = fixture(), next = structuredClone(old);

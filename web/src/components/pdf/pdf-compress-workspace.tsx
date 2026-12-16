@@ -32,10 +32,8 @@ import {
   type PdfCompressionAnalysis,
 } from "@/lib/pdf/client-compression-analysis";
 import {
-  applyCompressionSettingsPatch,
   type CompressionQuality,
   type CompressionSettings,
-  type CompressionSettingsPatch,
   type ApiError,
   type PdfOutput,
   type PdfJob,
@@ -58,9 +56,8 @@ import {
 } from "./pdf-compress-workspace-model";
 export * from "./pdf-compress-workspace-model";
 import { PdfCompressWorkspaceView } from "./pdf-compress-workspace-view";
-import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
+import { pollPdfJob } from "./pdf-job-polling";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
-import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 
 async function mapClientWithConcurrency<T, R>(
   items: readonly T[],
@@ -120,7 +117,7 @@ export function usePdfCompressWorkspaceController() {
     setWork({ phase: "IDLE", progress: 0, detail: "" });
   }
 
-  function applyPreset(preset: Exclude<CompressionQuality, "AUTOMATIC">) {
+  function applyPreset(preset: Exclude<CompressionQuality, "SOURCE">) {
     setSettings({
       preset,
       ...COMPRESSION_PRESETS[preset],
@@ -134,18 +131,38 @@ export function usePdfCompressWorkspaceController() {
   ) {
     if (!currentAnalyses.length) return;
     setSettings({
-      ...(currentAnalyses.length === 1
-        ? deriveCompressionRecommendation(currentAnalyses)
-        : COMPRESSION_PRESETS.BALANCED),
-      preset: "AUTOMATIC",
-      method: "AUTO",
+      preset: "SOURCE",
+      ...deriveCompressionRecommendation(currentAnalyses),
       userOverrides: { ...NO_OVERRIDES },
     });
     invalidateResult();
   }
 
-  function updateSettings(next: CompressionSettingsPatch) {
-    setSettings((current) => current ? applyCompressionSettingsPatch(current, next) : current);
+  function updateSettings(
+    next: Partial<
+      Pick<
+        CompressionSettings,
+        "method" | "dpi" | "colorMode" | "imageQuality" | "monochromeThreshold"
+      >
+    >,
+  ) {
+    setSettings((current) => {
+      if (!current) return current;
+      const userOverrides = { ...current.userOverrides };
+      if (next.method !== undefined) userOverrides.method = true;
+      if (next.dpi !== undefined) userOverrides.dpi = true;
+      if (next.colorMode !== undefined) userOverrides.colorMode = true;
+      if (next.imageQuality !== undefined) userOverrides.imageQuality = true;
+      if (next.monochromeThreshold !== undefined) {
+        userOverrides.monochromeThreshold = true;
+      }
+      return {
+        ...current,
+        ...next,
+        preset: null,
+        userOverrides,
+      };
+    });
     invalidateResult();
   }
 
@@ -166,7 +183,6 @@ export function usePdfCompressWorkspaceController() {
         nextFiles,
         2,
         async (file): Promise<PdfCompressionAnalysis | null> => {
-          if (analysisRunRef.current !== runId) return null;
           try {
             const key = getFileKey(file);
             const cached = analysisCacheRef.current.get(file);
@@ -208,7 +224,10 @@ export function usePdfCompressWorkspaceController() {
     }
   }
   const onDrop = (acceptedFiles: File[]) => {
-    if (!acceptedFiles.length || processingRef.current) return;
+    setError(null);
+    setOutputs([]);
+    setJobId(null);
+    setWork({ phase: "IDLE", progress: 0, detail: "" });
     const next = new Map(files.map((file) => [getFileKey(file), file]));
     acceptedFiles.forEach((file) => {
       next.set(getFileKey(file), file);
@@ -219,9 +238,6 @@ export function usePdfCompressWorkspaceController() {
       setError("O conjunto de arquivos ultrapassa o limite total de 500 MB.");
       return;
     }
-    setError(null);
-    setWarning(null);
-    invalidateResult();
     setFiles(nextFiles);
     void analyzeFiles(nextFiles);
   };
@@ -351,7 +367,7 @@ export function usePdfCompressWorkspaceController() {
         | { job: { id: string } }
         | ApiError;
       if (!createResponse.ok || !("job" in createBody)) {
-        throw new PdfWorkspaceError(
+        throw new Error(
           readApiError(createBody, "Não foi possível iniciar a compressão."),
         );
       }
@@ -362,7 +378,6 @@ export function usePdfCompressWorkspaceController() {
 
       const uploadProgress = new Map<number, number>();
       await mapClientWithConcurrency(files, 3, async (file, index) => {
-        pollController.signal.throwIfAborted();
         uploadProgress.set(index, 0);
         setWork({
           phase: "UPLOADING",
@@ -373,7 +388,6 @@ export function usePdfCompressWorkspaceController() {
           detail: `Enviando ${file.name}`,
         });
         await uploadPdf(currentJobId, file, (fileProgress) => {
-          if (pollController.signal.aborted) return;
           uploadProgress.set(index, fileProgress);
           const totalProgress = [...uploadProgress.values()].reduce(
             (sum, value) => sum + value,
@@ -384,10 +398,7 @@ export function usePdfCompressWorkspaceController() {
             progress: Math.round(totalProgress / files.length),
             detail: `Enviando ${file.name}`,
           });
-        }, pollController.signal).catch((cause: unknown) => {
-          if (pollController.signal.aborted) throw cause;
-          throw new PdfWorkspaceError(cause instanceof Error ? cause.message : `Falha ao enviar ${file.name}.`);
-        });
+        }, pollController.signal);
         uploadProgress.set(index, 100);
       });
 
@@ -399,7 +410,7 @@ export function usePdfCompressWorkspaceController() {
         | { job: PdfJob }
         | ApiError;
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new PdfWorkspaceError(
+        throw new Error(
           readApiError(queueBody, "Não foi possível iniciar a compressão."),
         );
       }
@@ -467,7 +478,7 @@ export function usePdfCompressWorkspaceController() {
       });
       const firstOutput = nextOutputs[0];
       if (!firstOutput) {
-        throw new PdfWorkspaceError(
+        throw new Error(
           "A compressão terminou sem gerar um arquivo para download.",
         );
       }
@@ -480,11 +491,9 @@ export function usePdfCompressWorkspaceController() {
       }
     } catch (caught) {
       if (pollController.signal.aborted) return;
-      // One rejected upload does not stop the other workers in Promise.all.
-      pollController.abort();
       setWork({ phase: "IDLE", progress: 0, detail: "" });
       setError(
-        caught instanceof PdfWorkspaceError
+        caught instanceof Error
           ? caught.message
           : "Não foi possível comprimir os PDFs.",
       );
@@ -499,27 +508,10 @@ export function usePdfCompressWorkspaceController() {
     return { Archive, ArrowLeft, ChevronDown, COLOR_OPTIONS, Check, Download, FileSearch, FileText, Gauge, Link, Loader2, METHOD_OPTIONS, Minimize2, Palette, Printer, QUALITY_OPTIONS, ScanLine, ShieldCheck, SlidersHorizontal, Sparkles, Upload, X, analyses, analysisProgress, analysisSummary, analyzing, applyDocumentRecommendation, applyPreset, busy, error, files, formatBytes, getColorModeLabel, getContentKindLabel, getDetectedDpiLabel, getFileKey, getInputProps, getRootProps, inputBytes, isDragActive, jobId, outputBytes, outputs, processFiles, removeFile, savedPercent, setError, setWarning, settings, updateSettings, warning, work };
 }
 
-function PdfCompressWorkspaceSession({
-  reportActivity,
-}: {
-  reportActivity: PdfWorkspaceActivityReporter;
-}) {
-  const model = usePdfCompressWorkspaceController();
-  useEffect(() => {
-    reportActivity({
-      hasWork: Boolean(model.files.length || model.outputs.length || model.jobId),
-      processing: model.busy,
-    });
-  }, [model.busy, model.files.length, model.jobId, model.outputs.length, reportActivity]);
-  return <PdfCompressWorkspaceView model={model} />;
+function PdfCompressWorkspaceSession() {
+  return <PdfCompressWorkspaceView model={usePdfCompressWorkspaceController()} />;
 }
 
 export function PdfCompressWorkspace() {
-  return (
-    <PdfWorkspaceResetBoundary>
-      {({ reportActivity }, key) => (
-        <PdfCompressWorkspaceSession key={key} reportActivity={reportActivity} />
-      )}
-    </PdfWorkspaceResetBoundary>
-  );
+  return <PdfWorkspaceResetBoundary><PdfCompressWorkspaceSession /></PdfWorkspaceResetBoundary>;
 }

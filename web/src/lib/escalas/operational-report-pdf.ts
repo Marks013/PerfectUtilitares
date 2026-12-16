@@ -3,25 +3,15 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { EscalaError } from "./errors";
-import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 import { dayOfWeek } from "./dates";
 import { rosterPdfColor } from "./roster-colors";
 import { escalaDateLabel, escalaDuration } from "./presentation";
-import { compareProposedSchedules, compareSectors, sortRestEntries } from "./order";
-import type { OperationalCoverageMap } from "./operational-coverage-map";
-import { HOLIDAY_WORK_CATEGORY_LABELS, holidayWorkDurationLabel, type HolidayWorkReportRow } from "./export";
+import { compareProposedSchedules, compareSectors } from "./order";
 import { coverageObservation, coverageReportRows, type OperationalReportModel, type OperationalPresenceRow } from "./operational-report";
 import { OPERATIONAL_REPORT_SECTION_LABELS } from "./operational-report-contracts";
 
-type PeriodPdfHeader = { period: string; sources: string; encOnly: boolean };
-type OperationalPdfPart = { model: OperationalReportModel; sector?: string; sourcePeriod?: string; holidayWorkRows?: readonly HolidayWorkReportRow[] };
-
 /** Vector-only report of an immutable saved revision. No scheduling or persistence occurs here. */
 export async function exportOperationalReportPdf(model: OperationalReportModel): Promise<Uint8Array> {
-  return renderOperationalReportPdf([{ model }]);
-}
-
-export async function renderOperationalReportPdf(parts: readonly [OperationalPdfPart, ...OperationalPdfPart[]], period?: PeriodPdfHeader): Promise<Uint8Array> {
   const document = await PDFDocument.create();
   let fonts: [PDFFont, PDFFont];
   try {
@@ -34,21 +24,9 @@ export async function renderOperationalReportPdf(parts: readonly [OperationalPdf
   } catch {
     throw new EscalaError(422, "ESCALA_OPERATIONAL_FONT_UNAVAILABLE", "As fontes deste PDF não estão disponíveis. Use a planilha da escala ou solicite suporte. Os dados foram mantidos.");
   }
-  for (const part of parts) renderPart(document, fonts, part, period);
-  const model = parts[0].model;
-  const pages = document.getPages();
-  pages.forEach((item, index) => { item.drawText(`PerfectUtilitares | ${period ? "Relatório de 21 a 20" : `Revisão ${model.revision}`} | ${index + 1}/${pages.length}`, { x: 26, y: 16, size: 8, font: fonts[0] }); });
-  document.setTitle(period ? `Relatório operacional de 21 a 20 - ${period.period}` : `Relatório operacional - ${reportMonthLabel(model)} - revisão ${model.revision}`);
-  return document.save();
-}
-
-function reportMonthLabel(model: OperationalReportModel) {
-  return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${model.options.month}-01T12:00:00Z`));
-}
-
-function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, sector, sourcePeriod, holidayWorkRows }: OperationalPdfPart, period?: PeriodPdfHeader) {
   const [font, bold] = fonts;
   const civilDate = (value: string) => value.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3/$2/$1");
+  const month = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(model.options.month + "-01T12:00:00Z"));
   const updatedDate = new Date(model.updatedAt);
   const updated = /^\d{4}-\d{2}-\d{2}$/.test(model.updatedAt) ? civilDate(model.updatedAt)
     : Number.isNaN(updatedDate.getTime()) ? "não informada" : new Intl.DateTimeFormat("pt-BR", {
@@ -56,7 +34,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
     }).format(updatedDate).replace(", ", " às ");
   const stateText = (value: string) => value.replace(/^Plantão \(PL\), sem horário informado$/, "Plantão sem horário definido")
     .replace(/^(?:ENC|NP) — /, "");
-  const calendarCode = (code: string) => code === "ENC" && !period ? "SH" : code === "NP" ? "P" : code;
+  const calendarCode = (code: string) => code === "ENC" ? "SH" : code === "NP" ? "P" : code;
   const regularCharacters = new Set(font.getCharacterSet()), boldCharacters = new Set(bold.getCharacterSet());
   const width = 842, height = 595, margin = 26, available = width - margin * 2;
   let page!: PDFPage;
@@ -71,10 +49,8 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
     }
     return value;
   };
-  const mapWithPeople = model.options.sections.includes("coverage-map") && model.options.sections.includes("presence");
   [model.branch, model.status, ...model.sectors].forEach(clean);
-  // The combined timeline only prints dated rows with segments; wrap() still checks every rendered label.
-  if (model.options.sections.some(section => section === "calendar" || section === "journeys" || section === "presence" && !mapWithPeople)) {
+  if (model.options.sections.some(section => section === "calendar" || section === "journeys" || section === "presence")) {
     for (const person of model.people) [person.employee.registration, person.employee.name, person.employee.role, person.employee.sector].forEach(clean);
   }
   const wrap = (value: string, measure: number, size = 9, strong = false) => {
@@ -96,9 +72,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
   const newPage = () => {
     page = document.addPage([width, height]);
     const branchLines = wrap(model.branch, available - 20, 12, true);
-    const metadata = wrap(period
-      ? `Relatório de 21 a 20 | ${civilDate(period.period)} | Setor: ${sector}\n${period.sources}${period.encOnly ? " | Somente ENC" : ""}`
-      : `${reportMonthLabel(model)} | Revisão ${model.revision} | ${model.status} | Planejamento da equipe\nPeríodo: ${civilDate(model.period)} | Atualizado em ${updated} | Semana: ${model.planningWeekLabel}`, available - 20, 8);
+    const metadata = wrap(`${month} | Revisão ${model.revision} | ${model.status} | Planejamento da equipe\nPeríodo: ${civilDate(model.period)} | Atualizado em ${updated} | Semana: ${model.planningWeekLabel}`, available - 20, 8);
     const bandHeight = branchLines.length * 16 + metadata.length * 12 + 12;
     page.drawRectangle({ x: margin, y: height - margin - bandHeight, width: available, height: bandHeight, color: rgb(0.12, 0.27, 0.4) });
     y = height - margin - 16;
@@ -146,207 +120,17 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
     y -= 12;
   };
   const duration = (minutes: number | null) => minutes === null ? "Não apurado" : escalaDuration(minutes);
-  const timeRange = (range: { start: number; end: number }) => `${escalaDuration(range.start)}–${escalaDuration(range.end)}`;
-  const workColor = rgb(0.05, 0.43, 0.37);
-  const bars = { present: rgb(0.11, 0.24, 0.37), first: workColor, later: workColor,
-    meal: rgb(0.64, 0.34, 0.10), paidPause: rgb(0.39, 0.41, 0.48) };
-  const timeline = (start: number, end: number, left: number, right: number) => {
-    const x = (minute: number) => left + (minute - start) / (end - start) * (right - left);
-    const tickStep = Math.max(60, Math.ceil((end - start) / 600) * 60);
-    const ticks = [start];
-    for (let minute = Math.ceil(start / tickStep) * tickStep; minute < end; minute += tickStep) {
-      if (x(minute) - left >= 36 && right - x(minute) >= 36) ticks.push(minute);
-    }
-    ticks.push(end);
-    return { x, ticks };
-  };
-  const signalLabel = (signal: OperationalCoverageMap["critical"], marginSignal = false) => {
-    if (!signal) return "Não identificada";
-    const hint = signal.ruler === "CONFIRMED" ? "mínimo informado" : "referência estimada";
-    const reading = marginSignal ? `+${signal.people} de margem` : signal.people ? `falta ${signal.people}` : "no limite";
-    const roles = signal.roles.length ? ` | Função: ${signal.roles.join(", ")}` : "";
-    return `${timeRange(signal)} | ${reading} | ${hint}\n${signal.present} previstas / ${signal.required} de referência${roles}`;
-  };
-  const coverageMap = (map: OperationalCoverageMap | null) => {
-    if (!map || map.start === null || map.end === null || map.end <= map.start || !map.windows.length) {
-      paragraph(map?.closed ? "Loja fechada neste dia. Não há janela de atendimento a comparar."
-        : "Sem horários ou referências para traçar o mapa deste dia no recorte selecionado.");
-      if (map?.incomplete) paragraph("Dados incompletos. A ausência de marcações não significa zero pessoas trabalhando.");
-      return;
-    }
-    const { start, end } = map;
-    const window = timeRange({ start, end });
-    const workWindow = map.firstEntry !== null && map.lastExit !== null
-      ? `Trabalho com horário no dia: ${timeRange({ start: map.firstEntry, end: map.lastExit })}.`
-      : "Sem faixa de trabalho com horário definido.";
-    paragraph(`Faixa analisada: ${window}. ${workWindow}${map.closed ? " Loja fechada no calendário." : ""}`, 9);
-    const peopleLabel = (count: number) => count === 1 ? "1 pessoa" : `${count} pessoas`;
-    const highlights = [
-      ["Pico de presença prevista", map.peak?.present ? `${timeRange(map.peak)} | ${peopleLabel(map.peak.present)}` : "Sem presença com horário"],
-      ["Menor presença conhecida", map.lowest ? `${timeRange(map.lowest)} | ${peopleLabel(map.lowest.present)}` : "Não apurada"],
-      ["Maior concentração de pausas", map.pausePeak && map.pausePeak.meal + map.pausePeak.paidPause
-        ? `${timeRange(map.pausePeak)} | ${peopleLabel(map.pausePeak.meal + map.pausePeak.paidPause)}` : "Nenhuma pausa registrada na faixa"],
-      ...(map.demandPeak ? [[map.demandPeak.ruler === "CONFIRMED" ? "Maior mínimo informado" : "Maior referência estimada",
-        `${timeRange(map.demandPeak)} | ${map.demandPeak.sector} | ${peopleLabel(map.demandPeak.required)}`]] : []),
-    ];
-    // The first bar is canonical WORK. The other bands show its composition and
-    // pauses independently; their heights must not imply additive attendance.
-    const tracks = [
-      { key: "present", label: "Trabalhando" },
-      { key: "first", label: "Primeiro bloco" },
-      { key: "later", label: "Segundo bloco e seguintes" },
-      { key: "meal", label: "Intervalo (inclui almoço)" },
-      { key: "paidPause", label: "Pausa remunerada" },
-    ] as const;
-    const plotLeft = margin + 137, plotWidth = available - 151, bandHeight = 20, barHeight = 13;
-    const { x: plotX, ticks } = timeline(start, end, plotLeft, plotLeft + plotWidth);
-    const scale = map.windows.reduce((maximum, slice) => Math.max(maximum, ...tracks.map(track => slice[track.key])), 1);
-    if (y - tracks.length * bandHeight - 38 < 50) newPage();
-    for (const minute of ticks) {
-      const label = escalaDuration(minute);
-      text(label, plotX(minute) - font.widthOfTextAtSize(label, 7.5) / 2, y, 7.5);
-    }
-    y -= 10;
-    for (const track of tracks) {
-      const bottom = y - barHeight;
-      text(track.label, margin, bottom + 4, 8.5, true);
-      page.drawRectangle({ x: plotLeft, y: bottom, width: plotWidth, height: barHeight, color: rgb(0.94, 0.96, 0.98) });
-      for (const minute of ticks) page.drawLine({ start: { x: plotX(minute), y: bottom }, end: { x: plotX(minute), y },
-        thickness: 0.45, color: rgb(0.67, 0.72, 0.78) });
-      for (const slice of map.windows) {
-        if (!slice[track.key]) continue;
-        page.drawRectangle({ x: plotX(slice.start), y: bottom, width: plotX(slice.end) - plotX(slice.start),
-          height: slice[track.key] / scale * barHeight, color: bars[track.key] });
-      }
-      y -= bandHeight;
-    }
-    paragraph(`Altura das barras: 0 a ${scale} pessoas, na mesma escala. Pausas não contam como trabalho. Presença prevista não mede demanda.`, 8);
-    paragraph(highlights.map(([label, detail]) => `${label}: ${detail}.`).join("\n"), 9);
-    if (map.critical) paragraph(`Faixa mais frágil | ${map.critical.sector}: ${signalLabel(map.critical).replace("\n", " · ")}.`, 9);
-    if (map.margin) paragraph(`Maior margem frente ao mínimo informado | ${map.margin.sector}: ${signalLabel(map.margin, true).replace("\n", " · ")}. A margem indica faixa a revisar, não autorização para reduzir a equipe.`, 9);
-    table(["Setor", "Pico: pessoas", "Faixa mais frágil", "Maior margem frente ao mínimo"], map.sectors.map(row => [
-      row.sector, String(row.peak), row.critical ? signalLabel(row.critical) : row.incomplete ? "Dados incompletos" : "Não identificada",
-      signalLabel(row.margin, true),
-    ]), [1.15, 0.65, 2, 2]);
-    if (map.incomplete || map.staleEstimate || !map.critical && !map.margin) paragraph([
-      map.incomplete ? "Dados incompletos: o mapa mostra apenas horários conhecidos. Falta e margem não foram apuradas nas faixas com lacunas." : "",
-      map.staleEstimate ? "A referência estimada está desatualizada; não foi usada para indicar falta ou margem." : "",
-      !map.critical && !map.margin ? "Sem sinal apurado de fragilidade ou margem. Não conclua que há equipe a mais apenas pelo pico de presença." : "",
-    ].filter(Boolean).join("\n"), 8);
-    if (map.shifts.length) {
-      if (y < 91) newPage();
-      paragraph("Turnos com trabalho no dia: horários cadastrados. Pessoas podem se repetir entre turnos; não some esta coluna. Após 24:00, leia o dia seguinte.", 8);
-      const limit = 8;
-      table(["Turno", "Períodos de trabalho", "Intervalos e pausas", "Pessoas"], map.shifts.slice(0, limit).map(shift => [
-        shift.label, shift.periods.map(timeRange).join(" / "),
-        shift.breaks.map(interval => timeRange(interval) + (interval.paid ? " (remunerada)" : "")).join(" / ") || "Não há",
-        String(shift.people),
-      ]), [1.1, 2, 2, 0.6]);
-      if (map.shifts.length > limit) paragraph(`Outros ${map.shifts.length - limit} turnos estão no gráfico; consulte Jornadas e turnos para o detalhamento.`, 8);
-    }
-  };
-  const workerTimeline = (map: OperationalCoverageMap, sectorPresence: OperationalPresenceRow[]) => {
-    const rows = sectorPresence.filter(row => row.segments.length > 0);
-    if (!rows.length) { paragraph("Nenhum trabalhador com horário registrado neste setor no dia selecionado."); return; }
-    const segments = rows.flatMap(row => row.segments);
-    const start = segments.reduce((value, segment) => Math.min(value, segment.start), map?.start ?? 1440);
-    const end = segments.reduce((value, segment) => Math.max(value, segment.end), map?.end ?? 0);
-    const plotLeft = margin + 206, plotRight = width - margin - 14;
-    const { x: plotX, ticks } = timeline(start, end, plotLeft, plotRight);
-    const legend = [
-      { key: "first", label: "Trabalho (todos os blocos)" },
-      { key: "meal", label: "Intervalo" }, { key: "paidPause", label: "Pausa remunerada" },
-    ] as const;
-    paragraph("Turnos previstos no recorte do dia. Barras na escala de minutos; marcações exatas abaixo de cada linha.", 8);
-    const hasCivilFallback = segments.some(segment => segment.kind === "WORK" && !("block" in segment && segment.block));
-    if (hasCivilFallback) paragraph("Em registros sem bloco identificado, a ordem dos trechos é a visível no dia civil.", 8);
-    if (start === 0 || end === 1440) paragraph("O gráfico mostra só o trecho deste dia civil. Turnos atravessando a meia-noite podem começar no dia anterior ou terminar no próximo.", 8);
-    const omitted = sectorPresence.length - rows.length;
-    if (omitted > 0) paragraph(`${omitted} ${omitted === 1 ? "pessoa sem marcações ficou" : "pessoas sem marcações ficaram"} fora deste gráfico. Para ver os demais estados, consulte a grade.`, 8);
-    const axis = () => {
-      let legendX = plotLeft;
-      for (const { key, label } of legend) {
-        page.drawRectangle({ x: legendX, y: y - 2, width: 8, height: 8, color: bars[key] });
-        text(label, legendX + 12, y, 8);
-        legendX += font.widthOfTextAtSize(label, 8) + 28;
-      }
-      y -= 16;
-      text("Colaborador / cargo / setor", margin, y, 8, true);
-      for (const minute of ticks) {
-        const label = escalaDuration(minute);
-        text(label, plotX(minute) - font.widthOfTextAtSize(label, 7.5) / 2, y, 7.5);
-      }
-      y -= 12;
-    };
-    if (y < 105) newPage();
-    axis();
-    for (const row of rows) {
-      let workIndex = 0;
-      const colored = row.segments.map(segment => {
-        if (segment.kind !== "WORK") return { segment, key: segment.kind === "PAID_BREAK" ? "paidPause" as const : "meal" as const };
-        workIndex += 1;
-        const later = "block" in segment && segment.block ? segment.block === "LATER" : workIndex > 1;
-        return { segment, key: later ? "later" as const : "first" as const };
-      });
-      const captions = { first: "1º", later: "2º+", meal: "Intervalo", paidPause: "Pausa remun." };
-      // Put the exact times below the bars so small segments and dense changes
-      // stay readable without labels overlapping on the time axis.
-      const clocks = wrap(colored.map(({ segment, key }) => `${captions[key]} ${timeRange(segment)}`).join("  |  "), plotRight - plotLeft, 7.5);
-      const names = wrap(row.label + "\n" + row.role + " / " + row.sector, plotLeft - margin - 14, 8);
-      const linesPerPart = 32;
-      for (let offset = 0; offset < Math.max(names.length, clocks.length); offset += linesPerPart) {
-        const nameLines = names.slice(offset, offset + linesPerPart), clockLines = clocks.slice(offset, offset + linesPerPart);
-        const rowHeight = Math.max(27, 16 + clockLines.length * 9, nameLines.length * 10 + 6);
-        if (y - rowHeight < 44) { newPage(); axis(); }
-        nameLines.forEach((line, index) => { text(line, margin, y - 7 - index * 10, 8, offset === 0 && index === 0); });
-        const base = y - 11;
-        if (offset === 0) {
-          page.drawRectangle({ x: plotLeft, y: base, width: plotRight - plotLeft, height: 10, color: rgb(0.94, 0.96, 0.98) });
-          for (const minute of ticks) page.drawLine({ start: { x: plotX(minute), y: base }, end: { x: plotX(minute), y: base + 10 },
-            thickness: 0.4, color: rgb(0.67, 0.72, 0.78) });
-          for (const { segment, key } of colored) page.drawRectangle({ x: plotX(segment.start), y: base,
-            width: plotX(segment.end) - plotX(segment.start), height: 10, color: bars[key] });
-        }
-        clockLines.forEach((line, index) => { text(line, plotLeft, base - 9 - index * 9, 7.5); });
-        y -= rowHeight;
-      }
-    }
-  };
     const people = model.people;
     for (const section of model.options.sections) {
-      if (section === "coverage-map") {
-        const day = civilDate(model.options.date ?? "");
-        if (model.coverageMaps.length === 0) {
-          title = OPERATIONAL_REPORT_SECTION_LABELS[section] + " | " + day;
-          newPage();
-          coverageMap(null);
-        }
-        for (const { sector, map } of model.coverageMaps) {
-          const suffix = ` | ${day} | Setor: ${sector || "Não informado"}`;
-          title = OPERATIONAL_REPORT_SECTION_LABELS[section] + suffix;
-          newPage();
-          coverageMap(map);
-          if (mapWithPeople) {
-            title = "Turnos por trabalhador" + suffix;
-            newPage();
-            workerTimeline(map, model.presence.filter(row => row.sector === sector));
-          }
-        }
-        continue;
-      }
-      if (section === "presence" && mapWithPeople) continue;
       title = section === "variants" ? "Horários por setor e cargo" : OPERATIONAL_REPORT_SECTION_LABELS[section];
-      if (period && section === "summary") title = "Resumo do período";
-      if (period && section === "calendar") title = "Calendário do período";
       if (section === "presence") title += " | " + civilDate(model.options.date ?? "");
-      if (sourcePeriod) title += ` | ${civilDate(sourcePeriod)}`;
       newPage();
-      if (model.referencesOnly) paragraph(`${HOURS_WITHOUT_DAILY_SCHEDULE_LABEL}. Nenhum dia de trabalho ou folga foi atribuído.`);
+      if (model.referencesOnly) paragraph("Referências de horários, sem grade diária.");
       if (section === "summary") {
         paragraph("Cada colaborador é contado uma vez por dia, conforme sua situação na escala. Plantões e jornadas sem horário definido não entram no cálculo de presença por horário.");
         const days = model.operations.days;
         const total = (field: "workTimed" | "workWithoutClock" | "duty" | "off" | "absence" | "holiday" | "unassigned") => days.reduce((sum, day) => sum + day.counts[field], 0);
-        paragraph(`Totais ${period ? "do período" : "do mês"}: trabalho com horário ${total("workTimed")}; trabalho sem horário ${total("workWithoutClock")}; plantões ${total("duty")}; folgas ${total("off")}; afastamentos ${total("absence")}; feriados ${total("holiday")}; dias pendentes ${total("unassigned")}.`);
+        paragraph(`Totais do mês: trabalho com horário ${total("workTimed")}; trabalho sem horário ${total("workWithoutClock")}; plantões ${total("duty")}; folgas ${total("off")}; afastamentos ${total("absence")}; feriados ${total("holiday")}; dias pendentes ${total("unassigned")}.`);
         paragraph(`Folgas aos sábados: ${days.filter(day => dayOfWeek(day.date) === 5).reduce((sum, day) => sum + day.counts.off, 0)}; folgas aos domingos: ${days.filter(day => dayOfWeek(day.date) === 6).reduce((sum, day) => sum + day.counts.off, 0)}.`);
         table(["Dia / setor", "Com horário", "Sem horário", "Plantão", "Folga", "Afastamento", "Feriado", "Pendente", "Tempo de trabalho"], days.map(day => [
           escalaDateLabel(day.date) + "\n" + day.sector, String(day.counts.workTimed), String(day.counts.workWithoutClock), String(day.counts.duty), String(day.counts.off),
@@ -360,7 +144,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
         const weeks = model.calendar.weeks;
         const identityWidth = 220, totalsWidth = 102, totalWidth = totalsWidth / 3, cellSize = 7.4;
         const byEmployee = new Map(model.calendar.people.map(row => [row.employeeId, row]));
-        const calendarPeople = sortRestEntries(people.filter(person => byEmployee.has(person.employee.id)));
+        const calendarPeople = people.filter(person => byEmployee.has(person.employee.id));
         const largestCode = Math.max(0, ...model.calendar.people.flatMap(person => person.cells.map(cell => font.widthOfTextAtSize(clean(cell.code), cellSize))));
         const fullMonthFits = largestCode <= (available - identityWidth - totalsWidth) / model.dates.length - 2;
         const blocks = fullMonthFits ? [model.dates] : Array.from({ length: Math.ceil(weeks.length / 3) }, (_, i) =>
@@ -376,13 +160,13 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
           };
           const header = () => {
             paragraph("FF = folga fixa configurada; FM = folga móvel; AF = afastamento (férias ou outro motivo não informado).", 8);
-            paragraph(period ? "FE = feriado fechado; PL = plantão; ENC = sem horário fixo; SH = horário incompleto; P = dia pendente; FV = fora do vínculo; — = fora do recorte individual; T01... = horário na revisão do dia." : "FE = feriado fechado; PL = plantão; SH = sem horário definido; P = dia pendente; FV = fora do vínculo; T01... = horários da escala.", 8);
+            paragraph("FE = feriado fechado; PL = plantão; SH = sem horário definido; P = dia pendente; FV = fora do vínculo; T01... = horários da escala.", 8);
             if (calendarPeople.length < people.filter(person => person.employee.planningEnabled !== false).length) {
               paragraph("Afastamentos sem retorno previsto não aparecem na grade de folgas; os totais do recorte foram mantidos.", 8);
             }
             const includedDates = new Set(dates);
             const weekStarts = weeks.filter(week => week.dates.some(date => includedDates.has(date))).map(week => civilDate(week.start).slice(0, 5));
-            paragraph(`Semanas iniciadas em ${weekStarts.join(", ")} | Domingos destacados no cabeçalho | Totais ${period ? "do período" : "do mês no recorte"}`, 8);
+            paragraph(`Semanas iniciadas em ${weekStarts.join(", ")} | Domingos destacados no cabeçalho | Totais do mês no recorte`, 8);
             const top = y, fill = rgb(0.88, 0.93, 0.97);
             cell("Setor", margin, top, 58, 42, fill, 8, true);
             cell("Matrícula / nome\nCargo / folga fixa", margin + 58, top, identityWidth - 58, 42, fill, 8, true, false);
@@ -419,7 +203,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
           for (const person of calendarPeople) {
             const row = byEmployee.get(person.employee.id);
             if (!row) throw new EscalaError(422, "ESCALA_OPERATIONAL_MODEL_INVALID", "A composição do relatório está incompleta. Os dados foram mantidos.");
-            const fixed = period ? "conforme grade de cada revisão" : row.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") || "não configurada";
+            const fixed = row.fixedOffDays.map(day => ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"][day]).join(", ") || "não configurada";
             const identity = wrap(`${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nFixa: ${fixed}`, identityWidth - 64, 8);
             const sectorLines = wrap(person.employee.sector, 52, 7.4);
             const lines = Math.max(identity.length, sectorLines.length); let offset = 0;
@@ -431,7 +215,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
               cell(sectorLines.slice(offset, offset + count).join("\n"), margin, y, 58, rowHeight, rgb(1, 1, 1), 7.4, false, false);
               cell(identity.slice(offset, offset + count).join("\n"), margin + 58, y, identityWidth - 58, rowHeight, rgb(1, 1, 1), 8, false, false);
               dates.forEach((date, j) => {
-                const code = row.cells.find(day => day.date === date)?.code ?? (period ? "—" : "NP");
+                const code = row.cells.find(day => day.date === date)?.code ?? "NP";
                 const fill = colors[code as keyof typeof colors] ?? rgb(...rosterPdfColor(code));
                 cell(calendarCode(code), margin + identityWidth + j * dayWidth, y, dayWidth, rowHeight, fill);
               });
@@ -451,17 +235,10 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
         const rows = people.flatMap(person => person.proposedVariants.length ? person.proposedVariants.map(variant => [
           `${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, variant.code, variant.schedule, variant.interval, variant.daily,
           variant.dates.length ? variant.dates.map(date => date.slice(8) + "/" + date.slice(5, 7)).join(", ") : "Referência sem datas",
-        ]) : [[`${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, period?.encOnly ? "ENC" : "—", stateText(person.proposedSchedule), "Não se aplica", "Não apurada", model.referencesOnly ? "Sem datas" : "Sem trabalho com horário definido"]]);
+        ]) : [[`${person.employee.registration} - ${person.employee.name}\n${person.employee.role}\nSetor: ${person.employee.sector}`, "—", stateText(person.proposedSchedule), "Não se aplica", "Não apurada", model.referencesOnly ? "Sem datas" : "Sem trabalho com horário definido"]]);
         table(["Colaborador", "Turno", "Horários", "Intervalos", "Jornada", "Dias previstos"], rows, [2.2, 0.7, 2.3, 1.8, 0.8, 1.8]);
       }
       if (section === "variants") {
-        if (period?.encOnly) {
-          const byRole = new Map<string, number>();
-          for (const { employee } of people) byRole.set(employee.role, (byRole.get(employee.role) ?? 0) + 1);
-          table(["Cargo", "Classificação", "Colaboradores"], [...byRole].sort(([left], [right]) => compareSectors(left, right))
-            .map(([role, count]) => [role, "ENC — Sem horário fixo", String(count)]), [2, 2, 1]);
-          continue;
-        }
         paragraph("Cada linha reúne colaboradores do mesmo setor, cargo e horário. Uma pessoa pode aparecer em mais de um horário; os totais não devem ser somados. Confira os dias de cada colaborador na seção de jornadas.");
         const groups = new Map<string, { sector: string; role: string; variant: OperationalReportModel["people"][number]["proposedVariants"][number]; people: Set<string>; dates: Set<string> }>();
         for (const person of people) for (const variant of person.proposedVariants) {
@@ -521,7 +298,7 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
         if (!rows.length) paragraph("Sem referência de cobertura disponível.");
         for (const row of rows) {
           const peak = row.peak;
-          table(["Referência", "Data / faixa do pico", "Escalados na faixa", "Referência na faixa", "Maior falta simultânea", "Duração do pico", "Dias com falta em algum horário", `Horas de equipe em falta ${period ? "no recorte" : "no mês"}`], [[
+          table(["Referência", "Data / faixa do pico", "Escalados na faixa", "Referência na faixa", "Maior falta simultânea", "Duração do pico", "Dias com falta em algum horário", "Horas de equipe em falta no mês"], [[
             row.sector + "\n" + (row.requiredPersonMinutes === 0 ? "Sem referência positiva" : row.label), peak ? `${escalaDateLabel(peak.date)}\n${escalaDuration(peak.start)}-${escalaDuration(peak.end)}` : "Sem ocorrência apurada",
             peak ? String(peak.presentTimed) : "—", peak ? String(peak.required) : "—", peak ? String(peak.missing) : row.status === "COVERED" ? "0" : "—",
             peak ? duration(peak.durationMinutes) : "—", row.daysWithGap === null ? "Não apurado" : String(row.daysWithGap), duration(row.deficitPersonMinutes),
@@ -536,12 +313,9 @@ function renderPart(document: PDFDocument, fonts: [PDFFont, PDFFont], { model, s
         }
       }
     }
-  if (holidayWorkRows?.length) {
-    title = "Trabalho em feriado fechado";
-    newPage();
-    paragraph("Horas trabalhadas informadas. Não alteram a grade nem a cobertura e não apuram a folha.");
-    table(["Data", "Matrícula", "Nome", "Categoria", "Horas trabalhadas"], holidayWorkRows.map(({ date, employee, workedMinutes, category }) =>
-      [civilDate(date), employee.registration, employee.name, HOLIDAY_WORK_CATEGORY_LABELS[category], holidayWorkDurationLabel(workedMinutes)]), [1, 1, 3, 1, 1.4]);
-  }
   if (!document.getPageCount()) { title = "Relatório operacional"; newPage(); paragraph("Nenhum setor selecionado com dados."); }
+  const pages = document.getPages();
+  pages.forEach((item, index) => { item.drawText(`PerfectUtilitares | Revisão ${model.revision} | ${index + 1}/${pages.length}`, { x: margin, y: 16, size: 8, font }); });
+  document.setTitle(`Relatório operacional - ${month} - revisão ${model.revision}`);
+  return document.save();
 }

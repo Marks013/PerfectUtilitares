@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { assertHolidayLocks } from "./calendar";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { escalaInputSchema } from "./schema";
 import type { EscalaAssignment, EscalaInput, WeeklyHours } from "./types";
-import { validateEscala, validateEscalaProposal, validateSavedEscala } from "./validation";
+import { validateEscala } from "./validation";
 
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
@@ -39,180 +38,6 @@ function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
 function codes(input: EscalaInput) { return validateEscala(input).issues.map((issue) => issue.code); }
 
 describe("independent Escalas validation", () => {
-  it.each(["2026-10-30", "2026-11-01"])("treats an additional closed holiday %s as neither work nor ordinary rest", date => {
-    const input = fixture();
-    input.demands = [];
-    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date],
-      paidHolidayDates: [], holidayRestAllowed: false };
-    input.assignments = input.assignments.map(assignment => assignment.date === date
-      ? { employeeId: assignment.employeeId, date, kind: "HOLIDAY" }
-      : date.endsWith("01") && assignment.date === "2026-10-28"
-        ? { employeeId: assignment.employeeId, date: assignment.date, kind: "OFF" } : assignment);
-    const result = validateEscalaProposal(input);
-    expect(result.issues.filter(issue => ["HOLIDAY_INVALID", "FIVE_BY_TWO", "WEEKLY_MINUTES"].includes(issue.code))).toEqual([]);
-    expect(result.summaries[0]).toMatchObject({ workedMinutes: 2016, workDays: 4, offDays: 2 });
-  });
-
-  it("retains a saved Sunday rest for hours-only without opening the holiday or allowing a locked shift", () => {
-    const input = fixture();
-    const date = "2026-11-01", sunday = input.assignments.at(-1);
-    if (!sunday) throw new Error("Dia de teste ausente.");
-    sunday.locked = true;
-    input.policy = { ...input.policy, calendarMode: "MANUAL", holidayDates: [date], closedDates: [date], paidHolidayDates: [] };
-    input.generationMode = "HOURS_ONLY";
-    expect(assertHolidayLocks(input)).toBeUndefined();
-    expect(codes(input)).not.toContain("HOLIDAY_CLOSURE");
-    sunday.kind = "WORK";
-    sunday.shiftId = "day";
-    expect(assertHolidayLocks(input)).toBe(date);
-    expect(codes(input)).toContain("HOLIDAY_CLOSURE");
-  });
-
-  it("accepts recorded 6×1 Sundays in the workbook without changing the rules for new proposals", () => {
-    const input = fixture();
-    Object.assign(input, { branchCode: "08", startDate: "2026-12-01", endDate: "2026-12-31", demands: [] });
-    const person = input.employees[0];
-    Object.assign(person, { sex: "F", sundayRestRule: "CLT_386", maxConsecutiveSundays: 1, scheduleMode: "UNTIMED" });
-    person.shiftIds = [];
-    person.history = [{ employeeId: person.id, date: "2026-11-29", kind: "DUTY" }];
-    input.assignments = ["2026-12-06", "2026-12-13"].map(date => ({ employeeId: person.id, date, kind: "DUTY" }));
-    const rotationDates = (issues: ReturnType<typeof validateEscala>["issues"]) =>
-      issues.filter(issue => issue.code === "SUNDAY_ROTATION").map(issue => issue.date);
-    expect(rotationDates(validateEscala(input, { workbookReview: true }).issues)).toEqual(["2026-12-13"]);
-    expect(rotationDates(validateEscalaProposal(input).issues)).toEqual(["2026-12-06", "2026-12-13"]);
-    const imported = { ...input, scheduleWorkbookDates: dateRange(input.startDate, input.endDate) };
-    expect(rotationDates(validateSavedEscala(imported).issues)).toEqual(["2026-12-13"]);
-    expect(rotationDates(validateEscalaProposal(imported).issues)).toEqual(["2026-12-06", "2026-12-13"]);
-    person.sex = "M";
-    person.history = [];
-    expect(rotationDates(validateEscalaProposal(input).issues)).toEqual([]);
-    input.assignments.push({ employeeId: person.id, date: "2026-12-20", kind: "DUTY" });
-    expect(rotationDates(validateEscalaProposal(input).issues)).toEqual(["2026-12-20"]);
-  });
-
-  it("detects imported night work entering a saved rest and a civil Sunday outside the sheet", () => {
-    const input = fixture();
-    Object.assign(input, { branchCode: "08", startDate: "2026-12-14", endDate: "2026-12-20", scheduleWorkbookDates: ["2026-12-19"], demands: [] });
-    const person = input.employees[0];
-    person.sex = "F";
-    person.history = [{ employeeId: person.id, date: "2026-12-13", kind: "WORK", shiftId: "day" }];
-    const night = { ...input.shifts[0], id: "night", segments: input.shifts[0].segments.map(segment => ({
-      ...segment, start: segment.start + 840, end: segment.end + 840,
-    })) };
-    input.shifts.push(night);
-    person.shiftIds.push(night.id);
-    input.assignments = [
-      { employeeId: person.id, date: "2026-12-19", kind: "WORK", shiftId: night.id },
-      { employeeId: person.id, date: "2026-12-20", kind: "OFF" },
-    ];
-    expect(validateEscala(input).issues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: "OFF_OCCUPIED", date: "2026-12-20", periodStart: "2026-12-19" }),
-      expect.objectContaining({ code: "SUNDAY_ROTATION", date: "2026-12-20", periodStart: "2026-12-13" }),
-    ]));
-  });
-
-  it("starts workday streaks and Sunday rotation on the 13th for the December transition workbook only", () => {
-    const input = fixture();
-    Object.assign(input, { branchCode: "11", startDate: "2026-12-01", endDate: "2026-12-31",
-      planningWeekStartsOn: "SUNDAY", visibleMonth: "2026-12", demands: [], scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
-    const person = input.employees[0];
-    Object.assign(person, { sex: "F", scheduleMode: "UNTIMED", shiftIds: [], history: [] });
-    const duty = (date: string): EscalaAssignment => ({ employeeId: person.id, date, kind: "DUTY" });
-    input.assignments = ["2026-12-06", ...dateRange("2026-12-09", "2026-12-14")].map(duty);
-    const hasSequence = (issue: { code: string }) => ["WORK_STREAK", "SUNDAY_ROTATION"].includes(issue.code);
-    expect(validateSavedEscala(input).issues.filter(hasSequence)).toEqual([]);
-    expect(validateEscalaProposal(input).issues.filter(hasSequence)).toEqual([]);
-    expect(validateEscala({ ...input, scheduleWorkbookDates: undefined }).issues.map(issue => issue.code))
-      .toEqual(expect.arrayContaining(["WORK_STREAK", "SUNDAY_ROTATION"]));
-    input.assignments.push(...dateRange("2026-12-15", "2026-12-18").map(duty), duty("2026-12-20"));
-    expect(validateSavedEscala(input).issues.filter(hasSequence)).toEqual([
-      expect.objectContaining({ code: "WORK_STREAK", date: "2026-12-18", periodStart: "2026-12-13" }),
-      expect.objectContaining({ code: "SUNDAY_ROTATION", date: "2026-12-20", periodStart: "2026-12-13" }),
-    ]);
-  });
-
-  it("still detects a historical shift actually occupying an imported rest on December 13", () => {
-    const input = fixture();
-    Object.assign(input, { branchCode: "11", startDate: "2026-12-01", endDate: "2026-12-31",
-      planningWeekStartsOn: "SUNDAY", visibleMonth: "2026-12", demands: [], scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
-    const person = input.employees[0];
-    person.history = [];
-    input.shifts.push({ id: "night", name: "Referência histórica sintética", segments: [
-      { start: 1320, end: 1500, kind: "WORK" },
-    ] });
-    person.shiftIds.push("night");
-    input.assignments = [
-      { employeeId: person.id, date: "2026-12-12", kind: "WORK", shiftId: "night", locked: true },
-      { employeeId: person.id, date: "2026-12-13", kind: "OFF" },
-    ];
-    expect(validateSavedEscala(input).issues).toContainEqual(expect.objectContaining({ code: "OFF_OCCUPIED", date: "2026-12-13" }));
-  });
-
-  it("honors a locked old clock only on its fixed-weekend workday", () => {
-    const value = fixture();
-    value.branchCode = "01";
-    value.restRulesVersion = 3;
-    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
-    value.demands = [];
-    const old = { ...value.shifts[0], id: "old-clock",
-      segments: value.shifts[0].segments.map(segment => ({ ...segment, start: segment.start + 10, end: segment.end + 10 })) };
-    value.shifts.push(old);
-    value.assignments[0] = { ...value.assignments[0], shiftId: old.id, locked: true };
-    expect(codes(value)).not.toContain("SHIFT_NOT_ALLOWED");
-    value.assignments[0].locked = false;
-    expect(codes(value)).toContain("SHIFT_NOT_ALLOWED");
-  });
-
-  it("validates fixed weekends in the clipped December first week without an extra weekday off", () => {
-    const value = fixture();
-    value.branchCode = "01";
-    value.simulation = true;
-    value.restRulesVersion = 3;
-    value.visibleMonth = "2026-12";
-    value.planningWeekStartsOn = "SUNDAY";
-    value.startDate = "2026-12-01";
-    value.endDate = "2026-12-31";
-    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
-    value.demands = [];
-    const person = value.employees[0];
-    person.activeFrom = value.startDate;
-    person.history = [];
-    person.fixedOffDays = [1];
-    person.offMode = "MIXED";
-    value.assignments = dateRange(value.startDate, value.endDate).map(date => dayOfWeek(date) >= 5
-      ? { employeeId: person.id, date, kind: "OFF" } : { employeeId: person.id, date, kind: "WORK", shiftId: "day" });
-    expect(validateEscala(value).issues.filter(issue => issue.severity === "ERROR")).toEqual([]);
-    value.assignments[0] = { ...value.assignments[0], kind: "OFF", shiftId: undefined };
-    value.assignments[4] = { ...value.assignments[4], kind: "WORK", shiftId: "day" };
-    expect(codes(value)).toEqual(expect.arrayContaining(["FIXED_WEEKEND_WEEKDAY_REST", "FIXED_OFF"]));
-    value.assignments[0] = { ...value.assignments[0], kind: "WORK", shiftId: "day" };
-    value.assignments[4] = { ...value.assignments[4], kind: "OFF", shiftId: undefined };
-    person.fixedOffDays = [];
-    person.offMode = "VARIABLE";
-    value.policy.closedDates = ["2026-12-04"];
-    value.assignments[3] = { ...value.assignments[3], kind: "OFF", shiftId: undefined };
-    expect(validateEscala(value).issues.filter(issue => issue.severity === "ERROR")).toEqual([]);
-  });
-
-  it("preserves a closed holiday on Saturday without reducing weekday work", () => {
-    const value = fixture(40);
-    value.branchCode = "10";
-    value.restRulesVersion = 3;
-    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
-    value.startDate = "2027-12-20";
-    value.endDate = "2027-12-26";
-    value.demands = [];
-    value.policy.closedDates = value.policy.holidayDates = value.policy.paidHolidayDates = ["2027-12-25"];
-    const person = value.employees[0];
-    person.activeFrom = value.startDate;
-    person.history = [];
-    person.offPattern = "CONSECUTIVE";
-    value.assignments = dateRange(value.startDate, value.endDate).map(date => date === "2027-12-25"
-      ? { employeeId: person.id, date, kind: "HOLIDAY" } : dayOfWeek(date) === 6 ? { employeeId: person.id, date, kind: "OFF" }
-        : { employeeId: person.id, date, kind: "WORK", shiftId: "day" });
-    expect(validateEscala(value).valid).toBe(true);
-  });
-
   it("rejects manual work on a different date or clock without treating OFF as work", () => {
     let value = fixture(); value.demands = [];
     const person = value.employees[0];
@@ -470,7 +295,7 @@ describe("independent Escalas validation", () => {
     input.assignments[4].shiftId = "late"; // Friday ends 23h.
     input.assignments[6] = { employeeId: "person-1", date: addDays(input.startDate, 6), kind: "WORK", shiftId: "day" }; // Sunday starts 08h.
     expect(codes(input)).toContain("WEEKLY_REST");
-    expect(validateEscala(input).issues.find((issue) => issue.code === "WEEKLY_REST")?.message).toContain("33:00");
+    expect(validateEscala(input).issues.find((issue) => issue.code === "WEEKLY_REST")?.message).toContain("1980");
   });
 
   it("does not use horizon midnight as a fictitious next return", () => {
@@ -577,39 +402,16 @@ describe("independent Escalas validation", () => {
     expect(codes(input)).toContain("HOLIDAY_REST");
   });
 
-  it.each([false, true])("reports night credit without blocking when the old review flag is %s", reviewed => {
-    const input = fixture();
-    input.demands = [];
-    input.policy.nightWorkReviewed = reviewed;
-    input.storeClosingMinutes = 1330;
-    input.shifts[0].segments = [{ start: 706, end: 970, kind: "WORK" }, { start: 970, end: 1090, kind: "BREAK" }, { start: 1090, end: 1330, kind: "WORK" }];
-    const validation = validateSavedEscala(input);
-    const notices = validation.issues.filter(issue => issue.code.startsWith("NIGHT_"));
-    expect(notices).toHaveLength(5);
-    expect(notices.every(issue => issue.code === "NIGHT_CREDIT_PENDING" && issue.severity === "WARNING" && issue.message.includes("Departamento Pessoal"))).toBe(true);
-    expect(validation.readyToPublish).toBe(true);
-    expect(validation.summaries[0].workedMinutes).toBe(42 * 60);
-  });
-
-  it("does not report night credit for a shift that finishes at 22:00", () => {
-    const input = fixture();
-    input.demands = [];
-    input.storeClosingMinutes = 1320;
-    input.shifts[0].segments = [{ start: 696, end: 970, kind: "WORK" }, { start: 970, end: 1090, kind: "BREAK" }, { start: 1090, end: 1320, kind: "WORK" }];
-    const validation = validateSavedEscala(input);
-    expect(validation.issues.some(issue => issue.code === "NIGHT_CREDIT_PENDING")).toBe(false);
-    expect(validation.readyToPublish).toBe(true);
-  });
-
-  it("reports an overnight warning but still blocks when work occupies a scheduled day off", () => {
+  it("accepts overnight offsets structurally but blocks unreviewed night rules and occupied off days", () => {
     const input = fixture(40);
     input.demands = [];
     input.shifts[0].segments = [{ start: 1320, end: 1560, kind: "WORK" }, { start: 1560, end: 1620, kind: "BREAK" }, { start: 1620, end: 1860, kind: "WORK" }];
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
-    const validation = validateEscala(input);
-    expect(validation.issues).toContainEqual(expect.objectContaining({ code: "NIGHT_CREDIT_PENDING", severity: "WARNING" }));
-    expect(validation.issues).toContainEqual(expect.objectContaining({ code: "OFF_OCCUPIED", severity: "ERROR" }));
-    expect(validation.readyToPublish).toBe(false);
+    expect(codes(input)).toEqual(expect.arrayContaining(["NIGHT_RULE_PENDING", "OFF_OCCUPIED"]));
+    input.policy.nightWorkReviewed = true;
+    expect(codes(input)).not.toContain("NIGHT_RULE_PENDING");
+    expect(codes(input)).toContain("NIGHT_CREDIT_PENDING");
+    expect(validateEscala(input).readyToPublish).toBe(false);
   });
 
   it("checks Sunday-night history that still occupies a closed Monday", () => {

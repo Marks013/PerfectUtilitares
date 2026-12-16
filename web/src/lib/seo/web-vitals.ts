@@ -31,16 +31,16 @@ export function rateVital(metric: string, value: number | null): VitalSummary["r
 }
 
 export async function getWebVitalsSnapshot(days = 28) {
-  const limit = 50_000;
-  const since = new Date(Date.now() - Math.min(days, 90) * 86_400_000);
+  const since = new Date(Date.now() - days * 86_400_000);
+  const retention = new Date(Date.now() - 90 * 86_400_000);
+
+  await prisma.seoWebVital.deleteMany({ where: { createdAt: { lt: retention } } });
   const samples = await prisma.seoWebVital.findMany({
     where: { createdAt: { gte: since }, metricId: { not: null } },
     select: { metric: true, value: true, path: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: limit + 1,
+    orderBy: { createdAt: "desc" },
+    take: 50_000,
   });
-  const truncated = samples.length > limit;
-  if (truncated) samples.pop();
 
   const metrics = ["LCP", "INP", "CLS", "FCP", "TTFB"].map((metric) => {
     const values = samples
@@ -56,9 +56,8 @@ export async function getWebVitalsSnapshot(days = 28) {
   }
 
   return {
-    days: Math.min(days, 90),
+    days,
     metrics,
-    truncated,
     totalSamples: samples.length,
     routes: [...routeCounts.entries()]
       .map(([path, count]) => ({ path, count }))

@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { releaseTestDatabase, releaseTestDatabaseUrl, releaseTestPostgresId } from "./release-test-postgres.mjs";
 
-const steps = ["security:containers", "quality:code", "test:e2e:isolated"];
+const steps = ["quality:code", "test:e2e:isolated"];
 const codeChecks = ["prisma:validate", "typecheck", "lint", "test:ops", "test:coverage", "quality:dead-code", "quality:module-size", "quality:route-tests"];
 const maxAgeMs = 24 * 60 * 60 * 1000;
 const digest = value => createHash("sha256").update(value).digest("hex");
@@ -68,41 +68,27 @@ export function qualityProfile(env = process.env, args = []) {
       || /^(E2E_PRODUCTION|E2E_STANDALONE_DIR|E2E_EXTERNAL_URL)$/i.test(key);
   });
   if (forbidden.length) throw new Error(`Perfil de quality limitado ou externo: ${forbidden.sort().join(", ")}`);
-  const officeImage = env.E2E_PDF_OFFICE_SANDBOX_IMAGE;
-  if (!env.E2E_PDF_WORKER_IMAGE?.trim() || !/^sha256:[0-9a-f]{64}$/.test(officeImage ?? "")) {
-    throw new Error("Quality exige E2E_PDF_WORKER_IMAGE e o ID imutável sha256 da imagem E2E_PDF_OFFICE_SANDBOX_IMAGE.");
-  }
   const releasePg = releaseTestPostgresId(env);
-  if (!releasePg) throw new Error("Quality exige ESCALAS_RELEASE_POSTGRES_ID com o ID completo do PostgreSQL descartável. O banco do Compose não é aceito.");
   return {
-    mode: "complete-isolated-development-v2",
-    isolatedPostgres: digest(releasePg),
+    mode: "complete-isolated-development-v1",
+    ...(releasePg ? { isolatedPostgres: digest(releasePg) } : {}),
     privateCsv: Boolean(env.E2E_REAL_CSV_PATH), privateAbsences: Boolean(env.E2E_REAL_ABSENCES_PATH),
-    privatePdf: Boolean(env.PDF_REGRESSION_SOURCE),
+    privatePdf: Boolean(env.PDF_REGRESSION_SOURCE), emptyCatalog: env.E2E_EMPTY_TURNO_CATALOG === "1",
     ci: Boolean(env.CI), events: env.EVENTS_ENABLED === "true",
     solverImage: digest(env.E2E_ESCALAS_SOLVER_IMAGE ?? "web-escalas-solver"),
-    pdfWorkerImage: digest(env.E2E_PDF_WORKER_IMAGE.trim()),
-    officeSandboxImage: digest(officeImage),
+    pdfWorkerImage: digest(env.E2E_PDF_WORKER_IMAGE ?? "native-worker"),
   };
 }
 
 export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = execute) {
-  const profile = qualityProfile(env);
-  const requiredNode = readFileSync(path.join(cwd, ".nvmrc"), "utf8").trim();
-  if (process.versions.node !== requiredNode) {
-    throw new Error(`Quality exige Node ${requiredNode} (web/.nvmrc); Node atual ${process.versions.node}. Selecione a versão nesta sessão.`);
-  }
   const scripts = JSON.parse(readFileSync(path.join(cwd, "package.json"), "utf8")).scripts;
   if (scripts.quality !== "node scripts/release-quality.mjs"
-    || scripts["security:containers"] !== "node scripts/audit-container-images.mjs"
     || scripts["quality:code"] !== codeChecks.map(name => `npm run ${name}`).join(" && ")
     || scripts["test:e2e:isolated"] !== "node scripts/run-isolated-e2e.mjs"
     || scripts["test:coverage"] !== "vitest run --coverage") {
     throw new Error("Definição canônica de quality alterada ou filtrada; revise o gate antes do release.");
   }
   const root = path.resolve(run("git", ["rev-parse", "--show-toplevel"], { cwd, env, capture: true }));
-  const status = run("git", ["status", "--porcelain=v1", "--untracked-files=all"], { cwd: root, env, capture: true });
-  if (status) throw new Error("Quality exige checkout limpo no commit final, sem alterações locais ou arquivos de fonte não rastreados.");
   const names = run("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: root, env, capture: true });
   const tracked = new Set(run("git", ["ls-files", "--cached", "-z"], { cwd: root, env, capture: true }).split("\0").filter(Boolean));
   const files = [...new Set([...names.split("\0").filter(Boolean),
@@ -126,11 +112,12 @@ export function sourceSnapshot(cwd = process.cwd(), env = process.env, run = exe
     hash.update(JSON.stringify([file, stat.mode & 0o111, digest(readFileSync(absolute))]));
     count++;
   }
+  const profile = qualityProfile(env);
   const npm = run("npm", ["--version"], { cwd, env, capture: true });
   const installedLock = path.join(cwd, "node_modules", ".package-lock.json");
-  const revision = run("git", ["rev-parse", "HEAD"], { cwd: root, env, capture: true });
-  if (!/^[a-f0-9]{40}$/.test(revision ?? "")) throw new Error("Release commit could not be verified.");
-  return { contentHash: hash.digest("hex"), fileCount: count, revision,
+  const revision = profile.isolatedPostgres ? run("git", ["rev-parse", "HEAD"], { cwd: root, env, capture: true }) : undefined;
+  if (profile.isolatedPostgres && !/^[a-f0-9]{40}$/.test(revision ?? "")) throw new Error("Release commit could not be verified.");
+  return { contentHash: hash.digest("hex"), fileCount: count, ...(revision ? { revision } : {}),
     runtimeHash: digest(JSON.stringify({ node: process.versions, platform: process.platform, arch: process.arch, npm,
       installedLock: existsSync(installedLock) ? digest(readFileSync(installedLock)) : null, profile })), profile };
 }
@@ -151,17 +138,18 @@ export function assertReleaseQuality({ cwd = process.cwd(), env = process.env, r
   return snapshot;
 }
 
-export function runReleaseQuality({ cwd = process.cwd(), env = process.env, run = execute, now = Date.now, args = [], inspectPostgres } = {}) {
+export function runReleaseQuality({ cwd = process.cwd(), env = process.env, run = execute, now = Date.now, args = [] } = {}) {
   const file = receiptPath(cwd, env, run);
   rmSync(file, { force: true }); // A failed or filtered rerun never leaves an old approval.
   qualityProfile(env, args);
+  const selected = releaseTestPostgresId(env);
+  const checkEnv = selected
+    ? { ...env, DATABASE_URL: releaseTestDatabaseUrl(releaseTestDatabase(env)).toString() }
+    : env;
   const before = sourceSnapshot(cwd, env, run);
-  const checkEnv = { ...env, SOURCE_REVISION: before.revision,
-    DATABASE_URL: releaseTestDatabaseUrl(releaseTestDatabase(env, inspectPostgres)).toString() };
   const completed = [];
   for (const name of steps) {
-    const targets = name === "security:containers" ? ["--", env.E2E_PDF_OFFICE_SANDBOX_IMAGE] : [];
-    run("npm", ["run", name, ...targets], { cwd, env: name === "security:containers" ? env : checkEnv });
+    run("npm", ["run", name], { cwd, env: checkEnv });
     completed.push({ name, exit: 0 });
   }
   const after = sourceSnapshot(cwd, env, run);

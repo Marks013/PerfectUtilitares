@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isDate } from "../dates";
-import type { TurnoCatalogEntryDto, TurnoCatalogOptionDto, TurnoCatalogPageDto, TurnoExportOmissionDto } from "./contracts";
+import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoExportOmissionDto } from "./contracts";
 
 /** Additive contract. Existing manifest bodies and DTOs keep version 1 semantics. */
 const id = z.string().min(1).max(100);
@@ -41,69 +41,34 @@ export const turnoSelectionManifestSchema = z.union([
 export type TurnoSelectionManifestRequest = z.infer<typeof turnoSelectionManifestSchema>;
 export type TurnoFlowPersonKey = z.infer<typeof personKey>;
 export type TurnoFlowFilters = z.infer<typeof filters>;
-export function compileTurnoFlowFilters(filters: TurnoFlowFilters) {
-  const branches = new Set(filters.branchCodes);
-  const employees = new Set(filters.employeeKeys.map(key => JSON.stringify([key.workspaceId, key.employeeId])));
-  const sectors = new Set(filters.sectors.map(key => JSON.stringify([key.workspaceId, key.value])));
-  const registrations = new Set(filters.registrations);
-  const catalogCodes = new Set(filters.catalogCodes);
-  return {
-    hasCodeFilter: catalogCodes.size > 0,
-    matchesCode: (code: number | null | undefined) => !catalogCodes.size || code != null && catalogCodes.has(code),
-    matchesPerson: (person: TurnoFlowPersonKey, branch: string, sector: string, registration: string) =>
-      (!branches.size || branches.has(branch))
-      && (!employees.size || employees.has(JSON.stringify([person.workspaceId, person.employeeId])))
-      && (!sectors.size || sectors.has(JSON.stringify([person.workspaceId, sector])))
-      && (!registrations.size || registrations.has(registration)),
-  };
-}
 export type TurnoSelectionOmission = TurnoFlowPersonKey & {
   registration: string;
-  reason: TurnoExportOmissionDto["reason"] | "REGISTRATION_MISSING" | "STALE_REFERENCE" | "AMBIGUOUS_REFERENCE"
-    | "PAYROLL_BASELINE_UNAVAILABLE" | "PAYROLL_BASELINE_CONFLICT";
+  reason: TurnoExportOmissionDto["reason"] | "REGISTRATION_MISSING" | "STALE_REFERENCE" | "AMBIGUOUS_REFERENCE";
 };
-type TurnoLastIssue = { status: "SAME" | "CHANGED"; emittedAt: string };
-export type TurnoUnchangedEmployee = TurnoFlowPersonKey & { registration: string; code: string; lastIssue?: TurnoLastIssue };
-export type TurnoPayrollComparison = { code: string; clocks: TurnoCatalogEntryDto["markings"][] };
 export type TurnoSelectionBlocker = { reason: "DUPLICATE_REGISTRATION"; members: TurnoFlowPersonKey[]; message: string };
-export type TurnoCatalogExportLine = TurnoCatalogEntryDto & { lastIssue?: TurnoLastIssue };
 export type TurnoEmployeeExportLine = TurnoFlowPersonKey & {
   registration: string; localShiftId: string; branchCode: string; code: number; markings: TurnoCatalogEntryDto["markings"];
-  fromValidator?: true;
-  validatorCodeText?: string;
-  catalogConfirmed?: true;
-  lastIssue?: TurnoLastIssue;
-  previous?: TurnoPayrollComparison;
 };
 export const TURNO_CATALOG_EXPORT_FORMATS = ["TXT2", "CADASTRO"] as const;
 export const TURNO_EMPLOYEE_EXPORT_FORMATS = ["TXT1", "TXT2", "CADASTRO", "VINCULOS"] as const;
-export function turnoPayrollFileSuffix(payrollSources: readonly boolean[]): "" | "-periodos-mistos" | "-21-a-20" {
-  if (!payrollSources.includes(true)) return "";
-  return payrollSources.includes(false) ? "-periodos-mistos" : "-21-a-20";
-}
 type TurnoSelectionCounts = { found: number; selected: number; includedEmployees: number; includedCodes: number;
   txt1Lines: number; txt2Lines: number; omitted: number; blockers: number };
 type ManifestCommon = { selectionVersion: 2; manifestId: string; expiresAt: string; selectionDigest: string;
-  periodSuffix?: "-periodos-mistos" | "-21-a-20";
-  catalogPreparation?: true;
   counts: TurnoSelectionCounts; omissions: TurnoSelectionOmission[]; blockers: TurnoSelectionBlocker[] };
 export type TurnoSelectionManifestDto = ManifestCommon & (
   | { mode: "CATALOG"; context: Extract<TurnoSelectionManifestRequest, { mode: "CATALOG" }>;
-      rows: TurnoCatalogExportLine[]; omittedCatalogCodes?: number[]; formats: typeof TURNO_CATALOG_EXPORT_FORMATS }
+      rows: TurnoCatalogEntryDto[]; formats: typeof TURNO_CATALOG_EXPORT_FORMATS }
   | { mode: "EMPLOYEES"; context: Extract<TurnoSelectionManifestRequest, { mode: "EMPLOYEES" }>;
-      rows: TurnoEmployeeExportLine[]; unchanged?: TurnoUnchangedEmployee[]; formats: typeof TURNO_EMPLOYEE_EXPORT_FORMATS }
+      rows: TurnoEmployeeExportLine[]; formats: typeof TURNO_EMPLOYEE_EXPORT_FORMATS }
 );
 
 export const turnoCatalogOptionsSchema = z.strictObject({
   workspaceId: id, expectedRevision: z.coerce.number().int().min(1).max(2_000_000_000), employeeId: id,
-  effectiveFrom: z.string().refine(isDate), effectiveUntil: z.string().refine(isDate).optional(),
-  search: z.string().trim().max(48).default(""),
-  cursor: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
+  effectiveFrom: z.string().refine(isDate), effectiveUntil: z.string().refine(isDate),
+  search: z.string().trim().max(48).default(""), cursor: z.coerce.number().int().min(0).max(2_147_483_647).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(30),
-}).refine(value => value.effectiveUntil === undefined || value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
+}).refine(value => value.effectiveFrom <= value.effectiveUntil, "Confira o período da atribuição.");
 export type TurnoCatalogOptionsRequest = z.infer<typeof turnoCatalogOptionsSchema>;
-export type TurnoCatalogOptionsDto = Omit<TurnoCatalogPageDto, "entries"> & { entries: TurnoCatalogOptionDto[];
-  validatorEntries?: TurnoCatalogOptionDto[]; validatorSearchAvailable?: boolean;
-  currentPayrollReference?: { code: string; markings: TurnoCatalogEntryDto["markings"] }; context: {
+export type TurnoCatalogOptionsDto = TurnoCatalogPageDto & { context: {
   workspaceId: string; revision: number; employeeId: string; effectiveFrom: string; effectiveUntil: string;
 } };

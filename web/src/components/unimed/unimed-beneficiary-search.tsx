@@ -86,8 +86,6 @@ function searchModeLabel(mode: BeneficiarySearchMode | null) {
 }
 
 async function readSearchError(response: Response) {
-  const fallback = "Não foi possível pesquisar beneficiários. Tente novamente.";
-  if (response.status >= 500) return fallback;
   try {
     const body = (await response.json()) as ApiErrorBody;
     const detail = body.details?.find((item) => item.message)?.message;
@@ -98,7 +96,7 @@ async function readSearchError(response: Response) {
     // Resposta sem JSON: usa mensagem segura abaixo.
   }
 
-  return fallback;
+  return "Não foi possível pesquisar beneficiários. Tente novamente.";
 }
 
 function formatCpfForDisplay(value: string | null) {
@@ -156,15 +154,7 @@ export function UnimedBeneficiarySearch({
           `/api/unimed/beneficiaries?q=${encodeURIComponent(normalizedQuery)}${dateQuery}`,
           { cache: "no-store", signal: controller.signal },
         );
-        if (!response.ok) {
-          const message = await readSearchError(response);
-          if (sequence === requestSequence.current) {
-            setResults([]);
-            setPricingContext(null);
-            setError(message);
-          }
-          return;
-        }
+        if (!response.ok) throw new Error(await readSearchError(response));
         const body = (await response.json()) as {
           searchMode?: BeneficiarySearchMode;
           beneficiaries?: UnimedBeneficiary[];
@@ -176,13 +166,17 @@ export function UnimedBeneficiarySearch({
           );
           setPricingContext(body.pricingContext ?? null);
         }
-      } catch {
+      } catch (searchError) {
         if (controller.signal.aborted || sequence !== requestSequence.current) {
           return;
         }
         setResults([]);
         setPricingContext(null);
-        setError("Não foi possível pesquisar beneficiários. Tente novamente.");
+        setError(
+          searchError instanceof Error
+            ? searchError.message
+            : "Não foi possível pesquisar beneficiários.",
+        );
       } finally {
         if (sequence === requestSequence.current) setIsSearching(false);
       }

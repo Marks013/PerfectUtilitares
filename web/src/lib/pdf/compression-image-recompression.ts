@@ -1,14 +1,12 @@
 // PERFECT_PDF_FULL32_V2_2
 // PERFECT_PDF_ADAPTIVE_V4_2
 import {
-  COMPRESSION_REFINEMENT_TIMEOUT_MS,
   compressionToolTimeoutMs,
   runCompressionTool as runTool,
 } from "./compression-process";
 import { readFile, rm, stat } from "node:fs/promises";
 import { PDFDocument, PDFName } from "pdf-lib";
 import type { PdfCompressionProfile } from "./compression-analyzer";
-import { hasEarlyJpegSavings, imageSourceDpi } from "./compression-policy";
 import type {
   PdfCompressionColorMode,
   PdfCompressionEffectiveOptions,
@@ -42,6 +40,10 @@ export type PdfCompressionCandidate = {
   notApplied: string[];
 };
 
+export function hasEarlyJpegSavings(inputBytes: number, outputBytes: number) {
+  return outputBytes > 0 && outputBytes <= Math.floor(inputBytes * 0.85);
+}
+
 export function hasRequiredPdfSavings(
   inputBytes: number,
   candidateBytes: number,
@@ -63,12 +65,7 @@ export function hasRequiredPdfSavings(
   );
 }
 
-async function validateVisualCandidate(inputPath: string, outputPath: string, changesColor: boolean) {
-  if (changesColor) await validateSemanticCandidate(inputPath, outputPath, { visualColor: "LUMINANCE" });
-  else await validateSemanticCandidate(inputPath, outputPath);
-}
-
-async function validateSmallerCandidate(inputPath: string, outputPath: string, changesColor = false) {
+async function validateSmallerCandidate(inputPath: string, outputPath: string) {
   const [input, output] = await Promise.all([stat(inputPath), stat(outputPath)]);
   // A candidate that is not smaller can never win. Avoid expensive rendering
   // and semantic extraction, but never bypass them for a possible winner.
@@ -78,7 +75,7 @@ async function validateSmallerCandidate(inputPath: string, outputPath: string, c
       "Este candidato não reduziu o arquivo; outras alternativas serão avaliadas.",
     );
   }
-  await validateVisualCandidate(inputPath, outputPath, changesColor);
+  await validateSemanticCandidate(inputPath, outputPath);
 }
 
 
@@ -94,7 +91,6 @@ async function qpdfImageCandidate(
   inputPath: string,
   outputPath: string,
   options: PdfCompressionEffectiveOptions,
-  timeoutMs?: number,
 ) {
   const baseArgs = [
     "--object-streams=generate",
@@ -111,11 +107,9 @@ async function qpdfImageCandidate(
       "--",
       inputPath,
       outputPath,
-    ], timeoutMs);
-  } catch (error) {
-    throwIfPdfExecutionAborted();
-    if (timeoutMs !== undefined) throw error;
-    await runTool("qpdf", [...baseArgs, "--", inputPath, outputPath], timeoutMs);
+    ]);
+  } catch {
+    await runTool("qpdf", [...baseArgs, "--", inputPath, outputPath]);
   }
   await validateSmallerCandidate(inputPath, outputPath);
 }
@@ -229,10 +223,7 @@ async function ghostscriptCandidate(
   await runTool("gs", args, timeoutMs);
   // This can also feed the OCRmyPDF optimizer. A larger intermediate may still
   // produce a smaller final candidate; do not prune the pipeline at this stage.
-  await validateVisualCandidate(
-    inputPath, outputPath,
-    !preserveDetectedColor && resolveSafeGhostscriptColorMode(options, profile) !== "COLOR",
-  );
+  await validateSemanticCandidate(inputPath, outputPath);
 }
 
 function deepOptimizationEnabled() {
@@ -291,14 +282,12 @@ async function ocrMyPdfOptimizeCandidate({
   outputPath,
   options,
   colorMode,
-  changesColor = false,
 }: {
   originalPath: string;
   inputPath: string;
   outputPath: string;
   options: PdfCompressionEffectiveOptions;
   colorMode: PdfCompressionColorMode;
-  changesColor?: boolean;
 }) {
   await runTool(
     "ocrmypdf",
@@ -313,7 +302,7 @@ async function ocrMyPdfOptimizeCandidate({
     Math.min(compressionToolTimeoutMs(), 30_000),
   );
   // Validação sempre contra o original, não contra o intermediário.
-  await validateSmallerCandidate(originalPath, outputPath, changesColor);
+  await validateSmallerCandidate(originalPath, outputPath);
 }
 
 export function resolveAdaptiveMonoXObjectTargetDpi(
@@ -411,9 +400,10 @@ export async function buildPreservingImageCandidates({
     prioritizeJpegSavings && profile.pageCount > 300 && profile.pageCount <= 900;
 
   const mixedWithHeavyImages = profile.optimizationClass === "MIXED_WITH_HEAVY_IMAGES";
-  const sourceDpi = imageSourceDpi(profile, preserveDetectedColor);
+  const sourceDpi = preserveDetectedColor && mixedWithHeavyImages
+    ? profile.maximumDpi ?? profile.sourceDpi
+    : profile.sourceDpi;
   const needsDownsample = sourceDpi !== null && options.dpi < sourceDpi;
-  const downsampleOnly = preserveDetectedColor && !options.userOverrides.imageQuality && needsDownsample;
 
   if (
     (profile.contentKind === "SCANNED" ||
@@ -444,17 +434,24 @@ export async function buildPreservingImageCandidates({
           "--mode",
           !preserveDetectedColor && options.colorMode === "GRAYSCALE" ? "grayscale" : "preserve",
           ...(preserveDetectedColor ? ["--allow-partial"] : []),
-          ...(downsampleOnly ? ["--downsample-only"] : []),
           ...(prioritizeJpegSavings ? ["--prioritize-savings"] : []),
           ...(extendedJpegBudget ? ["--extended-budget"] : []),
         ],
         Math.min(compressionToolTimeoutMs(), extendedJpegBudget ? 120_000 : 30_000),
       );
-      const [input, output] = await Promise.all([stat(inputPath), stat(jpegPath)]);
-      if (hasRequiredPdfSavings(input.size, output.size, minimumAdaptiveMonoSavingsRatio)) {
-        await validateVisualCandidate(
-          inputPath, jpegPath, !preserveDetectedColor && options.colorMode === "GRAYSCALE",
-        );
+      const [input, output] = await Promise.all([
+        stat(inputPath),
+        stat(jpegPath),
+      ]);
+      if (
+        output.size > 0 &&
+        hasRequiredPdfSavings(
+          input.size,
+          output.size,
+          minimumAdaptiveMonoSavingsRatio,
+        )
+      ) {
+        await validateSemanticCandidate(inputPath, jpegPath);
         candidates.push(
           candidate({
             path: jpegPath,
@@ -468,7 +465,7 @@ export async function buildPreservingImageCandidates({
             lossy: true,
           }),
         );
-        if (hasEarlyJpegSavings(input.size, output.size, options.quality)) return candidates;
+        if (hasEarlyJpegSavings(input.size, output.size)) return candidates;
       } else if (output.size > 0 && output.size < input.size) {
         onInsufficientSavings?.();
       }
@@ -479,11 +476,6 @@ export async function buildPreservingImageCandidates({
     if (!candidates.length) {
       await rm(jpegPath, { force: true }).catch(() => undefined);
     }
-  }
-  // An oversized outlier alone does not justify transcoding every other scan.
-  // The caller can still optimize the structure without changing pixels.
-  if (downsampleOnly && !mixedWithHeavyImages && profile.sourceDpi !== null && profile.sourceDpi <= options.dpi) {
-    return candidates;
   }
 
   const adaptiveMonoTargetDpi = resolveAdaptiveMonoXObjectTargetDpi(
@@ -536,11 +528,9 @@ export async function buildPreservingImageCandidates({
     await rm(monoXObjectPath, { force: true }).catch(() => undefined);
   }
 
-  const optionalSearch = candidates.length > 0;
-  const optionalTimeout = optionalSearch ? COMPRESSION_REFINEMENT_TIMEOUT_MS : undefined;
   const qpdfPath = `${baseOutputPath}.qpdf-images.pdf`;
   try {
-    await qpdfImageCandidate(inputPath, qpdfPath, options, optionalTimeout);
+    await qpdfImageCandidate(inputPath, qpdfPath, options);
     candidates.push(
       candidate({
         path: qpdfPath,
@@ -578,7 +568,7 @@ export async function buildPreservingImageCandidates({
         : [];
     const gsPath = `${baseOutputPath}.gs-images.pdf`;
     try {
-      const fallbackTimeout = optionalTimeout ?? (adaptiveMonoTargetDpi === null ? undefined : Math.min(compressionToolTimeoutMs(), 30_000));
+      const fallbackTimeout = adaptiveMonoTargetDpi === null ? undefined : Math.min(compressionToolTimeoutMs(), 30_000);
       await ghostscriptCandidate(inputPath, gsPath, options, profile, fallbackTimeout, preserveDetectedColor);
       candidates.push(
         candidate({
@@ -604,8 +594,8 @@ export async function buildPreservingImageCandidates({
       // optimization adds latency with little value after a meaningful reduction.
       // Keep bilevel refinement: lossless JBIG2 can still provide a large gain.
       const needsDeepRefinement = safeColorMode === "MONOCHROME" ||
-        !hasEarlyJpegSavings(input.size, gsOutput.size, options.quality);
-      if (!optionalSearch && deepOptimizationEnabled() && profile.hasSelectableText && needsDeepRefinement) {
+        !hasEarlyJpegSavings(input.size, gsOutput.size);
+      if (deepOptimizationEnabled() && profile.hasSelectableText && needsDeepRefinement) {
         const deepPath =
           safeColorMode === "MONOCHROME"
             ? `${baseOutputPath}.mono-jbig2.pdf`
@@ -617,7 +607,6 @@ export async function buildPreservingImageCandidates({
             outputPath: deepPath,
             options,
             colorMode: safeColorMode,
-            changesColor: !preserveDetectedColor && safeColorMode !== "COLOR",
           });
           candidates.push(
             candidate({
@@ -685,4 +674,34 @@ export async function buildPreservingImageCandidates({
   }
 
   return candidates;
+}
+
+export async function optimizeMonochromeRasterCandidate({
+  inputPath,
+  outputPath,
+  options,
+}: {
+  inputPath: string;
+  outputPath: string;
+  options: PdfCompressionEffectiveOptions;
+}) {
+  if (options.colorMode !== "MONOCHROME") return false;
+  try {
+    await runTool("gs", [
+      "-q",
+      "-dNOPAUSE",
+      "-dBATCH",
+      "-dSAFER",
+      "-sDEVICE=pdfwrite",
+      "-dCompatibilityLevel=1.7",
+      "-dMonoImageFilter=/CCITTFaxEncode",
+      "-dDownsampleMonoImages=false",
+      `-sOutputFile=${outputPath}`,
+      inputPath,
+    ]);
+    return (await stat(outputPath)).size > 0;
+  } catch {
+    throwIfPdfExecutionAborted();
+    return false;
+  }
 }

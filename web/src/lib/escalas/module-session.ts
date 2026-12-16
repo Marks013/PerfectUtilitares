@@ -18,7 +18,7 @@ function cookieSecret() {
   return secret;
 }
 export function escalaSessionTtlMinutes() {
-  const value = Number(process.env.ESCALAS_ACCESS_SESSION_TTL_MINUTES?.trim() || process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES);
+  const value = Number(process.env.UNIMED_ACCESS_SESSION_TTL_MINUTES);
   return Number.isInteger(value) && value >= 15 && value <= 1440 ? value : 480;
 }
 function signature(token: string) { return createHmac("sha256", cookieSecret()).update("escalas:" + token).digest("base64url"); }

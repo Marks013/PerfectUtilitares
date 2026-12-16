@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { removeOperatorGrantFixtures, seedOperatorGrants, verifyOperatorGrants } from "./escalas-operator-actions-upgrade-fixture.mjs";
-import { verifySystemShiftCatalogMigration } from "./escalas-system-catalog-upgrade-fixture.mjs";
 
 const container = process.env.ESCALAS_CI_POSTGRES_CONTAINER;
 const runId = process.env.GITHUB_RUN_ID;
@@ -19,11 +17,6 @@ if (service.Id !== container || service.Config.Image !== "postgres:17"
 }
 
 const migration = "20261114072100_escalas_scoped_access";
-const operatorActions = "20261201160000_escalas_operator_branch_actions";
-const systemCatalog = "20261201230000_escalas_system_shift_catalog";
-const municipalHolidays = "20261207100000_escalas_municipal_holiday_settings";
-const payrollReferences = "20261208130000_escalas_payroll_shift_reference";
-const payrollReferenceFullRange = "20261210152000_escalas_payroll_reference_full_range";
 const migrations = new URL("../prisma/migrations/", import.meta.url);
 const fixtures = new URL("../../docs/sql/", import.meta.url);
 const read = (dir, path) => readFileSync(new URL(path, dir), "utf8");
@@ -35,13 +28,7 @@ const successors = chain.filter(name => name > migration);
 if (!successors.includes("20261122190000_escalas_december_cutover")) {
   throw new Error("Missing December 2026 calendar migration.");
 }
-if (!successors.includes(operatorActions)) throw new Error("Missing scoped operator actions migration.");
-if (!successors.includes(systemCatalog)) throw new Error("Missing system shift catalog migration.");
-if (!successors.includes(municipalHolidays)) throw new Error("Missing municipal holiday settings migration.");
-if (!successors.includes(payrollReferences)) throw new Error("Missing Escalas payroll reference migration.");
-if (!successors.includes(payrollReferenceFullRange)) throw new Error("Missing Escalas payroll reference full-range migration.");
-for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state",
-  "20261201231000_escalas_workforce_company_binding"]) {
+for (const version of ["20261123190000_escalas_global_workforce", "20261123200000_escalas_workforce_draft_state"]) {
   if (!successors.includes(version)) throw new Error(`Missing global workforce migration: ${version}.`);
 }
 const sql = read(migrations, migration + "/migration.sql");
@@ -67,68 +54,6 @@ INSERT INTO "EscalaWorkspace" ("id", "tenantId", "branchCode", "branchName", "st
 VALUES ('upgrade-test-workspace', 'escala-access-fixture-a', '02', 'Synthetic branch', '2026-11-30', '2027-01-03', 1, 'PUBLISHED', CURRENT_TIMESTAMP);
 INSERT INTO "EscalaRevision" ("id", "tenantId", "workspaceId", "revision", "status", "input", "createdById")
 VALUES ('upgrade-test-revision', 'escala-access-fixture-a', 'upgrade-test-workspace', 1, 'PUBLISHED', '{"synthetic":true}', 'upgrade-test-admin');
-INSERT INTO "CodigoJornada" ("id", "codigo", "horariosOriginal", "horariosNormalizado", "updatedAt")
-VALUES ('upgrade-test-payroll-source', '0174', '06:04 12:04 00:00 00:00', '06:04 12:04 00:00 00:00', CURRENT_TIMESTAMP);
-`;
-const legacyPayrollReference = String.raw`
-DO $$
-BEGIN
-  IF EXISTS (SELECT FROM "EscalaPayrollShiftReference") THEN
-    RAISE EXCEPTION 'The payroll reference migration copied source data without confirmation';
-  END IF;
-  INSERT INTO "EscalaPayrollShiftReference" ("code", "markings", "source", "linkOnly")
-  VALUES (1299, '07:02 11:00 12:00 16:24', 'VALIDATOR_COPY', true);
-END;
-$$;
-`;
-const payrollReferenceProof = String.raw`
-BEGIN;
-DO $$
-DECLARE
-  invalid record;
-  actual_constraint text;
-BEGIN
-  IF (SELECT count(*) FROM "EscalaPayrollShiftReference") <> 1
-    OR NOT EXISTS (SELECT FROM "EscalaPayrollShiftReference" WHERE "code" = 1299 AND "linkOnly"
-      AND "source" = 'VALIDATOR_COPY' AND "markings" = '07:02 11:00 12:00 16:24') THEN
-    RAISE EXCEPTION 'The full-range upgrade must preserve the legacy reference without copying source data';
-  END IF;
-  INSERT INTO "EscalaPayrollShiftReference" ("code", "markings", "source", "linkOnly")
-  SELECT "codigo"::int, "horariosNormalizado", 'VALIDATOR_COPY', true
-  FROM "CodigoJornada" WHERE "id" = 'upgrade-test-payroll-source';
-  INSERT INTO "EscalaPayrollShiftReference" ("code", "markings", "source")
-  VALUES (175, '07:00 11:00 12:00 16:24', 'ADMIN_CONFIRMED'),
-         (1, '07:03 11:00 12:00 16:24', 'ADMIN_CONFIRMED'),
-         (1300, '07:04 11:00 12:00 16:24', 'FPRE113');
-  INSERT INTO "EscalaPayrollShiftReference" ("code", "markings", "source", "linkOnly")
-  VALUES (1499, '07:05 11:00 12:00 16:24', 'FPRE113', true);
-  DELETE FROM "CodigoJornada" WHERE "id" = 'upgrade-test-payroll-source';
-  IF NOT EXISTS (SELECT FROM "EscalaPayrollShiftReference" WHERE "code" = 174 AND "linkOnly"
-      AND "source" = 'VALIDATOR_COPY' AND "markings" = '06:04 12:04 00:00 00:00')
-    OR NOT EXISTS (SELECT FROM "EscalaPayrollShiftReference" WHERE "code" = 175 AND NOT "linkOnly") THEN
-    RAISE EXCEPTION 'Confirmed payroll references must survive source removal with their intended scope';
-  END IF;
-  FOR invalid IN SELECT * FROM (VALUES
-    (174, '07:01 11:00 12:00 16:24', 'ADMIN_CONFIRMED', false, 'EscalaPayrollShiftReference_pkey'),
-    (176, '07:00 11:00 12:00 16:24', 'ADMIN_CONFIRMED', false, 'EscalaPayrollShiftReference_markings_key'),
-    (0, '07:01 11:00 12:00 16:24', 'ADMIN_CONFIRMED', false, 'escala_payroll_reference_code_check'),
-    (1500, '07:01 11:00 12:00 16:24', 'ADMIN_CONFIRMED', false, 'escala_payroll_reference_code_check'),
-    (176, '07:01 11:00 12:00 16:24', 'UNKNOWN', false, 'escala_payroll_reference_source_check'),
-    (176, '07:01 11:00 12:00 16:24', 'ADMIN_CONFIRMED', true, 'escala_payroll_reference_link_only_check'),
-    (176, '07:01 13:00 12:00 16:24', 'ADMIN_CONFIRMED', false, 'escala_payroll_reference_markings_check')
-  ) AS checks(code, markings, source, link_only, constraint_name) LOOP
-    BEGIN
-      INSERT INTO "EscalaPayrollShiftReference" ("code", "markings", "source", "linkOnly")
-      VALUES (invalid.code, invalid.markings, invalid.source, invalid.link_only);
-      RAISE EXCEPTION 'Expected payroll constraint % to fail', invalid.constraint_name;
-    EXCEPTION WHEN check_violation OR unique_violation THEN
-      GET STACKED DIAGNOSTICS actual_constraint = CONSTRAINT_NAME;
-      IF actual_constraint IS DISTINCT FROM invalid.constraint_name THEN RAISE; END IF;
-    END;
-  END LOOP;
-END;
-$$;
-ROLLBACK;
 `;
 const decemberCalendarProof = String.raw`
 BEGIN;
@@ -204,18 +129,7 @@ SELECT NOT EXISTS (SELECT FROM information_schema.columns WHERE table_name='Esca
   if (fingerprint(restoredDb) !== before) throw new Error("The restored legacy rows differ.");
   for (const db of [legacyDb, restoredDb]) {
     psql(db, sql);
-    for (const path of successors) {
-      const upgrade = read(migrations, path + "/migration.sql");
-      if (path === operatorActions) psql(db, seedOperatorGrants);
-      if (path === payrollReferenceFullRange) psql(db, legacyPayrollReference);
-      psql(db, upgrade);
-      if (path === operatorActions) {
-        psql(db, verifyOperatorGrants);
-        psql(db, upgrade);
-        psql(db, verifyOperatorGrants);
-        psql(db, removeOperatorGrantFixtures);
-      }
-    }
+    for (const path of successors) psql(db, read(migrations, path + "/migration.sql"));
     if (fingerprint(db) !== before || psql(db, 'SELECT "approvedPolicyVersionId" IS NULL FROM "EscalaRevision" WHERE id = \'upgrade-test-revision\';') !== "t") {
       throw new Error("The upgrade changed protected legacy data.");
     }
@@ -227,16 +141,11 @@ SELECT NOT EXISTS (SELECT FROM "EscalaWorkspace" WHERE "workforceState" IS NOT N
     if (psql(db, 'SELECT NOT EXISTS (SELECT FROM "EscalaRevision" WHERE "restHiddenEmployeeIds" IS NOT NULL);') !== "t") {
       throw new Error("The upgrade initialized rest visibility for existing revisions.");
     }
-    for (const check of ["escalas-access-foundation.verify.sql", "escalas-approved-policy.verify.sql",
-      "escalas-workforce-company-binding.verify.sql", "escalas-municipal-holidays.verify.sql"]) {
+    for (const check of ["escalas-access-foundation.verify.sql", "escalas-approved-policy.verify.sql"]) {
       psql(db, read(fixtures, check));
     }
     psql(db, decemberCalendarProof);
-    psql(db, payrollReferenceProof);
   }
-  await verifySystemShiftCatalogMigration(input => psql(legacyDb, input), read(migrations, systemCatalog + "/migration.sql"),
-    ["20261113041144_escala_shift_catalog", "20261130120000_escalas_catalog_archive"].map(path => read(migrations, path + "/migration.sql")),
-    { freshSessionPerCommand: true });
   console.log("Synthetic Escalas legacy upgrade, rollback, restore and constraint checks passed.");
 } finally {
   for (const db of created.reverse()) pg("dropdb", ["--if-exists", db]);

@@ -159,35 +159,32 @@ export async function POST(request: Request) {
     );
   }
 
-  const exception = await prisma.$transaction(async (tx) => {
-    const changed = await tx.jornadaException.create({
-      data: {
-        userId: parsed.data.userId,
-        nome: parsed.data.nome,
-        horariosOriginal: parsed.data.horarios,
-        horariosNormalizado: parsed.data.horariosNormalizado,
-        sabadoOriginal: parsed.data.sabadoHorarios || null,
-        sabadoNormalizado: parsed.data.sabadoNormalizado,
-        active: parsed.data.active,
-        createdById: guard.session.user.id,
-      },
-      select: exceptionSelect,
-    });
+  const exception = await prisma.jornadaException.create({
+    data: {
+      userId: parsed.data.userId,
+      nome: parsed.data.nome,
+      horariosOriginal: parsed.data.horarios,
+      horariosNormalizado: parsed.data.horariosNormalizado,
+      sabadoOriginal: parsed.data.sabadoHorarios || null,
+      sabadoNormalizado: parsed.data.sabadoNormalizado,
+      active: parsed.data.active,
+      createdById: guard.session.user.id,
+    },
+    select: exceptionSelect,
+  });
 
-    await tx.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "CREATE",
-        entity: "JornadaException",
-        entityId: changed.id,
-        metadata: {
-          userId: changed.userId,
-          horariosNormalizado: changed.horariosNormalizado,
-          sabadoNormalizado: changed.sabadoNormalizado,
-        },
+  await prisma.auditLog.create({
+    data: {
+      userId: guard.session.user.id,
+      action: "CREATE",
+      entity: "JornadaException",
+      entityId: exception.id,
+      metadata: {
+        userId: exception.userId,
+        horariosNormalizado: exception.horariosNormalizado,
+        sabadoNormalizado: exception.sabadoNormalizado,
       },
-    });
-    return changed;
+    },
   });
 
   return NextResponse.json(exception, { status: 201 });

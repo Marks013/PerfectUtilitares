@@ -3,7 +3,6 @@ import { newEmployee } from "@/components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { prepareGeneration } from "./generation";
-import { planningPeriodForMonth } from "./planning-calendar";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { validateEscala } from "./validation";
@@ -50,19 +49,6 @@ describe("supermarket 5x2 model invariants", () => {
     const input = fixture();
     input.employees[0].history = dateRange("2026-10-28", "2026-11-01").map(date => ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
     expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "WORK_STREAK", date: "2026-11-02" }));
-  });
-
-  it("includes published boundary days in the payroll week's work and hour limits", () => {
-    const input = { ...fixture(), ...planningPeriodForMonth("2027-02", "PAYROLL_21_20"), planningWeekStartsOn: "SUNDAY" as const };
-    input.demands = [];
-    input.employees[0].planningHistory = dateRange("2027-01-17", "2027-01-20")
-      .map(date => ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
-    input.assignments = ["2027-01-21", "2027-01-22"].map(date =>
-      ({ employeeId: "p1", date, kind: "WORK", shiftId: input.shifts[0].id }));
-    expect(escalaInputSchema.safeParse(input).success).toBe(true);
-    expect(validateEscala(input).issues).toContainEqual(expect.objectContaining({ code: "WEEKLY_LIMIT", date: "2027-01-21" }));
-    expect(escalaInputSchema.safeParse({ ...input, endDate: "2027-02-21", scheduleWorkbookDates: ["2027-01-21"] }).success).toBe(false);
-    expect(escalaInputSchema.safeParse({ ...input, visibleMonth: "2027-02", scheduleWorkbookDates: ["2027-01-21"] }).success).toBe(false);
   });
 
   it("explains real absence dates once without requiring full weekly hours or a new rule", () => {
@@ -123,31 +109,5 @@ describe("supermarket 5x2 model invariants", () => {
     const input = fixture();
     const shift = { id: "split", name: "8h24", segments: [{ start: 480, end: 750, kind: "WORK" as const }, { start: 750, end: 810, kind: "BREAK" as const }, { start: 810, end: 1044, kind: "WORK" as const }] };
     expect(validateJourney(input, workJourney(input.assignments[0], shift)).some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
-  });
-
-  it.each([300, 301])("validates %i consecutive paid minutes even when split into adjacent segments", length => {
-    const input = fixture();
-    const end = 480 + length;
-    const shift = { id: "split", name: "Limite do bloco", segments: [
-      { start: 480, end: 720, kind: "WORK" as const },
-      { start: 720, end, kind: "PAID_BREAK" as const },
-      { start: end, end: end + 60, kind: "BREAK" as const },
-      { start: end + 60, end: 1020, kind: "WORK" as const },
-    ] };
-    const issues = validateJourney(input, workJourney(input.assignments[0], shift));
-    expect(issues.some(issue => issue.code === "TURNO_WORK_BLOCK_LIMIT")).toBe(length > 300);
-    expect(issues.some(issue => issue.code === "MEAL_INTERVAL")).toBe(false);
-  });
-
-  it.each([240, 270, 271])("treats %i minutes continuously as a draft exception only through 04:30", minutes => {
-    const input = fixture();
-    const assignment = { ...input.assignments[0], date: "2026-12-01" };
-    const shift = { id: "short", name: "Jornada reduzida", segments: [{ start: 480, end: 480 + minutes, kind: "WORK" as const }] };
-    const journey = workJourney(assignment, shift);
-    expect(validateJourney(input, journey).some(issue => issue.code === "MEAL_INTERVAL")).toBe(minutes > 240);
-    input.simulation = true;
-    expect(validateJourney(input, journey).filter(issue => ["MEAL_INTERVAL", "SIMULATION_SHORT_MEAL_FLEX"].includes(issue.code)))
-      .toMatchObject(minutes === 240 ? [] : minutes <= 270 ? [{ code: "SIMULATION_SHORT_MEAL_FLEX", severity: "PENDING" }]
-        : [{ code: "MEAL_INTERVAL", severity: "ERROR" }]);
   });
 });

@@ -14,11 +14,11 @@ import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 
 type Access = "ACCOUNT" | "MODULE" | null;
 
-const contextKeys = new Set(["channel", "recoveryScope", "roleLabel", "administrator", "allBranches", "branches", "expiresAt"]);
+const contextKeys = new Set(["channel", "roleLabel", "administrator", "allBranches", "branches", "expiresAt"]);
 const branchKeys = new Set(["code", "label", "capabilities"]);
 const capabilities = new Set<string>(ESCALA_CAPABILITIES);
 const nominalCapabilities = new Set<string>(ESCALA_OPERATOR_CAPABILITIES);
-const accountBranchCapabilities = new Set<string>([...ESCALA_OPERATOR_CAPABILITIES, "workspace.unlock", "workspace.reopen"]);
+const accountBranchCapabilities = new Set<string>([...ESCALA_OPERATOR_CAPABILITIES, "workspace.publish"]);
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -33,7 +33,6 @@ function isoInstant(value: unknown): value is string {
 function clientContext(value: unknown): value is EscalaClientAccess {
   if (!record(value) || Object.keys(value).some(key => !contextKeys.has(key))
     || (value.channel !== "ACCOUNT" && value.channel !== "USERNAME")
-    || (value.recoveryScope !== undefined && (typeof value.recoveryScope !== "string" || !/^[a-f0-9]{64}$/.test(value.recoveryScope)))
     || typeof value.roleLabel !== "string" || !value.roleLabel.trim()
     || typeof value.administrator !== "boolean" || typeof value.allBranches !== "boolean" || !Array.isArray(value.branches)
     || (value.expiresAt !== undefined && !isoInstant(value.expiresAt))) return false;
@@ -61,9 +60,7 @@ function usableContext(access: Access, context: unknown, expiresAt?: string): co
 function loginError(cause: unknown) {
   if (cause instanceof EscalaRequestError) {
     if (cause.status === 503) return "O serviço de acesso está indisponível agora. Tente novamente; nenhum novo acesso foi confirmado.";
-    if (cause.status === 429) return `${cause.code === "ESCALA_ACCESS_REJECTED_LIMIT"
-      ? "Houve várias entradas recusadas nesta rede. Confira o nome cadastrado."
-      : "Houve muitas solicitações de entrada nesta rede."} ${retryAfterInstruction(cause.retryAfterSeconds)}`;
+    if (cause.status === 429) return `Houve muitas tentativas. ${retryAfterInstruction(cause.retryAfterSeconds)}`;
     if (cause.status === 400) return "Informe um nome cadastrado válido e tente novamente.";
     if (cause.status === 401 || cause.status === 403) return "O acesso não foi liberado. Confira o nome cadastrado e a permissão com o administrador.";
   }
@@ -140,7 +137,7 @@ export function EscalaAccessBoundary({ children, initialAccess, initialExpiresAt
       if (loginRequest.current !== abort || abort.signal.aborted || incoming.current !== scope) return;
       const nextAccess = result.access.role === "ACCOUNT" ? "ACCOUNT" : "MODULE";
       if (!usableContext(nextAccess, result.context, result.access.expiresAt)) throw new Error("Invalid access response");
-      // Never reuse a visual scope on re-entry, even for the same storage namespace.
+      // No stable principal identity is exposed by the DTO. Replace the whole visual scope on every entry.
       setContext(result.context); setAccessEpoch(value => value + 1);
       setExpiresAt(result.access.expiresAt); setAccess(nextAccess); setMounted(true); setLocked(false); setUsername("");
       window.dispatchEvent(new Event("escalas:unlocked"));

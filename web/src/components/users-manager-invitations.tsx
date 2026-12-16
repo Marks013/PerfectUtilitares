@@ -3,7 +3,6 @@
 import { MailPlus, CheckCircle2, Copy } from "lucide-react";
 import { getFormErrorMessages, formatDate } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
-import styles from "./portal-admin.module.css";
 
 export function UserInvitationForm({
   model,
@@ -31,7 +30,7 @@ export function UserInvitationForm({
     copyInviteError,
   } = model;
   return (
-    <section className={`${styles.panel} p-5`}>
+    <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold app-text">Convidar usuário</h2>
@@ -52,7 +51,7 @@ export function UserInvitationForm({
           Nome
           <input
             {...invitationForm.register("name")}
-            className={styles.control}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           />
         </label>
         <label className="block text-sm font-medium app-text lg:col-span-2">
@@ -60,7 +59,7 @@ export function UserInvitationForm({
           <input
             type="email"
             {...invitationForm.register("email")}
-            className={styles.control}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           />
         </label>
         <label className="block text-sm font-medium app-text">
@@ -68,7 +67,7 @@ export function UserInvitationForm({
           <select
             {...invitationForm.register("tenantId")}
             disabled={!tenantOptions.length}
-            className={styles.control}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
           >
             {tenantOptions.map((tenant) => (
               <option key={tenant.value} value={tenant.value}>
@@ -81,7 +80,7 @@ export function UserInvitationForm({
           Perfil
           <select
             {...invitationForm.register("role")}
-            className={styles.control}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           >
             <option value="OPERATOR">Operador</option>
             <option value="ADMIN">Administrador</option>
@@ -97,7 +96,7 @@ export function UserInvitationForm({
         </button>
       </form>
       {getFormErrorMessages(invitationForm.formState.errors).length ? (
-        <div role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <div className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           <p className="font-medium">Revise os dados do convite:</p>
           <ul className="mt-1 list-disc space-y-1 pl-5">
             {getFormErrorMessages(invitationForm.formState.errors).map(
@@ -110,7 +109,7 @@ export function UserInvitationForm({
       ) : null}
 
       {inviteSent ? (
-        <div className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
+        <div className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm text-emerald-800">
           <div className="flex items-start gap-2">
             <CheckCircle2
               className="mt-0.5 size-4 shrink-0"
@@ -120,24 +119,11 @@ export function UserInvitationForm({
               <p className="font-medium text-emerald-950">
                 Convite criado para {inviteSent.email}.
               </p>
-              {inviteSent.deliveryStatus === "PENDING" || inviteSent.deliveryStatus === "REJECTED" ? (
-                <p className="mt-1">
-                  {inviteSent.deliveryStatus === "REJECTED" ? "O envio por e-mail foi recusado." : "O envio por e-mail ainda não foi confirmado."}
-                  {" "}O convite continua válido. Copie o link ou envie o mesmo formulário novamente para repetir o envio com segurança.
-                </p>
-              ) : null}
-              {inviteSent.deliveryStatus === "MANUAL_REVIEW" ? (
-                <p className="mt-1">O envio não pode ser repetido automaticamente. Confira a entrega anterior{inviteSent.inviteUrl ? " ou copie o link abaixo" : ""}.</p>
-              ) : null}
               {inviteSent.inviteUrl ? (
                 <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-                  <input
-                    aria-label="Link do convite"
-                    readOnly
-                    value={inviteSent.inviteUrl}
-                    onFocus={(event) => event.currentTarget.select()}
-                    className="min-w-0 app-radius-md border app-border-success app-bg-card px-3 py-2 text-xs app-text app-shadow"
-                  />
+                  <code className="min-w-0 select-all truncate app-radius-md border app-border-success app-bg-card px-3 py-2 text-xs app-text app-shadow">
+                    {inviteSent.inviteUrl}
+                  </code>
                   <button
                     type="button"
                     onClick={copyInviteLink}
@@ -158,7 +144,7 @@ export function UserInvitationForm({
         </div>
       ) : null}
       {inviteMutation.isError ? (
-        <p role="alert" className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+        <p className="mt-3 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
           {inviteMutation.error.message}
         </p>
       ) : null}
@@ -173,7 +159,7 @@ export function UserInvitationHistory({
 }) {
   const { invitations } = model;
   return (
-    <section className={`${styles.panel} p-5`}>
+    <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
       <div className="flex items-center gap-2">
         <MailPlus className="size-4 app-text-muted" aria-hidden="true" />
         <h2 className="text-base font-semibold app-text">Convites recentes</h2>
@@ -202,7 +188,7 @@ export function UserInvitationHistory({
                   {formatDate(invitation.createdAt)}
                 </td>
                 <td className="px-3 py-2">
-                  {invitation.acceptedAt ? "Aceito" : new Date(invitation.expiresAt).getTime() <= Date.now() ? "Vencido" : "Pendente"}
+                  {invitation.acceptedAt ? "Aceito" : "Pendente"}
                 </td>
               </tr>
             ))}

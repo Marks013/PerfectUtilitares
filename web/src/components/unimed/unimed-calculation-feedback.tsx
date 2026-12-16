@@ -5,15 +5,10 @@ import { useEffect, useRef } from "react";
 import type { FieldErrors } from "./unimed-calculation-types";
 
 const fieldTargets: Record<string, string> = {
-  employeeName: "unimed-name",
-  cpf: "unimed-cpf",
   reasonCode: "unimed-reason",
   dependents: "unimed-dependents",
   exclusionDate: "unimed-exclusion",
   planEnrollmentDate: "unimed-enrollment",
-  invoicePlanAmount: "unimed-invoice",
-  payrollPlanAmount: "unimed-payroll",
-  addonAmount: "unimed-addon",
 };
 
 export function UnimedCalculationFeedback({
@@ -65,11 +60,8 @@ export function UnimedCalculationFeedback({
                     const id = fieldTargets[field] ?? field;
                     const target = form?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`);
                     if (!target) return;
-                    let details = target.closest("details");
-                    while (details) {
-                      details.open = true;
-                      details = details.parentElement?.closest("details") ?? null;
-                    }
+                    const details = target.closest("details");
+                    if (details) details.open = true;
                     const control = target instanceof HTMLDetailsElement
                       ? target.querySelector("summary")
                       : target;

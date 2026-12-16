@@ -4,7 +4,6 @@ const mocks = vi.hoisted(() => ({
   createDraft: vi.fn(),
   deleteMany: vi.fn(),
   enqueue: vi.fn(),
-  publish: vi.fn(),
   findFirst: vi.fn(),
   generate: vi.fn(),
   loadPdf: vi.fn(),
@@ -33,10 +32,7 @@ vi.mock("@/lib/pdf/constants", () => ({
   getPdfJobExpiry: vi.fn(() => new Date("2026-08-03T20:00:00Z")),
 }));
 
-vi.mock("@/lib/pdf/queue", () => ({
-  createPdfQueuePublisher: mocks.enqueue,
-  PdfQueueUnavailableError: class PdfQueueUnavailableError extends Error {},
-}));
+vi.mock("@/lib/pdf/queue", () => ({ enqueuePdfJob: mocks.enqueue }));
 
 vi.mock("@/lib/pdf/storage", () => ({
   removePdfJobFiles: mocks.removeJobFiles,
@@ -66,7 +62,6 @@ import {
   queueUnimedDocumentPdf,
   type UnimedDocumentPdfError,
 } from "@/lib/unimed/document-pdf";
-import { PdfQueueUnavailableError } from "@/lib/pdf/queue";
 
 const tenantId = "tenant-test-123";
 const moduleSessionId = "module-session-test-123";
@@ -94,12 +89,8 @@ beforeEach(() => {
   mocks.transaction.mockImplementation((operations: Array<Promise<unknown>>) =>
     Promise.all(operations),
   );
-  mocks.reserve.mockImplementation(async (_request, publish) => {
-    await publish();
-    return true;
-  });
-  mocks.enqueue.mockResolvedValue(mocks.publish);
-  mocks.publish.mockResolvedValue(undefined);
+  mocks.reserve.mockResolvedValue(true);
+  mocks.enqueue.mockResolvedValue("queue-message-123");
   mocks.updateMany.mockResolvedValue({ count: 1 });
   mocks.removeJobFiles.mockResolvedValue(undefined);
   mocks.deleteMany.mockResolvedValue({ count: 1 });
@@ -152,16 +143,16 @@ describe("Unimed document PDF orchestration", () => {
       isAuthenticated: true,
       jobId,
       principalKey: documentPrincipal,
-    }, mocks.publish);
+    });
     expect(mocks.enqueue).toHaveBeenCalledWith(jobId, {
       key: documentPrincipal,
       tier: "authenticated",
     });
-    expect(mocks.publish).toHaveBeenCalledOnce();
   });
 
   it("fails safely and removes staged data when the queue is unavailable", async () => {
-    mocks.publish.mockRejectedValueOnce(new PdfQueueUnavailableError());
+    mocks.enqueue.mockRejectedValue(new Error("pg-boss unavailable"));
+    mocks.findFirst.mockResolvedValue({ progress: 0, status: "QUEUED" });
 
     await expect(
       queueUnimedDocumentPdf({

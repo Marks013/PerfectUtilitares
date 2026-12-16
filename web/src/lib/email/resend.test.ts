@@ -88,7 +88,7 @@ describe("Resend email adapter", () => {
     },
   );
 
-  it("sends escaped invitation and reset HTML through bounded deliveries", async () => {
+  it("sends escaped invitation and reset HTML through one reused client", async () => {
     process.env.RESEND_API_KEY = "re_test_key";
     process.env.RESEND_FROM_EMAIL = "Perfect <no-reply@example.test>";
     const email = await loadModule();
@@ -105,11 +105,11 @@ describe("Resend email adapter", () => {
       resetUrl: "https://example.test/reset?a=1&b=2",
     });
 
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
-    expect(mocks.fetch.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal);
-    expect(mocks.fetch.mock.calls[1]?.[1].signal).toBeInstanceOf(AbortSignal);
+    expect(mocks.constructor).toHaveBeenCalledTimes(1);
+    expect(mocks.constructor).toHaveBeenCalledWith("re_test_key", undefined);
+    expect(mocks.send).toHaveBeenCalledTimes(1);
 
-    const invitation = JSON.parse(mocks.fetch.mock.calls[0]?.[1].body);
+    const invitation = mocks.send.mock.calls[0]?.[0];
     expect(invitation).toMatchObject({
       from: "Perfect <no-reply@example.test>",
       to: "invitee@example.test",
@@ -120,7 +120,7 @@ describe("Resend email adapter", () => {
     expect(invitation.html).toContain("a=1&amp;b=&quot;x&quot;");
     expect(invitation.html).not.toContain("<script>");
 
-    const reset = JSON.parse(mocks.fetch.mock.calls[1]?.[1].body);
+    const reset = JSON.parse(mocks.fetch.mock.calls[0]?.[1].body);
     expect(reset.subject).toMatch(/^Redefini.+ de senha$/);
     expect(reset.html).toContain("O&#039;Reilly");
     expect(reset.html).toContain("a=1&amp;b=2");
@@ -135,33 +135,14 @@ describe("Resend email adapter", () => {
       const deliver = () => kind === "invitation"
         ? email.sendInvitationEmail({ to: "user@example.test", name: "User", tenantName: "Tenant", inviteUrl: "https://example.test/invite" })
         : email.sendPasswordResetEmail({ to: "user@example.test", name: "User", resetUrl: "https://example.test/reset" });
+      mocks.send.mockResolvedValueOnce({ data: null, error: { name: "validation_error", message: "private recipient details" } });
       mocks.fetch.mockResolvedValueOnce(Response.json({ message: "private recipient details" }, { status: 422 }));
-      await expect(deliver()).rejects.toThrow(/^RESEND_DELIVERY_REJECTED$/);
+      await expect(deliver()).rejects.toThrow(kind === "invitation" ? /^RESEND_VALIDATION_ERROR$/ : /^RESEND_DELIVERY_REJECTED$/);
+      mocks.send.mockResolvedValueOnce({ data: null, error: null });
       mocks.fetch.mockResolvedValueOnce(Response.json({}));
-      await expect(deliver()).rejects.toThrow(/^RESEND_DELIVERY_TRANSIENT$/);
+      await expect(deliver()).rejects.toThrow(kind === "invitation" ? /^RESEND_EMPTY_RESPONSE$/ : /^RESEND_DELIVERY_TRANSIENT$/);
     },
   );
-
-  it("retries the same invitation body with a stable provider key and refuses changed configuration", async () => {
-    process.env.RESEND_API_KEY = "re_test_key";
-    process.env.RESEND_FROM_EMAIL = "no-reply@example.test";
-    const email = await loadModule();
-    const input = { to: "user@example.test", name: "User", tenantName: "Tenant", inviteUrl: "https://example.test/invite" };
-    const fingerprint = email.invitationEmailFingerprint(input);
-    if (!fingerprint) throw new Error("Expected configured delivery");
-    const attempt = { idempotencyKey: "account-invitation/test-id", fingerprint };
-    mocks.fetch.mockRejectedValueOnce(new Error("Response lost"));
-    await expect(email.sendInvitationEmail(input, attempt)).rejects.toThrow("RESEND_DELIVERY_TRANSIENT");
-    await email.sendInvitationEmail(input, attempt);
-    const [, first] = mocks.fetch.mock.calls[0];
-    const [, second] = mocks.fetch.mock.calls[1];
-    expect(first.body).toBe(second.body);
-    expect(first.headers.get("Idempotency-Key")).toBe(attempt.idempotencyKey);
-    expect(second.headers.get("Idempotency-Key")).toBe(attempt.idempotencyKey);
-    process.env.RESEND_API_KEY = "re_rotated_test_key";
-    await expect(email.sendInvitationEmail(input, attempt)).rejects.toThrow("RESEND_INVITATION_PAYLOAD_CHANGED");
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
-  });
 
   it("sends a presence invitation with provider idempotency", async () => {
     process.env.RESEND_API_KEY = "re_test_key";

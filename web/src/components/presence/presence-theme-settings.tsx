@@ -1,82 +1,148 @@
-import { Check } from "lucide-react";
+import { Bell, Palette, Save } from "lucide-react";
 import Image from "next/image";
-import { presenceCover, presenceCoverOptions } from "@/lib/presence/cover";
-import type { PresenceTheme } from "./presence-admin-model";
-import { applyDesign, invitationDesigns } from "./presence-editor-model";
-import { invitationAccents } from "./invitation-card";
-import styles from "./presence-editor.module.css";
+import { presenceCoverOptions } from "@/lib/presence/cover";
+import type {
+  PresenceEventDetail,
+  PresenceTheme,
+} from "./presence-admin-model";
+import { localDateInput } from "./presence-admin-model";
 
-type Props = {
-  theme: PresenceTheme;
-  onChange: (theme: PresenceTheme) => void;
-};
+const field =
+  "mt-1 min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm text-[color:var(--app-fg)] outline-none focus:border-[color:var(--app-action-blue)]";
+const primary =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-4 text-sm font-bold text-[color:var(--app-action-text)] hover:bg-[color:var(--app-action-blue-hover)] disabled:opacity-50";
 
-export function PresenceThemeSettings({ theme, onChange }: Props) {
+const presetOptions: Array<{ value: PresenceTheme["preset"]; label: string }> = [
+  { value: "CELEBRATION", label: "Celebração" },
+  { value: "ELEGANT", label: "Elegante" },
+  { value: "GARDEN", label: "Jardim" },
+  { value: "NIGHT", label: "Noite" },
+];
+const accentOptions: Array<{
+  value: PresenceTheme["accent"];
+  label: string;
+  color: string;
+}> = [
+  { value: "CORAL", label: "Coral", color: "#e9684a" },
+  { value: "BLUE", label: "Azul", color: "#1769aa" },
+  { value: "GREEN", label: "Verde", color: "#23815a" },
+  { value: "GOLD", label: "Dourado", color: "#9a6b16" },
+];
+
+function optionalDate(value: FormDataEntryValue | null) {
+  const text = String(value ?? "");
+  return text ? new Date(text).toISOString() : null;
+}
+
+export function PresenceThemeSettings({
+  detail,
+  busy,
+  onSave,
+}: {
+  detail: PresenceEventDetail;
+  busy: boolean;
+  onSave: (payload: Record<string, unknown>) => Promise<void>;
+}) {
   return (
-    <>
-      <fieldset>
-        <legend>Modelos</legend>
-        <div className={styles.gallery}>
-          {invitationDesigns.map((design) => {
-            const cover = presenceCover(design.cover);
-            const selected = !theme.coverPhotoId && theme.cover === design.cover && theme.preset === design.preset &&
-              theme.accent === design.accent && theme.typography === design.typography &&
-              theme.layout === design.layout && theme.alignment === design.alignment;
-            return (
-              <button key={design.name} type="button" aria-pressed={selected} onClick={() => onChange(applyDesign(theme, design))}>
-                <span className={styles.thumb}>
-                  {cover.image ? <Image src={cover.image} alt="" fill sizes="160px" /> : <i aria-hidden="true">Aa</i>}
-                  {selected && <Check aria-hidden="true" />}
+    <details className="mt-4 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
+      <summary className="cursor-pointer font-bold">Aparência e automações</summary>
+      <form
+        className="mt-4 grid gap-3 md:grid-cols-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          void onSave({
+            theme: {
+              preset: data.get("preset"),
+              cover: data.get("cover"),
+              accent: data.get("accent"),
+              welcomeTitle: String(data.get("welcomeTitle") ?? "").trim() || null,
+            },
+            reminderAt: optionalDate(data.get("reminderAt")),
+            retentionUntil: optionalDate(data.get("retentionUntil")),
+          });
+        }}
+      >
+        <div className="md:col-span-2 flex items-center gap-2 text-sm font-bold">
+          <Palette className="size-4 text-[color:var(--app-action-blue)]" aria-hidden="true" /> Visual do convite
+        </div>
+        <label className="text-sm font-semibold">
+          Estilo
+          <select name="preset" defaultValue={detail.theme.preset} className={field}>
+            {presetOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </label>
+        <fieldset className="md:col-span-2">
+          <legend className="text-sm font-semibold">Capa</legend>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {presenceCoverOptions.map((option) => (
+              <label
+                key={option.value}
+                className="group cursor-pointer overflow-hidden rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] has-[:checked]:border-[color:var(--app-action-blue)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--app-action-blue)]"
+              >
+                <input
+                  className="sr-only"
+                  type="radio"
+                  name="cover"
+                  value={option.value}
+                  defaultChecked={detail.theme.cover === option.value}
+                />
+                <span className="relative block aspect-[3/2] overflow-hidden bg-[color:var(--app-surface)]">
+                  {option.image ? (
+                    <Image
+                      src={option.image}
+                      alt=""
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      className="object-cover transition-transform duration-200 group-hover:scale-[1.02] motion-reduce:transition-none"
+                    />
+                  ) : (
+                    <span className="grid size-full place-items-center text-sm text-[color:var(--app-muted)]">Sem imagem</span>
+                  )}
                 </span>
-                {design.name}
-              </button>
-            );
-          })}
+                <span className="flex min-h-11 items-center justify-between gap-2 px-3 py-2 text-sm font-semibold">
+                  {option.label}
+                  <span className="size-3 rounded-full border border-[color:var(--app-border-strong)] group-has-[:checked]:border-4 group-has-[:checked]:border-[color:var(--app-action-blue)]" aria-hidden="true" />
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="md:col-span-2">
+          <legend className="text-sm font-semibold">Cor de destaque</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {accentOptions.map((option) => (
+              <label key={option.value} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] px-3 text-sm">
+                <input type="radio" name="accent" value={option.value} defaultChecked={detail.theme.accent === option.value} />
+                <span className="size-4 rounded-full border border-black/15" style={{ backgroundColor: option.color }} aria-hidden="true" />
+                {option.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <label className="text-sm font-semibold md:col-span-2">
+          Saudação
+          <input name="welcomeTitle" maxLength={80} defaultValue={detail.theme.welcomeTitle ?? ""} className={field} placeholder="Você é nosso convidado" />
+        </label>
+
+        <div className="md:col-span-2 mt-2 flex items-center gap-2 border-t border-[color:var(--app-border)] pt-4 text-sm font-bold">
+          <Bell className="size-4 text-[color:var(--app-action-green)]" aria-hidden="true" /> Lembrete e retenção
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>Cor de destaque</legend>
-        <div className={styles.colors}>
-          {(Object.keys(invitationAccents) as PresenceTheme["accent"][]).map((key) => (
-            <button type="button" key={key} aria-pressed={theme.accent === key}
-              onClick={() => onChange({ ...theme, accent: key })}>
-              <span style={{ backgroundColor: invitationAccents[key].color }}>{theme.accent === key && <Check aria-hidden="true" />}</span>
-              {invitationAccents[key].label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      <div className={styles.pairs}>
-        <label>Capa
-          <select value={theme.coverPhotoId ? "CUSTOM" : theme.cover}
-            onChange={(e) => onChange({ ...theme, cover: e.target.value as PresenceTheme["cover"],
-              coverPhotoId: undefined, focusX: undefined, focusY: undefined, zoom: undefined })}>
-            {theme.coverPhotoId && <option value="CUSTOM">Minha foto</option>}
-            {presenceCoverOptions.map((cover) => <option key={cover.value} value={cover.value}>{cover.label}</option>)}
-          </select>
+        <label className="text-sm font-semibold">
+          Enviar lembrete em
+          <input name="reminderAt" type="datetime-local" defaultValue={detail.reminderAt ? localDateInput(new Date(detail.reminderAt)) : ""} className={field} />
         </label>
-        <label>Fundo
-          <select value={theme.preset} onChange={(e) => onChange({ ...theme, preset: e.target.value as PresenceTheme["preset"] })}>
-            <option value="CELEBRATION">Pêssego</option><option value="ELEGANT">Marfim</option>
-            <option value="GARDEN">Sálvia</option><option value="NIGHT">Noite</option>
-          </select>
+        <label className="text-sm font-semibold">
+          Manter dados até
+          <input name="retentionUntil" type="datetime-local" defaultValue={detail.retentionUntil ? localDateInput(new Date(detail.retentionUntil)) : ""} className={field} />
         </label>
-        {(theme.coverPhotoId || theme.cover !== "NONE") && <label>Composição
-          <select value={theme.layout ?? "POSTER"} onChange={(e) => onChange({ ...theme, layout: e.target.value as PresenceTheme["layout"] })}>
-            <option value="POSTER">Sobre a foto</option><option value="POSTCARD">Cartão</option><option value="PORTRAIT">Arco</option>
-          </select>
-        </label>}
-        <label>Letra do título
-          <select value={theme.typography ?? "CLASSIC"} onChange={(e) => onChange({ ...theme, typography: e.target.value as PresenceTheme["typography"] })}>
-            <option value="CLASSIC">Clássica</option><option value="ITALIC">Itálica</option><option value="MODERN">Moderna</option>
-          </select>
-        </label>
-        <label>Alinhamento
-          <select value={theme.alignment ?? "LEFT"} onChange={(e) => onChange({ ...theme, alignment: e.target.value as PresenceTheme["alignment"] })}>
-            <option value="LEFT">À esquerda</option><option value="CENTER">Centralizado</option>
-          </select>
-        </label>
-      </div>
-    </>
+        <p className="md:col-span-2 text-xs text-[color:var(--app-muted)]">
+          O lembrete vai somente para respostas pendentes. A remoção automática ocorre apenas depois que o evento estiver arquivado.
+        </p>
+        <button type="submit" className={`${primary} md:col-span-2 md:justify-self-start`} disabled={busy}>
+          <Save className="size-4" aria-hidden="true" /> Salvar aparência e automações
+        </button>
+      </form>
+    </details>
   );
 }

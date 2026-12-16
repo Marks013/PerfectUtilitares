@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { formatCodigoJornada, invalidCodigoJornada, numericCodigoJornada } from "./code-format";
 import {
   normalizarHorarios,
   validarHorariosNormalizados,
@@ -7,7 +6,7 @@ import {
 
 export const codigoJornadaSchema = z
   .object({
-    codigo: z.string().trim().regex(numericCodigoJornada, invalidCodigoJornada),
+    codigo: z.string().trim().min(1).max(50),
     horariosOriginal: z.string().trim().min(1).max(80),
   })
   .transform((value, context) => {
@@ -24,7 +23,7 @@ export const codigoJornadaSchema = z
     }
 
     return {
-      codigo: formatCodigoJornada(value.codigo),
+      codigo: value.codigo,
       horariosOriginal: value.horariosOriginal,
       horariosNormalizado,
     };

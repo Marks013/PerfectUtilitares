@@ -10,7 +10,6 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
-import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import {
   codigoJornadaSchema,
   zodIssueDetails,
@@ -61,7 +60,7 @@ export async function GET(_request: Request, context: RouteContext) {
     return jsonError(404, "CODIGO_NOT_FOUND", "Código não encontrado");
   }
 
-  return NextResponse.json({ ...codigo, codigo: formatCodigoJornada(codigo.codigo) });
+  return NextResponse.json(codigo);
 }
 
 export function POST() {
@@ -119,26 +118,23 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.$transaction(async (tx) => {
-      const changed = await tx.codigoJornada.update({
-        where: { id },
-        data: {
-          ...parsed.data,
-          origem: "MANUAL",
-          linha: null,
-        },
-      });
+    const codigo = await prisma.codigoJornada.update({
+      where: { id },
+      data: {
+        ...parsed.data,
+        origem: "MANUAL",
+        linha: null,
+      },
+    });
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "UPDATE",
-          entity: "CodigoJornada",
-          entityId: changed.id,
-          metadata: parsed.data,
-        },
-      });
-      return changed;
+    await prisma.auditLog.create({
+      data: {
+        userId: guard.session.user.id,
+        action: "UPDATE",
+        entity: "CodigoJornada",
+        entityId: codigo.id,
+        metadata: parsed.data,
+      },
     });
 
     return NextResponse.json(codigo);
@@ -173,22 +169,19 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const codigo = await prisma.$transaction(async (tx) => {
-      const changed = await tx.codigoJornada.delete({ where: { id } });
+    const codigo = await prisma.codigoJornada.delete({ where: { id } });
 
-      await tx.auditLog.create({
-        data: {
-          userId: guard.session.user.id,
-          action: "DELETE",
-          entity: "CodigoJornada",
-          entityId: changed.id,
-          metadata: {
-            codigo: changed.codigo,
-            horariosNormalizado: changed.horariosNormalizado,
-          },
+    await prisma.auditLog.create({
+      data: {
+        userId: guard.session.user.id,
+        action: "DELETE",
+        entity: "CodigoJornada",
+        entityId: codigo.id,
+        metadata: {
+          codigo: codigo.codigo,
+          horariosNormalizado: codigo.horariosNormalizado,
         },
-      });
-      return changed;
+      },
     });
 
     return NextResponse.json({ id: codigo.id });

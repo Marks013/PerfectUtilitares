@@ -5,14 +5,6 @@ import {
 } from "@/lib/pdf/downloads";
 
 describe("pdf downloads", () => {
-  it("keeps accents and detects Windows or Unicode-equivalent ZIP collisions", () => {
-    const names = new Set<string>();
-    expect(uniqueDownloadName("Relatório.PDF", names)).toBe("Relatório.PDF");
-    expect(uniqueDownloadName("relatório-2.pdf", names)).toBe("relatório-2.pdf");
-    expect(uniqueDownloadName("RELATO\u0301RIO.pdf", names)).toBe("RELATÓRIO-3.pdf");
-    expect(uniqueDownloadName("pasta\\relatório.pdf", names)).toBe("relatório-4.pdf");
-  });
-
   it("creates an ASCII fallback and UTF-8 file name", () => {
     const header = createAttachmentHeader("Relatório final.pdf");
 

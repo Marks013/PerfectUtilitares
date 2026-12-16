@@ -8,7 +8,6 @@ import {
 } from "./compression-detection";
 import { PdfToolError, type PdfCompressionColorMode } from "./compression-types";
 import { bindPdfProcessAbort, throwIfPdfExecutionAborted } from "./execution-abort";
-import { pageUserUnit } from "./page-units";
 // PERFECT_PDF_FULL32_V2_2
 
 type PdfCompressionContentKind =
@@ -166,8 +165,7 @@ export function parsePdfImagesList(output: string): PdfImageRow[] {
   const rows: PdfImageRow[] = [];
   for (const line of output.split(/\r?\n/)) {
     const columns = line.trim().split(/\s+/);
-    // A mask belongs to its image. A stencil can be visible artwork on its own.
-    if (columns.length < 14 || columns[2] === "mask" || columns[2] === "smask") continue;
+    if (columns.length < 14) continue;
     const page = Number(columns[0]);
     const width = Number(columns[3]);
     const height = Number(columns[4]);
@@ -213,15 +211,14 @@ function normalizeEncoding(value: string): Exclude<PdfImageEncoding, null> {
   return "OTHER";
 }
 
-async function readSelectableText(sourceBytes: Buffer, pageNumbers: number[]) {
-  const bytes = new Uint8Array(sourceBytes);
+async function readSelectableText(inputPath: string, pageNumbers: number[]) {
+  const bytes = new Uint8Array(await readFile(inputPath));
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const loadingTask = pdfjs.getDocument(pdfJsServerDocumentOptions(bytes));
+  const document = await loadingTask.promise;
   const characterCounts: number[] = [];
   try {
-    const document = await loadingTask.promise;
     for (const pageNumber of pageNumbers) {
-      throwIfPdfExecutionAborted();
       const page = await document.getPage(pageNumber);
       try {
         const text = await page.getTextContent();
@@ -245,10 +242,9 @@ async function readSelectableText(sourceBytes: Buffer, pageNumbers: number[]) {
 
 export async function analyzePdfCompressionProfile(
   inputPath: string,
-  loaded?: { bytes: Buffer; document: PDFDocument },
 ): Promise<PdfCompressionProfile> {
-  const sourceBytes = loaded?.bytes ?? (await readFile(inputPath));
-  const source = loaded?.document ?? (await PDFDocument.load(sourceBytes, { updateMetadata: false }));
+  const sourceBytes = await readFile(inputPath);
+  const source = await PDFDocument.load(sourceBytes, { updateMetadata: false });
   const pageCount = source.getPageCount();
   if (!pageCount) {
     throw new PdfToolError("PDF_EMPTY", "O PDF não possui páginas para analisar.");
@@ -256,11 +252,12 @@ export async function analyzePdfCompressionProfile(
   const sampledPages = selectCompressionSamplePages(pageCount);
   const [imageList, textLayer] = await Promise.all([
     runCommand("pdfimages", ["-list", inputPath]),
-    readSelectableText(sourceBytes, sampledPages),
+    readSelectableText(inputPath, sampledPages),
   ]);
-  const rows = parsePdfImagesList(imageList).filter((row) => row.page <= pageCount);
+  const rows = parsePdfImagesList(imageList);
   const rowsByPage = new Map<number, PdfImageRow[]>();
   for (const row of rows) {
+    if (row.page > pageCount) continue;
     const pageRows = rowsByPage.get(row.page) ?? [];
     pageRows.push(row);
     rowsByPage.set(row.page, pageRows);
@@ -301,12 +298,7 @@ export async function analyzePdfCompressionProfile(
           : "SCANNED"
         : "MIXED";
   const relevantRows = dominantRows.length ? dominantRows : rows;
-  // pdfimages measures in page coordinates. Coverage uses the same coordinates,
-  // but the resolution target is expressed in physical inches.
-  const dpis = relevantRows.map((row) => {
-    const unit = pageUserUnit(source.getPage(row.page - 1));
-    return Math.min(row.xPpi, row.yPpi) / unit;
-  }).filter((dpi) => Number.isFinite(dpi) && dpi > 0);
+  const dpis = relevantRows.map((row) => Math.min(row.xPpi, row.yPpi));
   const sourceDpiValue = median(dpis);
   const roundedDpis = dpis.map((dpi) => Math.round(dpi));
   const weightedRows = relevantRows.map((row) => ({

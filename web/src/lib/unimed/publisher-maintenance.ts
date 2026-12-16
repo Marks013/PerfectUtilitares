@@ -1,6 +1,4 @@
 import type { Prisma } from "@/generated/prisma/client";
-import { createPayrollLoanMatcher, normalizedPayrollName } from "@/lib/unimed/payroll-loan-identity";
-import { UnimedPublishError } from "@/lib/unimed/publisher-support";
 
 export const CORE_IMPORT_SOURCES = [
   "BENEFICIARIES",
@@ -10,71 +8,68 @@ export const CORE_IMPORT_SOURCES = [
 
 export type CoreImportSource = (typeof CORE_IMPORT_SOURCES)[number];
 
-export async function detachPayrollLoans(
-  tx: Prisma.TransactionClient,
-  competencyId: string,
+function uniqueBy<T>(
+  items: T[],
+  key: (item: T) => string | null,
 ) {
-  const loans = await tx.unimedPayrollLoan.findMany({
-    where: { competencyId },
-    select: {
-      id: true,
-      sourceCpfNormalized: true,
-      sourceIdentityRecorded: true,
-      registration: true,
-      employeeName: true,
-      companyCnpj: true,
-      beneficiary: {
-        select: { sourceKey: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
-      },
-    },
-  });
-  if (loans.some((loan) => loan.beneficiary)) {
-    await tx.unimedPayrollLoan.updateMany({
-      where: { competencyId, beneficiaryId: { not: null } },
-      data: { beneficiaryId: null },
-    });
+  const grouped = new Map<string, T[]>();
+
+  for (const item of items) {
+    const value = key(item);
+    if (!value) continue;
+    grouped.set(value, [...(grouped.get(value) ?? []), item]);
   }
-  return loans;
+
+  return new Map(
+    [...grouped.entries()]
+      .filter(([, matches]) => matches.length === 1)
+      .map(([value, matches]) => [value, matches[0]]),
+  );
 }
 
 export async function relinkPayrollLoans(
   tx: Prisma.TransactionClient,
   competencyId: string,
-  loans: Awaited<ReturnType<typeof detachPayrollLoans>>,
 ) {
-  if (!loans.length) return;
-  const beneficiaries = await tx.unimedBeneficiary.findMany({
-    where: { competencyId, category: "HOLDER" },
-    select: { id: true, sourceKey: true, cpf: true, registration: true, fullName: true, companyCnpj: true },
-  });
-  const bySourceKey = new Map(beneficiaries.map((row) => [row.sourceKey, row]));
-  const match = createPayrollLoanMatcher(beneficiaries);
+  const [beneficiaries, loans] = await Promise.all([
+    tx.unimedBeneficiary.findMany({
+      where: { competencyId, category: "HOLDER" },
+      select: { id: true, cpf: true, registration: true },
+    }),
+    tx.unimedPayrollLoan.findMany({
+      where: { competencyId },
+      select: {
+        id: true,
+        cpfNormalized: true,
+        registration: true,
+      },
+    }),
+  ]);
+
+
+  const byCpf = uniqueBy(beneficiaries, (row) => row.cpf);
+  const byRegistration = uniqueBy(
+    beneficiaries,
+    (row) => row.registration,
+  );
+
   for (const loan of loans) {
-    if (!loan.sourceIdentityRecorded) {
-      // The former importer could store the same CPF whether supplied or inferred.
-      // Keep an existing link only if republication preserves the original holder.
-      const original = loan.beneficiary;
-      if (!original) continue;
-      const holder = bySourceKey.get(original.sourceKey);
-      if (!holder || holder.cpf !== original.cpf || holder.registration !== original.registration ||
-          holder.companyCnpj !== original.companyCnpj ||
-          normalizedPayrollName(holder.fullName) !== normalizedPayrollName(original.fullName)) {
-        throw new UnimedPublishError("IMPORT_REJECTED",
-          "A nova base altera um titular de consignado sem origem de CPF registrada. Confira o consignado desta competência antes de republicar.");
-      }
-      await tx.unimedPayrollLoan.update({
-        where: { id: loan.id },
-        data: { beneficiaryId: holder.id },
-      });
-      continue;
-    }
-    const linked = match({ ...loan, cpfNormalized: loan.sourceCpfNormalized });
+    const match = loan.cpfNormalized
+      ? byCpf.get(loan.cpfNormalized)
+      : loan.registration
+        ? byRegistration.get(loan.registration)
+        : undefined;
+
     await tx.unimedPayrollLoan.update({
       where: { id: loan.id },
       data: {
-        beneficiaryId: linked.beneficiary?.id ?? null,
-        matchMethod: linked.matchMethod,
-        cpfNormalized: linked.cpfNormalized,
+        beneficiaryId: match?.id ?? null,
+        matchMethod: match
+          ? loan.cpfNormalized
+            ? "CPF"
+            : "REGISTRATION"
+          : null,
+        cpfNormalized: loan.cpfNormalized ?? match?.cpf ?? null,
       },
     });
   }

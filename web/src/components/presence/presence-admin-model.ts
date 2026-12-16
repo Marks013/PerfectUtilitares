@@ -1,5 +1,3 @@
-import type { PresenceTheme } from "@/lib/presence/schema";
-
 export type PresenceStatus = "DRAFT" | "PUBLISHED" | "CLOSED" | "ARCHIVED";
 export type RsvpStatus = "PENDING" | "CONFIRMED" | "DECLINED";
 export type PresenceDeliveryStatus =
@@ -13,7 +11,18 @@ export type PresenceDeliveryStatus =
   | "SUPPRESSED"
   | "FAILED";
 
-export type { PresenceTheme };
+export type PresenceTheme = {
+  preset: "CELEBRATION" | "ELEGANT" | "GARDEN" | "NIGHT";
+  cover:
+    | "EVENT_TABLE"
+    | "WEDDING"
+    | "BIRTHDAY"
+    | "KITCHEN_TEA"
+    | "BABY_SHOWER"
+    | "NONE";
+  accent: "CORAL" | "BLUE" | "GREEN" | "GOLD";
+  welcomeTitle: string | null;
+};
 
 type PresenceDeliveryAdmin = {
   id: string;
@@ -146,8 +155,7 @@ export function slugifyPresence(value: string) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 80)
-    .replace(/-+$/, "");
+    .slice(0, 80);
 }
 
 export async function presenceApi<T>(url: string, init?: RequestInit): Promise<T> {
@@ -155,12 +163,15 @@ export async function presenceApi<T>(url: string, init?: RequestInit): Promise<T
     ...init,
     headers: init?.body ? { "Content-Type": "application/json", ...init.headers } : init?.headers,
     cache: "no-store",
-  }).catch(() => {
-    throw new Error("Falha de conexão. Verifique sua internet e tente novamente.");
   });
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { error?: { message?: string } | string } | null;
-    throw new Error(typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? "Não foi possível concluir a operação. Tente novamente.");
+    throw new Error(typeof payload?.error === "string" ? payload.error : payload?.error?.message ?? "Não foi possível concluir a operação.");
   }
   return (await response.json()) as T;
+}
+
+export function localDateInput(date: Date) {
+  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return shifted.toISOString().slice(0, 16);
 }

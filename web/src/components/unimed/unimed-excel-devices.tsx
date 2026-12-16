@@ -16,7 +16,6 @@ type Device = {
   id: string;
   label: string;
   tokenPrefix: string;
-  snapshotScope: "CALCULATION" | "FULL";
   expiresAt: string;
   revokedAt: string | null;
   lastUsedAt: string | null;
@@ -48,8 +47,6 @@ export function UnimedExcelDevices() {
   const [devices, setDevices] = useState<Device[]>([]);
   const [label, setLabel] = useState("Planilha de apoio");
   const [expiresInDays, setExpiresInDays] = useState(180);
-  const [canIssueFullScope, setCanIssueFullScope] = useState(false);
-  const [fullScope, setFullScope] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -65,12 +62,8 @@ export function UnimedExcelDevices() {
         credentials: "same-origin",
       });
       if (!response.ok) throw new Error(await responseMessage(response));
-      const body = (await response.json()) as {
-        devices: Device[];
-        canIssueFullScope: boolean;
-      };
+      const body = (await response.json()) as { devices: Device[] };
       setDevices(body.devices);
-      setCanIssueFullScope(body.canIssueFullScope);
     } catch (error) {
       setFeedback({
         tone: "error",
@@ -98,11 +91,7 @@ export function UnimedExcelDevices() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label,
-          expiresInDays,
-          snapshotScope: canIssueFullScope && fullScope ? "FULL" : "CALCULATION",
-        }),
+        body: JSON.stringify({ label, expiresInDays }),
       });
       if (!response.ok) throw new Error(await responseMessage(response));
       const body = (await response.json()) as { device: Device; token: string };
@@ -175,9 +164,9 @@ export function UnimedExcelDevices() {
               Planilha de apoio offline
             </h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-[color:var(--app-muted)]">
-              Novas autorizações baixam dados de cálculo sem CPF, RG, endereços
-              ou consignados. A autorização permite somente leitura e pode ser
-              revogada a qualquer momento.
+              Autorize uma cópia da planilha a baixar beneficiários, faturas,
+              endereços, preços e consignados. A autorização permite somente
+              leitura e pode ser revogada a qualquer momento.
             </p>
           </div>
         </div>
@@ -235,18 +224,6 @@ export function UnimedExcelDevices() {
           Autorizar planilha
         </button>
       </div>
-
-      {canIssueFullScope ? (
-        <label className="mt-4 flex items-start gap-2 text-sm text-[color:var(--app-fg)]">
-          <input
-            type="checkbox"
-            checked={fullScope}
-            onChange={(event) => setFullScope(event.target.checked)}
-            className="mt-1"
-          />
-          <span>Autorizar dados completos, incluindo documentos, endereços e consignados.</span>
-        </label>
-      ) : null}
 
       {feedback ? (
         <p
@@ -317,8 +294,7 @@ export function UnimedExcelDevices() {
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-[color:var(--app-muted)]">
-                    {device.snapshotScope === "FULL" ? "Dados completos" : "Dados de cálculo"}
-                    {" · "}{device.tokenPrefix} · validade até {dateTime(device.expiresAt)}
+                    {device.tokenPrefix} · validade até {dateTime(device.expiresAt)}
                   </p>
                 </div>
                 <p className="text-xs text-[color:var(--app-muted)]">

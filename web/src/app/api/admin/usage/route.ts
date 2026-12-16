@@ -1,10 +1,5 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  adminUserPageArgs,
-  adminUserPageResult,
-  adminUserPaginationSchema,
-} from "@/lib/admin-user-pagination";
 import { methodNotAllowed, requireAdmin } from "@/lib/api/security";
 import { prisma } from "@/lib/prisma";
 import {
@@ -40,21 +35,9 @@ export async function GET(request: Request) {
   }
 
   const period: UsagePeriod = parsed.data.period;
-  const pagination = adminUserPaginationSchema.safeParse({
-    q: url.searchParams.get("q") ?? undefined,
-    after: url.searchParams.get("after") ?? undefined,
-    before: url.searchParams.get("before") ?? undefined,
-  });
-  if (!pagination.success) {
-    return NextResponse.json(
-      { error: { code: "INVALID_PAGE", message: "Busca ou página inválida." } },
-      { status: 400 },
-    );
-  }
   const { start, end } = getUsagePeriodRange(period);
-  const { users, nextCursor, previousCursor } = adminUserPageResult(
-    await prisma.user.findMany({
-      ...adminUserPageArgs(pagination.data),
+  const [users, totals] = await Promise.all([
+    prisma.user.findMany({
       select: {
         id: true,
         name: true,
@@ -63,19 +46,14 @@ export async function GET(request: Request) {
         status: true,
         tenant: { select: { name: true } },
       },
+      orderBy: [{ status: "asc" }, { name: "asc" }],
     }),
-    pagination.data,
-  );
-  const totals = users.length
-    ? await prisma.userUsageDaily.groupBy({
-        by: ["userId", "module"],
-        where: {
-          userId: { in: users.map(({ id }) => id) },
-          date: { gte: start, lt: end },
-        },
-        _sum: { count: true, inputBytes: true, outputBytes: true },
-      })
-    : [];
+    prisma.userUsageDaily.groupBy({
+      by: ["userId", "module"],
+      where: { date: { gte: start, lt: end } },
+      _sum: { count: true, inputBytes: true, outputBytes: true },
+    }),
+  ]);
 
   const usageByUser = new Map<
     string,
@@ -106,8 +84,6 @@ export async function GET(request: Request) {
     period,
     start: start.toISOString().slice(0, 10),
     endExclusive: end.toISOString().slice(0, 10),
-    nextCursor,
-    previousCursor,
     users: users.map((user) => {
       const usage = usageByUser.get(user.id) ?? {
         total: 0,
@@ -124,7 +100,7 @@ export async function GET(request: Request) {
         outputBytes: usage.outputBytes.toString(),
       };
     }),
-  }, { headers: { "Cache-Control": "private, no-store" } });
+  });
 }
 
 export function POST() {

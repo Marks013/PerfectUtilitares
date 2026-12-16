@@ -2,35 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   allocateInitialCatalog,
   appendCatalogEntries,
-  fitsTurnoWorkBlockLimit,
-  hasTurnoMinimumMealInterval,
   markingsFromShift,
   renderTurnoTxt,
   type TurnoTxtRow,
-  turnoClockWorkMinutes,
 } from "./domain";
 
 describe("turn catalog domain", () => {
-  it("validates the reduced 04:00 and 05:50 journeys without inventing a lunch break", () => {
-    expect(hasTurnoMinimumMealInterval(["08:00", "12:00", "00:00", "00:00"])).toBe(true);
-    expect(hasTurnoMinimumMealInterval(["08:00", "12:01", "00:00", "00:00"])).toBe(false);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:05"])).toBe(true);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:14", "14:04"])).toBe(false);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:16", "14:06"])).toBe(false);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:15"])).toBe(true);
-    expect(hasTurnoMinimumMealInterval(["08:00", "11:00", "11:15", "14:16"])).toBe(false);
-  });
-
-  it("keeps separate caps for the two periods and totals the actual work", () => {
-    const afternoonFive = ["07:36", "11:00", "12:00", "17:00"] as const;
-    expect(turnoClockWorkMinutes(afternoonFive)).toEqual([204, 300]);
-    expect(fitsTurnoWorkBlockLimit(afternoonFive)).toBe(true);
-    expect(fitsTurnoWorkBlockLimit(["07:00", "12:00", "13:00", "16:24"])).toBe(true);
-    expect(fitsTurnoWorkBlockLimit(["07:36", "10:59", "11:59", "17:00"])).toBe(false);
-    expect(fitsTurnoWorkBlockLimit(["07:00", "12:01", "13:01", "16:24"])).toBe(false);
-    expect(fitsTurnoWorkBlockLimit(["08:00", "12:00", "12:00", "16:00"])).toBe(false);
-  });
-
   it("extracts one or two ordinary work periods without changing the four-mark key", () => {
     expect(markingsFromShift({ segments: [
       { start: 480, end: 720, kind: "WORK" },
@@ -115,7 +92,7 @@ describe("turn catalog domain", () => {
     ];
     const decode = (format: Parameters<typeof renderTurnoTxt>[0]) => new TextDecoder().decode(renderTurnoTxt(format, rows));
     expect(decode("CADASTRO")).toBe("1500;07:36 11:30 13:30 18:00;07:36;11:30;13:30;18:00\r\n1510;09:00 13:00 14:00 18:00;09:00;13:00;14:00;18:00\r\n");
-    expect(decode("VINCULOS")).toBe("0007;1500\r\n7;1500\r\n0007;1510\r\n");
+    expect(decode("VINCULOS")).toBe("0007;1500\r\n0007;1510\r\n7;1500\r\n");
     expect(renderTurnoTxt("VINCULOS", [{ ...rows[0], registration: "000;7" }])).toHaveLength(0);
     expect(renderTurnoTxt("CADASTRO", rows).slice(0, 3)).not.toEqual([0xef, 0xbb, 0xbf]);
   });

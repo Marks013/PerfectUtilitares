@@ -1,13 +1,11 @@
 import { Activity, BarChart3, Gauge, SearchCheck } from "lucide-react";
 import type { SearchConsoleSnapshot } from "@/lib/seo/search-console";
 import type { VitalSummary } from "@/lib/seo/web-vitals";
-import styles from "./portal-admin.module.css";
 
 type WebVitalsSnapshot = {
   days: number;
   metrics: VitalSummary[];
   totalSamples: number;
-  truncated: boolean;
   routes: Array<{ path: string; count: number }>;
 };
 
@@ -61,17 +59,20 @@ export function SeoMonitoringDashboard({
   const summary = search.current;
 
   return (
-    <div className={styles.workspace}>
-      <header className={styles.header}>
-        <h1>Desempenho no Google</h1>
-        <p>
+    <div className="space-y-7">
+      <header>
+        <p className="app-kicker">Visibilidade e experiência</p>
+        <h1 className="mt-2 text-2xl font-black text-[color:var(--app-fg)] sm:text-3xl">
+          Desempenho no Google
+        </h1>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-[color:var(--app-muted)]">
           Acompanhe como as páginas aparecem nas pesquisas e como elas se comportam
           nos dispositivos reais dos visitantes.
         </p>
       </header>
 
       {!search.configured ? (
-        <section className={`${styles.panel} p-5`}>
+        <section className="app-panel p-5">
           <SearchCheck className="size-5 text-[color:var(--app-gold)]" aria-hidden="true" />
           <h2 className="mt-3 text-base font-extrabold text-[color:var(--app-fg)]">
             Search Console aguardando conexão
@@ -103,14 +104,14 @@ export function SeoMonitoringDashboard({
                 </p>
               ) : null}
             </div>
-            <div className={styles.metrics}>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {[
                 ["Cliques", formatNumber(summary?.clicks), BarChart3],
                 ["Impressões", formatNumber(summary?.impressions), SearchCheck],
                 ["CTR médio", formatPercent(summary?.ctr), Gauge],
                 ["Posição média", formatPosition(summary?.position), Activity],
               ].map(([label, value, Icon]) => (
-                <article key={String(label)} className={styles.metric}>
+                <article key={String(label)} className="app-panel p-4">
                   <Icon className="size-4 text-[color:var(--app-teal)]" aria-hidden="true" />
                   <p className="mt-3 text-xs font-semibold text-[color:var(--app-muted)]">{String(label)}</p>
                   <p className="mt-1 text-2xl font-black text-[color:var(--app-fg)]">{String(value)}</p>
@@ -119,12 +120,12 @@ export function SeoMonitoringDashboard({
             </div>
           </section>
 
-          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+          <div className="grid gap-5 xl:grid-cols-2">
             <SearchTable title="Consultas mais frequentes" rows={search.queries} kind="query" />
             <SearchTable title="Páginas com mais impressões" rows={search.pages} kind="page" />
           </div>
 
-          <section className={styles.panel}>
+          <section className="app-panel overflow-hidden">
             <div className="border-b border-[color:var(--app-border)] p-4">
               <h2 className="text-base font-extrabold text-[color:var(--app-fg)]">Indexação principal</h2>
             </div>
@@ -154,16 +155,11 @@ export function SeoMonitoringDashboard({
             <p className="mt-1 text-xs text-[color:var(--app-muted)]">
               Percentil 75 dos últimos {vitals.days} dias · {formatNumber(vitals.totalSamples)} amostras
             </p>
-            {vitals.truncated ? (
-              <p className="mt-1 text-xs text-[color:var(--app-muted)]">
-                Limite atingido. Os números usam apenas as {formatNumber(vitals.totalSamples)} amostras mais recentes do período.
-              </p>
-            ) : null}
           </div>
         </div>
-        <div className={styles.metrics}>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {vitals.metrics.map((metric) => (
-            <article key={metric.metric} className={styles.metric}>
+            <article key={metric.metric} className="app-panel p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-black text-[color:var(--app-teal)]">{metric.metric}</span>
                 <span className={`vital-rating vital-rating-${metric.rating}`}>
@@ -194,7 +190,7 @@ function SearchTable({
   kind: "query" | "page";
 }) {
   return (
-    <section className={styles.panel}>
+    <section className="app-panel overflow-hidden">
       <h2 className="border-b border-[color:var(--app-border)] p-4 text-base font-extrabold text-[color:var(--app-fg)]">
         {title}
       </h2>
@@ -206,9 +202,9 @@ function SearchTable({
             const rawLabel = row.keys?.[0] ?? "Sem identificação";
             const label = kind === "page" ? new URL(rawLabel).pathname : rawLabel;
             return (
-              <div key={rawLabel} className={styles.searchRow}>
-                <p className="min-w-0 text-sm font-semibold text-[color:var(--app-fg)]">{label}</p>
-                <p className="text-xs text-[color:var(--app-muted)] sm:text-right">
+              <div key={rawLabel} className="grid grid-cols-[1fr_auto] gap-3 p-4">
+                <p className="min-w-0 truncate text-sm font-semibold text-[color:var(--app-fg)]">{label}</p>
+                <p className="text-right text-xs text-[color:var(--app-muted)]">
                   {formatNumber(row.clicks)} cliques · {formatNumber(row.impressions)} impressões
                 </p>
               </div>

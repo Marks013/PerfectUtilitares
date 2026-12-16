@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
-import { coverageBasis, matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, retainCoverageReference } from "./automatic-coverage";
+import { coverageBasis, matchesCoverageBasis, proposeAutomaticCoverage, retainCoverageReference } from "./automatic-coverage";
 import { dateRange } from "./dates";
 import { validateEscala } from "./validation";
 import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
@@ -87,16 +87,6 @@ describe("versioned calendar and effective manual coverage references", () => {
     expect(estimatedMinutes(proposeAutomaticCoverage(input))).toBe(14 * 5 * 480);
     input.policy.paidHolidayDates = ["2026-12-25"]; input.policy.holidayDates = [];
     expect(estimatedMinutes(proposeAutomaticCoverage(input))).toBe(14 * 5 * 480);
-  });
-  it.each(["2026-12-23", "2026-12-27"])("reduces presence opportunities for additional closure %s without marking it as official", localClosure => {
-    const input = christmasFixture();
-    input.policy.closedDates = [localClosure];
-    input.policy.holidayDates = [localClosure];
-    input.policy.paidHolidayDates = [];
-    const result = proposeAutomaticCoverage(input);
-    expect(estimatedMinutes(result)).toBe(14 * 4 * 480);
-    expect(result.demands.some(demand => demand.date === localClosure)).toBe(false);
-    expect(result.policy.paidHolidayDates).toEqual([]);
   });
   it("keeps partial employment and AF bounded by actual availability, without imposing full-week equality", () => {
     const input = christmasFixture(1); input.employees[0].activeFrom = "2026-12-23"; input.employees[0].activeUntil = "2026-12-26";
@@ -185,52 +175,6 @@ describe("versioned calendar and effective manual coverage references", () => {
 });
 
 describe("automatic provisional coverage", () => {
-  it("refreshes estimates only in the imported date range and preserves the roster and confirmed minima", () => {
-    const input = fixture(8);
-    Object.assign(input, { startDate: "2026-12-01", endDate: "2026-12-31", visibleMonth: "2026-12",
-      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
-    input.policy.closedDates = ["2026-12-25"];
-    input.policy.coverageReview = "CONFIRMED";
-    input.assignments = [{ employeeId: "e0", date: "2026-12-14", kind: "WORK", shiftId: "day" }];
-    const minimum = { id: "confirmed", date: "2026-12-14", sector: "Loja", start: 480, end: 540, minimum: 2 };
-    const administrative = { ...minimum, id: "auto-2026-12-14-0-480", sector: "Afastados" };
-    input.demands = [minimum, administrative];
-
-    const result = refreshInformationalCoverage(input);
-    const estimates = result.demands.filter(demand => demand.estimated === true);
-    expect(estimates.length).toBeGreaterThan(0);
-    expect(estimates.every(demand => input.scheduleWorkbookDates?.includes(demand.date) && demand.date !== "2026-12-25")).toBe(true);
-    expect(result.demands.filter(demand => demand.estimated !== true)).toEqual([minimum, administrative]);
-    expect(new Set(result.demands.map(demand => demand.id)).size).toBe(result.demands.length);
-    expect(result.assignments).toBe(input.assignments);
-    expect(result.policy).toBe(input.policy);
-    expect(refreshInformationalCoverage(result)).toBe(result);
-
-    const stale = { ...result, coverageBasis: "coverage-v3:0000000000000000" };
-    expect(matchesCoverageBasis(stale)).toBe(false);
-    const recalculated = refreshInformationalCoverage(stale);
-    expect(recalculated.coverageBasis).toBe(result.coverageBasis);
-    expect(recalculated.demands).toEqual(result.demands);
-    expect(recalculated.assignments).toBe(stale.assignments);
-
-    const edited = { ...result, assignments: [...result.assignments, { employeeId: "e1", date: "2026-12-14", kind: "ABSENCE" as const }] };
-    const refreshed = refreshInformationalCoverage(edited);
-    expect(refreshed.coverageBasis).not.toBe(result.coverageBasis);
-    expect(refreshed.assignments).toBe(edited.assignments);
-    expect(refreshed.demands.filter(demand => demand.estimated !== true)).toEqual([minimum, administrative]);
-  });
-
-  it("allows the saved roster to keep only its confirmed minima when estimates exceed capacity", () => {
-    const input = fixture();
-    delete input.visibleMonth;
-    input.assignments = [{ employeeId: "e0", date: input.startDate, kind: "WORK", shiftId: "day" }];
-    input.demands = Array.from({ length: 12_000 }, (_, index) => ({
-      id: `d${index}`, date: input.startDate, sector: "Outro setor", start: 480, end: 600, minimum: 1,
-    }));
-    expect(refreshInformationalCoverage(input)).toBe(input);
-    expect(proposeAutomaticCoverage(input).demands).toEqual(input.demands);
-  });
-
   it("keeps rounding dates stable when only the sector or role label changes", () => {
     const input = fixture(2); input.endDate = "2026-11-29";
     const baseline = proposeAutomaticCoverage(input).demands.map(({ sector: _sector, role: _role, ...demand }) => demand);
@@ -390,22 +334,6 @@ describe("Sunday-aware estimated staffing budgets", () => {
 
 
 describe("Sunday reference provenance", () => {
-  it("uses preserved 6×1 work to estimate the first Sunday under the new rule", () => {
-    const input = fixture(2);
-    Object.assign(input, { branchCode: "08", startDate: "2026-12-01", endDate: "2026-12-31", visibleMonth: "2026-12",
-      planningWeekStartsOn: "SUNDAY", scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
-    for (const person of input.employees) person.sex = "F";
-    input.assignments = input.employees.map(person => ({
-      employeeId: person.id, date: "2026-12-06", kind: "WORK", shiftId: "day", locked: false,
-    }));
-    const sunday = (value: EscalaInput) => proposeAutomaticCoverage(value).demands.filter(row => row.date === "2026-12-13");
-    const protectedEstimates = sunday(input);
-    expect(protectedEstimates.length).toBeGreaterThan(0);
-    expect(protectedEstimates.every(row => row.minimum === 0)).toBe(true);
-    for (const person of input.employees) person.sex = "M";
-    expect(sunday(input).some(row => row.minimum > 0)).toBe(true);
-  });
-
   it("uses an explicit two-Sunday rotation only where that individual rule was informed", () => {
     const input = fixture(3); input.employees.forEach(person => { person.sundayRestRule = "COMMERCE"; person.maxConsecutiveSundays = 2; });
     const estimated = proposeAutomaticCoverage(input);

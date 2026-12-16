@@ -4,15 +4,13 @@ import { readSheet } from "read-excel-file/node";
 import { validateXlsxArchive } from "@/lib/spreadsheets/xlsx-security";
 import { EscalaError } from "./errors";
 import type { EscalaEmployee, EscalaShift, WeeklyHours } from "./types";
-import { discoverFpre136Branches, isFpre136Text, isFpre136Rows, previewFpre136Rows } from "./fpre136";
+import { isFpre136Text, isFpre136Rows, previewFpre136Rows } from "./fpre136";
 import type { ImportSyncMissingRegistration } from "./import-sync-contracts";
 
 export const ESCALA_IMPORT_TEMPLATE = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos\r\n0001;Nome completo;Reposição;Repositor;42;08:00-12:00 / 13:00-17:24;2020-01-01;\r\n";
-const headers = ["matricula", "nome", "setor", "cargo", "cargasemanal", "horarios"];
+const headers = ["matricula", "nome", "setor", "cargo", "cargasemanal", "horarios", "admissao"];
 export type ImportOptions = { startDate: string; defaultWeeklyHours: WeeklyHours; branchCode?: string;
   registrationCorrections?: ReadonlyMap<number, string>; sourceLines?: readonly number[];
-  allowMissingEmployeeDetails?: boolean;
-  fpre136WorkforceEmployeeLimit?: number;
   onLayoutRecognized?: (layout: "ESCALA_TEMPLATE" | "FPRE136") => void };
 export type EscalaImportPreview = { employees: EscalaEmployee[]; shifts: EscalaShift[]; issues: { line: number; message: string; rejected?: true }[]; totalRows: number;
   replacement?: { rejectedRows: number; invalidIdentityRows: number; fieldsById: Record<string, string[]>;
@@ -21,10 +19,9 @@ export type EscalaImportPreview = { employees: EscalaEmployee[]; shifts: EscalaS
   report?: { format: "FPRE136"; branchCode: string; branchName: string; sourceEmployees: number; otherBranchesExcluded: number; missingSchedule: number } };
 
 function normalized(value: unknown) { return String(value ?? "").trim().normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/\s/g, ""); }
-function bounded(value: unknown, max: number, field: string) {
+function bounded(value: unknown, max: number) {
   const text = String(value ?? "").trim();
-  if (text.length > max) throw new Error(`${field}: use até ${max} caracteres.`);
-  if ([...text].some((character) => character.charCodeAt(0) < 32 && ![9, 10, 13].includes(character.charCodeAt(0)))) throw new Error(`${field}: remova os caracteres invisíveis ou digite o valor novamente.`);
+  if (text.length > max || [...text].some((character) => character.charCodeAt(0) < 32 && ![9, 10, 13].includes(character.charCodeAt(0)))) throw new Error("Há um texto inválido ou excessivamente longo.");
   return text;
 }
 
@@ -57,20 +54,17 @@ function parseShift(value: string): EscalaShift {
 export function previewEscalaRows(rows: unknown[][], options: ImportOptions): EscalaImportPreview {
   if (isFpre136Rows(rows)) { options.onLayoutRecognized?.("FPRE136"); return previewFpre136Rows(rows, options, parseShift); }
   if (rows.length > 251) throw new EscalaError(400, "ESCALA_IMPORT_LIMIT", "A importação aceita até 250 colaboradores por proposta.");
-  const columns = rows[0]?.map(normalized) ?? [];
-  const admissionColumn = columns.indexOf("admissao");
-  if (headers.some((header, index) => columns[index] !== header) || (!options.allowMissingEmployeeDetails && admissionColumn < 0)) {
-    throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "As colunas não correspondem ao modelo de equipe. Baixe o modelo de Escalas ou exporte o relatório completo FPRE136 em CSV.");
+  if (headers.some((header, index) => normalized(rows[0]?.[index]) !== header)) {
+    throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "Use o modelo de Escalas com as colunas Matricula, Nome, Setor, Cargo, CargaSemanal, Horarios e Admissao. Relatórios de folha não contêm todos os dados necessários.");
   }
   options.onLayoutRecognized?.("ESCALA_TEMPLATE");
-  if (rows.length < 2) throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "A planilha só tem os títulos das colunas. Preencha os colaboradores abaixo e envie novamente.");
+  if (rows.length < 2) throw new EscalaError(400, "ESCALA_IMPORT_LAYOUT", "O modelo contém apenas o cabeçalho, sem colaboradores.");
   const result: EscalaImportPreview = { employees: [], shifts: [], issues: [], totalRows: rows.length - 1,
     replacement: { rejectedRows: 0, invalidIdentityRows: 0, fieldsById: {} } };
   const missingRegistrations: ImportSyncMissingRegistration[] = [];
   const lineAt = (index: number) => options.sourceLines?.[index] ?? index + 1;
   const registrationAt = (row: unknown[], line: number) => String(row[0] ?? "").trim() || options.registrationCorrections?.get(line) || "";
   const data = rows.slice(1);
-  const sexColumn = columns.indexOf("sexo"), sundayRuleColumn = columns.indexOf("regradomingos");
   // Fail closed for every occurrence of a repeated registration. Otherwise the
   // first row could remain importable even though later duplicates are warned about.
   const registrationCounts = new Map<string, number>();
@@ -84,38 +78,34 @@ export function previewEscalaRows(rows: unknown[][], options: ImportOptions): Es
     if (row.every((cell) => cell === null || cell === undefined || String(cell).trim() === "")) return;
     const line = lineAt(index + 1);
     try {
-      const name = bounded(row[1], 160, "Nome"), sector = bounded(row[2], 120, "Setor"), role = bounded(row[3], 120, "Cargo");
-      const sourceRegistration = bounded(row[0], 60, "Matrícula");
+      const name = bounded(row[1], 160), sector = bounded(row[2], 120), role = bounded(row[3], 120);
+      const sourceRegistration = bounded(row[0], 60);
       const supplied = !sourceRegistration && options.registrationCorrections && name && sector && role;
-      const registration = bounded(registrationAt(row, line), 60, "Matrícula");
+      const registration = bounded(registrationAt(row, line), 60);
       if (supplied) {
         missingRegistrations.push({ line, name, sector, role, resolved: Boolean(registration) });
         if (!registration) return;
       } else if (typeof row[0] !== "string" && result.replacement) result.replacement.invalidIdentityRows++;
-      const missing = [!registration && "matrícula", !name && "nome", !sector && "setor", !role && "cargo"].filter(Boolean);
-      if (missing.length) throw new Error(`Preencha: ${missing.join(", ")}.`);
-      if ((registrationCounts.get(registration) ?? 0) > 1) throw new Error("Matrícula duplicada. Confira a matrícula oficial e deixe uma linha por pessoa.");
-      const hoursText = bounded(row[4], 10, "Carga semanal");
+      if (!registration || !name || !sector || !role) throw new Error("Matrícula, nome, setor e cargo são obrigatórios; nenhuma classificação será inferida.");
+      if ((registrationCounts.get(registration) ?? 0) > 1) throw new Error("Matrícula duplicada nesta prévia. Registros não foram unidos pelo nome.");
+      const hoursText = bounded(row[4], 10);
       const weeklyHours = hoursText === "" ? options.defaultWeeklyHours : Number(hoursText);
       if (![40, 42, 44].includes(weeklyHours)) throw new Error("Carga semanal deve ser 40, 42 ou 44 horas.");
-      const shift = parseShift(bounded(row[5], 180, "Horários"));
-      const admissionValue = row[admissionColumn];
-      const admission = admissionValue instanceof Date ? admissionValue.toISOString().slice(0, 10) : bounded(admissionValue, 10, "Admissão");
+      const shift = parseShift(bounded(row[5], 180));
+      const admission = row[6] instanceof Date ? row[6].toISOString().slice(0, 10) : bounded(row[6], 10);
       const parsedAdmission = new Date(`${admission}T00:00:00Z`);
-      if ((admission || !options.allowMissingEmployeeDetails) && (!/^(19|20)\d{2}-\d{2}-\d{2}$/.test(admission) || Number.isNaN(parsedAdmission.valueOf()) || parsedAdmission.toISOString().slice(0, 10) !== admission)) {
-        throw new Error("Informe a data real de admissão, como 2020-01-31 (ano-mês-dia).");
+      if (!/^(19|20)\d{2}-\d{2}-\d{2}$/.test(admission) || Number.isNaN(parsedAdmission.valueOf()) || parsedAdmission.toISOString().slice(0, 10) !== admission) {
+        throw new Error("Informe a data real de admissão no formato AAAA-MM-DD. O início da escala não será tratado como contratação.");
       }
-      const sex = sexColumn >= 0 ? bounded(row[sexColumn], 1, "Sexo").toUpperCase() : "";
-      if (sex && sex !== "M" && sex !== "F") throw new Error("Informe M ou F na coluna Sexo.");
       const id = `imp-${createHash("sha256").update(registration).digest("hex").slice(0, 24)}`;
-      const sundayRule = sundayRuleColumn >= 0 ? bounded(row[sundayRuleColumn], 30, "Regra de domingos").toUpperCase() : "";
+      const sundayRule = normalized(rows[0]?.[7]) === "regradomingos" ? bounded(row[7], 30).toUpperCase() : "";
       if (sundayRule && !["UNREVIEWED", "CLT_386", "COMMERCE"].includes(sundayRule)) throw new Error("RegraDomingos deve ser CLT_386 (quinzenal), COMMERCE (três semanas) ou UNREVIEWED. O enquadramento não será inferido pelo nome.");
       result.employees.push({ id, registration, name, sector, role, weeklyHours: weeklyHours as WeeklyHours, weeklyHoursMode: hoursText === "" ? "BRANCH" : "INDIVIDUAL", shiftIds: [shift.id],
-        activeFrom: admission, ...(sex === "M" || sex === "F" ? { sex } : {}), offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: sundayRule === "COMMERCE" ? 2 : 1,
+        activeFrom: admission, offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: sundayRule === "COMMERCE" ? 2 : 1,
         sundayRestRule: sundayRule === "COMMERCE" ? "COMMERCE" : sundayRule === "CLT_386" ? "CLT_386" : "UNREVIEWED",
         preferredOffDays: [], historyKnown: false, history: [] });
       shifts.set(shift.id, shift);
-      if (result.replacement) result.replacement.fieldsById[id] = ["name", "sector", "role", "shiftIds", "scheduleMode", ...(admission ? ["activeFrom"] : []), ...(sex ? ["sex"] : []),
+      if (result.replacement) result.replacement.fieldsById[id] = ["name", "sector", "role", "shiftIds", "scheduleMode", "activeFrom",
         ...(hoursText ? ["weeklyHours", "weeklyHoursMode"] : []), ...(sundayRule ? ["sundayRestRule", "maxConsecutiveSundays"] : [])];
     } catch (error) {
       if (result.replacement) result.replacement.rejectedRows++;
@@ -148,41 +138,26 @@ function csvSourceLines(text: string, recordEnds: number[]) {
   });
 }
 
-function readEscalaCsv(buffer: Buffer, fpre136Only = false) {
-  let text: string;
-  try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
-  catch (error) {
-    text = new TextDecoder("windows-1252").decode(buffer);
-    if (!fpre136Only && !isFpre136Text(text)) throw error;
-  }
-  text = text.replace(/^\uFEFF/, "");
-  const report = isFpre136Text(text);
-  if (fpre136Only && !report) {
-    throw new EscalaError(422, "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", "Envie o relatório completo FPRE136 em CSV.");
-  }
-  const first = text.split(/\r?\n/, 1)[0];
-  const recordEnds: number[] = [];
-  const rows: unknown[][] = parse(text, { delimiter: report ? "," : first.includes(";") ? ";" : ",", bom: true, skip_empty_lines: true,
-    max_record_size: 8192, relax_column_count: report, on_record: (record, info) => { recordEnds.push(info.bytes); return record; } });
-  return { rows, sourceLines: csvSourceLines(text, recordEnds) };
-}
-
-/** Reuse the same parsed records only in this request, retaining physical file line numbers. */
-export function readFpre136WorkforceSource(buffer: Buffer) {
-  const { rows, sourceLines } = readEscalaCsv(buffer, true);
-  const scope = discoverFpre136Branches(rows);
-  return { ...scope, previewBranches: (options: Omit<ImportOptions, "branchCode" | "sourceLines">) =>
-    scope.branchCodes.map(branchCode => previewEscalaRows(rows, { ...options, branchCode, sourceLines })) };
-}
-
 export async function previewEscalaImport(buffer: Buffer, extension: "csv" | "xlsx", options: ImportOptions) {
-  if (extension === "csv") {
-    const { rows, sourceLines } = readEscalaCsv(buffer);
-    return previewEscalaRows(rows, { ...options, sourceLines });
-  }
-  validateXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
   let rows: unknown[][];
-  try { rows = await readSheet(buffer); }
-  catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler a planilha. Abra o arquivo, salve uma nova cópia em XLSX e envie novamente."); }
+  if (extension === "xlsx") {
+    validateXlsxArchive(buffer, { strict: true, maxEntryUncompressedBytes: 4 * 1024 * 1024, maxTotalUncompressedBytes: 16 * 1024 * 1024 });
+    try { rows = await readSheet(buffer); }
+    catch { throw new EscalaError(400, "ESCALA_IMPORT_XLSX", "Não foi possível ler este XLSX. Exporte o relatório FPRE136 como CSV e envie o arquivo completo."); }
+  } else {
+    let text: string;
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
+    catch (error) {
+      text = new TextDecoder("windows-1252").decode(buffer);
+      if (!isFpre136Text(text)) throw error;
+    }
+    text = text.replace(/^\uFEFF/, "");
+    const report = isFpre136Text(text);
+    const first = text.split(/\r?\n/, 1)[0];
+    const recordEnds: number[] = [];
+    rows = parse(text, { delimiter: report ? "," : first.includes(";") ? ";" : ",", bom: true, skip_empty_lines: true, max_record_size: 8192,
+      relax_column_count: report, on_record: (record, info) => { recordEnds.push(info.bytes); return record; } });
+    return previewEscalaRows(rows, { ...options, sourceLines: csvSourceLines(text, recordEnds) });
+  }
   return previewEscalaRows(rows, options);
 }

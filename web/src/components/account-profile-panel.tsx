@@ -3,11 +3,9 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { KeyRound, Save, UserRound } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
-import styles from "./account.module.css";
 
 const profileSchema = z.object({
   name: z
@@ -41,9 +39,6 @@ type ApiErrorBody = {
 };
 
 async function getErrorMessage(response: Response) {
-  if (response.status >= 500) {
-    return "Não foi possível atualizar sua conta agora. Tente novamente em instantes.";
-  }
   try {
     const data = (await response.json()) as ApiErrorBody;
     if (typeof data.error === "string") return data.error;
@@ -65,7 +60,6 @@ export function AccountProfilePanel({
   email: string;
   role: "ADMIN" | "OPERATOR";
 }) {
-  const router = useRouter();
   const profileForm = useForm<ProfileValues>({
     resolver: zodResolver(profileSchema),
     defaultValues: { name },
@@ -95,7 +89,7 @@ export function AccountProfilePanel({
     },
     onSuccess(data) {
       profileForm.reset({ name: data.name });
-      router.refresh();
+      window.location.reload();
     },
   });
 
@@ -120,20 +114,19 @@ export function AccountProfilePanel({
   });
 
   return (
-    <div className={styles.panels}>
+    <section className="grid gap-4 lg:grid-cols-[1fr_1fr]">
       <form
         onSubmit={profileForm.handleSubmit((values) =>
           profileMutation.mutate(values),
         )}
-        aria-labelledby="account-profile-title"
-        className={styles.panel}
+        className="app-radius-lg border app-border app-bg-card p-5 app-shadow"
       >
-        <div className={styles.panelHead}>
-          <span className={styles.icon}>
+        <div className="flex items-start gap-3">
+          <span className="grid size-11 place-items-center app-radius-lg app-bg-surface app-text">
             <UserRound className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="account-profile-title" className="text-base font-semibold app-text">Perfil</h2>
+            <h2 className="text-base font-semibold app-text">Perfil</h2>
             <p className="mt-1 text-sm app-text-muted">{email}</p>
             <p className="mt-1 text-xs font-medium uppercase app-text-muted">
               {role === "ADMIN" ? "Administrador" : "Operador"}
@@ -141,29 +134,25 @@ export function AccountProfilePanel({
           </div>
         </div>
 
-        <label className={styles.field}>
+        <label className="mt-5 block text-sm font-medium app-text">
           Nome do usuário
           <input
             {...profileForm.register("name")}
-            autoComplete="name"
-            aria-invalid={Boolean(profileForm.formState.errors.name)}
-            aria-describedby={profileForm.formState.errors.name ? "account-name-error" : undefined}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           />
         </label>
         {profileForm.formState.errors.name ? (
-          <p id="account-name-error" role="alert" className="mt-1 text-sm app-text-danger">
+          <p className="mt-1 text-xs app-text-danger">
             {profileForm.formState.errors.name.message}
           </p>
         ) : null}
         {profileMutation.isError ? (
-          <p role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
-            {profileMutation.error instanceof TypeError
-              ? "Falha de conexão. Verifique sua internet e tente salvar o nome novamente."
-              : profileMutation.error.message}
+          <p className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            {profileMutation.error.message}
           </p>
         ) : null}
         {profileMutation.isSuccess ? (
-          <p role="status" className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
+          <p className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
             Nome atualizado.
           </p>
         ) : null}
@@ -171,7 +160,7 @@ export function AccountProfilePanel({
         <button
           type="submit"
           disabled={profileMutation.isPending}
-          className={styles.action}
+          className="mt-5 inline-flex items-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
         >
           <Save className="size-4" aria-hidden="true" />
           {profileMutation.isPending ? "Salvando..." : "Salvar nome"}
@@ -182,28 +171,28 @@ export function AccountProfilePanel({
         onSubmit={passwordForm.handleSubmit((values) =>
           passwordMutation.mutate(values),
         )}
-        aria-labelledby="account-password-title"
-        className={styles.panel}
+        className="app-radius-lg border app-border app-bg-card p-5 app-shadow"
       >
-        <div className={styles.panelHead}>
-          <span className={styles.icon}>
+        <div className="flex items-start gap-3">
+          <span className="grid size-11 place-items-center app-radius-lg app-bg-surface app-text">
             <KeyRound className="size-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 id="account-password-title" className="text-base font-semibold app-text">Senha</h2>
+            <h2 className="text-base font-semibold app-text">Senha</h2>
             <p className="mt-1 text-sm app-text-muted">
               Confirme sua senha atual antes de trocar.
             </p>
           </div>
         </div>
 
-        <label className={styles.field}>
+        <label className="mt-5 block text-sm font-medium app-text">
           Senha atual
           <input
             type="password"
             autoComplete="current-password"
             maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
             {...passwordForm.register("currentPassword")}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           />
         </label>
         {passwordForm.formState.errors.currentPassword ? (
@@ -212,13 +201,14 @@ export function AccountProfilePanel({
           </p>
         ) : null}
 
-        <label className={styles.field}>
+        <label className="mt-4 block text-sm font-medium app-text">
           Nova senha
           <input
             type="password"
             autoComplete="new-password"
             maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
             {...passwordForm.register("newPassword")}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           />
         </label>
         {passwordForm.formState.errors.newPassword ? (
@@ -227,13 +217,14 @@ export function AccountProfilePanel({
           </p>
         ) : null}
 
-        <label className={styles.field}>
+        <label className="mt-4 block text-sm font-medium app-text">
           Confirmar nova senha
           <input
             type="password"
             autoComplete="new-password"
             maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
             {...passwordForm.register("confirmPassword")}
+            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
           />
         </label>
         {passwordForm.formState.errors.confirmPassword ? (
@@ -243,14 +234,12 @@ export function AccountProfilePanel({
         ) : null}
 
         {passwordMutation.isError ? (
-          <p role="alert" className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
-            {passwordMutation.error instanceof TypeError
-              ? "Falha de conexão. Verifique sua internet e tente trocar a senha novamente."
-              : passwordMutation.error.message}
+          <p className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            {passwordMutation.error.message}
           </p>
         ) : null}
         {passwordMutation.isSuccess ? (
-          <p role="status" className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
+          <p className="mt-4 app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
             Senha atualizada.
           </p>
         ) : null}
@@ -258,12 +247,12 @@ export function AccountProfilePanel({
         <button
           type="submit"
           disabled={passwordMutation.isPending}
-          className={styles.action}
+          className="mt-5 inline-flex items-center gap-2 app-radius-md app-action-fill px-4 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
         >
           <KeyRound className="size-4" aria-hidden="true" />
           {passwordMutation.isPending ? "Atualizando..." : "Trocar senha"}
         </button>
       </form>
-    </div>
+    </section>
   );
 }

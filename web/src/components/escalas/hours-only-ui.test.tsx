@@ -1,12 +1,10 @@
 import { renderAsAdministrator as renderToStaticMarkup } from "./access-test-support";
-import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { GenerationModeOption, hasHourReferences } from "./generation-mode-option";
 import { HoursProposal } from "./hours-proposal";
 import { HoursReferencePreview } from "./hours-reference-preview";
-import { EmployeeEditor, Employees } from "./employees";
-import { EscalaAccessProvider } from "./access-context";
+import { EmployeeEditor } from "./employees";
 import { Publication } from "./publication";
 import { Roster } from "./roster";
 import { changeGenerationMode, newEmployee, newInput } from "./workspace-model";
@@ -59,7 +57,7 @@ describe("hours-only scope and relevant controls", () => {
     const input = fixture();
     const workspace: EscalaWorkspace = { id: "plan", revision: 1, status: "DRAFT", canEdit: true, canPublish: true, updatedAt: "2026-11-12", input, validation };
     const html = renderToStaticMarkup(<Publication workspace={workspace} validation={validation} dirty={false} busy={false} mode="both" onPublish={vi.fn()} />);
-    expect(html).toContain('<option value="hours" selected="">Horários sem escala diária</option>');
+    expect(html).toContain('<option value="hours" selected="">Referências de horários</option>');
     expect(html).not.toContain('value="rest"'); expect(html).not.toContain('value="both"');
     expect(html).toMatch(/<button(?![^>]*disabled)[^>]*>Gerar PDF<\/button>/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Publicar proposta<\/button>/);
@@ -83,37 +81,8 @@ describe("hours-only scope and relevant controls", () => {
     const roster = renderToStaticMarkup(<Roster input={input} validation={validation} disabled={false} canUnlock={false} mode="both" onChange={vi.fn()} />);
     expect(roster).not.toContain('value="rest"'); expect(roster).not.toContain('value="both"');
     const references = renderToStaticMarkup(<HoursReferencePreview input={input} />);
-    expect(references).toContain("Horários sem escala diária"); expect(references).not.toContain("Revisar dia");
+    expect(references).toContain("Referências de horários"); expect(references).not.toContain("Revisar dia");
     expect(references).toContain("Nenhum dia de trabalho ou folga foi criado");
-  });
-  it("shows the imported, standard and dated saved clocks independently to operators and administrators", () => {
-    const input = fixture();
-    input.shifts.push(
-      { id: "manual", name: "Seleção A", segments: [{ kind: "WORK", start: 600, end: 840 }] },
-      { id: "later", name: "Seleção B", segments: [{ kind: "WORK", start: 780, end: 1020 }] },
-    );
-    input.employees[0].sourceSchedule = { report: "FPRE136", code: "7", description: "Importado", weekday: "07:00 11:00 12:00 16:00", saturday: "" };
-    input.employees[0].manualShiftBaseIds = ["day"];
-    input.employees[0].manualShiftOverrides = [
-      { catalogCode: 9, shiftId: "later", markings: ["13:00", "17:00", "00:00", "00:00"], effectiveFrom: "2026-11-20", effectiveUntil: "2026-11-20" },
-      { catalogCode: 8, shiftId: "manual", markings: ["10:00", "14:00", "00:00", "00:00"], effectiveFrom: "2026-11-12", effectiveUntil: "2026-11-15" },
-    ];
-    const preview = <HoursReferencePreview input={input} />;
-    const team = <Employees input={input} disabled={true} managedTeam onChange={vi.fn()} />;
-    const operator = { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
-      branches: [{ code: "11", label: "Loja", capabilities: ["workspace.read"] }] } as const;
-    for (const view of [preview, team]) {
-      for (const html of [renderToStaticMarkup(view), renderMarkup(<EscalaAccessProvider value={operator}>{view}</EscalaAccessProvider>)]) {
-        expect(html).toMatch(/(?:Horário original do cadastro|Referência FPRE136 \(original importado\)):.*07:00 11:00 12:00 16:00/);
-        expect(html).toMatch(/Horário padrão:<\/strong> 08:00–12:00/);
-        expect(html).toContain("Alterações de horário salvas");
-        expect(html).toMatch(/<time dateTime="2026-11-12">12\/11\/2026<\/time> a <time dateTime="2026-11-15">15\/11\/2026<\/time> · 10:00–14:00/);
-        expect(html).toMatch(/<time dateTime="2026-11-20">20\/11\/2026<\/time> · 13:00–17:00/);
-        expect(html).toContain("se houver trabalho");
-        expect(html).not.toContain("Revisar dia");
-      }
-    }
-    expect(input.assignments).toEqual([]);
   });
   it("defaults manual adaptation to comparing both clock anchors without applying on render", () => {
     const input = fixture(), onChange = vi.fn();

@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addEmployeeFromEscalaApprovedModel, buildEscalaApprovedPolicy,
   createInputFromEscalaApprovedPolicy, readEscalaApprovedPolicy } from "./approved-policy";
-import { assertApprovedWorkforceClocks } from "./global-workforce-clock-protection";
-import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
-import { carryMonthlyConfiguration } from "./monthly-creation";
-import { scopedMonthDraft } from "./scoped-month-draft";
-import { branchWorkforceClockId } from "./global-workforce-shift-rules";
-import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaInput } from "./types";
 
 function request() {
@@ -46,53 +40,6 @@ function candidate() {
   if (!result.ok) throw new Error("Fixture de aprovação inválida");
   return result.value;
 }
-
-it("does not carry a new workforce clock past the approved period's geometry", () => {
-  const prior = request().input, approval = candidate().snapshot;
-  const next = structuredClone(prior);
-  const shift = { ...next.shifts[0], id: "local-equivalent" };
-  next.shifts.push(shift);
-  next.employees[0].fixedImportedShiftId = shift.id;
-  expect(() => assertApprovedWorkforceClocks(prior, next, approval)).not.toThrow();
-  shift.segments = [{ start: 540, end: 780, kind: "WORK" }];
-  expect(() => assertApprovedWorkforceClocks(prior, next, approval)).toThrow(expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" }));
-});
-
-it("admits only the valid default created and selected in the same branch workforce", () => {
-  const prior = request().input, approval = candidate().snapshot;
-  const unchangedApproval = structuredClone(approval);
-  const markings = ["09:00", "13:00", "00:00", "00:00"] as const;
-  const shiftId = branchWorkforceClockId("02", markings);
-  const shift = manualCatalogShift({ shiftId, markings, catalogCode: null, effectiveFrom: prior.startDate, effectiveUntil: prior.endDate });
-  const next = structuredClone(prior);
-  next.shifts.push(shift);
-  const person = { ...next.employees[0], shiftIds: [shiftId], originalShiftIds: [shiftId], fixedImportedShiftId: shiftId };
-  next.employees[0] = person;
-  const base: EscalaWorkforceSnapshot = {
-    version: 1, people: [{ branchCode: "02", employee: { ...person, manualShiftOverrides: undefined }, dismissedFrom: null }],
-    catalogs: [{ branchCode: "02", shifts: [shift] }], absences: [],
-  };
-  expect(() => assertApprovedWorkforceClocks(prior, next, approval, base)).not.toThrow();
-  expect(approval).toEqual(unchangedApproval);
-  const denied = expect.objectContaining({ code: "ESCALA_WORKFORCE_SHIFT_APPROVAL_REQUIRED" });
-  expect(() => assertApprovedWorkforceClocks(prior, next, approval)).toThrow(denied);
-  expect(() => assertApprovedWorkforceClocks(prior, next, approval, {
-    ...base, catalogs: [{ branchCode: "03", shifts: [shift] }],
-  })).toThrow(denied);
-  expect(() => assertApprovedWorkforceClocks(prior, next, approval, {
-    ...base, people: [{ ...base.people[0], branchCode: "03" }],
-  })).toThrow(denied);
-  const forged = structuredClone(next);
-  forged.shifts[1].segments[0].end++;
-  expect(() => assertApprovedWorkforceClocks(prior, forged, approval, base)).toThrow(denied);
-  const importedShift = { ...shift, id: "arquivo-importado" };
-  const importedPerson = { ...person, shiftIds: [importedShift.id], originalShiftIds: [importedShift.id], fixedImportedShiftId: importedShift.id };
-  expect(() => assertApprovedWorkforceClocks(prior, { ...next, employees: [importedPerson], shifts: [...prior.shifts, importedShift] }, approval, {
-    ...base,
-    people: [{ ...base.people[0], employee: { ...importedPerson, manualShiftOverrides: undefined } }],
-    catalogs: [{ branchCode: "02", shifts: [importedShift] }],
-  })).toThrow(denied);
-});
 
 describe("approved branch/period policy candidate", () => {
   it("builds a complete typed seed, preserves approved actual continuity and excludes generated roster", () => {
@@ -158,25 +105,6 @@ describe("approved branch/period policy candidate", () => {
     const expanded = { ...snapshot, configuration: { ...snapshot.configuration, startDate: "2026-11-29", endDate: "2027-01-02" } };
     expect(readEscalaApprovedPolicy(expanded, snapshotHash).ok).toBe(false);
     expect(source).toEqual(before);
-  });
-
-  it("keeps the transition choice signed for December and does not carry it into January", () => {
-    const source = request();
-    Object.assign(source.input, { startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" });
-    source.input.policy.allowSingleRestDec2026Transition = true;
-    const approved = buildEscalaApprovedPolicy(source);
-    expect(approved.ok).toBe(true);
-    if (!approved.ok) return;
-    const { snapshotHash, snapshot } = approved.value;
-    const restored = createInputFromEscalaApprovedPolicy(JSON.parse(JSON.stringify(snapshot)), snapshotHash);
-    expect(restored).toMatchObject({ ok: true, value: { branchCode: "02", policy: { allowSingleRestDec2026Transition: true } } });
-    expect(readEscalaApprovedPolicy({ ...snapshot, configuration: { ...snapshot.configuration,
-      policy: { ...snapshot.configuration.policy, allowSingleRestDec2026Transition: false } } }, snapshotHash).ok).toBe(false);
-    const target = scopedMonthDraft(source.input.branchCode, "2027-01");
-    const next = carryMonthlyConfiguration(target, source.input);
-    expect(next.policy).not.toHaveProperty("allowSingleRestDec2026Transition");
-    expect(next.policy.weeklyLimit).toBe(source.input.policy.weeklyLimit);
-    expect(source.input.policy.allowSingleRestDec2026Transition).toBe(true);
   });
 
   it("hashes object keys stably, includes provenance and retains meaningful array order", () => {

@@ -2,7 +2,6 @@ import type { EscalaApprovedCreationMetadata, EscalaApprovedPolicyView, EscalaOp
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
-import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import { EscalaRequestError, responseCode } from "./workspace-feedback-model";
 
 export const ESCALA_ACCESS_REQUEST_TIMEOUT_MS = 15_000;
@@ -51,10 +50,8 @@ export async function startOperatorSession(username: string, send: typeof fetch 
   }, signal);
 }
 
-export async function approvedPoliciesFor(target: { branchCode: string; startDate: string; endDate: string; periodMode?: EscalaPeriodMode }, signal: AbortSignal, send: typeof fetch = fetch): Promise<EscalaApprovedPolicyView[]> {
-  const { periodMode, ...period } = target;
-  const query = new URLSearchParams(period);
-  if (periodMode) query.set("periodMode", periodMode);
+export async function approvedPoliciesFor(target: { branchCode: string; startDate: string; endDate: string }, signal: AbortSignal, send: typeof fetch = fetch): Promise<EscalaApprovedPolicyView[]> {
+  const query = new URLSearchParams(target);
   return accessDeadline(async requestSignal => {
   const result = await readResponse<{ policies: EscalaApprovedPolicyView[] }>(await send(`/api/escalas/approved-policy?${query}`, { cache: "no-store", signal: requestSignal }), requestSignal);
   if (!Array.isArray(result.policies)) throw new Error("O servidor não confirmou as configurações disponíveis.");

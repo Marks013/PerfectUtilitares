@@ -19,24 +19,14 @@ async function pdfFile(name: string) {
   return { name, mimeType: "application/pdf", buffer: Buffer.from(await pdf.save()) };
 }
 
-async function reset(page: Page, accept = true) {
+async function reset(page: Page) {
   await page.evaluate(() => {
     const url = new URL(location.href);
     url.searchParams.set("job", "draft-to-forget");
     url.searchParams.set("keep", "1");
     history.replaceState(history.state, "", url);
   });
-  const dialogPromise = page.waitForEvent("dialog");
-  const clickPromise = page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
-  const dialog = await dialogPromise;
-  expect(dialog.message()).toContain("sairão desta tela");
-  if (accept) await dialog.accept();
-  else {
-    await dialog.dismiss();
-    await clickPromise;
-    return;
-  }
-  await clickPromise;
+  await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
   await expect(page).not.toHaveURL(/[?&]job=/);
   await expect(page).toHaveURL(/[?&]keep=1/);
   await expect(page.locator('input[type="file"]')).toBeEnabled();
@@ -62,8 +52,6 @@ test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ pa
   await page.locator('input[type="file"]').setInputFiles({ name: "primeira.png", mimeType: "image/png", buffer });
   await expect(page.locator(".pdf-image-card")).toHaveCount(1);
   const preview = await page.locator(".pdf-image-card img").getAttribute("src");
-  await reset(page, false);
-  await expect(page.locator(".pdf-image-card")).toHaveCount(1);
   await reset(page);
   await expect(page.locator(".pdf-image-card")).toHaveCount(0);
   expect(await page.evaluate(async (url) => {
@@ -71,16 +59,6 @@ test("JPG para PDF: limpar revoga previews e permite novas imagens", async ({ pa
   }, preview)).toBe(false);
   await page.locator('input[type="file"]').setInputFiles({ name: "segunda.png", mimeType: "image/png", buffer });
   await expect(page.getByText("segunda.png", { exact: true })).toBeVisible();
-});
-
-test("Comprimir: cancelar limpeza preserva a seleção; confirmar descarta", async ({ page }) => {
-  await page.goto("/pdf/comprimir");
-  await page.locator('input[type="file"]').setInputFiles(await pdfFile("preservado.pdf"));
-  await expect(page.getByText("preservado.pdf", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await reset(page, false);
-  await expect(page.getByText("preservado.pdf", { exact: true })).toBeVisible();
-  await reset(page);
-  await expect(page.getByText("preservado.pdf", { exact: true })).toHaveCount(0);
 });
 
 for (const [tool, extension, mimeType] of [

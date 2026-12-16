@@ -23,9 +23,6 @@ export function generateJornadaBatchReportPdf(
   report: JornadaBatchReport,
   options: JornadaBatchPdfOptions = {},
 ) {
-  if (report.totalLinhas === 0) {
-    return Promise.reject(new Error("Não é possível emitir um relatório sem jornadas conferidas."));
-  }
   return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({
       size: "A4",
@@ -45,7 +42,7 @@ export function generateJornadaBatchReportPdf(
     drawHeader(doc);
     drawSummary(doc, report, 124);
 
-    let y = 240;
+    let y = 222;
     y =
       report.linhasComErro.length > 0
         ? drawErrors(doc, report, y)

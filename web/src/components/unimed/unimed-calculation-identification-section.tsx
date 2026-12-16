@@ -1,3 +1,4 @@
+import { UserRound } from "lucide-react";
 import {
   type UnimedBeneficiary,
   UnimedBeneficiarySearch,
@@ -12,7 +13,6 @@ import type {
   FormValues,
 } from "./unimed-calculation-types";
 import { formatCpf } from "./unimed-calculation-utils";
-import styles from "./unimed.module.css";
 
 type IdentificationSectionProps = {
   form: FormValues;
@@ -38,8 +38,20 @@ export function UnimedCalculationIdentificationSection({
   updateForm,
 }: IdentificationSectionProps) {
   return (
-    <section className={styles.section}>
-      <h2 className={styles.panelTitle}>Beneficiário</h2>
+    <section className="unimed-sheet-panel border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 sm:p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-teal)]">
+          <UserRound className="size-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+            1. Identificação
+          </h2>
+          <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+            Dados usados na conferência e confirmação do e-mail.
+          </p>
+        </div>
+      </div>
 
       <UnimedBeneficiarySearch
         selected={selectedBeneficiary}
@@ -48,7 +60,7 @@ export function UnimedCalculationIdentificationSection({
         onClear={clearSelectedBeneficiary}
       />
 
-      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+      <div className="mt-6 grid gap-5 md:grid-cols-2">
         <div>
           <FieldLabel htmlFor="unimed-name" required>
             Nome do colaborador

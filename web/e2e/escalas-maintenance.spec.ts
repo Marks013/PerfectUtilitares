@@ -1,11 +1,9 @@
 import { expect, test } from "./fixtures";
-import { fillPlanningCreationMonth, openEscalasArea, openPlanningPicker, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { applyReplacement, downloadBytes, ensureSyntheticFpre136Clock, isImportResponse, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
-import type { ImportSyncPreviewResult } from "../src/lib/escalas/import-sync-contracts";
-import type { EscalaAssignment, EscalaWorkspace } from "../src/lib/escalas/types";
+import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { applyReplacement, downloadBytes, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
+import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
-import type { Page } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   test.skip(process.env.E2E_MUTATION !== "1", "Scheduling writes require the disposable isolated E2E database");
@@ -13,119 +11,19 @@ test.beforeEach(async ({ page }) => {
   await loginAsAdmin(page);
 });
 
-async function openCreatePlanning(page: Page) {
-  const switchPlanning = page.getByRole("button", { name: "Trocar planejamento", exact: true });
-  if (await switchPlanning.isVisible() && await switchPlanning.getAttribute("aria-expanded") !== "true") await switchPlanning.click();
-  await page.getByRole("button", { name: "Criar planejamento", exact: true }).click();
-  const branch = page.getByLabel("Código da filial", { exact: true });
-  await revealEscalasControl(branch);
-  return branch;
-}
-
-test("opens the civil and payroll drafts for one closing month without duplicating either", async ({ page }) => {
-  const branch = `E2E-CYCLE-${Date.now().toString(36)}`, month = "2027-02";
-  const created = new Set<string>();
-  await page.clock.setFixedTime(new Date("2026-12-15T15:00:00-03:00"));
-  await page.goto("/escala");
-  const periodType = page.getByLabel("Tipo de período", { exact: true });
-  const scenario = page.getByRole("region", { name: `Filial ${branch} · Filial sintética do calendário`, exact: true });
-  const payrollDates = "21/01/2027 a 20/02/2027", civilDates = "01/02/2027 a 28/02/2027";
-
-  async function createMonth(periodMode: "CALENDAR_MONTH" | "PAYROLL_21_20", expectedStatus: 200 | 201) {
-    const branchControl = await openCreatePlanning(page);
-    await branchControl.fill(branch);
-    await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética do calendário");
-    await periodType.selectOption(periodMode);
-    if (periodMode === "CALENDAR_MONTH" && expectedStatus === 201 && !created.size) {
-      const picker = page.getByRole("group", { name: "Período do planejamento", exact: true });
-      const year = picker.getByLabel("Ano", { exact: true });
-      await year.fill("20");
-      await year.press("Tab");
-      await expect(picker.getByRole("alert")).toContainText("com quatro dígitos");
-      await expect(page.getByRole("button", { name: "Iniciar planejamento", exact: true })).toBeDisabled();
-      await picker.getByRole("button", { name: "Próximo mês", exact: true }).click();
-      await expect(year).toHaveValue("2027");
-      await expect(picker.getByRole("combobox", { name: "Mês", exact: true })).toHaveValue("01");
-      await expect(picker.getByText("01/01/2027 a 31/01/2027", { exact: true })).toBeVisible();
-    }
-    await fillPlanningCreationMonth(page, month);
-    const createForm = branchControl.locator("xpath=ancestor::form");
-    await expect(createForm.getByText(periodMode === "PAYROLL_21_20" ? payrollDates : civilDates, { exact: true })).toBeVisible();
-    const [response] = await Promise.all([
-      page.waitForResponse(response => {
-        if (response.request().method() !== "POST" || new URL(response.url()).pathname !== "/api/escalas") return false;
-        const command = response.request().postDataJSON();
-        return command?.action === "CREATE_MONTH" && command.branchCode === branch && command.month === month && command.periodMode === periodMode;
-      }),
-      page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click(),
-    ]);
-    expect(response.status()).toBe(expectedStatus);
-    const saved = await response.json() as EscalaWorkspace & { openedExisting?: boolean };
-    if (expectedStatus === 201) created.add(saved.id);
-    expect(saved.input.branchCode).toBe(branch);
-    return saved;
-  }
-
-  try {
-    const civil = await createMonth("CALENDAR_MONTH", 201);
-    expect(civil.input).toMatchObject({ visibleMonth: month, startDate: "2027-02-01", endDate: "2027-02-28" });
-    await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
-    const payroll = await createMonth("PAYROLL_21_20", 201);
-    expect(payroll.id).not.toBe(civil.id);
-    expect(payroll.input).toMatchObject({ periodMode: "PAYROLL_21_20", startDate: "2027-01-21", endDate: "2027-02-20" });
-    await expect(scenario.getByText(new RegExp(payrollDates))).toBeVisible();
-
-    await selectEscalasWorkspace(page, civil);
-    await expect(scenario.getByText(new RegExp(civilDates))).toBeVisible();
-    await openPlanningPicker(page);
-    const picker = page.getByRole("group", { name: "Selecionar planejamento por filial, ano e mês", exact: true, includeHidden: true });
-    await revealEscalasControl(picker);
-    await expect(picker.getByLabel("Mês", { exact: true })).toHaveValue("02");
-    await picker.getByLabel("Planejamento", { exact: true }).selectOption(payroll.id);
-    const [opened] = await Promise.all([
-      page.waitForResponse(response => {
-        const url = new URL(response.url());
-        return response.request().method() === "GET" && url.pathname === "/api/escalas" && url.searchParams.get("id") === payroll.id;
-      }),
-      picker.getByRole("button", { name: "Abrir planejamento", exact: true }).click(),
-    ]);
-    expect(opened.status()).toBe(200);
-    await expect(scenario.getByText(new RegExp(payrollDates))).toBeVisible();
-
-    const reopened = await createMonth("PAYROLL_21_20", 200);
-    expect(reopened).toMatchObject({ id: payroll.id, revision: payroll.revision, status: "DRAFT", openedExisting: true });
-    const list = await page.request.get("/api/escalas");
-    expect(list.status()).toBe(200);
-    const { workspaces } = await list.json() as { workspaces: EscalaWorkspace[] };
-    expect(workspaces.filter(workspace => workspace.input.branchCode === branch).map(workspace => workspace.id).sort())
-      .toEqual([civil.id, payroll.id].sort());
-  } finally {
-    for (const id of created) {
-      const response = await page.request.get(`/api/escalas?id=${encodeURIComponent(id)}`);
-      if (response.status() === 404) continue;
-      expect(response.status()).toBe(200);
-      const current = await response.json() as EscalaWorkspace;
-      expect(current).toMatchObject({ status: "DRAFT", input: { branchCode: branch } });
-      const removed = await page.request.delete("/api/escalas", {
-        headers: { origin: new URL(page.url()).origin },
-        data: { workspaceId: current.id, expectedRevision: current.revision },
-      });
-      expect(removed.status()).toBe(200);
-    }
-  }
-});
-
 test("monthly planning imports, previews real coverage loss, edits, undoes, swaps and safely deletes with persistence", async ({ page }) => {
   const suffix = Date.now().toString(36);
   const branch = `E2E-${suffix}`;
   await page.goto("/escala");
-  await (await openCreatePlanning(page)).fill(branch);
+  await page.getByLabel("Código da filial", { exact: true }).waitFor({ state: "attached" });
+  await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
+  await page.getByLabel("Código da filial", { exact: true }).fill(branch);
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Filial sintética E2E");
-  await fillPlanningCreationMonth(page, "2026-11");
+  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
   const creating = page.waitForResponse(response => {
     if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
     const request = response.request().postDataJSON();
-    return request?.action === "CREATE_MONTH" && request.branchCode === branch && request.month === "2026-11";
+    return request?.action === "CREATE" && request.input?.branchCode === branch && request.input?.visibleMonth === "2026-11";
   });
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const created = await creating;
@@ -137,9 +35,9 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     await expect(page.getByRole("heading", { name: `Filial ${branch} · Filial sintética E2E`, exact: true })).toBeVisible();
 
     const csv = [
-      "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo",
-      "0001;Ana Sintética;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;;F",
-      "0002;Bruno Sintético;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;;M",
+      "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos",
+      "0001;Ana Sintética;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;",
+      "0002;Bruno Sintético;Padaria;Atendente;40;08:00-12:00 / 13:00-17:00;2020-01-01;",
     ].join("\r\n");
     const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "equipe-sintetica.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
     expect(reviewed.preview.canApply).toBe(true); expect(reviewed.preview.blockers).toEqual([]);
@@ -167,7 +65,7 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     expect(preparing.status()).toBe(200);
     await page.reload();
     await selectEscalasWorkspace(page, imported);
-    await openEscalasArea(page, "roster");
+    await page.getByLabel("Visualização da escala", { exact: true }).selectOption("rest");
     const roster = page.getByRole("region", { name: "Grade mensal da filial", exact: true });
     await expect(roster).toBeVisible();
     await expect(roster.getByRole("columnheader")).toHaveCount(31);
@@ -179,29 +77,20 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
     expect(await roster.locator('button[aria-label*="01/12/2026"]').count()).toBe(0);
     const anaCell = roster.getByRole("button", { name: /^Ana Sintética, 03\/11\/2026:/ });
     const brunoCell = roster.getByRole("button", { name: /^Bruno Sintético, 03\/11\/2026:/ });
-    await expect(anaCell.locator("span").first()).toHaveText("T");
-    await expect(anaCell).toHaveAttribute("data-code", /^T\d+$/);
-    const originalCode = (await anaCell.getAttribute("data-code"))!;
+    await expect(anaCell).toContainText(/^T\d+/);
+    const originalCode = await anaCell.locator("span").first().textContent();
     await anaCell.click();
     await page.getByRole("button", { name: "Marcar folga", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Impacto da alteração", exact: true })).not.toContainText("0 presente(s), mínimo 1");
-    await page.getByRole("button", { name: "Confirmar alteração", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Impacto da alteração", exact: true })).toContainText("0 presente(s), mínimo 1");
+    await page.getByRole("button", { name: "Aplicar com conflitos ao rascunho", exact: true }).click();
     await expect(anaCell.locator("span").first()).toHaveText("F");
-    await expect(roster.getByRole("link", { name: /03\/11\/2026:.*cobertura/ })).toHaveCount(0);
+    await expect(roster.getByRole("link", { name: /03\/11\/2026:.*cobertura/ })).toBeVisible();
     await roster.getByRole("button", { name: "Desfazer última alteração", exact: true }).click();
-    await expect(anaCell.locator("span").first()).toHaveText("T");
-    await expect(anaCell).toHaveAttribute("data-code", originalCode);
+    await expect(anaCell.locator("span").first()).toHaveText(originalCode ?? "");
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
 
     await anaCell.click();
-    await page.getByRole("button", { name: "Alterar horário a partir deste dia", exact: true }).click();
-    const changeClock = page.getByRole("region", { name: "Atribuir turno cadastrado a Ana Sintética", exact: true });
-    await expect(changeClock.getByLabel("Aplicar a partir de", { exact: true })).toHaveValue("2026-11-03");
-    await expect(changeClock.getByLabel("Aplicar até", { exact: true })).toHaveCount(0);
-    await changeClock.getByRole("button", { name: "Fechar", exact: true }).click();
-
-    await anaCell.click();
-    await page.getByText("Trocar folga com outro dia", { exact: true }).click();
+    await page.getByText("Trocar com outro dia", { exact: true }).click();
     await page.getByLabel("Colaborador para a troca", { exact: true }).selectOption(bruno.id);
     await page.getByLabel("Data para a troca", { exact: true }).selectOption("2026-11-03");
     await page.getByRole("button", { name: "Conferir troca", exact: true }).click();
@@ -210,17 +99,15 @@ test("monthly planning imports, previews real coverage loss, edits, undoes, swap
       && response.request().postDataJSON()?.id === imported.id);
     await page.getByRole("button", { name: /^(Confirmar alteração|Aplicar com conflitos ao rascunho)$/ }).click();
     await expect(anaCell.locator("span").first()).toHaveText("F");
-    await expect(brunoCell.locator("span").first()).toHaveText("T");
-    await expect(brunoCell).toHaveAttribute("data-code", originalCode);
+    await expect(brunoCell.locator("span").first()).toHaveText(originalCode ?? "");
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     expect((await savingSwap).status()).toBe(200);
     const persistedResponse = await page.request.get(`/api/escalas?id=${imported.id}`);
     expect(persistedResponse.status()).toBe(200);
     const persisted: EscalaWorkspace = await persistedResponse.json();
-    // A quick swap saves both assignments without opting either into future protection.
     expect(persisted.input.assignments).toEqual(expect.arrayContaining([
-      expect.objectContaining({ employeeId: ana.id, date: "2026-11-03", kind: "OFF", locked: false }),
-      expect.objectContaining({ employeeId: bruno.id, date: "2026-11-03", kind: "WORK", shiftId: ana.shiftIds[0], locked: false }),
+      expect.objectContaining({ employeeId: ana.id, date: "2026-11-03", kind: "OFF", locked: true }),
+      expect.objectContaining({ employeeId: bruno.id, date: "2026-11-03", kind: "WORK", shiftId: ana.shiftIds[0], locked: true }),
     ]));
     await page.setViewportSize({ width: 375, height: 812 });
     await openEscalasArea(page, "adjustments");
@@ -264,22 +151,24 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const branch = Array.from({ length: 90 }, (_, index) => String(index + 10)).find(code => !used.has(code));
   if (!branch) throw new Error("No unused two-digit branch is available for the isolated FPRE136 fixture");
   await page.goto("/escala");
-  await (await openCreatePlanning(page)).fill(branch);
+  await page.getByLabel("Código da filial", { exact: true }).waitFor({ state: "attached" });
+  await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
+  await page.getByLabel("Código da filial", { exact: true }).fill(branch);
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Supermercado sintético E2E");
-  await fillPlanningCreationMonth(page, "2026-11");
+  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
   const creating = page.waitForResponse(response => {
     if (response.request().method() !== "POST" || !response.url().endsWith("/api/escalas")) return false;
     const request = response.request().postDataJSON();
-    return request?.action === "CREATE_MONTH" && request.branchCode === branch && request.month === "2026-11";
+    return request?.action === "CREATE" && request.input?.branchCode === branch && request.input?.visibleMonth === "2026-11";
   });
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const createResponse = await creating;
   expect(createResponse.status()).toBe(201);
   const created: EscalaWorkspace = await createResponse.json();
   try {
-  await openEscalasArea(page, "generate");
   const journey = page.getByLabel("Jornada semanal", { exact: true });
   await expect(journey).toHaveCount(1);
+  await page.locator('button[aria-controls="escala-area-generate"]').click();
   await journey.selectOption("44");
   const rows: string[][] = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"], [`${branch}.01 , ICARAIMA, LOJA`], ["Horário:", "0026", "-", "07:00 11:00 13:00 16:20"]];
   for (const [registration, name, role, zero, short] of [
@@ -293,35 +182,11 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
     rows.push(["Sábado:", zero ? "00:00" : "07:00", "-", zero ? "00:00" : "11:00", zero || short ? "00:00" : "13:00", "-", zero || short ? "00:00" : "16:20", zero ? "00:00" : "07:00", "0026"]);
   }
   const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(",")).join("\r\n");
-  await ensureSyntheticFpre136Clock(page, ["07:00", "11:00", "13:00", "16:20"]);
-  await ensureSyntheticFpre136Clock(page, ["07:00", "11:00", "00:00", "00:00"]);
-  await openEscalasArea(page, "team");
+  await page.locator('button[aria-controls="escala-area-team"]').click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136-sintetico.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-  expect(reviewed.preview.layout).toBe("FPRE136");
-  expect(reviewed.preview.canApply).toBe(false);
-  expect(reviewed.preview.blockers.map(problem => problem.code)).toEqual(["EMPLOYEE_DETAILS"]);
-  const registrations = ["001", "002", "003", "004", "005"];
-  expect(reviewed.preview.missingEmployeeDetails).toEqual(registrations.map(registration =>
-    expect.objectContaining({ registration, needsSex: true, needsAdmission: true })));
-  await expect(reviewed.panel.getByRole("checkbox", { name: /^Confirmo substituir/ })).toBeDisabled();
-  const details = reviewed.panel.getByRole("region", { name: "Dados cadastrais pendentes", exact: true });
-  for (const registration of registrations) {
-    const person = details.getByRole("group", { name: new RegExp(`Matrícula ${registration}$`) });
-    // Keep the original simulation's one-consecutive-Sunday limit for the synthetic team.
-    await person.getByLabel("Sexo cadastral", { exact: true }).selectOption("F");
-    await person.getByLabel("Data de admissão", { exact: true }).fill("2020-01-01");
-  }
-  const [reviewResponse] = await Promise.all([
-    page.waitForResponse(response => isImportResponse(response, "PREVIEW_REPLACE")),
-    reviewed.panel.getByRole("button", { name: "Conferir dados preenchidos", exact: true }).click(),
-  ]);
-  expect(reviewResponse.status()).toBe(200);
-  const { preview } = await reviewResponse.json() as ImportSyncPreviewResult;
-  expect(preview.layout).toBe("FPRE136"); expect(preview.canApply).toBe(true); expect(preview.blockers).toEqual([]); expect(preview.counts.addedPeople).toBe(5);
-  const imported = (await applyReplacement(page, reviewed.panel, "EMPLOYEES")).workspace;
-  expect(imported.input.employees).toEqual(expect.arrayContaining(registrations.map(registration =>
-    expect.objectContaining({ registration, sex: "F", activeFrom: "2020-01-01" }))));
+  expect(reviewed.preview.layout).toBe("FPRE136"); expect(reviewed.preview.canApply).toBe(true); expect(reviewed.preview.blockers).toEqual([]); expect(reviewed.preview.counts.addedPeople).toBe(5);
+  await applyReplacement(page, reviewed.panel, "EMPLOYEES");
   await openEscalasArea(page, "generate");
   await journey.selectOption("42");
   await expect(page.getByText("08:24", { exact: true })).toBeVisible();
@@ -336,7 +201,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   expect(generated.proposalInput.policy.compensationAuthorized).toBe(false);
   expect(generated.proposalInput.policy.reviewed).toBe(false);
   expect(generated.proposalInput.employees).toHaveLength(5);
-  expect(generated.proposalInput.employees.filter((person: { planningEnabled?: boolean }) => person.planningEnabled !== false)).toHaveLength(5);
+  expect(generated.proposalInput.employees.filter((person: { planningEnabled?: boolean }) => person.planningEnabled !== false)).toHaveLength(4);
   const timed = generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "001");
   const shift = generated.proposalInput.shifts.find((item: { id: string }) => item.id === timed.shiftIds[0]);
   expect(timed.weeklyHours).toBe(42);
@@ -344,25 +209,9 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   expect(shift.segments.reduce((sum: number, segment: { kind: string; start: number; end: number }) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0)).toBe(504);
   expect(generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "004").scheduleMode).toBe("UNTIMED");
   const shortPerson = generated.proposalInput.employees.find((person: { registration: string }) => person.registration === "005");
-  expect(shortPerson).toMatchObject({
-    planningEnabled: true,
-    scheduleMode: "TIMED",
-    simulationDailyMinutes: 240,
-    sourceSchedule: { weekday: "07:00-11:00 / 00:00-00:00" },
-  });
-  const shortShiftId = shortPerson.fixedImportedShiftId;
-  expect(shortShiftId).toEqual(expect.any(String));
-  expect(generated.proposalInput.shifts.find((item: { id: string }) => item.id === shortShiftId)?.segments).toEqual([
-    { start: 420, end: 660, kind: "WORK" },
-  ]);
-  const expectShortClockAndRest = (assignments: EscalaAssignment[]) => {
-    const shortDays = assignments.filter(day => day.employeeId === shortPerson.id);
-    const workdays = shortDays.filter(day => day.kind === "WORK");
-    expect(workdays.length).toBeGreaterThan(0);
-    expect(shortDays.some(day => day.kind === "OFF")).toBe(true);
-    expect([...new Set(workdays.map(day => day.shiftId))]).toEqual([shortShiftId]);
-  };
-  expectShortClockAndRest(generated.result.assignments);
+  expect(shortPerson).toMatchObject({ planningEnabled: false, scheduleMode: "TIMED", sourceSchedule: { weekday: "07:00-11:00 / 00:00-00:00" } });
+  expect(shortPerson.planningExclusionReason).toContain("até 6h, inclusive");
+  expect(generated.proposalInput.assignments.filter((item: { employeeId: string }) => item.employeeId === shortPerson.id)).toEqual([]);
   await expect(page.getByRole("heading", { name: "Proposta pronta para revisão", exact: true })).toBeVisible();
   const saving = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "APPLY_PROPOSAL" && response.request().postDataJSON()?.id === created.id);
   await page.getByRole("region", { name: "Proposta pronta para revisão", exact: true })
@@ -371,7 +220,6 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   const applied = await saving;
   expect(applied.status()).toBe(200);
   const saved: EscalaWorkspace = await applied.json();
-  expectShortClockAndRest(saved.input.assignments);
   await expect(page.getByRole("region", { name: "Grade mensal da filial", exact: true })).toBeVisible();
   for (const format of ["PDF", "XLSX"] as const) {
     const expected = await prepareBasicExport(page, saved, format);
@@ -386,15 +234,13 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
     } finally { await download.delete(); }
     await expect(page.getByRole("article", { name: `Arquivo ${format}`, exact: true }).getByText("Pronto para baixar", { exact: true })).toBeVisible();
   }
-  await openEscalasArea(page, "generate");
+  await page.locator('button[aria-controls="escala-area-generate"]').click();
   await journey.selectOption("40");
-  await openEscalasArea(page, "roster");
-  await expect(page.getByText("Proposta desatualizada.", { exact: true }).first()).toBeVisible();
-  await openEscalasArea(page, "files");
+  await page.locator('button[aria-controls="escala-area-roster"]').click();
+  await expect(page.getByText("Cenário alterado.", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Gerar PDF do rascunho", exact: true })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Gerar XLSX", exact: true })).toBeDisabled();
-  await openEscalasArea(page, "generate");
+  await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
+  await page.locator('button[aria-controls="escala-area-generate"]').click();
   for (const width of [375, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -437,7 +283,7 @@ test("the December upgrade limits the draft to the month and preserves its legac
   try {
     await page.reload();
     await selectEscalasWorkspace(page, original);
-    const action = page.getByRole("button", { name: "Criar rascunho só deste mês", exact: true });
+    const action = page.getByRole("button", { name: "Criar rascunho de dezembro", exact: true });
     await expect(action).toBeEnabled();
     const responsePromise = page.waitForResponse(response => response.request().method() === "POST"
       && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "UPGRADE_CALENDAR"
@@ -452,34 +298,21 @@ test("the December upgrade limits the draft to the month and preserves its legac
     expect(upgraded.input.assignments).toEqual([original.input.assignments[0]]);
     const boundary = { employeeId: "synthetic-calendar-person", date: "2027-01-03", kind: "ABSENCE", locked: true } as const;
     expect(upgraded.input.employees[0].planningFuture).toEqual([boundary]);
-    await openEscalasArea(page, "generate");
-    const generation = page.getByRole("region", { name: "Monte uma proposta para conferir", exact: true });
-    await expect(generation.getByText(/^Semana de domingo a sábado\. O domingo inicia uma nova semana\./)).toBeVisible();
-    await expect(generation.getByText(/duas folgas entre 1º e 5 de dezembro/)).toBeVisible();
+    await expect(page.getByText("Semana: domingo a sábado. O domingo inicia uma nova semana.", { exact: true })).toBeVisible();
+    await expect(page.getByText(/duas folgas entre 1º e 5 de dezembro/)).toBeVisible();
     const unchangedResponse = await page.request.get(`/api/escalas?id=${original.id}`);
     expect(unchangedResponse.status()).toBe(200);
     const unchanged: EscalaWorkspace = await unchangedResponse.json();
     expect(unchanged.revision).toBe(original.revision);
     expect(unchanged.input).toEqual(original.input);
     const client = structuredClone(upgraded.input); client.employees[0].planningFuture = [];
-    // The server restores the legacy boundary. With no other changes this is an idempotent save.
-    const request = { action: "SAVE", id: upgraded.id, expectedRevision: upgraded.revision, input: client };
-    const unchangedSave = await page.request.post("/api/escalas", { headers: { origin }, data: request });
-    expect(unchangedSave.status()).toBe(200);
-    const preserved: EscalaWorkspace = await unchangedSave.json();
-    expect(preserved.revision).toBe(upgraded.revision);
-    expect(preserved.input).toEqual(upgraded.input);
-
-    client.employees[0].name = "Pessoa sintética revisada";
-    const savedResponse = await page.request.post("/api/escalas", { headers: { origin }, data: request });
+    const savedResponse = await page.request.post("/api/escalas", { headers: { origin }, data: { action: "SAVE", id: upgraded.id, expectedRevision: upgraded.revision, input: client } });
     expect(savedResponse.status()).toBe(200);
     const saved: EscalaWorkspace = await savedResponse.json();
     expect(saved.revision).toBe(upgraded.revision + 1);
-    expect(saved.input.employees[0].name).toBe(client.employees[0].name);
     expect(saved.input.employees[0].planningFuture).toEqual([boundary]);
     expect(saved.input.assignments).toEqual(upgraded.input.assignments);
     const reloaded: EscalaWorkspace = await (await page.request.get(`/api/escalas?id=${saved.id}`)).json();
-    expect(reloaded.revision).toBe(saved.revision);
     expect(reloaded.input).toEqual(saved.input);
   } finally {
     for (const id of [upgraded?.id, original.id].filter((id): id is string => Boolean(id))) {

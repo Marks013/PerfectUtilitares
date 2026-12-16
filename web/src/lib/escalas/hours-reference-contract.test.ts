@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { generationScenarioBasis, isHoursReferenceOnly, matchesHoursOnlyAssignments, validateHoursReferences } from "./hours-reference";
 import { prepareGeneration } from "./generation";
-import { assignmentKey } from "./manual-absence";
 
 function fixture() {
   const value = newInput("02", "Teste", "2026-11", 42);
@@ -85,55 +84,5 @@ describe("reference-only and fixed-day contracts", () => {
     next.assignments.pop(); expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
     next.assignments = [{ ...value.assignments[0], kind: "OFF" }, value.assignments[1]];
     expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
-  });
-  it("allows only the first entry to change in a weekend-profile clock-only recalculation", () => {
-    const value = { ...fixture(), branchCode: "10", branchName: "Atacado" };
-    value.assignments = [{ employeeId: "person", date: "2026-11-02", kind: "WORK", shiftId: "day", locked: false }];
-    const next = structuredClone(value);
-    next.shifts[0].id = "later-entry";
-    next.shifts[0].segments[0].start += 24;
-    next.assignments[0].shiftId = "later-entry";
-    expect(matchesHoursOnlyAssignments(value, next)).toBe(true);
-    next.shifts[0].segments[2].end -= 15;
-    expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
-    next.shifts[0].segments[2].end += 15;
-    next.shifts[0].segments[2].start -= 15;
-    expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
-  });
-
-  it("uses implicit protection only on the actor's protected dates and keeps their full records", () => {
-    const value = fixture();
-    const pinned = { employeeId: "person", date: "2026-11-02", kind: "WORK" as const, shiftId: "day", monthlyCarry: true as const };
-    const unlocked = { ...pinned, date: "2026-11-03", locked: false };
-    const carried = { employeeId: "person", date: "2026-11-05", kind: "OFF" as const, monthlyCarry: true as const, carriedHolidayRest: true as const };
-    value.assignments = [pinned, unlocked, carried];
-    const next = structuredClone(value);
-    next.employees[0].shiftIds = ["official"];
-    next.employees[0].fixedImportedShiftId = "official";
-    next.assignments[1].shiftId = "official";
-    const protection = { protectedDays: new Set([assignmentKey(pinned), assignmentKey(carried)]) };
-
-    expect(matchesHoursOnlyAssignments(value, next)).toBe(false);
-    expect(matchesHoursOnlyAssignments(value, next, protection)).toBe(true);
-    next.assignments[2].carriedHolidayRest = undefined;
-    expect(matchesHoursOnlyAssignments(value, next, protection)).toBe(false);
-    next.assignments[2] = carried;
-    next.assignments[0].shiftId = "official";
-    expect(matchesHoursOnlyAssignments(value, next)).toBe(true);
-    expect(matchesHoursOnlyAssignments(value, next, protection)).toBe(false);
-  });
-
-  it("allows the same official clock under another code only for a confirmed employee", () => {
-    const value = fixture();
-    value.employees[0].shiftIds = ["day", "alias"];
-    value.employees[0].fixedImportedShiftId = "day";
-    value.employees[0].sourceSchedule = { report: "FPRE136", code: "42", description: "Horário oficial",
-      weekday: "08:00-12:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00" };
-    value.shifts.push({ ...value.shifts[0], id: "alias" });
-    value.assignments = [{ employeeId: "person", date: "2026-11-02", kind: "WORK", shiftId: "day", locked: false }];
-    const next = structuredClone(value);
-    next.assignments[0].shiftId = "alias";
-    expect(matchesHoursOnlyAssignments(value, next, { officialFpre136EmployeeIds: ["another"] })).toBe(false);
-    expect(matchesHoursOnlyAssignments(value, next, { officialFpre136EmployeeIds: ["person"] })).toBe(true);
   });
 });

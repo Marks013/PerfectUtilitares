@@ -138,10 +138,8 @@ export function useUsersManager({
       setInviteSent(invitation);
       setCopiedInvite(false);
       setCopyInviteError(null);
-      setInvitations((current) => [invitation, ...current.filter(({ id }) => id !== invitation.id)].slice(0, 50));
-      if (invitation.deliveryStatus !== "PENDING" && invitation.deliveryStatus !== "REJECTED") {
-        invitationForm.reset(invitationDefaults(invitation.tenantId));
-      }
+      setInvitations((current) => [invitation, ...current].slice(0, 50));
+      invitationForm.reset(invitationDefaults(invitation.tenantId));
     },
   });
 

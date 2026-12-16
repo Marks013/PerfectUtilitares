@@ -2,37 +2,48 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DraftSaveQueue, parseSavedWorkspace, sameDraft, type SaveState } from "./draft-persistence";
+import { parseRetryAfterSeconds } from "@/lib/api/retry-after";
 import { isCurrentRosterChange } from "./roster-model";
-import { recoveryFor, type RecoverableDraft } from "./draft-recovery";
+import { clearRecovery, readRecovery, saveRecovery, type RecoverableDraft } from "./draft-recovery";
 import type { EscalaInput, EscalaValidation, EscalaWorkspace } from "@/lib/escalas/types";
-import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, scenarioDefinitionChanged } from "./workspace-model";
-import { onlyIndividualSundayExceptionsChanged } from "@/lib/escalas/operational-input-policy";
-import type { GeneratedProposal } from "./mass-generation";
+import { coverageDefinitionChanged, hasOutdatedResults, isCurrentResponse, responseMessage, scenarioDefinitionChanged } from "./workspace-model";
+import { requestMassGeneration, type GeneratedProposal } from "./mass-generation";
 import { GenerationOperation, generationCancellationNotice } from "./generation-operation";
-import { EscalaRequestError, generationBlockReason, generationSuccessNotice, invalidatesCandidate, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationSuccessNotice, invalidatesCandidate, responseCode, solverProblem, toEscalaProblem, type EscalaProblem } from "./workspace-feedback-model";
 import { operationalCommand } from "./operational-client";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
-import { loadWorkspaceSnapshot, postWorkspaceCommand, requestWorkspaceJson } from "./workspace-client";
-import { loadWorkspaceIndex } from "./workspace-index";
-import { pendingNavigation, sameWorkspacePeriod, type WorkspacePeriod } from "./workspace-navigation";
+import { pendingNavigation } from "./workspace-navigation";
 import type { EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
-import { workspaceImportAction } from "./workspace-import-action";
+import type { ImportSyncCommand } from "@/lib/escalas/import-sync-contracts";
+import { requestImportReplacement, type ImportReplacementResult } from "./import-replacement-client";
 import { canUpgradePlanningCalendar } from "@/lib/escalas/calendar-upgrade";
 import { workspaceTeamActions } from "./workspace-team-actions";
-import { sameWorkforceTarget, workforceSyncActions, type BoundWorkforcePreview } from "./workspace-workforce-actions";
-import { prepareOpenedPlanning, previewSavedPlanning, type PreviewContext, type StoredPreview } from "./workspace-opening";
 
 export type WorkspaceSummary = Pick<EscalaWorkspace, "id" | "revision" | "status" | "updatedAt"> & {
-  input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "periodMode" | "visibleMonth" | "planningWeekStartsOn">;
+  input: Pick<EscalaInput, "branchCode" | "branchName" | "startDate" | "endDate" | "visibleMonth" | "planningWeekStartsOn">;
 };
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  init?.signal?.throwIfAborted();
+  const response = await fetch(url, { cache: "no-store", ...init });
+  init?.signal?.throwIfAborted();
+  if (response.status === 401) window.dispatchEvent(new Event("escalas:unlock-required"));
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    init?.signal?.throwIfAborted();
+    throw new EscalaRequestError("INVALID_RESPONSE", response.status, "O servidor não retornou uma resposta válida.", parseRetryAfterSeconds(response.headers.get("Retry-After")));
+  }
+  init?.signal?.throwIfAborted();
+  if (!response.ok) {
+    throw new EscalaRequestError(responseCode(body), response.status, responseMessage(body), parseRetryAfterSeconds(response.headers.get("Retry-After")));
+  }
+  return body as T;
+}
 
 export function useEscalasWorkspace() {
   const access = useEscalaClientAccess();
-  // OperationalAccess remounts the workspace on every change of identity.
-  const [{ readRecovery, saveRecovery, clearRecovery }] = useState(() => recoveryFor(access?.recoveryScope));
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
-  const [indexFailed, setIndexFailed] = useState(false);
-  const [deferredRecovery, setDeferredRecovery] = useState(false);
   const [canCreate, setCanCreate] = useState(false);
   const [workspace, setWorkspace] = useState<EscalaWorkspace | null>(null);
   const [input, setInput] = useState<EscalaInput | null>(null);
@@ -46,10 +57,8 @@ export function useEscalasWorkspace() {
   const [problem, setProblem] = useState<EscalaProblem | null>(null);
   const [notice, setNotice] = useState("");
   const [generated, setGenerated] = useState<GeneratedProposal | null>(null);
-  const generatedReference = useRef<StoredPreview | null>(null);
-  const automaticPreviews = useRef(new Map<string, number>());
+  const generatedReference = useRef<{ proposal: GeneratedProposal; workspaceId: string; revision: number; input: EscalaInput } | null>(null);
   const [pendingOpen, setPendingOpen] = useState<string | null>(null);
-  const [workforcePreview, setWorkforcePreview] = useState<BoundWorkforcePreview | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const working = useRef(false);
   const mounted = useRef(true);
@@ -75,8 +84,8 @@ export function useEscalasWorkspace() {
   const saver = useRef<DraftSaveQueue | null>(null);
   const sessionRequests = useRef(new AbortController());
   if (!saver.current) saver.current = new DraftSaveQueue({
-    send: (base, draft) => requestWorkspaceJson<EscalaWorkspace>("/api/escalas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE", id: base.id, expectedRevision: base.revision, input: draft }), signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(30_000)]) }),
-    load: id => loadWorkspaceSnapshot(id, AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(15_000)])),
+    send: (base, draft) => requestJson<EscalaWorkspace>("/api/escalas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "SAVE", id: base.id, expectedRevision: base.revision, input: draft }), signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(30_000)]) }),
+    load: id => requestJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(id), { signal: AbortSignal.any([sessionRequests.current.signal, AbortSignal.timeout(15_000)]) }),
     onState: state => { if (mounted.current) setSaveState(state); },
     onSaved: (saved, draft, pending) => {
       if (!mounted.current) return;
@@ -100,11 +109,11 @@ export function useEscalasWorkspace() {
     }, 250);
     const timer = setTimeout(() => {
       if (!working.current && !recovery && !sessionLocked && saveState === "pending") void saveQueue.flush().catch(cause => {
-        if (mounted.current) { const next = toEscalaProblem(cause, "Salvar rascunho"); setProblem(next); setError(next.message); }
+        if (mounted.current) { const next = toEscalaProblem(cause); setProblem(next); setError(next.message); }
       });
     }, 850);
     return () => { clearTimeout(timer); clearTimeout(recoveryTimer); };
-  }, [access, dirty, input, workspace, saveState, recovery, sessionLocked, saveQueue, busy, saveRecovery]);
+  }, [access, dirty, input, workspace, saveState, recovery, sessionLocked, saveQueue, busy]);
 
   useEffect(() => {
     const preserve = (event: BeforeUnloadEvent) => {
@@ -114,7 +123,7 @@ export function useEscalasWorkspace() {
     };
     window.addEventListener("beforeunload", preserve);
     return () => window.removeEventListener("beforeunload", preserve);
-  }, [saveRecovery]);
+  }, []);
 
   async function flushDraft() {
     if (latestDirty.current && (!latestWorkspace.current?.canEdit || !latestInput.current
@@ -128,22 +137,10 @@ export function useEscalasWorkspace() {
 
   const refreshIndex = useCallback(async (signal: AbortSignal) => {
     const version = ++indexVersion.current;
-    try {
-      const result = await loadWorkspaceIndex(signal);
-      if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
-      setIndexFailed(false);
-      setWorkspaces(result.workspaces);
-      setCanCreate(result.canCreate);
-      return result.workspaces;
-    } catch (cause) {
-      if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
-      if (cause instanceof EscalaRequestError && (cause.status === 401 || cause.status === 403)) {
-        setCanCreate(false);
-        setWorkspaces([]);
-        window.dispatchEvent(new Event("escalas:unlock-required"));
-      } else setIndexFailed(true);
-      throw cause;
-    }
+    const result = await requestJson<{ workspaces: WorkspaceSummary[]; canCreate: boolean }>("/api/escalas", { signal });
+    if (!mounted.current || signal.aborted || version !== indexVersion.current) return;
+    setWorkspaces(result.workspaces);
+    setCanCreate(result.canCreate);
   }, []);
 
   useEffect(() => {
@@ -153,7 +150,7 @@ export function useEscalasWorkspace() {
     const loadSignal = AbortSignal.any([initial.signal, sessionRequests.current.signal]);
     void refreshIndex(loadSignal)
       .catch((cause) => {
-        if (!loadSignal.aborted) { const next = toEscalaProblem(cause, "Listar planejamentos"); setProblem(next); setError(next.message); }
+        if (!loadSignal.aborted) { const next = toEscalaProblem(cause); setProblem(next); setError(next.message); }
       })
       .finally(() => { if (!loadSignal.aborted && !working.current) setBusy(""); });
     const stopGeneration = () => {
@@ -169,21 +166,17 @@ export function useEscalasWorkspace() {
       window.removeEventListener("pagehide", stopGeneration);
       stopGeneration();
     };
-  }, [refreshIndex, saveRecovery]);
+  }, [refreshIndex]);
 
   const acceptWorkspace = useCallback((value: EscalaWorkspace, preserveOutdated = false) => {
     const next = parseSavedWorkspace(value);
     selectionEpoch.current += 1;
     setConflict(null);
-    setWorkforcePreview(null);
     setProblem(null);
     setError("");
     latestWorkspace.current = next; latestInput.current = next.input; latestDirty.current = false;
     saveQueue.select(next);
-    const ownCopy = readRecovery(next);
-    const recoverable = next.status === "DRAFT" && next.canEdit && !next.workforce?.needsSync &&
-      canDisplayEscalaAction(latestAccess.current, "workspace.save", next.input.branchCode) ? ownCopy : null;
-    setDeferredRecovery(Boolean(ownCopy && !recoverable));
+    const recoverable = readRecovery(next);
     unresolvedRecovery.current = recoverable; setRecovery(recoverable);
     setWorkspace(next);
     setInput(next.input);
@@ -194,7 +187,7 @@ export function useEscalasWorkspace() {
     generatedReference.current = null;
     setGenerated(null);
     setWorkspaces((previous) => [next, ...previous.filter((item) => item.id !== next.id)]);
-  }, [saveQueue, readRecovery]);
+  }, [saveQueue]);
 
   const run = useCallback(
     async (
@@ -219,7 +212,7 @@ export function useEscalasWorkspace() {
       } catch (cause) {
         if (isCurrent()) {
           if (invalidatesCandidate(cause)) { generatedReference.current = null; setGenerated(null); }
-          const next = toEscalaProblem(cause, label); setProblem(next); setError(next.message);
+          const next = toEscalaProblem(cause); setProblem(next); setError(next.message);
         }
       } finally {
         if (mounted.current && version === requestVersion.current) {
@@ -243,13 +236,12 @@ export function useEscalasWorkspace() {
   const update = useCallback((next: EscalaInput) => {
     if (working.current || unresolvedRecovery.current || accessLocked.current || sessionRequests.current.signal.aborted || latestWorkspace.current?.status !== "DRAFT" || !latestWorkspace.current.canEdit
       || !canDisplayEscalaAction(access, "workspace.save", next.branchCode)) return;
-    const recheckSunday = Boolean(input && onlyIndividualSundayExceptionsChanged(input, next));
-    const changed = Boolean(input && !recheckSunday && scenarioDefinitionChanged(input, next));
+    const changed = Boolean(input && scenarioDefinitionChanged(input, next));
     let draft = next;
     // Scoped edits leave protected planning metadata for the server to derive.
     if (isEscalaAdministrator(access)) {
       if (changed && input?.assignments.length && !next.needsRegeneration) draft = { ...draft, needsRegeneration: true };
-      if (input && !recheckSunday && coverageDefinitionChanged(input, next) && next.policy.coverageReview === "CONFIRMED") {
+      if (input && coverageDefinitionChanged(input, next) && next.policy.coverageReview === "CONFIRMED") {
         draft = { ...draft, policy: { ...draft.policy, coverageReview: "SUGGESTED" } };
       }
     }
@@ -266,36 +258,15 @@ export function useEscalasWorkspace() {
     setProblem(null);
   }, [access, input, saveQueue]);
 
-  async function acceptOpenedWorkspace(result: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) {
+  async function openAndSync(id: string, signal: AbortSignal, isCurrent: () => boolean) {
+    const result = await requestJson<EscalaWorkspace>(`/api/escalas?id=${encodeURIComponent(id)}`, { signal });
+    if (!isCurrent()) return;
     setPendingOpen(null);
     acceptWorkspace(result);
-    const opened = latestWorkspace.current;
-    if (!opened || unresolvedRecovery.current || accessLocked.current || (opened as Partial<EscalaWorkspaceAccessMetadata>).approvedPolicyRevoked) return false;
-    return prepareOpenedPlanning(opened, {
-      signal, isCurrent, post,
-      canFill: ({ input }) => canDisplayEscalaAction(latestAccess.current, "workspace.save", input.branchCode)
-        && canDisplayEscalaAction(latestAccess.current, "schedule.apply", input.branchCode),
-      canGenerate: saved => !generationBlockReason(saved, {
-        sessionLocked: accessLocked.current, revoked: Boolean((saved as Partial<EscalaWorkspaceAccessMetadata>).approvedPolicyRevoked),
-        allowed: canDisplayEscalaAction(latestAccess.current, "schedule.generate", saved.input.branchCode),
-        busy: false, pending: Boolean(unresolvedRecovery.current), unsavableEdit: false,
-      }) && saved.canEdit && automaticPreviews.current.get(saved.id) !== saved.revision,
-      onFilling: () => setBusy("Preenchendo feriados fechados antes da prévia…"),
-      onSaved: acceptWorkspace, onContinuityProblem: setProblem,
-      onPreview: saved => {
-        automaticPreviews.current.set(saved.id, saved.revision);
-        return previewSaved(saved, signal, isCurrent, null, true);
-      },
-      setNotice,
-    });
-  }
-
-  async function openSavedWorkspace(id: string, signal: AbortSignal, isCurrent: () => boolean, expectedPeriod?: WorkspacePeriod) {
-    const result = await loadWorkspaceSnapshot(id, signal);
-    if (!isCurrent() || (expectedPeriod && !sameWorkspacePeriod(result.input, expectedPeriod))) return false;
-    const prepared = await acceptOpenedWorkspace(result, signal, isCurrent);
-    if (expectedPeriod && !prepared && isCurrent()) setNotice("Planejamento existente aberto na última revisão salva.");
-    return true;
+    if (result.workforce?.needsSync && result.status === "DRAFT" && result.canEdit && !unresolvedRecovery.current) {
+      const updated = await post<EscalaWorkspace>({ action: "SYNC_WORKFORCE", id, expectedRevision: result.revision }, signal);
+      if (isCurrent()) acceptWorkspace(updated);
+    }
   }
 
   function open(id: string, discard = false) {
@@ -304,14 +275,14 @@ export function useEscalasWorkspace() {
       return;
     }
     setPendingOpen(null);
-    void run("Carregando escala…", async (signal, isCurrent) => { await openSavedWorkspace(id, signal, isCurrent); });
+    void run("Carregando escala…", (signal, isCurrent) => openAndSync(id, signal, isCurrent));
   }
 
   function compareLatest() {
     const current = latestWorkspace.current;
     if (!current) return;
     void run("Consultando a revisão atual sem descartar seu rascunho…", async (signal, isCurrent) => {
-      const saved = parseSavedWorkspace(await requestWorkspaceJson<unknown>("/api/escalas?id=" + encodeURIComponent(current.id), { signal }));
+      const saved = parseSavedWorkspace(await requestJson<unknown>("/api/escalas?id=" + encodeURIComponent(current.id), { signal }));
       if (!isCurrent()) return;
       if (latestInput.current && sameDraft(saved.input, latestInput.current)) { clearRecovery(saved.id); acceptWorkspace(saved); setNotice("Seu conteúdo já está confirmado na revisão salva."); }
       else setConflict(saved);
@@ -338,67 +309,75 @@ export function useEscalasWorkspace() {
     saveQueue.retry();
     void run("Salvando antes de abrir outro planejamento…", async (signal, isCurrent) => {
       await flushDraft();
-      if (isCurrent()) await openSavedWorkspace(id, signal, isCurrent);
+      if (isCurrent()) await openAndSync(id, signal, isCurrent);
     });
   }
 
   function post<T>(body: Record<string, unknown>, signal: AbortSignal) {
-    return postWorkspaceCommand<T>(body, signal, sessionRequests.current.signal);
+    return requestJson<T>("/api/escalas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      keepalive: body.action === "CANCEL_GENERATION",
+      signal: AbortSignal.any([signal, sessionRequests.current.signal]),
+    }).catch(cause => {
+      if (body.action === "GENERATE" && cause instanceof EscalaRequestError && cause.status === 413) {
+        throw new EscalaRequestError("SOLVER_INPUT_TOO_LARGE", 413, cause.message);
+      }
+      throw cause;
+    });
   }
 
-  const workforceActions = workforceSyncActions({
-    eligibleTarget: () => {
-      const saved = latestWorkspace.current;
-      return saved?.status === "DRAFT" && saved.workforce?.needsSync && saved.canEdit && !latestDirty.current
-        && !unresolvedRecovery.current && !generatedReference.current && !conflict && !pendingOpen && !accessLocked.current
-        && canDisplayEscalaAction(latestAccess.current, "workspace.save", saved.input.branchCode) ? saved : null;
-    },
-    preview: workforcePreview, setPreview: setWorkforcePreview, post, run, acceptWorkspace, setNotice, setProblem,
-  });
-
-  const replaceImport = workspaceImportAction({
-    administrator: access?.channel === "ACCOUNT" && access.administrator && access.allBranches,
-    blocked: () => Boolean(working.current || conflict || recovery || generated),
-    latestWorkspace, latestDirty, sessionRequests, run, flushDraft, acceptWorkspace, clearRecovery, setNotice,
-  });
+  async function replaceImport(file: File, command: ImportSyncCommand, externalSignal: AbortSignal): Promise<ImportReplacementResult | null> {
+    if (access?.channel !== "ACCOUNT" || !access.administrator || !access.allBranches) throw new Error("Somente o administrador pode importar arquivos.");
+    if (working.current || conflict || recovery || generated || !latestWorkspace.current?.canEdit) throw new Error("Conclua a operação, o conflito, o rascunho recuperável ou a proposta pendente antes de importar.");
+    const target = latestWorkspace.current;
+    if (target.id !== command.workspaceId || target.revision !== command.expectedRevision) throw new Error("O planejamento mudou. Confira o arquivo novamente.");
+    let result: ImportReplacementResult | null = null;
+    let failure: unknown;
+    await run("Conferindo importação administrativa…", async (signal, isCurrent) => {
+      try {
+        const combined = AbortSignal.any([signal, externalSignal, sessionRequests.current.signal]);
+        combined.throwIfAborted();
+        if (command.action === "APPLY_REPLACE" && latestDirty.current) throw new Error("Há alterações não salvas. Confira o arquivo novamente após salvar.");
+        const saved = await flushDraft();
+        combined.throwIfAborted();
+        if (!saved || !isCurrent() || saved.id !== target.id) return;
+        if (command.action === "APPLY_REPLACE" && saved.revision !== command.expectedRevision) throw new Error("A revisão mudou. Confira o arquivo novamente.");
+        const request = { ...command, expectedRevision: saved.revision };
+        const received = await requestImportReplacement(file, request, saved, combined);
+        if (!isCurrent() || combined.aborted || latestWorkspace.current?.id !== saved.id || latestWorkspace.current.revision !== saved.revision || latestDirty.current) return;
+        if ("workspace" in received) {
+          clearRecovery(saved.id);
+          acceptWorkspace(received.workspace);
+          setNotice(`Importação confirmada e salva na revisão ${received.workspace.revision}. Confira a escala; nenhuma publicação foi realizada.`);
+        }
+        result = received;
+      } catch (cause) { failure = cause; }
+    });
+    if (failure) throw failure;
+    return result;
+  }
 
   function create(next: EscalaInput) {
-    if (latestDirty.current || generatedReference.current || unresolvedRecovery.current) {
+    if (dirty) {
       const next = toEscalaProblem(new EscalaRequestError("ESCALA_UNSAVED_CHANGES", 0, ""));
       setError(next.message);
       setProblem(next);
       return;
     }
     void run("Criando proposta…", async (signal, isCurrent) => {
-      try {
-        const result = await post<EscalaWorkspace>({ action: "CREATE", input: next }, signal);
-        if (isCurrent() && !await acceptOpenedWorkspace(result, signal, isCurrent) && isCurrent()) {
-          setNotice("Planejamento pronto. Importe a equipe para começar.");
-        }
-      } catch (cause) {
-        if (!(cause instanceof EscalaRequestError) || cause.status !== 409 || cause.code !== "ESCALA_ALREADY_EXISTS") throw cause;
-        if (!isCurrent() || !canDisplayEscalaAction(latestAccess.current, "workspace.read", next.branchCode)) throw cause;
-        const plans = await refreshIndex(signal).catch(() => undefined);
-        if (!isCurrent()) return;
-        const matches = plans?.filter(plan => sameWorkspacePeriod(plan.input, next));
-        if (matches?.length !== 1 || !await openSavedWorkspace(matches[0].id, signal, isCurrent, next)) throw cause;
+      const result = await post<EscalaWorkspace>({ action: "CREATE", input: next }, signal);
+      if (isCurrent()) {
+        acceptWorkspace(result);
+        setNotice("Planejamento pronto. Importe a equipe para começar.");
       }
     });
   }
 
-  const teamActions = workspaceTeamActions({
+  const { createApproved, createMonth, addEmployee, removeEmployee, changeAbsence } = workspaceTeamActions({
     workspaceId: workspace?.id, canCreate: !dirty && !generated && !recovery,
-    canChangeTeam: !generated && !recovery, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice,
-    post, rebaseTarget: () => workspace?.status === "DRAFT" && !dirty && !generated && !recovery ? workspace : null,
-    holidayRestTarget: () => {
-      const target = latestWorkspace.current;
-      return isEscalaAdministrator(latestAccess.current) && target?.canEdit && target.status === "DRAFT"
-        && target.id === workspace?.id && target.revision === workspace.revision && !target.workforce?.needsSync
-        && !latestDirty.current && !generatedReference.current && !generated && !unresolvedRecovery.current
-        && !conflict && saveState === "saved" && !accessLocked.current ? target : null;
-    },
-    shiftTarget: () => !mounted.current || sessionRequests.current.signal.aborted || working.current || generatedReference.current
-      || unresolvedRecovery.current || latestDirty.current ? null : latestWorkspace.current,
+    canChangeTeam: !generated && !recovery, run, flushDraft, acceptWorkspace, setNotice,
     absenceTarget: () => {
       const target = latestWorkspace.current;
       return target?.canEdit && target.status === "DRAFT" && target.id === workspace?.id && target.revision === workspace.revision && !latestDirty.current
@@ -407,6 +386,14 @@ export function useEscalasWorkspace() {
         && canDisplayEscalaAction(latestAccess.current, "employee.manage", target.input.branchCode) ? target : null;
     },
   });
+
+  function rebaseApproved(approvedPolicyVersionId: string) {
+    if (workspace?.status !== "DRAFT" || dirty || generated || recovery) return;
+    void run("Vinculando configuração aprovada…", async (signal, isCurrent) => {
+      const result = await operationalCommand({ action: "ADMIN_REBASE", id: workspace.id, expectedRevision: workspace.revision, approvedPolicyVersionId }, signal);
+      if (isCurrent()) { acceptWorkspace(result); setNotice("Configuração vinculada em uma nova revisão. Confira os dados e gere outra proposta."); }
+    });
+  }
 
   function upgradeCalendar() {
     const selected = latestWorkspace.current;
@@ -431,8 +418,7 @@ export function useEscalasWorkspace() {
   }
 
   function recoverDraft() {
-    if (!recovery || !workspace?.canEdit || workspace.status !== "DRAFT" || workspace.workforce?.needsSync
-      || working.current || accessLocked.current || !canDisplayEscalaAction(latestAccess.current, "workspace.save", workspace.input.branchCode)) return;
+    if (!recovery || !workspace?.canEdit || working.current) return;
     saveQueue.select(workspace);
     const draft = recovery.input;
     saveQueue.edit(draft);
@@ -458,49 +444,68 @@ export function useEscalasWorkspace() {
   }
 
   const approval = workspace as Partial<EscalaWorkspaceAccessMetadata> | null;
-  const canGenerateForBranch = Boolean(input && canDisplayEscalaAction(access, "schedule.generate", input.branchCode));
-  const readOnlyDraft = Boolean(workspace?.status === "DRAFT" && !workspace.canEdit && !workspace.canPublish && !canGenerateForBranch);
-  const generationBlockedReason = generationBlockReason(workspace, { sessionLocked, revoked: Boolean(approval?.approvedPolicyRevoked),
-    allowed: canGenerateForBranch, busy: Boolean(busy), pending: Boolean(recovery || conflict),
-    unsavableEdit: Boolean(dirty && (!workspace?.canEdit || !canDisplayEscalaAction(access, "workspace.save", input?.branchCode))) });
-  const canGenerate = Boolean(workspace && input && !generationBlockedReason);
-
-  function samePreviewContext(value: PreviewContext) {
-    return latestWorkspace.current?.id === value.workspaceId
-      && latestWorkspace.current.revision === value.revision && !latestDirty.current
-      && Boolean(latestInput.current && sameDraft(latestInput.current, value.input));
-  }
-
-  async function previewSaved(saved: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean, previous: StoredPreview | null, automatic = false) {
-    const epoch = selectionEpoch.current;
-    const operation = new GenerationOperation(post);
-    generationOperation.current = operation;
-    setBusy("Preparando o cálculo da filial…"); setCancellable(true);
-    await previewSavedPlanning({ saved, signal, isCurrent: () => isCurrent() && selectionEpoch.current === epoch,
-      sameContext: samePreviewContext, previous, post, operation,
-      onSolving: () => setBusy(saved.input.generationMode === "HOURS_ONLY" ? "Conferindo os horários da filial…" : "Gerando a prévia de folgas e conferindo a cobertura…"),
-      onCandidate: (candidate, restored) => {
-        const next = automatic && !restored ? { ...candidate, proposal: { ...candidate.proposal, automatic: true } } : candidate;
-        generatedReference.current = next; setGenerated(next.proposal);
-        if (!restored) setNotice(generationSuccessNotice(candidate.proposal, saved.canEdit && (["workspace.save", "schedule.apply"] as const).every(action =>
-          canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))));
-      },
-      onProblem: issue => { setProblem(issue); setNotice(issue?.message ?? ""); },
-    });
-  }
+  const readOnlyDraft = !isEscalaAdministrator(access) && approval?.approvedPolicyVersionId === null;
+  const canGenerate = Boolean(workspace?.status === "DRAFT" && input && !busy && !recovery && !sessionLocked && !readOnlyDraft && !approval?.approvedPolicyRevoked
+    && !workspace.workforce?.needsSync && canDisplayEscalaAction(access, "schedule.generate", input.branchCode)
+    && (!dirty || workspace.canEdit && canDisplayEscalaAction(access, "workspace.save", input.branchCode)));
 
   function generate() {
     if (!canGenerate || !workspace || !input || working.current) return;
-    const epoch = selectionEpoch.current;
+    const intent = { workspaceId: workspace.id, epoch: selectionEpoch.current };
     const previous = generatedReference.current;
-    generatedReference.current = null; setGenerated(null);
-    void run(dirty ? "Salvando a equipe antes da análise…" : "Preparando o cálculo da filial…", async (signal, isCurrent) => {
-      const currentIntent = () => isCurrent() && selectionEpoch.current === epoch && latestWorkspace.current?.id === workspace.id;
-      try {
-        const saved = latestDirty.current ? await flushDraft() : latestWorkspace.current;
-        if (saved && currentIntent()) await previewSaved(saved, signal, currentIntent, previous?.proposal.validation.valid ? previous : null);
-      } catch (cause) { if (currentIntent()) throw cause; }
-    });
+    const sameContext = (value: { workspaceId: string; revision: number; input: EscalaInput }) => latestWorkspace.current?.id === value.workspaceId
+      && latestWorkspace.current.revision === value.revision && !latestDirty.current
+      && Boolean(latestInput.current && sameDraft(latestInput.current, value.input));
+    const usablePrevious = previous?.proposal.validation.valid && sameContext(previous) ? previous : null;
+    const restorePrevious = () => {
+      if (!usablePrevious || !sameContext(usablePrevious)) return;
+      generatedReference.current = usablePrevious;
+      setGenerated(usablePrevious.proposal);
+    };
+    const operation = new GenerationOperation(post);
+    generationOperation.current = operation;
+    generatedReference.current = null;
+    setGenerated(null);
+    void run(
+      dirty ? "Salvando a equipe antes da análise…" : input.generationMode === "HOURS_ONLY" ? "Preparando horários para toda a filial…" : "Sugerindo folgas para toda a filial…",
+      async (signal, isCurrent) => {
+        const currentIntent = () => isCurrent() && selectionEpoch.current === intent.epoch
+          && latestWorkspace.current?.id === intent.workspaceId;
+        let context: { workspaceId: string; revision: number; input: EscalaInput } | null = null;
+        try {
+          const saved = latestDirty.current ? await flushDraft() : latestWorkspace.current;
+          if (!saved || !currentIntent()) return;
+          const savedContext = { workspaceId: saved.id, revision: saved.revision, input: structuredClone(saved.input) };
+          context = savedContext;
+          const currentGeneration = () => currentIntent() && sameContext(savedContext);
+          const reference = usablePrevious && sameContext(usablePrevious) && usablePrevious.proposal.candidateReceipt
+            ? { input: usablePrevious.proposal.proposalInput, receipt: usablePrevious.proposal.candidateReceipt } : undefined;
+          setBusy("Preparando o cálculo da filial…"); setCancellable(true);
+          const result = await requestMassGeneration({ workspace: saved, input: saved.input, dirty: false, comparisonReference: reference, signal, isCurrent: currentGeneration, post, operation,
+            onSaved: (saved) => acceptWorkspace(saved, true),
+            onSolving: () => { setBusy(saved.input.generationMode === "HOURS_ONLY" ? "Conferindo os horários da filial…" : "Sugerindo folgas para toda a filial e conferindo a cobertura…"); setCancellable(true); },
+          });
+          if (result && currentGeneration()) {
+            if (["OPTIMAL", "FEASIBLE"].includes(result.result.status)) {
+              generatedReference.current = { ...savedContext, proposal: result };
+              setGenerated(result);
+              const canApply = Boolean(latestWorkspace.current?.canEdit
+                && canDisplayEscalaAction(latestAccess.current, "workspace.save", saved.input.branchCode)
+                && canDisplayEscalaAction(latestAccess.current, "schedule.apply", saved.input.branchCode));
+              setNotice(generationSuccessNotice(result, canApply));
+            } else {
+              const { status, message, conflicts, rejectionEvidence, outcome } = result.result; restorePrevious();
+              const problem = solverProblem(status, message, conflicts, rejectionEvidence, outcome); setProblem(problem); setNotice(problem?.message ?? "");
+            }
+          }
+        } catch (cause) {
+          if (!currentIntent() || (context && !sameContext(context))) return;
+          if (!invalidatesCandidate(cause)) restorePrevious();
+          throw cause;
+        }
+      },
+      false,
+    );
   }
 
   function applyGenerated() {
@@ -548,8 +553,7 @@ export function useEscalasWorkspace() {
       const needsUnlock = unlocked.some((day, index) => day !== saved.input.assignments[index]);
       const stage = (draft: EscalaInput) => { generatedReference.current = null; setGenerated(null); latestInput.current = draft; latestDirty.current = true; setInput(draft); setDirty(true); saveQueue.edit(draft); setLocalBackup(saveRecovery(latestWorkspace.current ?? saved, draft)); };
       if (needsUnlock) {
-        if (!canDisplayEscalaAction(latestAccess.current, "workspace.unlock", saved.input.branchCode))
-          throw new EscalaRequestError("ESCALA_UNDO_LOCKED", 403, "Esta decisão já foi preservada. Peça a uma pessoa com permissão para desbloquear este dia; nenhuma proteção foi removida.");
+        if (!saved.canPublish) throw new EscalaRequestError("ESCALA_UNDO_LOCKED", 403, "Esta edição já foi salva como decisão preservada. Um aprovador precisa desbloqueá-la para desfazer; nenhuma restrição foi removida.");
         // The explicit Undo action follows the existing separate-unlock-and-save contract.
         stage({ ...saved.input, assignments: unlocked });
         await flushDraft();
@@ -565,19 +569,12 @@ export function useEscalasWorkspace() {
 
   function publish(action: "PUBLISH" | "REOPEN_PUBLICATION" = "PUBLISH") {
     const reopen = action === "REOPEN_PUBLICATION";
-    if (!workspace || dirty || working.current
-      || !canDisplayEscalaAction(latestAccess.current, reopen ? "workspace.reopen" : "workspace.publish", workspace.input.branchCode)
-      || (reopen ? workspace.status !== "PUBLISHED" : workspace.status !== "DRAFT" || !workspace.canPublish
-        || workspace.workforce?.needsSync || outdated || !validation?.readyToPublish)) return;
+    if (!workspace?.canPublish || dirty || working.current || (reopen ? workspace.status !== "PUBLISHED" : workspace.workforce?.needsSync || outdated || !validation?.readyToPublish)) return;
     void run(reopen ? "Reabrindo publicação como rascunho…" : "Publicando revisão conferida…", async (signal, isCurrent) => {
       const result = await post<EscalaWorkspace>({ action, id: workspace.id, expectedRevision: workspace.revision }, signal);
       if (isCurrent()) {
-        if (reopen) {
-          if (!await acceptOpenedWorkspace(result, signal, isCurrent) && isCurrent()) setNotice("Novo rascunho aberto. A revisão publicada anterior foi preservada.");
-        } else {
-          acceptWorkspace(result);
-          setNotice("Escala publicada internamente. Nenhuma mensagem ou lançamento em folha foi enviado.");
-        }
+        acceptWorkspace(result);
+        setNotice(reopen ? "Novo rascunho aberto. A revisão publicada anterior foi preservada." : "Escala publicada internamente. Nenhuma mensagem ou lançamento em folha foi enviado.");
       }
     });
   }
@@ -586,7 +583,7 @@ export function useEscalasWorkspace() {
     if (!workspace?.canEdit) return;
     const deleting = workspace;
     void run("Excluindo planejamento…", async (signal, isCurrent) => {
-      const result = await requestWorkspaceJson<{ deletedId: string }>("/api/escalas", {
+      const result = await requestJson<{ deletedId: string }>("/api/escalas", {
         method: "DELETE", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workspaceId: deleting.id, expectedRevision: deleting.revision }), signal,
       });
@@ -603,7 +600,7 @@ export function useEscalasWorkspace() {
   function discard() {
     if (!workspace || saveState === "saving") return;
     void run("Conferindo a última revisão salva…", async (signal, isCurrent) => {
-      const latest = await requestWorkspaceJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(workspace.id), { signal });
+      const latest = await requestJson<EscalaWorkspace>("/api/escalas?id=" + encodeURIComponent(workspace.id), { signal });
       if (isCurrent()) { clearRecovery(workspace.id); acceptWorkspace(latest); setNotice("Alterações locais descartadas. Última revisão confirmada no servidor."); }
     });
   }
@@ -653,7 +650,7 @@ export function useEscalasWorkspace() {
       saveQueue.retry();
       if (latestDirty.current) save();
       else if (latestWorkspace.current) open(latestWorkspace.current.id);
-      else void run("Atualizando planejamentos…", async signal => { await refreshIndex(signal); });
+      else void run("Atualizando planejamentos…", signal => refreshIndex(signal));
     };
     window.addEventListener("escalas:unlocked", unlocked);
     window.addEventListener("escalas:unlock-required", locked);
@@ -661,8 +658,6 @@ export function useEscalasWorkspace() {
   });
 
   return {
-    ...workforceActions,
-    workforcePreview: workforcePreview && sameWorkforceTarget(workspace, workforcePreview.target) ? workforcePreview : null,
     saveState,
     conflict,
     compareLatest,
@@ -672,9 +667,6 @@ export function useEscalasWorkspace() {
     localBackup,
     saveAndOpen,
     isCurrentRevision: (saved: EscalaWorkspace) => latestWorkspace.current?.id === saved.id && latestWorkspace.current.revision === saved.revision && !latestDirty.current && Boolean(latestInput.current && sameDraft(latestInput.current, saved.input)),
-    deferredRecovery,
-    indexFailed,
-    retryIndex: () => { if (indexFailed) void run("Listar planejamentos", async signal => { await refreshIndex(signal); }); },
     recovery,
     recoverDraft,
     ignoreRecovery,
@@ -696,14 +688,18 @@ export function useEscalasWorkspace() {
     update,
     open,
     create,
-    ...teamActions,
+    createApproved,
+    createMonth,
+    addEmployee,
+    removeEmployee,
+    changeAbsence,
     replaceImport,
+    rebaseApproved,
     upgradeCalendar,
     save,
     validate,
     generate,
     canGenerate,
-    generationBlockedReason,
     readOnlyDraft,
     applyGenerated,
     undoRoster,

@@ -7,7 +7,6 @@ import type { EscalaWorkspace } from "./types";
 import { exportEscalaPdf, exportEscalaXlsx } from "./export";
 import { coverageBasis } from "./automatic-coverage";
 import { exportedPdfRowPattern } from "./export-test-utils";
-import { readScheduleWorkbook } from "./schedule-workbook";
 
 function scenario(): EscalaWorkspace {
   const input = newInput("08", "Loja sintética", "2026-11", 42);
@@ -74,7 +73,7 @@ describe("lean operational files", () => {
       expect(pages[1]).not.toContain("Açougue");
       for (const page of pages) {
         expect(page.includes("Desfalques de cobertura")).toBe(mode !== "rest");
-        if (mode !== "rest") expect(page).toContain("Horários por colaborador.");
+        if (mode !== "rest") expect(page).toContain("Horários propostos por colaborador.");
         if (mode !== "hours") expect(page).toContain("Matrícula / colaborador");
       }
     } finally { await task.destroy(); }
@@ -102,53 +101,26 @@ describe("lean operational files", () => {
     } finally { await task.destroy(); }
   });
 
-  it("keeps Excel filtering over visible records only and preserves print settings", () => {
+  it("keeps Excel filtering over records only without frozen panes or repeated print titles", () => {
     const archive = unzipSync(exportEscalaXlsx(scenario()));
     expect(strFromU8(archive["xl/workbook.xml"])).not.toContain("_xlnm.Print_Titles");
     for (const [path, data] of Object.entries(archive)) if (/worksheets\/sheet\d+\.xml$/.test(path)) {
       const xml = strFromU8(data);
       expect(xml).not.toContain("Setor:");
       expect([...xml.matchAll(/<mergeCell ref="[^"]+"/g)]).toHaveLength(3);
-      const lastRow = xml.match(/<dimension ref="A1:[A-Z]+(\d+)"\/>/)?.[1];
-      const headers = xml.match(/<row r="4"[^>]*>(.*?)<\/row>/s)?.[1] ?? "";
-      const lastHeader = [...headers.matchAll(/<c r="([A-Z]+)4"/g)].at(-1)?.[1];
-      expect(lastRow).toBeTruthy();
-      expect(lastHeader).toBeTruthy();
-      expect(xml).toContain('<autoFilter ref="A4:' + lastHeader + lastRow + '"/>');
-      expect(strFromU8(archive["xl/workbook.xml"])).toContain("$A$1:$" + lastHeader + "$" + lastRow);
+      expect(xml).not.toMatch(/<pane\b|state="frozen"|xSplit=|ySplit=|selection pane=/);
+      expect(xml).toContain('<selection activeCell="A1" sqref="A1"/>');
+      const last = xml.match(/<dimension ref="A1:([A-Z]+\d+)"\/>/)?.[1];
+      expect(last).toBeTruthy();
+      expect(xml).toContain('<autoFilter ref="A4:' + last + '"/>');
       expect(xml).toContain('<row r="4"');
     }
   });
 
-  it.each(["rest", "both"] as const)("uses 54 px for every visible calendar day in %s export", mode => {
-    const archive = unzipSync(exportEscalaXlsx(scenario(), mode));
-    const xml = strFromU8(archive["xl/worksheets/sheet1.xml"]);
-    const dayWidths = [...xml.matchAll(/<col min="(\d+)" max="\1" width="([^"]+)" customWidth="1"\/>/g)]
-      .map(([, , width]) => Number(width));
-    expect(dayWidths.slice(0, 5)).toEqual([16, 10, 30, 22, 24]);
-    const pixels = dayWidths.slice(5).map(width => Math.trunc(((256 * width + Math.trunc(128 / 7)) / 256) * 7));
-    expect(pixels).toEqual(Array(30).fill(54));
-  });
-
-  it("shows only clocks in Escala and keeps their application dates in a hidden column", async () => {
+  it("exports only selected operational views, retaining data without support worksheets", async () => {
     const source = scenario(), before = structuredClone(source);
-    const bytes = exportEscalaXlsx(source, "both");
-    const archive = unzipSync(bytes), workbook = strFromU8(archive["xl/workbook.xml"]);
-    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala"]);
-    const person = (await readSheet(Buffer.from(bytes), "Escala")).find(row => row[2] === "Zélia");
-    expect(person?.[4]).toBe("08:00-12:00 / 13:00-17:24\n09:00-13:00 / 14:00-18:24");
-    const metadata = String(person?.at(-1));
-    expect(metadata).toMatch(/^ESCALAS_CLOCK_V1:/);
-    expect(JSON.parse(metadata.slice("ESCALAS_CLOCK_V1:".length))).toMatchObject({
-      registration: person?.[1], display: person?.[4],
-      reference: expect.stringMatching(/08:00-12:00 \/ 13:00-17:24 — Aplicado: 02\/11\/2026.*09:00-13:00 \/ 14:00-18:24 — Aplicado: 03\/11\/2026/),
-    });
-    expect(strFromU8(archive["xl/worksheets/sheet1.xml"])).toMatch(/<col min="(\d+)" max="\1"[^>]* hidden="1"\/>/);
-    const imported = (await readScheduleWorkbook(Buffer.from(bytes), source.input)).find(row => row.registration === person?.[1]);
-    expect(imported?.clocks).toEqual(new Map([
-      ["2026-11-02", ["08:00", "12:00", "13:00", "17:24"]],
-      ["2026-11-03", ["09:00", "13:00", "14:00", "18:24"]],
-    ]));
+    const archive = unzipSync(exportEscalaXlsx(source)), workbook = strFromU8(archive["xl/workbook.xml"]);
+    expect([...workbook.matchAll(/<sheet name="([^"]+)"/g)].map(match => match[1])).toEqual(["Escala", "Horarios"]);
     expect(workbook).not.toMatch(/Capacidade|Desfalques/);
     expect(workbook).not.toMatch(/Conferencia|Jornadas|Turnos/);
     expect(source).toEqual(before);
@@ -164,8 +136,8 @@ describe("lean operational files", () => {
     ];
     const before = structuredClone(source);
     const expected = "SIMULAÇÃO / NEGOCIAÇÃO: 3 × 8h + 2 × 9h nos setores selecionados; intervalo de 3h nos dias de 9h. Não é autorização operacional.";
-    for (const [mode, sheet] of [["both", "Escala"], ["hours", "Horarios"]] as const) {
-      const workbook = Buffer.from(exportEscalaXlsx(source, mode));
+    const workbook = Buffer.from(exportEscalaXlsx(source));
+    for (const sheet of ["Escala", "Horarios"]) {
       expect((await readSheet(workbook, sheet))[2][0]).toContain(expected);
     }
     const pdf = await pdfText(await exportEscalaPdf(source));
@@ -177,10 +149,8 @@ describe("lean operational files", () => {
   it("does not mark an ordinary 42h simulation as a mixed negotiation", async () => {
     const source = scenario();
     source.input.simulation = true;
-    for (const [mode, sheet] of [["both", "Escala"], ["hours", "Horarios"]] as const) {
-      const workbook = Buffer.from(exportEscalaXlsx(source, mode));
-      expect((await readSheet(workbook, sheet))[2][0]).not.toContain("NEGOCIAÇÃO");
-    }
+    const workbook = Buffer.from(exportEscalaXlsx(source));
+    expect((await readSheet(workbook, "Horarios"))[2][0]).not.toContain("NEGOCIAÇÃO");
     expect(await pdfText(await exportEscalaPdf(source))).not.toContain("NEGOCIAÇÃO");
   }, 20000);
 
@@ -188,18 +158,17 @@ describe("lean operational files", () => {
     const bytes = exportEscalaXlsx(scenario(), "hours"), rows = await readSheet(Buffer.from(bytes), "Horarios");
     expect(rows.slice(4).map(row => row[0])).toEqual(["Açougue", "Padaria", "Padaria", "Padaria"]);
     expect(rows.slice(4).every(row => row[1] && row[2])).toBe(true);
-    const people = rows.slice(4);
+    const people = rows.filter(row => ["01", "02", "03"].includes(String(row[1])));
     expect(people.map(row => row[1])).toEqual(["03", "01", "01", "02"]);
     expect(people.filter(row => row[1] === "01").map(row => row[5])).toEqual(["08:00-12:00 / 13:00-17:24", "09:00-13:00 / 14:00-18:24"]);
     expect(rows.flat().join(" ")).not.toMatch(/2026-11-02|02\/11|Dia\(s\)|Dias com/);
   });
-  it("uses the same sector, role and name order in rest PDF and Excel without duplicating people", async () => {
+  it("uses the same sector, role, proposed-clock and name order in rest PDF and Excel without duplicating people", async () => {
     const source = scenario(), before = structuredClone(source);
     const rows = (await readSheet(Buffer.from(exportEscalaXlsx(source, "rest")), "Escala")).slice(4);
     expect(rows.map(row => row[1])).toEqual(["03", "01", "02"]);
     expect(rows.map(row => row[2])).toEqual(["Bia", "Zélia", "Ana"]);
     const text = await pdfText(await exportEscalaPdf(source, "rest"));
-    expect(text).toContain("03 - Bia");
     expect(text.indexOf("03 - Bia")).toBeLessThan(text.indexOf("01 - Zélia"));
     expect(text.indexOf("01 - Zélia")).toBeLessThan(text.indexOf("02 - Ana"));
     expect(text.match(/01 - Zélia/g)).toHaveLength(1);
@@ -209,16 +178,10 @@ describe("lean operational files", () => {
     const source = scenario();
     source.input.employees.push({ ...source.input.employees[0], id: "learner", registration: "99", name: "Aprendiz Sintético", role: "AUX. DE SERVIÇOS EM SUPER" });
     source.input.assignments.push({ employeeId: "learner", date: "2026-11-02", kind: "WORK", shiftId: "a" });
-    const rest = await readSheet(Buffer.from(exportEscalaXlsx(source, "rest")), "Escala");
-    const combinedBytes = Buffer.from(exportEscalaXlsx(source, "both"));
-    const combined = await readSheet(combinedBytes, "Escala");
-    expect(combined.some(row => row[0] === "Detalhes de horários (somente consulta)" || row[1] === "99")).toBe(false);
-    const archive = unzipSync(combinedBytes);
-    expect(strFromU8(archive["xl/worksheets/sheet1.xml"])).toMatch(new RegExp('<autoFilter ref="A4:[A-Z]+' + combined.length + '"/>'));
-    expect(strFromU8(archive["xl/workbook.xml"])).not.toContain('name="Horarios"');
-    const hours = await readSheet(Buffer.from(exportEscalaXlsx(source, "hours")), "Horarios");
+    const bytes = exportEscalaXlsx(source);
+    const rest = await readSheet(Buffer.from(bytes), "Escala"), hours = await readSheet(Buffer.from(bytes), "Horarios");
     expect(rest.some(row => row[1] === "99")).toBe(false);
-    expect(hours.find(row => row[1] === "99")?.[5]).toBe("08:00-12:00 / 13:00-17:24");
+    expect(hours.some(row => row[1] === "99")).toBe(true);
     expect(await pdfText(await exportEscalaPdf(source, "rest"))).not.toContain("Aprendiz Sintético");
     expect(await pdfText(await exportEscalaPdf(source, "hours"))).toContain("Aprendiz Sintético");
   });
@@ -226,11 +189,8 @@ describe("lean operational files", () => {
     const text = await pdfText(await exportEscalaPdf(scenario(), "hours", { separateSectors: false }));
     expect(text).toContain("08:00-12:00 / 13:00-17:24");
     expect(text).toContain("09:00-13:00 / 14:00-18:24");
-    const schedule = text.split("Horários por colaborador.")[1].split("Desfalques de cobertura")[0];
-    expect(schedule).toMatch(/08:00-12:00 \/ 13:00-17:24\s+Datas: 02\/11\/2026/);
-    expect(schedule).toMatch(/09:00-13:00 \/ 14:00-18:24\s+Datas: 03\/11\/2026/);
-    expect(schedule.match(/Datas:/g)).toHaveLength(2);
-    expect(schedule).not.toMatch(/Dia\(s\)|Folga/);
+    const schedule = text.split("Horários propostos por colaborador.")[1].split("Desfalques de cobertura")[0];
+    expect(schedule).not.toMatch(/02\/11|03\/11|Dia\(s\)|Folga/);
     expect(text).not.toMatch(/Conferência da proposta|Informação administrativa|certifica conformidade|Histórico anterior/);
   }, 20000);
   it("keeps the compact sector peak in PDF while omitting analysis worksheets", async () => {

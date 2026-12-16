@@ -48,7 +48,6 @@ services:
 
   migrate:
     <<: *runtime-hardening
-    image: ${RELEASE_MIGRATE_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-migrate}
     build:
       context: .
       target: migrator
@@ -79,7 +78,6 @@ services:
 
   app:
     <<: *runtime-hardening
-    image: ${RELEASE_APP_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-app}
     build:
       context: .
       target: runner
@@ -122,12 +120,7 @@ services:
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3002}
       APP_URL: ${APP_URL:-http://localhost:3002}
       EVENTS_ENABLED: ${EVENTS_ENABLED:-false}
-      REAJUSTE_SALARIAL_ENABLED: ${REAJUSTE_SALARIAL_ENABLED:-false}
       ESCALAS_SOLVER_URL: http://escalas-solver:8080
-      ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED: ${ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED:-0}
-      ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED: ${ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED:-0}
-      ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES: ${ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES:-0}
-      ESCALAS_EXTENDED_SNAPSHOT_WRITES: ${ESCALAS_EXTENDED_SNAPSHOT_WRITES:-0}
       ESCALAS_SOLVER_SECRET_FILE: /run/secrets/escalas_solver_secret
       APP_TIME_ZONE: ${APP_TIME_ZONE:-America/Sao_Paulo}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-admin@perfectutilitares.com}
@@ -135,6 +128,8 @@ services:
       GOOGLE_SEARCH_CONSOLE_SITE_URL: ${GOOGLE_SEARCH_CONSOLE_SITE_URL:-}
       GOOGLE_SEARCH_CONSOLE_CLIENT_EMAIL: ${GOOGLE_SEARCH_CONSOLE_CLIENT_EMAIL:-}
       GOOGLE_SEARCH_CONSOLE_PRIVATE_KEY: ${GOOGLE_SEARCH_CONSOLE_PRIVATE_KEY:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@local.test}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?execute npm run setup:env antes do docker compose}
       DEFAULT_TENANT_NAME: ${DEFAULT_TENANT_NAME:-Principal}
       DEFAULT_TENANT_SLUG: ${DEFAULT_TENANT_SLUG:-principal}
       DATABASE_POOL_MAX: ${APP_DATABASE_POOL_MAX:-10}
@@ -192,7 +187,6 @@ services:
 
   escalas-solver:
     <<: *runtime-hardening
-    image: ${RELEASE_SOLVER_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-escalas-solver}
     build:
       context: ./ops/escalas
       args:
@@ -216,36 +210,8 @@ services:
     networks:
       - escalas-internal
 
-  pdf-office-sandbox:
-    <<: *runtime-hardening
-    image: ${PDF_OFFICE_RUNTIME_IMAGE:-web-pdf-office-sandbox}
-    pull_policy: never
-    build:
-      context: ./ops/pdf-office-sandbox
-      args:
-        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
-        BUILD_DATE: ${BUILD_DATE:-unknown}
-    restart: unless-stopped
-    user: "1001:1001"
-    init: true
-    network_mode: none
-    logging: *default-logging
-    volumes:
-      - type: volume
-        source: pdf-office-socket
-        target: /run/pdf-office
-        volume:
-          nocopy: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,nodev,size=768m,uid=1001,gid=1001,mode=0700
-    cpus: "1.5"
-    mem_limit: 2g
-    pids_limit: 128
-    stop_grace_period: 20s
-
   pdf-worker:
     <<: *runtime-hardening
-    image: ${RELEASE_PDF_WORKER_IMAGE:-${COMPOSE_PROJECT_NAME:-web}-pdf-worker}
     build:
       context: .
       target: pdf-worker
@@ -276,7 +242,6 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
       PDF_STORAGE_DIR: /app/data/pdf-jobs
-      PDF_OFFICE_SOCKET: /run/pdf-office/convert.sock
       PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY: ${PDF_WORKER_AUTHENTICATED_GROUP_CONCURRENCY:-2}
       PDF_WORKER_CONCURRENCY: ${PDF_WORKER_CONCURRENCY:-2}
       PDF_COMPRESSION_FILE_CONCURRENCY: ${PDF_COMPRESSION_FILE_CONCURRENCY:-2}
@@ -296,12 +261,6 @@ services:
     volumes:
       - ${PDF_DATA_DIR:-../storage/pdf-jobs}:/app/data/pdf-jobs
       - /var/lib/server-resource-guard:/run/server-resource-guard:ro
-      - type: volume
-        source: pdf-office-socket
-        target: /run/pdf-office
-        read_only: true
-        volume:
-          nocopy: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=512m,uid=${APP_UID:-1001},gid=${APP_GID:-1001},mode=1770
     healthcheck:
@@ -319,14 +278,6 @@ services:
 networks:
   escalas-internal:
     internal: true
-
-volumes:
-  pdf-office-socket:
-    driver: local
-    driver_opts:
-      type: tmpfs
-      device: tmpfs
-      o: size=1m,uid=1001,gid=1001,mode=0755,noexec,nosuid,nodev
 
 secrets:
   password_recovery_secret:

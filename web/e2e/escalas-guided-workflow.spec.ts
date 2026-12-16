@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "./fixtures";
-import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { selectEscalasWorkspace } from "./escalas-selection";
 import { downloadBytes, prepareBasicExport } from "./escalas-access-fixtures";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
@@ -32,13 +32,19 @@ async function fixture(page: Page, suffix: string) {
   expect(response.status()).toBe(201);
   return response.json() as Promise<EscalaWorkspace>;
 }
-async function selectStep(page: Page, step: "generate" | "files") {
-  await openEscalasArea(page, step);
+async function selectStep(page: Page, step: "generate" | "roster") {
+  await page.getByRole("navigation", { name: "Etapas do planejamento", exact: true })
+    .getByRole("button", { name: step === "generate" ? /^Montar escala/ : /^Horários, folgas e arquivos/ })
+    .click();
 }
 async function selectAdjustments(page: Page) {
-  await openEscalasArea(page, "adjustments");
+  const navigation = page.getByRole("navigation", { name: "Áreas do planejamento", exact: true });
+  if (!await navigation.isVisible()) {
+    await page.getByText("Conferências e configurações", { exact: true }).click();
+  }
+  await navigation.getByRole("button", { name: "Configurações da filial", exact: true }).click();
 }
-async function open(page: Page, workspace: EscalaWorkspace, step: "generate" | "files" = "generate") {
+async function open(page: Page, workspace: EscalaWorkspace, step: "generate" | "roster" = "generate") {
   await page.goto("/escala");
   await selectEscalasWorkspace(page, workspace);
   await selectStep(page, step);
@@ -106,7 +112,6 @@ test("autosave serializes real writes and a delayed acknowledgement never replac
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
-    await discardOpeningPreview(page);
     await selectStep(page, "generate");
     await expect(journey).toHaveValue("44");
   } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
@@ -133,7 +138,6 @@ test("a lost acknowledgement is reconciled by GET without duplicating a committe
     expect(writes).toBe(1); expect(reads).toBeGreaterThan(0);
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
-    await discardOpeningPreview(page);
     await selectStep(page, "generate");
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
   } finally { await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
@@ -194,15 +198,12 @@ test("an external revision conflict preserves both the newer server content and 
     await expect(page.getByRole("alert", { name: "Rascunho recuperável", exact: true })).toBeVisible();
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("42");
     await expect(page.getByLabel("Jornada semanal", { exact: true })).toBeDisabled();
-    const { context } = await (await page.request.get("/api/escalas/access/session")).json();
-    expect(context.recoveryScope).toMatch(/^[a-f0-9]{64}$/);
-    const storageKey = `perfectutilitares.escalas.draft:${context.recoveryScope}:${workspace.id}`;
-    const preserved = await page.evaluate(key => sessionStorage.getItem(key), storageKey);
+    const preserved = await page.evaluate(id => sessionStorage.getItem("perfectutilitares.escalas.draft:" + id), workspace.id);
     if (!preserved) throw new Error("The recoverable draft must exist before reloading");
     expect(JSON.parse(preserved).input.defaultWeeklyHours).toBe(40);
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
-    expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBe(preserved);
+    expect(await page.evaluate(id => sessionStorage.getItem("perfectutilitares.escalas.draft:" + id), workspace.id)).toBe(preserved);
     expect((await read(page, workspace.id)).input.branchName).toBe("Edição externa preservada");
   } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
 });
@@ -211,7 +212,7 @@ test("the main workspace prepares real files for the exact saved revision and in
   await loginAsAdmin(page);
   const workspace = await fixture(page, "files");
   try {
-    await open(page, workspace, "files");
+    await open(page, workspace, "roster");
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
     for (const format of ["PDF", "XLSX"] as const) {
       const expected = await prepareBasicExport(page, workspace, format);
@@ -222,15 +223,14 @@ test("the main workspace prepares real files for the exact saved revision and in
         const bytes = await downloadBytes(download);
         expect(bytes.equals(expected), "Downloaded " + format + " must match the export response").toBe(true);
         if (format === "PDF") expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-        else { const files = unzipSync(bytes), book = strFromU8(files["xl/workbook.xml"]); expect(book).toContain('name="Escala"'); expect(book).not.toMatch(/name="(?:Horarios|Conferencia|Turnos|Jornadas)"/); }
+        else { const files = unzipSync(bytes), book = strFromU8(files["xl/workbook.xml"]); expect(book).toContain('name="Escala"'); expect(book).toContain('name="Horarios"'); expect(book).not.toMatch(/name="(?:Conferencia|Turnos|Jornadas)"/); }
       } finally { await download.delete(); }
     }
     await selectStep(page, "generate");
     await page.getByLabel("Jornada semanal", { exact: true }).selectOption("40");
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
-    await selectStep(page, "files");
-    await expect(page.getByRole("button", { name: "Gerar PDF do rascunho", exact: true })).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Gerar XLSX", exact: true })).toBeDisabled();
+    await selectStep(page, "roster");
+    await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
     await selectStep(page, "generate");
     await page.locator("#escala-adjust-hours-title").click();
     await page.getByRole("button", { name: "Ajustar horários no rascunho", exact: true }).click();
@@ -245,7 +245,7 @@ test("the main workspace prepares real files for the exact saved revision and in
     expect((await applying).status()).toBe(200);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     const saved = await read(page, workspace.id); expect(saved.input.defaultWeeklyHours).toBe(40); expect(saved.status).toBe("DRAFT");
-    await selectStep(page, "files");
+    await selectStep(page, "roster");
     const expected = await prepareBasicExport(page, saved, "PDF");
     const link = page.getByRole("link", { name: "Baixar PDF", exact: true });
     const [download] = await Promise.all([page.waitForEvent("download", { timeout: 15_000 }), link.click()]);

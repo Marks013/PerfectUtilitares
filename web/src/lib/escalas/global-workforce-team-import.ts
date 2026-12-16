@@ -1,7 +1,5 @@
 import { canonicalBranchCode } from "./branch-code";
-import { CsvImportDiagnosticsError } from "./csv-import-diagnostics";
 import { EscalaError } from "./errors";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { type EscalaWorkforceSnapshot, escalaWorkforceSnapshotSchema } from "./global-workforce-domain";
 import type { EscalaImportPreview } from "./import";
 import { stableEscalaJson } from "./operational-input-policy";
@@ -17,7 +15,7 @@ function reject(message: string): never {
 function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchCodes: readonly string[]) {
   const confirmed = new Set(confirmedBranchCodes.map(canonicalBranchCode));
   if (!previews.length || confirmed.has("") || confirmed.size !== confirmedBranchCodes.length || confirmed.size !== previews.length) {
-    reject("A confirmação não corresponde às filiais do arquivo. Confira quais filiais aparecem na prévia.");
+    reject("Confirme as filiais cobertas pelo arquivo completo da equipe.");
   }
   const branches = new Map<string, EscalaImportPreview>();
   const employees = new Map<string, { branchCode: string; source: SourceRow }>();
@@ -32,32 +30,19 @@ function confirmBatch(previews: readonly EscalaImportPreview[], confirmedBranchC
       preview.totalRows !== preview.employees.length ||
       new Set(preview.shifts.map(shift => shift.id)).size !== preview.shifts.length ||
       sourceEmployees !== report.sourceEmployees || report.otherBranchesExcluded !== report.sourceEmployees - preview.totalRows) {
-      if (confirmed.has(branchCode) && (coverage?.paginationIssues?.length || preview.issues.some(item => item.rejected))) {
-        const issues = previews.flatMap(candidate => {
-          const branch = canonicalBranchCode(candidate.report?.branchCode ?? "");
-          if (!confirmed.has(branch)) return [];
-          return [
-            ...(candidate.replacement?.paginationIssues ?? []).map(({ line, message }) => ({ line, message })),
-            ...candidate.issues.filter(item => item.rejected).map(({ line, message }) => ({ line, message, branchCode: branch })),
-          ];
-        });
-        const issue = issues[0];
-        throw new CsvImportDiagnosticsError("ESCALA_WORKFORCE_INCOMPLETE_TEAM",
-          `Linha ${issue.line}: ${issue.message}`, issues);
-      }
-      reject("A prévia ainda não está pronta para importar. Corrija as pendências ou envie o FPRE136 completo e confira novamente.");
+      reject("A equipe contém uma prévia incompleta, divergente ou sem confirmação. Nenhuma filial foi alterada.");
     }
     for (const source of preview.employees) {
       if (!/^\d{1,60}$/.test(source.registration) || employees.has(source.registration) ||
         source.sourceSchedule?.report !== "FPRE136") {
-        reject("Há matrícula inválida, repetida ou sem registro no FPRE136. Confira as matrículas oficiais e exporte o arquivo completo novamente.");
+        reject("Há matrícula inválida, repetida ou sem referência oficial no arquivo completo.");
       }
       employees.set(source.registration, { branchCode, source });
     }
     branches.set(branchCode, preview);
   }
   if (employees.size !== sourceEmployees) {
-    reject("Nem todos os colaboradores do arquivo foram conferidos. Exporte o relatório completo de todas as filiais incluídas.");
+    reject("Não foi possível conferir toda a cobertura das filiais do arquivo.");
   }
   return { branches, employees };
 }
@@ -66,16 +51,6 @@ function updateExisting(
   previous: WorkforcePerson, { branchCode, source }: { branchCode: string; source: SourceRow },
 ): WorkforcePerson {
   const employee = previous.employee;
-  const fixed = employee.fixedImportedShiftId;
-  const sameLoad = employee.weeklyHoursMode === "INDIVIDUAL"
-    || employee.weeklyHours === source.weeklyHours
-    || hasFpre136FortyHourWeek(employee) && hasFpre136FortyHourWeek(source);
-  const retainChosenClock = branchCode === previous.branchCode && fixed
-    && employee.shiftIds.length === 1 && employee.shiftIds[0] === fixed
-    && employee.originalShiftIds?.length === 1 && employee.originalShiftIds[0] === fixed
-    && employee.scheduleMode === "TIMED" && source.scheduleMode === "TIMED" && source.shiftIds.length > 0
-    && sameLoad
-    && stableEscalaJson(employee.sourceSchedule) === stableEscalaJson(source.sourceSchedule);
   const previousBranchCodes = branchCode === previous.branchCode ? previous.previousBranchCodes
     : [...new Set([...(previous.previousBranchCodes ?? []), previous.branchCode])].filter(code => code !== branchCode).sort();
   // Keep the official identity and inherited policy. The file only updates the supplied team data.
@@ -88,14 +63,11 @@ function updateExisting(
       name: source.name,
       sector: source.sector,
       role: source.role,
-      activeFrom: employee.activeFrom || source.activeFrom,
-      sex: employee.sex ?? source.sex,
-      ...(employee.weeklyHoursMode === "INDIVIDUAL" ? {} : { weeklyHours: source.weeklyHours, weeklyHoursMode: "BRANCH" as const }),
+      ...(employee.weeklyHoursMode === "INDIVIDUAL" ? {} : { weeklyHours: source.weeklyHours }),
       leadership: branchCode === previous.branchCode && employee.leadership?.source === "MANUAL" ? employee.leadership : source.leadership,
-      // An identical official clock is not a request to undo an explicit local choice.
-      shiftIds: retainChosenClock ? employee.shiftIds : source.shiftIds,
-      originalShiftIds: retainChosenClock ? employee.originalShiftIds : undefined,
-      fixedImportedShiftId: retainChosenClock ? fixed : undefined,
+      shiftIds: source.shiftIds,
+      originalShiftIds: undefined,
+      fixedImportedShiftId: undefined,
       scheduleMode: source.scheduleMode,
       sourceSchedule: source.sourceSchedule,
       planningEnabled: employee.planningEnabled === false && !employee.planningExclusionReason ? false : source.planningEnabled,
@@ -109,7 +81,7 @@ function updateCatalog(branchCode: string, old: BranchCatalog | undefined, previ
   for (const shift of preview.shifts) {
     const current = shifts.get(shift.id);
     if (current && stableEscalaJson(current.segments) !== stableEscalaJson(shift.segments)) {
-      reject("O mesmo horário foi identificado com entradas ou saídas diferentes. Confira o cadastro de horários na origem e exporte novamente.");
+      reject("Um turno oficial tem marcações diferentes de outro turno com o mesmo identificador.");
     }
     if (!current) shifts.set(shift.id, shift);
   }
@@ -131,7 +103,7 @@ export function applyEscalaWorkforceFpre136(
     const numeric = value.replace(/^0+(?=\d)/, "");
     const prior = byNumber.get(numeric);
     if (prior !== undefined && prior !== value && (employees.has(prior) || employees.has(value))) {
-      reject("Há matrículas que diferem só pelos zeros à esquerda. Use a matrícula oficial, incluindo todos os zeros.");
+      reject("Há matrículas diferentes apenas pelos zeros à esquerda. Confira o código oficial.");
     }
     byNumber.set(numeric, value);
   }
@@ -141,14 +113,14 @@ export function applyEscalaWorkforceFpre136(
       return branches.has(person.branchCode) && person.listed !== false ? { ...person, listed: false as const } : person;
     }
     if (person.branchCode !== target.branchCode && !branches.has(person.branchCode)) {
-      reject("Para atualizar uma transferência, inclua no mesmo relatório a filial de origem e a de destino.");
+      reject("A transferência exige cobertura confirmada da origem e do destino no mesmo arquivo.");
     }
     employees.delete(person.employee.registration);
     return updateExisting(person, target);
   });
   for (const { branchCode, source } of employees.values()) {
     const employee = escalaWorkforceSnapshotSchema.shape.people.element.shape.employee.safeParse(source);
-    if (!employee.success) reject("Um cadastro novo tem dados que a base de pessoal não aceita. Confira os dados pendentes na prévia.");
+    if (!employee.success) reject("Há campo de colaborador incompatível com a equipe global.");
     people.push({ branchCode, employee: employee.data, dismissedFrom: null });
   }
   const catalogs = new Map(snapshot.catalogs.map(catalog => [catalog.branchCode, catalog]));
@@ -156,6 +128,6 @@ export function applyEscalaWorkforceFpre136(
     catalogs.set(branchCode, updateCatalog(branchCode, catalogs.get(branchCode), preview));
   }
   const next = escalaWorkforceSnapshotSchema.safeParse({ ...snapshot, people, catalogs: [...catalogs.values()] });
-  if (!next.success) reject("A importação não pôde ser aplicada à base de pessoal. Confira os dados na prévia e, se persistir, fale com o suporte.");
+  if (!next.success) reject("O lote contém cadastros ou referências incompatíveis com a base global.");
   return stableEscalaJson(next.data) === stableEscalaJson(snapshot) ? snapshot : next.data;
 }

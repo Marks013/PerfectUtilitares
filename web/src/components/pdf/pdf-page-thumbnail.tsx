@@ -1,30 +1,8 @@
 "use client";
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { memo, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { combinePageRotation } from "@/lib/pdf/geometry";
-import { queuePdfThumbnail } from "./pdf-thumbnail-render-queue";
-
-const visibilityListeners = new Map<Element, (visible: boolean) => void>();
-let thumbnailObserver: IntersectionObserver | undefined;
-
-function observeThumbnail(element: Element, listener: (visible: boolean) => void) {
-  thumbnailObserver ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      visibilityListeners.get(entry.target)?.(entry.isIntersecting);
-    }
-  }, { rootMargin: "200px" });
-  thumbnailObserver.observe(element);
-  visibilityListeners.set(element, listener);
-  return () => {
-    thumbnailObserver?.unobserve(element);
-    visibilityListeners.delete(element);
-    if (!visibilityListeners.size) {
-      thumbnailObserver?.disconnect();
-      thumbnailObserver = undefined;
-    }
-  };
-}
 
 type PdfPageThumbnailProps = {
   document: PDFDocumentProxy | undefined;
@@ -38,7 +16,7 @@ type PdfPageThumbnailProps = {
   };
 };
 
-export const PdfPageThumbnail = memo(function PdfPageThumbnail({
+export function PdfPageThumbnail({
   document,
   pageNumber,
   rotation,
@@ -47,90 +25,94 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
-  const [preview, setPreview] = useState<"loading" | "ready" | "failed">("loading");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    return observeThumbnail(container, setVisible);
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "240px" },
+    );
+
+    observer.observe(container);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!visible || !document || !canvas) return;
+    if (!visible || !document || !canvasRef.current) return;
 
     const pdfDocument = document;
-    setPreview("loading");
     let cancelled = false;
     let renderTask:
       | { cancel: () => void; promise: Promise<void> }
       | undefined;
 
-    const render = async () => {
+    async function render() {
       try {
         const page = await pdfDocument.getPage(pageNumber);
-        if (cancelled) return;
+        if (cancelled || !canvasRef.current) return;
 
         const displayRotation = combinePageRotation(page.rotate, rotation);
         const baseViewport = page.getViewport({
           scale: 1,
           rotation: displayRotation,
         });
-        const scale = Math.min(
-          window.devicePixelRatio || 1,
-          420 / baseViewport.width,
-          560 / baseViewport.height,
-        );
+        const scale = Math.min(1, 280 / baseViewport.width);
         const viewport = page.getViewport({ scale, rotation: displayRotation });
+        const canvas = canvasRef.current;
         const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("Canvas indisponível");
+        if (!context) return;
 
-        canvas.width = Math.max(1, Math.ceil(viewport.width));
-        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewport.width * pixelRatio);
+        canvas.height = Math.floor(viewport.height * pixelRatio);
         canvas.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
 
         renderTask = page.render({
           canvas,
           canvasContext: context,
           viewport,
+          transform:
+            pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
         });
         await renderTask.promise;
-        if (!cancelled) setPreview("ready");
       } catch (error) {
         if (
           !cancelled &&
           !(error instanceof Error && error.name === "RenderingCancelledException")
         ) {
-          setPreview("failed");
+          setFailed(true);
         }
       }
-    };
+    }
 
-    const removeFromQueue = queuePdfThumbnail(render);
+    void render();
 
     return () => {
       cancelled = true;
-      removeFromQueue();
       renderTask?.cancel();
-      canvas.width = 0;
-      canvas.height = 0;
     };
   }, [document, pageNumber, rotation, visible]);
 
   return (
-    <div ref={containerRef} className="pdf-page-thumbnail" data-preview={visible && document ? preview : "idle"}>
-      {visible && (!document || preview === "loading") ? (
+    <div ref={containerRef} className="pdf-page-thumbnail">
+      {!visible || !document ? (
         <span className="pdf-page-thumbnail__loading">Carregando página</span>
       ) : null}
-      {visible && preview === "failed" ? (
+      {failed ? (
         <span className="pdf-page-thumbnail__error">
           Pré-visualização indisponível
         </span>
-      ) : null}
-      {visible && document ? (
+      ) : (
         <span className="pdf-page-thumbnail__page">
-          <canvas ref={canvasRef} aria-label={`Página ${pageNumber}`} width={0} height={0} />
+          <canvas ref={canvasRef} aria-label={`Página ${pageNumber}`} />
           {cropMargins ? (
             <span
               className="pdf-page-thumbnail__crop"
@@ -144,7 +126,7 @@ export const PdfPageThumbnail = memo(function PdfPageThumbnail({
             />
           ) : null}
         </span>
-      ) : null}
+      )}
     </div>
   );
-});
+}

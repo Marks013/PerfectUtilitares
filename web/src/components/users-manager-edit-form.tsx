@@ -1,16 +1,12 @@
 "use client";
 
 import { X, Save } from "lucide-react";
-import type { Ref } from "react";
 import { getFormErrorMessages } from "./users-manager-model";
 import type { UsersManagerState } from "./use-users-manager";
-import styles from "./portal-admin.module.css";
 
 export function ManagedUserEditForm({
   model,
-  titleRef,
 }: {
-  titleRef: Ref<HTMLHeadingElement>;
   model: Pick<
     UsersManagerState,
     | "editingUser"
@@ -30,10 +26,10 @@ export function ManagedUserEditForm({
     saveMutation,
   } = model;
   return (
-    <section className={`${styles.panel} p-5`} aria-labelledby="edit-user-title">
+    <section className="app-radius-lg border app-border app-bg-card p-5 app-shadow">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 id="edit-user-title" ref={titleRef} tabIndex={-1} className="text-base font-semibold app-text">Editar usuário</h2>
+          <h2 className="text-base font-semibold app-text">Editar usuário</h2>
           <p className="mt-1 text-sm app-text-muted">
             {editingUser
               ? "Ajuste os dados e o status da conta."
@@ -44,7 +40,7 @@ export function ManagedUserEditForm({
           <button
             type="button"
             onClick={() => setEditingUser(null)}
-            className="grid size-11 place-items-center app-radius-md border app-border app-text-muted app-hover-surface"
+            className="grid size-9 place-items-center app-radius-md border app-border app-text-muted app-hover-surface"
             title="Fechar edição"
           >
             <X className="size-4" aria-hidden="true" />
@@ -58,7 +54,7 @@ export function ManagedUserEditForm({
             Nome
             <input
               {...editForm.register("name")}
-              className={styles.control}
+              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
             />
           </label>
           <label className="block text-sm font-medium app-text">
@@ -66,7 +62,7 @@ export function ManagedUserEditForm({
             <input
               type="email"
               {...editForm.register("email")}
-              className={styles.control}
+              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
             />
           </label>
           <label className="block text-sm font-medium app-text">
@@ -74,7 +70,7 @@ export function ManagedUserEditForm({
             <select
               {...editForm.register("tenantId")}
               disabled={!tenantOptions.length}
-              className={styles.control}
+              className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border app-disabled-surface"
             >
               {tenantOptions.map((tenant) => (
                 <option key={tenant.value} value={tenant.value}>
@@ -88,7 +84,7 @@ export function ManagedUserEditForm({
               Perfil
               <select
                 {...editForm.register("role")}
-                className={styles.control}
+                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
               >
                 <option value="OPERATOR">Operador</option>
                 <option value="ADMIN">Administrador</option>
@@ -98,7 +94,7 @@ export function ManagedUserEditForm({
               Status
               <select
                 {...editForm.register("status")}
-                className={styles.control}
+                className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none app-focus-border"
               >
                 <option value="ACTIVE">Ativo</option>
                 <option value="BLOCKED">Bloqueado temporariamente</option>
@@ -115,7 +111,7 @@ export function ManagedUserEditForm({
             acessos até que um administrador altere o status.
           </p>
           {getFormErrorMessages(editForm.formState.errors).length ? (
-            <div role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <div className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
               <p className="font-medium">Revise o cadastro do usuário:</p>
               <ul className="mt-1 list-disc space-y-1 pl-5">
                 {getFormErrorMessages(editForm.formState.errors).map(
@@ -127,12 +123,12 @@ export function ManagedUserEditForm({
             </div>
           ) : null}
           {saveMutation.isError ? (
-            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
+            <p className="app-radius-md border app-border-danger app-bg-danger-soft p-3 text-sm app-text-danger">
               {saveMutation.error.message}
             </p>
           ) : null}
           {saveMutation.isSuccess ? (
-            <p role="status" className="app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
+            <p className="app-radius-md border app-border-success app-bg-success-soft p-3 text-sm app-text-success">
               Usuário atualizado.
             </p>
           ) : null}

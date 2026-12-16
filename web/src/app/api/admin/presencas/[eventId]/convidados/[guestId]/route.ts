@@ -15,7 +15,6 @@ import {
   presenceGuestUpdateSchema,
   zodPresenceIssues,
 } from "@/lib/presence/schema";
-import { generatePresenceInvitationToken, hashPresenceSecret } from "@/lib/presence/tokens";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -31,7 +30,6 @@ async function ownedGuest(eventId: string, guestId: string, tenantId: string) {
     select: {
       id: true,
       eventId: true,
-      email: true,
       adultCount: true,
       childCount: true,
       rsvpStatus: true,
@@ -84,25 +82,19 @@ export async function PATCH(request: Request, context: RouteContext) {
       "A quantidade de adultos e crianças deve ser informada pelo convidado.",
     );
   }
-  const email = parsed.data.email === undefined
-    ? undefined
-    : normalizeEmail(parsed.data.email) || null;
-  const changedRecipient = email !== undefined && email !== (normalizeEmail(current.email) || null);
-  const revokedAt = changedRecipient ? new Date() : undefined;
 
   try {
     const [guest] = await prisma.$transaction([
       prisma.presenceGuest.update({
-        where: { id: current.id, eventId, email: parsed.data.email === undefined ? undefined : current.email },
+        where: { id: current.id },
         data: {
           ...parsed.data,
-          email,
-          ...(revokedAt ? {
-            tokenHash: hashPresenceSecret(generatePresenceInvitationToken()),
-            shortCodeHash: null,
-            tokenRevokedAt: revokedAt,
-            accessVersion: { increment: 1 },
-          } : {}),
+          email:
+            parsed.data.email === undefined
+              ? undefined
+              : parsed.data.email
+                ? normalizeEmail(parsed.data.email)
+                : null,
           accessExpiresAt:
             parsed.data.accessExpiresAt === undefined
               ? undefined
@@ -141,24 +133,11 @@ export async function PATCH(request: Request, context: RouteContext) {
         where: { id: eventId },
         data: { publicRevision: { increment: 1 } },
       }),
-      ...(revokedAt ? [
-        prisma.presenceGuestSession.updateMany({
-          where: { guestId: current.id, revokedAt: null },
-          data: { revokedAt },
-        }),
-        prisma.presenceDelivery.updateMany({
-          where: { guestId: current.id, providerMessageId: null, status: { in: ["PENDING", "SENDING", "FAILED"] } },
-          data: { status: "FAILED", lastErrorCode: "RECIPIENT_CHANGED", nextAttemptAt: null },
-        }),
-      ] : []),
     ]);
     return NextResponse.json(guest, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return jsonError(409, "GUEST_EXISTS", "Já existe uma pessoa com este endereço ou e-mail neste evento.");
-    }
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-      return jsonError(409, "GUEST_CHANGED", "O convite mudou durante a edição. Atualize a página e confira os dados.");
     }
     throw error;
   }

@@ -84,8 +84,6 @@ export function getPhotoSettingsStorageKey(userId: string) {
   return `${PHOTO_SETTINGS_STORAGE_KEY}:${userId}`;
 }
 
-export class PhotoWorkspaceError extends Error {}
-
 export async function getErrorMessage(response: Response) {
   try {
     const data = (await response.json()) as ApiErrorBody;
@@ -123,7 +121,7 @@ export function describePhotoZipResult(headers: Headers, requestedCount: number)
 
   if (failed > 0) {
     return {
-      label: `${processed} de ${total} fotos processadas. ${failed} ${failed === 1 ? "não entrou" : "não entraram"} no ZIP. Veja falhas.txt.`,
+      label: `${processed} de ${total} fotos processadas. ${failed} ${failed === 1 ? "não entrou" : "não entraram"} no ZIP.`,
       hasWarning: true,
     };
   }
@@ -151,16 +149,22 @@ export function appendSettings(formData: FormData, values: PhotoSettings) {
   formData.set("convertToJpg", "false");
 }
 
-export function appendBatchPhotoEdits(
+export function appendBatchCrops(
   formData: FormData,
   files: File[],
   editorStates: Record<string, EditorState>,
 ) {
-  const edits = files.map((file) => {
-    const { brightness, contrast, croppedArea } = getEditorState(editorStates, getFileKey(file));
-    return { brightness, contrast, crop: croppedArea ?? undefined };
-  });
-  formData.set("photoEdits", JSON.stringify(edits));
+  const crops = files.reduce<Record<string, Area>>((current, file) => {
+    const crop = getEditorState(editorStates, getFileKey(file)).croppedArea;
+    if (crop) {
+      current[file.name] = crop;
+    }
+    return current;
+  }, {});
+
+  if (Object.keys(crops).length > 0) {
+    formData.set("crops", JSON.stringify(crops));
+  }
 }
 
 export function loadImage(url: string) {

@@ -1,67 +1,13 @@
-import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
-import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
-import { canUseSingleRestDecemberWeek, dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, minimumMealMinutes, SUPERMARKET_CCT, usesMixed42Week } from "./labor-rules";
-import { assignmentKey } from "./manual-absence";
+import { operationalEscalaInput } from "./eligibility";
+import { addDays, dateRange, dayOfWeek, weekStart } from "./dates";
+import { dailyMinuteCeiling, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, planningWeekEnd } from "./planning-calendar";
-import { isPreservedImportedPartialClock } from "./reduced-clock";
-import { usesEntryOnlyClockProfile, usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaGenerationConflict, EscalaInput } from "./types";
-import { trainingCoverageLookup } from "./training-coverage";
 type EscalaDemand = EscalaInput["demands"][number];
 
 type Budget = { sector: string; role?: string; week: string; demands: EscalaDemand[] };
 const duration = (minutes: number) => Math.floor(minutes / 60) + "h" + String(minutes % 60).padStart(2, "0");
 const displayDate = (date: string) => date.split("-").reverse().join("/");
-
-function requiredPartialMealConflicts(input: EscalaInput): EscalaGenerationConflict[] {
-  if (input.generationMode !== "REST_ONLY" || !usesEntryOnlyClockProfile(input)
-    || minimumMealMinutes(input.policy, 360, input.simulation) === 0) return [];
-  const unavailable = new Set([...input.policy.closedDates, ...input.policy.holidayDates, ...(input.policy.paidHolidayDates ?? [])]);
-  const saved = new Map(input.assignments.map(day => [assignmentKey(day), day]));
-  const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
-  const fixedWeekend = usesFixedWeekendProfile(input);
-  const candidates = operationalDates(input).filter(day => (!fixedWeekend || dayOfWeek(day) < 5) && !unavailable.has(day));
-  return input.employees.flatMap(person => {
-    if (!isEscalaPlanningParticipant(person)) return [];
-    const fixed = shifts.get(person.fixedImportedShiftId ?? "");
-    const date = candidates.find(date => {
-      if (date < person.activeFrom || person.activeUntil && date > person.activeUntil) return false;
-      if (person.fixedOffDays.includes(dayOfWeek(date))) return false;
-      const day = saved.get(`${person.id}\0${date}`);
-      if (day?.kind === "ABSENCE" || day?.kind === "HOLIDAY" || day?.locked && day.kind !== "WORK") return false;
-      const chosen = shifts.get(person.manualShiftByDate?.[date] ?? (day?.locked ? day.shiftId : undefined) ?? fixed?.id ?? "");
-      return chosen && isPreservedImportedPartialClock(person, chosen, fixed, date);
-    });
-    if (!date) return [];
-    return [{ code: "IMPORTED_PARTIAL_MEAL_REQUIRED", target: "rules" as const, employeeId: person.id, date,
-      message: `Matrícula ${person.registration}: o horário parcial importado não registra pausa em ${displayDate(date)}. Confira o intervalo real; para uma prévia sem pausa, use “Intervalos de jornadas curtas” somente na simulação. O horário importado não foi alterado.` }];
-  });
-}
-
-/** A fixed OFF and a rule forbidding OFF on the same active date cannot both hold. */
-export function findFixedHolidayRestConflicts(input: EscalaInput): EscalaGenerationConflict[] {
-  const { policy } = input;
-  if (policy.holidayRestAllowed && policy.normativeProfile !== SUPERMARKET_CCT) return [];
-  const closed = new Set(policy.closedDates);
-  const workbookHistory = workbookHistoryDates(input);
-  const unavailable = new Set(input.assignments.filter(day => day.kind === "ABSENCE" || day.kind === "HOLIDAY").map(assignmentKey));
-  const conflicts: EscalaGenerationConflict[] = [];
-  for (const date of [...new Set(policy.holidayDates)].sort()) {
-    if (date < input.startDate || date > input.endDate || closed.has(date) || workbookHistory.has(date)) continue;
-    const weekday = dayOfWeek(date);
-    if (weekday === 6 || (weekday === 5 && usesFixedWeekendProfile(input))) continue;
-    for (const person of input.employees) {
-      if (!isEscalaPlanningParticipant(person) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
-        || !person.fixedOffDays.includes(weekday) || unavailable.has(`${person.id}\0${date}`)) continue;
-      conflicts.push({
-        code: "FIXED_REST_ON_OPEN_HOLIDAY", target: "team", employeeId: person.id, date,
-        message: `${person.name}: a folga fixa de ${displayDate(date)} coincide com um feriado aberto em que a política veda folga. Revise a folga fixa ou a configuração do calendário; nada foi alterado automaticamente.`,
-      });
-      if (conflicts.length === 20) return conflicts;
-    }
-  }
-  return conflicts;
-}
 
 /** Integrate the strongest concurrent requirement, without charging overlapping minima twice. */
 function requiredMinutes(demands: EscalaDemand[]): number {
@@ -79,8 +25,7 @@ function requiredMinutes(demands: EscalaDemand[]): number {
 /** Necessary-condition proof only. It never changes settings or claims to identify every possible conflict. */
 export function findGenerationConflicts(rawInput: EscalaInput): EscalaGenerationConflict[] {
   const input = operationalEscalaInput(rawInput);
-  const isTraining = trainingCoverageLookup(input);
-  const individual: EscalaGenerationConflict[] = requiredPartialMealConflicts(input);
+  const individual: EscalaGenerationConflict[] = [];
   const employees = new Map(input.employees.map((person) => [person.id, person]));
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   for (const assignment of input.assignments) {
@@ -133,26 +78,15 @@ export function findGenerationConflicts(rawInput: EscalaInput): EscalaGeneration
       const maximumWork = !timed ? 0 : Math.max(0, ...allowed.map((shift) => shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? segment.end - segment.start : 0), 0)));
       const available = dates.filter((date) => {
         if (date < person.activeFrom || (person.activeUntil && date > person.activeUntil) || closed.has(date)
-          || isTraining(person.id, date) || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(date)))) return false;
+          || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(date)))) return false;
         const assignment = assignments.get(JSON.stringify([person.id, date]));
         return assignment?.kind !== "ABSENCE" && !(assignment?.kind === "OFF" && assignment.locked);
       }).length;
       const fullOpening = opening && person.activeFrom <= first && (!person.activeUntil || person.activeUntil >= last)
         && dates.every(date => assignments.get(JSON.stringify([person.id, date]))?.kind !== "ABSENCE");
-      const singleRest = canUseSingleRestDecemberWeek(input, person, dates, date => {
-        const kind = assignments.get(JSON.stringify([person.id, date]))?.kind;
-        return closed.has(date) || kind === "ABSENCE" || kind === "HOLIDAY";
-      });
-      const trained = dates.filter(date => isTraining(person.id, date));
-      const trainingMinutes = trained.reduce((total, date) => {
-        const shiftId = assignments.get(JSON.stringify([person.id, date]))?.shiftId;
-        const shift = shiftId ? shifts.get(shiftId) : undefined;
-        return total + (shift?.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0) ?? 0);
-      }, 0);
-      const maxWorkDays = Math.max(0, (fullOpening ? 3 : singleRest ? 6 : 5) - trained.length);
-      capacity += Math.min(Math.max(0, effectiveWeeklyMinutes(person, group.week, input) - trainingMinutes), Math.min(maxWorkDays, available) * maximumWork);
+      capacity += Math.min(effectiveWeeklyMinutes(person, group.week, input), Math.min(fullOpening ? 3 : 5, available) * maximumWork);
       // Civil coverage can arrive from the previous Sunday's journey. Overestimate uncertain carry rather than invent an impossibility.
-      if (!opening && !isTraining(person.id, previousDate) && (timed || previous?.kind === "WORK") && (!previous || previous.kind === "WORK") && person.activeFrom <= previousDate) {
+      if (!opening && (timed || previous?.kind === "WORK") && (!previous || previous.kind === "WORK") && person.activeFrom <= previousDate) {
         const previousShift = previous?.shiftId ? shifts.get(previous.shiftId) : undefined;
         const carryShifts = previousShift ? [previousShift] : allowed;
         capacity += Math.max(0, ...carryShifts.map((shift) => shift.segments.reduce((sum, segment) => sum + (segment.kind === "WORK" ? Math.max(0, Math.min(2880, segment.end) - Math.max(1440, segment.start)) : 0), 0)));

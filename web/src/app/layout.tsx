@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { WebVitalsReporter } from "@/components/web-vitals-reporter";
 import { getSiteUrl, SITE_NAME } from "@/lib/seo";
+import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   metadataBase: getSiteUrl(),
@@ -51,7 +52,7 @@ export default async function RootLayout({
       <body>
         <Script src="/global.js" strategy="beforeInteractive" nonce={nonce} />
         {process.env.E2E_MUTATION === "1" ? null : <WebVitalsReporter />}
-        {children}
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

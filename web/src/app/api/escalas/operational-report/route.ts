@@ -4,14 +4,12 @@ import { EscalaError, requireEscalaCapability } from "@/lib/escalas/access";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { resourceCapacityErrorResponse } from "@/lib/api/resource-capacity";
 import { assertResourceCapacity } from "@/lib/system/resource-capacity";
-import { getEscalaForOperationalReport } from "@/lib/escalas/service";
+import { getEscala } from "@/lib/escalas/service";
 import { buildOperationalReport, operationalReportContext } from "@/lib/escalas/operational-report";
 import { exportOperationalReportPdf } from "@/lib/escalas/operational-report-pdf";
 import { validateHoursReferences } from "@/lib/escalas/hours-reference";
 import { isEscalaPlanningParticipant } from "@/lib/escalas/eligibility";
-import { checkWorkforceReady } from "@/lib/escalas/global-workforce-binding";
-import { operationalReportFilename, parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
-import { isPayrollPeriod } from "@/lib/escalas/planning-calendar";
+import { parseOperationalReportQuery, validateOperationalReportSelection } from "@/lib/escalas/operational-report-contracts";
 import { escalaFailure } from "../http";
 
 export const runtime = "nodejs";
@@ -25,19 +23,16 @@ export async function GET(request: Request) {
   const parsed = parseOperationalReportQuery(new URL(request.url).searchParams);
   if (!parsed.success) return jsonError(400, "ESCALA_INVALID_OPERATIONAL_QUERY", "Confira a revisão, mês, seções, setores e data do PDF operacional.");
   try {
+    await requireEscalaCapability(guard.actor, "report.analytics");
     const owner = createHash("sha256").update(JSON.stringify([guard.actor.tenantId, guard.actor.userId, guard.actor.moduleSessionId])).digest("hex").slice(0, 24);
     const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-operational-report:" + owner, limit: 10, windowMs: 60_000 });
     if (limited) return limited;
-    const workspace = await getEscalaForOperationalReport(guard.actor, parsed.data.workspaceId, parsed.data.revision);
-    const authorize = () => guard.actor.admin ? requireEscalaCapability(guard.actor, "report.analytics")
-      : requireEscalaCapability(guard.actor, "schedule.generate", workspace.input.branchCode);
-    await authorize();
+    // Load the current authorized revision, then compare it with the caller's expected revision.
+    const workspace = await getEscala(guard.actor, parsed.data.workspaceId);
     const context = operationalReportContext(workspace);
     const issues = validateOperationalReportSelection(parsed.data, context);
     if (issues.length) return jsonError(issues.some(issue => issue.field === "revision") ? 409 : 400, "ESCALA_INVALID_OPERATIONAL_SELECTION", issues.map(issue => issue.message).join(". "));
-    const isDraft = workspace.status === "DRAFT";
-    if (isDraft) checkWorkforceReady(workspace);
-    if (isDraft && !context.hasRoster) {
+    if (!context.hasRoster) {
       // Selection already permits only journeys/variants. Monthly preparation is not a clock-validity gate.
       // Ignore only its stale marker; do not clear needsRegeneration or change any persisted validation.
       const references = validateHoursReferences(workspace.input), shifts = new Set(workspace.input.shifts.map(shift => shift.id));
@@ -48,12 +43,12 @@ export async function GET(request: Request) {
       if (missingClock || references.issues.some(issue => issue.severity === "ERROR" && issue.code !== "SCENARIO_OUTDATED")) {
         return jsonError(409, "ESCALA_REPORT_REFERENCES_INVALID", "Confira os horários de referência, entradas, pausas e limites antes de emitir o PDF. Não é necessário gerar folgas.");
       }
-    } else if (isDraft && (workspace.input.needsRegeneration || !workspace.validation.valid)) return jsonError(409, "ESCALA_REPORT_REVIEW_REQUIRED", "Confira e salve uma grade válida antes de emitir o PDF operacional.");
+    } else if (workspace.input.needsRegeneration || !workspace.validation.valid) return jsonError(409, "ESCALA_REPORT_REVIEW_REQUIRED", "Confira e salve uma grade válida antes de emitir o PDF operacional.");
     await assertResourceCapacity({ inputBytes: Buffer.byteLength(JSON.stringify(workspace.input)), multiplier: 6 });
     const bytes = await exportOperationalReportPdf(buildOperationalReport(workspace, parsed.data));
-    await authorize();
+    await requireEscalaCapability(guard.actor, "report.analytics");
     return new Response(Buffer.from(bytes), { headers: { "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${operationalReportFilename(workspace.input.branchCode, parsed.data, isPayrollPeriod(workspace.input))}"`,
+      "Content-Disposition": `attachment; filename="operacional-${workspace.input.branchCode.replace(/[^a-zA-Z0-9_-]/g, "_")}-${parsed.data.month}-r${workspace.revision}.pdf"`,
       "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", Vary: "Cookie" } });
   } catch (error) {
     const capacity = resourceCapacityErrorResponse(error);

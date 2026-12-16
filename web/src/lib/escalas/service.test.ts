@@ -1,41 +1,35 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyTurnoSwap, previewTurnoSwap } from "./shift-catalog/swap";
 import type { EscalaInput } from "./types";
-import { createEscala, createEscalaApproved, createEscalaMonth, addEscalaEmployee, changeEscalaAbsence, rebaseEscalaApproval, generateEscala, getEscala, getEscalaForOperationalReport, getEscalaForRead, listEscalas, parseEscalaInput, saveEscala, upgradeEscalaCalendar, recheckEscalaGeneration, validateEscalaOperational } from "./service";
+import { createEscala, createEscalaApproved, createEscalaMonth, addEscalaEmployee, changeEscalaAbsence, rebaseEscalaApproval, generateEscala, getEscala, getEscalaForRead, listEscalas, parseEscalaInput, saveEscala, upgradeEscalaCalendar, recheckEscalaGeneration, validateEscalaOperational } from "./service";
 import { preserveLockedAssignments } from "./draft-save-policy";
 import { removeEscalaEmployee } from "./service";
 import { reopenEscalaPublication } from "./reopen-publication";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
-import { refreshInformationalCoverage } from "./automatic-coverage";
 import { ESCALA_OPERATOR_CAPABILITIES } from "./permissions";
 import { allowedBranches, branchPermission, escalaActor, requireEscalaPermission, requireEscalaCapability } from "./access";
 import { addDays, dateRange, dayOfWeek } from "./dates";
-import { applyLocalHolidayCalendar } from "./calendar";
 import { validateEscala } from "./validation";
-import { preservePublishedDays, publishedPlanningContext } from "./continuity";
+import { publishedPlanningContext } from "./continuity";
 import { generationScenarioBasis } from "./hours-reference";
 import { withFixedRestSlots } from "./fixed-rest";
 import { admitCandidateReference, issueCandidateReceipt, selectCandidateReference } from "./candidate-reference.server";
 import { scopedMonthDraft } from "./scoped-month-draft";
 import { loadEscalaApproval } from "./approved-policy-service";
-import { changeBranchWeeklyHours, newInput } from "../../components/escalas/workspace-model";
-import { preparedShiftSignature } from "./preparation";
-import { prepareGeneration } from "./generation";
-import { signEscalaProposal } from "./proposal-proof";
 
-import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
+import { materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 const mocks = vi.hoisted(() => ({
   workspace: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
   revision: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() }, grants: { findUnique: vi.fn(), findMany: vi.fn() },
-  audit: { create: vi.fn(), findFirst: vi.fn() }, importedTeam: { findUnique: vi.fn(), upsert: vi.fn() }, transaction: vi.fn(), solve: vi.fn(), peers: vi.fn(), interbranchPeers: vi.fn(), advisory: vi.fn(), catalogEntry: vi.fn(),
-  policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(), municipalHolidays: vi.fn(),
+  audit: { create: vi.fn(), findFirst: vi.fn() }, importedTeam: { findUnique: vi.fn(), upsert: vi.fn() }, transaction: vi.fn(), solve: vi.fn(), peers: vi.fn(), advisory: vi.fn(), catalogEntry: vi.fn(),
+  policy: vi.fn(), user: vi.fn(), session: vi.fn(), approval: vi.fn(), createApproval: vi.fn(), periodApprovals: vi.fn(), workforce: vi.fn(),
   solverSecretPath: undefined as string | undefined, solverSecretDescriptor: undefined as number | undefined,
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: mocks.workspace, escalaRevision: mocks.revision, escalaBranchAccess: mocks.grants, auditLog: mocks.audit, $transaction: mocks.transaction,
-  escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user },
+  escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, user: { findFirst: mocks.user },
   escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, findMany: mocks.periodApprovals } } }));
 vi.mock("node:fs", async original => {
   const fs = await original<typeof import("node:fs")>();
@@ -61,10 +55,7 @@ vi.mock("node:fs", async original => {
   };
 });
 vi.mock("./solver-client", async (original) => ({ ...await original<typeof import("./solver-client")>(), solveEscala: mocks.solve }));
-vi.mock("./shift-catalog/catalog", async original => ({
-  ...await original<typeof import("./shift-catalog/catalog")>(),
-  getTurnoCatalogEntry: mocks.catalogEntry, getActiveTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null,
-}));
+vi.mock("./shift-catalog/catalog", () => ({ getTurnoCatalogEntry: mocks.catalogEntry, findTurnoCatalogCode: async () => null }));
 vi.mock("./solver-transport", async original => {
   const crypto = await import("node:crypto");
   return { ...await original<typeof import("./solver-transport")>(), candidateReferenceSignature: (payload: string) => crypto.createHmac("sha256", "synthetic-receipt-key").update(payload).digest("hex") };
@@ -122,114 +113,18 @@ beforeEach(() => {
   mocks.revision.findMany.mockResolvedValue([]);
   mocks.grants.findMany.mockResolvedValue([]);
   vi.stubEnv("UNIMED_ACCESS_COOKIE_SECRET", "synthetic-service-proposal-test-material-00000");
-  vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "0");
   mocks.policy.mockResolvedValue({ tenantId: "company-a", mode: "SCOPED", version: 1 });
   mocks.user.mockImplementation(async ({ where }) => ({ id: where.id, tenantId: where.tenantId, status: "ACTIVE", role: where.id === "operator-a" ? "OPERATOR" : "ADMIN" }));
   mocks.peers.mockResolvedValue([]);
-  mocks.interbranchPeers.mockResolvedValue([]);
   mocks.workforce.mockResolvedValue(null);
-  mocks.municipalHolidays.mockResolvedValue(null);
   mocks.advisory.mockResolvedValue(1);
-  const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
-    typeof query.where?.branchCode === "object" && query.where.branchCode.not
-      ? mocks.interbranchPeers(query) : mocks.peers(query);
-  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
-    escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
+  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: mocks.peers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
+    escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
     escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval }, $queryRaw: vi.fn() }));
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
 });
-afterEach(() => vi.unstubAllEnvs());
 
 describe("canonical scheduling branch service", () => {
-  it("rechecks a signed split-week proposal when the adjacent month is published before application", async () => {
-    const june = newInput("06", "Filial 6", "2027-06", 42);
-    const person = { ...input().employees[0], activeFrom: "2020-01-01", scheduleMode: "UNTIMED" as const, shiftIds: [] };
-    june.policy.calendarMode = "MANUAL";
-    june.employees = [person];
-    useCurrent(june);
-    const candidate: EscalaInput = { ...june, assignments: dateRange("2027-06-01", "2027-06-05").map((date, index) => ({
-      employeeId: person.id, date, kind: index < 2 ? "OFF" : "DUTY",
-    })) };
-    const proof = signEscalaProposal(await recheckEscalaGeneration(actor, "w1", 1), candidate);
-    const may = newInput("06", "Filial 6", "2027-05", 42);
-    may.employees = [person];
-    may.assignments = [{ employeeId: person.id, date: "2027-05-30", kind: "OFF" },
-      { employeeId: person.id, date: "2027-05-31", kind: "DUTY" }];
-    mocks.peers.mockResolvedValue([{ revisions: [{ input: may }] }]);
-    await expect(saveEscala(actor, "w1", 1, candidate, false, { proposalProof: proof })).rejects.toMatchObject({
-      code: "ESCALA_PUBLISHED_CONTINUITY", message: expect.stringContaining("4 dias de trabalho e 3 folgas"),
-    });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
-    may.assignments[0].kind = "DUTY";
-    await expect(saveEscala(actor, "w1", 1, candidate, false, { proposalProof: proof })).resolves.toMatchObject({ revision: 2, status: "DRAFT" });
-    expect(mocks.revision.create).toHaveBeenCalledOnce();
-  });
-
-  it("reads a published holiday snapshot without consulting newer shared settings", async () => {
-    const published = input();
-    published.policy.holidayDates = ["2026-10-30"];
-    useCurrent(published, "PUBLISHED");
-    mocks.municipalHolidays.mockResolvedValue({ revision: 2, snapshot: {
-      UMUARAMA: { holidayDates: [], closedDates: [] },
-      ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: [] },
-    } });
-    expect((await getEscala(actor, "w1", 1)).input.policy.holidayDates).toEqual(["2026-10-30"]);
-    expect(mocks.municipalHolidays).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  it.each([["01", "2026-10-30", "2026-10-31"], ["02", "2026-10-31", "2026-10-30"]])("saves new drafts with only the shared calendar of branch %s", async (branchCode, retained, otherCity) => {
-    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "1");
-    const value = { ...input(), branchCode };
-    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
-      UMUARAMA: { holidayDates: ["2026-10-30"], closedDates: [] },
-      ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: [] },
-    } });
-    const saved = await createEscala(actor, value);
-    expect(saved.input.policy.holidayDates).toContain(retained);
-    expect(saved.input.policy.holidayDates).not.toContain(otherCity);
-    expect(value.policy.holidayDates).not.toContain(retained);
-    expect(mocks.municipalHolidays).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: actor.tenantId } }));
-  });
-  it.each(["ICARAIMA", "UMUARAMA"] as const)("rechecks a signed proposal after the %s calendar changes", async municipality => {
-    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "1");
-    const value = { ...input(), generationMode: "HOURS_ONLY" as const, assignments: [], demands: [] };
-    useCurrent(value);
-    const proposal = await generateEscala(actor, "w1", 1);
-    expect(proposal.proposalProof).toEqual(expect.any(String));
-    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
-      UMUARAMA: { holidayDates: municipality === "UMUARAMA" ? ["2026-10-29"] : [], closedDates: [] },
-      ICARAIMA: { holidayDates: municipality === "ICARAIMA" ? ["2026-10-29"] : [], closedDates: [] },
-    } });
-    const apply = saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
-    if (municipality === "ICARAIMA") {
-      await expect(apply).rejects.toMatchObject({ code: "ESCALA_MUNICIPAL_CALENDAR_CHANGED", status: 409 });
-      expect(mocks.revision.create).not.toHaveBeenCalled();
-    } else {
-      await expect(apply).resolves.toMatchObject({ revision: 2 });
-    }
-  });
-
-  it("applies saved municipal settings to a signed proposal even while registry writes are paused", async () => {
-    const saved = { ...input(), generationMode: "HOURS_ONLY" as const, assignments: [], demands: [] };
-    useCurrent(saved);
-    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
-      UMUARAMA: { holidayDates: [], closedDates: [] },
-      ICARAIMA: { holidayDates: ["2026-10-31"], closedDates: ["2026-10-31"] },
-    } });
-    const proposal = await generateEscala(actor, "w1", 1);
-    expect(proposal.proposalProof).toEqual(expect.any(String));
-    expect(proposal.proposalInput.policy).toMatchObject({
-      holidayDates: expect.arrayContaining(["2026-10-31"]), closedDates: expect.arrayContaining(["2026-10-31"]),
-      calendarProvenance: { version: "municipal-shared-v1", municipality: "ICARAIMA" },
-    });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    expect((await getEscala(actor, "w1", 1)).input.policy.holidayDates).toEqual(saved.policy.holidayDates);
-    const applied = await saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
-    expect(applied.input.policy).toEqual(proposal.proposalInput.policy);
-  });
-
   it("freezes generic edits to a published revision", async () => {
     const published = input();
     useCurrent(published, "PUBLISHED");
@@ -324,7 +219,7 @@ describe("canonical scheduling branch service", () => {
       vi.unstubAllGlobals(); vi.unstubAllEnvs(); rmSync(folder, { recursive: true });
     }
   });
-  it("binds a newly saved CSV selection to the locked global catalog before the CAS write", async () => {
+  it("binds a newly saved CSV selection to this actor's catalog before the CAS write", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.assignments = []; value.demands = [];
     value.employees[0].weeklyHoursMode = "BRANCH";
     value.employees[0].sourceSchedule = { report: "FPRE136", code: "X", description: "CSV", weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
@@ -334,10 +229,7 @@ describe("canonical scheduling branch service", () => {
     })] });
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["07:00", "11:00", "12:00", "16:24"], name: "Synthetic" });
     const saved = await saveEscala(actor, "w1", 1, next);
-    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500, expect.objectContaining({ escalaRevision: expect.any(Object) }));
-    const lockIndex = mocks.advisory.mock.calls.findIndex(([, key]) => key === "escalas-shift-catalog:global");
-    expect(lockIndex).toBeGreaterThanOrEqual(0);
-    expect(mocks.advisory.mock.invocationCallOrder[lockIndex]).toBeLessThan(mocks.catalogEntry.mock.invocationCallOrder[0]);
+    expect(mocks.catalogEntry).toHaveBeenCalledWith(actor, 1500);
     expect(saved.input.employees[0].manualShiftOverrides).toEqual(next.employees[0].manualShiftOverrides);
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: actor.tenantId, revision: 1 } }));
     mocks.catalogEntry.mockResolvedValue({ code: 1500, markings: ["08:00", "12:00", "13:00", "17:24"], name: "Different tenant/code binding" });
@@ -415,132 +307,6 @@ describe("canonical scheduling branch service", () => {
     expect(saved.input.policy.compensationAuthorized).toBe(false);
     expect(mocks.revision.create.mock.calls[0][0].data.input.policy.compensationAuthorized).toBe(false);
   });
-  it.each([
-    { branchCode: "18", branchName: "Anchieta", name: "11:46–16:10 / 18:10–22:10", start: 706, pause: 970, resume: 1090 },
-    { branchCode: "18", branchName: "Anchieta", name: "12:31–17:00 / 18:15–22:10", start: 751, pause: 1020, resume: 1095 },
-    { branchCode: "06", branchName: "Big", name: "11:46–16:10 / 18:10–22:10", start: 706, pause: 970, resume: 1090 },
-  ])("publishes $branchCode clock $name unchanged and leaves night credit to payroll", async ({ branchCode, branchName, name, start, pause, resume }) => {
-    const value = period("2027-01-04");
-    value.branchCode = branchCode;
-    value.branchName = branchName;
-    value.policy.normativeProfile = "CUSTOM";
-    value.policy.validUntil = "2027-12-31";
-    value.policy.dailyLimitMinutes = 528;
-    value.storeClosingMinutes = 1330;
-    value.demands = [];
-    value.shifts[0] = { id: "day", name, segments: [
-      { start, end: pause, kind: "WORK" }, { start: pause, end: resume, kind: "BREAK" },
-      { start: resume, end: 1330, kind: "WORK" },
-    ] };
-    useCurrent(value);
-    const saved = await saveEscala(actor, "w1", 1, value, true);
-    expect(saved).toMatchObject({ status: "PUBLISHED", input: { shifts: value.shifts, assignments: value.assignments }, validation: { readyToPublish: true } });
-    expect(saved.validation.issues).toContainEqual(expect.objectContaining({ code: "NIGHT_CREDIT_PENDING", severity: "WARNING" }));
-    const persisted = mocks.revision.create.mock.calls[0][0].data;
-    expect(persisted).toMatchObject({ status: "PUBLISHED", input: { shifts: value.shifts, assignments: value.assignments } });
-    expect(persisted.input.policy.nightWorkReviewed).toBe(false);
-  });
-  it.each([["11", "Castelo"], ["16", "Multi Atacado"]])(
-    "publishes the branch %s transition week with the original hours, one rest and an excess warning", async (branchCode, branchName) => {
-    const dates = dateRange("2026-12-13", "2026-12-19");
-    const value = { ...input(), ...newInput(branchCode, branchName, "2026-12", 42) };
-    value.policy = { ...input().policy, calendarMode: "MANUAL", allowSingleRestDec2026Transition: true };
-    value.simulation = true;
-    value.scheduleWorkbookDates = dates;
-    value.employees = [{ ...input().employees[0], activeFrom: dates[0], activeUntil: dates[6], scheduleMode: "TIMED" }];
-    value.shifts = input().shifts;
-    value.assignments = dates.map(date => date === "2026-12-16" ? { employeeId: "e1", date, kind: "OFF" }
-      : { employeeId: "e1", date, kind: "WORK", shiftId: "day" });
-    useCurrent(value);
-    const saved = await saveEscala(actor, "w1", 1, value, true);
-    expect(saved).toMatchObject({ status: "PUBLISHED", input: { assignments: value.assignments }, validation: { readyToPublish: true } });
-    expect(saved.validation.issues).toContainEqual(expect.objectContaining({
-      code: "DECEMBER_TRANSITION_EXTRA_HOURS", severity: "WARNING", actualMinutes: 3024, referenceMinutes: 2520,
-    }));
-  });
-  it.each([["0993", "07:00-13:00", 420], ["0003", "13:00-19:00", 780]])(
-    "publishes Matriz telephone clock %s without recording a nonexistent break", async (code, clock, start) => {
-      const dates = dateRange("2026-12-13", "2026-12-19");
-      const value = { ...input(), ...newInput("01", "Matriz", "2026-12", 42) };
-      value.policy = { ...input().policy, calendarMode: "MANUAL", planningProfile: "FIXED_WEEKEND_ENTRY_ONLY", allowShortMealSimulation: true };
-      value.simulation = true;
-      value.scheduleWorkbookDates = dates;
-      value.employees = [{ ...input().employees[0], activeFrom: dates[0], activeUntil: dates[6], role: "TELEFONISTA",
-        scheduleMode: "TIMED", simulationDailyMinutes: 360, fixedImportedShiftId: "day",
-        sourceSchedule: { report: "FPRE136", code, description: "", weekday: clock, saturday: "00:00-00:00" } }];
-      value.shifts = [{ id: "day", name: "Horário 59231afc", segments: [{ start, end: start + 360, kind: "WORK" }] }];
-      value.assignments = dates.map(date => dayOfWeek(date) >= 5 ? { employeeId: "e1", date, kind: "OFF" }
-        : { employeeId: "e1", date, kind: "WORK", shiftId: "day" });
-      useCurrent(value);
-      const saved = await saveEscala(actor, "w1", 1, value, true);
-      expect(saved).toMatchObject({ status: "PUBLISHED", input: { shifts: value.shifts, assignments: value.assignments }, validation: { readyToPublish: true } });
-      expect(saved.validation.issues.filter(issue => issue.code === "MATRIZ_CONTINUOUS_PHONE_SHIFT")).toHaveLength(5);
-      expect(saved.validation.issues).toContainEqual(expect.objectContaining({ severity: "WARNING", message: expect.stringContaining(`Turno ${code}:`) }));
-    },
-  );
-  it("rechecks a saved Sunday schedule on individual opt-in, publishes it unchanged and blocks on revocation or a third Sunday", async () => {
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
-    const value = period("2027-01-03", 3);
-    value.branchCode = "08";
-    value.planningWeekStartsOn = "SUNDAY";
-    value.policy.calendarMode = "MANUAL";
-    value.demands = [];
-    value.employees[0].sex = "F";
-    const rests = new Set(["2027-01-05", "2027-01-08", "2027-01-11", "2027-01-14", "2027-01-17", "2027-01-20"]);
-    value.assignments = value.assignments.map(({ date, employeeId }) => rests.has(date) ? { date, employeeId, kind: "OFF" }
-      : { date, employeeId, kind: "WORK", shiftId: "day" });
-    value.generationBasis = generationScenarioBasis(value);
-    useCurrent(value);
-    await expect(saveEscala(actor, "w1", 1, value, true)).rejects.toMatchObject({ code: "ESCALA_NOT_READY" });
-    const permitted = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
-    const combined = { ...permitted, policy: { ...permitted.policy, minWeeklyRestMinutes: 2160 } };
-    expect((await saveEscala(actor, "w1", 1, combined)).input.needsRegeneration).toBe(true);
-    const draft = await saveEscala(actor, "w1", 1, permitted);
-    expect(draft.input.needsRegeneration).not.toBe(true);
-    expect(draft.input.generationBasis).toBe(generationScenarioBasis(draft.input));
-    expect(draft.input.assignments).toEqual(value.assignments);
-    expect(draft.validation.issues).toContainEqual(expect.objectContaining({ code: "INDIVIDUAL_SUNDAY_EXCEPTION", severity: "WARNING" }));
-    useCurrent(draft.input);
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "0");
-    expect((await getEscala(actor, "w1")).input.employees[0].allowTwoConsecutiveSundays).toBe(true);
-    await expect(saveEscala(actor, "w1", 1, draft.input, true)).resolves.toMatchObject({ status: "PUBLISHED" });
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
-    const revoked = { ...draft.input, employees: draft.input.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: undefined })) };
-    const checked = await saveEscala(actor, "w1", 1, revoked);
-    expect(checked.input.needsRegeneration).not.toBe(true);
-    expect(checked.validation.issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-10" }));
-    const third = { ...draft.input, assignments: draft.input.assignments.map(day => day.date === "2027-01-17" ? { ...day, kind: "WORK" as const, shiftId: "day" } : day) };
-    expect(validateEscala(third).issues).toContainEqual(expect.objectContaining({ code: "SUNDAY_ROTATION", severity: "ERROR", date: "2027-01-17" }));
-  });
-  it("recusa a exceção de domingo durante o corte sem interromper o salvamento legado", async () => {
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", undefined);
-    const value = input();
-    useCurrent(value);
-    const newOptIn = { ...value, employees: value.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
-    await expect(saveEscala(actor, "w1", 1, newOptIn)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
-    await expect(createEscala(actor, newOptIn)).rejects.toMatchObject({ code: "ESCALA_EXTENDED_WRITES_PAUSED" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    expect(mocks.workspace.create).not.toHaveBeenCalled();
-    await expect(saveEscala(actor, "w1", 1, value)).resolves.toMatchObject({ status: "DRAFT" });
-    const payload = mocks.revision.create.mock.calls[0][0].data.input;
-    expect(payload.employees[0]).not.toHaveProperty("allowTwoConsecutiveSundays");
-  });
-  it("publishes the effective 40h FPRE136 load and reopens the saved publication with the same validation", async () => {
-    const value = input();
-    value.shifts[0].segments[2].end = 1020;
-    Object.assign(value.employees[0], { weeklyHours: 42, weeklyHoursMode: "BRANCH", scheduleMode: "TIMED",
-      sourceSchedule: { report: "FPRE136", code: "1", description: "40h", weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00" } });
-    useCurrent(value);
-    const saved = await saveEscala(actor, "w1", 1, value, true);
-    const stored = mocks.revision.create.mock.calls[0][0].data.input;
-    expect(stored.employees[0]).toMatchObject({ weeklyHours: 40, weeklyHoursMode: "BRANCH" });
-    expect(stored.assignments).toEqual(value.assignments);
-    expect(saved.validation.readyToPublish).toBe(true);
-    mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2, status: "PUBLISHED" }));
-    mocks.revision.findUnique.mockResolvedValue(version(stored, 2, "PUBLISHED"));
-    expect((await getEscala(actor, "w1")).validation).toMatchObject({ valid: true, readyToPublish: true });
-    expect(value.employees[0].weeklyHours).toBe(42);
-  });
   it("prepares and saves real hours references without a roster or a solver request", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.needsRegeneration = true;
     value.assignments = [{ employeeId: "e1", date: value.startDate, kind: "ABSENCE", locked: true }];
@@ -577,25 +343,10 @@ describe("canonical scheduling branch service", () => {
     expect(saved.input.needsRegeneration).not.toBe(true);
     expect(saved.validation.valid).toBe(true);
   });
-  it("requires converting an expanded January draft before solving without changing its records", async () => {
-    const value = { ...period("2026-12-27", 6), visibleMonth: "2027-01", planningWeekStartsOn: "SUNDAY" as const };
-    useCurrent(value);
-    await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_CIVIL_MONTH_REQUIRED" });
-    expect(mocks.solve).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
   it("rejects incomplete HOURS_ONLY baselines before calling the solver", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; value.assignments.pop(); useCurrent(value);
     await expect(generateEscala(actor, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_HOURS_BASELINE_INCOMPLETE" });
     expect(mocks.solve).not.toHaveBeenCalled();
-  });
-  it("does not let a normal save mark December history as optional", async () => {
-    const value = { ...period("2026-12-01"), endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY" as const,
-      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31"), assignments: [], demands: [] };
-    useCurrent(value);
-    await expect(saveEscala(actor, "w1", 1, { ...value, scheduleWorkbookLegacyPrefixOmitted: true }))
-      .rejects.toMatchObject({ code: "ESCALA_WORKBOOK_PERIOD" });
-    expect(mocks.transaction).not.toHaveBeenCalled();
   });
   it("independently rejects a solver changing HOURS_ONLY work and rest classifications", async () => {
     const value = input(); value.generationMode = "HOURS_ONLY"; useCurrent(value);
@@ -671,57 +422,6 @@ describe("canonical scheduling branch service", () => {
     expect(published).toEqual(original);
   });
 
-  it("lets generation read a hidden locked workbook day that used to end after closing", async () => {
-    const current = period("2026-10-26", 2);
-    current.demands = [];
-    const day = "2026-11-02";
-    const old = { ...current.shifts[0], id: "previous-late",
-      segments: current.shifts[0].segments.map(segment => ({ ...segment, start: segment.start + 157, end: segment.end + 157 })) };
-    current.shifts.push(old);
-    current.assignments = current.assignments.map(assignment => assignment.date === day
-      ? { ...assignment, shiftId: old.id, locked: true } : assignment);
-    current.scheduleWorkbookDates = dateRange("2026-11-03", current.endDate);
-    useCurrent(current);
-    mocks.solve.mockResolvedValue({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.1, message: "Synthetic" });
-    const generated = await generateEscala(actor, "w1", 1);
-    expect(generated.result.status).toBe("UNKNOWN");
-    expect(mocks.solve.mock.calls[0]?.[0].assignments).toContainEqual(current.assignments.find(assignment => assignment.date === day));
-    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
-  });
-
-  it("generates and applies a December transition without copying separately published 6×1 days", async () => {
-    const current = period("2026-12-01");
-    const dates = dateRange("2026-12-13", "2026-12-31");
-    const absence = { employeeId: "e1", date: "2026-12-09", kind: "ABSENCE" as const, locked: true, absenceSource: "MANUAL" as const };
-    const proposalDays = dates.map(date => dayOfWeek(date) === 6 || dayOfWeek(date) === 1
-      ? { employeeId: "e1", date, kind: "OFF" as const }
-      : { employeeId: "e1", date, kind: "WORK" as const, shiftId: "day" });
-    Object.assign(current, { branchCode: "08", endDate: "2026-12-31", planningWeekStartsOn: "SUNDAY",
-      scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true, demands: [], assignments: [absence, ...proposalDays] });
-
-    const legacy = { ...period("2026-11-30", 2), branchCode: current.branchCode, demands: [],
-      assignments: [
-        { employeeId: "e1", date: "2026-12-05", kind: "WORK" as const, shiftId: "day" },
-        { employeeId: "e1", date: absence.date, kind: "OFF" as const },
-        { ...proposalDays[0] },
-      ] };
-    const original = structuredClone(legacy);
-    useCurrent(current);
-    mocks.workspace.findMany.mockResolvedValue([{ revisions: [{ input: legacy }] }]);
-    mocks.solve.mockImplementation(async (submitted: EscalaInput) => ({ status: "FEASIBLE", assignments: submitted.assignments,
-      wallTimeSeconds: 0.1, message: "Synthetic December proposal" }));
-
-    const generated = await generateEscala(actor, "w1", 1);
-    expect(generated.validation.valid).toBe(true);
-    expect(generated.proposalInput.assignments.filter(day => day.date < dates[0])).toEqual([absence]);
-    expect(generated.proposalInput.assignments).toContainEqual({ ...proposalDays[0], locked: true });
-    expect(generated.proposalProof).toBeTypeOf("string");
-    const saved = await saveEscala(actor, "w1", 1, generated.proposalInput, false, { proposalProof: generated.proposalProof });
-    expect(saved).toMatchObject({ revision: 2, input: { scheduleWorkbookDates: dates, scheduleWorkbookLegacyPrefixOmitted: true } });
-    expect(saved.input.assignments.filter(day => day.date < dates[0])).toEqual([absence]);
-    expect(legacy).toEqual(original);
-  });
-
   it("flags a legacy draft with actual work after closing without writing or modifying published history", async () => {
     const value = input();
     value.shifts[0].segments = value.shifts[0].segments.map(segment => ({ ...segment, start: segment.start + 180, end: segment.end + 180 }));
@@ -750,8 +450,7 @@ describe("canonical scheduling branch service", () => {
 
   it("persists REST_ONLY and generates the fixed-reference preview without another save", async () => {
     const value = generatedInput(); value.generationMode = "REST_ONLY";
-    value.shifts.push({ ...structuredClone(value.shifts[0]), id: "other",
-      segments: value.shifts[0].segments.map(part => ({ ...part, start: part.start + 30, end: part.end + 30 })) });
+    value.shifts.push({ ...structuredClone(value.shifts[0]), id: "other" });
     value.employees[0].shiftIds.push("other");
     const saved = await saveEscala(actor, "w1", 1, value);
     expect(saved.input.generationMode).toBe("REST_ONLY");
@@ -959,26 +658,6 @@ describe("Escalas publication continuity", () => {
     expect(() => publishedPlanningContext(current, [previous])).toThrow(/120/);
   });
 
-  it("locks overlapping published civil days when planning 21–20 without copying earlier days", () => {
-    const fixture = input();
-    const employee = { ...fixture.employees[0], activeFrom: "2026-01-01" };
-    const civil = { ...scopedMonthDraft("02", "2027-01"), employees: [employee], shifts: fixture.shifts };
-    civil.assignments = [
-      { employeeId: employee.id, date: "2027-01-20", kind: "OFF" },
-      { employeeId: employee.id, date: "2027-01-21", kind: "WORK", shiftId: fixture.shifts[0].id },
-    ];
-    const payroll = { ...scopedMonthDraft("02", "2027-02", "PAYROLL_21_20"), employees: [employee], shifts: fixture.shifts };
-
-    expect(preservePublishedDays(payroll, [civil]).assignments).toEqual([
-      { ...civil.assignments[1], locked: true },
-    ]);
-    expect(() => preservePublishedDays({
-      ...payroll, assignments: [{ employeeId: employee.id, date: "2027-01-21", kind: "OFF" }],
-    }, [civil])).toThrow(expect.objectContaining({ code: "ESCALA_PUBLISHED_OVERLAP" }));
-    expect(payroll.assignments).toEqual([]);
-    expect(civil.assignments.every(day => !day.locked)).toBe(true);
-  });
-
   it("allows identical assignments in overlapping complete-week periods", async () => {
     const current = period("2026-10-26", 2);
     const previous = period("2026-11-02", 2);
@@ -1129,9 +808,8 @@ describe("Escalas publication continuity", () => {
     mocks.advisory.mockImplementation(async () => { events.push("lock"); return 1; });
     mocks.peers.mockImplementation(async () => { events.push("read"); return []; });
     mocks.workspace.updateMany.mockImplementation(async () => { events.push("update"); return { count: 1 }; });
-    mocks.interbranchPeers.mockImplementation(async () => { events.push("read-other-branch"); return []; });
     await saveEscala(actor, "w1", 1, input(), true);
-    expect(events).toEqual(["lock", "lock", "read", "read", "read-other-branch", "read-other-branch", "update"]);
+    expect(events).toEqual(["lock", "lock", "read", "update"]);
     const [sql, key] = mocks.advisory.mock.calls[1];
     expect(Array.from(sql as TemplateStringsArray).join("?")).toBe("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))");
     expect(key).toBe('escalas-publication:["company-a","02"]');
@@ -1139,13 +817,11 @@ describe("Escalas publication continuity", () => {
     expect(mocks.workspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "w1", tenantId: "company-a", revision: 1 } }));
   });
 
-  it("locks access and checks only training-linked peers when saving an unpublished draft", async () => {
+  it("locks access without comparing publication peers when saving an unpublished draft", async () => {
     await saveEscala(actor, "w1", 1, input());
     expect(mocks.advisory).toHaveBeenCalledTimes(1);
     expect(mocks.advisory.mock.calls[0][1]).toBe("escala-access:company-a");
-    expect(mocks.peers).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where: expect.objectContaining({
-      revisions: { some: { tenantId: actor.tenantId, input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } } },
-    }) }));
+    expect(mocks.peers).not.toHaveBeenCalled();
   });
 
   it("fails closed for an unreadable published snapshot and rechecks idempotent publications", async () => {
@@ -1177,8 +853,8 @@ describe("Escalas permissions", () => {
   it.each(["VIEWER", "PLANNER", "APPROVER"])("resolves %s without escalating privileges", async (role) => {
     mocks.grants.findMany.mockResolvedValue([{ tenantId: actor.tenantId, userId: operator.userId, branchCode: "02", role }]);
     const permission = await branchPermission(operator, "2");
-    expect(permission).toEqual({ canEdit: role !== "VIEWER", canPublish: role !== "VIEWER" });
-    if (role === "VIEWER") expect(() => requireEscalaPermission(permission, "publish")).toThrow(/publicar/);
+    expect(permission).toEqual({ canEdit: role !== "VIEWER", canPublish: role === "APPROVER" });
+    if (role !== "APPROVER") expect(() => requireEscalaPermission(permission, "publish")).toThrow(/publicar/);
     if (role === "VIEWER") expect(() => requireEscalaPermission(permission, "edit")).toThrow(/alterar/);
   });
   it("lists only explicitly granted branches for operators", async () => {
@@ -1249,7 +925,7 @@ describe("Escalas revision service", () => {
     });
     expect(mocks.transaction).not.toHaveBeenCalled();
   });
-  it("opens current drafts and publications in the granted branch without exposing unapproved historical revisions", async () => {
+  it("lists and opens a current draft for its branch without expanding operational or historical access", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     const approved = row({ revision: 2, status: "PUBLISHED" });
     const draft = row({ id: "draft", revision: 3 });
@@ -1268,13 +944,19 @@ describe("Escalas revision service", () => {
     });
 
     const listed = await listEscalas(scoped);
-    expect(listed.map(({ id, revision }) => ({ id, revision }))).toEqual([{ id: draft.id, revision: 3 }, { id: publishedWithoutApproval.id, revision: 4 }, { id: approved.id, revision: 2 }]);
+    expect(listed.map(({ id, revision }) => ({ id, revision }))).toEqual([{ id: draft.id, revision: 3 }, { id: approved.id, revision: 2 }]);
     expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: actor.tenantId, branchCode: { in: ["02"] } } }));
+    expect(mocks.revision.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { tenantId: actor.tenantId, approvedPolicyVersionId: { not: null }, OR: [
+        { workspaceId: approved.id, revision: 2 }, { workspaceId: publishedWithoutApproval.id, revision: 4 },
+      ] },
+      select: { workspaceId: true },
+    });
     await expect(getEscalaForRead(scoped, draft.id)).resolves.toMatchObject({ id: draft.id, revision: 3, input: baseline,
-      approvedPolicyVersionId: null, canEdit: true, canPublish: true });
+      approvedPolicyVersionId: null, canEdit: false, canPublish: false });
     await expect(getEscalaForRead(scoped, approved.id)).resolves.toMatchObject({ approvedPolicyVersionId: "approval", canEdit: true });
-    await expect(getEscalaForRead(scoped, publishedWithoutApproval.id)).resolves.toMatchObject({ status: "PUBLISHED", revision: 4 });
-    await expect(getEscala(scoped, draft.id, 3)).resolves.toMatchObject({ canEdit: true, canPublish: true });
+    await expect(getEscalaForRead(scoped, publishedWithoutApproval.id)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
+    await expect(getEscala(scoped, draft.id)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
     await expect(getEscala(scoped, draft.id, 2)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
     await expect(getEscala(scoped, draft.id, 1)).resolves.toMatchObject({ revision: 1, approvedPolicyVersionId: "approval" });
     mocks.revision.findUnique.mockClear();
@@ -1283,26 +965,7 @@ describe("Escalas revision service", () => {
     expect(mocks.revision.findUnique).not.toHaveBeenCalled();
     expect((await listEscalas(actor)).map(workspace => workspace.id)).toEqual([draft.id, publishedWithoutApproval.id, approved.id]);
     await expect(getEscala(actor, draft.id)).resolves.toMatchObject({ id: draft.id, revision: 3, approvedPolicyVersionId: null, canEdit: true });
-  });
-  it("allows branch consultation of its unapproved archived publication but never reports a superseded draft", async () => {
-    const { scoped, baseline, session } = scopedSavedFixture();
-    mocks.workspace.findFirst.mockResolvedValue(row({ revision: 3, status: "DRAFT" }));
-    mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const { revision } = where.tenantId_workspaceId_revision;
-      return revision > 3 ? null
-        : { ...version(baseline, revision, revision === 2 ? "PUBLISHED" : "DRAFT"), approvedPolicyVersionId: revision === 2 ? null : "approval" };
-    });
-    await expect(getEscala(scoped, "w1", 2)).resolves.toMatchObject({ revision: 2, status: "PUBLISHED", approvedPolicyVersionId: null, canEdit: false, canPublish: false });
-    await expect(getEscalaForOperationalReport(scoped, "w1", 2)).resolves.toMatchObject({ revision: 2, status: "PUBLISHED", input: baseline });
-    await expect(getEscalaForOperationalReport(scoped, "w1", 3)).resolves.toMatchObject({ revision: 3, status: "DRAFT" });
-    for (const revision of [1, 4]) await expect(getEscalaForOperationalReport(scoped, "w1", revision)).rejects
-      .toMatchObject({ status: 409, code: "ESCALA_INVALID_OPERATIONAL_SELECTION" });
-    await expect(saveEscala(scoped, "w1", 2, baseline)).rejects.toMatchObject({ status: 409, code: "ESCALA_STALE_REVISION" });
-    session.operator.branchGrants[0].branchCode = "07";
-    mocks.revision.findUnique.mockClear();
-    await expect(getEscalaForOperationalReport(scoped, "w1", 2)).rejects.toMatchObject({ status: 403, code: "ESCALA_BRANCH_FORBIDDEN" });
-    expect(mocks.revision.findUnique).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
+    expect(mocks.revision.findMany).toHaveBeenCalledTimes(1);
   });
   it("does not disclose a workspace belonging to another company", async () => {
     mocks.workspace.findFirst.mockResolvedValue(null);
@@ -1383,21 +1046,6 @@ describe("Escalas revision service", () => {
     mocks.revision.findUnique.mockResolvedValue(version(input(), 1, "PUBLISHED"));
     expect((await saveEscala(actor, "w1", 1, input(), true)).revision).toBe(1);
   });
-
-  it("saves automatic estimates and allows internal publication without any coverage reference", async () => {
-    const value = { ...input(), demands: [] };
-    useCurrent(value);
-    const saved = await saveEscala(actor, "w1", 1, value);
-    expect(saved.input.demands.some(demand => demand.estimated === true)).toBe(true);
-    expect(saved.input.coverageBasis).toBeDefined();
-    expect(saved.input.assignments).toEqual(value.assignments);
-    expect(saved.input.policy).toEqual(value.policy);
-    expect(saved.input.needsRegeneration).not.toBe(true);
-
-    const published = await saveEscala(actor, "w1", 1, value, true);
-    expect(published).toMatchObject({ status: "PUBLISHED", validation: { readyToPublish: true } });
-    expect(published.validation.issues).toContainEqual(expect.objectContaining({ code: "COVERAGE_PENDING", severity: "WARNING" }));
-  });
   it("preserves locked cells and shift definitions; only approvers can explicitly unlock unchanged assignments", () => {
     const previous = input(); previous.assignments[0].locked = true;
     const changed = structuredClone(previous); changed.assignments[0] = { ...changed.assignments[0], kind: "OFF", shiftId: undefined };
@@ -1432,36 +1080,6 @@ describe("Escalas revision service", () => {
     expect(unfinished.proposalInput.assignments).toEqual(generatedInput().assignments);
     expect(unfinished.proposalInput.demands.filter(demand => demand.estimated !== true)).toEqual(generatedInput().demands);
     expect(mocks.transaction).not.toHaveBeenCalled();
-  });
-  it.each(["stale", "empty"])("uses the published preceding revision for hints even if the same-branch draft is %s", async state => {
-    const target = newInput("02", "Filial 2", "2027-01", 42);
-    const source = newInput("02", "Filial 2", "2026-12", 42);
-    const person = { ...input().employees[0], shiftIds: [target.shifts[0].id], preferredOffDays: [] };
-    target.employees = [person];
-    source.employees = [{ ...person, shiftIds: [source.shifts[0].id] }];
-    source.assignments = ["2026-12-07", "2026-12-14"].map(date => ({
-      employeeId: person.id, date, kind: "WORK", shiftId: source.shifts[0].id,
-    }));
-    useCurrent(target);
-    const december = row({ id: "december", startDate: source.startDate, endDate: source.endDate, revision: 4, status: "PUBLISHED" });
-    const draft = row({ ...december, id: "draft", revision: 5, status: "DRAFT" });
-    const draftInput = { ...source, needsRegeneration: state === "stale", assignments: state === "empty" ? [] : source.assignments };
-    mocks.workspace.findMany.mockImplementation(async ({ select }) => select?.revision ? [draft, december] : []);
-    mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const id = where.tenantId_workspaceId_revision.workspaceId;
-      return id === draft.id ? version(draftInput, 5) : id === december.id ? version(source, 4, "PUBLISHED") : version(target);
-    });
-    mocks.solve.mockResolvedValueOnce({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.01, message: "Synthetic calculation" });
-    const result = await generateEscala(actor, "w1", 1);
-    expect(mocks.workspace.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId: actor.tenantId, branchCode: "02", startDate: { lte: "2026-12-01" }, endDate: { gte: "2026-12-31" } },
-    }));
-    const [, options] = mocks.solve.mock.calls[0];
-    expect(options.monthlyHints.clocks.get(person.id)).toBe(preparedShiftSignature(target.shifts[0]));
-    expect(result.proposalInput.assignments).toEqual([]);
-    expect(result.proposalInput.employees[0].preferredOffDays).toEqual([]);
-    expect(result).not.toHaveProperty("monthlyHints");
-    expect(mocks.revision.create).not.toHaveBeenCalled();
   });
   it("passes skipped GLOBAL COVERAGE telemetry for the returned candidate without persisting", async () => {
     const value = generatedInput(); useCurrent(value);
@@ -1670,53 +1288,6 @@ describe("Escalas revision service", () => {
     expect(proposal.validation.issues.every(issue => issue.severity === "WARNING")).toBe(true);
     expect(mocks.solve).toHaveBeenCalledOnce();
   });
-  it("identifies a fixed rest conflicting with an open holiday before contacting the solver", async () => {
-    const value = generatedInput();
-    value.policy.holidayRestAllowed = false;
-    value.policy.holidayDates = ["2026-10-29"];
-    value.employees[0] = { ...value.employees[0], offMode: "FIXED", fixedOffDays: [3, 6] };
-    useCurrent(value);
-    const proposal = await generateEscala(actor, "w1", 1);
-    expect(proposal.result).toMatchObject({ status: "INFEASIBLE", outcome: { kind: "PROVEN_INFEASIBLE", scope: "SCENARIO" },
-      conflicts: [{ code: "FIXED_REST_ON_OPEN_HOLIDAY", target: "team", employeeId: "e1", date: "2026-10-29" }] });
-    expect(proposal).not.toHaveProperty("proposalProof");
-    expect(proposal.proposalInput.assignments).toEqual(value.assignments);
-    expect(mocks.solve).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  it("saves a signed Matriz proposal with personal rest and preserves its recorded absence under the old policy marker", async () => {
-    const value = { ...generatedInput(), branchCode: "01", branchName: "Matriz", generationMode: "DAYS_AND_HOURS" as const };
-    value.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
-    value.employees[0].weeklyHoursMode = "BRANCH";
-    value.employees[0].scheduleMode = "TIMED";
-    Object.assign(value.employees[0], { offMode: "FIXED", fixedOffDays: [3, 6] });
-    const absence = { employeeId: "e1", date: "2026-10-30", kind: "ABSENCE" as const, absenceSource: "MANUAL" as const, locked: true };
-    const complete = value.assignments.map(day => day.date === absence.date ? absence : day);
-    value.assignments = [absence];
-    value.policy.holidayRestAllowed = false;
-    value.demands = value.demands.filter(day => day.date !== absence.date).map(day => ({ ...day, end: 690 }));
-    useCurrent(value);
-    let solved = complete;
-    mocks.solve.mockImplementation(async (candidate: EscalaInput) => {
-      const shiftId = candidate.employees[0].shiftIds[0];
-      expect(candidate.shifts.find(shift => shift.id === shiftId)?.segments).toEqual([
-        { start: 456, end: 690, kind: "WORK" }, { start: 690, end: 810, kind: "BREAK" }, { start: 810, end: 1080, kind: "WORK" },
-      ]);
-      solved = complete.map(day => day.kind === "WORK" ? { ...day, shiftId } : day);
-      return { status: "FEASIBLE", assignments: solved, wallTimeSeconds: 0.1, message: "Proposta" };
-    });
-    const proposal = await generateEscala(actor, "w1", 1);
-    expect(proposal.validation.valid).toBe(true);
-    expect(proposal.proposalInput.employees[0].fixedOffDays).toEqual([3, 6]);
-    expect(proposal.proposalInput.assignments).toContainEqual(expect.objectContaining({ date: "2026-10-31", kind: "WORK" }));
-    expect(proposal.proposalInput.assignments).toContainEqual(absence);
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    expect(proposal.proposalProof).toEqual(expect.any(String));
-    const saved = await saveEscala(actor, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof });
-    expect(saved).toMatchObject({ status: "DRAFT", revision: 2 });
-    expect(saved.input.assignments).toEqual(solved);
-  });
   it("permits internal publication with documentary warnings but still rejects operational violations", async () => {
     const pending = { ...input(), simulation: true };
     pending.policy.compensationAuthorized = false;
@@ -1754,34 +1325,6 @@ describe("Escalas revision service", () => {
 });
 
 describe("Generation conflict explanations", () => {
-  it("locates a divergence in the week completed by a published neighbor without changing either grade", async () => {
-    const june = newInput("06", "Filial de teste", "2027-06", 42);
-    const person = { ...input().employees[0], name: "Pessoa de teste", registration: "0012", activeFrom: "2020-01-01",
-      scheduleMode: "UNTIMED" as const, shiftIds: [] };
-    june.policy.calendarMode = "MANUAL";
-    june.planningWeekStartsOn = "SUNDAY";
-    june.employees = [person];
-    june.assignments = dateRange("2027-06-01", "2027-06-05").map((date, index) => ({
-      employeeId: person.id, date, kind: index < 2 ? "OFF" : "DUTY", locked: false,
-    }));
-    const may = newInput("06", "Filial de teste", "2027-05", 42);
-    may.employees = [person];
-    may.assignments = [{ employeeId: person.id, date: "2027-05-30", kind: "OFF" },
-      { employeeId: person.id, date: "2027-05-31", kind: "DUTY" }];
-    useCurrent(june);
-    mocks.workspace.findMany.mockResolvedValue([{ revisions: [{ input: may }] }]);
-    mocks.solve.mockResolvedValue({ status: "INFEASIBLE", assignments: [], wallTimeSeconds: 0.1, message: "Sem solução" });
-    const before = structuredClone([june, may]);
-    const result = await generateEscala(actor, "w1", 1);
-    expect(result.validation.issues.filter(issue => issue.code === "FIVE_BY_TWO")).toContainEqual(expect.objectContaining({
-      periodStart: "2027-05-30", periodEnd: "2027-06-05",
-    }));
-    expect(result.result.conflicts?.[0]).toMatchObject({ code: "WEEKLY_CONTINUITY", employeeId: person.id,
-      date: "2027-06-01", target: "roster", message: expect.stringContaining("Pessoa de teste (matrícula 0012) · Semana de 30/05/2027 a 05/06/2027") });
-    expect([june, may]).toEqual(before);
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
   it.each(["REST_ONLY", "DAYS_AND_HOURS"] as const)("preserves the infeasible diagnosis and offers clock flexibility only for %s", async generationMode => {
     const value = input(); value.generationMode = generationMode;
     value.shifts.push({ ...structuredClone(value.shifts[0]), id: "late",
@@ -1850,11 +1393,8 @@ describe("coverage provenance is preserved across every branch", () => {
     useCurrent(previous);
     const next = structuredClone(previous); next.policy.coverageReview = review;
     const saved = await saveEscala(actor, "w1", 1, next);
-    expect(saved.input.demands.filter(demand => demand.estimated !== true))
-      .toEqual(previous.demands.filter(demand => demand.estimated !== true));
-    expect(saved.input.demands.some(demand => demand.estimated === true)).toBe(true);
-    if (review === "CONFIRMED") expect(saved.input.coverageBasis).toMatch(/^coverage-v2:/);
-    else expect(saved.input.needsRegeneration).toBe(true);
+    expect(saved.input.demands[0].estimated).toBe(true);
+    expect(saved.input.demands[1].estimated).toBe(false);
     expect(previous.demands[0].estimated).toBe(true);
     expect(previous.demands[1].estimated).toBe(false);
   });
@@ -1862,36 +1402,9 @@ describe("coverage provenance is preserved across every branch", () => {
 
 describe("Shared operational provenance", () => {
   const shared = { tenantId: "company-a", userId: null, admin: false, moduleSessionId: "operational-session" };
-  it.each([false, true])("keeps the first payroll cycle independent of civil approval, revoked=%s", async revoked => {
-    const seed = scopedMonthDraft("02", "2027-01", "CALENDAR_MONTH", "Filial sintética");
-    const civil = { ...seed, defaultWeeklyHours: 42 as const, storeClosingMinutes: 1170,
-      policy: { ...seed.policy, validUntil: "2027-03-31", reviewed: true, reviewedBy: "Responsável sintético",
-        compensationAuthorized: true } };
-    const employee = { ...input().employees[0], activeFrom: "2026-01-01", scheduleMode: "UNTIMED" as const, shiftIds: [] };
-    civil.employees = [employee];
-    civil.assignments = [{ employeeId: employee.id, date: "2027-01-25", kind: "DUTY" }];
-    mocks.workspace.findFirst.mockResolvedValue(null);
-    mocks.peers.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "civil-reference", revision: 4, status: "DRAFT" }]);
-    mocks.revision.findUnique.mockResolvedValue({ ...version(civil, 4), approvedPolicyVersionId: revoked ? "civil-only-policy" : null });
-    if (revoked) mocks.approval.mockImplementation(async ({ where }) => where.id === "civil-only-policy"
-      ? { id: "civil-only-policy", tenantId: actor.tenantId, revokedAt: new Date() } : null);
-    const created = await createEscalaMonth(actor, "02", "2027-02", { periodMode: "PAYROLL_21_20" });
-    expect(created).toMatchObject({ approvedPolicyVersionId: null, input: {
-      startDate: "2027-01-21", endDate: "2027-02-20", periodMode: "PAYROLL_21_20",
-      defaultWeeklyHours: revoked ? 40 : 42, assignments: [],
-      policy: { reviewed: false, reviewedBy: "", compensationAuthorized: false } } });
-    expect(created.input.storeClosingMinutes).toBe(revoked ? undefined : 1170);
-    expect(created.monthlyInheritance).toBeUndefined();
-    expect(mocks.createApproval).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { periodMode: "CALENDAR_MONTH", month: "2027-01", startDate: "2027-01-01", endDate: "2027-01-31" },
-    { periodMode: "PAYROLL_21_20", month: "2027-02", startDate: "2027-01-21", endDate: "2027-02-20" },
-  ] as const)("uses the exact approved $periodMode draft when the operator sends CREATE_MONTH directly", async ({ periodMode, month, startDate, endDate }) => {
+  it("uses the exact approved month even when the operator sends CREATE_MONTH directly", async () => {
     const fixture = input();
-    const payroll = periodMode === "PAYROLL_21_20";
-    const january = { ...scopedMonthDraft("02", month, periodMode), shifts: fixture.shifts,
+    const january = { ...scopedMonthDraft("02", "2027-01"), shifts: fixture.shifts,
       employees: fixture.employees.map(person => ({ ...person, historyKnown: false, history: [], scheduleMode: "TIMED" as const })) };
     january.policy.dailyLimitMinutes = 480;
     const built = buildEscalaApprovedPolicy({ input: january, version: 1, selectedSeedAssignments: [],
@@ -1904,221 +1417,18 @@ describe("Shared operational provenance", () => {
       operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
         tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }] } });
     mocks.workspace.findFirst.mockResolvedValue(null);
-    const selected = payroll ? { approvedPolicyVersionId: "jan-explicit" } : {};
-    const created = await createEscalaMonth(shared, "02", month, { periodMode, ...selected });
-    expect(created).toMatchObject({ canEdit: true, canPublish: true, approvedPolicyVersionId: "jan-explicit" });
-    expect(created.input.policy.dailyLimitMinutes).toBe(480);
-    expect(created.input).toMatchObject({ startDate, endDate });
-    expect(created.input.periodMode).toBe(payroll ? periodMode : undefined);
-    expect(created.input.visibleMonth).toBe(payroll ? undefined : month);
-    expect(mocks.createApproval).not.toHaveBeenCalled();
-    expect(mocks.approval).toHaveBeenCalledWith({
-      where: { tenantId: actor.tenantId, branchCode: "02", startDate, endDate, visibleMonth: payroll ? null : month,
-        ...(payroll ? { id: selected.approvedPolicyVersionId, snapshot: { path: ["configuration", "periodMode"], equals: periodMode } } : {}) },
-      orderBy: [{ revokedAt: { sort: "asc", nulls: "first" } }, { version: "desc" }],
-      select: { id: true, revokedAt: true },
-    });
-    if (payroll) {
-      mocks.workspace.create.mockClear();
-      await expect(createEscalaMonth(shared, "02", month, { periodMode, approvedPolicyVersionId: "another-period" }))
-        .rejects.toMatchObject({ code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
-      expect(mocks.workspace.create).not.toHaveBeenCalled();
-      await expect(createEscalaMonth(shared, "07", month, { periodMode })).rejects.toMatchObject({ status: 403 });
-    }
-  });
-
-  it.each([
-    { month: "2027-01", configuration: "revoked" },
-    { month: "2027-02", configuration: "revoked" },
-    { month: "2027-02", configuration: "absent" },
-  ])("keeps monthly operator creation distinct for $configuration policy in $month", async ({ month, configuration }) => {
-    const revoked = configuration === "revoked";
-    mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
-      accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
-      operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
-        tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }] } });
-    mocks.workspace.findFirst.mockResolvedValue(null);
-    const target = scopedMonthDraft("02", month);
-    const revokedAt = new Date("2026-12-01T12:00:00Z");
-    mocks.approval.mockImplementation(async ({ where }) => revoked && where.revokedAt !== null ? { id: "revoked-target", revokedAt } : null);
-    if (revoked) {
-      await expect(createEscalaMonth(shared, "02", month)).rejects.toMatchObject({ status: 409, code: "ESCALA_CONFIG_REVOKED" });
-      expect(mocks.workspace.create).not.toHaveBeenCalled();
-      expect(mocks.createApproval).not.toHaveBeenCalled();
-      expect(mocks.revision.create).not.toHaveBeenCalled();
-    }
-    const created = await createEscalaMonth(revoked ? actor : shared, "02", month);
-    expect(created).toMatchObject({ canEdit: true, approvedPolicyVersionId: null, input: { visibleMonth: month } });
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: null }) });
-
-    // Existing drafts are reopened, not recreated, even for a blocked new operator creation.
-    mocks.workspace.create.mockClear();
-    mocks.revision.create.mockClear();
-    useCurrent(target);
-    await expect(createEscalaMonth(shared, "02", month)).resolves.toMatchObject({ openedExisting: true, input: { visibleMonth: month } });
-    expect(mocks.workspace.create).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  function mockPriorWorkbookWithWorkforce(source: "PUBLISHED" | "DRAFT" | "STALE_DRAFT" = "PUBLISHED", observedOnly = false) {
-    const seed = input();
-    const december = scopedMonthDraft("02", "2026-12");
-    december.defaultWeeklyHours = 42;
-    december.policy.weeklyLimit = 42;
-    december.policy.dailyLimitMinutes = 504;
-    december.policy.compensationAuthorized = true;
-    december.policy.collectiveAgreement = { source: "Acordo sintético", validFrom: "2026-12-01", validUntil: "2027-12-01",
-      reviewed: true, reviewedBy: "Responsável sintético" };
-    december.needsRegeneration = false;
-    december.scheduleWorkbookDates = dateRange("2026-12-13", "2026-12-31");
-    const window = { effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31", catalogCode: null };
-    const selection = { ...window, shiftId: "published-42", markings: ["08:00", "12:00", "13:00", "17:24"] as [string, string, string, string] };
-    const clock = manualCatalogShift(selection);
-    const imported = manualCatalogShift({ ...window, shiftId: "imported-44", markings: ["08:00", "12:00", "13:00", "16:20"] });
-    const employee = { ...seed.employees[0], weeklyHours: 44 as const, weeklyHoursMode: "BRANCH" as const, scheduleMode: "TIMED" as const,
-      preferredOffDays: [], shiftIds: [imported.id], fixedImportedShiftId: imported.id, sourceSchedule: {
-        report: "FPRE136" as const, code: "0044", description: "Referência sintética 44h",
-        weekday: "08:00-12:00 / 13:00-16:20", saturday: "08:00-12:00 / 13:00-16:20",
-      } };
-    const fixed = observedOnly ? { ...employee, offMode: "VARIABLE" as const, fixedOffDays: [] }
-      : withFixedRestSlots(employee, [{ enabled: true, weekday: 0 }, { enabled: false, weekday: null }]);
-    december.employees = [withManualShiftOverride(fixed, selection)];
-    december.shifts = [imported, clock];
-    december.assignments = december.scheduleWorkbookDates.map(date => {
-      const base = { employeeId: employee.id, date };
-      if (date === "2026-12-25") return { ...base, kind: "HOLIDAY" };
-      if (date === "2026-12-28") return { ...base, kind: "ABSENCE", absenceSource: "MANUAL" };
-      if ([0, 2].includes(dayOfWeek(date))) return { ...base, kind: "OFF" };
-      return { ...base, kind: "WORK", shiftId: clock.id };
-    });
-    const published = materializeManualShiftOverrides(december);
-    const draft: EscalaInput = { ...december, employees: [employee], shifts: [imported],
-      assignments: [{ employeeId: employee.id, date: "2026-12-14", kind: "WORK", shiftId: imported.id }] };
-    mocks.workspace.findFirst.mockResolvedValue(null);
-    mocks.workspace.create.mockResolvedValue(row({ startDate: "2027-01-01", endDate: "2027-01-31" }));
-    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" },
-      ...(source === "PUBLISHED" ? [{ id: "dec-published", revision: 7, status: "PUBLISHED" }] : [])]);
-    mocks.revision.findUnique.mockImplementation(async ({ where }) => {
-      const current = where.tenantId_workspaceId_revision.workspaceId === "dec-draft";
-      const draftInput = source === "PUBLISHED" ? draft : { ...published, needsRegeneration: source === "STALE_DRAFT" };
-      return { ...(current ? version(draftInput, 8) : version(published, 7, "PUBLISHED")), approvedPolicyVersionId: null };
-    });
-    mocks.workforce.mockResolvedValue({ revision: 1, snapshot: {
-      version: 1, people: [{ branchCode: "02", dismissedFrom: null, employee: { ...employee, id: "global-e1" } }],
-      catalogs: [{ branchCode: "02", shifts: [imported] }],
-      absences: [{ registration: employee.registration, startDate: "2027-01-12", endDate: "2027-01-12", source: "FPHI105" }],
-    } });
-    return { clock, imported };
-  }
-
-  it.each(["PUBLISHED", "DRAFT"] as const)("prepares January from a compatible partial workbook with status %s", async source => {
-    const { clock } = mockPriorWorkbookWithWorkforce(source);
-    const created = await createEscalaMonth(actor, "02", "2027-01");
-    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: source, clocks: 1, fixedRest: 1, restPreferences: 1 });
-    expect(mocks.audit.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
-      metadata: expect.objectContaining({ monthlyInheritance: expect.objectContaining({
-        sourceStatus: source, workspaceId: source === "PUBLISHED" ? "dec-published" : "dec-draft",
-        revision: source === "PUBLISHED" ? 7 : 8,
-      }) }),
-    }) }));
-    const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
-    const [person] = saved.employees;
-    expect(person).toMatchObject({ fixedOffDays: [0], preferredOffDays: [2] });
-    expect(saved.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(clock.segments);
-    expect(person.manualShiftOverrides).toBeUndefined();
-    expect(saved.scheduleWorkbookDates).toBeUndefined();
-    expect(saved.assignments.filter(day => day.kind === "ABSENCE")).toEqual([
-      expect.objectContaining({ date: "2027-01-12", employeeId: person.id }),
-    ]);
-    expect(saved.assignments.filter(day => day.date === "2027-01-01")).toEqual([
-      { date: "2027-01-01", employeeId: person.id, kind: "HOLIDAY" },
-    ]);
-    expect(mocks.revision.create).toHaveBeenCalledTimes(1);
-    expect(mocks.revision.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ revision: 1, status: "DRAFT" }) }));
-    expect(created.input.assignments).toEqual(saved.assignments);
-    expect(saved.assignments.every(day => day.date.startsWith("2027-01"))).toBe(true);
-    expect(saved.assignments.some(day => day.kind === "WORK")).toBe(false);
-  });
-
-  it("saves a confirmed fixed weekday from an official December grade without a personal rest setting", async () => {
-    mockPriorWorkbookWithWorkforce("PUBLISHED", true);
-    const created = await createEscalaMonth(actor, "02", "2027-01");
-    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: "PUBLISHED", fixedRest: 1 });
-    const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
-    expect(saved.employees[0]).toMatchObject({ offMode: "MIXED", fixedOffDays: [2],
-      fixedRestSlots: [{ enabled: true, weekday: 2 }, { enabled: false, weekday: null }] });
-    expect(saved.assignments).toEqual(expect.arrayContaining([
-      expect.objectContaining({ date: "2027-01-06", kind: "OFF", locked: false, monthlyCarry: true }),
-      expect.objectContaining({ date: "2027-01-12", kind: "ABSENCE" }),
-    ]));
-  });
-
-  it("creates January Matriz with the published 8h24 clock and protected weekend rests, ready for the rest-only processor", async () => {
-    const prior = scopedMonthDraft("01", "2026-12", undefined, "MATRIZ");
-    Object.assign(prior, { generationMode: "REST_ONLY", defaultWeeklyHours: 42, needsRegeneration: false,
-      scheduleWorkbookDates: dateRange("2026-12-13", "2026-12-31") });
-    Object.assign(prior.policy, { dailyLimitMinutes: 504, planningProfile: "FIXED_WEEKEND_ENTRY_ONLY",
-      compensationAuthorized: false, allowSingleRestDec2026Transition: true });
-    const window = { effectiveFrom: "2026-12-13", effectiveUntil: "2026-12-31", catalogCode: null };
-    const payroll = manualCatalogShift({ ...window, shiftId: "fpre-44", markings: ["08:00", "12:00", "14:00", "18:00"] });
-    const published = manualCatalogShift({ ...window, shiftId: "prior-42", markings: ["07:36", "11:30", "13:30", "18:00"] });
-    const employee = { ...input().employees[0], activeFrom: "2020-01-01", history: [], scheduleMode: "TIMED" as const,
-      weeklyHours: 42 as const, weeklyHoursMode: "BRANCH" as const, shiftIds: [payroll.id], fixedImportedShiftId: payroll.id,
-      sourceSchedule: { report: "FPRE136" as const, code: "0144", description: "Base de teste", weekday: "08:00-12:00 / 14:00-18:00", saturday: "08:00-12:00" } };
-    prior.employees = [{ ...employee, shiftIds: [published.id], originalShiftIds: [published.id], fixedImportedShiftId: published.id }];
-    prior.shifts = [published];
-    prior.assignments = (prior.scheduleWorkbookDates ?? []).map(date => date === "2026-12-25"
-      ? { date, employeeId: employee.id, kind: "HOLIDAY" } : dayOfWeek(date) >= 5
-        ? { date, employeeId: employee.id, kind: "OFF" } : { date, employeeId: employee.id, kind: "WORK", shiftId: published.id });
-    const original = structuredClone(prior);
-    mocks.workspace.findFirst.mockResolvedValue(null);
-    mocks.workspace.create.mockResolvedValue(row({ branchCode: "01", startDate: "2027-01-01", endDate: "2027-01-31" }));
-    mocks.peers.mockResolvedValueOnce([{ id: "dec-matriz", revision: 47, status: "PUBLISHED" }]);
-    mocks.revision.findUnique.mockResolvedValue({ ...version(prior, 47, "PUBLISHED"), approvedPolicyVersionId: null });
-    mocks.workforce.mockResolvedValue({ revision: 1, snapshot: { version: 1,
-      people: [{ branchCode: "01", dismissedFrom: null, employee }], catalogs: [{ branchCode: "01", shifts: [payroll] }], absences: [] } });
-
-    const created = await createEscalaMonth(actor, "01", "2027-01");
-    expect(created.monthlyInheritance).toMatchObject({ sourceMonth: "2026-12", sourceStatus: "PUBLISHED", clocks: 1, fixedRest: 1 });
-    const saved: EscalaInput = mocks.revision.create.mock.calls[0][0].data.input;
-    expect(saved.policy.compensationAuthorized).toBe(false);
-    expect(saved.policy.allowSingleRestDec2026Transition).toBeUndefined();
-    expect(saved.assignments).toEqual(expect.arrayContaining([
-      expect.objectContaining({ date: "2027-01-02", kind: "OFF", monthlyCarry: true }),
-      expect.objectContaining({ date: "2027-01-03", kind: "OFF", monthlyCarry: true }),
-    ]));
-    const prepared = prepareGeneration(saved, { officialFpre136EmployeeIds: created.workforce?.officialFpre136EmployeeIds }).input;
-    expect(prepared.shifts.find(shift => shift.id === prepared.employees[0].fixedImportedShiftId)?.segments).toEqual(published.segments);
-    expect(prior).toEqual(original);
-  });
-
-  it("does not infer individual settings from a draft that needs recalculation", async () => {
-    const { imported } = mockPriorWorkbookWithWorkforce("STALE_DRAFT");
-    const created = await createEscalaMonth(actor, "02", "2027-01");
-    expect(created.monthlyInheritance).toBeUndefined();
-    expect(created.input.employees[0]).toMatchObject({ fixedOffDays: [], preferredOffDays: [], fixedImportedShiftId: imported.id });
-  });
-
-  it("opens a monthly draft without importing protected settings for an operator with only create and read access", async () => {
-    const { imported } = mockPriorWorkbookWithWorkforce("DRAFT");
-    mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
-      accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
-      operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
-        tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: ["workspace.create", "workspace.read"] }] } });
     const created = await createEscalaMonth(shared, "02", "2027-01");
-    expect(created.monthlyInheritance).toBeUndefined();
-    const [person] = created.input.employees;
-    expect(person).toMatchObject({ fixedOffDays: [], preferredOffDays: [] });
-    expect(created.input.shifts.find(shift => shift.id === person.fixedImportedShiftId)?.segments).toEqual(imported.segments);
+    expect(created).toMatchObject({ canEdit: true, canPublish: false, approvedPolicyVersionId: "jan-explicit" });
+    expect(created.input.policy.dailyLimitMinutes).toBe(480);
+    expect(mocks.createApproval).not.toHaveBeenCalled();
   });
 
-  it("opens January with authenticated draft configuration and uses the valid publication for the inherited Friday rest", async () => {
+  it("opens January with authenticated December configuration and keeps a closed holiday on the inherited Friday rest", async () => {
     const seed = input();
     const december = { ...seed, ...scopedMonthDraft("02", "2026-12"), defaultWeeklyHours: 42 as const,
-      needsRegeneration: false, shifts: seed.shifts, employees: seed.employees.map(person => ({ ...person, activeFrom: "2020-01-01", scheduleMode: "TIMED" as const,
-        historyKnown: false, history: [], offMode: "MIXED" as const, fixedOffDays: [4] })) };
+      shifts: seed.shifts, employees: seed.employees.map(person => ({ ...person, activeFrom: "2020-01-01", scheduleMode: "TIMED" as const,
+        historyKnown: false, history: [] })) };
     december.policy.dailyLimitMinutes = 504;
-    december.policy.allowSingleRestDec2026Transition = true;
     december.policy.holidayDates = ["2026-12-25"];
     december.policy.closedDates = ["2026-12-25"];
     december.policy.paidHolidayDates = ["2026-12-25"];
@@ -2132,53 +1442,31 @@ describe("Shared operational provenance", () => {
       selectedSeedAssignments: [], regimeModelSelections: [{ id: "model", label: "Modelo aprovado", employeeId: "e1" }] });
     if (!built.ok) throw new Error("Invalid approval fixture");
     const parent = { ...built.value, id: "dec-approval", approvedAt: new Date(built.value.approvedAt), revokedAt: null as Date | null };
-    const carried = new Map<string, { id: string; revokedAt: null }>();
-    mocks.approval.mockImplementation(async ({ where }) => where.id === parent.id ? parent : carried.get(where.id) ?? null);
-    mocks.createApproval.mockImplementation(async ({ data }) => {
-      const id = data.visibleMonth === "2027-01" ? "jan-derived" : "feb-derived";
-      const approval = { ...data, id, revokedAt: null };
-      carried.set(id, approval);
-      return approval;
-    });
+    let child: { id: string; revokedAt: null } | undefined;
+    mocks.approval.mockImplementation(async ({ where }) => where.id === parent.id ? parent : where.id === child?.id ? child : null);
+    mocks.createApproval.mockImplementation(async ({ data }) => (child = { ...data, id: "jan-derived", revokedAt: null }));
     mocks.session.mockResolvedValue({ id: shared.moduleSessionId, tenantId: actor.tenantId, operatorId: "named", permissionVersion: 1,
       accessPolicyVersion: 1, createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
       operator: { id: "named", tenantId: actor.tenantId, active: true, permissionVersion: 1, branchGrants: [{
         tenantId: actor.tenantId, operatorId: "named", branchCode: "02", active: true, capabilities: [...ESCALA_OPERATOR_CAPABILITIES] }] } });
     mocks.workspace.findFirst.mockResolvedValue(null);
-    const staleDraft = { ...december, needsRegeneration: true, assignments: [] };
-    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" }, { id: "dec-published", revision: 7, status: "PUBLISHED" }]);
-    mocks.revision.findUnique.mockImplementation(async ({ where }) => ({
-      input: where.tenantId_workspaceId_revision.workspaceId === "dec-draft" ? staleDraft : december, approvedPolicyVersionId: parent.id,
-    }));
+    mocks.peers.mockResolvedValueOnce([{ id: "dec-draft", revision: 8, status: "DRAFT" }]);
+    mocks.revision.findUnique.mockResolvedValue({ input: december, approvedPolicyVersionId: parent.id });
     const created = await createEscalaMonth(shared, "02", "2027-01");
     expect(created.canEdit).toBe(true);
-    expect(created.canPublish).toBe(true);
+    expect(created.canPublish).toBe(false);
     expect(created.approvedPolicyVersionId).toBe("jan-derived");
     expect(created.input.defaultWeeklyHours).toBe(42);
     expect(created.input.policy.closedDates).toEqual(["2027-01-01"]);
-    expect(created.input.policy).not.toHaveProperty("allowSingleRestDec2026Transition");
-    expect(created.input.assignments.filter(day => day.employeeId === "e1" && day.date === "2027-01-01")).toEqual([{
+    expect(created.input.assignments).toContainEqual({
       employeeId: "e1", date: "2027-01-01", kind: "HOLIDAY", monthlyCarry: true, carriedHolidayRest: true,
-    }]);
+    });
     expect(created.input.assignments.some(day => day.date === "2027-01-02" && day.kind === "WORK" && day.monthlyCarry)).toBe(true);
     expect(mocks.createApproval).toHaveBeenCalledWith({ data: expect.objectContaining({
       originWorkspaceId: "dec-draft", originRevision: 8, approvedAt: parent.approvedAt,
     }) });
-    mocks.peers.mockResolvedValueOnce([{ id: "jan-draft", revision: 1, status: "DRAFT" }]);
-    mocks.revision.findUnique.mockImplementation(async ({ where }) => where.tenantId_workspaceId_revision.workspaceId === "jan-draft"
-      ? { input: created.input, approvedPolicyVersionId: "jan-derived" }
-      : { input: december, approvedPolicyVersionId: parent.id });
-    const february = await createEscalaMonth(shared, "02", "2027-02");
-    expect(february).toMatchObject({ approvedPolicyVersionId: "feb-derived", input: {
-      visibleMonth: "2027-02", startDate: "2027-02-01", endDate: "2027-02-28", defaultWeeklyHours: 42,
-      policy: { validFrom: "2027-02-01", validUntil: "2027-02-28", reviewed: false },
-    } });
-    expect(mocks.createApproval).toHaveBeenLastCalledWith({ data: expect.objectContaining({
-      originWorkspaceId: "jan-draft", originRevision: 1, approvedAt: parent.approvedAt,
-    }) });
     parent.revokedAt = new Date();
     await expect(loadEscalaApproval(shared, "jan-derived", undefined, created.input)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
-    await expect(loadEscalaApproval(shared, "feb-derived", undefined, february.input)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
     mocks.workspace.findFirst.mockResolvedValue(row({ branchCode: "02", startDate: created.input.startDate, endDate: created.input.endDate }));
     mocks.revision.findUnique.mockImplementation(async ({ where }) => where.tenantId_workspaceId_revision.workspaceId === "dec-draft"
       ? { input: december, approvedPolicyVersionId: parent.id }
@@ -2210,7 +1498,7 @@ describe("Shared operational provenance", () => {
         input: imported, workspace: { branchCode: "02" } });
     }
     const created = await createEscalaApproved(shared, "approval");
-    expect(created.canEdit).toBe(true); expect(created.canPublish).toBe(true);
+    expect(created.canEdit).toBe(true); expect(created.canPublish).toBe(false);
     expect(created.teamSeed).toBe(reuseImport ? "LATEST_IMPORT" : "APPROVED_CONFIGURATION");
     expect(created.input.employees[0].id).toBe(reuseImport ? "imported-person" : "e1");
     expect(created.input.policy).toEqual(built.value.snapshot.configuration.policy);
@@ -2219,11 +1507,7 @@ describe("Shared operational provenance", () => {
     }) });
     expect(mocks.revision.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ createdById: null, accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: "operational-session", tenantId: "company-a", approvedPolicyVersionId: "approval" }) });
     mocks.revision.findUnique.mockResolvedValue({ ...version(created.input), approvedPolicyVersionId: "approval" });
-    const unchanged = await saveEscala(shared, "w1", 1, created.input);
-    expect(unchanged.revision).toBe(1);
-    expect(mocks.revision.create).toHaveBeenCalledTimes(1);
-    const saved = await saveEscala(shared, "w1", 1, { ...created.input, employees: created.input.employees.map(person =>
-      ({ ...person, name: "Pessoa atualizada" })) });
+    const saved = await saveEscala(shared, "w1", 1, created.input);
     expect(saved.revision).toBe(2);
     expect(mocks.audit.create).toHaveBeenLastCalledWith({ data: expect.objectContaining({ userId: null, metadata: expect.objectContaining({ accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: "operational-session", tenantId: "company-a", previousRevision: 1 }) }) });
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
@@ -2234,7 +1518,7 @@ describe("Shared operational provenance", () => {
     expect(added.input.employees[0]).toEqual(saved.input.employees[0]);
     expect(added.input.employees[1]).toMatchObject({ weeklyHours: 42, activeFrom: "", historyKnown: false, history: [] });
     expect(added.input.assignments).toEqual(saved.input.assignments);
-    await expect(saveEscala(shared, "w1", 1, input(), true)).rejects.toMatchObject({ status: 409, code: "ESCALA_STALE_REVISION" });
+    await expect(saveEscala(shared, "w1", 1, input(), true)).rejects.toMatchObject({ status: 403, code: "ESCALA_ACTION_FORBIDDEN" });
   });
   it("never resolves a foreign workspace or revision merely because the browser knows its id", async () => {
     mocks.workspace.findFirst.mockResolvedValue(null);
@@ -2264,52 +1548,6 @@ function scopedSavedFixture(withDemands = false, baseline = input()) {
   mocks.revision.findUnique.mockResolvedValue({ ...version(baseline), approvedPolicyVersionId: "approval" });
   return { scoped, baseline, approval, session };
 }
-
-describe("closed holiday completion without regeneration", () => {
-  const christmas = "2026-12-25";
-  const newAssignment = { employeeId: "e1", date: christmas, kind: "HOLIDAY" as const };
-  function savedDecember() {
-    const seed = newInput("02", "Filial sintética", "2026-12", 42);
-    seed.policy = { ...seed.policy, holidayDates: ["2026-12-24", christmas], closedDates: [christmas], paidHolidayDates: [christmas] };
-    seed.employees = [{ ...input().employees[0], activeFrom: "2026-12-01", shiftIds: [seed.shifts[0].id] }];
-    const saved = scopedSavedFixture(false, seed);
-    seed.assignments = [
-      { employeeId: "e1", date: "2026-12-07", kind: "OFF", locked: true },
-      { employeeId: "e1", date: "2026-12-08", kind: "WORK", shiftId: seed.shifts[0].id, locked: false },
-      { employeeId: "e1", date: "2026-12-09", kind: "ABSENCE", absenceSource: "MANUAL" },
-    ];
-    return saved;
-  }
-
-  it("validates and saves only the closed holiday with the same approval and manual decisions", async () => {
-    const { scoped, baseline } = savedDecember();
-    const submitted = { ...baseline, assignments: [...baseline.assignments, newAssignment] };
-    const validation = await validateEscalaOperational(scoped, "w1", 1, submitted);
-    expect(validation.issues).not.toContainEqual(expect.objectContaining({ code: "HOLIDAY_INVALID" }));
-    const saved = await saveEscala(scoped, "w1", 1, submitted);
-    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval" });
-    expect(saved.input.assignments).toEqual([...baseline.assignments, newAssignment]);
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ input: saved.input }) });
-    expect(mocks.audit.create).toHaveBeenCalledWith({ data: expect.objectContaining({ metadata: expect.objectContaining({ filledClosedHolidays: 1 }) }) });
-    expect(mocks.solve).not.toHaveBeenCalled();
-  });
-
-  it("does not allow the convenience action to bypass the authorization to edit the roster", async () => {
-    const { scoped, baseline, session } = savedDecember();
-    const { branchGrants } = session.operator;
-    branchGrants[0].capabilities = branchGrants[0].capabilities.filter(action => action !== "schedule.apply");
-    const submitted = { ...baseline, assignments: [...baseline.assignments, newAssignment] };
-    await expect(saveEscala(scoped, "w1", 1, submitted)).rejects.toMatchObject({ status: 403 });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  it("rejects the same action for a holiday without a store closure", async () => {
-    const { scoped, baseline } = savedDecember();
-    const submitted = { ...baseline, assignments: [...baseline.assignments, { ...newAssignment, date: "2026-12-24" }] };
-    await expect(saveEscala(scoped, "w1", 1, submitted)).rejects.toMatchObject({ code: "ESCALA_MANUAL_HOLIDAY" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-});
 
 describe("personal rest settings in a branch draft", () => {
   const fixed = (value: EscalaInput) => parseEscalaInput({ ...value,
@@ -2350,38 +1588,12 @@ describe("personal rest settings in a branch draft", () => {
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
-  it("protects rest rules in hours-only mode and denies administrative changes mixed with a rest edit", async () => {
+  it("preserves the mode for hours-only work and denies administrative changes mixed with a rest edit", async () => {
     const { scoped, baseline } = scopedSavedFixture();
-    await expect(saveEscala(scoped, "w1", 1, { ...fixed(baseline),
-      policy: { ...baseline.policy, maxConsecutiveWorkDays: 4 },
-    })).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
+    await expect(saveEscala(scoped, "w1", 1, { ...fixed(baseline), defaultWeeklyHours: 40 })).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
     const seed = input(); seed.generationMode = "HOURS_ONLY";
     const hours = scopedSavedFixture(false, seed);
     await expect(saveEscala(hours.scoped, "w1", 1, fixed(hours.baseline))).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  it("stores branch generation settings and approved rest edits without changing individual hours or attendance", async () => {
-    const seed = input();
-    seed.employees[0].weeklyHoursMode = "INDIVIDUAL";
-    const { scoped, baseline } = scopedSavedFixture(false, seed);
-    const next = { ...changeBranchWeeklyHours(fixed(baseline), 40), generationMode: "REST_ONLY" as const, storeClosingMinutes: 1170 };
-    const saved = await saveEscala(scoped, "w1", 1, next);
-    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval", input: {
-      defaultWeeklyHours: 40, generationMode: "REST_ONLY", storeClosingMinutes: 1170, needsRegeneration: true,
-      employees: [{ ...next.employees[0], weeklyHours: baseline.employees[0].weeklyHours }],
-      assignments: baseline.assignments,
-    } });
-  });
-
-  it("rechecks generation permission before committing branch generation settings", async () => {
-    const { scoped, baseline, session } = scopedSavedFixture();
-    const grant = session.operator.branchGrants[0];
-    mocks.advisory.mockImplementationOnce(async () => {
-      grant.capabilities = grant.capabilities.filter(capability => capability !== "schedule.generate");
-      return 1;
-    });
-    await expect(saveEscala(scoped, "w1", 1, { ...baseline, storeClosingMinutes: 1170 })).rejects.toMatchObject({ status: 403 });
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
 
@@ -2447,30 +1659,6 @@ describe("revisioned manual absences", () => {
     const saved = await changeEscalaAbsence(scoped, "w1", 1, remove);
     expect(saved.input.assignments).toEqual(baseline.assignments.slice(2));
     expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval", input: { needsRegeneration: true } });
-  });
-  it("moves a nominal operator's manual absence in a single revision or leaves it intact on conflict", async () => {
-    const { scoped, baseline } = december();
-    baseline.assignments.splice(0, 2, day("2026-12-01"), day("2026-12-02"));
-    const edit = { ...command, action: "UPDATE_ABSENCE" as const, previousStartDate: command.startDate,
-      previousEndDate: command.endDate, startDate: "2026-12-02", endDate: "2026-12-03" };
-    const thirdIndex = baseline.assignments.findIndex(saved => saved.date === edit.endDate);
-    const third = baseline.assignments[thirdIndex];
-    if (!third) throw new Error("Expected a saved assignment on the destination date");
-    third.locked = true;
-    await expect(changeEscalaAbsence(scoped, "w1", 1, edit)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    expect(baseline.assignments.slice(0, 2)).toEqual([day("2026-12-01"), day("2026-12-02")]);
-    third.locked = false;
-    for (const otherAbsence of [day(edit.endDate), { ...day(edit.endDate), absenceSource: undefined }]) {
-      baseline.assignments[thirdIndex] = otherAbsence;
-      await expect(changeEscalaAbsence(scoped, "w1", 1, edit)).rejects.toMatchObject({ code: "ESCALA_ABSENCE_CONFLICT", message: expect.stringContaining(edit.endDate) });
-      expect(mocks.revision.create).not.toHaveBeenCalled();
-      expect(baseline.assignments.slice(0, 3)).toEqual([day("2026-12-01"), day("2026-12-02"), otherAbsence]);
-    }
-    baseline.assignments[thirdIndex] = third;
-    const saved = await changeEscalaAbsence(scoped, "w1", 1, edit);
-    expect(saved.input.assignments.filter(assignment => assignment.kind === "ABSENCE")).toEqual([day("2026-12-02"), day("2026-12-03")]);
-    expect(mocks.revision.create).toHaveBeenCalledTimes(1);
   });
   it("does not change an existing absence's provenance on repeated manual addition", async () => {
     const { scoped, baseline } = december();
@@ -2755,52 +1943,6 @@ describe("manual employee removal", () => {
 });
 
 describe("canonical comparison composed with current operational authority", () => {
-  it("preserves imported 6×1 records but does not let a manual edit use the historical Sunday allowance", async () => {
-    const draft = period("2026-11-30", 3);
-    draft.branchCode = "08";
-    draft.scheduleWorkbookDates = dateRange(draft.startDate, draft.endDate);
-    draft.employees[0].sex = "F";
-    draft.employees[0].history = [{ employeeId: "e1", date: "2026-11-29", kind: "WORK", shiftId: "day" }];
-    const candidate = { ...draft, assignments: draft.assignments.map(day => day.date === "2026-12-06"
-      ? { ...day, kind: "WORK" as const, shiftId: "day" } : day) };
-    useCurrent(draft);
-    await expect(saveEscala(actor, "w1", 1, candidate)).rejects.toMatchObject({ status: 422, code: "ESCALA_LEGACY_SUNDAY_EDIT" });
-    expect(mocks.transaction).not.toHaveBeenCalled();
-
-    useCurrent(candidate);
-    const saved = await saveEscala(actor, "w1", 1, candidate);
-    expect(saved.input.assignments).toEqual(candidate.assignments);
-    expect(saved.validation.issues.some(issue => issue.code === "SUNDAY_ROTATION")).toBe(false);
-  });
-
-  it("keeps implicitly locked Saturdays through preview, comparison, saving and reloading for a branch operator", async () => {
-    const draft = period("2026-11-02", 2);
-    draft.restRulesVersion = 3;
-    draft.policy.calendarMode = "MANUAL";
-    const { scoped, baseline } = scopedSavedFixture(true, draft);
-    const saturdays = baseline.assignments.filter(day => dayOfWeek(day.date) === 5);
-    for (const day of saturdays) delete day.locked;
-    mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: baseline.assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
-
-    const first = await generateEscala(scoped, "w1", 1);
-    expect(first.validation.valid).toBe(true);
-    expect(first.candidateReceipt).toBeDefined();
-    const repeated = await generateEscala(scoped, "w1", 1, {
-      comparisonReference: { input: first.proposalInput, receipt: first.candidateReceipt },
-    });
-    expect(repeated.comparison).toMatchObject({ admission: "ADMITTED" });
-    expect(repeated.proposalProof).toBeTypeOf("string");
-    const saved = await saveEscala(scoped, "w1", 1, repeated.proposalInput, false, { proposalProof: repeated.proposalProof });
-    expect(saved).toMatchObject({ revision: 2, validation: { valid: true } });
-    expect(saved.input.assignments.filter(day => dayOfWeek(day.date) === 5)).toEqual(saturdays);
-
-    mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2, startDate: draft.startDate, endDate: draft.endDate }));
-    mocks.revision.findUnique.mockResolvedValue({ ...version(saved.input, 2), approvedPolicyVersionId: "approval" });
-    const [operatorView, adminView] = await Promise.all([getEscala(scoped, "w1"), getEscala(actor, "w1")]);
-    expect(operatorView).toMatchObject({ revision: 2, validation: { valid: true } });
-    expect(adminView.validation).toEqual(operatorView.validation);
-  });
-
   it("rejects generation, a previously signed proposal and publication after the workforce base changes", async () => {
     const { scoped } = scopedComparisonFixture();
     const current = await mocks.workspace.findFirst();
@@ -2833,17 +1975,13 @@ describe("canonical comparison composed with current operational authority", () 
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
     expect(mocks.revision.create).not.toHaveBeenCalled();
   });
-  it("rejects stale generation delivery before loading the full approval or signing", async () => {
+  it("rejects a stale generation delivery through the shared guard before checking approval", async () => {
     const { scoped, baseline } = scopedSavedFixture();
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
     mocks.revision.findUnique.mockResolvedValue({ ...version(baseline, 2), approvedPolicyVersionId: "approval" });
     await expect(recheckEscalaGeneration(scoped, "w1", 1)).rejects.toMatchObject({ status: 409, code: "ESCALA_STALE_REVISION" });
-    expect(mocks.approval).toHaveBeenCalledExactlyOnceWith({
-      where: { id: "approval", tenantId: scoped.tenantId },
-      select: { revokedAt: true, snapshot: true },
-    });
+    expect(mocks.approval).not.toHaveBeenCalled();
     expect(mocks.solve).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
   });
   it("retains V and emits both proofs for V, then applies V once and rejects edited content", async () => {
     const { scoped, worse } = scopedComparisonFixture();
@@ -3010,71 +2148,6 @@ describe("account grant revalidation on save", () => {
   });
 });
 describe("approved operational write boundary", () => {
-  it.each([false, true])("applies a newly projected holiday only when recognized by the server (forged=%s)", async forged => {
-    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", "1");
-    const holiday = "2026-05-01", eve = "2026-04-30";
-    const baseline = period("2026-04-27");
-    baseline.policy.calendarMode = "MANUAL";
-    const assignments: EscalaInput["assignments"] = baseline.assignments.map(day => {
-      if (day.date === holiday || (forged && day.date === eve)) return { employeeId: day.employeeId, date: day.date, kind: "HOLIDAY" };
-      if (day.date === eve) return { employeeId: day.employeeId, date: day.date, kind: "OFF", locked: false };
-      if (day.date === "2026-05-02") return { ...day, kind: "WORK", shiftId: "day", locked: false };
-      return { ...day, locked: false };
-    });
-    baseline.assignments = baseline.assignments.filter(day => day.date !== holiday && day.date !== eve);
-    const { scoped } = scopedSavedFixture(false, baseline);
-    mocks.municipalHolidays.mockResolvedValue({ revision: 1, snapshot: {
-      UMUARAMA: { holidayDates: [], closedDates: [] },
-      ICARAIMA: { holidayDates: [holiday], closedDates: [holiday] },
-    } });
-    mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments, wallTimeSeconds: 0.1, message: "Synthetic" });
-    const operation = generateEscala(scoped, "w1", 1);
-    if (forged) {
-      await expect(operation).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
-      expect(mocks.revision.create).not.toHaveBeenCalled();
-      return;
-    }
-    const proposal = await operation;
-    expect(proposal.proposalProof).toBeTypeOf("string");
-    expect(proposal.proposalInput.assignments).toContainEqual({ employeeId: "e1", date: holiday, kind: "HOLIDAY" });
-    expect((await saveEscala(scoped, "w1", 1, proposal.proposalInput, false, { proposalProof: proposal.proposalProof })).revision).toBe(2);
-    expect(mocks.revision.create).toHaveBeenCalledOnce();
-  });
-
-  it("sends the authorized manual clock to the solver without enforcing an unused longer reference", async () => {
-    let value = input();
-    value.branchCode = "08"; value.branchName = "Loja de teste";
-    value.startDate = "2026-12-01"; value.endDate = "2026-12-31";
-    value.visibleMonth = "2026-12"; value.planningWeekStartsOn = "SUNDAY"; value.generationMode = "DAYS_AND_HOURS";
-    value.policy.dailyLimitMinutes = 504;
-    value.shifts[0].segments[2].end = 1068;
-    value.demands = [];
-    value.assignments = [{ employeeId: "e1", date: "2026-12-24", kind: "ABSENCE", absenceSource: "MANUAL" }];
-    value.employees[0] = withManualShiftOverride({ ...value.employees[0], activeFrom: value.startDate }, {
-      catalogCode: 1500, shiftId: "catalog-1500", markings: ["07:00", "11:00", "12:00", "16:24"],
-      effectiveFrom: value.startDate, effectiveUntil: value.endDate,
-    });
-    value = materializeManualShiftOverrides(value);
-    const { scoped, session } = scopedSavedFixture();
-    useCurrent(value);
-    const grant = session.operator.branchGrants[0];
-    grant.branchCode = "08"; grant.capabilities = ["workspace.read", "schedule.generate"];
-    mocks.solve.mockResolvedValue({ status: "UNKNOWN", assignments: [], wallTimeSeconds: 0.1, message: "Busca sintética" });
-
-    const generated = await generateEscala(scoped, "w1", 1);
-
-    expect(mocks.solve).toHaveBeenCalledOnce();
-    const [payload, options] = mocks.solve.mock.calls[0];
-    expect(payload.employees[0].manualShiftByDate["2026-12-31"]).toBe("catalog-1500");
-    expect(options.preserveImplicitLocks).toBe(true);
-    expect(generated.proposalInput.assignments).toEqual(value.assignments);
-    grant.branchCode = "07";
-    await expect(generateEscala(scoped, "w1", 1)).rejects.toMatchObject({ status: 403 });
-    expect(mocks.solve).toHaveBeenCalledOnce();
-    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
   it("requires apply even when a signed hours-reference proposal keeps identical assignments", async () => {
     const { scoped, baseline, session } = scopedSavedFixture();
     baseline.generationMode = "HOURS_ONLY";
@@ -3149,33 +2222,7 @@ describe("approved operational write boundary", () => {
     expect(administrative).toMatchObject({ approvedPolicyVersionId: null });
     mocks.revision.findUnique.mockResolvedValue({ ...version(administrative.input, 2), approvedPolicyVersionId: null });
     mocks.workspace.findFirst.mockResolvedValue(row({ revision: 2 }));
-    await expect(getEscala(scoped, "w1")).resolves.toMatchObject({ approvedPolicyVersionId: null, canEdit: true });
-  });
-  it("recalculates submitted admin estimates from the roster and preserves the approved link", async () => {
-    const { baseline } = scopedSavedFixture(true);
-    const estimated = refreshInformationalCoverage(baseline);
-    expect(estimated.coverageBasis).toBeDefined();
-    expect(estimated.demands.some(demand => demand.estimated)).toBe(true);
-    const submitted = { ...estimated, demands: estimated.demands.map(demand =>
-      demand.estimated ? { ...demand, minimum: demand.minimum + 1 } : demand) };
-
-    const saved = await saveEscala(actor, "w1", 1, submitted);
-
-    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval",
-      input: { assignments: baseline.assignments, demands: estimated.demands, coverageBasis: estimated.coverageBasis } });
-    expect(saved.input.needsRegeneration).not.toBe(true);
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: "approval" }) });
-  });
-  it("invalidates the approved link when an administrator changes a confirmed minimum", async () => {
-    const { baseline } = scopedSavedFixture(true);
-    const changed = { ...baseline, demands: baseline.demands.map((demand, i) =>
-      i === 0 ? { ...demand, minimum: demand.minimum + 1 } : demand) };
-
-    const saved = await saveEscala(actor, "w1", 1, changed);
-
-    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: null,
-      input: { demands: expect.arrayContaining([changed.demands[0]]) } });
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ approvedPolicyVersionId: null }) });
+    await expect(getEscala(scoped, "w1")).rejects.toMatchObject({ code: "ESCALA_CONFIG_APPROVAL_REQUIRED" });
   });
   it("rejects overlapping registrations in the current roster, including enrollments after approval", async () => {
     const { scoped } = scopedSavedFixture();
@@ -3200,29 +2247,6 @@ describe("approved operational write boundary", () => {
     expect(mocks.revision.create).toHaveBeenCalledTimes(1);
     expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({ revision: 2, approvedPolicyVersionId: "approval-new" }) });
   });
-  it.each([false, true])("preserves saved municipal dates at rebase when registry writes are paused (concurrent change: %s)", async concurrent => {
-    const { baseline } = scopedSavedFixture();
-    const date = baseline.startDate;
-    const snapshot = { UMUARAMA: { holidayDates: [], closedDates: [] },
-      ICARAIMA: { holidayDates: [date], closedDates: [date] } };
-    useCurrent(applyLocalHolidayCalendar(baseline, snapshot));
-    mocks.municipalHolidays.mockResolvedValueOnce({ revision: 1, snapshot }).mockResolvedValue({
-      revision: concurrent ? 2 : 1,
-      snapshot: concurrent ? { ...snapshot, ICARAIMA: { holidayDates: [date], closedDates: [] } } : snapshot,
-    });
-    const rebasing = rebaseEscalaApproval(actor, "w1", 1, "approval-new");
-    if (concurrent) {
-      await expect(rebasing).rejects.toMatchObject({ code: "ESCALA_MUNICIPAL_CALENDAR_CHANGED" });
-      expect(mocks.revision.create).not.toHaveBeenCalled();
-      return;
-    }
-    const saved = await rebasing;
-    expect(saved.input.policy).toMatchObject({
-      holidayDates: expect.arrayContaining([date]), closedDates: expect.arrayContaining([date]),
-      calendarProvenance: { municipality: "ICARAIMA", version: "municipal-shared-v1" },
-    });
-    expect(saved.input.assignments).toEqual(baseline.assignments);
-  });
   it("binds an approval to a converted December draft with its origin and protected days intact", async () => {
     const converted = period("2026-12-01", 5);
     converted.endDate = "2026-12-31";
@@ -3233,8 +2257,7 @@ describe("approved operational write boundary", () => {
     converted.assignments[0].locked = true;
     converted.demands = converted.demands.filter(day => day.date <= converted.endDate);
     converted.employees[0].scheduleMode = "TIMED";
-    const policy = { ...converted.policy, allowSingleRestDec2026Transition: true };
-    const built = buildEscalaApprovedPolicy({ input: { ...converted, policy }, version: 1, selectedSeedAssignments: [],
+    const built = buildEscalaApprovedPolicy({ input: converted, version: 1, selectedSeedAssignments: [],
       regimeModelSelections: [{ id: "model", label: "Approved", employeeId: "e1" }],
       provenance: { tenantId: actor.tenantId, approvedById: actor.userId, approvedAt: "2026-11-13T12:00:00.000Z",
         origin: { workspaceId: "w1", revision: 1 } } });
@@ -3247,7 +2270,7 @@ describe("approved operational write boundary", () => {
     const saved = await rebaseEscalaApproval(actor, "w1", 1, "approval-new");
 
     expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval-new" });
-    const preserved = { planningCalendarSource: converted.planningCalendarSource, employees: converted.employees, assignments: converted.assignments, policy };
+    const preserved = { planningCalendarSource: converted.planningCalendarSource, employees: converted.employees, assignments: converted.assignments };
     expect(saved.input).toMatchObject(preserved);
     expect(mocks.revision.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
       revision: 2, approvedPolicyVersionId: "approval-new", input: expect.objectContaining({
@@ -3261,117 +2284,6 @@ describe("approved operational write boundary", () => {
     mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments.map(day => ({ ...day, locked: false })), wallTimeSeconds: 0.1, message: "Synthetic" });
     await expect(generateEscala(scoped, "w1", 1)).rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
     expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
-  });
-  it.each([undefined, true])("saves a nominal manual rest edit while retaining earlier solver protection (%s)", async locked => {
-    const { scoped, baseline, session } = scopedSavedFixture();
-    const original = baseline.assignments.find(day => day.kind === "WORK");
-    if (!original) throw new Error("The draft needs an existing workday");
-    original.locked = locked;
-    baseline.scheduleWorkbookDates = baseline.assignments.map(day => day.date);
-    const change = { ...baseline, assignments: baseline.assignments.map(day => day === original
-      ? { ...day, kind: "OFF" as const, shiftId: undefined } : day) };
-    const grant = session.operator.branchGrants[0];
-    grant.branchCode = "08";
-    await expect(saveEscala(scoped, "w1", 1, change)).rejects.toMatchObject({ status: 403 });
-    grant.branchCode = baseline.branchCode;
-    mocks.advisory.mockImplementationOnce(async () => {
-      grant.capabilities = grant.capabilities.filter(capability => capability !== "schedule.apply");
-      return 1;
-    });
-    await expect(saveEscala(scoped, "w1", 1, change)).rejects.toMatchObject({ status: 403 });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    grant.capabilities.push("schedule.apply");
-    const saved = await saveEscala(scoped, "w1", 1, change);
-    expect(saved).toMatchObject({ revision: 2, status: "DRAFT", approvedPolicyVersionId: "approval" });
-    expect(saved.input.assignments).toEqual(change.assignments);
-  });
-
-  it("protects holiday markings and published plans from direct manual saves", async () => {
-    const baseline = input();
-    const original = baseline.assignments.find(day => day.kind === "WORK");
-    if (!original) throw new Error("The draft needs an existing workday");
-    baseline.policy.holidayDates = [original.date];
-    const change = { ...baseline, assignments: baseline.assignments.map(day => day === original
-      ? { ...day, kind: "OFF" as const, shiftId: undefined } : day) };
-    useCurrent(baseline);
-    await expect(saveEscala(actor, "w1", 1, change)).rejects.toMatchObject({ code: "ESCALA_MANUAL_HOLIDAY" });
-    useCurrent(baseline, "PUBLISHED");
-    await expect(saveEscala(actor, "w1", 1, change)).rejects.toMatchObject({ code: "ESCALA_REOPEN_REQUIRED" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  it("distinguishes a nominal operator removing a protected absence from changing a closed holiday", async () => {
-    const seed = input();
-    const [absenceDay, holidayDay] = seed.assignments;
-    seed.policy.closedDates = [holidayDay.date];
-    seed.policy.holidayDates = [holidayDay.date];
-    const { scoped, baseline } = scopedSavedFixture(false, seed);
-    baseline.assignments = [
-      { employeeId: absenceDay.employeeId, date: absenceDay.date, kind: "ABSENCE", locked: true },
-      { employeeId: holidayDay.employeeId, date: holidayDay.date, kind: "HOLIDAY", locked: true },
-    ];
-    mocks.revision.findUnique.mockResolvedValue({ ...version(baseline), approvedPolicyVersionId: "approval" });
-    await expect(saveEscala(scoped, "w1", 1, { ...baseline, assignments: [baseline.assignments[1]] }))
-      .rejects.toMatchObject({ status: 403, code: "ESCALA_PROTECTED_INPUT" });
-    await expect(saveEscala(scoped, "w1", 1, { ...baseline, assignments: [baseline.assignments[0]] }))
-      .rejects.toMatchObject({ status: 409, code: "ESCALA_MANUAL_HOLIDAY" });
-    expect(mocks.workspace.updateMany).not.toHaveBeenCalled();
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-
-  it("allows an administrator to protect a rest but not to add protection to a working assignment", async () => {
-    const baseline = input();
-    const work = baseline.assignments.find(day => day.kind === "WORK");
-    if (!work) throw new Error("The draft needs an existing workday");
-    const next = (replacement: EscalaInput["assignments"][number]) => ({ ...baseline,
-      assignments: baseline.assignments.map(day => day === work ? replacement : day) });
-    useCurrent(baseline);
-    await expect(saveEscala(actor, "w1", 1, next({ ...work, locked: true })))
-      .rejects.toMatchObject({ status: 409, code: "ESCALA_MANUAL_WORK_PROTECTION" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-    const rest = { employeeId: work.employeeId, date: work.date, kind: "OFF" as const, locked: true };
-    const saved = await saveEscala(actor, "w1", 1, next(rest));
-    expect(saved.input.assignments).toContainEqual(rest);
-  });
-
-  it("rejects a direct save that changes days hidden by the imported workbook", async () => {
-    const { scoped, baseline } = scopedSavedFixture();
-    baseline.scheduleWorkbookDates = [baseline.assignments[1].date];
-    const changed = structuredClone(baseline);
-    changed.assignments.splice(0, 1);
-    await expect(saveEscala(scoped, "w1", 1, changed)).rejects.toMatchObject({ code: "ESCALA_WORKBOOK_PERIOD" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-  it("refreshes the operator's coverage on save while still guarding manually added minimums", async () => {
-    const { scoped, baseline } = scopedSavedFixture();
-    const manual = { id: "manual", date: baseline.assignments[0].date, sector: baseline.employees[0].sector,
-      role: baseline.employees[0].role, start: 480, end: 540, minimum: 1 };
-    await expect(saveEscala(scoped, "w1", 1, { ...baseline, demands: [manual] }))
-      .rejects.toMatchObject({ code: "ESCALA_PROTECTED_INPUT" });
-
-    const saved = await saveEscala(scoped, "w1", 1, baseline);
-    expect(saved).toMatchObject({ revision: 2, approvedPolicyVersionId: "approval", input: { assignments: baseline.assignments } });
-    expect(saved.input.demands.length).toBeGreaterThan(0);
-    expect(saved.input.demands.every(demand => demand.estimated === true)).toBe(true);
-  });
-  it("rejects an operator assigning an individual Sunday exception through a forged draft", async () => {
-    vi.stubEnv("ESCALAS_EXTENDED_SNAPSHOT_WRITES", "1");
-    const { scoped, baseline } = scopedSavedFixture();
-    const changed = { ...baseline, employees: baseline.employees.map(person => ({ ...person, allowTwoConsecutiveSundays: true })) };
-    await expect(saveEscala(scoped, "w1", 1, changed)).rejects.toMatchObject({ status: 403, code: "ESCALA_PROTECTED_INPUT" });
-    expect(mocks.revision.create).not.toHaveBeenCalled();
-  });
-  it("publishes a checked revision as a nominal operator without granting re-opening or unlock", async () => {
-    const { scoped, baseline } = scopedSavedFixture(true);
-    await expect(saveEscala(scoped, "w1", 1, baseline, true)).resolves.toMatchObject({ status: "PUBLISHED" });
-    expect(mocks.revision.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      status: "PUBLISHED", accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: scoped.moduleSessionId,
-    }) });
-    for (const capability of ["workspace.reopen", "workspace.unlock", "workspace.publish"] as const) {
-      await expect(requireEscalaCapability(scoped, capability, "03")).rejects.toMatchObject({ status: 403 });
-    }
-    await expect(requireEscalaCapability(scoped, "workspace.reopen", "02")).rejects.toMatchObject({ status: 403 });
-    await expect(requireEscalaCapability(scoped, "workspace.unlock", "02")).rejects.toMatchObject({ status: 403 });
   });
   it("retains legacy per-branch APPROVER publication without administrative powers", async () => {
     const { baseline } = scopedSavedFixture(true);

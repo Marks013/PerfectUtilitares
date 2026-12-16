@@ -14,7 +14,6 @@ import {
   getUnimedPriceHistory,
   saveUnimedConfiguration,
   UnimedConfigurationRetentionError,
-  UnimedCurrentConfigurationRequiredError,
 } from "@/lib/unimed/configuration";
 import {
   unimedConfigurationSchema,
@@ -165,9 +164,6 @@ export async function PUT(request: Request) {
     );
     return NextResponse.json(saved);
   } catch (error) {
-    if (error instanceof UnimedCurrentConfigurationRequiredError) {
-      return jsonError(409, "UNIMED_CURRENT_CONFIGURATION_REQUIRED", error.message);
-    }
     if (error instanceof UnimedConfigurationRetentionError) {
       return jsonError(
         409,

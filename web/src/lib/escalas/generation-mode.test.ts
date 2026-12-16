@@ -6,7 +6,6 @@ import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { usesMixed42Week } from "./labor-rules";
-import { dateRange } from "./dates";
 
 function fixture(): EscalaInput {
   const input = newInput("08", "Loja", "2026-11", 42);
@@ -20,46 +19,6 @@ function fixture(): EscalaInput {
   input.demands = [];
   return input;
 }
-
-function decemberWorkbook(generationMode: EscalaInput["generationMode"]): EscalaInput {
-  const input = fixture();
-  input.startDate = "2026-12-01";
-  input.endDate = "2026-12-31";
-  input.visibleMonth = "2026-12";
-  input.planningWeekStartsOn = "SUNDAY";
-  input.scheduleWorkbookDates = dateRange("2026-12-17", input.endDate);
-  input.scheduleWorkbookLegacyPrefixOmitted = true;
-  input.generationMode = generationMode;
-  const former = { ...input.employees[0], activeFrom: input.startDate, activeUntil: "2026-12-12", shiftIds: ["historic"] };
-  input.employees = [former, { ...input.employees[0], id: "p2", registration: "02", activeFrom: input.startDate }];
-  input.shifts.push({ id: "historic", name: "Horário histórico de 8h", segments: [
-    { start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" },
-  ] });
-  input.assignments = [
-    { employeeId: former.id, date: "2026-12-08", kind: "WORK", shiftId: "historic", locked: true },
-    { employeeId: former.id, date: "2026-12-09", kind: "ABSENCE", locked: true },
-  ];
-  return input;
-}
-
-describe("December workbook generation", () => {
-  it.each(["REST_ONLY", "HOURS_ONLY", "DAYS_AND_HOURS"] as const)("preserves prior-only employment in %s", (mode) => {
-    const input = decemberWorkbook(mode);
-    const result = prepareGeneration(input);
-    expect(result.input.employees.find(person => person.id === "p1")).toEqual(input.employees[0]);
-    expect(result.input.shifts.find(shift => shift.id === "historic")).toEqual(input.shifts.at(-1));
-    expect(result.input.assignments.filter(day => day.employeeId === "p1")).toEqual(input.assignments);
-    expect(result.preparation.includedEmployees).toBe(1);
-  });
-
-  it("keeps checking clocks without the marker and for employment within the new period", () => {
-    const input = decemberWorkbook("REST_ONLY");
-    const withoutMarker = { ...input, scheduleWorkbookLegacyPrefixOmitted: undefined };
-    expect(() => prepareGeneration(withoutMarker)).toThrow(/Não há horário cadastrado compatível/);
-    input.employees[0].activeUntil = "2026-12-13";
-    expect(() => prepareGeneration(input)).toThrow(/Não há horário cadastrado compatível/);
-  });
-});
 
 describe("REST_ONLY generation references", () => {
   it("keeps ordinary search as the default and accepts exactly the three supported modes", () => {
@@ -111,28 +70,11 @@ describe("REST_ONLY generation references", () => {
       [{ employeeId: "p1", date: "2026-11-05", kind: "WORK", shiftId: "early" }])).toBe(true);
   });
 
-  it("keeps the already used ordinary clock instead of switching to the imported clock in REST_ONLY", () => {
-    const input = fixture();
-    input.generationMode = "REST_ONLY";
-    input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
-      weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
-    input.assignments = [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: "late", locked: false }];
-    const prepared = prepareGeneration(input).input;
-    expect(prepared.shifts).toEqual(input.shifts);
-    expect(prepared.assignments).toEqual(input.assignments);
-    expect(prepared.employees[0].fixedImportedShiftId).toBe("late");
-    expect(matchesRestOnlyReferences(prepared, [{ employeeId: "p1", date: "2026-11-03", kind: "WORK", shiftId: "late" }])).toBe(true);
-    expect(matchesRestOnlyReferences(prepared, [{ employeeId: "p1", date: "2026-11-03", kind: "WORK", shiftId: "early" }])).toBe(false);
-  });
-
   it("retains separate 8h and 9h references for the 42h mixed weekly distribution", () => {
     const input = fixture(); input.generationMode = "REST_ONLY"; input.mixed42Sectors = ["Caixa"];
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
       weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
-    expect(() => prepareGeneration(input)).toThrow(expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
-    const configured = prepareGeneration({ ...input, generationMode: "DAYS_AND_HOURS" }).input;
-    const prepared = prepareGeneration({ ...configured, generationMode: "REST_ONLY" }).input;
-    expect(prepared.shifts).toEqual(configured.shifts);
+    const prepared = prepareGeneration(input).input;
     const minutes = (id: string) => prepared.shifts.find(shift => shift.id === id)?.segments
       .reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
     expect(prepared.defaultWeeklyHours).toBe(42);
@@ -168,8 +110,7 @@ describe("REST_ONLY generation references", () => {
     delete input.visibleMonth;
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "1", description: "Referência",
       weekday: "08:00-12:00 / 13:00-17:24", saturday: "08:00-12:00" };
-    const configured = prepareGeneration({ ...input, generationMode: "DAYS_AND_HOURS" }).input;
-    const prepared = prepareGeneration({ ...configured, generationMode: "REST_ONLY" }).input;
+    const prepared = prepareGeneration(input).input;
     expect(usesMixed42Week(prepared, prepared.employees[0], "2027-12-06")).toBe(true);
     expect(usesMixed42Week(prepared, prepared.employees[0], "2027-12-13")).toBe(false);
     const durations = prepared.employees[0].shiftIds.slice(0, 2).map(id => prepared.shifts.find(s => s.id === id)?.segments

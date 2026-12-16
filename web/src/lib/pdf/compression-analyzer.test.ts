@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { PDFDocument, PDFName, PDFNumber, StandardFonts } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("node:child_process", { spy: true });
@@ -31,14 +31,12 @@ afterEach(async () => {
 async function makeSyntheticPdf(options: {
   image?: boolean;
   text?: boolean;
-  userUnit?: number;
 }) {
   const directory = await mkdtemp(join(tmpdir(), "pdf-compression-analyzer-"));
   temporaryDirectories.push(directory);
   const path = join(directory, "input.pdf");
   const document = await PDFDocument.create();
   const page = document.addPage([72, 72]);
-  if (options.userUnit) page.node.set(PDFName.of("UserUnit"), PDFNumber.of(options.userUnit));
 
   if (options.image) {
     const image = await document.embedPng(RGB_PNG);
@@ -214,18 +212,6 @@ ${PDFIMAGES_HEADER}
     expect(profile.fullPageImageRatio).toBe(1);
     expect(profile.colorMode).toBe("COLOR");
     expect(profile.alreadyOptimized).toBe(false);
-  });
-
-  it("measures physical resolution independently of masks and page coordinates", async () => {
-    const path = await makeSyntheticPdf({ image: true, userUnit: 2 });
-    const output = `${PDFIMAGES_HEADER}
-   1     0 smask    600   600  gray    1   8  image  no       10  0   600   600  24K  0.5%
-   1     1 image    300   300  rgb     3   8  jpeg   no       11  0   300   300  24K  0.5%`;
-    const profile = await withFakePdfImages(output, () => analyzePdfCompressionProfile(path));
-    expect(profile).toMatchObject({
-      sourceDpi: 150, maximumDpi: 150, minimumDpi: 150, fullPageImageRatio: 1,
-      imageCount: 1, predominantImageEncoding: "JPEG", colorMode: "COLOR",
-    });
   });
 
   it("classifies partial image coverage as MIXED", async () => {

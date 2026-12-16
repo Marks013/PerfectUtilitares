@@ -1,28 +1,19 @@
 import { isEscalaPlanningParticipant, operationalEscalaInput } from "./eligibility";
-import { dayOfWeek, planningWeekDates, workbookHistoryDates } from "./dates";
+import { dayOfWeek, planningWeekDates } from "./dates";
 import { effectiveScheduleMode } from "./fpre136-schedule";
-import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { canUseSingleRestDecemberWeek, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
-import { assignmentKey } from "./manual-absence";
+import { effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { referenceNotices } from "./reference-notices";
-import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import { fitsStoreClosing, storeClosingLabel, storeClosingMinutes } from "./store-hours";
 import type { EscalaEmployee, EscalaInput, EscalaIssue, EscalaShift, EscalaValidation } from "./types";
 import { validateJourney, workJourney } from "./validation-time";
 
 import { manualShiftAt, manualShiftIssues } from "./shift-catalog/manual-override";
-import { matchesImportedClockAlias, savedReducedClocks } from "./generation-references";
-import { hasPreparedReducedClock } from "./reduced-clock";
 /** Stable calculation inputs only: display labels and trusted published context do not invalidate proposals. */
 function scenarioFingerprint(input: EscalaInput): string {
   const policy = Object.fromEntries(Object.entries(input.policy).filter(([key]) => !["source", "reviewedBy", "reviewed"].includes(key)));
   const scenario = {
     mode: input.generationMode ?? "DAYS_AND_HOURS", hours: input.defaultWeeklyHours,
-    ...(input.periodMode ? { periodMode: input.periodMode } : {}),
     restRulesVersion: input.restRulesVersion, startDate: input.startDate, endDate: input.endDate,
-    scheduleWorkbookDates: input.scheduleWorkbookDates,
-    scheduleWorkbookLegacyPrefixOmitted: input.scheduleWorkbookLegacyPrefixOmitted,
-    ...(input.trainingTransfers?.length ? { trainingTransfers: input.trainingTransfers } : {}),
     ...(input.planningWeekStartsOn === "SUNDAY" ? { planningWeekStartsOn: "SUNDAY" } : {}),
     closing: storeClosingMinutes(input), policy,
     mixed42Sectors: input.defaultWeeklyHours === 42 ? [...(input.mixed42Sectors ?? [])].sort() : [],
@@ -57,40 +48,17 @@ export function matchesGenerationScenarioBasis(input: EscalaInput): boolean {
 }
 
 /** HOURS_ONLY can change only the clock of an unlocked WORK cell, never its existence or classification. */
-export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaInput,
-  { officialFpre136EmployeeIds, protectedDays }: { officialFpre136EmployeeIds?: readonly string[]; protectedDays?: ReadonlySet<string> } = {}): boolean {
+export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaInput): boolean {
   if (previous.generationMode !== "HOURS_ONLY") return true;
   if (previous.assignments.length !== next.assignments.length) return false;
-  const records = new Map(next.assignments.map(day => [assignmentKey(day), day]));
+  const records = new Map(next.assignments.map(day => [`${day.employeeId}\0${day.date}`, day]));
   const people = new Map(next.employees.map(person => [person.id, person]));
-  const imported = fpre136ClockPolicy(next, officialFpre136EmployeeIds).matchingEmployeeIds;
-  const reducedClocks = savedReducedClocks(previous);
-  const entryOnly = usesEntryOnlyClockProfile(previous);
-  const beforeShifts = new Map(entryOnly ? previous.shifts.map(shift => [shift.id, shift.segments]) : []);
-  const afterShifts = new Map(next.shifts.map(shift => [shift.id, shift]));
   return previous.assignments.every(day => {
-    const key = assignmentKey(day);
-    const proposed = records.get(key);
-    if (day.kind === "ABSENCE" || day.locked || protectedDays?.has(key)) {
-      return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId
-        && proposed.absenceSource === day.absenceSource && proposed.absenceReason === day.absenceReason && proposed.monthlyCarry === day.monthlyCarry
-        && proposed.carriedHolidayRest === day.carriedHolidayRest;
-    }
+    const proposed = records.get(`${day.employeeId}\0${day.date}`);
     const person = people.get(day.employeeId);
-    if (person && hasPreparedReducedClock(person) && day.kind === "WORK") {
-      return proposed?.kind === day.kind && proposed.locked === day.locked && proposed.shiftId === day.shiftId;
-    }
-    const dated = person && (manualShiftAt(person, day.date) ?? reducedClocks.get(day.employeeId)?.[day.date]);
-    const stable = dated ?? (person?.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined);
-    if (entryOnly && day.kind === "WORK") {
-      const before = beforeShifts.get(day.shiftId ?? ""), after = afterShifts.get(proposed?.shiftId ?? "")?.segments;
-      if (!before || !after || before.length !== after.length || before.some((part, index) =>
-        part.kind !== after[index].kind || part.end !== after[index].end || (index > 0 && part.start !== after[index].start))) return false;
-    }
-    if (proposed?.kind !== day.kind || proposed.locked !== day.locked) return false;
-    if (day.kind !== "WORK") return proposed.shiftId === day.shiftId;
-    if (!stable || proposed.shiftId === stable) return true;
-    return Boolean(!dated && person && imported.has(person.id) && matchesImportedClockAlias(person, stable, proposed.shiftId, afterShifts));
+    const stable = person && (manualShiftAt(person, day.date) ?? (person.fixedImportedShiftId && person.shiftIds.includes(person.fixedImportedShiftId) ? person.fixedImportedShiftId : undefined));
+    return proposed?.kind === day.kind && proposed.locked === day.locked
+      && (day.kind === "WORK" && !day.locked ? !stable || proposed.shiftId === stable : proposed.shiftId === day.shiftId);
   });
 }
 
@@ -98,47 +66,43 @@ export function matchesHoursOnlyAssignments(previous: EscalaInput, next: EscalaI
 export function isHoursReferenceOnly(input: EscalaInput): boolean {
   if (input.generationMode !== "HOURS_ONLY") return false;
   const included = new Set(input.employees.filter(isEscalaPlanningParticipant).map(person => person.id));
-  const history = workbookHistoryDates(input);
-  return !input.assignments.some(day => !history.has(day.date) && included.has(day.employeeId) && ["WORK", "DUTY", "OFF"].includes(day.kind));
+  return !input.assignments.some(day => included.has(day.employeeId) && ["WORK", "DUTY", "OFF"].includes(day.kind));
 }
 
 /** Necessary weekly capacity check, not a promise of a feasible roster or daily presence.
  * Uses only complete active planning weeks without holidays/absences; the final solver
  * still checks intershift rest, coverage, individual restrictions and actual dates.
  */
-function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: string[], shifts: Map<string, EscalaShift>, maximumDays: number): boolean {
+function referenceCanMeetWeek(input: EscalaInput, person: EscalaEmployee, days: string[], shifts: Map<string, EscalaShift>): boolean {
   const target = effectiveWeeklyMinutes(person, days[0], input);
   const fixed = new Set(person.fixedOffDays);
   const closed = new Set(input.policy.closedDates);
   const mixed = usesMixed42Week(input, person, days[0]);
-  const durations = (ids: string[]) => [...new Set(ids.flatMap(id => {
-    const shift = shifts.get(id);
-    if (!shift) return [];
-    const duration = shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
-    if (mixed && duration !== 480 && !(duration === 540 && isMixed42LongShift(shift))) return [];
-    return [duration];
-  }))];
-  const regularMinutes = durations(person.shiftIds);
   let reachable = new Map<number, Set<number>>([[0, new Set([0])]]);
   for (const day of days) {
-    if (closed.has(day) || fixed.has(dayOfWeek(day))) continue;
     const assigned = manualShiftAt(person, day);
-    // Dated overrides are specific to this day; the regular catalog is stable within the week.
-    const minutes = assigned ? durations([assigned]) : regularMinutes;
+    const options = assigned ? [assigned] : person.shiftIds;
+    const minutes = [...new Set(options.flatMap(id => {
+      const shift = shifts.get(id);
+      if (!shift) return [];
+      const duration = shift.segments.reduce((total, part) => total + (part.kind === "BREAK" ? 0 : part.end - part.start), 0);
+      if (mixed && duration !== 480 && !(duration === 540 && isMixed42LongShift(shift))) return [];
+      return [duration];
+    }))];
     const next = new Map<number, Set<number>>();
     const add = (count: number, total: number) => {
-      if (count > maximumDays || total > target) return;
+      if (count > 5 || total > target) return;
       const totals = next.get(count) ?? new Set<number>();
       totals.add(total);
       next.set(count, totals);
     };
     for (const [count, totals] of reachable) for (const total of totals) {
-      for (const duration of minutes) add(count + 1, total + duration);
+      if (!closed.has(day) && !fixed.has(dayOfWeek(day))) for (const duration of minutes) add(count + 1, total + duration);
       add(count, total);
     }
     reachable = next;
   }
-  return reachable.get(5)?.has(target) === true || maximumDays === 6 && reachable.get(6)?.has(target) === true;
+  return reachable.get(5)?.has(target) === true;
 }
 
 /** Validate permitted clocks, without claiming daily presence or a published monthly roster. */
@@ -150,7 +114,6 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
   const holidays = new Set(input.policy.holidayDates);
   const absences = new Set(input.assignments.filter(day => day.kind === "ABSENCE")
     .map(day => `${day.employeeId}\0${day.date}`));
-  const closed = new Set([...input.policy.closedDates, ...input.assignments.filter(day => day.kind === "HOLIDAY").map(day => day.date)]);
   const calendarCodes = new Set(["CLOSED_DATE", "HOLIDAY_WORK", "CCT_SUNDAY_CERTIFICATE", "CCT_HOLIDAY_CERTIFICATE", "CCT_NIGHT_CERTIFICATE"]);
   const included = input.employees.filter(person => person.planningEnabled !== false && person.activeFrom <= input.endDate && (!person.activeUntil || person.activeUntil >= input.startDate));
   if (input.needsRegeneration || !matchesGenerationScenarioBasis(rawInput)) issues.push({ code: "SCENARIO_OUTDATED", severity: "ERROR", message: "Prepare novamente as referências após alterar modo, jornada ou equipe antes de exportar." });
@@ -168,10 +131,9 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
       if (week.length !== 7) continue;
       if (week.some(day => day < person.activeFrom || person.activeUntil && day > person.activeUntil
         || holidays.has(day) || absences.has(`${person.id}\0${day}`))) continue;
-      const singleRest = canUseSingleRestDecemberWeek(input, person, week, day => closed.has(day));
-      if (!referenceCanMeetWeek(input, person, week, shifts, singleRest ? 6 : 5)) {
+      if (!referenceCanMeetWeek(input, person, week, shifts)) {
         issues.push({ code: "HOURS_WEEKLY_REFERENCE_INCOMPATIBLE", severity: "ERROR", employeeId: person.id,
-          message: `As referências disponíveis não permitem completar ${effectiveWeeklyMinutes(person, week[0], input)} minutos semanais em ${singleRest ? "cinco ou seis dias" : "cinco dias"} na semana de ${week[0]}. Revise turnos, folgas fixas ou regime; nenhum dia foi criado.` });
+          message: `As referências disponíveis não permitem completar ${effectiveWeeklyMinutes(person, week[0], input)} minutos semanais em cinco dias na semana de ${week[0]}. Revise turnos, folgas fixas ou regime; nenhum dia foi criado.` });
         break;
       }
     }
@@ -184,8 +146,7 @@ export function validateHoursReferences(rawInput: EscalaInput): EscalaValidation
         if (manualShiftAt(person, date) && manualShiftAt(person, date) !== id) continue;
         try {
           const journey = workJourney({ employeeId: person.id, date, kind: "WORK", shiftId: id }, shift);
-          issues.push(...validateJourney(input, journey, undefined, usesMixed42Week(input, person, date),
-            { person, fixedClock: shifts.get(person.fixedImportedShiftId ?? "") }).filter(issue => !calendarCodes.has(issue.code)));
+          issues.push(...validateJourney(input, journey, undefined, usesMixed42Week(input, person, date)).filter(issue => !calendarCodes.has(issue.code)));
         } catch {
           issues.push({ code: "CIVIL_TIME_INVALID", severity: "ERROR", employeeId: person.id, message: "O horário de referência não pôde ser conferido. Revise entrada, intervalo e saída." });
         }

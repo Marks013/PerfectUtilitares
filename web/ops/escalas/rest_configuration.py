@@ -2,22 +2,6 @@
 from datetime import date, timedelta
 
 
-def fixed_weekend_profile(policy):
-    return policy.get('planningProfile') == 'FIXED_WEEKEND_ENTRY_ONLY'
-
-
-DECEMBER_2026_SINGLE_REST_WEEK = tuple(f'2026-12-{day:02d}' for day in range(13, 20))
-
-
-def single_rest_december_transition_week(policy, person, days, unavailable, *, mixed=False):
-    """Only a fully available, variable or mixed week can use the opt-in."""
-    return (policy.get('_singleRestDec2026Transition') is True
-            and tuple(days) == DECEMBER_2026_SINGLE_REST_WEEK and not mixed
-            and not fixed_weekend_profile(policy) and person['offMode'] in ('VARIABLE', 'MIXED')
-            and person.get('scheduleMode') != 'MISSING'
-            and not unavailable and not any(day in policy['closedDates'] for day in days))
-
-
 def fixed_rest_projection(person):
     """Validate optional independent slots against the existing transport contract."""
     slots = person.get('fixedRestSlots')
@@ -49,12 +33,6 @@ def effective_rest_input(data):
     """v3 branch 02 Sundays are closures, not paid holidays or personal settings."""
     for person in data['employees']:
         fixed_rest_projection(person)
-    if fixed_weekend_profile(data['policy']):
-        data = {**data, 'employees': [
-            {**person, 'offMode': 'FIXED', 'fixedOffDays': [5, 6],
-             'fixedRestSlots': [{'enabled': True, 'weekday': weekday} for weekday in (5, 6)]}
-            if person.get('planningEnabled') is not False else person for person in data['employees']
-        ]}
     code = data.get('branchCode', '').strip()
     if data.get('restRulesVersion', 1) < 3 or not code.isascii() or not code.isdigit() or int(code) != 2:
         return data
@@ -94,11 +72,10 @@ def variable_rest_groups(person, dates, baseline, policy):
         weeks.setdefault(start, []).append(day)
     comparable = {}
     month = policy.get('_visibleMonth')
-    imported_history = policy.get('_workbookHistoryDates', ())
     for days in weeks.values():
         days = sorted(days)
         # Technical padding cannot be the only source of apparent monthly rotation.
-        if any(day in imported_history or month and not day.startswith(month + '-') for day in days):
+        if month and any(not day.startswith(month + '-') for day in days):
             continue
         if len(days) != 7 or any(day in holidays or baseline.get((person['id'], day), {}).get('locked')
                                or baseline.get((person['id'], day), {}).get('kind') in ('ABSENCE', 'HOLIDAY')

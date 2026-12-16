@@ -2,7 +2,6 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { EscalaClientAccess } from "@/lib/escalas/access-view";
-import * as dates from "@/lib/escalas/dates";
 import { EscalaAccessProvider } from "./access-context";
 import { PlanSelector, planPeriod, planSelection } from "./plan-selector";
 import type { WorkspaceSummary } from "./use-escalas-workspace";
@@ -32,33 +31,6 @@ function renderSelector(props: ComponentProps<typeof PlanSelector>, access = adm
 }
 
 describe("hierarchical planning selection", () => {
-  it("projects each planning period only once when filtering and sorting versions", () => {
-    const input = Array.from({ length: 40 }, (_, index) => plan(`revision-${index}`, "08", "2027-02", index + 1));
-    const dateProjection = vi.spyOn(dates, "visibleDates");
-    try {
-      const selection = planSelection(input, input[0].id);
-      expect(selection.matching.map(entry => entry.revision)).toEqual(input.map(entry => entry.revision).reverse());
-      expect(dateProjection).toHaveBeenCalledTimes(input.length);
-    } finally {
-      dateProjection.mockRestore();
-    }
-  });
-
-  it("keeps the civil and payroll drafts separately selectable by closing month", () => {
-    const civil = plan("civil", "08", "2027-02");
-    const payroll = plan("payroll", "08", "2027-02");
-    delete payroll.input.visibleMonth;
-    Object.assign(payroll.input, { periodMode: "PAYROLL_21_20", startDate: "2027-01-21", endDate: "2027-02-20" });
-    const selection = planSelection([civil, payroll], civil.id, undefined, { planId: payroll.id });
-    expect(selection.month).toBe("02");
-    expect(selection.chosen?.id).toBe(payroll.id);
-    expect(selection.matching.map(item => item.id)).toEqual([civil.id, payroll.id]);
-    const html = renderSelector({ plans: [civil, payroll], selectedId: payroll.id, disabled: false, onSelect: vi.fn() });
-    expect(html).toContain('value="payroll" selected=""');
-    expect(html).toContain("Fechamento de folha (21 a 20) · 21/01/2027 a 20/02/2027");
-    expect(html).toContain("Mês civil · 01/02/2027 a 28/02/2027");
-  });
-
   it("distinguishes a Sunday copy from its legacy original in the same month", () => {
     const sunday = plan("sunday", "06", "2026-12"), legacy = plan("legacy", "06", "2026-12");
     delete legacy.input.planningWeekStartsOn;
@@ -107,7 +79,6 @@ describe("hierarchical planning selection", () => {
     const onSelect = vi.fn(), html = renderSelector({ plans: plans(), selectedId: "08-nov", disabled: false, onSelect });
     expect(html.match(/<select\b/g)).toHaveLength(3);
     for (const label of ["Filial", "Ano", "Mês"]) expect(html).toMatch(new RegExp(`<label[^>]*for="([^"]+)"[^>]*>${label}</label>`));
-    expect(html).toMatch(/<fieldset[^>]*>[\s\S]*>Filial<\/label>[\s\S]*>Ano<\/label>[\s\S]*>Mês<\/label>[\s\S]*>Abrir planejamento<\/button><\/fieldset>/);
     expect(html).toContain('value="08" selected=""');
     expect(html).toContain('value="2026" selected=""');
     expect(html).toContain('value="11" selected=""');
@@ -148,7 +119,6 @@ describe("hierarchical planning selection", () => {
     expect(html).toContain('value="08-nov-copy"');
     expect(html).toContain("Publicada");
     expect(html).toContain("revisão 3");
-    expect(html).toMatch(/<fieldset[^>]*data-multiple-versions="true"[^>]*>[\s\S]*>Planejamento<\/label>[\s\S]*>Abrir planejamento<\/button><\/fieldset>/);
   });
 
   it("uses the single grant even with a stale selection and lets the operator start by year", () => {

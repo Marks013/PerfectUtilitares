@@ -27,20 +27,6 @@ const command = (action: string): EscalaRouteRequest => ({ route: root, method: 
 const shift = (action: string): EscalaRouteRequest => ({ route: `${root}/turnos`, method: "POST", action });
 
 describe("Escalas route authorization contract, before handler integration", () => {
-  it("limits shared municipal holiday settings to the tenant administrator", () => {
-    const route = `${root}/feriados`;
-    for (const method of ["GET", "POST", "PUT"]) {
-      const request = { route, method };
-      expect(policy(request)).toMatchObject({ scope: "tenant", allOf: ["settings.manage"],
-        requiredChecks: expect.arrayContaining(["administrator"]) });
-      expect(hasCapabilities(request)).toBe(false);
-      expect(hasCapabilities(request, administrator)).toBe(true);
-      expect(classifyEscalaRoute({ ...request, branchCode: "02" })).toMatchObject({ kind: "denied" });
-    }
-    expect(policy({ route, method: "PUT" }).requiredChecks).toEqual(expect.arrayContaining(["authorization-recheck", "current-revision"]));
-    expect(classifyEscalaRoute({ route, method: "DELETE" })).toEqual({ kind: "denied", reason: "UNKNOWN_METHOD" });
-  });
-
   it("keeps session entry and own-session revocation separate from workspace permissions", () => {
     expect(classifyEscalaRoute({ route: `${root}/access/session`, method: "POST" })).toEqual({
       kind: "session", operation: "enter", requiredChecks: ["active-operator", "scoped-mode"],
@@ -53,34 +39,13 @@ describe("Escalas route authorization contract, before handler integration", () 
     });
   });
 
-  it("distinguishes a filtered collection and global catalog from an individual workspace", () => {
+  it("distinguishes a filtered collection and tenant catalog from an individual workspace", () => {
     expect(policy({ route: root, method: "GET" })).toMatchObject({ scope: "branch-collection", requiredChecks: ["filtered-branches"] });
-    const catalog = { route: `${root}/turnos`, method: "GET" };
-    expect(policy(catalog)).toMatchObject({ scope: "global-catalog", requiredChecks: ["administrator", "filtered-branches"] });
-    expect(hasCapabilities(catalog)).toBe(false);
-    expect(hasCapabilities(catalog, administrator)).toBe(true);
+    expect(policy({ route: `${root}/turnos`, method: "GET" })).toMatchObject({ scope: "tenant-catalog", requiredChecks: ["filtered-branches"] });
     expect(policy({ route: root, method: "GET", workspaceId: "workspace-a" })).toMatchObject({ scope: "workspace", requiredChecks: ["canonical-resource"] });
     for (const workspaceId of [null, "", " ", 1, "a".repeat(101)]) {
       expect(classifyEscalaRoute({ route: root, method: "GET", workspaceId }).kind).toBe("denied");
     }
-  });
-
-  it("allows active global codes for workforce assignment in the authorized branch only", () => {
-    const catalog = { route: `${root}/turnos`, method: "GET", branchCode: "01" };
-    expect(policy(catalog)).toMatchObject({ scope: "branch-context", allOf: ["employee.manage", "shift.manage"],
-      requiredChecks: ["canonical-resource", "active-shifts-only"] });
-    expect(hasCapabilities(catalog, operator(["employee.manage", "shift.manage"]))).toBe(true);
-    expect(hasCapabilities(catalog, operator(["employee.manage", "shift.manage"]), "02")).toBe(false);
-    for (const capability of ["employee.manage", "shift.manage"]) expect(hasCapabilities(catalog, operator([capability]))).toBe(false);
-    expect(classifyEscalaRoute({ ...catalog, branchCode: "" })).toEqual({ kind: "denied", reason: "INVALID_SELECTOR" });
-  });
-
-  it("keeps shared catalog registration through workforce administrative", () => {
-    const request = { route: `${root}/workforce`, method: "POST", action: "CREATE_BRANCH_SHIFT" };
-    expect(policy(request)).toMatchObject({ scope: "branch-context", allOf: ["settings.manage", "shift.manage"],
-      requiredChecks: expect.arrayContaining(["administrator", "authorization-recheck"]) });
-    expect(hasCapabilities(request, operator(["employee.manage", "shift.manage"]))).toBe(false);
-    expect(hasCapabilities(request, administrator)).toBe(true);
   });
 
   it("keeps approved configuration, protected diffs and canonical validation as outstanding gates", () => {
@@ -89,25 +54,6 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(policy(command("VALIDATE"))).toMatchObject({ scope: "input-baseline", requiredChecks: expect.arrayContaining(["canonical-input-baseline"]) });
     expect(policy(command("VALIDATE")).allOf).toEqual(["workspace.save"]);
     expect(classifyEscalaRoute(command("APPLY")).kind).toBe("denied");
-  });
-
-  it.each(["CREATE_MONTH", "CREATE_APPROVED"])("requires create and read in the same branch for %s", action => {
-    const request = command(action);
-    expect(hasCapabilities(request, operator(["workspace.create"]))).toBe(false);
-    expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
-    expect(hasCapabilities(request, operator(["workspace.create", "workspace.read"]))).toBe(true);
-    expect(hasCapabilities(request, operator(["workspace.create", "workspace.read"]), "02")).toBe(false);
-  });
-
-  it.each(["PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"])("requires read and save in the same branch for %s", action => {
-    const request = command(action);
-    const grants = operator(["workspace.read", "workspace.save"]);
-    expect(hasCapabilities(request, grants)).toBe(true);
-    expect(hasCapabilities(request, grants, "02")).toBe(false);
-    expect(hasCapabilities(request, operator(["workspace.save"]))).toBe(false);
-    expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
-    expect(policy(request).requiredChecks).toContain("current-session");
-    expect(policy(request).requiredChecks.includes("preview-hash")).toBe(action === "SYNC_WORKFORCE");
   });
 
   it("allows generation without prematurely requiring the separate apply capability", () => {
@@ -147,13 +93,6 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(classifyEscalaRoute({ ...shift("SYNC"), purpose: "MANUAL" }).kind).toBe("denied");
   });
 
-  it("allows a schedule spreadsheet only with all editing grants in the authorized branch", () => {
-    const request = { route: `${root}/import`, method: "POST", purpose: "SCHEDULE_XLSX" };
-    expect(hasCapabilities(request, operator())).toBe(true);
-    expect(hasCapabilities(request, operator(), "02")).toBe(false);
-    expect(hasCapabilities(request, operator(["import.schedule.xlsx", "workspace.save", "schedule.apply", "shift.manage"]))).toBe(false);
-  });
-
   it("limits shift alternatives to users with shift permissions in the selected branch", () => {
     const request = { route: `${root}/turnos/opcoes`, method: "GET" };
     expect(policy(request)).toMatchObject({ scope: "workspace", requiredChecks: expect.arrayContaining(["canonical-resource", "current-revision"]) });
@@ -161,16 +100,6 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
     expect(hasCapabilities(request, operator(), "02")).toBe(false);
     expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
-  });
-
-  it("allows setting defaults in the operator's branch but only administrators enable company clocks", () => {
-    const request = { route: `${root}/workforce`, method: "POST", action: "SET_PERSON_SHIFT" };
-    expect(hasCapabilities(request, operator(["employee.manage", "shift.manage"]))).toBe(true);
-    expect(hasCapabilities(request, operator(["shift.manage"]))).toBe(false);
-    expect(hasCapabilities(request, operator(), "16")).toBe(false);
-    const enable = { ...request, action: "ADD_BRANCH_SHIFT" };
-    expect(hasCapabilities(enable)).toBe(false);
-    expect(hasCapabilities(enable, administrator)).toBe(true);
   });
 
   it("authorizes calendar upgrade only for the administrator of the workspace company", () => {
@@ -191,16 +120,13 @@ describe("Escalas route authorization contract, before handler integration", () 
     expect(policy(shift("APPLY_SWAP")).allOf).not.toContain("employee.manage");
   });
 
-  it.each(["pdf", "xlsx"])("allows basic %s only in scope and reserves ADMIN_FULL for administration", format => {
+  it.each(["pdf", "xlsx"])("allows basic %s only in scope and makes full analysis administrative", format => {
     const request = { route: `${root}/export`, method: "GET", format };
     expect(hasCapabilities(request)).toBe(true);
     expect(hasCapabilities(request, operator(), "02")).toBe(false);
     expect(hasCapabilities(request, operator(), "01", "tenant-b")).toBe(false);
     expect(hasCapabilities({ ...request, projection: "ADMIN_FULL" })).toBe(false);
-    expect(hasCapabilities({ ...request, projection: "ADMIN_FULL" }, administrator)).toBe(true);
-    expect(policy({ ...request, projection: "ADMIN_FULL" })).toMatchObject({
-      projection: "ADMIN_FULL", allOf: [`export.schedule.${format}`, "report.analytics"],
-    });
+    expect(hasCapabilities({ ...request, projection: "ADMIN_FULL" }, administrator)).toBe(format === "pdf");
     expect(policy(request).projection).toBe("BASIC_SCHEDULE");
     expect(policy(request).requiredChecks).toContain("export-projection-before-cache");
     expect(policy(request).requiredChecks).toContain("hours-only-state");
@@ -208,66 +134,26 @@ describe("Escalas route authorization contract, before handler integration", () 
     for (const projection of [null, "admin", "", {}]) expect(classifyEscalaRoute({ ...request, projection }).kind).toBe("denied");
   });
 
-  it("scopes operational reports to the branch and keeps integration manifests and TXT formats administrative", () => {
-    const report = { route: `${root}/operational-report`, method: "GET" };
-    expect(hasCapabilities(report)).toBe(true);
-    expect(hasCapabilities(report, operator(["workspace.read"]))).toBe(false);
-    expect(hasCapabilities(report, operator(), "07")).toBe(false);
+  it("keeps reports, manifests and both TXT downloads administrative", () => {
     const requests = [
+      { route: `${root}/operational-report`, method: "GET" },
       { route: `${root}/turnos/export/manifest`, method: "POST" },
-      ...["TXT1", "TXT2", "CADASTRO", "VINCULOS"].map(format => ({ route: `${root}/turnos/export`, method: "GET", format })),
+      ...["TXT1", "TXT2"].map(format => ({ route: `${root}/turnos/export`, method: "GET", format })),
     ];
     for (const request of requests) {
       expect(hasCapabilities(request)).toBe(false);
       expect(hasCapabilities(request, administrator)).toBe(true);
       expect(hasCapabilities(request, administrator, "01", "tenant-b")).toBe(false);
     }
-    for (const request of requests.slice(1)) {
-      expect(policy(request)).toMatchObject({
-        scope: "own-manifest", allOf: ["export.integration"],
-        requiredChecks: expect.arrayContaining(["owned-manifest", "authorization-recheck"]),
-      });
-    }
-  });
-  it("requires branch read and PDF export access for the team vacation report", () => {
-    const request = { route: `${root}/vacation-report`, method: "GET" };
-    expect(hasCapabilities(request)).toBe(true);
-    expect(hasCapabilities(request, operator(["workspace.read"]))).toBe(false);
-    expect(hasCapabilities(request, operator(["export.schedule.pdf"]))).toBe(false);
-    expect(hasCapabilities(request, operator(), "07")).toBe(false);
+    expect(policy(requests[2]).requiredChecks).toContain("authorization-recheck");
   });
 
-  it("requires both canonical revisions and equivalent branch capabilities for period reports", () => {
-    const request = { route: `${root}/period-report`, method: "GET", format: "pdf", action: "schedule" };
-    expect(policy(request)).toMatchObject({ scope: "workspace-selection", projection: "BASIC_SCHEDULE",
-      requiredChecks: expect.arrayContaining(["selection-revisions", "authorization-recheck"]) });
-    expect(hasCapabilities(request, operator(["workspace.read", "export.schedule.pdf"]))).toBe(true);
-    expect(hasCapabilities(request, operator(["export.schedule.pdf"]))).toBe(false);
-    expect(hasCapabilities(request, operator(["workspace.read", "export.schedule.pdf"]), "07")).toBe(false);
-    expect(hasCapabilities({ ...request, action: "operational" }, operator(["workspace.read", "schedule.generate"]))).toBe(true);
-    expect(hasCapabilities({ ...request, action: "operational" }, operator(["workspace.read", "export.schedule.pdf"]))).toBe(false);
-    expect(classifyEscalaRoute({ ...request, action: "operational", format: "xlsx" }).kind).toBe("denied");
-    expect(classifyEscalaRoute({ ...request, projection: "ADMIN_FULL" }).kind).toBe("denied");
-  });
-
-  it("requires administration and an owned, checked manifest to make codes permanent", () => {
-    const command = { route: `${root}/turnos/export/manifest`, method: "POST", action: "FINALIZE_CODES" };
-    expect(hasCapabilities(command)).toBe(false);
-    expect(hasCapabilities(command, administrator)).toBe(true);
-    expect(policy(command)).toMatchObject({
-      scope: "own-manifest", allOf: ["export.integration", "settings.manage"],
-      requiredChecks: expect.arrayContaining(["owned-manifest", "selection-revisions", "preview-hash", "atomic-transaction"]),
-    });
-  });
-
-  it("allows scoped publication and preserves re-opening for a legacy APPROVER", () => {
+  it("preserves publication for a legacy APPROVER only on its granted branch", () => {
     const approver: EscalaPrincipal = { kind: "account", id: "a", tenantId: "tenant-a", status: "ACTIVE", role: "OPERATOR",
       branchGrants: [{ tenantId: "tenant-a", userId: "a", branchCode: "01", role: "APPROVER" }] };
     expect(hasCapabilities(command("PUBLISH"), approver)).toBe(true);
     expect(hasCapabilities(command("PUBLISH"), approver, "02")).toBe(false);
-    expect(hasCapabilities(command("PUBLISH"))).toBe(true);
-    expect(hasCapabilities(command("PUBLISH"), operator(), "02")).toBe(false);
-    expect(hasCapabilities(command("PUBLISH"), operator(["workspace.read", "workspace.save"]))).toBe(false);
+    expect(hasCapabilities(command("PUBLISH"))).toBe(false);
     expect(hasCapabilities(command("REOPEN_PUBLICATION"), approver)).toBe(true);
     expect(hasCapabilities(command("REOPEN_PUBLICATION"), approver, "02")).toBe(false);
     expect(hasCapabilities(command("REOPEN_PUBLICATION"))).toBe(false);
@@ -316,39 +202,11 @@ describe("closed inventory of the current route files and literal action schemas
 
   it("classifies every literal action of the two discriminated command schemas", () => {
     const expected = ["CREATE", "CREATE_APPROVED", "CREATE_MONTH", "APPLY_PROPOSAL", "ADD_EMPLOYEE", "REMOVE_EMPLOYEE", "ADD_ABSENCE", "REMOVE_ABSENCE", "ADMIN_REBASE", "UPGRADE_CALENDAR",
-      "UPDATE_ABSENCE", "SET_CLOSED_HOLIDAY_REST", "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION",
-      "PREVIEW_WORKFORCE_SYNC", "SYNC_WORKFORCE"].sort();
+      "SAVE", "VALIDATE", "GENERATE", "START_GENERATION", "CANCEL_GENERATION", "GENERATION_STATUS", "PUBLISH", "REOPEN_PUBLICATION", "SYNC_WORKFORCE"].sort();
     expect(actions(source(""))).toEqual(expected);
-    expect(actions(source("turnos"))).toEqual(["APPLY_CATALOG_MAINTENANCE", "APPLY_SWAP", "CREATE_CATALOG", "PREVIEW_CATALOG_MAINTENANCE", "PREVIEW_SWAP", "SET_CATALOG_ARCHIVED", "SYNC"]);
-    for (const action of ["CREATE_CATALOG", "SET_CATALOG_ARCHIVED"]) {
-      expect(policy(shift(action))).toMatchObject({ allOf: ["settings.manage"], scope: "global-catalog" });
-      expect(hasCapabilities(shift(action))).toBe(false);
-    }
+    expect(actions(source("turnos"))).toEqual(["APPLY_SWAP", "PREVIEW_SWAP", "SYNC"]);
     for (const action of expected) expect(classifyEscalaRoute(command(action)).kind).toBe("resource");
     for (const action of actions(source("turnos"))) expect(classifyEscalaRoute(shift(action)).kind).toBe("resource");
-  });
-
-  it("restricts global catalog maintenance to administrators and requires an unsealed catalog", () => {
-    for (const action of ["PREVIEW_CATALOG_MAINTENANCE", "APPLY_CATALOG_MAINTENANCE"] as const) {
-      const request = shift(action);
-      expect(policy(request)).toMatchObject({ scope: "global-catalog", allOf: ["settings.manage"],
-        requiredChecks: expect.arrayContaining(["administrator", "unsealed-catalog", "authorization-recheck"]) });
-      expect(hasCapabilities(request, administrator)).toBe(true);
-      expect(hasCapabilities(request, operator(["settings.manage", "shift.manage", "workspace.save"]))).toBe(false);
-    }
-    expect(policy(shift("APPLY_CATALOG_MAINTENANCE")).requiredChecks).toEqual(expect.arrayContaining(["locked-global-references", "preview-hash"]));
-  });
-
-  it("keeps training preview separate from confirmation and cancellation across drafts", () => {
-    const request = { route: `${root}/workforce/training-preview`, method: "POST" };
-    expect(policy(request)).toMatchObject({ scope: "workspace-selection", allOf: ["settings.manage"],
-      requiredChecks: expect.arrayContaining(["administrator", "current-revision", "authorization-recheck"]) });
-    for (const action of ["CONFIRM", "CANCEL"]) {
-      expect(policy({ ...request, action })).toMatchObject({ allOf: ["settings.manage", "workspace.save", "schedule.apply"],
-        requiredChecks: expect.arrayContaining(["administrator", "preview-hash", "atomic-transaction"]) });
-    }
-    expect(classifyEscalaRoute({ ...request, action: "APPLY" })).toEqual({ kind: "denied", reason: "UNKNOWN_ACTION" });
-    expect(classifyEscalaRoute({ ...request, branchCode: "06" })).toEqual({ kind: "denied", reason: "INVALID_SELECTOR" });
   });
 
   it("detects changes in exported methods and keeps the currently refused methods denied", () => {
@@ -357,14 +215,10 @@ describe("closed inventory of the current route files and literal action schemas
       ["access/session", ["GET", "POST", "DELETE"], ["PATCH"]],
       ["import", ["GET", "POST"], ["DELETE"]],
       ["workforce", ["GET", "POST"], ["DELETE"]],
-      ["workforce/training-preview", ["POST"], ["GET"]],
-      ["holiday-work-hours", ["GET", "POST"], ["HEAD", "PUT", "PATCH", "DELETE"]],
       ["turnos", ["GET", "POST"], ["PATCH", "DELETE"]],
       ["turnos/opcoes", ["GET"], ["POST", "PATCH", "DELETE"]],
       ["export", ["GET"], ["POST"]],
       ["operational-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
-      ["vacation-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
-      ["period-report", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["turnos/export/manifest", ["POST"], ["GET", "PATCH", "DELETE"]],
       ["turnos/export", ["GET"], ["POST", "PATCH", "DELETE"]],
     ];

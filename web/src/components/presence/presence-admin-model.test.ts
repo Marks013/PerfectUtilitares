@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  localDateInput,
   presenceApi,
   slugifyPresence,
 } from "./presence-admin-model";
-import { eventLocalTime } from "./presence-editor-model";
 
 describe("presence admin model helpers", () => {
   afterEach(() => {
@@ -19,8 +19,9 @@ describe("presence admin model helpers", () => {
     expect(slugifyPresence("A".repeat(100))).toHaveLength(80);
   });
 
-  it("formats a Date for datetime-local in the event timezone", () => {
-    expect(eventLocalTime(new Date("2026-08-14T15:30:00.000Z"), "America/Sao_Paulo")).toBe(
+  it("formats a Date for datetime-local using the local timezone offset", () => {
+    vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(180);
+    expect(localDateInput(new Date("2026-08-14T15:30:00.000Z"))).toBe(
       "2026-08-14T12:30",
     );
   });

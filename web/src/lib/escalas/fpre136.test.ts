@@ -1,11 +1,5 @@
-import { parse } from "csv-parse/sync";
-import { describe, expect, it, vi } from "vitest";
-import { previewEscalaImport, previewEscalaRows, readFpre136WorkforceSource } from "./import";
-
-vi.mock("csv-parse/sync", async original => {
-  const actual = await original<typeof import("csv-parse/sync")>();
-  return { ...actual, parse: vi.fn(actual.parse) };
-});
+import { describe, expect, it } from "vitest";
+import { previewEscalaImport, previewEscalaRows } from "./import";
 
 const options = { branchCode: "2", startDate: "2026-10-26", defaultWeeklyHours: 42 as const };
 const header = [["0001", "-", "Empresa", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"]];
@@ -17,57 +11,6 @@ const rows = () => [...header, ["02.01 , ICARAIMA, ADMINISTRATIVO"], ["Horário:
 const csv = (data: unknown[][]) => data.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n");
 
 describe("FPRE136 single report import", () => {
-  it.each([["Windows-1252", "latin1", ""], ["UTF-8 com BOM", "utf8", "\uFEFF"]] as const)(
-    "confere duas filiais no %s com uma leitura do CSV e mantém as prévias independentes", async (_format, encoding, prefix) => {
-    const data = [...header,
-      ["02.01 ", "Filial A", "Administrativo"], ["Horário:", "0026", "-", "Diurno"], ...person("001"),
-      ["06.02 , Filial B, Loja"], ["Horário:", "0026", "-", "Diurno"], ...person(""),
-    ];
-    const file = Buffer.from(prefix + csv(data).replace('\r\n"06.02', '\r\n\r\n"06.02'), encoding);
-    const imports = { ...options, fpre136WorkforceEmployeeLimit: 10, registrationCorrections: new Map([[11, "002"]]) };
-    vi.mocked(parse).mockClear();
-    const scoped = readFpre136WorkforceSource(file);
-    expect(scoped).toMatchObject({ companyCode: "1", branchCodes: ["02", "06"] });
-    const previews = scoped.previewBranches(imports);
-    expect(parse).toHaveBeenCalledOnce();
-    expect(previews[1].replacement?.missingRegistrations).toMatchObject([{ line: 11, resolved: true }]);
-    for (const [branchCode, registration, sector] of [["02", "001", "Administrativo"], ["06", "002", "Loja"]]) {
-      const preview = previews.find(candidate => candidate.report?.branchCode === branchCode);
-      expect(preview).toBeDefined();
-      if (!preview) throw new Error("Prévia da filial ausente.");
-      expect(preview.employees).toMatchObject([{ registration, sector }]);
-      expect(preview.report).toMatchObject({ branchCode, sourceEmployees: 2, otherBranchesExcluded: 1 });
-      expect(preview.replacement).toMatchObject({ rejectedRows: 0, paginationIssues: [] });
-      expect(preview).toEqual(await previewEscalaImport(file, "csv", { ...imports, branchCode }));
-    }
-  });
-
-  it("still rejects reports from several companies in global branch discovery", () => {
-    const file = Buffer.from(csv([...header, ["02.01", "Filial A", "Loja"],
-      ...person("001"), ["0002", "-", "Outra empresa", "Pág.:", "1"], ["06.02", "Filial B", "Loja"], ...person("001")]));
-    expect(() => readFpre136WorkforceSource(file)).toThrowError(expect.objectContaining({
-      code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
-      message: expect.stringContaining("reúne empresas diferentes"),
-    }));
-  });
-
-  it("distinguishes missing branch sections from several companies", () => {
-    const file = Buffer.from(csv([...header, ["02.01", "Filial A", ""]]));
-    expect(() => readFpre136WorkforceSource(file)).toThrowError(/seções de filial e setor/);
-  });
-
-  it("uses the FPRE136 40h reference only when five 8h weekdays and a free Saturday are documented", () => {
-    const timed = (registration: string, saturday: string) => [
-      [registration, "-", "Pessoa sintética", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:00"],
-      ["Sábado:", saturday === "00:00" ? "00:00" : "08:00", "-", saturday, "00:00", "-", "00:00", "07:00", "0026"],
-    ];
-    const result = previewEscalaRows([...header, ["02.01 , ICARAIMA, LOJA"], ["Horário:", "0026", "-", "Diurno"],
-      ...timed("001", "00:00"), ...timed("002", "12:00")], options);
-    expect(result.employees).toEqual([
-      expect.objectContaining({ registration: "001", weeklyHours: 40, weeklyHoursMode: "BRANCH" }),
-      expect.objectContaining({ registration: "002", weeklyHours: 42, weeklyHoursMode: "BRANCH" }),
-    ]);
-  });
   it.each([[2], [1, 3], [1, 1], [2, 1], [0], [1, 0]])("classifies incomplete or invalid page sequence %j independently of valid legacy rows", (...pages) => {
     const data = pages.flatMap((page, index) => [["0001", "-", "Empresa", "Pág.:", String(page)], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"], ["02.01 , ICARAIMA, LOJA"], ["Horário:", "0026", "-", "Diurno"], ...person(String(index + 1))]);
     const result = previewEscalaRows(data, options);

@@ -4,12 +4,9 @@ import { loginAsAdmin } from "./admin-session";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import { applyLocalHolidayCalendar, closedHolidayDates } from "../src/lib/escalas/calendar";
 import { addDays } from "../src/lib/escalas/dates";
-import { exportEscalaXlsx } from "../src/lib/escalas/export";
-import type { ScheduleWorkbookCommand, ScheduleWorkbookPreview } from "../src/lib/escalas/schedule-workbook-contracts";
-import { minutesClock } from "../src/lib/escalas/shift-catalog/domain";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
-import { discardOpeningPreview, openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
-import { absenceCsv, applyReplacement, employeeCsv, ensureSyntheticFpre136Clock, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
+import { openEscalasArea, selectEscalasWorkspace } from "./escalas-selection";
+import { absenceCsv, applyReplacement, employeeCsv, importPanel, isImportResponse, ownedAccountScope, previewReplacement, readWorkspace, removeOwnedWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
@@ -42,62 +39,12 @@ async function createAB(page: Page, period?: Pick<EscalaInput, "startDate" | "en
   }
   input.shifts = [{ id: "day", name: "Diurno", segments: [{ start: 480, end: 720, kind: "WORK" }, { start: 720, end: 780, kind: "BREAK" }, { start: 780, end: 1020, kind: "WORK" }] }];
   input.employees = ["0001", "0002"].map((registration, index) => ({ ...newEmployee(40, "day"), id: index ? "B" : "A", registration, name: `Pessoa ${registration}`, sector: "Loja", role: "Operador", activeFrom: "2020-01-01", scheduleMode: "TIMED", weeklyHoursMode: "INDIVIDUAL" }));
-  input.employees[1].sex = "F";
   input.employees[1].historyKnown = true;
   input.employees[1].history = [{ employeeId: "B", date: addDays(input.startDate, -1), kind: "OFF" }];
   const created = await createdWorkspace(await page.request.post("/api/escalas", { headers: { origin: new URL(page.url()).origin }, data: { action: "CREATE", input } }));
   await page.goto("/escala"); await selectEscalasWorkspace(page, created);
-  await discardOpeningPreview(page);
   return created;
 }
-
-test("XLSX creates a new revision once, only after catalogue confirmation", async ({ page }, testInfo) => {
-  const target = await createAB(page, { startDate: "2026-12-01", endDate: "2026-12-31" });
-  try {
-    const source = structuredClone(target);
-    const date = "2026-12-15";
-    // The global catalog survives workspace cleanup. A failed read after APPLY can leave the clock registered.
-    const firstIn = 415 + testInfo.retry;
-    const clock = [firstIn, firstIn + 240, firstIn + 300, firstIn + 540].map(minutesClock);
-    source.input.shifts[0].segments = [
-      { start: firstIn, end: firstIn + 240, kind: "WORK" },
-      { start: firstIn + 240, end: firstIn + 300, kind: "BREAK" },
-      { start: firstIn + 300, end: firstIn + 540, kind: "WORK" },
-    ];
-    source.input.assignments = [{ date, employeeId: "A", kind: "WORK", shiftId: "day", locked: false }];
-    const bytes = Buffer.from(exportEscalaXlsx(source, "rest"));
-    const targetRevision = { workspaceId: target.id, expectedRevision: target.revision };
-    const send = (command: ScheduleWorkbookCommand) => page.request.post("/api/escalas/import", {
-      headers: { origin: new URL(page.url()).origin },
-      multipart: { purpose: "SCHEDULE_XLSX", command: JSON.stringify(command),
-        file: { name: "escala-sintetica.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: bytes } },
-    });
-    const reviewed = await send({ ...targetRevision, action: "PREVIEW" });
-    expect(reviewed.status()).toBe(200);
-    const { preview } = await reviewed.json() as { preview: ScheduleWorkbookPreview };
-    expect(preview.newShifts).toEqual([clock]);
-    expect((await readWorkspace(page, target.id)).input).toEqual(target.input);
-
-    const apply = { ...targetRevision, action: "APPLY" as const, previewId: preview.previewId, confirmNewShifts: true };
-    const unconfirmed = await send({ ...apply, confirmNewShifts: false });
-    expect(unconfirmed.status()).toBe(409);
-    expect((await unconfirmed.json()).error.code).toBe("ESCALA_WORKBOOK_NEW_SHIFTS");
-    expect((await readWorkspace(page, target.id)).revision).toBe(target.revision);
-
-    const applied = await send(apply);
-    expect(applied.status()).toBe(200);
-    const { workspace } = await applied.json() as { workspace: EscalaWorkspace };
-    expect(workspace).toMatchObject({ revision: target.revision + 1, status: "DRAFT" });
-    const canonical = await readWorkspace(page, target.id);
-    expect(canonical.input).toEqual(workspace.input);
-    expect(canonical.input.assignments).toContainEqual(expect.objectContaining({ date, employeeId: "A", kind: "WORK" }));
-    expect(canonical.input.employees[0].manualShiftOverrides).toContainEqual(expect.objectContaining({
-      catalogCode: expect.any(Number), markings: clock,
-    }));
-    expect((await send(apply)).status()).toBe(409);
-    expect((await readWorkspace(page, target.id)).revision).toBe(target.revision + 1);
-  } finally { await removeOwnedWorkspace(page, target); }
-});
 
 test("PREVIEW leaves A/B intact; visible removals and one explicit APPLY adopt canonical B/C", async ({ page }) => {
   const created = await createAB(page);
@@ -159,12 +106,9 @@ test("requests a missing registration before showing departures and skips an ide
 test("partial absence file is blocked; scoped replacement preserves technical borders and leaves removed days empty", async ({ page }) => {
   let owned = await createAB(page, legacyDecemberPeriod);
   const origin = new URL(page.url()).origin;
-  const leadingBorder = { employeeId: "A", date: "2026-11-30", kind: "ABSENCE", locked: true } as const;
-  // January 1 is a protected holiday; use the final technical day outside the CSV instead.
-  const trailingBorder = { employeeId: "B", date: legacyDecemberPeriod.endDate, kind: "ABSENCE", locked: true } as const;
   try {
     owned = await responseWorkspace(await page.request.post("/api/escalas", { headers: { origin }, data: { action: "SAVE", id: owned.id, expectedRevision: owned.revision,
-      input: { ...owned.input, assignments: [leadingBorder, { employeeId: "A", date: "2026-12-02", kind: "ABSENCE", locked: true }, trailingBorder] } } }));
+      input: { ...owned.input, assignments: [{ employeeId: "A", date: "2026-11-30", kind: "ABSENCE", locked: true }, { employeeId: "A", date: "2026-12-02", kind: "ABSENCE", locked: true }, { employeeId: "B", date: "2027-01-01", kind: "ABSENCE", locked: true }] } } }));
     await page.reload(); await selectEscalasWorkspace(page, owned);
     const scope = { startDate: "2026-12-01", endDate: "2026-12-31" };
     const csv = absenceCsv([{ registration: "0002", start: "03/12/2026", end: "03/12/2026" }]);
@@ -175,14 +119,11 @@ test("partial absence file is blocked; scoped replacement preserves technical bo
     const reviewed = await previewReplacement(page, "ABSENCES", { name: "afastamentos.csv", mimeType: "text/csv", buffer: csv }, scope);
     expect(reviewed.preview.canApply).toBe(true); expect(reviewed.preview.blockers).toEqual([]);
     expect(reviewed.preview.impact.absences.removed).toContainEqual({ employeeId: "A", registration: "0001", date: "2026-12-02" });
-    expect(reviewed.preview.impact.absences.unchanged).toEqual(expect.arrayContaining([
-      { employeeId: leadingBorder.employeeId, registration: "0001", date: leadingBorder.date },
-      { employeeId: trailingBorder.employeeId, registration: "0002", date: trailingBorder.date },
-    ]));
+    expect(reviewed.preview.impact.absences.unchanged).toEqual(expect.arrayContaining([{ employeeId: "A", registration: "0001", date: "2026-11-30" }, { employeeId: "B", registration: "0002", date: "2027-01-01" }]));
     const result = await applyReplacement(page, reviewed.panel, "ABSENCES");
     expect(result.workspace.revision).toBe(owned.revision + 1);
     expect(result.workspace.input.employees).toEqual(owned.input.employees);
-    expect(result.workspace.input.assignments).toEqual(expect.arrayContaining([leadingBorder, trailingBorder, { employeeId: "B", date: "2026-12-03", kind: "ABSENCE" }]));
+    expect(result.workspace.input.assignments).toEqual(expect.arrayContaining([owned.input.assignments[0], owned.input.assignments[2], { employeeId: "B", date: "2026-12-03", kind: "ABSENCE" }]));
     expect(result.workspace.input.assignments.some(day => day.employeeId === "A" && day.date === "2026-12-02")).toBe(false);
     expect(JSON.stringify(result)).not.toMatch(/SYNTHETIC-MEDICAL|SYNTHETIC-PRIVATE/);
   } finally { await removeOwnedWorkspace(page, owned); }
@@ -221,7 +162,6 @@ test("a lost real APPLY acknowledgement reports uncertainty and requires explici
     expect(committed.input.employees.map(person => person.registration).sort()).toEqual(["0002", "0003"]);
     await expect(reviewed.panel).toContainText(`revisão ${created.revision}.`);
     await page.unrouteAll({ behavior: "wait" }); await page.reload(); await selectEscalasWorkspace(page, committed);
-    await discardOpeningPreview(page);
     expect((await readWorkspace(page, committed.id)).revision).toBe(committed.revision); expect(requests).toBe(1);
   } finally { await page.unrouteAll({ behavior: "wait" }); await removeOwnedWorkspace(page, created); }
 });
@@ -266,7 +206,6 @@ test("FPRE136 complete report can remove a person with legacy work and automatic
     { employeeId: "B", date: "2026-12-25", kind: "HOLIDAY" },
   ];
   try {
-    await ensureSyntheticFpre136Clock(page, ["08:00", "12:00", "13:00", "17:00"]);
     const saved = scope.trackWorkspace(await createdWorkspace(await scope.post({ action: "CREATE", input })));
     // Drafts persist the calendar mode; official closing days are derived from the saved period and branch.
     expect(saved.input.policy.calendarMode).toBe("LOCAL");
@@ -338,7 +277,6 @@ test("a delayed real PREVIEW from the previous plan cannot confirm or modify the
   let release!: () => void; const held = new Promise<void>(resolve => { release = resolve; });
   let captured!: () => void; const received = new Promise<void>(resolve => { captured = resolve; });
   try {
-    await page.goto("/escala");
     await selectEscalasWorkspace(page, previous);
     const panel = await importPanel(page, "EMPLOYEES");
     await panel.getByLabel("Arquivo de equipe CSV ou XLSX", { exact: true }).setInputFiles({ name: "equipe.csv", mimeType: "text/csv", buffer: employeeCsv(["0002", "0003"]) });
@@ -350,7 +288,6 @@ test("a delayed real PREVIEW from the previous plan cannot confirm or modify the
     await panel.getByRole("button", { name: "Conferir substituição de equipe", exact: true }).click(); await received;
     await page.goto("/escala"); await selectEscalasWorkspace(page, next);
     release(); await page.unrouteAll({ behavior: "wait" });
-    await discardOpeningPreview(page);
     await openEscalasArea(page, "team");
     await expect(page.getByRole("region", { name: "Conferência da substituição", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Confirmar e salvar substituição de equipe", exact: true })).toHaveCount(0);

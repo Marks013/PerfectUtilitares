@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
   parseCodigoCsvBuffer,
@@ -18,23 +17,6 @@ describe("normalizarHorarios", () => {
 });
 
 describe("codigo import parser", () => {
-  it("preserves numeric zero masks and reports unsupported formats at the correct worksheet row", async () => {
-    const workbook = await JSZip.loadAsync(readFileSync(resolve("src/lib/codigos/__fixtures__/banco-horario.xlsx")));
-    const sheetPath = "xl/worksheets/sheet1.xml";
-    const sheet = await workbook.file(sheetPath)?.async("string");
-    if (!sheet) throw new Error("A planilha do cenário de teste não foi encontrada.");
-    workbook.file(sheetPath, sheet.replace(/(<c r="A3" s="1"><v>)\d+(<\/v>)/, (_, before, after) => `${before}7${after}`)
-      .replace(/<c r="A4"[^>]*><v>\d+<\/v><\/c>/, '<c r="A4" t="inlineStr"><is><t>0008</t></is></c>')
-      .replace(/<c r="A5"[^>]*><v>\d+<\/v><\/c>/, '<c r="A5"><v>9.25</v></c>'));
-
-    const result = await parseCodigoXlsxBuffer(await workbook.generateAsync({ type: "nodebuffer" }));
-    expect(result.importaveis.slice(0, 2)).toMatchObject([
-      { linha: 3, codigo: "0007" },
-      { linha: 4, codigo: "0008" },
-    ]);
-    expect(result.erros).toEqual([{ linha: 5, mensagem: expect.stringContaining("como texto") }]);
-  });
-
   it("lê o arquivo de exemplo do banco de horários e ignora cabeçalho/linhas vazias", async () => {
     const file = resolve("src/lib/codigos/__fixtures__/banco-horario.xlsx");
     const result = await parseCodigoXlsxBuffer(readFileSync(file));
@@ -83,22 +65,5 @@ describe("codigo import parser", () => {
 
     expect(result.importaveis).toHaveLength(0);
     expect(result.erros[0]?.mensagem).toContain("2 ou 4 horários");
-  });
-
-  it("restaura zeros de células numéricas sem mexer nas marcações de uma jornada parcial", () => {
-    const result = parseCodigoJson([
-      { codigo: 993, horariosOriginal: "07:00 13:00" },
-      { codigo: "0003", horariosOriginal: "13:00 19:00 00:00 00:00" },
-    ]);
-    expect(result.importaveis).toMatchObject([
-      { codigo: "0993", horariosNormalizado: "07:00 13:00" },
-      { codigo: "0003", horariosNormalizado: "13:00 19:00 00:00 00:00" },
-    ]);
-  });
-
-  it("mostra por linha o código fora do padrão, sem reaproveitar ou renumerar", () => {
-    const result = parseCodigoCsvBuffer(Buffer.from("Código;Jornada\nAB3;07:00 13:00\n0003;13:00 19:00\n"));
-    expect(result.erros).toMatchObject([{ linha: 2, mensagem: expect.stringContaining("quatro dígitos") }]);
-    expect(result.importaveis).toMatchObject([{ codigo: "0003" }]);
   });
 });

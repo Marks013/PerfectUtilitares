@@ -118,6 +118,11 @@ export function createOutputName(inputName: string, operation: string) {
   return `${baseName || "documento"}-${suffix}.pdf`;
 }
 
+export function createSplitOutputName(inputName: string, pageNumber: number) {
+  const baseName = inputName.replace(/\.pdf$/i, "") || "documento";
+  return `${baseName}-pagina-${String(pageNumber).padStart(3, "0")}.pdf`;
+}
+
 export type PdfExecution = { id: string; startedAt: Date; recoveryAttempt: number };
 
 export async function updateProgress(

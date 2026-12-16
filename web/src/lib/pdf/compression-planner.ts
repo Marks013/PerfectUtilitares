@@ -1,6 +1,5 @@
 // PERFECT_PDF_FULL32_V2_2
 import type { PdfCompressionProfile } from "./compression-analyzer";
-import { imageSourceDpi, PDF_COMPRESSION_PRESETS } from "./compression-policy";
 import type {
   PdfCompressionColorMode,
   PdfCompressionEffectiveOptions,
@@ -34,15 +33,17 @@ function effectiveOptions(
   options: PdfCompressionOptions,
   profile: PdfCompressionProfile | null,
 ): PdfCompressionEffectiveOptions {
-  const sourceDpi = profile && options.method === "AUTO"
-    ? imageSourceDpi(profile, options.colorMode === "KEEP_DETECTED")
-    : profile?.sourceDpi;
+  const sourceDpi =
+    options.colorMode === "KEEP_DETECTED" &&
+    profile?.optimizationClass === "MIXED_WITH_HEAVY_IMAGES"
+      ? profile.maximumDpi ?? profile.sourceDpi ?? options.dpi
+      : profile?.sourceDpi ?? options.dpi;
   return {
     ...options,
     dpi:
       options.method === "LOSSLESS"
         ? options.dpi
-        : Math.max(72, Math.min(options.dpi, sourceDpi ?? options.dpi)),
+        : Math.max(72, Math.min(options.dpi, sourceDpi)),
     colorMode: resolveColorMode(options, profile),
   };
 }
@@ -102,34 +103,10 @@ function expectedSavingsFromRatio(
   return "NONE";
 }
 
-function perDocumentOptions(
+export function planPdfCompression(
   options: PdfCompressionOptions,
   profile: PdfCompressionProfile | null,
-): PdfCompressionOptions {
-  if (options.quality !== "AUTOMATIC") return options;
-  const base = PDF_COMPRESSION_PRESETS.BALANCED;
-  const overrides = options.userOverrides;
-  const method = overrides.method ? options.method : base.method;
-  const colorMode = overrides.colorMode ? options.colorMode : base.colorMode;
-  const source = profile && method === "AUTO"
-    ? imageSourceDpi(profile, colorMode === "KEEP_DETECTED")
-    : profile?.sourceDpi;
-  const dpi = overrides.dpi ? options.dpi : Math.min(base.dpi, source ?? base.dpi);
-  return {
-    ...options,
-    method,
-    dpi,
-    colorMode,
-    imageQuality: overrides.imageQuality ? options.imageQuality : dpi < base.dpi ? 68 : base.imageQuality,
-    monochromeThreshold: overrides.monochromeThreshold ? options.monochromeThreshold : base.monochromeThreshold,
-  };
-}
-
-export function planPdfCompression(
-  requestedOptions: PdfCompressionOptions,
-  profile: PdfCompressionProfile | null,
 ): PdfCompressionPlan {
-  const options = perDocumentOptions(requestedOptions, profile);
   const applied = effectiveOptions(options, profile);
 
   if (options.method === "LOSSLESS") {
@@ -183,7 +160,7 @@ export function planPdfCompression(
     };
   }
 
-  const sourceDpi = imageSourceDpi(profile, options.colorMode === "KEEP_DETECTED") ?? applied.dpi;
+  const sourceDpi = profile.sourceDpi ?? applied.dpi;
   const estimatedOutputRatio = estimatedImageOutputRatio(applied, profile);
   const estimatedSavings = expectedSavingsFromRatio(estimatedOutputRatio);
   const wantsDpiReduction =
@@ -243,20 +220,21 @@ export function planPdfCompression(
       strategy: imageWorkRequested ? "IMAGE_RECOMPRESSION" : "STRUCTURAL",
       reason:
         profile.contentKind === "SCANNED_OCR"
-          ? "O modo automático preserva a camada de texto reconhecida por OCR."
+          ? "OCR detectado: AUTO nunca achata a página; imagens são recomprimidas preservando a camada textual."
           : "Conteúdo misto: imagens são tratadas sem destruir texto e vetores.",
-      expectedSavings: imageWorkRequested && estimatedSavings !== "NONE" ? estimatedSavings : "LOW",
+      expectedSavings: imageWorkRequested ? estimatedSavings : "LOW",
       effectiveOptions: applied,
       notApplied: imageWorkRequested ? [] : ["dpi", "colorMode", "imageQuality", "monochromeThreshold"],
       preservesSemantics: true,
     };
   }
 
+  // Scan sem OCR: raster é seguro no AUTO quando a página é essencialmente imagem.
   if (imageWorkRequested) {
     return {
       strategy: "IMAGE_RECOMPRESSION",
       reason: wantsDpiReduction
-        ? `Imagens de até ${sourceDpi} DPI com alvo de ${applied.dpi} DPI para as imagens elegíveis.`
+        ? `Scan em ${sourceDpi} DPI; alvo efetivo ${applied.dpi} DPI com recompressão preservadora.`
         : wantsColorChange
           ? "Scan com conversão de tonalidade preservando estruturas documentais."
           : wantsQualityChange

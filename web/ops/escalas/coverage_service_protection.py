@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from ortools.sat.python import cp_model
 
-from model_input import SERVICE_SCOPES, coverage_advisory_estimate_dates, training_coverage_exclusions
+from model_input import SERVICE_SCOPES, coverage_advisory_estimate_dates
 from rest_quality import visible_month
 
 
@@ -95,7 +95,6 @@ def add_service_protection(model, data, employees, dates, choices, shifts, deadl
     bands = guard.get("bands", ())
     if not days and not bands:
         return True
-    training = training_coverage_exclusions(data)
 
     def expired():
         if control is not None:
@@ -132,8 +131,6 @@ def add_service_protection(model, data, employees, dates, choices, shifts, deadl
 
     def register(person, day, sid, term):
         pid, sector = person["id"], person["sector"]
-        if (pid, day) in training:
-            return
         role_key = sector, person["role"]
         tomorrow = following[day]
         required_dates = role_dates.get(role_key, ())

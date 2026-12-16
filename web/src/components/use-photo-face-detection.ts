@@ -13,7 +13,7 @@ import {
   type EditorState,
 } from "./photo-3x4-workspace-model";
 import type { Dispatch, SetStateAction } from "react";
-import { PhotoWorkspaceError, type WorkPreview, type WorkProgress } from "./photo-3x4-workspace-model";
+import type { WorkPreview, WorkProgress } from "./photo-3x4-workspace-model";
 import type { usePhotoEditor } from "./use-photo-editor";
 
 export function usePhotoFaceDetection({
@@ -69,7 +69,7 @@ export function usePhotoFaceDetection({
     const results = await detectFaceInFrame(file, 12_000);
     const detection = results.detections[0];
     if (!detection) {
-      throw new PhotoWorkspaceError(
+      throw new Error(
         "Nenhum rosto foi detectado nesta foto. Use o recorte manual ou escolha uma imagem com o rosto mais centralizado e visível.",
       );
     }
@@ -83,7 +83,7 @@ export function usePhotoFaceDetection({
     }
 
     if (!imageWidth || !imageHeight) {
-      throw new PhotoWorkspaceError("Não foi possível calcular o tamanho da foto detectada.");
+      throw new Error("Não foi possível calcular o tamanho da foto detectada.");
     }
 
     return createFaceCropArea(
@@ -177,9 +177,9 @@ export function usePhotoFaceDetection({
       setWorkProgress(null);
       setWorkPreview(null);
       setFaceStatus(
-        error instanceof PhotoWorkspaceError
+        error instanceof Error
           ? error.message
-          : "Não foi possível usar a detecção de rosto. Tente novamente ou ajuste o recorte manualmente.",
+          : "Falha ao detectar rosto automaticamente.",
       );
     } finally {
       if (operationId === operation.current) {

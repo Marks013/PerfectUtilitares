@@ -16,32 +16,8 @@ describe("monthly carry provenance", () => {
     expect(retainMonthlyCarry(saved, { ...saved, assignments: [holiday, edited] }).assignments[1]).not.toHaveProperty("monthlyCarry");
   });
 
-  it("keeps inherited rests flexible in a closed month without unpinning manual days", () => {
-    const manual: EscalaAssignment = { ...inherited, date: "2027-01-04", locked: true, monthlyCarry: undefined };
-    const saved = { ...setup(), assignments: [holiday, inherited, manual] };
-    const result = prepareWithMonthlyCarry(saved, input => ({ input }));
-    expect(result.input.assignments).toEqual([holiday, inherited, manual]);
-  });
-
-  it("protects an existing inherited rest on a permitted open holiday without pinning ordinary inherited rests", () => {
-    const openHoliday: EscalaAssignment = { employeeId: "person", date: "2026-12-09", kind: "OFF",
-      locked: false, monthlyCarry: true, carriedHolidayRest: true };
-    const ordinary = { ...inherited, date: "2026-12-10" };
-    const draft = scopedMonthDraft("07", "2026-12");
-    const input = { ...draft, startDate: "2026-12-01", endDate: "2026-12-31", planningWeekStartsOn: "MONDAY" as const,
-      policy: { ...draft.policy, holidayDates: [openHoliday.date], closedDates: [], holidayRestAllowed: true }, assignments: [openHoliday, ordinary] };
-    const result = prepareWithMonthlyCarry(input, prepared => {
-      expect(prepared.assignments[0].locked).toBe(true);
-      expect(prepared.assignments[1].locked).toBe(false);
-      return { input: prepared };
-    });
-    expect(result.input.assignments).toEqual(input.assignments);
-    const forbidden = { ...input, policy: { ...input.policy, holidayRestAllowed: false } };
-    expect(prepareWithMonthlyCarry(forbidden, prepared => ({ input: prepared })).input).toBe(forbidden);
-  });
-
-  it("retains temporary pins in a legacy expanded monthly plan", () => {
-    const saved = { ...setup(), startDate: "2026-12-27", endDate: "2027-02-06" };
+  it("temporarily pins an unchanged inherited rest and restores its editability", () => {
+    const saved = setup();
     const result = prepareWithMonthlyCarry(saved, input => {
       expect(input.assignments[0]).toBe(holiday);
       expect(input.assignments[1].locked).toBe(true);

@@ -88,19 +88,6 @@ describe(routePath, () => {
     );
   });
 
-  it("reports engagement without replacing the recorded delivery status", async () => {
-    mocks.findFirst.mockResolvedValue({ eventSlug: "event", guests: [{
-      name: "Ana", email: "guest@example.test", rsvpStatus: "CONFIRMED", adultCount: 1, childCount: 0,
-      respondedAt: null, reservedGifts: [], deliveries: [{
-        kind: "INVITATION", status: "DELIVERED", providerStatus: "delivered",
-        providerEventAt: new Date("2026-12-12T12:00:00Z"), clickedAt: new Date("2026-12-12T12:00:01Z"),
-      }],
-    }] });
-    const response = await GET(new Request(`http://localhost${routePath}`), context);
-    expect(response.status).toBe(200);
-    expect(await response.text()).toContain('"Entregue";"Link acessado"');
-  });
-
   it("rejects unauthenticated exports", async () => {
     mocks.auth.mockResolvedValue(null);
     await expectUnauthenticated(

@@ -79,20 +79,8 @@ export const presenceThemeSchema = z
       "BABY_SHOWER",
       "NONE",
     ]),
-    accent: z.enum(["CORAL", "BLUE", "GREEN", "GOLD", "PLUM", "ROSE"]),
+    accent: z.enum(["CORAL", "BLUE", "GREEN", "GOLD"]),
     welcomeTitle: z.string().trim().max(80).nullable(),
-    layout: z.enum(["POSTCARD", "POSTER", "PORTRAIT"]).optional(),
-    typography: z.enum(["CLASSIC", "MODERN", "ITALIC"]).optional(),
-    alignment: z.enum(["LEFT", "CENTER"]).optional(),
-    dressCode: z.string().trim().max(90).optional(),
-    directions: z.string().trim().max(300).optional(),
-    signature: z.string().trim().max(100).optional(),
-    coverPhotoId: z.string().cuid().max(40).optional(),
-    focusX: z.number().int().min(0).max(100).optional(),
-    focusY: z.number().int().min(0).max(100).optional(),
-    zoom: z.number().int().min(100).max(250).optional(),
-    whatsappPhone: z.string().regex(/^[1-9]\d{9,14}$/).optional(),
-    showMap: z.boolean().optional(),
   })
   .strict();
 

@@ -11,7 +11,7 @@ import type {
 import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
 
-export type CompressionQuality = "AUTOMATIC" | "SCREEN" | "BALANCED" | "PRINT";
+export type CompressionQuality = "SOURCE" | "SCREEN" | "BALANCED" | "PRINT";
 export type CompressionColorPolicy = "KEEP_DETECTED" | CompressionColorMode;
 
 export type CompressionOverrides = {
@@ -39,29 +39,6 @@ export type CompressionSettings = {
   monochromeThreshold: number;
   userOverrides: CompressionOverrides;
 };
-
-export type CompressionSettingsPatch = Partial<
-  Pick<CompressionSettings, keyof CompressionOverrides>
->;
-
-export function applyCompressionSettingsPatch(
-  current: CompressionSettings,
-  next: CompressionSettingsPatch,
-): CompressionSettings {
-  return {
-    ...current,
-    ...next,
-    // Automatic remains per document for fields the user did not override.
-    preset: current.preset === "AUTOMATIC" ? "AUTOMATIC" : null,
-    userOverrides: {
-      method: current.userOverrides.method || next.method !== undefined,
-      dpi: current.userOverrides.dpi || next.dpi !== undefined,
-      colorMode: current.userOverrides.colorMode || next.colorMode !== undefined,
-      imageQuality: current.userOverrides.imageQuality || next.imageQuality !== undefined,
-      monochromeThreshold: current.userOverrides.monochromeThreshold || next.monochromeThreshold !== undefined,
-    },
-  };
-}
 
 export type ApiError = {
   error?: { message?: string };
@@ -150,7 +127,7 @@ export type WorkState = {
   detail: string;
 };
 
-type PdfCompressionCompletion = {
+export type PdfCompressionCompletion = {
   phase: Extract<WorkState["phase"], "SUCCEEDED" | "UNCHANGED" | "PARTIAL">;
   detail: string;
   autoDownload: boolean;
@@ -199,7 +176,7 @@ export function resolveCompressionCompletion(
 export const COMPRESSION_PRESETS = PDF_COMPRESSION_PRESETS;
 
 export const QUALITY_OPTIONS: Array<{
-  value: Exclude<CompressionQuality, "AUTOMATIC">;
+  value: Exclude<CompressionQuality, "SOURCE">;
   label: string;
   description: string;
 }> = [

@@ -1,13 +1,25 @@
 import { FeriasError } from "./errors";
 
-export const FERIAS_CALENDAR_VERSION = "umuarama-2026-recorrente-v2";
+export const FERIAS_CALENDAR_VERSION = "umuarama-2026-v1";
 
-// Feriados nacionais e municipais recorrentes conforme o calendário de Umuarama.
-// https://www.umuarama.pr.gov.br/public/umuarama
-// https://www.planalto.gov.br/ccivil_03/leis/2002/l10607.htm
-const FIXED_HOLIDAYS = new Set([
-	"01-01", "04-21", "05-01", "06-26", "08-15", "09-07",
-	"10-04", "10-12", "11-02", "11-15", "11-20", "12-25",
+// Municipal holidays retain their date; administrative optional days are excluded.
+// https://umuarama.pr.gov.br/files/Atos/arquivo/decreto%20-%201770298375.pdf
+// https://umuarama.pr.gov.br/noticias/administracao/umuarama-ter-feriado-na-quinta-4-e-ponto-facultativo-na-sexta-feira-5
+const HOLIDAYS_2026 = new Set([
+	"2026-01-01",
+	"2026-04-03",
+	"2026-04-21",
+	"2026-05-01",
+	"2026-06-04",
+	"2026-06-26",
+	"2026-08-15",
+	"2026-09-07",
+	"2026-10-04",
+	"2026-10-12",
+	"2026-11-02",
+	"2026-11-15",
+	"2026-11-20",
+	"2026-12-25",
 ]);
 
 const DAY_MS = 86_400_000;
@@ -33,27 +45,11 @@ function parseDate(value: string): Date {
 	return date;
 }
 
-// Computus gregoriano. A lei municipal 2.046/1997 inclui Sexta-feira Santa e Corpus Christi.
-function easterTime(year: number): number {
-	const cycle = year % 19;
-	const century = Math.floor(year / 100);
-	const centuryYear = year % 100;
-	const leapCenturies = Math.floor(century / 4);
-	const lunarCorrection = Math.floor((century - Math.floor((century + 8) / 25) + 1) / 3);
-	const fullMoon = (19 * cycle + century - leapCenturies - lunarCorrection + 15) % 30;
-	const weekday = (32 + 2 * (century % 4) + 2 * Math.floor(centuryYear / 4) - fullMoon - (centuryYear % 4)) % 7;
-	const correction = Math.floor((cycle + 11 * fullMoon + 22 * weekday) / 451);
-	const days = fullMoon + weekday - 7 * correction + 114;
-	return Date.UTC(year, Math.floor(days / 31) - 1, (days % 31) + 1);
-}
-
-function businessDay(date: Date, easter: number): boolean {
+function businessDay(date: Date): boolean {
 	return (
 		date.getUTCDay() !== 0 &&
 		date.getUTCDay() !== 6 &&
-		!FIXED_HOLIDAYS.has(date.toISOString().slice(5, 10)) &&
-		date.getTime() !== easter - 2 * DAY_MS &&
-		date.getTime() !== easter + 60 * DAY_MS
+		!HOLIDAYS_2026.has(date.toISOString().slice(0, 10))
 	);
 }
 
@@ -74,24 +70,23 @@ export function vacationHighlight(
 			"O período ultrapassa 30 dias e parece conter erro de digitação. Confira as datas de início e fim.",
 		);
 	}
-	if (first.getUTCFullYear() < 2026) {
+	if (first.getUTCFullYear() !== 2026) {
 		throw new FeriasCalendarError(
-			"O calendário de feriados está disponível para períodos iniciados a partir de 2026.",
+			"O calendário de feriados deste ano ainda precisa ser revisado. Use um período iniciado em 2026.",
 		);
 	}
-	const easter = easterTime(first.getUTCFullYear());
 	let businessDays = 0;
 	const secondBusinessDay = new Date(
 		Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1),
 	);
 	for (let offset = 0; offset < 31; offset += 1) {
-		if (businessDay(secondBusinessDay, easter)) businessDays += 1;
+		if (businessDay(secondBusinessDay)) businessDays += 1;
 		if (businessDays === 2) break;
 		secondBusinessDay.setUTCDate(secondBusinessDay.getUTCDate() + 1);
 	}
 	return {
 		days,
 		highlight: days < 30 || first.getTime() >= secondBusinessDay.getTime(),
-		nonBusinessStart: !businessDay(first, easter),
+		nonBusinessStart: !businessDay(first),
 	};
 }

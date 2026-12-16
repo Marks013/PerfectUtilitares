@@ -150,20 +150,17 @@ export async function DELETE(request: Request) {
     }
 
     const ids = [...new Set(parsed.data.ids)];
-    const result = await prisma.$transaction(async (tx) => {
-      const changed = await tx.jornadaValidation.deleteMany({
-        where: { userId, id: { in: ids } },
-      });
-      await tx.auditLog.create({
-        data: {
-          userId,
-          action: "DELETE_SELECTED",
-          entity: "JornadaValidation",
-          entityId: userId,
-          metadata: { requestedCount: ids.length, deletedCount: changed.count },
-        },
-      });
-      return changed;
+    const result = await prisma.jornadaValidation.deleteMany({
+      where: { userId, id: { in: ids } },
+    });
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: "DELETE_SELECTED",
+        entity: "JornadaValidation",
+        entityId: userId,
+        metadata: { requestedCount: ids.length, deletedCount: result.count },
+      },
     });
 
     return NextResponse.json({ ok: true, deletedCount: result.count });
@@ -175,18 +172,15 @@ export async function DELETE(request: Request) {
       return adminGuard.response;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const changed = await tx.jornadaValidation.deleteMany({});
-      await tx.auditLog.create({
-        data: {
-          userId,
-          action: "DELETE_ALL",
-          entity: "JornadaValidation",
-          entityId: null,
-          metadata: { deletedCount: changed.count },
-        },
-      });
-      return changed;
+    const result = await prisma.jornadaValidation.deleteMany({});
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: "DELETE_ALL",
+        entity: "JornadaValidation",
+        entityId: null,
+        metadata: { deletedCount: result.count },
+      },
     });
 
     return NextResponse.json({ ok: true, deletedCount: result.count });
@@ -200,20 +194,17 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const changed = await tx.jornadaValidation.deleteMany({
-      where: { userId },
-    });
-    await tx.auditLog.create({
-      data: {
-        userId,
-        action: "DELETE_OWN",
-        entity: "JornadaValidation",
-        entityId: userId,
-        metadata: { deletedCount: changed.count },
-      },
-    });
-    return changed;
+  const result = await prisma.jornadaValidation.deleteMany({
+    where: { userId },
+  });
+  await prisma.auditLog.create({
+    data: {
+      userId,
+      action: "DELETE_OWN",
+      entity: "JornadaValidation",
+      entityId: userId,
+      metadata: { deletedCount: result.count },
+    },
   });
 
   return NextResponse.json({ ok: true, deletedCount: result.count });

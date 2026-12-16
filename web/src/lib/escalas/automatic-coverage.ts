@@ -1,18 +1,16 @@
-import { addDays, dateRange, dayOfWeek, operationalDates, weekStart, workbookHistoryDates } from "./dates";
-import { isPlanningClosedHoliday, operationalClosedHolidayDates } from "./calendar";
+import { addDays, dateRange, dayOfWeek, weekStart } from "./dates";
+import { closedHolidayDates } from "./calendar";
 import { operationalEscalaInput } from "./eligibility";
-import { allowsSingleRestDecemberTransition, effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, TRANSITION_42_DATE, usesMixed42Week } from "./labor-rules";
+import { effectiveSundayLimit, effectiveWeeklyMinutes, isMixed42LongShift, usesMixed42Week } from "./labor-rules";
 import { storeClosingMinutes } from "./store-hours";
-import { validateEscalaProposal } from "./validation";
+import { validateEscala } from "./validation";
 import { isDecember2026Cutover } from "./planning-calendar";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import { trainingCoverageExclusions, trainingCoverageLookup } from "./training-coverage";
 
 type Demand = EscalaInput["demands"][number];
 type Contribution = { date: string; shift: EscalaShift; weight: number };
 type Group = { sector: string; role: string; employeeIds: Set<string>; contributions: Contribution[] };
-const maxCoverageBands = 12_000;
 
 function paidMinutes(shift: EscalaShift) {
   return shift.segments.reduce((sum, segment) => sum + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
@@ -105,28 +103,22 @@ function coverageFingerprint(input: EscalaInput, version: 1 | 2 | 3): string {
     }
     return [person.id, person.sector, person.role, person.weeklyHours, person.weeklyHoursMode ?? "INDIVIDUAL", person.simulationDailyMinutes ?? null,
       person.planningEnabled !== false, person.scheduleMode ?? "TIMED", person.activeFrom, person.activeUntil ?? "", person.offMode,
-      [...person.fixedOffDays].sort(), person.offPattern, effectiveSundayLimit(person, input.startDate), [...person.preferredOffDays].sort(),
-      ...(person.sex && effectiveSundayLimit(person, input.startDate) !== effectiveSundayLimit(person, input.endDate)
-        ? [effectiveSundayLimit(person, input.endDate)] : []),
+      [...person.fixedOffDays].sort(), person.offPattern, effectiveSundayLimit(person), [...person.preferredOffDays].sort(),
       sorted([...references.values()]),
       ...(version >= 2 ? [sorted((person.manualShiftOverrides ?? []).map(choice => [choice.effectiveFrom, choice.effectiveUntil,
         choice.markings, clock(shifts.get(choice.shiftId))]))] : []),
       context(person.history), context(person.planningHistory ?? []), context(person.planningFuture ?? [])];
   });
   const policy = input.policy;
-  const workbookHistory = workbookHistoryDates(input);
-  const data = [input.startDate, input.endDate, ...(input.planningWeekStartsOn ? [input.planningWeekStartsOn] : []),
-    ...(input.periodMode ? [input.periodMode] : []), input.defaultWeeklyHours, input.timeZone, storeClosingMinutes(input), [...(input.mixed42Sectors ?? [])].sort(),
+  const data = [input.startDate, input.endDate, ...(input.planningWeekStartsOn ? [input.planningWeekStartsOn] : []), input.defaultWeeklyHours, input.timeZone, storeClosingMinutes(input), [...(input.mixed42Sectors ?? [])].sort(),
     [policy.weeklyLimit, policy.dailyLimitMinutes, policy.minInterShiftMinutes, policy.minWeeklyRestMinutes, policy.minMealMinutes,
       policy.maxConsecutiveWorkDays, policy.allowShortMealSimulation === true, policy.limitContinuousWorkBlocks === true,
       [...policy.closedDates].sort(), [...policy.holidayDates].sort(), [...policy.authorizedHolidayDates].sort(), policy.holidayRestAllowed,
       ...(version >= 2 ? [[...(policy.paidHolidayDates ?? [])].sort()] : []),
-      policy.normativeProfile ?? "CUSTOM", ...(allowsSingleRestDecemberTransition(input, TRANSITION_42_DATE) ? ["DEC_2026_SINGLE_REST"] : [])], sorted(people),
-    sorted(input.assignments.filter(record => record.kind === "ABSENCE" || version >= 2 && record.kind === "HOLIDAY" || record.locked || workbookHistory.has(record.date)).map(record => [record.employeeId, record.date, record.kind,
+      policy.normativeProfile ?? "CUSTOM"], sorted(people),
+    sorted(input.assignments.filter(record => record.kind === "ABSENCE" || version >= 2 && record.kind === "HOLIDAY" || record.locked).map(record => [record.employeeId, record.date, record.kind,
       record.kind === "WORK" ? clock(shifts.get(record.shiftId ?? "")) : null])),
     sorted(input.demands.filter(demand => demand.estimated !== true).map(demand => [demand.date, demand.sector, demand.role ?? "", demand.start, demand.end, demand.minimum]))];
-  const training = trainingCoverageExclusions(input);
-  if (training.length) data.push(sorted(training.map(({ employeeId, date }) => [employeeId, date])));
   let first = 2166136261, second = 2246822519;
   for (const character of JSON.stringify(data)) {
     const point = character.codePointAt(0) ?? 0;
@@ -159,10 +151,6 @@ export function retainCoverageReference(previous: EscalaInput, prepared: EscalaI
   const before = operationalEscalaInput(previous), after = operationalEscalaInput(prepared);
   if (previous.needsRegeneration || prepared.needsRegeneration || !before.demands.some(demand => demand.estimated === true)
     || !completeRoster(before) || !completeRoster(after)) return undefined;
-  if (prepared.scheduleWorkbookDates) {
-    const dates = new Set(prepared.scheduleWorkbookDates);
-    if (before.demands.some(demand => demand.estimated === true && !dates.has(demand.date))) return undefined;
-  }
   const version = previous.coverageBasis?.startsWith("coverage-v3:") && isDecember2026Cutover(after) ? 3
     : previous.coverageBasis?.startsWith("coverage-v2:") ? 2
     : previous.coverageBasis?.startsWith("coverage-v1:") || allowLegacy ? 1 : undefined;
@@ -173,7 +161,7 @@ export function retainCoverageReference(previous: EscalaInput, prepared: EscalaI
     : coverageFingerprint(before, 1) !== basis) return undefined;
   // Repairing rest placement, including the v2 Saturday upgrade, must not move the coverage ruler.
   // These scheduling conflicts remain errors in the independent result validator.
-  const validation = validateEscalaProposal(previous);
+  const validation = validateEscala(previous);
   if (validation.issues.some(issue => issue.severity === "ERROR"
     && issue.code !== "CONSECUTIVE_REST_LIMIT" && issue.code !== "SATURDAY_REST_FORBIDDEN")) return undefined;
   return { ...prepared, demands: before.demands, coverageBasis: basis,
@@ -182,31 +170,26 @@ export function retainCoverageReference(previous: EscalaInput, prepared: EscalaI
 }
 
 /** Recalculate soft staffing objectives. Explicit operational minima remain unchanged. */
-export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDates?: ReadonlySet<string>): EscalaInput {
-  const retained = informationalDates ? undefined : retainCoverageReference(rawInput, rawInput);
+export function proposeAutomaticCoverage(rawInput: EscalaInput): EscalaInput {
+  const retained = retainCoverageReference(rawInput, rawInput);
   if (retained) return retained;
-  const estimateDates = informationalDates ?? (rawInput.scheduleWorkbookDates ? new Set(operationalDates(rawInput)) : undefined);
-  const { coverageBasis: _previousBasis, ...base } = rawInput;
   const input = operationalEscalaInput(rawInput);
-  const explicit = (informationalDates ? rawInput : input).demands.filter(demand => demand.estimated !== true);
-  if (explicit.length >= maxCoverageBands) return { ...base, demands: explicit };
   const basis = coverageBasis(input);
+  const explicit = input.demands.filter((demand) => demand.estimated !== true).map((demand) => ({ ...demand }));
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
-  const isTraining = trainingCoverageLookup(input);
   const assignments = new Map<string, EscalaAssignment>();
-  const protectedByEmployee = new Map<string, EscalaAssignment[]>();
-  const workbookHistory = workbookHistoryDates(input);
+  const lockedByEmployee = new Map<string, EscalaAssignment[]>();
   for (const item of input.assignments) {
     assignments.set(JSON.stringify([item.employeeId, item.date]), item);
-    if (item.locked || workbookHistory.has(item.date)) {
-      const locked = protectedByEmployee.get(item.employeeId);
+    if (item.locked) {
+      const locked = lockedByEmployee.get(item.employeeId);
       if (locked) locked.push(item);
-      else protectedByEmployee.set(item.employeeId, [item]);
+      else lockedByEmployee.set(item.employeeId, [item]);
     }
   }
   const historyByEmployee = new Map<string, Map<string, EscalaAssignment>>();
   const closed = new Set(input.policy.closedDates);
-  const closedHolidays = operationalClosedHolidayDates(input);
+  const closedHolidays = closedHolidayDates(input);
   const weeks = new Map<string, string[]>();
   for (const day of dateRange(input.startDate, input.endDate)) {
     const monday = weekStart(day, input);
@@ -228,15 +211,9 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       const opening = isDecember2026Cutover(input) && monday === input.startDate;
       const absence = active.some(day => assignments.get(JSON.stringify([person.id, day]))?.kind === "ABSENCE");
       const limitedAvailability = active.length < (opening ? days.length : 7) || absence;
-      const holidayWorkdayReduction = active.filter(day => {
-        const marked = assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY";
-        const sunday = dayOfWeek(day) === 6;
-        return opening && marked && !sunday
-          || closedHolidays.has(day) && (!sunday || !isPlanningClosedHoliday(day))
-            && (input.generationMode !== "HOURS_ONLY" || marked);
-      }).length;
-      // The optional extra day does not increase the weekly load; keep the five-day demand estimate.
-      const weeklyOpportunities = limitedAvailability ? 5 : Math.max(0, (opening ? days.length - 2 : 5) - holidayWorkdayReduction);
+      const closedWeekdays = active.filter(day => dayOfWeek(day) !== 6 && (opening && assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY"
+        || closedHolidays.has(day) && (input.generationMode !== "HOURS_ONLY" || assignments.get(JSON.stringify([person.id, day]))?.kind === "HOLIDAY"))).length;
+      const weeklyOpportunities = limitedAvailability ? 5 : Math.max(0, (opening ? days.length - 2 : 5) - closedWeekdays);
       const referencesByDate = new Map(days.map(day => {
         const item = assignments.get(JSON.stringify([person.id, day]));
         const manual = manualShiftAt(person, day);
@@ -246,8 +223,7 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       }));
       const available = days.filter((day) => {
         if (person.activeFrom > day || (person.activeUntil && person.activeUntil < day)
-          || closed.has(day) || isTraining(person.id, day)
-          || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(day)))) return false;
+          || closed.has(day) || (person.offMode !== "VARIABLE" && person.fixedOffDays.includes(dayOfWeek(day)))) return false;
         const assignment = assignments.get(JSON.stringify([person.id, day]));
         return Boolean(referencesByDate.get(day)) && assignment?.kind !== "ABSENCE"
           && assignment?.kind !== "HOLIDAY" && !(assignment?.kind === "OFF" && assignment.locked);
@@ -259,9 +235,8 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       const free = available.filter(day => !forced.includes(day));
       const freeWeekdays = free.filter(day => dayOfWeek(day) !== 6);
       const sunday = free.find(day => dayOfWeek(day) === 6);
-      const trained = active.filter(day => isTraining(person.id, day));
-      const remaining = Math.max(0, weeklyOpportunities - forced.length - trained.length);
-      const forcedLong = longShift ? [...forced, ...trained].filter(day => {
+      const remaining = Math.max(0, weeklyOpportunities - forced.length);
+      const forcedLong = longShift ? forced.filter(day => {
         const lockedShift = shifts.get(assignments.get(JSON.stringify([person.id, day]))?.shiftId ?? "");
         return lockedShift && isMixed42LongShift(lockedShift);
       }).length : 0;
@@ -269,16 +244,12 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
       let history = historyByEmployee.get(person.id);
       if (!history) {
         history = new Map([...(person.planningHistory ?? []), ...person.history,
-          ...(protectedByEmployee.get(person.id) ?? []), ...(person.planningFuture ?? [])].map(day => [day.date, day]));
+          ...(lockedByEmployee.get(person.id) ?? []), ...(person.planningFuture ?? [])].map(day => [day.date, day]));
         historyByEmployee.set(person.id, history);
       }
-      const limit = effectiveSundayLimit(person, sunday ?? input.startDate);
+      const limit = effectiveSundayLimit(person);
       const worked = (date: string) => ["WORK", "DUTY"].includes(history?.get(date)?.kind ?? "");
-      const unavailableSunday = sunday && [0, 1, 2].some(offset => {
-        const end = addDays(sunday, offset * 7), cap = effectiveSundayLimit(person, end);
-        return offset <= cap && Array.from({ length: cap + 1 }, (_, index) => addDays(end, -index * 7))
-          .every(day => day === sunday || worked(day));
-      });
+      const unavailableSunday = sunday && [1, -1].some(direction => Array.from({ length: limit }, (_, index) => addDays(sunday, direction * 7 * (index + 1))).every(worked));
       // A 5/7 reference ignores alternating Sunday rest. Keep the weekly budget,
       // but reserve at most the explicit Sunday rotation's share for a free Sunday.
       const sundayWeight = sunday && !unavailableSunday ? Math.min(remaining, limit / (limit + 1)) : 0;
@@ -331,12 +302,9 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
         const targets = roundedTargets(expected, group, days[0], days);
         for (let dayIndex = 0; dayIndex < days.length; dayIndex++) {
           const day = days[dayIndex];
-          if (closed.has(day) || estimateDates && !estimateDates.has(day)
-            || manual.some((item) => item.date === day && item.start <= start && item.end >= end)) continue;
+          if (closed.has(day) || manual.some((item) => item.date === day && item.start <= start && item.end >= end)) continue;
           const last = previous.get(day);
           if (last && last.end === start && last.minimum === targets[dayIndex]) { last.end = end; continue; }
-          // When the report cannot fit its estimates, keep any explicit minima.
-          if (explicit.length + estimates.length >= maxCoverageBands) return { ...base, demands: explicit };
           let id = `auto-${day}-${groupIndex}-${start}`;
           let suffix = 0;
           while (identifiers.has(id)) id = `auto-${day}-${groupIndex}-${start}-${++suffix}`;
@@ -349,24 +317,12 @@ export function proposeAutomaticCoverage(rawInput: EscalaInput, informationalDat
     }
   }
   const demands = [...explicit, ...estimates];
+  if (demands.length > 12000) throw new Error("A equipe gerou mais de 12.000 faixas de cobertura. Reduza as alternativas de horários para recalcular a proposta.");
+  const { coverageBasis: _previousBasis, ...base } = rawInput;
   return { ...base, demands, ...(estimates.length ? { coverageBasis: basis } : {}),
     ...(input.movementPriorities ? { movementPriorities: input.movementPriorities } : {}),
     ...(input.mixed42Sectors ? { mixed42Sectors: input.mixed42Sectors } : {}),
     policy: { ...input.policy, ...(estimates.length ? { coverageReview: "SUGGESTED" as const } : {}) } };
-}
-
-/** Refresh display estimates on a saved roster without changing its assignments or policy. */
-export function refreshInformationalCoverage(input: EscalaInput): EscalaInput {
-  const reportDates = new Set(operationalDates(input));
-  if (!input.assignments.some(day => day.kind === "WORK" && reportDates.has(day.date))) return input;
-  const estimates = input.demands.filter(demand => demand.estimated === true);
-  if (estimates.length && (!input.scheduleWorkbookDates || estimates.every(demand => reportDates.has(demand.date)))
-    && (matchesCoverageBasis(input)
-      || input.coverageBasis?.startsWith("coverage-v1:") && retainCoverageReference(input, input))) return input;
-  const scope = input.scheduleWorkbookDates ? reportDates : new Set(dateRange(input.startDate, input.endDate));
-  const refreshed = proposeAutomaticCoverage(input, scope);
-  if (!estimates.length && !refreshed.coverageBasis) return input;
-  return { ...input, demands: refreshed.demands, coverageBasis: refreshed.coverageBasis };
 }
 
 /** Small view model; it never creates or confirms staffing requirements. */

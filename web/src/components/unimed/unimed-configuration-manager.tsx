@@ -63,7 +63,6 @@ export function useUnimedConfigurationManagerController() {
   const [form, setForm] = useState<ConfigurationForm>(EMPTY_FORM);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [savedReloadPending, setSavedReloadPending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [priceHistory, setPriceHistory] = useState<PriceHistoryPeriod[]>([]);
@@ -93,7 +92,7 @@ export function useUnimedConfigurationManagerController() {
     });
   }
 
-  const loadConfiguration = useCallback(async (afterSave = false) => {
+  const loadConfiguration = useCallback(async () => {
     setLoading(true);
     setFeedback(null);
     try {
@@ -115,22 +114,15 @@ export function useUnimedConfigurationManagerController() {
       setForm(configurationToForm(body));
       setPriceHistory(body.priceHistory ?? []);
       setFieldErrors({});
-      setSavedReloadPending(false);
-      return true;
     } catch (error) {
-      if (afterSave) {
-        setSavedReloadPending(true);
-      } else {
-        setFeedback({
-          type: "error",
-          messages: [
-            error instanceof Error
-              ? error.message
-              : "Não foi possível carregar as configurações.",
-          ],
-        });
-      }
-      return false;
+      setFeedback({
+        type: "error",
+        messages: [
+          error instanceof Error
+            ? error.message
+            : "Não foi possível carregar as configurações.",
+        ],
+      });
     } finally {
       setLoading(false);
     }
@@ -217,7 +209,6 @@ export function useUnimedConfigurationManagerController() {
   }
 
   async function saveConfiguration() {
-    if (saving || loading || savedReloadPending) return;
     const issues = validateForm(form);
     if (issues.length > 0) {
       setFieldErrors(issuesToErrors(issues));
@@ -295,12 +286,19 @@ export function useUnimedConfigurationManagerController() {
         });
         return;
       }
-      if (await loadConfiguration(true)) {
-        setFeedback({
-          type: "success",
-          message: "Configurações salvas e recarregadas.",
-        });
-      }
+      setFeedback({
+        type: "success",
+        message: `Configuração com vigência em ${new Intl.DateTimeFormat(
+          "pt-BR",
+          { timeZone: "UTC" },
+        ).format(new Date(`${body.validFrom}T00:00:00.000Z`))} salva.`,
+      });
+      await loadConfiguration();
+      setFeedback({
+        type: "success",
+        message: "Configurações salvas e recarregadas.",
+      });
+      setFieldErrors({});
     } catch {
       setFeedback({
         type: "error",
@@ -313,7 +311,7 @@ export function useUnimedConfigurationManagerController() {
 
 
 
-    return { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, Settings2, TextInput, Trash2, UnimedNoticeToast, UsersRound, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newAgeBracket, newPlanPrice, newReason, priceHistory, saveConfiguration, savedReloadPending, saving, setFeedback, setForm, updateAddon, updateAge, updatePlan, updateReason };
+    return { loading, CalendarRange, CircleDollarSign, Clock3, ConfigFieldContext, ConfigSection, DEFAULT_UNIMED_EMAIL_SUBJECT, DecimalInput, FieldLabel, FileCog, Loader2, Mail, Plus, RefreshCw, Save, SectionHeading, Settings2, TextInput, Trash2, UnimedNoticeToast, UsersRound, bracketOptions, clearFieldError, feedback, fieldErrors, form, loadConfiguration, newAddonPrice, newAgeBracket, newPlanPrice, newReason, priceHistory, saveConfiguration, saving, setFeedback, setForm, updateAddon, updateAge, updatePlan, updateReason };
 }
 
 export function UnimedConfigurationManager() {

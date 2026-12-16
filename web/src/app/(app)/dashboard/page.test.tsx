@@ -1,62 +1,38 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), findUnimedGrant: vi.fn() }));
+vi.mock("@/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.findUnimedGrant } } }));
+
 import DashboardPage from "./page";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), findFirst: vi.fn() }));
-vi.mock("@/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { unimedUserAccess: { findFirst: mocks.findFirst } } }));
-
-beforeEach(() => {
-  vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", undefined);
-  mocks.findFirst.mockReset();
-  mocks.auth.mockResolvedValue({
-    user: { id: "admin-id", tenantId: "tenant-id", role: "ADMIN", status: "ACTIVE" },
-  });
-});
-afterEach(() => vi.unstubAllEnvs());
-
-describe("dashboard module discovery", () => {
-  it("hides Reajuste even from administrators by default", async () => {
-    const view = renderToStaticMarkup(await DashboardPage());
-    expect(view).not.toContain('href="/reajuste-salarial"');
-    for (const route of ["/escala", "/unimed", "/pdf", "/fotos", "/jornada/validar"]) {
-      expect(view).toContain(`href="${route}"`);
-    }
-    expect(view.indexOf('href="/jornada/validar"')).toBeLessThan(view.indexOf('id="area-operacional"'));
-  });
-
-  it("keeps the prior discovery rules and exposes the Escalas entry to guests", async () => {
-    vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true");
-    expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/reajuste-salarial"');
+describe("Dashboard Escalas entry", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
     mocks.auth.mockResolvedValue(null);
-    const guest = renderToStaticMarkup(await DashboardPage());
-    for (const route of ["/reajuste-salarial", "/unimed"]) {
-      expect(guest).not.toContain(`href="${route}"`);
-    }
-    for (const route of ["/jornada/validar", "/fotos", "/pdf", "/escala"]) {
-      expect(guest).toContain(`href="${route}"`);
-    }
-    expect(guest.indexOf('href="/fotos"')).toBeLessThan(guest.indexOf('href="/pdf"'));
-    expect(guest.indexOf('href="/pdf"')).toBeLessThan(guest.indexOf('href="/jornada/validar"'));
   });
 
-  it("shows the Unimed shortcut for an operator with an active grant", async () => {
-    mocks.auth.mockResolvedValue({
-      user: { id: "operator-id", tenantId: "tenant-id", role: "OPERATOR", status: "ACTIVE" },
-    });
-    mocks.findFirst.mockResolvedValueOnce({ id: "grant" });
-    expect(renderToStaticMarkup(await DashboardPage())).toContain('href="/unimed"');
-    expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { userId: "operator-id", tenantId: "tenant-id", active: true },
-    }));
+  it("offers a restricted public entry without reading a private grant", async () => {
+    const html = renderToStaticMarkup(await DashboardPage());
+    const card = html.match(/<a\b(?=[^>]*href="\/escala")[^>]*>.*?<\/a>/s)?.[0];
+
+    expect(card).toBeDefined();
+    expect(card).toContain("Escalas 5×2");
+    expect(card).toContain("Acesso restrito");
+    expect(card).toContain("Acessar Escalas");
+    expect(html).not.toContain('href="/unimed"');
+    expect(html).not.toContain('href="/reajuste-salarial"');
+    expect(mocks.findUnimedGrant).not.toHaveBeenCalled();
   });
 
-  it("explains the restricted Escalas entry and preserves one link per public tool", async () => {
-    mocks.auth.mockResolvedValue(null);
-    const guest = renderToStaticMarkup(await DashboardPage());
-    const entries = [...guest.matchAll(/<a[^>]*aria-describedby="(dashboard-tool[^"]+)"[^>]*href="([^"]+)"/g)];
-    expect(entries.map(([, , href]) => href)).toEqual(["/fotos", "/pdf", "/jornada/validar", "/escala"]);
-    expect(guest).toMatch(/<span id="dashboard-tool-escala-description"[^>]*>[^<]+<span[^>]*>Acesso restrito<\/span>/);
-    for (const [, id] of entries) expect(guest).toContain(`id="${id}"`);
+  it("keeps the Escalas entry alongside the existing administrative cards", async () => {
+    mocks.auth.mockResolvedValue({ user: { role: "ADMIN", status: "ACTIVE", tenantId: "synthetic-tenant" } });
+
+    const html = renderToStaticMarkup(await DashboardPage());
+    expect(html).toContain('href="/escala"');
+    expect(html).toContain("Acesso restrito");
+    expect(html).toContain('href="/unimed"');
+    expect(html).toContain('href="/reajuste-salarial"');
   });
 });

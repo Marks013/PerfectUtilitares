@@ -1,25 +1,17 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
-import { fpre136ClockPolicy } from "./fpre136-clock-policy";
-import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { importedShiftReference, preparedShiftSignature, prepareRoster } from "./preparation";
-import { reducedClockMinutes } from "./reduced-clock";
-import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import type { EscalaInput } from "./types";
 
 export type ScheduleStrategy = "PRESERVE_START" | "PRESERVE_END" | "BOTH";
 export type ScheduleException = { employeeId: string; registration: string; name: string; reason: string };
 
 /** Explicit draft action: compatible people are adjusted, never silently excluded. */
-export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleStrategy, officialFpre136EmployeeIds?: readonly string[]) {
-  const { matchingEmployeeIds, preserveAll } = fpre136ClockPolicy(input, officialFpre136EmployeeIds);
-  if (preserveAll) return { input, exceptions: [] };
-  const entryOnly = usesEntryOnlyClockProfile(input);
+export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleStrategy) {
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const exceptions: ScheduleException[] = [];
   const preservedShiftIds = new Set<string>();
   const employees = input.employees.map(person => {
-    if (!isEscalaPlanningParticipant(person) || matchingEmployeeIds.has(person.id)
-      || hasFpre136FortyHourWeek(person) || reducedClockMinutes(person, shifts) !== undefined) {
+    if (!isEscalaPlanningParticipant(person)) {
       const references = [
         ...(person.manualShiftBaseIds ?? []),
         ...Object.values(person.manualShiftByDate ?? {}),
@@ -37,7 +29,7 @@ export function adaptCompatibleSchedules(input: EscalaInput, strategy: ScheduleS
     const source = importedShiftReference(person);
     const references = source ? [source] : (person.manualShiftBaseIds ?? person.originalShiftIds ?? person.shiftIds)
       .flatMap(id => { const shift = shifts.get(id); return shift ? [shift] : []; });
-    const movedAnchor = !entryOnly && strategy !== "BOTH" && candidate.shiftIds.some(id => {
+    const movedAnchor = strategy !== "BOTH" && candidate.shiftIds.some(id => {
       const proposed = prepared.shifts.find(shift => shift.id === id);
       return proposed && !references.some(reference => strategy === "PRESERVE_START"
         ? reference.segments[0].start === proposed.segments[0].start

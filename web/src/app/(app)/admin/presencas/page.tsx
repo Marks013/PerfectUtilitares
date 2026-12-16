@@ -4,7 +4,7 @@ import { PresenceAdmin } from "@/components/presence/presence-admin";
 
 export const metadata = {
   robots: { index: false, follow: false },
-  title: "Convites e eventos",
+  title: "Gestão de eventos",
 };
 
 export default async function PresenceAdminPage() {

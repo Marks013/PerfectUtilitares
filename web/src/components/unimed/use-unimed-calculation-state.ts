@@ -8,7 +8,6 @@ import {
   useState,
 } from "react";
 import { DEFAULT_UNIMED_EXCLUSION_REASONS } from "@/lib/unimed/defaults";
-import type { UnimedEmailFeedbackError } from "@/lib/unimed/email-feedback";
 import type { UnimedCalculationResult } from "@/lib/unimed/types";
 import type {
   UnimedBeneficiary,
@@ -55,7 +54,7 @@ export function useUnimedCalculationState({
     useState<UnimedPricingContext["dataCompetency"]>(null);
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
   const [emailConfirmed, setEmailConfirmed] = useState(false);
-  const [emailError, setEmailError] = useState<UnimedEmailFeedbackError | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
   const [documentError, setDocumentError] = useState<string | null>(null);
   const [documentNotice, setDocumentNotice] = useState<string | null>(null);

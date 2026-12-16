@@ -6,8 +6,7 @@ import { getSecurityStamp } from "@/lib/auth/security-stamp";
 const mocks = vi.hoisted(() => ({
   limited: vi.fn(),
   userFind: vi.fn(), userCreate: vi.fn(), userUpdate: vi.fn(),
-  invitationFind: vi.fn(), issuedInvitationFind: vi.fn(), activeInvitationFind: vi.fn(),
-  invitationCreate: vi.fn(), invitationUpdate: vi.fn(), invitationDelete: vi.fn(),
+  invitationFind: vi.fn(), invitationCreate: vi.fn(), invitationUpdate: vi.fn(), invitationDelete: vi.fn(),
   tenantFind: vi.fn(), audit: vi.fn(), lock: vi.fn(), transaction: vi.fn(),
   hash: vi.fn(), sendInvite: vi.fn(), sendReset: vi.fn(), enqueueReset: vi.fn(),
 }));
@@ -20,7 +19,6 @@ vi.mock("@/lib/api/security", async (importOriginal) => ({
 }));
 vi.mock("@/lib/email/resend", () => ({
   getAppUrl: () => "https://security.example.test",
-  invitationEmailFingerprint: () => "simulated-fingerprint",
   sendInvitationEmail: mocks.sendInvite,
   sendPasswordResetEmail: mocks.sendReset,
 }));
@@ -36,10 +34,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {
   $transaction: mocks.transaction,
   user: { findUnique: mocks.userFind },
   tenant: { findUnique: mocks.tenantFind },
-  userInvitation: {
-    findUnique: mocks.invitationFind, findFirst: mocks.activeInvitationFind,
-    create: mocks.invitationCreate, delete: mocks.invitationDelete, updateMany: mocks.invitationUpdate,
-  },
+  userInvitation: { findUnique: mocks.invitationFind, create: mocks.invitationCreate, delete: mocks.invitationDelete },
   auditLog: { create: mocks.audit },
 } }));
 
@@ -58,9 +53,7 @@ const invitation = {
 const tx = {
   $queryRaw: mocks.lock,
   user: { findUnique: mocks.userFind, create: mocks.userCreate, update: mocks.userUpdate },
-  userInvitation: {
-    updateMany: mocks.invitationUpdate, findFirst: mocks.issuedInvitationFind, create: mocks.invitationCreate,
-  },
+  userInvitation: { updateMany: mocks.invitationUpdate },
   auditLog: { create: mocks.audit },
 };
 const credentials = { token: "a".repeat(48), password: "Replacement-Password-2026" };
@@ -80,12 +73,10 @@ beforeEach(() => {
   vi.stubEnv("AUTH_URL", "https://security.example.test");
   vi.stubEnv("RESEND_API_KEY", "test-placeholder");
   vi.stubEnv("RESEND_FROM_EMAIL", "test@example.test");
-  vi.stubEnv("AUTH_SECRET", "test-only-placeholder-secret-material");
   mocks.limited.mockResolvedValue(null);
   mocks.hash.mockResolvedValue("replacement-hash");
   mocks.invitationFind.mockResolvedValue(invitation);
-  mocks.invitationCreate.mockImplementation(async ({ data }) => ({ ...invitation, createdAt: new Date(), ...data }));
-  mocks.activeInvitationFind.mockResolvedValue({ id: invitation.id });
+  mocks.invitationCreate.mockImplementation(async ({ data }) => ({ ...invitation, ...data }));
   mocks.invitationUpdate.mockResolvedValue({ count: 1 });
   mocks.userFind.mockResolvedValue(null);
   mocks.userCreate.mockResolvedValue({ id: user.id, email: user.email });
@@ -199,11 +190,7 @@ describe("issuing invitation and password recovery links", () => {
     expect(mocks.invitationCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ tokenHash: createHash("sha256").update(token).digest("hex"), invitedById: "admin-id" }),
     }));
-    expect(mocks.sendInvite).toHaveBeenCalledWith(
-      expect.objectContaining({ to: user.email, inviteUrl: body.inviteUrl }),
-      { idempotencyKey: `account-invitation/${body.id}`, fingerprint: "simulated-fingerprint" },
-    );
-    expect(body.deliveryStatus).toBe("SENT");
+    expect(mocks.sendInvite).toHaveBeenCalledWith(expect.objectContaining({ to: user.email, inviteUrl: body.inviteUrl }));
     expect(body).not.toHaveProperty("tokenHash");
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "INVITE" }) }));
   });
@@ -232,67 +219,10 @@ describe("issuing invitation and password recovery links", () => {
     expect(mocks.sendReset).not.toHaveBeenCalled();
   });
 
-  it("retains the invitation after an uncertain send and reuses the exact attempt", async () => {
-    const params = { tenantId: user.tenantId, email: user.email, name: user.name, role: user.role };
-    mocks.sendInvite.mockRejectedValueOnce(new Error("Delivery response lost"));
-    const first = await invite(request(params));
-    expect(first.status).toBe(201);
-    const firstBody = await first.json();
-    expect(firstBody.deliveryStatus).toBe("PENDING");
-    const stored = await mocks.invitationCreate.mock.results[0]?.value;
-    mocks.issuedInvitationFind.mockResolvedValueOnce(stored);
-    const second = await invite(request(params));
-    expect(second.status).toBe(200);
-    expect(await second.json()).toMatchObject({
-      id: firstBody.id, inviteUrl: firstBody.inviteUrl, deliveryStatus: "SENT",
-    });
-    expect(mocks.sendInvite.mock.calls[1]).toEqual(mocks.sendInvite.mock.calls[0]);
-    expect(mocks.invitationCreate).toHaveBeenCalledOnce();
-    expect(mocks.audit).toHaveBeenCalledOnce();
-    expect(mocks.invitationDelete).not.toHaveBeenCalled();
-  });
-
-  it("does not attempt delivery after the provider idempotency window", async () => {
-    const params = { tenantId: user.tenantId, email: user.email, name: user.name, role: user.role };
-    mocks.sendInvite.mockRejectedValueOnce(new Error("Delivery response lost"));
-    const first = await (await invite(request(params))).json();
-    const stored = await mocks.invitationCreate.mock.results[0]?.value;
-    mocks.issuedInvitationFind.mockResolvedValueOnce({
-      ...stored, createdAt: new Date(Date.now() - 24 * 60 * 60_000),
-    });
-    const response = await invite(request(params));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ inviteUrl: first.inviteUrl, deliveryStatus: "MANUAL_REVIEW" });
-    expect(mocks.sendInvite).toHaveBeenCalledOnce();
-  });
-
-  it("does not call the provider if the invitation audit write failed", async () => {
-    const error = new Error("Audit unavailable");
-    mocks.audit.mockRejectedValueOnce(error);
-    await expect(invite(request({ tenantId: user.tenantId, email: user.email, name: user.name }))).rejects.toBe(error);
-    expect(mocks.sendInvite).not.toHaveBeenCalled();
-  });
-
-  it("does not send or expose a link accepted before the delivery check", async () => {
-    mocks.activeInvitationFind.mockResolvedValueOnce(null);
-    const response = await invite(request({ tenantId: user.tenantId, email: user.email, name: user.name }));
-    expect(response.status).toBe(409);
-    const body = await response.json();
-    expect(body).toMatchObject({ error: { code: "INVITATION_NO_LONGER_ACTIVE" } });
-    expect(body).not.toHaveProperty("inviteUrl");
-    expect(mocks.sendInvite).not.toHaveBeenCalled();
-  });
-
-  it("does not resend an invitation after another request confirms delivery", async () => {
-    mocks.activeInvitationFind.mockResolvedValueOnce({ deliverySentAt: new Date() });
-    const response = await invite(request({ tenantId: user.tenantId, email: user.email, name: user.name }));
-    expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ deliveryStatus: "SENT" });
-    expect(mocks.sendInvite).not.toHaveBeenCalled();
-  });
-
-  it("returns an honest recovery queue error", async () => {
+  it.each(["invitation", "recovery"])("preserves invitation cleanup and honest recovery queue errors: %s", async (kind) => {
     const error = new Error("Delivery unavailable");
+    mocks.invitationDelete.mockRejectedValueOnce(new Error("Cleanup unavailable"));
+    if (kind === "recovery") {
       mocks.userFind.mockResolvedValueOnce(user);
       mocks.enqueueReset.mockRejectedValueOnce(error);
       const response = await recover(request({ email: user.email }));
@@ -301,6 +231,11 @@ describe("issuing invitation and password recovery links", () => {
       expect(mocks.invitationCreate).not.toHaveBeenCalled();
       expect(mocks.invitationDelete).not.toHaveBeenCalled();
       expect(mocks.sendReset).not.toHaveBeenCalled();
+    } else {
+      mocks.sendInvite.mockRejectedValueOnce(error);
+      await expect(invite(request({ tenantId: user.tenantId, email: user.email, name: user.name }))).rejects.toBe(error);
+      expect(mocks.invitationDelete).toHaveBeenCalledWith({ where: { id: invitation.id } });
+    }
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,4 @@
 import path from "node:path";
-import { uniqueZipEntryName } from "@/lib/zip-entry-name";
 
 export function createAttachmentHeader(fileName: string) {
   const safeName = path
@@ -13,5 +12,21 @@ export function uniqueDownloadName(
   fileName: string,
   usedNames: Set<string>,
 ) {
-  return uniqueZipEntryName(path.win32.basename(fileName) || "documento.pdf", usedNames);
+  const safeName = path.basename(fileName) || "documento.pdf";
+  if (!usedNames.has(safeName)) {
+    usedNames.add(safeName);
+    return safeName;
+  }
+
+  const extension = path.extname(safeName);
+  const baseName = path.basename(safeName, extension);
+  let suffix = 2;
+
+  while (usedNames.has(`${baseName}-${suffix}${extension}`)) {
+    suffix += 1;
+  }
+
+  const uniqueName = `${baseName}-${suffix}${extension}`;
+  usedNames.add(uniqueName);
+  return uniqueName;
 }

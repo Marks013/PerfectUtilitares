@@ -13,6 +13,7 @@ import {
   requireSession,
 } from "@/lib/api/security";
 import { BCRYPT_PASSWORD_MAX_LENGTH, fitsBcryptPassword } from "@/lib/auth/password";
+import { removePdfJobFiles } from "@/lib/pdf/storage";
 import { prisma } from "@/lib/prisma";
 import { deleteAccountWithAdminInvariant } from "@/lib/users/account-mutations";
 
@@ -112,7 +113,7 @@ export async function PATCH(request: Request) {
   const userId = guard.session.user.id;
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, passwordHash: true, updatedAt: true },
+    select: { id: true, name: true, passwordHash: true },
   });
 
   if (!user) {
@@ -153,23 +154,23 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ ok: true, name: user.name });
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.user.updateMany({
-      where: { id: userId, status: "ACTIVE", updatedAt: user.updatedAt, passwordHash: user.passwordHash },
-      data,
-    });
-    if (count !== 1) return false;
-
-    await tx.auditLog.create({
-      data: { userId, action: "SELF_UPDATE", entity: "User", entityId: userId, metadata: metadata satisfies Prisma.InputJsonObject },
-    });
-    return true;
+  const updatedUser = await prisma.user.update({
+    where: { id: userId, passwordHash: user.passwordHash },
+    data,
+    select: { id: true, name: true, email: true },
   });
 
-  if (!updated) {
-    return jsonError(409, "ACCOUNT_CHANGED", "A conta foi alterada durante esta operação. Recarregue a página e tente novamente.");
-  }
-  return NextResponse.json({ ok: true, name: data.name ?? user.name });
+  await prisma.auditLog.create({
+    data: {
+      userId,
+      action: "SELF_UPDATE",
+      entity: "User",
+      entityId: updatedUser.id,
+      metadata: metadata satisfies Prisma.InputJsonObject,
+    },
+  });
+
+  return NextResponse.json({ ok: true, name: updatedUser.name });
 }
 
 export async function DELETE(request: Request) {
@@ -205,9 +206,13 @@ export async function DELETE(request: Request) {
       : jsonError(
           400,
           "LAST_ADMIN_DELETE_BLOCKED",
-          "A conta é a última administração ativa da empresa ou da plataforma. Cadastre outro administrador antes de excluí-la.",
+          "Não é possível excluir a conta porque ela é o último administrador ativo do sistema.",
         );
   }
+
+  await Promise.allSettled(
+    result.pdfJobIds.map((jobId) => removePdfJobFiles(jobId)),
+  );
 
   return NextResponse.json({ ok: true });
 }

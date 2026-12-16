@@ -1,4 +1,5 @@
 import {
+  CircleDollarSign,
   Plus,
   Trash2,
   UsersRound,
@@ -20,7 +21,6 @@ import {
   createDependent,
   formatCpf,
 } from "./unimed-calculation-utils";
-import styles from "./unimed.module.css";
 
 type ValuesSectionProps = {
   form: FormValues;
@@ -56,7 +56,20 @@ export function UnimedCalculationValuesSection({
   blurDependentMoney,
 }: ValuesSectionProps) {
   return (
-    <section className={styles.section}>
+    <section className="unimed-sheet-panel border border-[color:var(--app-border)] bg-[color:var(--app-card)] p-4 sm:p-5">
+      <div className="mb-4 flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-lime)]">
+          <CircleDollarSign className="size-5" aria-hidden="true" />
+        </span>
+        <div>
+          <h2 className="text-lg font-black text-[color:var(--app-fg)]">
+            3. Valores do plano
+          </h2>
+          <p className="mt-1 text-sm text-[color:var(--app-muted)]">
+            Mensalidades pela tabela vigente na data da exclusão.
+          </p>
+        </div>
+      </div>
 
       {form.reasonCode !== "1" ? (
         <details className="group rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)]">

@@ -8,7 +8,6 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
-import styles from "./portal-auth.module.css";
 
 type ApiErrorBody = {
   error?: string | { message?: string };
@@ -36,8 +35,6 @@ type AcceptFormInput = z.input<typeof acceptFormSchema>;
 type AcceptFormValues = z.output<typeof acceptFormSchema>;
 
 async function getErrorMessage(response: Response) {
-  const fallback = "Não foi possível definir a senha agora. Tente novamente em instantes.";
-  if (response.status >= 500) return fallback;
   try {
     const data = (await response.json()) as ApiErrorBody;
     if (typeof data.error === "string") return data.error;
@@ -46,7 +43,7 @@ async function getErrorMessage(response: Response) {
       "Não foi possível definir a senha. Verifique os dados e tente novamente."
     );
   } catch {
-    return fallback;
+    return "Não foi possível definir a senha. Tente novamente em instantes.";
   }
 }
 
@@ -76,70 +73,63 @@ export function AcceptInvitationForm({ token }: { token: string }) {
     },
   });
 
-  const submit = form.handleSubmit((values) => {
-    if (!mutation.isPending && !mutation.isSuccess) mutation.mutate(values);
-  });
+  const submit = form.handleSubmit((values) => mutation.mutate(values));
 
   return (
     <form
       onSubmit={submit}
-      aria-labelledby="set-password-title"
-      className={styles.card}
+      className="auth-card w-full max-w-sm app-radius-lg border app-border app-bg-card p-6 app-shadow"
     >
-      <div className={styles.formHead}>
-        <span className={styles.formIcon}><KeyRound size={20} aria-hidden="true" /></span>
-        <h1 id="set-password-title">Definir senha</h1>
+      <div className="flex items-center gap-2">
+        <KeyRound className="size-5 app-text-muted" aria-hidden="true" />
+        <h1 className="text-xl font-semibold app-text">Definir senha</h1>
       </div>
-      <p className={styles.description}>
+      <p className="mt-1 text-sm app-text-muted">
         Crie ou redefina sua senha para acessar o sistema.
       </p>
 
-      <label className={styles.field}>
+      <label className="mt-5 block text-sm font-medium app-text">
         Senha
         <input
           type="password"
           autoComplete="new-password"
           maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
-          aria-invalid={Boolean(form.formState.errors.password)}
-          aria-describedby={form.formState.errors.password ? "set-password-error" : undefined}
           {...form.register("password")}
+          className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none focus:border-neutral-900"
           placeholder="Mínimo de 8 caracteres"
         />
       </label>
       {form.formState.errors.password ? (
-        <p id="set-password-error" role="alert" className="text-sm app-text-danger">
+        <p className="mt-1 text-xs app-text-danger">
           {form.formState.errors.password.message}
         </p>
       ) : null}
 
-      <label className={styles.field}>
+      <label className="mt-4 block text-sm font-medium app-text">
         Confirmar senha
         <input
           type="password"
           autoComplete="new-password"
           maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
-          aria-invalid={Boolean(form.formState.errors.confirmPassword)}
-          aria-describedby={form.formState.errors.confirmPassword ? "confirm-password-error" : undefined}
           {...form.register("confirmPassword")}
+          className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-sm outline-none focus:border-neutral-900"
           placeholder="Repita a senha"
         />
       </label>
       {form.formState.errors.confirmPassword ? (
-        <p id="confirm-password-error" role="alert" className="text-sm app-text-danger">
+        <p className="mt-1 text-xs app-text-danger">
           {form.formState.errors.confirmPassword.message}
         </p>
       ) : null}
 
       {mutation.isError ? (
-        <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
-          {mutation.error instanceof TypeError
-            ? "Falha de conexão. Verifique sua internet e tente salvar novamente."
-            : mutation.error.message}
+        <p className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
+          {mutation.error.message}
         </p>
       ) : null}
 
       {mutation.isSuccess ? (
-        <p role="status" className="flex items-center gap-2 app-radius-md border app-border-success app-bg-success-soft px-3 py-2 text-sm app-text-success">
+        <p className="mt-4 flex items-center gap-2 app-radius-md border app-border-success app-bg-success-soft px-3 py-2 text-sm app-text-success">
           <CheckCircle2 className="size-4" aria-hidden="true" />
           Senha definida.
         </p>
@@ -147,15 +137,15 @@ export function AcceptInvitationForm({ token }: { token: string }) {
 
       <button
         type="submit"
-        disabled={mutation.isPending || mutation.isSuccess}
-        className={styles.action}
+        disabled={mutation.isPending}
+        className="mt-5 w-full app-radius-md app-action-fill px-3 py-2 text-sm font-medium text-white app-hover-action disabled:opacity-60"
       >
         {mutation.isPending ? "Salvando..." : "Salvar senha"}
       </button>
 
       <Link
         href="/login"
-        className={styles.link}
+        className="mt-3 inline-flex w-full justify-center app-radius-md border app-border px-3 py-2 text-sm font-medium app-text-muted app-hover-surface"
       >
         Voltar ao login
       </Link>

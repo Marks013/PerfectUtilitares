@@ -167,12 +167,6 @@ Mudanças necessárias:
 - limitar processamento concorrente, especialmente no lote;
 - não registrar conteúdo, nome original completo ou imagem no Sentry.
 
-As rotas de Fotos reservam duas vagas por processo da aplicação. Uma foto
-individual ocupa uma vaga; um lote ocupa ambas. Os limites por IP de visitante
-são 15 operações por minuto e 60 por dia para foto individual, e 5 por minuto e
-12 por dia para lote. Contas ativas usam limites por usuário de 30 por minuto e
-240 por dia para foto individual, e 10 por minuto e 48 por dia para lote.
-
 As preferências dos checkboxes podem continuar no navegador, sem depender de
 conta.
 

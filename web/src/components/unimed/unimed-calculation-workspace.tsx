@@ -29,7 +29,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { DEFAULT_UNIMED_EXCLUSION_REASONS } from "@/lib/unimed/defaults";
-import { readUnimedEmailFailure } from "@/lib/unimed/email-feedback";
 import type {
   UnimedBeneficiary,
   UnimedPricingContext,
@@ -56,7 +55,6 @@ import {
   formatMoneyResult,
   pricingIssue,
   readApiError,
-  readDocumentApiError,
   validateForm,
   waitForDocumentPoll,
 } from "./unimed-calculation-utils";
@@ -278,16 +276,7 @@ export function useUnimedCalculationWorkspaceController({
         signal: abortController.signal,
       });
 
-      if (!response.ok) {
-        const message = await readApiError(
-          response,
-          response.status === 503
-            ? "Serviço indisponível. Tente calcular novamente."
-            : undefined,
-        );
-        if (calculationRequestSequence.current === requestSequence) setApiError(message);
-        return;
-      }
+      if (!response.ok) throw new Error(await readApiError(response));
       const body = (await response.json()) as UnimedCalculationApiResponse;
       const calculation = body.calculation;
       const nextPayrollLoans = body.payrollLoans ?? null;
@@ -297,14 +286,18 @@ export function useUnimedCalculationWorkspaceController({
       );
       setResult(calculation);
       setPayrollLoans(nextPayrollLoans);
-    } catch {
+    } catch (error) {
       if (
         abortController.signal.aborted ||
         calculationRequestSequence.current !== requestSequence
       ) {
         return;
       }
-      setApiError("Não foi possível concluir o cálculo. Tente novamente.");
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível concluir o cálculo.",
+      );
     } finally {
       if (calculationRequestSequence.current === requestSequence) {
         calculationAbortController.current = null;
@@ -347,7 +340,7 @@ export function useUnimedCalculationWorkspaceController({
 
   async function sendEmail(event: ReactMouseEvent<HTMLButtonElement>) {
     event.preventDefault();
-    if (!selectedBeneficiary || !result || isSendingEmail || emailConfirmed) return;
+    if (!selectedBeneficiary || !result || isSendingEmail) return;
 
     setIsSendingEmail(true);
     setEmailError(null);
@@ -372,25 +365,24 @@ export function useUnimedCalculationWorkspaceController({
       });
 
       if (!response.ok) {
-        setEmailError(await readUnimedEmailFailure(response));
-        return;
+        throw new Error(
+          await readApiError(
+            response,
+            "Não foi possível enviar o e-mail. Tente novamente.",
+          ),
+        );
       }
 
-      const { sent } = (await response.json()) as {
-        sent: { recipients: number; rejectedRecipients: number };
-      };
-      if (sent.rejectedRecipients > 0) {
-        setEmailError({
-          message: `Envio parcial. O servidor aceitou ${sent.recipients} destinatário(s) e recusou ${sent.rejectedRecipients}. Confira os destinatários antes de iniciar um novo envio.`,
-        });
-      }
       setEmailConfirmed(true);
       setEmailDialogOpen(false);
-    } catch {
+      emailRequest.current = null;
+    } catch (error) {
       setEmailConfirmed(false);
-      setEmailError({
-        message: "Não foi possível receber a confirmação do envio. Confira sua conexão e peça ao administrador para verificar a entrega antes de iniciar outro envio.",
-      });
+      setEmailError(
+        error instanceof Error
+          ? error.message
+          : "Não foi possível enviar o e-mail.",
+      );
     } finally {
       setIsSendingEmail(false);
     }
@@ -476,7 +468,7 @@ export function useUnimedCalculationWorkspaceController({
       });
       if (response.status !== 202) {
         throw new Error(
-          await readDocumentApiError(
+          await readApiError(
             response,
             "Não foi possível gerar o documento. Tente novamente.",
           ),
@@ -547,7 +539,7 @@ export function useUnimedCalculationWorkspaceController({
         }
         if (resultResponse.status !== 202) {
           throw new Error(
-            await readDocumentApiError(
+            await readApiError(
               resultResponse,
               "Não foi possível concluir a geração do PDF.",
             ),

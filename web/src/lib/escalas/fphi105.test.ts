@@ -12,17 +12,6 @@ function preview(records = [row()], settings = options) {
   return previewFphi105Import(Buffer.from(["Período,01/11/2026,a,30/11/2026", header, ...records].join("\n")), settings);
 }
 
-it.each([
-  [row("1", "31/11/2026"), "Data de início inválida. Use DD/MM/AAAA na coluna Afastamento."],
-  [row("1", "02/11/2026", "04-11-2026"), "Data de término inválida. Use DD/MM/AAAA ou deixe em branco se não houver previsão."],
-  [row("1", "03/11/2026", "02/11/2026"), "O término vem antes do início. Confira as duas datas."],
-  [row("1", "02/11/2026", "04/11/2026", "Ativo"), "A situação não indica um afastamento. Confira a coluna Situação."],
-])("points to the field and correction for a rejected absence row (case %#)", (record, message) => {
-  const result = preview([record]);
-  expect(result.issues).toContainEqual({ line: 3, code: "INVALID_ABSENCE", message });
-  expect(result.assignments).toEqual([]);
-});
-
 const decemberPeriod = { startDate: "2026-12-01", endDate: "2026-12-31" };
 const decemberOptions: AbsenceImportOptions = {
   ...decemberPeriod, branchCode: "07", visibleMonth: "2026-12",
@@ -107,54 +96,6 @@ describe("FPHI105 reports with page and branch sections", () => {
     expect(report.records.map((record) => record.registration)).toEqual(["0001"]);
     expect(report.issues).toEqual(expect.arrayContaining([6, 10].map((line) => expect.objectContaining({ line, code: "INVALID_REPORT_CONTEXT" }))));
     expect(previewFphi105Import(buffer, decemberOptions).assignments).toEqual([{ employeeId: "p1", date: "2026-12-31", kind: "ABSENCE" }]);
-  });
-
-  it("continues a section split after its heading before the footer of a sequential page", () => {
-    const footer = "FPHI105.COL - Empresa sintética";
-    const first = [decemberPage(1, [
-      { branch: "07", records: [row("0001", "12/12/2026", "12/12/2026")] },
-      { branch: "08", records: [] },
-    ]), footer].join("\r\n");
-    const next = [decemberPage(2, []), row("0002", "13/12/2026", "13/12/2026"), footer].join("\r\n");
-    const report = parseFphi105Report(decemberReport(first, next));
-    expect(report.issues).toEqual([]);
-    expect(report.records).toEqual([
-      expect.objectContaining({ branchCode: "07", registration: "0001" }),
-      expect.objectContaining({ branchCode: "08", registration: "0002" }),
-    ]);
-    expect(previewFphi105Import(decemberReport(first, next), { ...decemberOptions, branchCode: "08" }).assignments).toEqual([
-      { employeeId: "p2", date: "2026-12-13", kind: "ABSENCE" },
-    ]);
-
-    const previousWithRows = [decemberPage(1, [{ branch: "08", records: [row("0001", "12/12/2026", "12/12/2026")] }]), footer].join("\r\n");
-    const otherCompany = next.replace(/^0001/, "0002").replace("Pág.:,2", "Pág.:,1").replace('"0001","1"', '"0002","1"');
-    const gap = next.replace("Pág.:,2", "Pág.:,3");
-    for (const invalid of [decemberReport(previousWithRows, next), decemberReport(first, otherCompany),
-      decemberReport(first, gap), decemberReport(first.replace(footer, ""), next)]) {
-      expect(parseFphi105Report(invalid).issues).toContainEqual(expect.objectContaining({ code: "INVALID_REPORT_CONTEXT" }));
-      expect(parseFphi105Report(invalid).records).not.toContainEqual(expect.objectContaining({ registration: "0002" }));
-    }
-  });
-
-  it("reports type 15 Faltas separately without creating an open or day-long absence", () => {
-    const buffer = decemberReport(decemberPage(1, [{ branch: "07", records: [
-      row("0001", "13/12/2026", "", "Faltas", "0001", "0015"),
-      row("0001", "14/12/2026", "14/12/2026", "Faltas", "0001", "15"),
-      row("0002", "15/12/2026", "15/12/2026"),
-    ] }]));
-    const report = parseFphi105Report(buffer);
-    expect(report).toMatchObject({ totalRows: 3, invalidRows: 0, unrecognizedRows: 0, ignoredAttendanceRows: 2, issues: [] });
-    expect(report.records).toEqual([expect.objectContaining({ registration: "0002", startDate: "2026-12-15", endDate: "2026-12-15" })]);
-    expect(previewFphi105Import(buffer, decemberOptions)).toMatchObject({
-      ignoredAttendanceRows: 2,
-      assignments: [{ employeeId: "p2", date: "2026-12-15", kind: "ABSENCE" }],
-      counts: { matchedRows: 1, openEndedRows: 0 },
-    });
-    expect(JSON.stringify(report)).not.toMatch(/Faltas|MEDICAL/);
-    const invalidDate = parseFphi105Report(decemberReport(decemberPage(1, [{ branch: "07", records: [
-      row("0001", "31/02/2026", "", "Faltas", "0001", "15"),
-    ] }])));
-    expect(invalidDate).toMatchObject({ ignoredAttendanceRows: 0, invalidRows: 1 });
   });
 
   it("keeps the Término day inclusive when a later report supplies the end of an open absence", () => {
@@ -266,17 +207,6 @@ describe("optional FPHI105 absence import", () => {
     expect(result.issues[0].code).toBe("REPORT_PERIOD_MISMATCH");
     expect(result.counts.days).toBe(3);
   });
-
-  it("restricts leave records to the payroll calendar across civil months", () => {
-    const settings = { ...options, visibleMonth: undefined, startDate: "2027-01-21", endDate: "2027-02-20" };
-    const data = (period: string) => Buffer.from([period, header, row("1", "20/01/2027", "23/01/2027")].join("\n"));
-    const exact = previewFphi105Import(data("Período,21/01/2027,a,20/02/2027"), settings);
-    expect(exact.issues).toEqual([]);
-    expect(exact.assignments.map(entry => entry.date)).toEqual(["2027-01-21", "2027-01-22", "2027-01-23"]);
-    const mismatch = previewFphi105Import(data("Período,01/01/2027,a,31/01/2027"), settings);
-    expect(mismatch.issues).toContainEqual(expect.objectContaining({ code: "REPORT_PERIOD_MISMATCH" }));
-    expect(mismatch.assignments).toEqual(exact.assignments);
-  });
   it("flags malformed employee rows and distinguishes an empty report from an unknown layout", () => {
     expect(preview(["0001,1,1,incomplete"]).counts.invalidRows).toBe(1);
     expect(preview([]).issues[0].code).toBe("NO_ABSENCE_ROWS");
@@ -287,7 +217,7 @@ describe("optional FPHI105 absence import", () => {
     expect(() => preview([], { ...options, startDate: "2026-02-30" })).toThrow(/42 dias/);
     expect(() => preview([], { ...options, endDate: "2026-12-07" })).toThrow(/42 dias/);
     expect(() => previewFphi105Import(Buffer.from(`${header}\n${Array(5001).fill("a").join("\n")}`), options)).toThrow(/5.000/);
-    expect(() => previewFphi105Import(Buffer.from(`${header}\0`), options)).toThrow(/Não foi possível ler o arquivo.+FPHI105/);
+    expect(() => previewFphi105Import(Buffer.from(`${header}\0`), options)).toThrow(/válido/);
   });
 });
 
