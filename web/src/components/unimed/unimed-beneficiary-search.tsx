@@ -389,7 +389,7 @@ export function UnimedBeneficiarySearch({
             <button
               type="button"
               onClick={onClear}
-              className="grid size-9 shrink-0 place-items-center app-radius-lg border border-[color:var(--app-border)] text-[color:var(--app-muted)] transition hover:border-[color:var(--app-coral)] hover:text-[color:var(--app-coral)]"
+              className="grid size-9 shrink-0 place-items-center app-radius-lg border border-[color:var(--app-border)] text-[color:var(--app-muted)] transition hover:border-[color:var(--app-coral)] hover:text-[color:var(--app-danger-text)]"
               aria-label="Remover beneficiário selecionado"
             >
               <X className="size-4" aria-hidden="true" />

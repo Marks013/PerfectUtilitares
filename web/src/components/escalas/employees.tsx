@@ -374,7 +374,7 @@ export function EmployeeEditor({
         />
       </details>
       {(error || (attempt > 0 && !checked.employee)) && (
-        <div role="alert" tabIndex={-1} className="text-sm text-[color:var(--app-coral)]">
+        <div role="alert" tabIndex={-1} className="text-sm text-[color:var(--app-danger-text)]">
           <p>{error || "Confira os campos indicados. O cadastro ainda não foi aplicado."}</p>
           {Object.entries(fieldErrors).filter(([field]) => !["registration", "name", "sector", "role", "activeFrom", "activeUntil", "sex"].includes(field))
             .map(([field, message]) => <p key={field}>{message}</p>)}

@@ -196,7 +196,7 @@ export function FileGroup({
               <button
                 type="button"
                 onClick={() => onRemove(fileKey(file))}
-                className="grid size-8 shrink-0 place-items-center app-radius-lg text-[color:var(--app-coral)] transition hover:bg-[color:var(--app-danger-soft)]"
+                className="grid size-8 shrink-0 place-items-center app-radius-lg text-[color:var(--app-danger-text)] transition hover:bg-[color:var(--app-danger-soft)]"
                 aria-label={`Remover ${file.name}`}
               >
                 <Trash2 className="size-4" aria-hidden="true" />

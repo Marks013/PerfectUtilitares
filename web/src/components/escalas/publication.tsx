@@ -211,13 +211,12 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
   }
 
   const fileControls = view !== "review" && <>
-    <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
-      ? workforceUpdateInWorkspace ? "Os arquivos serão liberados após a atualização da equipe."
-        : <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
+    {!(needsSync && canSaveDraft && workforceUpdateInWorkspace) && <p role="status" className={styles.muted}>{needsSync ? (canSaveDraft
+      ? <a href="#escala-workforce-sync">Use “Atualizar somente o necessário” para gerar arquivos.</a>
       : WORKFORCE_UPDATE_REQUIRES_ACCESS)
       : unsavableChanges ? DRAFT_SAVE_REQUIRES_ACCESS
       : dirty ? "Grade atual com alterações: o salvamento será confirmado antes de gerar o arquivo, que usará a revisão retornada."
-      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>
+      : `Exportação da grade atual salva · revisão ${workspace.revision}.`}</p>}
     {candidatePending && <section className={styles.stackSmall} aria-label="Proposta candidata pendente">
       <p>Há uma proposta candidata ainda não aplicada. PDF e XLSX usam a revisão salva da grade atual. {canApplyCandidate
         ? "Para exportar a candidata, aplique-a à grade e depois gere o arquivo."

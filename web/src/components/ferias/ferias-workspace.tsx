@@ -28,7 +28,6 @@ export function FeriasWorkspace() {
         {model.file && (
           <div className="flex min-w-0 items-center justify-between gap-3 app-radius-lg border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
             <span className="min-w-0 break-words text-sm font-medium">{model.file.name}</span>
-            <button type="button" className="app-icon-button shrink-0 text-[color:var(--app-coral)]" onClick={() => model.selectFile(null)} title="Remover planilha" aria-label="Remover planilha"><Trash2 className="size-4" aria-hidden="true" /></button>
           </div>
         )}
         <div className={styles.actions}>

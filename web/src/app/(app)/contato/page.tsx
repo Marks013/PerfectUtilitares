@@ -31,7 +31,7 @@ export default function ContactPage() {
         </section>
         <section className="app-panel p-5">
           <MessageCircleQuestion
-            className="size-5 text-[color:var(--app-coral)]"
+            className="size-5 text-[color:var(--app-danger-text)]"
             aria-hidden="true"
           />
           <h2 className="mt-3">Segurança e privacidade</h2>

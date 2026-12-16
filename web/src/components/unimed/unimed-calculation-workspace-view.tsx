@@ -262,7 +262,7 @@ export function UnimedCalculationWorkspaceView({ model }: { model: Model }) {
 
           {result ? <section className={styles.noticePanel}>
             <div className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-coral)]">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--app-surface-strong)] text-[color:var(--app-danger-text)]">
                 <Mail className="size-5" aria-hidden="true" />
               </span>
               <div>

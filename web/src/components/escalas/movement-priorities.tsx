@@ -53,7 +53,7 @@ export function MovementPriorities({ input, disabled, onChange }: { input: Escal
         <button type="submit" className={buttonClass}>Acrescentar indicação</button>
       </fieldset>
     </form>
-    <div id={feedbackId}>{error && <p role="alert" className="text-sm text-[color:var(--app-coral)]">{error}</p>}{notice && <p role="status" className="text-sm">{notice}</p>}</div>
+    <div id={feedbackId}>{error && <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">{error}</p>}{notice && <p role="status" className="text-sm">{notice}</p>}</div>
     {priorityCount > 0 && <ul className="max-h-64 space-y-2 overflow-y-auto text-sm" aria-label="Movimento informado por setor e data">
       {movementRows(priorities).filter(({ priority }) => operationalPriority(priority)).map(({ priority, index }) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 border-t border-[color:var(--app-border)] py-2">
         <span className="min-w-0 break-words"><strong className="font-medium">{priority.sector || "Toda a filial"}</strong> · {displayDate(priority.startDate)}{priority.endDate !== priority.startDate ? `–${displayDate(priority.endDate)}` : ""} · {labels[priority.level]}</span>

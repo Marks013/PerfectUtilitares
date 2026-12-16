@@ -41,7 +41,7 @@ export function ManagedUsersList({
     <section className={styles.panel} aria-labelledby="lista-usuarios">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b app-border px-4 py-3">
         <div>
-          <h2 id="lista-usuarios" tabIndex={-1} className="text-base font-semibold app-text">Usuários</h2>
+          <h2 id="lista-usuarios" tabIndex={-1} className="text-base font-semibold app-text">Contas cadastradas</h2>
           <p className="mt-1 text-sm app-text-muted">
             Edite cadastro, empresa e status. Senha fica com o usuário.
           </p>

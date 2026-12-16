@@ -20,7 +20,7 @@ describe("seletor do PDF operacional", () => {
   it("abre no mapa conciso e restringe o dia ao recorte importado", () => {
     const workspace = fixture();
     const html = renderToStaticMarkup(<OperationalReports workspace={workspace} />);
-    expect(html).toMatch(/<h3[^>]*>Mapa de cobertura e turnos<\/h3>/);
+    expect(html).toMatch(/<h5[^>]*>Mapa de cobertura e turnos<\/h5>/);
     expect(html).toContain("Dia do mapa de cobertura");
     expect(html).toContain('value="2026-12-13" selected=""');
     expect(html).toContain('value="2026-12-31"');
@@ -60,7 +60,7 @@ describe("seletor do PDF operacional", () => {
     const workspace = fixture();
     workspace.input.assignments = [{ employeeId: "person", date: "2026-12-14", kind: "ABSENCE" }];
     const html = renderToStaticMarkup(<OperationalReports workspace={workspace} />);
-    expect(html).toMatch(/<h3[^>]*>Horários sem escala diária<\/h3>/);
+    expect(html).toMatch(/<h5[^>]*>Horários sem escala diária<\/h5>/);
     expect(html).toContain("Sem grade calculada");
     expect(html).not.toContain("Dia do mapa de cobertura");
     expect(html).not.toContain("Mapa de cobertura e turnos");

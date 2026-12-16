@@ -133,7 +133,7 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
         <p id={confirmationDescription} className="my-4 text-sm">{confirmation && <><strong>{people.find(entry => entry.id === confirmation.employeeId)?.name}</strong><br />{displayDate(confirmation.startDate)} a {displayDate(confirmation.endDate)}.<br />Para preencher os dias liberados, gere uma proposta em Só folgas ou Folgas e horários.</>}</p>
         <div className={styles.actions}>
           <button type="button" className={buttonClass} disabled={removing} onClick={() => dialog.current?.close()}>Manter afastamento</button>
-          <button type="button" className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-coral)]`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>
+          <button type="button" className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-danger-text)]`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>
         </div>
       </dialog>
     </div>
