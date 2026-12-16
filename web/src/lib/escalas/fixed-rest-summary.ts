@@ -6,7 +6,7 @@ import type { EscalaInput } from "./types";
  */
 const WEEKDAYS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"] as const;
 
-export type FixedRestPerson = {
+type FixedRestPerson = {
   registration: string; name: string; role: string; sector: string;
   days: string[]; holidayStanding: boolean; holidayRestDays: number;
 };
