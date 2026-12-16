@@ -16,6 +16,8 @@ import { ProcessingBar } from "./workspace-feedback";
 import { DRAFT_SAVE_REQUIRES_ACCESS, WORKFORCE_UPDATE_REQUIRES_ACCESS } from "./workspace-feedback-model";
 import { isReviewedRevisionCurrent, type ReviewedRevision } from "./publication-review";
 import { hasHourReferences } from "./generation-mode-option";
+import { summarizeFixedRest } from "@/lib/escalas/fixed-rest-summary";
+import { FixedRestNotice } from "./fixed-rest-notice";
 import styles from "./escalas.module.css";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 
@@ -249,6 +251,7 @@ export function Publication({ workspace, validation, dirty, busy, outdated: draf
       <p id="escala-publication-guidance" className={styles.muted}>{approvalGuidance}</p>
       {blockers.length > 0 && <ApprovalBlockers issues={blockers} workspace={workspace} />}
       {estimates.length > 0 && <ApprovalCoverageWarnings issues={estimates} />}
+      {!published && <FixedRestNotice summary={summarizeFixedRest(workspace.input)} heading="Folgas fixas desta escala (informativo)" />}
       {published ? onReopen && <>
         <Check label={`Quero reabrir a revisão ${workspace.revision} da filial ${branchCode} como rascunho`} checked={confirmed} disabled={!readyToReopen} onChange={confirmRevision} />
         <button type="button" className={buttonClass} aria-describedby="escala-publication-guidance" disabled={!readyToReopen || !confirmed} onClick={() => { if (readyToReopen && confirmed) onReopen(); }}>Reabrir como rascunho</button>

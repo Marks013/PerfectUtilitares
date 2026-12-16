@@ -16,6 +16,7 @@ import { ensureTurnoCatalogMarkings, lockGlobalTurnoCatalog } from "./shift-cata
 import { markingKey } from "./shift-catalog/domain";
 import { newDraftManualShiftIssues } from "./shift-catalog/manual-override";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, ScheduleWorkbookContentError, workbookClockKeys, workbookIssuesError } from "./schedule-workbook";
+import { fixedRestChanges } from "./fixed-rest-summary";
 import { resolveWorkbookAbsences, reviewWorkbookAbsences } from "./schedule-workbook-absences";
 import { readWorkbookCatalog } from "./schedule-workbook-catalog";
 import type { ScheduleWorkbookCommand, ScheduleWorkbookDiagnostics, ScheduleWorkbookPreview } from "./schedule-workbook-contracts";
@@ -219,10 +220,12 @@ export async function processScheduleWorkbook(actor: EscalaActor, command: Sched
       markingWarnings, ignoredHiddenRows, events, prepared?.intent ?? null, replaceManualClockLines,
       continuityKey])).digest("hex");
   if (command.action === "PREVIEW") {
+    const fixedRest = fixedRestChanges(current.input, next);
     const preview: ScheduleWorkbookPreview = { ...plan.stats, newShifts: plan.missing, registersNewShifts: actor.admin, previewId, dateRanges,
       markingWarnings, ...(ignoredHiddenRows ? { ignoredHiddenRows } : {}),
       ...(plan.manualClockChoices.length ? { manualClockChoices: plan.manualClockChoices } : {}),
       ...absenceNotices,
+      ...(fixedRest.people ? { fixedRestChanges: fixedRest } : {}),
       publicationIssues: workbookPublicationIssues(contextualNext, rows),
     };
     await requireEscalaCapability(actor, "import.schedule.xlsx", branch);

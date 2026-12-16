@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FixedRestChanges } from "./fixed-rest-summary";
 import { isDate } from "./dates";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { escalaAbsenceReasons } from "./types";
@@ -87,6 +88,8 @@ export type ScheduleWorkbookPreview = {
   preserved: number;
   ignoredHiddenRows?: number;
   fixed: { registration: string; days: string[] }[];
+  /** Informational: changes to fixed weekday rest and holiday rest this file would make. Never blocks the import. */
+  fixedRestChanges?: FixedRestChanges;
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
   publicationIssues?: ScheduleWorkbookDiagnostics;
   markingWarnings?: ScheduleWorkbookDiagnostics;

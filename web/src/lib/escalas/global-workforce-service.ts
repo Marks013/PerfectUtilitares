@@ -6,6 +6,7 @@ import { type EscalaActor, lockEscalaAccess, requireEscalaCapability } from "./a
 import { canonicalBranchCode } from "./branch-code";
 import { CsvImportDiagnosticsError } from "./csv-import-diagnostics";
 import { addDays, isDate } from "./dates";
+import { knownSexKey, readKnownEmployeeSex } from "./global-workforce-known-sex";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
 import { parseFphi105Report } from "./fphi105";
@@ -551,7 +552,7 @@ const workforceImportCommandSchema = z.discriminatedUnion("action", [
 type ImportCommand = z.output<typeof workforceImportCommandSchema>;
 
 function completeImportedEmployees(previews: EscalaImportPreview[],
-  snapshot: EscalaWorkforceSnapshot, details: NonNullable<ImportCommand["employeeDetails"]>) {
+  snapshot: EscalaWorkforceSnapshot, details: NonNullable<ImportCommand["employeeDetails"]>, knownSex: ReadonlyMap<string, "M" | "F"> = new Map()) {
   const existing = new Set(snapshot.people.map(person => person.employee.registration));
   const supplied = new Map(details.map(value => [employeeKey(value.branchCode, value.registration), value]));
   const missing: { branchCode: string; registration: string; name: string; needsSex: boolean; needsAdmission: boolean }[] = [];
@@ -565,7 +566,7 @@ function completeImportedEmployees(previews: EscalaImportPreview[],
       if (detail && (detail.sex !== undefined && person.sex !== undefined || detail.activeFrom !== undefined && person.activeFrom)) {
         throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Preencha somente os campos que faltam no relatório.");
       }
-      const sex = person.sex ?? detail?.sex;
+      const sex = person.sex ?? detail?.sex ?? knownSex.get(knownSexKey(branchCode, person.registration));
       const activeFrom = person.activeFrom || detail?.activeFrom || "";
       if (!sex || !activeFrom) missing.push({
         branchCode, registration: person.registration, name: person.name, needsSex: !sex, needsAdmission: !activeFrom,
@@ -615,7 +616,7 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
   if (corrections?.some(item => !missingRegistrations.some(missing => missing.line === item.line && missing.resolved))) {
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_COMMAND", "Corrija somente as linhas sem matrícula indicadas pela prévia.");
   }
-  const completed = completeImportedEmployees(previews, current.snapshot, command.employeeDetails ?? []);
+  const completed = completeImportedEmployees(previews, current.snapshot, command.employeeDetails ?? [], await readKnownEmployeeSex(tx, tenantId));
   const missingEmployeeDetails = completed.missing;
   if (command.action === "IMPORT_APPLY") await lockGlobalTurnoCatalog(tx);
   const journeyCodes = await reviewFpre136JourneyCodes(completed.previews.flatMap(preview => preview.employees), tx);

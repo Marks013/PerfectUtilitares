@@ -12,6 +12,7 @@ import {
 import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
+import { FixedRestNotice } from "./fixed-rest-notice";
 import styles from "./escalas.module.css";
 import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
@@ -660,6 +661,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>
           <button type="button" className={primaryClass} disabled={disabled || busy || waitingForRetry || reviewPending || incompleteAbsences || preview.newShifts.length > 0 && (preview.registersNewShifts === false || !confirmed)} onClick={() => void run("APPLY")}>Aplicar ao rascunho</button>
         </div>
+        {preview.fixedRestChanges && <FixedRestNotice summary={preview.fixedRestChanges} changes heading="Mudanças de folgas fixas (informativo)" />}
         {(preview.ignoredHiddenRows || preview.preserved || preview.fixed.length || preview.markingWarnings ||
           preview.holidayRestWarnings || preview.absenceWarnings || preview.missingPeopleWarnings) ? <details className={styles.disclosure}>
           <summary className={styles.disclosureTrigger}>Ver marcações e linhas preservadas</summary>

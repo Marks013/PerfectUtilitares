@@ -11,7 +11,7 @@ import type { EscalaCapability } from "./permissions";
 const db = vi.hoisted(() => ({
   execute: vi.fn(), query: vi.fn(), policy: vi.fn(), session: vi.fn(), user: vi.fn(),
   find: vi.fn(), update: vi.fn(), audit: vi.fn(), catalogFind: vi.fn(), catalogList: vi.fn(), catalogCreate: vi.fn(),
-  trainingPeers: vi.fn(),
+  trainingPeers: vi.fn(), revisions: vi.fn(),
   sequenceRead: vi.fn(), sequenceInit: vi.fn(), sequenceUpdate: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => {
@@ -23,6 +23,7 @@ vi.mock("@/lib/prisma", () => {
     user: { findFirst: db.user },
     escalaWorkforce: { findUnique: db.find, updateMany: db.update },
     escalaWorkspace: { findMany: db.trainingPeers },
+    escalaRevision: { findMany: db.revisions },
     globalShiftCatalogEntry: { findUnique: db.catalogFind, findMany: db.catalogList, create: db.catalogCreate },
     escalaPayrollShiftReference: { findFirst: async () => null, findMany: async () => [] },
     globalShiftCatalogSequence: { findUnique: db.sequenceRead, upsert: db.sequenceInit, update: db.sequenceUpdate },
@@ -140,6 +141,7 @@ beforeEach(() => {
   db.find.mockResolvedValue({ revision: 3, snapshot: fixture() });
   db.update.mockResolvedValue({ count: 1 });
   db.trainingPeers.mockResolvedValue([]);
+  db.revisions.mockResolvedValue([]);
   db.catalogFind.mockResolvedValue(clockRow);
   db.catalogList.mockResolvedValue([]);
   db.sequenceRead.mockResolvedValue({ nextCode: 1510 });
@@ -630,6 +632,24 @@ describe("serviço interno da base global de Escalas", () => {
       const removed = changes().snapshot.people.find(person => person.employee.registration === "0007");
       expect(removed).toMatchObject({ listed: false, dismissedFrom: "2026-12-11", employee: { id: "pessoa-a" } });
     } finally { vi.useRealTimers(); }
+  });
+
+  it("reaproveita o sexo já salvo nos planejamentos da filial e só pede o que falta", async () => {
+    const rows = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
+      ["02.01 , FILIAL SINTÉTICA, CAIXA"], ["Horário:", "0026", "-", "Diurno"],
+      ["0010", "-", "Pessoa nova", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:24"],
+      ["Sábado:", "08:00", "-", "12:00", "13:00", "-", "17:24"]];
+    const file = Buffer.from(rows.map(row => row.map(value => JSON.stringify(value)).join(",")).join("\r\n"));
+    db.catalogList.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }]);
+    db.trainingPeers.mockImplementation(async (query: { select?: { id?: boolean } }) => query.select?.id ? [{ id: "plan-1", revision: 2 }] : []);
+    db.revisions.mockResolvedValue([{ input: { branchCode: "02", employees: [{ registration: "0010", sex: "F" }, { registration: "0011", sex: "M" }] } }]);
+    const employeeDetails = [{ branchCode: "02", registration: "0010", activeFrom: "2026-12-01" }];
+    const preview = await importEscalaWorkforce(admin, { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", employeeDetails }, file);
+    if (!("preview" in preview) || !preview.preview) throw new Error("Prévia ausente");
+    expect("missingEmployeeDetails" in preview.preview).toBe(false);
+    await expect(importEscalaWorkforce(admin, { action: "IMPORT_APPLY", purpose: "EMPLOYEES", expectedRevision: 3,
+      impactHash: preview.preview.impactHash, confirmRemovals: true, employeeDetails }, file)).resolves.toEqual({ revision: 4, changed: true });
+    expect(changes().snapshot.people.find(person => person.employee.registration === "0010")?.employee).toMatchObject({ sex: "F", activeFrom: "2026-12-01" });
   });
 
   it("fecha pela filial anterior o mesmo afastamento após transferência confirmada e projeta o retorno apenas no destino", async () => {
