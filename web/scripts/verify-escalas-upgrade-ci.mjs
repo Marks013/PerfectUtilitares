@@ -11,7 +11,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.CI !== "true"
   throw new Error("This check requires the dedicated GitHub Actions PostgreSQL service.");
 }
 const [service] = JSON.parse(execFileSync("docker", ["inspect", container], { encoding: "utf8" }));
-if (service.Id !== container || service.Config.Image !== "postgres:17"
+if (service.Id !== container || !["postgres:17", "public.ecr.aws/docker/library/postgres:17"].includes(service.Config.Image)
   || !service.Config.Env.includes("POSTGRES_DB=perfectutilitares_ci")
   || !Object.keys(service.NetworkSettings.Networks).some(name => /^github_network_[a-f0-9]+$/.test(name))
   || service.State.Health?.Status !== "healthy") {
