@@ -648,6 +648,13 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
     return [{ branchCode: person.branchCode, registration: person.employee.registration, name: person.employee.name,
       activeFrom: person.employee.activeFrom, suggestedLastDay: suggestedLastDay < person.employee.activeFrom ? person.employee.activeFrom : suggestedLastDay }];
   }).sort((a, b) => a.branchCode.localeCompare(b.branchCode) || a.name.localeCompare(b.name));
+  const roleSectorChanges = next.people.flatMap(person => {
+    const previous = before.get(person.employee.registration);
+    if (!previous || person.listed === false || previous.listed === false) return [];
+    if (previous.employee.sector === person.employee.sector && previous.employee.role === person.employee.role) return [];
+    return [{ branchCode: person.branchCode, registration: person.employee.registration, name: person.employee.name,
+      before: { sector: previous.employee.sector, role: previous.employee.role }, after: { sector: person.employee.sector, role: person.employee.role } }];
+  }).sort((a, b) => a.branchCode.localeCompare(b.branchCode) || a.name.localeCompare(b.name));
   const requiresRemovalConfirmation = impactByBranch.some(branch => branch.removed > 0 || branch.transferredOut > 0);
   const listedBefore = new Map<string, number>();
   for (const person of before.values()) if (person.listed !== false) listedBefore.set(person.branchCode, (listedBefore.get(person.branchCode) ?? 0) + 1);
@@ -661,7 +668,8 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
     ...(missingJourneyCodes.length ? { missingJourneyCodes } : {}),
     ...(creatableJourneyCodes.length ? { creatableJourneyCodes } : {}),
     canApply, rowCount, changed: next !== current.snapshot, impactByBranch, requiresRemovalConfirmation,
-    ...(removedPeople.length ? { removedPeople } : {}), ...(partialBranches.length ? { partialFileBranches: partialBranches } : {}) } };
+    ...(removedPeople.length ? { removedPeople } : {}), ...(partialBranches.length ? { partialFileBranches: partialBranches } : {}),
+    ...(roleSectorChanges.length ? { roleSectorChanges } : {}) } };
 }
 
 export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unknown, file: Buffer) {

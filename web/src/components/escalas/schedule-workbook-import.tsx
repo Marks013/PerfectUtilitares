@@ -13,6 +13,7 @@ import type { TurnoClockMarks } from "@/lib/escalas/shift-catalog/contracts";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { buttonClass, Check, controlClass, Field, primaryClass } from "./controls";
 import { FixedRestNotice } from "./fixed-rest-notice";
+import { WorkbookIdentityReview } from "./schedule-workbook-identity-notice";
 import styles from "./escalas.module.css";
 import importLayout from "./import-layout.module.css";
 import { clock, displayDate, parseClock } from "./workspace-model";
@@ -370,6 +371,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
   const [reviewVersion, setReviewVersion] = useState(0);
   const [reviewPending, setReviewPending] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [identityFor, setIdentityFor] = useState<string>();
   const [pending, setPending] = useState<"PREVIEW" | "APPLY">();
   const [error, setError] = useState<ImportError>();
   const [retryUntil, setRetryUntil] = useState<number>();
@@ -432,7 +434,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
       ...(absenceConfirmations.length ? { absenceConfirmations } : {}),
       ...(replaceManualClockLines.length ? { replaceManualClockLines } : {}) };
     const command: ScheduleWorkbookCommand = action === "APPLY" && preview
-      ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed }
+      ? { ...target, action, previewId: preview.previewId, confirmNewShifts: confirmed,
+        ...(identityFor === preview.previewId && preview.identityChanges?.canConfirm ? { confirmIdentityChanges: true } : {}) }
       : { ...target, action: "PREVIEW" };
     const controller = new AbortController();
     const attempt = { action, controller };
@@ -552,7 +555,7 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
         setPending(undefined);
       }
     }
-  }, [absenceConfirmations, active, busy, catalogVersion, completed, confirmed, disabled, file, incompleteAbsences, onApplied, preview,
+  }, [absenceConfirmations, active, busy, catalogVersion, completed, confirmed, disabled, file, identityFor, incompleteAbsences, onApplied, preview,
     replaceManualClockLines, reviewPending, reviewVersion, waitingForRetry, workspace.id, workspace.revision]);
 
   useEffect(() => {
@@ -656,6 +659,8 @@ export function ScheduleWorkbookImport({ workspace, disabled, onApplied, active 
             : <Check label="Cadastrar esses horários no catálogo global e usar na escala"
               checked={confirmed} disabled={disabled || busy || reviewPending} onChange={setConfirmed} />}
         </div>}
+        {preview.identityChanges && <WorkbookIdentityReview identity={preview.identityChanges} confirmed={identityFor === preview.previewId}
+          disabled={disabled || busy || reviewPending} onChange={enabled => setIdentityFor(enabled ? preview.previewId : undefined)} />}
         {preview.publicationIssues && <WorkbookPublicationNotice diagnostics={preview.publicationIssues} />}
         <div className={styles.workbookFooter}>
           <p className={styles.muted}>Aplicar salva uma nova revisão do rascunho.</p>

@@ -12,7 +12,7 @@ Data: 16/12/2026. Escopo: continuação do PR #91, sem mexer nele.
 ## Verificação feita
 
 - `tsc --noEmit`, `biome lint`, `knip`, `quality:module-size` e `quality:route-tests`: sem pendências.
-- Vitest de `src/lib/escalas`, `src/components/escalas` e `src/app/api/escalas`: 299 arquivos, 4825 testes passando.
+- Vitest de `src/lib/escalas`, `src/components/escalas` e `src/app/api/escalas`: 301 arquivos, 4837 testes passando (após a terceira leva).
 - Não foram executados nesta sessão: `npm run quality` completo, E2E isolado, build e deploy.
 
 ## Segunda leva (mesmo PR)
@@ -20,6 +20,12 @@ Data: 16/12/2026. Escopo: continuação do PR #91, sem mexer nele.
 - **Frente 10, erros de API.** `escalaFailure` acrescenta “Onde corrigir: …” (e o próximo passo para pedidos vencidos, sem permissão ou pausados) à mensagem de todo `EscalaError`, sem mudar código nem status. O teste `error-guidance.test.ts` lê o código-fonte e falha se um código lançado (hoje 302) ficar sem área.
 - **Ficha única da pessoa.** Cada pessoa da lista da equipe ganha a seção “Ficha da pessoa” com dados, horários (inclusive manuais), folgas, autorizações do administrador e afastamentos. É consulta: a edição continua nos botões ao lado.
 - **FPRE113.** Código salvo continua imutável; o conflito agora explica que o código não é alterado e que a revisão é do administrador.
+
+## Terceira leva: cargo, setor e transferência (mesmo PR)
+
+- **FPRE113.** Não reconhece transferência de filial, mudança de cargo nem de setor: lê só código de jornada e marcações. Isso não muda.
+- **FPRE136.** O resumo do impacto passa a listar, por pessoa, “Mudaram de cargo ou setor” com o valor antigo e o novo, ao lado das transferências de filial. Vale a partir da importação, como já valia.
+- **Planilha XLSX.** Setor e Cargo (colunas A e D) são lidos e comparados com o cadastro pela matrícula; célula vazia, maiúsculas, acentos e espaços repetidos não contam. A prévia mostra “Cargo ou setor diferentes do cadastro” com antes e depois. Só o administrador atualiza, marcando a confirmação; sem marcar, a planilha é aplicada e o cadastro não muda. Em filial com Base Global o cargo e o setor são gravados na base e no rascunho na mesma transação (nova revisão da base, auditoria `IMPORT_WORKBOOK_IDENTITY` sem dados pessoais); em filial sem base, só no rascunho. Afastamentos existentes não são tocados e a transferência de filial continua só pelo FPRE136. Operador que forçar a confirmação recebe 403 (`ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY`).
 
 ## Não feito, e por quê
 
