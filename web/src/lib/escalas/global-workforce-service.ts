@@ -406,7 +406,7 @@ async function requireWorkforceImporter(tx: Prisma.TransactionClient, actor: Esc
 }
 
 /** Default last day for people the new file no longer lists: the final day of the month before the import. */
-export function lastDayOfPreviousMonth(now: Date) {
+function lastDayOfPreviousMonth(now: Date) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
 }
 
