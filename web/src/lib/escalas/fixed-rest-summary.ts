@@ -10,8 +10,8 @@ export type FixedRestPerson = {
   registration: string; name: string; role: string; sector: string;
   days: string[]; holidayStanding: boolean; holidayRestDays: number;
 };
-export type FixedRestChange = FixedRestPerson & { previousDays: string[]; previousHolidayStanding: boolean; previousHolidayRestDays: number };
-export type FixedRestGroup = { name: string; people: number; holiday: number };
+type FixedRestChange = FixedRestPerson & { previousDays: string[]; previousHolidayStanding: boolean; previousHolidayRestDays: number };
+type FixedRestGroup = { name: string; people: number; holiday: number };
 export type FixedRestSummary = {
   people: number; holidayPeople: number; byRole: FixedRestGroup[]; bySector: FixedRestGroup[];
 };
