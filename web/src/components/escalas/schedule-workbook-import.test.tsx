@@ -223,6 +223,33 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(commands).toHaveLength(4);
   });
 
+  it("aplica o motivo a todos os afastamentos novos e já sugere a volta no dia seguinte ao último AF", async () => {
+    const onApplied = vi.fn(() => true);
+    const commands: { action: string; absenceConfirmations?: unknown[] }[] = [];
+    const preview = { previewId: "batch", people: 2, restChanges: 0, clockChanges: 0, preserved: 0,
+      fixed: [], newShifts: [], dateRanges: [{ from: "2026-12-29", to: "2026-12-31" }], ...warnings() };
+    vi.stubGlobal("fetch", vi.fn(async (_endpoint: string, request: RequestInit) => {
+      const command = JSON.parse(String((request.body as FormData).get("command")));
+      commands.push(command);
+      if (!command.absenceConfirmations) return Response.json({ ...challenge(), absenceRequests: [
+        { line: 12, startDate: "2026-12-29", lastMarkedDate: "2026-12-31", name: "Pessoa A", registration: "0007" },
+        { line: 13, startDate: "2026-12-30", lastMarkedDate: "2027-01-02", name: "Pessoa B", registration: "0008" }] });
+      return Response.json({ preview });
+    }));
+    render(onApplied);
+    selectFile("planilha.xlsx");
+    render(onApplied);
+    await advancePreview();
+    expect(render(onApplied)).toContain("Motivo para todos os afastamentos");
+    fill("absence-batch-reason", "MEDICAL_CERTIFICATE");
+    render(onApplied);
+    await advancePreview();
+    expect(commands.at(-1)).toMatchObject({ action: "PREVIEW", absenceConfirmations: [
+      { line: 12, startDate: "2026-12-29", returnDate: "2027-01-01", reason: "MEDICAL_CERTIFICATE" },
+      { line: 13, startDate: "2026-12-30", returnDate: "2027-01-03", reason: "MEDICAL_CERTIFICATE" },
+    ] });
+  });
+
   it("limpa os afastamentos pendentes ao selecionar outra planilha", async () => {
     const onApplied = vi.fn(() => true);
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(challenge())));

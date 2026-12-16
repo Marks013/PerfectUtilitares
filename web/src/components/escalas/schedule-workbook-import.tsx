@@ -301,6 +301,22 @@ function WorkbookAbsenceReview({ requests, drafts, disabled, reviewed, onChange 
         ? "Os dados conferidos serão salvos ao aplicar. Se mudar algum campo, confira a planilha novamente."
         : "Preencha o motivo e a previsão de retorno de cada afastamento. A prévia será atualizada quando os dados estiverem completos."}</p>
     </div>
+    {requests.length > 1 && <Field label="Motivo para todos os afastamentos" hint="Preenche o motivo de todos e, onde ainda estiver vazio, a volta no dia seguinte ao último AF. Você pode ajustar cada pessoa abaixo.">{(fieldId, accessibility) =>
+      <select id={fieldId} {...accessibility} name="absence-batch-reason" className={controlClass} disabled={disabled}
+        value={requests.every(item => (drafts[absenceKey(item)] ?? absenceDefaults(item)).reason === (drafts[absenceKey(requests[0])] ?? absenceDefaults(requests[0])).reason)
+          ? (drafts[absenceKey(requests[0])] ?? absenceDefaults(requests[0])).reason : ""}
+        onChange={event => {
+          const reason = event.target.value as AbsenceDraft["reason"];
+          if (!reason) return;
+          for (const item of requests) {
+            const current = drafts[absenceKey(item)] ?? absenceDefaults(item);
+            onChange(item, { reason, ...(current.returnMode ? {} : { returnMode: "DATED" as const, returnDate: addDays(item.lastMarkedDate, 1) }) });
+          }
+        }}>
+        <option value="">Selecione o motivo</option><option value="VACATION">Férias</option><option value="ABSENCE">Falta</option>
+        <option value="MEDICAL_CERTIFICATE">Atestado</option>
+      </select>}
+    </Field>}
     <ul className={styles.workbookIssues}>
       {requests.map(item => {
         const draft = drafts[absenceKey(item)] ?? absenceDefaults(item);
