@@ -200,9 +200,9 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.find).not.toHaveBeenCalled();
     await expect(editEscalaWorkforce(admin, { ...createClock, expectedRevision: 2 })).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_STALE" });
     await expect(editEscalaWorkforce(admin, { ...createClock, markings: ["09:00", "13:00", "13:30", "17:30"] }))
-      .rejects.toMatchObject({ code: "TURNO_MEAL_MINIMUM" });
+      .rejects.toMatchObject({ code: "TURNO_MEAL_MINIMUM", message: expect.stringContaining("09:00 13:00 13:30 17:30") });
     await expect(editEscalaWorkforce(admin, { ...createClock, markings: ["07:59", "13:00", "14:00", "17:00"] }))
-      .rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT" });
+      .rejects.toMatchObject({ code: "TURNO_WORK_BLOCK_LIMIT", message: expect.stringContaining("07:59 13:00 14:00 17:00") });
     expect(db.update).not.toHaveBeenCalled();
     expect(db.catalogFind).not.toHaveBeenCalled();
   });
