@@ -47,7 +47,7 @@ export function UnimedCalculationFeedback({
       className="scroll-mt-24 rounded-xl border-2 border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-4 text-sm text-[color:var(--app-fg)] focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--app-coral)]"
     >
       <p className="flex items-center gap-2 font-black">
-        <AlertCircle className="size-5 shrink-0 text-[color:var(--app-coral)]" aria-hidden="true" />
+        <AlertCircle className="size-5 shrink-0 text-[color:var(--app-danger-text)]" aria-hidden="true" />
         Não foi possível concluir
       </p>
       {message ? <p className="mt-2 font-semibold">{message}</p> : null}

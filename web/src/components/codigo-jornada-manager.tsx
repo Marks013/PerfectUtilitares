@@ -425,7 +425,7 @@ export function CodigoJornadaManager({
                               type="button"
                               onClick={() => deleteMutation.mutate(codigo)}
                               disabled={deleteMutation.isPending}
-                              className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger app-hover-danger disabled:opacity-50"
                             >
                               <Trash2 className="size-4" aria-hidden="true" />
                               Excluir

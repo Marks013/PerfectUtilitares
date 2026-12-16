@@ -300,10 +300,10 @@ a.pdf-tool-item:hover {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--app-border);
-  border-radius: 7px;
+  border-radius: var(--app-control-radius);
   color: var(--app-fg);
   background: var(--app-surface);
-  font-weight: 650;
+  font-weight: var(--app-control-weight);
   font-size: 0.875rem;
 }
 

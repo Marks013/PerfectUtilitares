@@ -4,6 +4,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { operationalDates } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels, type EscalaWorkspace } from "@/lib/escalas/types";
 import { absencePeriods } from "./absence-import";
+import { AbsenceDateFields } from "./absence-date-fields";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import type { AbsenceCommand } from "./workspace-team-actions";
@@ -97,12 +98,10 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
               {people.map(entry => <option key={entry.id} value={entry.id}>{entry.name} · {entry.registration}</option>)}
             </select>}
           </Field>
-          <Field label="Início do afastamento" error={submitted && (!startDate || Boolean(first && startDate < first || last && startDate > last)) ? "Escolha uma data no período ativo deste planejamento." : undefined}>
-            {(id) => <input id={id} type="date" required min={first} max={last} value={startDate} className={controlClass} disabled={disabled || !canAdd || Boolean(confirmation)} onChange={event => setStart(event.target.value)} />}
-          </Field>
-          <Field label="Fim do afastamento" error={submitted && (!endDate || endDate < startDate || Boolean(last && endDate > last)) ? "Informe uma data igual ou posterior ao início, dentro do período." : undefined}>
-            {(id) => <input id={id} type="date" required min={startDate || first} max={last} value={endDate} className={controlClass} disabled={disabled || !canAdd || Boolean(confirmation)} onChange={event => setEnd(event.target.value)} />}
-          </Field>
+          <AbsenceDateFields start={startDate} end={endDate} onStart={setStart} onEnd={setEnd} disabled={disabled || !canAdd || Boolean(confirmation)}
+            startMin={first} startMax={last} endMin={startDate || first} endMax={last}
+            startError={submitted && (!startDate || Boolean(first && startDate < first || last && startDate > last)) ? "Escolha uma data no período ativo deste planejamento." : undefined}
+            endError={submitted && (!endDate || endDate < startDate || Boolean(last && endDate > last)) ? "Informe uma data igual ou posterior ao início, dentro do período." : undefined} />
         </div>
         {person && !canAdd && <p className={styles.muted}>Este colaborador não tem dias ativos no período selecionado.</p>}
         <div className={styles.actions}>
@@ -133,7 +132,7 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
         <p id={confirmationDescription} className="my-4 text-sm">{confirmation && <><strong>{people.find(entry => entry.id === confirmation.employeeId)?.name}</strong><br />{displayDate(confirmation.startDate)} a {displayDate(confirmation.endDate)}.<br />Para preencher os dias liberados, gere uma proposta em Só folgas ou Folgas e horários.</>}</p>
         <div className={styles.actions}>
           <button type="button" className={buttonClass} disabled={removing} onClick={() => dialog.current?.close()}>Manter afastamento</button>
-          <button type="button" className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-coral)]`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>
+          <button type="button" className={`${buttonClass} border-[color:var(--app-coral)] text-[color:var(--app-danger-text)]`} disabled={disabled || removing || !confirmation} onClick={() => void remove()}>Confirmar exclusão</button>
         </div>
       </dialog>
     </div>

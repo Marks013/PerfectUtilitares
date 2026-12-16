@@ -76,11 +76,11 @@
   gap: 0.4rem;
   min-height: 2.75rem;
   border: 1px solid var(--app-border-strong);
-  border-radius: 0.55rem;
+  border-radius: var(--app-control-radius);
   background: var(--app-surface);
   padding: 0.45rem 0.75rem;
   font-size: 0.875rem;
-  font-weight: 650;
+  font-weight: var(--app-control-weight);
 }
 
 .button.primary {

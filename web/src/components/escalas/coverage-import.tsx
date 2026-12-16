@@ -311,7 +311,7 @@ export function Coverage({
             </div>
           </fieldset>
           {error && (
-            <p role="alert" className="text-sm text-[color:var(--app-coral)]">
+            <p role="alert" className="text-sm text-[color:var(--app-danger-text)]">
               {error}
             </p>
           )}

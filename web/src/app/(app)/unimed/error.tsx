@@ -12,7 +12,7 @@ export default function UnimedError({
     <div className="grid min-h-[28rem] place-items-center px-4">
       <section className="w-full max-w-lg rounded-(--app-radius-lg) border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] p-6 text-center shadow-[var(--app-shadow)]">
         <AlertTriangle
-          className="mx-auto size-9 text-[color:var(--app-coral)]"
+          className="mx-auto size-9 text-[color:var(--app-danger-text)]"
           aria-hidden="true"
         />
         <h1 className="mt-4 text-xl font-black text-[color:var(--app-fg)]">

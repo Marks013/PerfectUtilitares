@@ -76,7 +76,7 @@ export function VacationReportDownload(report: VacationReportContext) {
   const disabled = Boolean(report.blockedReason) || exporting;
 
   return <section className={`${panelClass} ${styles.stackSmall}`} aria-labelledby={heading}>
-    <h3 id={heading} className={styles.sectionTitle}>Possíveis datas para iniciar férias</h3>
+    <h4 id={heading} className={styles.sectionTitle}>Possíveis datas para iniciar férias</h4>
     <p className={styles.muted}>O PDF lista datas sugeridas e resume restrições e pendências por colaborador e setor, na revisão salva {report.workspace.revision}. A consulta não avalia a cobertura da equipe.</p>
     <div className={styles.inlineActions}>
       <button type="button" className={primaryClass} disabled={disabled} onClick={() => { if (!disabled) void download(); }}>

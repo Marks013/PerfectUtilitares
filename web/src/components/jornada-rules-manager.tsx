@@ -414,7 +414,7 @@ export function JornadaRulesManager({
                       type="button"
                       onClick={() => deactivateMutation.mutate(rule)}
                       disabled={!canManage || !rule.active || deactivateMutation.isPending}
-                      className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger app-hover-danger disabled:opacity-50"
                     >
                       <Power className="size-4" aria-hidden="true" />
                       Inativar

@@ -26,13 +26,12 @@ async function upload(page: Page, buffer: Buffer, name = "documento.pdf") {
 }
 
 async function clearWorkspace(page: Page, accept: boolean) {
-  const dialogPromise = page.waitForEvent("dialog");
-  const clickPromise = page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
-  const dialog = await dialogPromise;
-  expect(dialog.message()).toContain("sairão desta tela");
-  if (accept) await dialog.accept();
-  else await dialog.dismiss();
-  await clickPromise;
+  await page.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("sairão desta tela");
+  if (accept) await dialog.getByRole("button", { name: "Limpar trabalho", exact: true }).click();
+  else await dialog.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }
 
 test("reverses every page, supports undo and downloads the previewed order", async ({ page }) => {

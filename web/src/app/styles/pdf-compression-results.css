@@ -12,16 +12,16 @@
 .pdf-compress-files .pdf-primary-button {
   display: inline-flex;
   flex: 0 0 auto;
-  min-height: 2.45rem;
+  min-height: var(--app-control-height);
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  border-radius: 7px;
-  background: var(--app-action-green);
+  border-radius: var(--app-control-radius);
+  background: var(--app-action-blue);
   padding: 0 0.85rem;
   color: var(--app-action-text);
-  font-size: 0.76rem;
-  font-weight: 800;
+  font-size: 0.875rem;
+  font-weight: var(--app-control-weight);
 }
 
 .pdf-compress-files .pdf-primary-button:disabled {
@@ -145,16 +145,16 @@
 
 .pdf-image-actions .pdf-primary-button {
   display: inline-flex;
-  min-height: 2.45rem;
+  min-height: var(--app-control-height);
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  border-radius: 7px;
-  background: var(--app-action-green);
+  border-radius: var(--app-control-radius);
+  background: var(--app-action-blue);
   padding: 0 0.85rem;
   color: var(--app-action-text);
-  font-size: 0.76rem;
-  font-weight: 800;
+  font-size: 0.875rem;
+  font-weight: var(--app-control-weight);
 }
 
 .pdf-image-grid {

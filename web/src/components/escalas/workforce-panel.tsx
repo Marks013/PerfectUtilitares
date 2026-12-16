@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
+import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
 import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
@@ -347,12 +348,10 @@ function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
   return <form className={styles.stackSmall} onSubmit={submit}>
     <h3 className={styles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
     <div className={styles.formGrid}>
-      <Field label="Início do afastamento">{id => <input id={id} className={controlClass} required type="date" value={start} onChange={event => setStart(event.target.value)} disabled={disabled} />}</Field>
-      {!open && <Field label="Último dia de afastamento" error={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined}>
-        {id => <input id={id} className={controlClass} required min={start || undefined} type="date" value={end} onChange={event => setEnd(event.target.value)} disabled={disabled} />}
-      </Field>}
+      <AbsenceDateFields start={start} end={end} onStart={setStart} onEnd={setEnd} disabled={disabled} endState={open ? "hidden" : "enabled"}
+        endMin={start || undefined} endError={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined} />
     </div>
-    <Check label="Sem data de retorno" checked={open} onChange={setOpen} disabled={disabled} />
+    <Check label={ABSENCE_OPEN_ENDED_LABEL} checked={open} onChange={setOpen} disabled={disabled} />
     <div className={styles.actions}>
       <button type="submit" className={primaryClass} disabled={disabled || !start || !open && (!end || wrongEnd)}>Salvar afastamento</button>
       {absence && <button type="button" className={buttonClass} disabled={disabled} onClick={onCancel}>Cancelar edição</button>}
