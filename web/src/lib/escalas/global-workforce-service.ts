@@ -32,6 +32,7 @@ import { clockMinutes, markingKey, markingsFromShift } from "./shift-catalog/dom
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaShift } from "./types";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
+import { partialFileBranches } from "./global-workforce-coverage";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
@@ -648,6 +649,9 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
       activeFrom: person.employee.activeFrom, suggestedLastDay: suggestedLastDay < person.employee.activeFrom ? person.employee.activeFrom : suggestedLastDay }];
   }).sort((a, b) => a.branchCode.localeCompare(b.branchCode) || a.name.localeCompare(b.name));
   const requiresRemovalConfirmation = impactByBranch.some(branch => branch.removed > 0 || branch.transferredOut > 0);
+  const listedBefore = new Map<string, number>();
+  for (const person of before.values()) if (person.listed !== false) listedBefore.set(person.branchCode, (listedBefore.get(person.branchCode) ?? 0) + 1);
+  const partialBranches = partialFileBranches(new Map(impactByBranch.map(branch => [branch.branchCode, branch.removed])), listedBefore);
   const fileHash = createHash("sha256").update(file).digest("hex");
   const impactHash = createHash("sha256").update(JSON.stringify([
     tenantId, current.revision, expectedCompany, fileHash, canApply, impactByBranch, next, journeyCodes,
@@ -657,7 +661,7 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
     ...(missingJourneyCodes.length ? { missingJourneyCodes } : {}),
     ...(creatableJourneyCodes.length ? { creatableJourneyCodes } : {}),
     canApply, rowCount, changed: next !== current.snapshot, impactByBranch, requiresRemovalConfirmation,
-    ...(removedPeople.length ? { removedPeople } : {}) } };
+    ...(removedPeople.length ? { removedPeople } : {}), ...(partialBranches.length ? { partialFileBranches: partialBranches } : {}) } };
 }
 
 export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unknown, file: Buffer) {

@@ -1,6 +1,7 @@
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation, WeeklyHours } from "@/lib/escalas/types";
 import { CCT_FROM, CCT_UNTIL, effectiveWeeklyMinutes, isMixed42LongShift, legalWeeklyHours, SUPERMARKET_CCT, usesMixed42Week } from "@/lib/escalas/labor-rules";
 import { planningWeeklyHours } from "@/lib/escalas/preparation";
+import { withoutLocalClockChoices } from "@/lib/escalas/hours-reference";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { monthBounds, planningWeekDates } from "@/lib/escalas/dates";
 import { storeClosingMinutes } from "@/lib/escalas/store-hours";
@@ -217,8 +218,11 @@ export function scenarioDefinitionChanged(previous: EscalaInput, next: EscalaInp
   if (storeClosingMinutes(previous) !== storeClosingMinutes(next)) return true;
   if (previous.defaultWeeklyHours !== next.defaultWeeklyHours || previous.startDate !== next.startDate || previous.endDate !== next.endDate) return true;
   if ((previous.generationMode ?? "DAYS_AND_HOURS") !== (next.generationMode ?? "DAYS_AND_HOURS")) return true;
-  return confirmedCoverageChanged(previous, next)
-    || (["employees", "shifts", "policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
+  if (confirmedCoverageChanged(previous, next)) return true;
+  // A single person's manual clock is a local adjustment: it never makes the generated scenario obsolete.
+  const before = withoutLocalClockChoices(previous), after = withoutLocalClockChoices(next);
+  return (["employees", "shifts"] as const).some(key => previous[key] !== next[key] && JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    || (["policy", "movementPriorities"] as const).some(key => previous[key] !== next[key] && JSON.stringify(previous[key]) !== JSON.stringify(next[key]));
 }
 
 export function hasOutdatedResults(input: EscalaInput, validation: EscalaValidation | null): boolean {

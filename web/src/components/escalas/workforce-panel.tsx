@@ -609,6 +609,10 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
+      {Boolean(currentReview?.preview.partialFileBranches?.length) && <p role="alert">
+        Atenção: o arquivo parece trazer só parte {currentReview?.preview.partialFileBranches?.length === 1 ? "da filial" : "das filiais"}{" "}
+        {currentReview?.preview.partialFileBranches?.map(branch => `${branch.branchCode} (${branch.removed} de ${branch.listedBefore} pessoas ficariam de fora)`).join("; ")}.
+        Confira se o FPRE136 foi exportado com todos os setores antes de confirmar as saídas.</p>}
       {requiresRemovals && Boolean(currentReview?.preview.removedPeople?.length) && <div className={styles.stackSmall}>
         <p>Estas pessoas não estão no arquivo novo. Elas serão desligadas e saem das próximas escalas; o histórico é mantido. Ajuste o último dia de cada uma, se precisar.</p>
         <ul>{currentReview?.preview.removedPeople?.map(person => <li key={`${person.branchCode}:${person.registration}`}>

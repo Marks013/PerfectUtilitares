@@ -13,8 +13,42 @@ import { validateJourney, workJourney } from "./validation-time";
 import { manualShiftAt, manualShiftIssues } from "./shift-catalog/manual-override";
 import { matchesImportedClockAlias, savedReducedClocks } from "./generation-references";
 import { hasPreparedReducedClock } from "./reduced-clock";
+/** Person fields that never define a scenario: labels, published context and local clock choices. */
+const SCENARIO_IGNORED_EMPLOYEE_KEYS = ["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate",
+  "planningExclusionReason", "holidayRestStanding"] as const;
+/** Local clock choices of one person, kept out of the scenario so editing a single clock stays a local adjustment. */
+const LOCAL_CLOCK_EMPLOYEE_KEYS = ["manualShiftOverrides", "manualShiftBaseIds"] as const;
+
+/** Clocks created only by a person's manual choice; the person's reference clocks stay part of the scenario. */
+function localOnlyShiftIds(input: Pick<EscalaInput, "employees">): Set<string> {
+  const reference = new Set(input.employees.flatMap(person => [...person.shiftIds, ...(person.originalShiftIds ?? []),
+    ...(person.manualShiftBaseIds ?? []), ...(person.fixedImportedShiftId ? [person.fixedImportedShiftId] : [])]));
+  return new Set(input.employees.flatMap(person => (person.manualShiftOverrides ?? []).map(choice => choice.shiftId)).filter(id => !reference.has(id)));
+}
+
+/** Employees and clocks as the scenario sees them; `localClocks` keeps the older view that counted manual hours. */
+function scenarioIdentity(input: Pick<EscalaInput, "employees" | "shifts">, localClocks = false) {
+  const ignored: readonly string[] = localClocks ? SCENARIO_IGNORED_EMPLOYEE_KEYS : [...SCENARIO_IGNORED_EMPLOYEE_KEYS, ...LOCAL_CLOCK_EMPLOYEE_KEYS];
+  const hidden = localClocks ? new Set<string>() : localOnlyShiftIds(input);
+  return {
+    employees: input.employees.map(person => Object.fromEntries(Object.entries(person).filter(([key]) => !ignored.includes(key))))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
+    shifts: input.shifts.filter(shift => !hidden.has(shift.id)).map(shift => ({ id: shift.id, segments: shift.segments })).sort((a, b) => a.id.localeCompare(b.id)),
+  };
+}
+
+/** Team and clocks with a person's local clock choices set aside; every other edit still counts. */
+export function withoutLocalClockChoices(input: Pick<EscalaInput, "employees" | "shifts">) {
+  const ignored: readonly string[] = [...LOCAL_CLOCK_EMPLOYEE_KEYS, "manualShiftByDate", "originalShiftIds"];
+  const hidden = localOnlyShiftIds(input);
+  return {
+    employees: input.employees.map(person => Object.fromEntries(Object.entries(person).filter(([key]) => !ignored.includes(key)))),
+    shifts: input.shifts.filter(shift => !hidden.has(shift.id)),
+  };
+}
+
 /** Stable calculation inputs only: display labels and trusted published context do not invalidate proposals. */
-function scenarioFingerprint(input: EscalaInput): string {
+function scenarioFingerprint(input: EscalaInput, localClocks = false): string {
   const policy = Object.fromEntries(Object.entries(input.policy).filter(([key]) => !["source", "reviewedBy", "reviewed"].includes(key)));
   const scenario = {
     mode: input.generationMode ?? "DAYS_AND_HOURS", hours: input.defaultWeeklyHours,
@@ -27,10 +61,7 @@ function scenarioFingerprint(input: EscalaInput): string {
     closing: storeClosingMinutes(input), policy,
     mixed42Sectors: input.defaultWeeklyHours === 42 ? [...(input.mixed42Sectors ?? [])].sort() : [],
     movementPriorities: input.movementPriorities,
-    employees: input.employees.map(person => Object.fromEntries(Object.entries(person).filter(([key]) =>
-      !["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate", "planningExclusionReason", "holidayRestStanding"].includes(key))))
-      .sort((a, b) => String(a.id).localeCompare(String(b.id))),
-    shifts: input.shifts.map(shift => ({ id: shift.id, segments: shift.segments })).sort((a, b) => a.id.localeCompare(b.id)),
+    ...scenarioIdentity(input, localClocks),
     demands: input.demands.filter(demand => !demand.estimated).map(demand =>
       Object.fromEntries(Object.entries(demand).filter(([key]) => key !== "id"))),
   };
@@ -53,7 +84,10 @@ export function generationScenarioBasis(input: EscalaInput): string {
 export function matchesGenerationScenarioBasis(input: EscalaInput): boolean {
   const operational = operationalEscalaInput(input);
   return input.generationBasis === scenarioFingerprint(operational)
-    || operational !== input && input.generationBasis === scenarioFingerprint(input);
+    || operational !== input && input.generationBasis === scenarioFingerprint(input)
+    // Proposals prepared before manual clocks became local adjustments keep their older basis.
+    || input.generationBasis === scenarioFingerprint(operational, true)
+    || operational !== input && input.generationBasis === scenarioFingerprint(input, true);
 }
 
 /** HOURS_ONLY can change only the clock of an unlocked WORK cell, never its existence or classification. */

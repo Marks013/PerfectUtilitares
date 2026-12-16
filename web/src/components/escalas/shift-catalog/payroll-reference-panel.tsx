@@ -102,6 +102,7 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
     {review && <section aria-label="Prévia da cópia dos códigos">
       <p role="status">Para copiar: {review.result.additions.length}. Já salvos: {review.result.existing}. Pendências: {review.result.rejected.length}.</p>
       {review.result.confirmedEscalaCodes && <p>Códigos de Escalas confirmados na folha: {review.result.confirmedEscalaCodes.length}.</p>}
+      {review.request.fpre113 && review.result.rejected.length > 0 && <p>As linhas com pendência ficam de fora; as demais serão registradas.</p>}
       {review.result.cutoverPaused && <p>A troca do catálogo está em conferência. Copiar códigos não libera automaticamente as exportações.</p>}
       {links > 0 && <p>{links} {links === 1 ? "código será usado" : "códigos serão usados"} só no TXT de vínculos. Os mesmos horários já têm turno em Escalas.</p>}
       {review.result.additions.length > 0 && <details className={styles.disclosure}>
@@ -119,7 +120,8 @@ export function PayrollReferencePanel({ disabled, task, onChanged }: {
           onClick={() => setLimits(old => ({ ...old, rejected: old.rejected + shown }))}>Mostrar mais pendências</button>}
       </details>}
       <button type="button" className={primaryClass} disabled={blocked || (review.request.fpre113
-        ? review.result.rejected.length > 0 : review.result.additions.length === 0)} onClick={() => void apply()}>
+        ? review.result.rejected.length > 0 && review.result.additions.length + (review.result.confirmedEscalaCodes?.length ?? 0) === 0
+        : review.result.additions.length === 0)} onClick={() => void apply()}>
         {review.request.fpre113 ? "Registrar FPRE113 conferido" : `Copiar ${review.result.additions.length} códigos conferidos`}
       </button>
     </section>}

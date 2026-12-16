@@ -68,6 +68,9 @@ const previewSchema = z.object({
       transferredOut: revision, replacedAbsences: revision,
     })).optional(),
     requiresRemovalConfirmation: z.boolean().optional(),
+    partialFileBranches: z.array(z.object({
+      branchCode: z.string().min(1), removed: revision, listedBefore: revision,
+    })).optional(),
     removedPeople: z.array(z.object({
       branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(), activeFrom: z.string(), suggestedLastDay: z.string(),
     })).optional(),
