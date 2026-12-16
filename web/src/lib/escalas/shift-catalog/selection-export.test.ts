@@ -319,7 +319,8 @@ describe("exact shift selections and HTTP files", () => {
     expect(response.status).toBe(201);
     const manifest = confirmManifest(await response.json(), command);
     expect(manifest).toMatchObject({ rows: [{ employeeId: "e2", code: 1500 }],
-      omissions: [{ employeeId: "e1", reason: "ABSENT" }, { employeeId: "e3", reason: "ABSENT" }], blockers: [], catalogPreparation: true });
+      omissions: [{ employeeId: "e1", reason: "ABSENT", name: "Ana", role: "Atendente", branchCode: "01" },
+        { employeeId: "e3", reason: "ABSENT", name: "Carla", role: "Atendente", branchCode: "01" }], blockers: [], catalogPreparation: true });
     const finalize = (acceptOmissions: boolean) => POST(http({ action: "FINALIZE_CODES", manifestId: manifest.manifestId, acceptOmissions, confirm: true }));
     const refused = await finalize(false);
     expect(refused.status).toBe(409);

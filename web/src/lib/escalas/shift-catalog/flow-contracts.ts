@@ -59,6 +59,7 @@ export function compileTurnoFlowFilters(filters: TurnoFlowFilters) {
 }
 export type TurnoSelectionOmission = TurnoFlowPersonKey & {
   registration: string;
+  name?: string; role?: string; branchCode?: string;
   reason: TurnoExportOmissionDto["reason"] | "REGISTRATION_MISSING" | "STALE_REFERENCE" | "AMBIGUOUS_REFERENCE"
     | "PAYROLL_BASELINE_UNAVAILABLE" | "PAYROLL_BASELINE_CONFLICT";
 };
