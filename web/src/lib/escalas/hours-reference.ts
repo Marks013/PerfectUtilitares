@@ -28,7 +28,7 @@ function scenarioFingerprint(input: EscalaInput): string {
     mixed42Sectors: input.defaultWeeklyHours === 42 ? [...(input.mixed42Sectors ?? [])].sort() : [],
     movementPriorities: input.movementPriorities,
     employees: input.employees.map(person => Object.fromEntries(Object.entries(person).filter(([key]) =>
-      !["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate", "planningExclusionReason"].includes(key))))
+      !["name", "planningHistory", "planningFuture", "fixedImportedShiftId", "originalShiftIds", "manualShiftByDate", "planningExclusionReason", "holidayRestStanding"].includes(key))))
       .sort((a, b) => String(a.id).localeCompare(String(b.id))),
     shifts: input.shifts.map(shift => ({ id: shift.id, segments: shift.segments })).sort((a, b) => a.id.localeCompare(b.id)),
     demands: input.demands.filter(demand => !demand.estimated).map(demand =>

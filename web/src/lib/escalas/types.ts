@@ -79,6 +79,8 @@ export type EscalaEmployee = {
   offPattern: "ANY" | "CONSECUTIVE" | "PREFER_CONSECUTIVE";
   maxConsecutiveSundays: 1 | 2;
   allowTwoConsecutiveSundays?: boolean;
+  /** Administrator's standing decision: closed holidays of this person are confirmed as rest until it is turned off. */
+  holidayRestStanding?: boolean;
   /** Explicit legal classification, never inferred from names or the numeric cap. */
   sundayRestRule?: SundayRestRule;
   preferredOffDays: number[];

@@ -49,6 +49,9 @@ vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof im
 vi.mock("@/lib/escalas/service", () => ({ listEscalas: mocks.list, getEscala: mocks.get, getEscalaForRead: mocks.read, createEscala: mocks.create, createEscalaApproved: mocks.create, createEscalaMonth: mocks.create, upgradeEscalaCalendar: mocks.upgrade,
   addEscalaEmployee: mocks.addEmployee, removeEscalaEmployee: mocks.removeEmployee, changeEscalaAbsence: mocks.changeAbsence, rebaseEscalaApproval: vi.fn(), validateEscalaOperational: vi.fn(), saveEscala: mocks.save, generateEscala: mocks.generate, recheckEscalaGeneration: mocks.recheck, deleteEscala: mocks.remove, parseEscalaInput: (value: unknown) => value }));
 
+const standingRest = vi.hoisted(() => ({ set: vi.fn() }));
+vi.mock("@/lib/escalas/holiday-rest-standing.server", () => ({ setStandingHolidayRest: standingRest.set }));
+
 const input = { branchCode: "2", branchName: "Filial 2", startDate: "2026-10-26", endDate: "2026-11-01" };
 const workspace = { id: "w1", revision: 1, status: "DRAFT", input, canEdit: true, canPublish: true };
 const command = (body: unknown, headers: HeadersInit = { origin: "http://localhost", "content-type": "application/json" }) => new Request("http://localhost/api/escalas", { method: "POST", headers, body: JSON.stringify(body) });
@@ -67,6 +70,16 @@ beforeEach(() => {
 });
 
 describe("/api/escalas", () => {
+  it("libera e retira a folga permanente em feriado pela ação própria, devolvendo as datas não confirmadas", async () => {
+    standingRest.set.mockResolvedValue({ workspace: { ...workspace, revision: 4 }, skippedDates: ["2026-12-25"] });
+    const saved = await POST(command({ action: "SET_STANDING_HOLIDAY_REST", id: "w1", expectedRevision: 1, employeeId: "one", enabled: true }));
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    expect(await saved.json()).toMatchObject({ workspace: { revision: 4 }, skippedDates: ["2026-12-25"] });
+    expect(standingRest.set).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "t1", admin: true }), "w1", 1, { employeeId: "one", enabled: true });
+    const invalid = await POST(command({ action: "SET_STANDING_HOLIDAY_REST", id: "w1", expectedRevision: 1, employeeId: "one" }));
+    expect(invalid.status).toBe(400);
+  });
+
   it("saves and audits only the authorized closed holiday of a single person", async () => {
     const real = await vi.importActual<typeof import("@/lib/escalas/service")>("@/lib/escalas/service");
     let value = newInput("18", "Filial sintética", "2026-12", 42);

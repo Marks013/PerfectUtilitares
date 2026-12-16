@@ -105,6 +105,7 @@ export const escalaEmployeeSchema = z.strictObject({
   offPattern: z.enum(["ANY", "CONSECUTIVE", "PREFER_CONSECUTIVE"]),
   maxConsecutiveSundays: z.union([z.literal(1), z.literal(2)]), preferredOffDays: days,
   allowTwoConsecutiveSundays: z.boolean().optional(),
+  holidayRestStanding: z.boolean().optional(),
   sundayRestRule: z.enum(["PROTECTIVE", "UNREVIEWED", "CLT_386", "COMMERCE"]).optional(),
   historyKnown: z.boolean(), history: z.array(assignment).max(56),
   planningHistory: z.array(assignment).max(56).optional(),
