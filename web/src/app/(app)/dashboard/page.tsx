@@ -8,7 +8,7 @@ import styles from "./dashboard.module.css";
 const publicTools = [
   { href: "/fotos", title: "Fotos 3×4", description: "Corte, ajuste e baixe retratos no formato 3×4.", icon: ImageIcon },
   { href: "/pdf", title: "Ferramentas PDF", description: "Organize páginas, comprima e converta documentos.", icon: FileText },
-  { href: "/jornada/validar", title: "Validador de Jornada", description: "Confira horários, intervalos e regras de jornada.", icon: Clock3 },
+  { href: "/jornada/validar", title: "Validar jornada", description: "Confira horários, intervalos e regras de jornada.", icon: Clock3 },
 ];
 
 export default async function DashboardPage() {

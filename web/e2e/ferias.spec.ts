@@ -94,7 +94,7 @@ test.describe("Ferias administrative UI with isolated mocked operations", () => 
     await expect(page.getByRole("button", { name: "Baixar planilha", exact: true })).toBeDisabled();
     expect(analyses).toBe(2);
     expect(exports).toBe(1);
-    await page.getByRole("button", { name: "Remover planilha", exact: true }).click();
+    await page.getByRole("button", { name: "Limpar dados", exact: true }).click();
     await expect(page.getByTestId("ferias-row-4")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Analisar planilha", exact: true })).toBeDisabled();
   });
