@@ -634,6 +634,20 @@ describe("serviço interno da base global de Escalas", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("lista por pessoa quem mudou de cargo ou setor, com o valor antigo e o novo", async () => {
+    // Pessoa A (0007) está cadastrada como Atendente no setor Caixa.
+    const rows = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
+      ["02.01 , FILIAL SINTÉTICA, DEPOSITO"], ["Horário:", "0026", "-", "Diurno"],
+      ["0007", "-", "Pessoa A", "Conferente", "08:00", "-", "12:00", "13:00", "-", "17:24"],
+      ["Sábado:", "08:00", "-", "12:00", "13:00", "-", "17:24"]];
+    const file = Buffer.from(rows.map(row => row.map(value => JSON.stringify(value)).join(",")).join("\r\n"));
+    db.catalogList.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }]);
+    const preview = await importEscalaWorkforce(admin, { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES" }, file);
+    if (!("preview" in preview) || !preview.preview) throw new Error("Prévia ausente");
+    expect((preview.preview as { roleSectorChanges?: unknown }).roleSectorChanges).toEqual([{ branchCode: "02", registration: "0007", name: "Pessoa A",
+      before: { sector: "Caixa", role: "Atendente" }, after: { sector: "DEPOSITO", role: "Conferente" } }]);
+  });
+
   it("reaproveita o sexo já salvo nos planejamentos da filial e só pede o que falta", async () => {
     const rows = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
       ["02.01 , FILIAL SINTÉTICA, CAIXA"], ["Horário:", "0026", "-", "Diurno"],

@@ -1,3 +1,4 @@
+import { messageWithGuidance } from "@/lib/escalas/error-guidance";
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/security";
 import { EscalaError } from "@/lib/escalas/access";
@@ -8,7 +9,7 @@ export function escalaJson(value: unknown, status = 200) {
 }
 
 export function escalaFailure(error: unknown) {
-  if (error instanceof EscalaError) return jsonError(error.status, error.code, error.message);
+  if (error instanceof EscalaError) return jsonError(error.status, error.code, messageWithGuidance(error.code, error.message));
   if (error instanceof EscalaSolverError && error.code === "SOLVER_BUSY") {
     const response = jsonError(429, error.code, error.message);
     response.headers.set("Retry-After", "3");

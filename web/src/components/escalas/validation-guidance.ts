@@ -1,9 +1,11 @@
 import type { EscalaIssue } from "@/lib/escalas/types";
+import { RULE_GUIDANCE } from "./validation-guidance-rules";
 
 export type ReviewTarget = "generate" | "rules" | "coverage" | "team" | "roster" | "intervals";
 type Guidance = { title: string; instruction: string; target?: ReviewTarget; action?: string };
 
 const GUIDANCE: Record<string, Guidance> = {
+  ...RULE_GUIDANCE,
   SATURDAY_REST_FORBIDDEN: { title: "Folga de sábado na sugestão automática", instruction: "A sugestão preserva as folgas de sábado já definidas como fixas ou bloqueadas. Para manter um sábado específico, marque e bloqueie essa folga na grade antes de gerar.", target: "generate", action: "Abrir Montar escala" },
   STORE_CLOSING_EXCEEDED: { title: "Saída depois do fechamento", instruction: "Confira a saída do turno e escolha um horário que termine até o fechamento da filial, mantendo a carga e o intervalo da jornada.", target: "roster", action: "Conferir o horário na escala" },
   CONSECUTIVE_REST_LIMIT: { title: "Mais de duas folgas comuns seguidas", instruction: "Redistribua uma das folgas comuns. Preserve o afastamento, o feriado fechado e os dias protegidos.", target: "roster", action: "Conferir as folgas" },

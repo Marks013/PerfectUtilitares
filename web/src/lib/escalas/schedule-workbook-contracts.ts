@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { FixedRestChanges } from "./fixed-rest-summary";
+import type { WorkbookIdentityChange } from "./schedule-workbook-identity";
 import { isDate } from "./dates";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { escalaAbsenceReasons } from "./types";
@@ -39,7 +40,7 @@ const replaceManualClockLines = z.array(workbookLine).max(250).optional();
 export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
   z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations, replaceManualClockLines }).strict(),
   z.object({ ...target, action: z.literal("APPLY"), previewId: z.string().regex(/^[a-f0-9]{64}$/),
-    confirmNewShifts: z.boolean(), absenceConfirmations, replaceManualClockLines }).strict(),
+    confirmNewShifts: z.boolean(), confirmIdentityChanges: z.boolean().optional(), absenceConfirmations, replaceManualClockLines }).strict(),
 ]);
 
 export type ScheduleWorkbookCommand = z.infer<typeof scheduleWorkbookCommandSchema>;
@@ -91,6 +92,8 @@ export type ScheduleWorkbookPreview = {
   /** Informational: changes to fixed weekday rest and holiday rest this file would make. Never blocks the import. */
   fixedRestChanges?: FixedRestChanges;
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
+  /** Cargo ou setor da planilha diferente do cadastro. Só o administrador confirma a atualização; sem confirmação o cadastro não muda. */
+  identityChanges?: { canConfirm: boolean; people: WorkbookIdentityChange[] };
   publicationIssues?: ScheduleWorkbookDiagnostics;
   markingWarnings?: ScheduleWorkbookDiagnostics;
   holidayRestWarnings?: ScheduleWorkbookDiagnostics;

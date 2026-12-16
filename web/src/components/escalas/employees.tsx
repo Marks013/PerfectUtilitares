@@ -20,6 +20,7 @@ import { ExcludedEmployees } from "./excluded-employees";
 import { EmployeeClockChoices } from "./employee-clock-choices";
 import { savedEmployeeClocks, SavedEmployeeClocks } from "./saved-employee-clocks";
 import { HistoryEditor } from "./employee-history-editor";
+import { PersonCard } from "./person-card";
 import { LeadershipFields } from "./leadership-fields";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import { displayDate, HOURS, newEmployee } from "./workspace-model";
@@ -611,6 +612,7 @@ export function Employees({
                 <SavedEmployeeClocks {...savedEmployeeClocks(employee, shiftsById)} />
                 <p className={styles.muted}>O horário salvo vale se houver trabalho na data.</p>
               </div>}
+              <PersonCard input={input} person={employee} />
             </div>
             <div className="flex flex-wrap gap-2">
               {openManagedEmployee && <button type="button" className={buttonClass} aria-controls="escala-workforce" disabled={!canManage} onClick={() => openManagedEmployee(employee)}>

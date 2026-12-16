@@ -53,8 +53,8 @@ import { applyFixedWeekendProfile, fixedWeekendEditIssue } from "./rest-configur
 import { refreshInformationalCoverage } from "./automatic-coverage";
 import { materializeFpre136References } from "./fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
-import { assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
-  verifyWorkbookWorkforceAbsences, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
+import { assertWorkbookAbsenceProjection, assertWorkbookLocalIdentity, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
+  verifyWorkbookWorkforceAbsences, withCurrentIdentity, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
 export { listEscalas } from "./workspace-list.server";
 
 function actorProvenance(actor: EscalaActor) {
@@ -365,10 +365,10 @@ const withoutEstimatedCoverage = (input: EscalaInput) => ({ ...input, coverageBa
   demands: input.demands.filter(demand => demand.estimated !== true) });
 type ScheduleWorkbookSave = {
   bind(tx: Prisma.TransactionClient, input: EscalaInput): Promise<EscalaInput>;
-  audit: { people: number; restChanges: number; clockChanges: number; holidayRestRemovals?: number; legacyPrefix?: { cleared: number; protected: number } };
+  audit: { people: number; restChanges: number; clockChanges: number; holidayRestRemovals?: number; identityChanges?: number; legacyPrefix?: { cleared: number; protected: number } };
   holidayRestRemovals?: readonly WorkbookHolidayRestRemoval[];
   workforceAbsences?: WorkbookWorkforceAbsenceIntent;
-  localAbsences?: readonly WorkbookAbsenceEvent[];
+  localAbsences?: readonly WorkbookAbsenceEvent[]; identity?: WorkbookWorkforceAbsenceIntent["identity"];
 };
 
 export async function saveEscala(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput, publish = false,
@@ -396,7 +396,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   if (managedWorkbook && workbook?.localAbsences?.length) throw new EscalaError(403, "ESCALA_WORKBOOK_FORBIDDEN", "Use a Base Global para todos os afastamentos desta planilha.");
   const localWorkbook = workbook?.localAbsences?.length
     ? prepareLocalWorkbookAbsences(current.input, workbook.localAbsences, operationalDates(input), actor.admin) : undefined;
-  if (workbook && !managedWorkbook) assertWorkbookAbsenceProjection(localWorkbook?.input ?? current.input, input);
+  if (workbook && !managedWorkbook) { assertWorkbookAbsenceProjection(localWorkbook?.input ?? current.input, input); assertWorkbookLocalIdentity(actor, current.input, input, workbook.identity); }
   if (!workbook && (input.scheduleWorkbookLegacyPrefixOmitted !== current.input.scheduleWorkbookLegacyPrefixOmitted
     || stableEscalaJson(input.scheduleWorkbookDates) !== stableEscalaJson(current.input.scheduleWorkbookDates))) {
     throw new EscalaError(409, "ESCALA_WORKBOOK_PERIOD", "Reabra o rascunho antes de editar os dias da planilha.");
@@ -555,7 +555,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
     }
     if (workbook) for (const capability of workbookCapabilities) await requireEscalaCapability(actor, capability, input.branchCode, tx);
     const projected = managedWorkbook ? await verifyWorkbookWorkforceAbsences(tx, actor, current, rawInput, managedWorkbook) : undefined;
-    const workforceInput = projected ? { ...rawInput, assignments: rawInput.assignments.filter(day => !projected.addedKeys.has(assignmentKey(day))) } : rawInput;
+    const workforceInput = projected ? { ...withCurrentIdentity(rawInput, current.input), assignments: rawInput.assignments.filter(day => !projected.addedKeys.has(assignmentKey(day))) } : rawInput;
     const workforce = await checkWorkforceWrite(tx, actor.tenantId, current, workforceInput, {
       legacyTeamWrite: Boolean(options.adminImport || options.serverEnrollment || removal), absenceCommand: options.manualAbsence,
       // Absence write checks use the stripped input, but scope must see the AF
