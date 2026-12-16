@@ -1,5 +1,6 @@
 import { Camera, Focus, FolderHeart, RefreshCw, Save, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { applyTemplate, templateData, templateWrite, type InvitationTemplate } from "@/lib/presence/invitation-template";
 import { presenceApi, type PresenceTheme } from "./presence-admin-model";
 import type { InvitationDraft } from "./presence-editor-model";
@@ -101,6 +102,7 @@ export function TemplateLibrary({ draft, change, pending }: Operation & {
   draft: InvitationDraft;
   change: (value: Partial<InvitationDraft>) => void;
 }) {
+  const { confirm, dialog } = useConfirm();
   const [models, setModels] = useState<InvitationTemplate[] | null>(null);
   const [selected, setSelected] = useState("");
   const [name, setName] = useState("");
@@ -119,8 +121,8 @@ export function TemplateLibrary({ draft, change, pending }: Operation & {
 
   async function work(action: "load" | "save" | "replace" | "delete") {
     if ((action === "replace" || action === "delete") && !active) return;
-    if (action === "delete" && !window.confirm("Excluir o modelo da empresa? Os convites já criados serão mantidos.")) return;
-    if (action === "replace" && !window.confirm("Substituir o modelo pelo convite em edição? Os demais eventos serão mantidos.")) return;
+    if (action === "delete" && !(await confirm("Excluir o modelo da empresa? Os convites já criados serão mantidos.", { title: "Excluir modelo?", confirmLabel: "Excluir modelo", danger: true }))) return;
+    if (action === "replace" && !(await confirm("Substituir o modelo pelo convite em edição? Os demais eventos serão mantidos.", { title: "Substituir modelo?", confirmLabel: "Substituir" }))) return;
     pending(true);
     setError("");
     setNote("");
@@ -160,6 +162,7 @@ export function TemplateLibrary({ draft, change, pending }: Operation & {
     <details className={styles.disclosure}
       onToggle={(event) => { if (event.currentTarget.open && !models && !error) void work("load"); }}>
       <summary><FolderHeart aria-hidden="true" />Meus modelos</summary>
+      {dialog}
       <div className={styles.panelBody}>
         <p className={styles.note}>A biblioteca é compartilhada com administradores da sua empresa. Datas, respostas, convidados e presentes ficam fora do modelo.</p>
         <div className={styles.row}>
@@ -171,8 +174,8 @@ export function TemplateLibrary({ draft, change, pending }: Operation & {
         </div>
         {active && (
           <div className={styles.row}>
-            <button type="button" onClick={() => {
-              if (active.content && !window.confirm("Substituir o visual, os textos, o endereço e o contato deste convite pelos dados do modelo?")) return;
+            <button type="button" onClick={async () => {
+              if (active.content && !(await confirm("Substituir o visual, os textos, o endereço e o contato deste convite pelos dados do modelo?", { title: "Aplicar modelo?", confirmLabel: "Aplicar modelo" }))) return;
               change(applyTemplate(draft.theme, active));
               setNote("Modelo aplicado à prévia. Salve o convite para confirmar.");
             }}>{active.content ? "Usar visual e textos" : "Aplicar visual"}</button>

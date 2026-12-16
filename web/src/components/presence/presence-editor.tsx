@@ -1,5 +1,6 @@
 import { Bell, Check, Eye, Maximize2, Monitor, Palette, PencilLine, RotateCcw, Save, Smartphone, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { slugifyPresence, type PresenceEventDetail } from "./presence-admin-model";
 import { InvitationCard, invitationDate } from "./invitation-card";
 import {
@@ -26,6 +27,7 @@ type Props = {
 };
 
 export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirty, onSave, onCancel }: Props) {
+  const { confirm, dialog } = useConfirm();
   const [customizing, setCustomizing] = useState(false);
   const busy = saving || customizing;
   const creating = !detail || duplicate;
@@ -97,6 +99,7 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
 
   return (
     <div className={styles.studio}>
+      {dialog}
       <form className={styles.controls} aria-label={creating ? "Novo evento" : "Editar convite"} onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset className={styles.tabs} aria-label="Personalização" disabled={busy}>
           {pages.map(({ key, label, icon: Icon }) => (
@@ -174,7 +177,7 @@ export function PresenceEditor({ detail, duplicate = false, busy: saving, onDirt
         <div className={styles.footer} data-editing={Boolean(edit) || creating}>
           {stale && <p role="alert">Os dados salvos mudaram durante a edição. Confira suas anotações e use “Recarregar” para abrir a versão atual.</p>}
           {issue && <p role="alert" ref={message} tabIndex={-1}>{issue}</p>}
-          {edit && <button type="button" className={styles.undo} disabled={busy} onClick={() => { if (window.confirm("Descartar suas alterações e voltar aos dados salvos?")) reset(); }}>
+          {edit && <button type="button" className={styles.undo} disabled={busy} onClick={async () => { if (await confirm("Descartar suas alterações e voltar aos dados salvos?", { title: "Descartar alterações?", confirmLabel: "Descartar", danger: true })) reset(); }}>
             <RotateCcw aria-hidden="true" />{stale ? "Recarregar" : "Desfazer"}
           </button>}
           {onCancel && <button type="button" disabled={busy} onClick={onCancel}>Cancelar</button>}

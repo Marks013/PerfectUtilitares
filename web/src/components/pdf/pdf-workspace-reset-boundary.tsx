@@ -2,6 +2,7 @@
 
 import { RotateCcw } from "lucide-react";
 import { Fragment, useCallback, useState, type ReactNode } from "react";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 
 export type PdfWorkspaceActivity = { hasWork: boolean; processing: boolean };
 export type PdfWorkspaceActivityReporter = (activity: PdfWorkspaceActivity) => void;
@@ -23,6 +24,7 @@ export function PdfWorkspaceResetBoundary({
 }: {
   children: ReactNode | PdfWorkspaceResetChild;
 }) {
+  const { confirm, dialog } = useConfirm();
   const [version, setVersion] = useState(0);
   const [activity, setActivity] = useState<PdfWorkspaceActivity>({
     hasWork: false,
@@ -33,11 +35,11 @@ export function PdfWorkspaceResetBoundary({
     setActivity(next);
   }, []);
 
-  function reset() {
+  async function reset() {
     const confirmation = controlled
       ? getPdfWorkspaceResetConfirmation(activity)
       : null;
-    if (confirmation && !window.confirm(confirmation)) return;
+    if (confirmation && !(await confirm(confirmation, { title: "Limpar o trabalho?", confirmLabel: "Limpar trabalho", danger: true }))) return;
     if (controlled && !activity.hasWork) {
       return;
     }
@@ -50,11 +52,12 @@ export function PdfWorkspaceResetBoundary({
 
   return (
     <>
+      {dialog}
       <div className="flex justify-end px-4 pt-4">
         <button
           type="button"
           className="pdf-secondary-button"
-          onClick={reset}
+          onClick={() => void reset()}
           disabled={controlled && !activity.hasWork}
         >
           <RotateCcw className="size-4" aria-hidden="true" />
