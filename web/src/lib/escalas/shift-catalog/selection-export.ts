@@ -294,7 +294,8 @@ async function selectionSnapshot(actor: EscalaActor, value: TurnoSelectionManife
     const person = byKey.get(key(omission));
     if (person) Object.assign(omission, { name: person.employee.name, role: person.employee.role, branchCode: person.branchCode });
   }
-  omissions.sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "pt-BR") || key(a).localeCompare(key(b)));
+  omissions.sort((a, b) => (a.branchCode ?? "").localeCompare(b.branchCode ?? "", "pt-BR", { numeric: true })
+    || (a.name ?? "").localeCompare(b.name ?? "", "pt-BR") || key(a).localeCompare(key(b)));
   const rows = request.mode === "CATALOG" ? catalogRows : employeeRows;
   const includedCodes = new Set(rows.map(row => row.code)).size;
   const localRows = employeeRows.filter(row => !row.fromValidator);

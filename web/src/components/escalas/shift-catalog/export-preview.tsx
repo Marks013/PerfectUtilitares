@@ -25,12 +25,6 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
   const names = new Map(flow.people.map(person => [person.key, person.name]));
   const validatorLinks = manifest.mode === "EMPLOYEES" ? manifest.rows.reduce((count, row) => count + Number(Boolean(row.fromValidator)), 0) : 0;
   const unchanged = manifest.mode === "EMPLOYEES" ? manifest.unchanged ?? [] : [];
-  const omissionsByReason = new Map<string, typeof manifest.omissions>();
-  for (const item of manifest.omissions) {
-    const items = omissionsByReason.get(item.reason);
-    if (items) items.push(item);
-    else omissionsByReason.set(item.reason, [item]);
-  }
   const hasLinks = hasTurnoFileLines(manifest, "VINCULOS");
   const linksBlocked = manifest.mode === "EMPLOYEES" && manifest.rows.length > 0 && !hasLinks;
   const formats: readonly TurnoExportFormat[] = manifest.formats;
@@ -90,9 +84,8 @@ export function ExportPreview({ flow, disabled, canDefine }: { flow: PreviewFlow
         {item.lastIssue?.status === "CHANGED" && " · O último lote indicava outro horário"}</li>)}</ul>
     </details>}
     {!manifest.rows.length && unchanged.length > 0 && !manifest.omissions.length && !manifest.blockers.length && <p role="status">Não há alterações para exportar.</p>}
-    {omissionsByReason.size > 0 && <div><h4>Pendências: pessoas que não entrarão no arquivo</h4>{[...omissionsByReason].map(([reason, items]) =>
-      <details key={reason}><summary className={styles.disclosureTrigger}>{omissionLabels[reason]} · {count(items.length, "pessoa", "pessoas")}</summary><ul>{items.map(item =>
-        <li key={personKey(item)}>{item.registration || "Sem matrícula"} · {item.name ?? names.get(personKey(item)) ?? item.employeeId}{item.role ? ` · ${item.role}` : ""}{item.branchCode ? ` · Filial ${item.branchCode}` : ""} · {omissionLabels[item.reason]}</li>)}</ul></details>)}</div>}
+    {manifest.omissions.length > 0 && <div><h4>Pendências: pessoas que não entrarão no arquivo · {count(manifest.omissions.length, "pessoa", "pessoas")}</h4><ul>{manifest.omissions.map(item =>
+      <li key={personKey(item)}>{item.branchCode ? `Filial ${item.branchCode} · ` : ""}{item.registration || "Sem matrícula"} · {item.name ?? names.get(personKey(item)) ?? item.employeeId}{item.role ? ` · ${item.role}` : ""} · {omissionLabels[item.reason]}</li>)}</ul></div>}
     {manifest.mode === "CATALOG" && Boolean(manifest.omittedCatalogCodes?.length) && <p className={styles.muted}>Horários já cadastrados na folha ficaram fora deste arquivo. Códigos de Escalas omitidos: {manifest.omittedCatalogCodes?.join(", ")}.</p>}
     {manifest.blockers.map(blocker => <p key={`${blocker.reason}:${blocker.members.map(personKey).join("|")}`} role="alert" className={styles.errorText}>{blocker.message} {blocker.members.map(key => names.get(personKey(key)) ?? key.employeeId).join(", ")}</p>)}
     {canDefine && manifest.omissions.some(item => item.reason === "CATALOG_REQUIRED") && <div className={styles.stackSmall}><label className={styles.check}><input className={styles.checkInput} type="checkbox" checked={flow.confirmSync} onChange={event => flow.setConfirmSync(event.target.checked)} />Confirmo o cadastro das referências selecionadas sem código no catálogo do sistema.</label><button type="button" className={buttonClass} disabled={disabled || !reviewCurrent || Boolean(flow.task.busy) || !flow.confirmSync} onClick={() => void flow.syncMissing()}>Cadastrar referências confirmadas</button></div>}
