@@ -359,6 +359,7 @@ describe("closed inventory of the current route files and literal action schemas
       ["workforce", ["GET", "POST"], ["DELETE"]],
       ["workforce/training-preview", ["POST"], ["GET"]],
       ["holiday-work-hours", ["GET", "POST"], ["HEAD", "PUT", "PATCH", "DELETE"]],
+      ["fixed-rest-changes", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
       ["turnos", ["GET", "POST"], ["PATCH", "DELETE"]],
       ["turnos/opcoes", ["GET"], ["POST", "PATCH", "DELETE"]],
       ["export", ["GET"], ["POST"]],

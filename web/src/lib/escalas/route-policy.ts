@@ -7,6 +7,7 @@ export const ESCALA_POLICY_ROUTES = Object.freeze([
   "/api/escalas/turnos/export/manifest", "/api/escalas/turnos/export", "/api/escalas/turnos/opcoes",
   "/api/escalas/access/admin", "/api/escalas/approved-policy",
   "/api/escalas/workforce", "/api/escalas/workforce/training-preview", "/api/escalas/feriados", "/api/escalas/feriados/rascunho", "/api/escalas/holiday-work-hours",
+  "/api/escalas/fixed-rest-changes",
 ] as const);
 
 type Scope = "branch-collection" | "workspace" | "approved-configuration" | "operation"
@@ -219,6 +220,8 @@ export function classifyEscalaRoute(request: EscalaRouteRequest): EscalaRoutePol
       ["canonical-resource", "current-revision", "approved-period-policy", "authorization-recheck", "atomic-transaction"]);
     return denied("UNKNOWN_METHOD");
   }
+  if (request.route === "/api/escalas/fixed-rest-changes") return request.method === "GET"
+    ? resource("fixed-rest.read", ["workspace.read"], "workspace", ["canonical-resource", "current-revision"]) : denied("UNKNOWN_METHOD");
   if (request.route === "/api/escalas/feriados/rascunho") {
     if (request.method !== "POST") return denied("UNKNOWN_METHOD");
     if (request.action === "PREVIEW") return resource("holiday-draft.preview", ["workspace.read"], "workspace", ["canonical-resource", "current-revision"]);
