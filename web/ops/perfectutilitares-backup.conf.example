@@ -1,5 +1,7 @@
 # Defaults from perfectutilitares-backup. Daily snapshots for 7 days,
 # then the latest snapshot of each ISO week until the 30-day limit.
+# On the production server the ServerOps retention policy keeps at most two
+# completed local snapshots and takes precedence over these two values.
 # These values document existing runtime defaults. This file is not applied
 # automatically to /etc/perfectutilitares-backup.conf on any server.
 BACKUP_ROOT=/home/ubuntu/perfectutilitares-backups

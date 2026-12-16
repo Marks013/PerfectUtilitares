@@ -97,7 +97,7 @@ systemctl status perfectutilitares-backup.timer perfectutilitares-backup-verify.
 journalctl -u perfectutilitares-backup.service -u perfectutilitares-backup-verify.service -n 80 --no-pager
 ```
 
-O script diário gera `pg_dump` custom, SHA256 e, se configurado, `rclone check`. O verificador trimestral restaura em banco de **verificação**. Não execute restauração em produção para testes; não ative remoto nem rotacione segredos sem política aprovada.
+O script diário gera `pg_dump` custom, SHA256 e, se configurado, `rclone check`. O verificador mensal restaura em banco de **verificação**. Não execute restauração em produção para testes; não ative remoto nem rotacione segredos sem política aprovada.
 
 Registrar última execução válida, última restauração isolada, existência de cópia off-site e objetivos RPO/RTO definidos pelo proprietário. Caso desconhecidos, indicar **não verificado**, nunca "backup garantido".
 
