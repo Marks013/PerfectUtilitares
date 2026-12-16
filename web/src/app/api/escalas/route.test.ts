@@ -479,7 +479,7 @@ describe("/api/escalas", () => {
     expect(saved.status, JSON.stringify(await saved.clone().json())).toBe(200);
     expect(await saved.json()).toMatchObject({ revision: 2, input: { assignments } });
     expect(candidateDb.appendRevision).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
-      revision: 2, input: expect.objectContaining({ assignments }),
+      revision: 2, input: expect.objectContaining({ assignments }), autosave: true,
     }) });
   });
 

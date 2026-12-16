@@ -339,6 +339,8 @@ model EscalaRevision {
   createdById String?
   accessChannel String @default("ACCOUNT")
   moduleSessionId String?
+  /// Ordinary draft autosave; consecutive ones by the same person within the window share one row.
+  autosave    Boolean  @default(false)
   approvedPolicyVersionId String?
   approvedPolicyVersion EscalaBranchPolicyVersion? @relation("EscalaRevisionPolicy", fields: [tenantId, approvedPolicyVersionId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   policyOrigins EscalaBranchPolicyVersion[] @relation("EscalaPolicyOrigin")
