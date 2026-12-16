@@ -152,8 +152,7 @@ RUN --mount=type=cache,id=perfectutilitares-office-pip-py314-arm64,target=/root/
 
 FROM pdf-runtime AS pdf-worker
 # Keep security fixes even when an older PDF runtime layer is reused.
-RUN apk upgrade --no-cache \
-    && apk add --no-cache 'zlib>=1.3.2-r1' 'dbus-libs>=1.16.6-r0' 'sqlite-libs>=3.54.1-r1'
+RUN apk add --no-cache 'zlib>=1.3.2-r1' 'dbus-libs>=1.16.6-r0'
 ENV PDF_OFFICE_PYTHON=/opt/pdf-office/bin/python3 \
     PDF_OFFICE_SCRIPT=/app/pdf-office/office-export.py \
     PATH=/opt/pdf-runtime/bin:$PATH \
