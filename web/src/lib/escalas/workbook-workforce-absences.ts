@@ -13,6 +13,7 @@ import { stableEscalaJson } from "./operational-input-policy";
 import { escalaInputSchema } from "./schema";
 import { manualShiftAt } from "./shift-catalog/manual-override";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
+import { withWorkbookIdentity, type WorkbookIdentityTarget } from "./schedule-workbook-identity";
 import type { EscalaInput, EscalaWorkspace } from "./types";
 
 export type WorkbookAbsenceEvent = {
@@ -29,6 +30,8 @@ export type WorkbookWorkforceAbsenceIntent = {
   events: readonly WorkbookAbsenceEvent[];
   dates: readonly string[];
   registeredDays?: readonly WorkbookRegisteredAbsence[];
+  /** Cargo e setor que o administrador confirmou; gravados na Base Global na mesma transação do rascunho. */
+  identity?: readonly WorkbookIdentityTarget[];
 };
 
 type Draft = Pick<EscalaWorkspace, "id" | "revision" | "status" | "input">;
@@ -40,6 +43,8 @@ const stale = () => new EscalaError(409, "ESCALA_WORKBOOK_STALE",
   "O rascunho ou a Base Global mudou. Confira a planilha novamente.");
 const unmanagedOpen = () => new EscalaError(422, "ESCALA_WORKBOOK_ABSENCE_REQUIRES_WORKFORCE",
   "Um afastamento sem previsão de retorno precisa de uma Base Global vinculada à filial.");
+const adminOnlyIdentity = () => new EscalaError(403, "ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY",
+  "Somente administradores podem atualizar cargo e setor pela planilha.");
 const protectedDay = (date: string) => new EscalaError(409, "ESCALA_ABSENCE_CONFLICT",
   `Há um afastamento existente, ajuste protegido ou publicação incompatível em ${date.split("-").reverse().join("/")}. Nenhum afastamento foi alterado.`);
 const covers = (event: Pick<WorkbookAbsenceEvent, "startDate" | "endDate">, date: string) =>
@@ -83,8 +88,31 @@ export function assertWorkbookAbsenceProjection(planned: EscalaInput, candidate:
     throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "O lançamento só pode alterar os afastamentos conferidos na planilha.");
 }
 
+/** Só o administrador grava cargo e setor por planilha, e apenas nas matrículas que ele confirmou. */
+export function assertWorkbookLocalIdentity(actor: EscalaActor, current: EscalaInput, candidate: EscalaInput, identity: readonly WorkbookIdentityTarget[] = []) {
+  if (identity.length && !actor.admin) throw adminOnlyIdentity();
+  assertWorkbookIdentityProjection(withWorkbookIdentity(current, identity), candidate);
+}
+
+/** Cargo e setor voltam ao cadastro atual; a Base Global recebe os confirmados na mesma transação. */
+export const withCurrentIdentity = (candidate: EscalaInput, current: EscalaInput) => withWorkbookIdentity(candidate,
+  current.employees.map(({ registration, sector, role }) => ({ registration, sector, role })));
+
+/** A planilha só muda cargo e setor das matrículas que o administrador confirmou. */
+function assertWorkbookIdentityProjection(planned: EscalaInput, candidate: EscalaInput) {
+  const identity = (input: EscalaInput) => input.employees.map(person => [person.id, person.sector, person.role]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  if (stableEscalaJson(identity(planned)) !== stableEscalaJson(identity(candidate)))
+    throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "A planilha só pode alterar cargo e setor das pessoas confirmadas pelo administrador.");
+}
+
+function workforceIdentityTargets(base: WorkforceBase, branch: string, identity: readonly WorkbookIdentityTarget[]) {
+  const listed = new Set(base.snapshot.people.filter(person => person.branchCode === branch && person.listed !== false)
+    .map(person => person.employee.registration));
+  if (identity.some(target => !listed.has(target.registration))) throw stale();
+}
+
 function projectManaged(input: EscalaInput, state: WorkforceState, base: WorkforceBase, events: readonly WorkbookAbsenceEvent[],
-  dates: readonly string[], registeredDays: readonly WorkbookRegisteredAbsence[] = []) {
+  dates: readonly string[], registeredDays: readonly WorkbookRegisteredAbsence[] = [], identity: readonly WorkbookIdentityTarget[] = []) {
   assertWorkbookAbsenceDates(input, dates);
   const employees = new Map(input.employees.map(person => [person.id, person]));
   const branch = canonicalBranchCode(input.branchCode);
@@ -104,10 +132,21 @@ function projectManaged(input: EscalaInput, state: WorkforceState, base: Workfor
     }
     return { ...event, registration: local.registration };
   });
-  const { snapshot, added } = addWorkbookWorkforceAbsences(base.snapshot, recorded);
+  workforceIdentityTargets(base, branch, identity);
+  const withAbsences = addWorkbookWorkforceAbsences(base.snapshot, recorded);
+  const { added } = withAbsences;
+  const targets = new Map(identity.map(target => [target.registration, target]));
+  let identityChanged = 0;
+  const snapshot = !targets.size ? withAbsences.snapshot : { ...withAbsences.snapshot, people: withAbsences.snapshot.people.map(person => {
+    const target = person.branchCode === branch && person.listed !== false ? targets.get(person.employee.registration) : undefined;
+    if (!target || person.employee.sector === target.sector && person.employee.role === target.role) return person;
+    identityChanged++;
+    return { ...person, employee: { ...person.employee, sector: target.sector, role: target.role } };
+  }) };
+  const changed = added.length > 0 || identityChanged > 0;
   const eventKey = (registration: string, startDate: string) => JSON.stringify([registration, startDate]);
   const newEvents = new Set(added.map(item => eventKey(item.registration, item.startDate)));
-  if (added.length && base.revision >= maxRevision)
+  if (changed && base.revision >= maxRevision)
     throw new EscalaError(409, "ESCALA_WORKFORCE_REVISION_LIMIT", "A Base Global atingiu o limite de revisões.");
   const assignments = new Map(input.assignments.map(day => [assignmentKey(day), day]));
   const closed = new Set(applyLocalHolidayCalendar(input).policy.closedDates);
@@ -143,9 +182,10 @@ function projectManaged(input: EscalaInput, state: WorkforceState, base: Workfor
     const newlyRecorded = newEvents.has(eventKey(person.registration, event.startDate));
     for (const date of dates) if (covers(event, date)) projectDay(person, date, event.reason, newlyRecorded);
   }
-  const nextState = { ...state, baseRevision: base.revision + Number(added.length > 0),
+  const nextState = { ...state, baseRevision: base.revision + Number(changed),
     managedAbsenceKeys: [...managed].sort(([left], [right]) => left.localeCompare(right)).map(([, value]) => value) };
-  return { input: { ...input, assignments: [...assignments.values()] }, addedKeys, snapshot, added, state: nextState, baseRevision: base.revision };
+  return { input: withWorkbookIdentity({ ...input, assignments: [...assignments.values()] }, identity), addedKeys, snapshot, added,
+    changed, identityChanged, state: nextState, baseRevision: base.revision };
 }
 
 async function context(tx: Prisma.TransactionClient, actor: EscalaActor, workspace: Draft) {
@@ -192,8 +232,8 @@ async function assertPublished(tx: Prisma.TransactionClient, tenantId: string, w
 
 export async function prepareWorkbookWorkforceAbsences(actor: EscalaActor, workspace: Draft, events: readonly WorkbookAbsenceEvent[],
   dates: readonly string[] = operationalDates(workspace.input),
-  registeredDays: readonly WorkbookRegisteredAbsence[] = []): Promise<{ input: EscalaInput; intent?: WorkbookWorkforceAbsenceIntent }> {
-  if (!events.length && !registeredDays.length) return { input: workspace.input };
+  registeredDays: readonly WorkbookRegisteredAbsence[] = [], identity: readonly WorkbookIdentityTarget[] = []): Promise<{ input: EscalaInput; intent?: WorkbookWorkforceAbsenceIntent }> {
+  if (!events.length && !registeredDays.length && !identity.length) return { input: workspace.input };
   const source = await context(prisma, actor, workspace);
   if (!source) {
     if (registeredDays.length) throw stale();
@@ -201,19 +241,24 @@ export async function prepareWorkbookWorkforceAbsences(actor: EscalaActor, works
     return { input: workspace.input };
   }
   const projected = projectManaged(workspace.input, source.state, source.base, events, dates, registeredDays);
+  workforceIdentityTargets(source.base, canonicalBranchCode(workspace.input.branchCode), identity);
   await assertPublished(prisma, actor.tenantId, workspace, projected.added);
   await assertNoTrainingAbsenceOverlap(prisma, actor.tenantId, projected.added);
+  // O planejamento da planilha segue com o cadastro atual; cargo e setor confirmados só entram ao salvar.
   return { input: projected.input, intent: { baseRevision: source.base.revision, events: events.map(event => ({ ...event })), dates: [...dates],
-    ...(registeredDays.length ? { registeredDays: registeredDays.map(day => ({ ...day })) } : {}) } };
+    ...(registeredDays.length ? { registeredDays: registeredDays.map(day => ({ ...day })) } : {}),
+    ...(identity.length ? { identity: identity.map(target => ({ ...target })) } : {}) } };
 }
 
 export async function verifyWorkbookWorkforceAbsences(tx: Prisma.TransactionClient, actor: EscalaActor, workspace: Draft,
   candidate: EscalaInput, intent: WorkbookWorkforceAbsenceIntent) {
+  if (intent.identity?.length && !actor.admin) throw adminOnlyIdentity();
   const source = await context(tx, actor, workspace);
   if (!source || source.base.revision !== intent.baseRevision
     || stableEscalaJson(intent.dates) !== stableEscalaJson(operationalDates(candidate))) throw stale();
-  const projected = projectManaged(workspace.input, source.state, source.base, intent.events, intent.dates, intent.registeredDays);
+  const projected = projectManaged(workspace.input, source.state, source.base, intent.events, intent.dates, intent.registeredDays, intent.identity);
   assertWorkbookAbsenceProjection(projected.input, candidate);
+  assertWorkbookIdentityProjection(projected.input, candidate);
   if (projected.added.length) {
     const lockKey = `escalas-publication:${JSON.stringify([actor.tenantId, workspace.input.branchCode])}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
@@ -225,12 +270,14 @@ export async function verifyWorkbookWorkforceAbsences(tx: Prisma.TransactionClie
 
 export async function persistWorkbookWorkforceAbsences(tx: Prisma.TransactionClient, actor: EscalaActor, branchCode: string,
   projected: Awaited<ReturnType<typeof verifyWorkbookWorkforceAbsences>>) {
-  if (!projected.added.length) return;
+  if (!projected.changed) return;
   const revision = projected.state.baseRevision;
   const updated = await tx.escalaWorkforce.updateMany({ where: { tenantId: actor.tenantId, revision: projected.baseRevision },
     data: { revision, snapshot: projected.snapshot as Prisma.InputJsonValue } });
   if (updated.count !== 1) throw stale();
-  await tx.auditLog.create({ data: { userId: actor.userId, action: "IMPORT_WORKBOOK_ABSENCES", entity: "EscalaWorkforce", entityId: actor.tenantId,
-    metadata: { branchCode, revision, previousRevision: projected.baseRevision, count: projected.added.length,
-      ...(actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {}) } } });
+  const channel = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
+  if (projected.added.length) await tx.auditLog.create({ data: { userId: actor.userId, action: "IMPORT_WORKBOOK_ABSENCES", entity: "EscalaWorkforce", entityId: actor.tenantId,
+    metadata: { branchCode, revision, previousRevision: projected.baseRevision, count: projected.added.length, ...channel } } });
+  if (projected.identityChanged) await tx.auditLog.create({ data: { userId: actor.userId, action: "IMPORT_WORKBOOK_IDENTITY", entity: "EscalaWorkforce", entityId: actor.tenantId,
+    metadata: { branchCode, revision, previousRevision: projected.baseRevision, count: projected.identityChanged, ...channel } } });
 }

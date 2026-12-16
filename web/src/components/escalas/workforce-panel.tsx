@@ -609,6 +609,16 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
+      {Boolean(currentReview?.preview.roleSectorChanges?.length) && <div className={styles.stackSmall}>
+        <p>Mudaram de cargo ou setor (valem a partir desta importação):</p>
+        <ul>{currentReview?.preview.roleSectorChanges?.map(change => <li key={`${change.branchCode}:${change.registration}`}>
+          {change.registration} - {change.name} (filial {change.branchCode}): {change.before.sector || "sem setor"} / {change.before.role || "sem cargo"} → {change.after.sector} / {change.after.role}
+        </li>)}</ul>
+      </div>}
+      {Boolean(currentReview?.preview.partialFileBranches?.length) && <p role="alert">
+        Atenção: o arquivo parece trazer só parte {currentReview?.preview.partialFileBranches?.length === 1 ? "da filial" : "das filiais"}{" "}
+        {currentReview?.preview.partialFileBranches?.map(branch => `${branch.branchCode} (${branch.removed} de ${branch.listedBefore} pessoas ficariam de fora)`).join("; ")}.
+        Confira se o FPRE136 foi exportado com todos os setores antes de confirmar as saídas.</p>}
       {requiresRemovals && Boolean(currentReview?.preview.removedPeople?.length) && <div className={styles.stackSmall}>
         <p>Estas pessoas não estão no arquivo novo. Elas serão desligadas e saem das próximas escalas; o histórico é mantido. Ajuste o último dia de cada uma, se precisar.</p>
         <ul>{currentReview?.preview.removedPeople?.map(person => <li key={`${person.branchCode}:${person.registration}`}>

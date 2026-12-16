@@ -150,10 +150,16 @@ describe("dated catalog selection on real-shaped CSV references", () => {
       [1501, "2026-11-05", undefined], [1500, "2026-11-06", undefined], [1502, "2026-11-08", true],
     ]);
   });
-  it("invalidates the scenario when only effective dates change", () => {
+  it("treats a change of the effective dates as a local adjustment that validation still checks", () => {
     const first = selected(), next = structuredClone(first);
     (next.employees[0].manualShiftOverrides as NonNullable<typeof next.employees[0]['manualShiftOverrides']>)[0].effectiveUntil = "2026-11-06";
-    expect(generationScenarioBasis(next)).not.toBe(generationScenarioBasis(first));
+    expect(generationScenarioBasis(next)).toBe(generationScenarioBasis(first));
+    // The saved roster must follow the new window: a day left on the old clock is reported, not silently accepted.
+    next.assignments = [{ employeeId: "e", date: "2026-11-06", kind: "WORK", shiftId: "source" }];
+    const days = new Set(next.employees[0].manualShiftByDate ? Object.keys(next.employees[0].manualShiftByDate) : []);
+    expect(days.has("2026-11-06")).toBe(false);
+    const renewed = materializeManualShiftOverrides(next);
+    expect(manualAssignmentIssues(renewed).some(i => i.code === "MANUAL_SHIFT_MISMATCH")).toBe(true);
   });
   it("does not rewrite absence, holiday, off or locked records, or invent attendance", () => {
     const value = selected();

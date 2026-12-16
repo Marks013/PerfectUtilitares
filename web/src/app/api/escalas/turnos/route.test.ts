@@ -153,15 +153,30 @@ describe("/api/escalas/turnos", () => {
         confirmedMarkings: { "1500": "08:00 12:00 13:00 17:00" } }),
     }) });
   });
-  it("rejeita atualização parcial do FPRE113 quando a folha tem um código Escalas divergente", async () => {
+  it("aproveita as linhas válidas do FPRE113 e deixa de fora as divergentes", async () => {
     mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
+    mocks.createPayroll.mockResolvedValueOnce({ count: 1 });
     const fpre113 = "Código;Entrada 1;Saída 1;Entrada 2;Saída 2\n1499;06:00;12:00;;\n1500;08:00;12:00;13:00;18:00\n1501;06:00;12:00;;";
     const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
     expect(before.status).toBe(200);
     const preview = await before.json();
-    expect(preview).toMatchObject({ confirmedEscalaCodes: [], rejected: [
+    expect(preview).toMatchObject({ confirmedEscalaCodes: [], additions: [{ code: 1499, source: "FPRE113" }], rejected: [
       { code: "1500", reason: "CODE_CONFLICT" }, { code: "1501", reason: "ESCALAS_CODE_UNKNOWN" },
     ] });
+    const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ copied: 1, skipped: 2, confirmed: 0 });
+    expect(mocks.createPayroll).toHaveBeenCalledExactlyOnceWith({ data: preview.additions });
+    expect(mocks.payrollAudit).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
+      metadata: expect.objectContaining({ tenantId: "t1", codes: [1499], skipped: 2, confirmedCodes: [] }),
+    }) });
+  });
+  it("recusa o FPRE113 quando nenhuma linha pode ser aproveitada", async () => {
+    mocks.normalCodes.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
+    const fpre113 = "Código;Entrada 1;Saída 1;Entrada 2;Saída 2\n1500;08:00;12:00;13:00;18:00\n1501;06:00;12:00;;";
+    const before = await POST(post({ action: "PREVIEW_PAYROLL_REFERENCES", fpre113 }));
+    const preview = await before.json();
+    expect(preview).toMatchObject({ additions: [], confirmedEscalaCodes: [], rejected: expect.any(Array) });
     const response = await POST(post({ action: "APPLY_PAYROLL_REFERENCES", fpre113, previewId: preview.previewId, confirm: true }));
     expect(response.status).toBe(422);
     expect(mocks.createPayroll).not.toHaveBeenCalled();

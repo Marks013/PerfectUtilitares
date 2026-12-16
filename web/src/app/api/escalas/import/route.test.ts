@@ -877,6 +877,110 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
   });
 
+  describe("cargo e setor diferentes do cadastro", () => {
+    const dates = ["2026-12-14", "2026-12-15"];
+    function identityFixture(branchCode = "06") {
+      const current = scheduleFixture(branchCode);
+      const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
+        role: "Operador", activeFrom: "2026-12-01", scheduleMode: "UNTIMED" as const };
+      current.input.scheduleWorkbookDates = dates;
+      current.input.policy.calendarMode = "MANUAL";
+      current.input.employees = [employee];
+      current.input.assignments = dates.map(date => ({ employeeId: employee.id, date, kind: "DUTY", locked: false }));
+      const source = structuredClone(current);
+      // A planilha chega com setor e cargo novos; o setor repete o cadastro com outras maiúsculas e não conta.
+      source.input.employees = [{ ...employee, sector: "Padaria", role: "Chefe de Padaria" }];
+      return { current, employee, file: Uint8Array.from(exportEscalaXlsx(source, "rest")) };
+    }
+    const apply = (file: BlobPart, previewId: string, confirmIdentityChanges?: boolean) => POST(scheduleUpload(file, { ...command, action: "APPLY",
+      previewId, confirmNewShifts: false, ...(confirmIdentityChanges === undefined ? {} : { confirmIdentityChanges }) }));
+
+    it("mostra a diferença na prévia e só atualiza o cadastro quando o administrador confirma", async () => {
+      const { current, file } = identityFixture();
+      await useRealWorkbookSave(current);
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      expect(preview.identityChanges).toEqual({ canConfirm: true, people: [{ line: 5, registration: "0001", name: "Pessoa sintética",
+        before: { sector: "Loja", role: "Operador" }, after: { sector: "Padaria", role: "Chefe de Padaria" } }] });
+      expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+
+      const unchanged = await apply(file, preview.previewId);
+      expect(unchanged.status, await unchanged.clone().text()).toBe(200);
+      const kept = (await unchanged.json()).workspace;
+      expect(kept.input.employees[0]).toMatchObject({ sector: "Loja", role: "Operador" });
+      expect(workbookDb.auditLog.create).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "IMPORT_WORKBOOK_IDENTITY" }) }));
+    });
+
+    it("grava cargo e setor da planilha com a confirmação, sem mexer nos afastamentos nem na filial", async () => {
+      const { current, file } = identityFixture();
+      current.input.assignments[0] = { ...current.input.assignments[0], kind: "ABSENCE", absenceSource: "MANUAL", absenceReason: "MEDICAL_CERTIFICATE", locked: true };
+      await useRealWorkbookSave(current);
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      const applied = await apply(file, preview.previewId, true);
+      expect(applied.status, await applied.clone().text()).toBe(200);
+      const { workspace } = await applied.json();
+      expect(workspace.revision).toBe(current.revision + 1);
+      expect(workspace.input.branchCode).toBe("06");
+      expect(workspace.input.employees[0]).toMatchObject({ registration: "0001", sector: "Padaria", role: "Chefe de Padaria" });
+      expect(workspace.input.assignments[0]).toMatchObject({ kind: "ABSENCE", absenceReason: "MEDICAL_CERTIFICATE" });
+      expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+      expect(workbookDb.escalaRevision.create).toHaveBeenCalledOnce();
+    });
+
+    it("não deixa o operador confirmar a atualização e avisa que depende do administrador", async () => {
+      const { current, file } = identityFixture();
+      await useRealWorkbookSave(current);
+      mocks.session = { user: { id: "u1", tenantId: "t1", role: "OPERATOR", status: "ACTIVE" }, expires: "2099" };
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      expect(preview.identityChanges).toMatchObject({ canConfirm: false, people: [{ registration: "0001" }] });
+      const forbidden = await apply(file, preview.previewId, true);
+      expect(forbidden.status).toBe(403);
+      expect(await forbidden.json()).toMatchObject({ error: { code: "ESCALA_WORKBOOK_IDENTITY_ADMIN_ONLY" } });
+      expect(workbookDb.escalaRevision.create).not.toHaveBeenCalled();
+      const without = await apply(file, preview.previewId);
+      expect(without.status, await without.clone().text()).toBe(200);
+      expect((await without.json()).workspace.input.employees[0]).toMatchObject({ sector: "Loja", role: "Operador" });
+    });
+
+    it("na filial com Base Global grava o cargo e o setor na base e no rascunho na mesma transação", async () => {
+      const { current, employee, file } = identityFixture();
+      current.workforce = { needsSync: false };
+      await useRealWorkbookSave(current);
+      workbookDb.escalaWorkspace.findFirst.mockResolvedValue({ id: current.id, tenantId: "t1", branchCode: "06", branchName: current.input.branchName,
+        startDate: current.input.startDate, endDate: current.input.endDate, revision: current.revision, status: current.status,
+        updatedAt: new Date(current.updatedAt), workforceState: { baseRevision: 6, managedAbsenceKeys: [], managedEmploymentEnds: [] } });
+      workbookDb.escalaWorkforce.findUnique.mockResolvedValue({ revision: 6, snapshot: { version: 1,
+        people: [{ branchCode: "06", employee, dismissedFrom: null }], catalogs: [{ branchCode: "06", shifts: current.input.shifts }], absences: [] } });
+      workbookDb.escalaWorkforce.updateMany.mockResolvedValue({ count: 1 });
+      const reviewed = await POST(scheduleUpload(file, command));
+      expect(reviewed.status, await reviewed.clone().text()).toBe(200);
+      const { preview } = await reviewed.json();
+      expect(preview.identityChanges.canConfirm).toBe(true);
+      expect(workbookDb.escalaWorkforce.updateMany).not.toHaveBeenCalled();
+
+      const applied = await apply(file, preview.previewId, true);
+      expect(applied.status, await applied.clone().text()).toBe(200);
+      expect(workbookDb.escalaWorkforce.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { tenantId: "t1", revision: 6 }, data: { revision: 7, snapshot: expect.objectContaining({ people: [
+          expect.objectContaining({ branchCode: "06", employee: expect.objectContaining({ registration: "0001", sector: "Padaria", role: "Chefe de Padaria" }) }),
+        ] }) },
+      });
+      expect(workbookDb.escalaWorkspace.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+        workforceState: { baseRevision: 7, managedAbsenceKeys: [], managedEmploymentEnds: [] },
+      }) }));
+      expect(workbookDb.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+        action: "IMPORT_WORKBOOK_IDENTITY", metadata: expect.objectContaining({ branchCode: "06", count: 1, previousRevision: 6, revision: 7 }),
+      }) }));
+      const { workspace } = await applied.json();
+      expect(workspace.input.employees[0]).toMatchObject({ sector: "Padaria", role: "Chefe de Padaria" });
+    });
+  });
+
   it("mantém o feriado sem abrir lançamento de afastamento se o único AF cai em dia fechado", async () => {
     const current = scheduleFixture("06"), holiday = "2026-12-25";
     const employee = { ...newEmployee(42), id: "p1", registration: "0001", name: "Pessoa sintética", sector: "Loja",
