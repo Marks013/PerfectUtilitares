@@ -7,12 +7,13 @@ type Row = { id: string; tenantId: string; workspaceId: string; revision: number
   holidayWorkHours: number; policyOrigins: number };
 
 /** In-memory revision table with the unique key and the two columns the grouping reads. */
-function memoryRevisions(rows: Row[] = []) {
+function memoryRevisions(rows: Row[] = [], pinned = false) {
   const find = (where: { tenantId_workspaceId_revision: { tenantId: string; workspaceId: string; revision: number } }) => {
     const key = where.tenantId_workspaceId_revision;
     return rows.find(row => row.tenantId === key.tenantId && row.workspaceId === key.workspaceId && row.revision === key.revision);
   };
-  const tx = { escalaRevision: {
+  const tx = { escalaImportedTeam: { findFirst: async () => null }, escalaRevision: {
+    findFirst: async () => pinned ? { id: "origin" } : null,
     findUnique: async ({ where }: { where: Parameters<typeof find>[0] }) => {
       const row = find(where);
       return row && { ...row, _count: { holidayWorkHours: row.holidayWorkHours, policyOrigins: row.policyOrigins } };
@@ -75,5 +76,12 @@ describe("agrupamento do salvamento automático", () => {
       expect(await replaceGroupedAutosave(memory.tx, { actor: who, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now })).toBe(false);
       expect(memory.rows).toHaveLength(1);
     }
+  });
+
+  it("não substitui a revisão que outro planejamento usa como origem do calendário", async () => {
+    const start = new Date("2026-12-16T10:00:00Z");
+    const memory = memoryRevisions([{ ...base, id: "r2", revision: 2, autosave: true, createdAt: start }], true);
+    expect(await replaceGroupedAutosave(memory.tx, { actor, workspaceId: "w", previousRevision: 2, approvalId: "policy-1", now: new Date(start.getTime() + 1000) })).toBe(false);
+    expect(memory.rows).toHaveLength(1);
   });
 });

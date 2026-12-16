@@ -35,6 +35,14 @@ export async function replaceGroupedAutosave(tx: Prisma.TransactionClient, { act
     || (previous.approvedPolicyVersionId ?? null) !== approvalId
     || now.getTime() - previous.createdAt.getTime() > AUTOSAVE_GROUP_WINDOW_MS || now < previous.createdAt
     || previous._count.holidayWorkHours || previous._count.policyOrigins) return false;
+  // Same protections as the retention job: another planning may pin this exact revision as its calendar origin,
+  // and an imported team may point at it. Replacing it would leave those references dangling.
+  const calendarOrigin = await tx.escalaRevision.findFirst({ where: { tenantId: actor.tenantId, workspaceId: { not: workspaceId },
+    AND: [{ input: { path: ["planningCalendarSource", "workspaceId"], equals: workspaceId } },
+      { input: { path: ["planningCalendarSource", "revision"], equals: previousRevision } }] }, select: { id: true } });
+  if (calendarOrigin) return false;
+  const importedTeam = await tx.escalaImportedTeam.findFirst({ where: { tenantId: actor.tenantId, sourceWorkspaceId: workspaceId, sourceRevision: previousRevision }, select: { sourceRevision: true } });
+  if (importedTeam) return false;
   const removed = await tx.escalaRevision.deleteMany({ where: { id: previous.id, tenantId: actor.tenantId, autosave: true, status: "DRAFT" } });
   return removed.count === 1;
 }
