@@ -12,11 +12,16 @@ Data: 16/12/2026. Escopo: continuação do PR #91, sem mexer nele.
 ## Verificação feita
 
 - `tsc --noEmit`, `biome lint`, `knip`, `quality:module-size` e `quality:route-tests`: sem pendências.
-- Vitest de `src/lib/escalas`, `src/components/escalas` e `src/app/api/escalas`: 297 arquivos, 4518 testes passando.
+- Vitest de `src/lib/escalas`, `src/components/escalas` e `src/app/api/escalas`: 299 arquivos, 4825 testes passando.
 - Não foram executados nesta sessão: `npm run quality` completo, E2E isolado, build e deploy.
+
+## Segunda leva (mesmo PR)
+
+- **Frente 10, erros de API.** `escalaFailure` acrescenta “Onde corrigir: …” (e o próximo passo para pedidos vencidos, sem permissão ou pausados) à mensagem de todo `EscalaError`, sem mudar código nem status. O teste `error-guidance.test.ts` lê o código-fonte e falha se um código lançado (hoje 302) ficar sem área.
+- **Ficha única da pessoa.** Cada pessoa da lista da equipe ganha a seção “Ficha da pessoa” com dados, horários (inclusive manuais), folgas, autorizações do administrador e afastamentos. É consulta: a edição continua nos botões ao lado.
+- **FPRE113.** Código salvo continua imutável; o conflito agora explica que o código não é alterado e que a revisão é do administrador.
 
 ## Não feito, e por quê
 
-- Atualização de código salvo do FPRE113 com confirmação: um código de folha fixado é imutável pela regra do projeto; mudar isso pede decisão do Samuel.
-- Ficha única de pessoa e orientação para os 305 códigos de erro de API: exigem desenho de tela e revisão de cada mensagem.
-- Decisão 4 (chaves `ESCALAS_HOLIDAY_REST_WRITES` e `ESCALAS_EXTENDED_SNAPSHOT_WRITES` em produção): só dá para conferir no servidor, por Remote Control.
+- Decisão 4 (chaves `ESCALAS_HOLIDAY_REST_WRITES` e `ESCALAS_EXTENDED_SNAPSHOT_WRITES` em produção): só dá para conferir no servidor; fica com a thread de implantação.
+- `npm run quality` completo, E2E isolado, build e deploy.

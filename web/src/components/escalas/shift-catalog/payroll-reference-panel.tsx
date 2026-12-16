@@ -11,7 +11,7 @@ import type { useCatalogTask } from "./use-catalog-task";
 const reasons = {
   INVALID_CODE: "Informe um código numérico válido. Os códigos da folha de 0001 a 1499 podem ser cadastrados.",
   INVALID_CLOCK: "Marcações inválidas ou incompletas.",
-  CODE_CONFLICT: "O mesmo código aparece com horários diferentes.",
+  CODE_CONFLICT: "Este código já existe com outro horário (ou aparece com horários diferentes no arquivo). O código salvo não é alterado: confira na folha e, se o horário mudou de fato, peça a revisão ao administrador.",
   CLOCK_CONFLICT: "O mesmo horário aparece com códigos diferentes.",
   ESCALAS_CLOCK_EXISTS: "O horário já tem código próprio em Escalas.",
   ESCALAS_CODE_UNKNOWN: "O código a partir de 1500 ainda não existe em Escalas. Confira o código e o horário na folha.",
