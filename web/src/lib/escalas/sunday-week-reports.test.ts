@@ -61,7 +61,7 @@ describe("Sunday planning calendar in the generated files", () => {
       expect(rows[3][11]).toBe("07\nSeg");
       const row = rows.find(row => row[1] === "0001");
       expect(row?.[10]).toBe("F");
-      expect(row?.[11]).toMatch(/^T\d+$/);
+      expect(row?.[11]).toBe("T");
     }
     const pdf = await exportEscalaPdf(source, mode);
     expect((await PDFDocument.load(pdf)).getPageCount()).toBeGreaterThan(0);

@@ -1,13 +1,20 @@
 import type { EscalaEmployee, EscalaInput } from "./types";
 import { fpre136WeekdayMinutes } from "./fpre136-schedule";
 
+const oldShortScheduleExclusion = "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados.";
+
+export function hasLegacyReducedExclusion(person: Pick<EscalaEmployee, "planningEnabled" | "planningExclusionReason">): boolean {
+  return person.planningEnabled === false && person.planningExclusionReason === oldShortScheduleExclusion;
+}
+
 /** A sector classification, not a deduction from a name, role, clock or absence. */
 export function isAdministrativeEscalaSector(sector: string): boolean {
   return sector.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toUpperCase() === "AFASTADOS";
 }
 
-export function isEscalaPlanningParticipant(person: Pick<EscalaEmployee, "sector" | "planningEnabled">): boolean {
-  return person.planningEnabled !== false && !isAdministrativeEscalaSector(person.sector);
+export function isEscalaPlanningParticipant(person: Pick<EscalaEmployee, "sector" | "planningEnabled" | "planningExclusionReason">): boolean {
+  return (person.planningEnabled !== false || hasLegacyReducedExclusion(person))
+    && !isAdministrativeEscalaSector(person.sector);
 }
 
 /** Strip administrative inputs only in an operational view; never persist this projection. */
@@ -31,16 +38,16 @@ export function isRestPlanningExcludedRole(role: string): boolean {
 }
 
 export function applyRestEligibility(person: EscalaEmployee): EscalaEmployee {
-  if (person.planningEnabled === false) return person;
+  const restoreShortSchedule = hasLegacyReducedExclusion(person);
+  if (person.planningEnabled === false && !restoreShortSchedule) return person;
   if (isRestPlanningExcludedRole(person.role)) return { ...person, planningEnabled: false,
     planningExclusionReason: "Jovem aprendiz: não participa da escala de folgas. Cadastro e registros protegidos permanecem guardados." };
-  return isShortFpre136Schedule(person) ? { ...person, planningEnabled: false,
-    planningExclusionReason: "Jornada principal importada de até 6h, inclusive: fora da geração, sem ampliar horários. Cadastro e registros protegidos permanecem guardados." } : person;
+  return restoreShortSchedule ? { ...person, planningEnabled: true, planningExclusionReason: undefined } : person;
 }
 
-/** Confirmed business exclusion through six paid weekday hours, not an inferred employment contract. */
-export function isShortFpre136Schedule(person: EscalaEmployee): boolean {
-  if (person.sourceSchedule?.report !== "FPRE136" || person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING") return false;
+/** The primary weekday reference, independent of a shorter Saturday. */
+export function shortFpre136Minutes(person: EscalaEmployee): number | undefined {
+  if (person.sourceSchedule?.report !== "FPRE136" || person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING") return undefined;
   const minutes = fpre136WeekdayMinutes(person.sourceSchedule.weekday);
-  return minutes !== null && minutes > 0 && minutes <= 360;
+  return minutes !== null && minutes > 0 && minutes <= 360 ? minutes : undefined;
 }

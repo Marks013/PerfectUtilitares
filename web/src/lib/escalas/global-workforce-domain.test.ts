@@ -28,6 +28,15 @@ function fixture(): EscalaWorkforceSnapshot {
 }
 
 describe("base global de Escalas", () => {
+  it("lê o formato com motivo e não o perde ao receber a data de retorno no FPHI105", () => {
+    const record = { registration, startDate: "2026-12-05", endDate: null, source: "MANUAL" as const, reason: "VACATION" as const };
+    const base = escalaWorkforceSnapshotSchema.parse({ ...fixture(), absences: [record] });
+    expect(base.absences).toEqual([record]);
+    const closed = applyEscalaWorkforceFphi105(base, [{ registration, startDate: record.startDate, endDate: "2026-12-06" }]);
+    expect(closed.absences).toEqual([{ ...record, source: "FPHI105", endDate: "2026-12-06" }]);
+    expect(escalaWorkforceSnapshotSchema.safeParse({ ...fixture(), absences: [{ ...record, reason: "texto livre" }] }).success).toBe(false);
+  });
+
   it("mantém os zeros da matrícula, valida filial e não permite a mesma identidade em duas filiais", () => {
     const base = fixture();
     base.people[0].branchCode = "1";

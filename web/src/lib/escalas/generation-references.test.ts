@@ -58,6 +58,19 @@ describe("generation reference helpers: extracted without behavior changes", () 
     expect(matchesRestOnlyReferences(input, [work("late", "2026-11-05")])).toBe(false);
   });
 
+  it("allows an official clock alias only for the same geometry in a synchronized global draft", () => {
+    const input = scenario();
+    input.shifts.push({ ...early, id: "alias" });
+    input.employees[0].shiftIds.push("alias");
+    input.employees[0].fixedImportedShiftId = "early";
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "42", description: "Horário oficial",
+      weekday: "08:00-12:00 / 13:00-17:24", saturday: "00:00-00:00 / 00:00-00:00" };
+    expect(matchesRestOnlyReferences(input, [work("alias")])).toBe(false);
+    expect(matchesRestOnlyReferences(input, [work("alias")], undefined, ["another"])).toBe(false);
+    expect(matchesRestOnlyReferences(input, [work("alias")], undefined, ["p"])).toBe(true);
+    expect(matchesRestOnlyReferences(input, [work("late")], undefined, ["p"])).toBe(false);
+  });
+
   it("ranks the source-nearest clock first, preserving manual alternatives and exclusions", () => {
     const input = scenario();
     const person = { ...input.employees[0], shiftIds: ["late", "early"],

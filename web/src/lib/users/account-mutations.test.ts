@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   count: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
-  findPdfJobs: vi.fn(),
   createAuditLog: vi.fn(),
 }));
 
@@ -30,9 +29,6 @@ const transactionClient = {
     update: mocks.update,
     delete: mocks.delete,
   },
-  pdfJob: {
-    findMany: mocks.findPdfJobs,
-  },
   auditLog: {
     create: mocks.createAuditLog,
   },
@@ -45,7 +41,6 @@ beforeEach(() => {
       callback(transactionClient),
   );
   mocks.queryRaw.mockResolvedValue([]);
-  mocks.findPdfJobs.mockResolvedValue([]);
   mocks.createAuditLog.mockResolvedValue({ id: "audit-1" });
 });
 
@@ -65,6 +60,7 @@ describe("active administrator invariant", () => {
     });
 
     expect(result).toEqual({ ok: false, reason: "LAST_ACTIVE_ADMIN" });
+    expect(mocks.count).toHaveBeenCalledExactlyOnceWith({ where: { role: "ADMIN", status: "ACTIVE" } });
     expect(mocks.update).not.toHaveBeenCalled();
     expect(mocks.createAuditLog).not.toHaveBeenCalled();
   });
@@ -116,18 +112,19 @@ describe("active administrator invariant", () => {
     });
 
     expect(result).toEqual({ ok: false, reason: "LAST_ACTIVE_ADMIN" });
+    expect(mocks.count).toHaveBeenCalledExactlyOnceWith({ where: { role: "ADMIN", status: "ACTIVE" } });
     expect(mocks.delete).not.toHaveBeenCalled();
   });
 
-  it("deletes a regular user and returns PDF jobs for disk cleanup", async () => {
-    mocks.findUnique.mockResolvedValue({
+  it("keeps audit and account deletion in the same transaction", async () => {
+    const user = {
       id: "user-1",
       email: "user@example.com",
       tenantId: "tenant-1",
       role: "OPERATOR",
       status: "ACTIVE",
-    });
-    mocks.findPdfJobs.mockResolvedValue([{ id: "pdf-1" }, { id: "pdf-2" }]);
+    };
+    mocks.findUnique.mockResolvedValue(user);
     mocks.delete.mockResolvedValue({ id: "user-1" });
 
     const result = await deleteAccountWithAdminInvariant({
@@ -136,11 +133,11 @@ describe("active administrator invariant", () => {
       action: "DELETE",
     });
 
-    expect(result).toMatchObject({
-      ok: true,
-      pdfJobIds: ["pdf-1", "pdf-2"],
-    });
+    expect(result).toEqual({ ok: true, user });
+    const where = { id: user.id };
+    expect(mocks.transaction).toHaveBeenCalledOnce();
+    expect(mocks.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ where }));
     expect(mocks.createAuditLog).toHaveBeenCalledOnce();
-    expect(mocks.delete).toHaveBeenCalledOnce();
+    expect(mocks.delete).toHaveBeenCalledExactlyOnceWith({ where });
   });
 });

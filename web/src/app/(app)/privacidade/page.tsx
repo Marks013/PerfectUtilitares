@@ -15,7 +15,7 @@ export default function PrivacyPage() {
       eyebrow="Transparência"
       title="Política de Privacidade"
       summary="Esta política explica o tratamento de dados no PerfectUtilitares. O princípio aplicado é simples: coletar somente o necessário para entregar, proteger e melhorar cada ferramenta."
-      updatedAt="13 de agosto de 2026"
+      updatedAt="2 de dezembro de 2026"
     >
       <h2>Dados utilizados</h2>
       <p>
@@ -42,6 +42,14 @@ export default function PrivacyPage() {
         <li>Enviar convites, recuperação de acesso e comunicações solicitadas.</li>
       </ul>
 
+      <h2>Módulos com acesso controlado</h2>
+      <ul>
+        <li>Escalas e Jornada tratam identificadores de colaboradores, registros de horário, turnos e folgas para planejamento e conferência.</li>
+        <li>Presença trata contato de convidados, confirmações, preferências e dados de entrega para organizar eventos e enviar comunicações aos convidados.</li>
+        <li>Unimed trata dados cadastrais de beneficiários e dependentes, vínculos e valores descontados em folha para conciliação e emissão de relatórios.</li>
+        <li>Reajuste salarial trata as informações das planilhas de folha usadas nos cálculos e exportações solicitados pela organização.</li>
+      </ul>
+
       <h2>Serviços auxiliares</h2>
       <p>
         O sistema pode utilizar fornecedores de e-mail, monitoramento de erros e
@@ -56,6 +64,15 @@ export default function PrivacyPage() {
         uso, comunicação criptografada e registros de auditoria. Os dados são
         mantidos pelo período necessário à operação, à segurança e ao cumprimento
         de obrigações aplicáveis.
+      </p>
+
+      <p>
+        Convites de conta podem ser usados durante sete dias. O histórico permanece
+        disponível por até 30 dias após o vencimento, quando os registros entram
+        na rotina de limpeza. Registros de recuperação entram nessa rotina um dia
+        após o vencimento do link. Os dados operacionais de empresas seguem as
+        finalidades do módulo e os prazos aplicáveis a cada organização. Cópias de
+        segurança seguem o ciclo de retenção da infraestrutura.
       </p>
 
       <h2>Seus direitos</h2>

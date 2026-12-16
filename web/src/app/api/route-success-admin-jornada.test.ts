@@ -73,6 +73,8 @@ vi.mock("@/lib/codigos/repository", () => ({
     totalLido: parsed.totalLido,
     importados: parsed.importaveis.length,
     ignorados: parsed.ignorados,
+    repetidos: 0,
+    conflitantes: 0,
     erros: parsed.erros,
   })),
 }));
@@ -197,7 +199,15 @@ vi.mock("@/lib/prisma", () => {
         if (property === "$transaction") {
           return async (work: unknown) => {
             if (typeof work === "function") {
-              return (work as (client: unknown) => unknown)(prisma);
+              mocks.calls.push("BEGIN");
+              try {
+                const result = await (work as (client: unknown) => unknown)(prisma);
+                mocks.calls.push("COMMIT");
+                return result;
+              } catch (error) {
+                mocks.calls.push("ROLLBACK");
+                throw error;
+              }
             }
             return Promise.all(work as Promise<unknown>[]);
           };
@@ -236,7 +246,7 @@ import {
   POST as createExcecao,
 } from "@/app/api/jornada/excecoes/route";
 import { POST as exportHistorico } from "@/app/api/jornada/historico/exportar/route";
-import { GET as getHistorico } from "@/app/api/jornada/historico/route";
+import { DELETE as deleteHistorico, GET as getHistorico } from "@/app/api/jornada/historico/route";
 import {
   DELETE as deleteRegra,
   GET as getRegra,
@@ -298,15 +308,19 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/account/route.ts",
     expectedStatus: 200,
-    persistence: "user.update",
-    run: () =>
-      patchAccount(
+    persistence: "user.updateMany",
+    run: async () => {
+      mocks.overrides.set("user.updateMany", { count: 1 });
+      const response = await patchAccount(
         new Request(`${origin}/api/account`, {
           method: "PATCH",
           headers: { "content-type": "application/json", origin },
           body: JSON.stringify({ name: "Nome atualizado" }),
         }),
-      ),
+      );
+      expect(mocks.calls).toContain("auditLog.create");
+      return response;
+    },
   },
   {
     route: "src/app/api/admin/invitations/route.ts",
@@ -368,12 +382,14 @@ const cases: FunctionalRouteCase[] = [
       );
       expect(mocks.calls).toEqual([
         "userInvitation.findUnique",
+        "BEGIN",
         "$queryRaw",
         "user.findUnique",
         "userInvitation.updateMany",
         "user.create",
         "userInvitation.updateMany",
         "auditLog.create",
+        "COMMIT",
       ]);
       return response;
     },
@@ -393,7 +409,7 @@ const cases: FunctionalRouteCase[] = [
     run: () =>
       createCodigo(
         jsonRequest("/api/jornada/codigos", {
-          codigo: "A2",
+          codigo: "3",
           horariosOriginal: "08:00 17:00",
         }),
       ),
@@ -405,7 +421,7 @@ const cases: FunctionalRouteCase[] = [
     run: () =>
       patchCodigo(
         mutationRequest("/api/jornada/codigos/test-resource-id", "PATCH", {
-          codigo: "A2",
+          codigo: "0993",
           horariosOriginal: "08:00 17:00",
         }),
         { params: Promise.resolve({ id: "test-resource-id" }) },
@@ -428,7 +444,7 @@ const cases: FunctionalRouteCase[] = [
       importCodigos(
         jsonRequest("/api/jornada/codigos/import", [
           {
-            codigo: "A1",
+            codigo: "0001",
             nome: "Horario teste",
             horarios: "08:00 17:00",
           },
@@ -438,7 +454,7 @@ const cases: FunctionalRouteCase[] = [
   {
     route: "src/app/api/jornada/codigos/route.ts",
     expectedStatus: 200,
-    run: () => getCodigos(),
+    run: () => getCodigos(getRequest("/api/jornada/codigos")),
   },
   {
     route: "src/app/api/jornada/excecoes/[id]/route.ts",
@@ -639,14 +655,14 @@ describe("functional success paths for account, admin and Jornada routes", () =>
 
   it("imports a multipart CSV and returns its real parser counts", async () => {
     const form = new FormData();
-    form.set("file", new File(["Código;Horários\nA1;08:00 12:00 13:00 17:00\n"], "codigos.csv", { type: "text/csv" }));
+    form.set("file", new File(["Código;Horários\n3;13:00 19:00\n"], "codigos.csv", { type: "text/csv" }));
     const response = await importCodigos(new Request("http://localhost:3000/api/jornada/codigos/import", {
       method: "POST",
       body: form,
     }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ totalLido: 2, importados: 1, ignorados: 1, erros: [] });
+    expect(await response.json()).toEqual({ totalLido: 2, importados: 1, ignorados: 1, repetidos: 0, conflitantes: 0, erros: [] });
   });
 
   it("rejects an invalid batch workbook before querying rules", async () => {
@@ -673,7 +689,58 @@ describe("functional success paths for account, admin and Jornada routes", () =>
     expect(await response.json()).toMatchObject({ error: { code: "INVALID_JSON" } });
   });
 
+  it("persists both days together and reuses the pair after a lost response", async () => {
+    const insert = vi.fn().mockResolvedValueOnce({ count: 2 }).mockResolvedValueOnce({ count: 0 });
+    mocks.overrides.set("jornadaValidation.createMany", insert);
+    const send = () => validarJornada(jsonRequest("/api/jornada/validar", {
+      modo: "interjornada", horarios: "08:00 12:00", horarios2: "09:00 13:00",
+      requestId: "7b1f58cb-7d04-43bf-a2fa-245821a9c095",
+    }));
+    const first = await (await send()).json();
+    const second = await (await send()).json();
+    expect(first.ids).toHaveLength(2);
+    for (const id of first.ids) expect(id).toMatch(/^c[0-9a-f]{24}$/);
+    expect(first.ids[0]).not.toEqual(first.ids[1]);
+    expect(first.ids).toEqual(second.ids);
+    expect(insert).toHaveBeenCalledWith({ data: [
+      expect.objectContaining({ id: first.ids[0], userId: "test-admin-id", horariosOriginal: "08:00 12:00" }),
+      expect.objectContaining({ id: first.ids[1], userId: "test-admin-id", horariosOriginal: "09:00 13:00" }),
+    ], skipDuplicates: true });
+  });
+  it("does not recreate a deliberately deleted half of an existing pair", async () => {
+    mocks.overrides.set("jornadaValidation.createMany", { count: 1 });
+    const response = await validarJornada(jsonRequest("/api/jornada/validar", {
+      modo: "sabado-combinado", horarios: "08:00 12:00", horarios2: "09:00 13:00",
+    }));
+    expect(response.status).toBe(409);
+    expect(mocks.calls.slice(-3)).toEqual(["BEGIN", "jornadaValidation.createMany", "ROLLBACK"]);
+  });
+  for (const scope of ["selected", "mine", "all"]) {
+    const remove = () => deleteHistorico(mutationRequest(
+      "/api/jornada/historico?scope=" + scope, "DELETE", { ids: ["validation-1"] },
+    ));
+    it("deletes and audits history together: " + scope, async () => {
+      mocks.overrides.set("jornadaValidation.deleteMany", { count: 1 });
+      const response = await remove();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, deletedCount: 1 });
+      expect(mocks.calls).toEqual(["BEGIN", "jornadaValidation.deleteMany", "auditLog.create", "COMMIT"]);
+    });
+    it("rolls back history on audit failure: " + scope, async () => {
+      mocks.overrides.set("auditLog.create", () => { throw new Error("audit unavailable"); });
+      await expect(remove()).rejects.toThrow("audit unavailable");
+      expect(mocks.calls).toEqual(["BEGIN", "jornadaValidation.deleteMany", "auditLog.create", "ROLLBACK"]);
+    });
+  }
   for (const routeCase of cases) {
+    if (/^(codigoJornada|jornadaRule|jornadaException)\.(create|update|delete)$/.test(routeCase.persistence ?? "")) {
+      it("aborts the change when audit fails: " + routeCase.route, async () => {
+        mocks.overrides.set("auditLog.create", () => { throw new Error("audit unavailable"); });
+        await Promise.resolve(routeCase.run()).then(response => expect(response.ok).toBe(false),
+          error => expect(error.message).toBe("audit unavailable"));
+        expect(mocks.calls.slice(-4)).toEqual(["BEGIN", routeCase.persistence, "auditLog.create", "ROLLBACK"]);
+      });
+    }
     it(`route-success: ${routeCase.route}`, async () => {
       const response = await routeCase.run();
 

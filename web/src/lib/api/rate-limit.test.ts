@@ -10,6 +10,7 @@ import {
 
 const prisma = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   apiRateLimitBucket: { deleteMany: vi.fn() },
 }));
 
@@ -66,6 +67,21 @@ describe("checkSharedRateLimit", () => {
     await expect(
       checkSharedRateLimit("pdf:test", { limit: 2, windowMs: 60_000 }),
     ).rejects.toBeInstanceOf(SharedRateLimitUnavailableError);
+  });
+
+  it("keeps valid quota decisions when the opportunistic cleanup fails", async () => {
+    prisma.$queryRaw.mockResolvedValue([{ count: 1, resetAt: new Date() }]);
+    prisma.$executeRaw.mockRejectedValue(new Error("maintenance unavailable"));
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      for (let index = 0; index < 501; index += 1) {
+        await expect(checkSharedRateLimit("valid", { limit: 2, windowMs: 60_000 })).resolves.toMatchObject({ limited: false });
+      }
+      expect(prisma.$executeRaw).toHaveBeenCalledOnce();
+      expect(warning).toHaveBeenCalledWith('{"event":"rate_limit_cleanup_failed"}');
+    } finally {
+      warning.mockRestore();
+    }
   });
 });
 

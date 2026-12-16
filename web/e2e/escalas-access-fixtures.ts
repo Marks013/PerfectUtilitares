@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { APIResponse, Browser, Download, Locator, Page, Response, Route } from "@playwright/test";
+import type { APIResponse, Browser, BrowserContextOptions, Download, Locator, Page, Response, Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, revealEscalasControl } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, revealEscalasControl } from "./escalas-selection";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
 import type { ImportSyncApplyResult, ImportSyncPreview, ImportSyncPurpose } from "../src/lib/escalas/import-sync-contracts";
 import type { EscalaAdministrationView, EscalaApprovedPolicyView, EscalaOperatorAdminHttpCommand, EscalaOperatorView, EscalaPolicyCommand } from "../src/lib/escalas/access-contracts";
 import type { EscalaInput } from "../src/lib/escalas/types";
+import type { TurnoCatalogEntryDto, TurnoCatalogPageDto, TurnoClockMarks } from "../src/lib/escalas/shift-catalog/contracts";
 
 export const operationalCapabilities = ["workspace.read", "workspace.save", "employee.manage", "schedule.generate", "schedule.apply", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx"] as const;
 
@@ -14,11 +15,38 @@ export function syntheticBranch(prefix = "E2E") {
   return `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
+/** Register a synthetic FPRE136 geometry only in the runner-owned disposable application. */
+export async function ensureSyntheticFpre136Clock(page: Page, markings: TurnoClockMarks): Promise<TurnoCatalogEntryDto> {
+  const runner = process.env.E2E_EXTERNAL_URL;
+  const origin = new URL(page.url()).origin;
+  if (process.env.E2E_MUTATION !== "1" || process.env.E2E_OWNED_ACCOUNT_PROVISIONING !== "1" || !runner
+    || !["general", "nominal"].includes(process.env.E2E_SUITE_PHASE ?? "")
+    || !["localhost", "127.0.0.1", "[::1]"].includes(new URL(runner).hostname) || new URL(runner).origin !== origin) {
+    throw new Error("Catalog fixtures require the runner-owned disposable E2E application");
+  }
+  const response = await page.request.post("/api/escalas/turnos", { headers: { origin }, data: { action: "CREATE_CATALOG", markings } });
+  if (response.status() === 201) {
+    const entry = await response.json() as TurnoCatalogEntryDto;
+    expect(entry.markings).toEqual(markings);
+    expect(entry.code).toBeGreaterThanOrEqual(1500);
+    return entry;
+  }
+  expect(response.status()).toBe(409);
+  expect(await response.json()).toMatchObject({ error: { code: "TURNO_DUPLICATE" } });
+  // Retries keep the global catalog in this database. Reuse only the one exact active entry.
+  const result = await page.request.get(`/api/escalas/turnos?${new URLSearchParams({ search: markings.join(" ") })}`);
+  expect(result.status()).toBe(200);
+  const { entries } = await result.json() as TurnoCatalogPageDto;
+  const exact = entries.filter(entry => entry.code >= 1500 && !entry.archived && entry.markings.join(" ") === markings.join(" "));
+  expect(exact).toHaveLength(1);
+  return exact[0];
+}
+
 /** Public provisioning only, deferred until a real test runs in a disposable environment.
  * Invitation delivery must be captured by that environment, never sent to a real recipient.
  * No fallback to an existing tenant: a duplicate slug is an isolation failure.
  */
-export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${randomUUID()}`) {
+export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${randomUUID()}`, attemptRateLimitScope?: string) {
   if (process.env.E2E_MUTATION !== "1" || process.env.E2E_OWNED_ACCOUNT_PROVISIONING !== "1") {
     throw new Error("Owned accounts require a disposable database and explicit test-mail provisioning");
   }
@@ -36,13 +64,14 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
   const headers = { origin };
   // Match the existing fixtures.ts isolation for every explicit context, including the second nominal session.
   const host = process.env.E2E_EXTERNAL_URL ? new URL(process.env.E2E_EXTERNAL_URL).hostname : "";
-  const newContext = (rateLimitScope?: string) => {
+  const newContext = (rateLimitScope?: string, storageState?: BrowserContextOptions["storageState"]) => {
     const source = createHash("sha256").update(test.info().testId);
+    if (attemptRateLimitScope) source.update("\0" + attemptRateLimitScope);
     if (rateLimitScope) source.update("\0" + rateLimitScope);
     const hash = source.digest();
     const extraHTTPHeaders = { ...test.info().project.use.extraHTTPHeaders,
       ...(["localhost", "127.0.0.1", "[::1]"].includes(host) ? { "x-real-ip": `198.18.${hash[0]}.${hash[1]}` } : {}) };
-    return browser.newContext({ baseURL, extraHTTPHeaders, ignoreHTTPSErrors: test.info().project.use.ignoreHTTPSErrors ?? process.env.E2E_PRODUCTION === "1" });
+    return browser.newContext({ baseURL, extraHTTPHeaders, storageState, ignoreHTTPSErrors: test.info().project.use.ignoreHTTPSErrors ?? process.env.E2E_PRODUCTION === "1" });
   };
   const rootContext = await newContext();
   const contexts: import("@playwright/test").BrowserContext[] = [];
@@ -92,7 +121,19 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
     return { page, context, id: user.id };
   }
   const owner = await createUser("ADMIN").catch(setupFailed);
-  const admin = owner.page;
+  let admin = owner.page;
+  async function withScenarioAdmin(run: () => Promise<void>) {
+    // Keep the same owned tenant and session. Each test gets its own local client
+    // budget, and cleanup uses the original context instead of a test's budget.
+    const context = await newContext("scenario-admin", await owner.context.storageState());
+    try {
+      admin = await context.newPage();
+      await run();
+    } finally {
+      admin = owner.page;
+      await context.close();
+    }
+  }
   async function blockOwnedAccount(id: string) {
     if (id === owner.id || !identities.includes(id)) throw new Error("Only an owned non-owner fixture may be blocked");
     const response = await root.request.patch(`/api/admin/users/${id}`, { headers, data: { status: "BLOCKED" } });
@@ -150,7 +191,8 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
       for (const id of identities) await attempt(`account ${id}`, async () => {
         // REVOKE keeps approvedById/FK Restrict. Block this historical identity; never delete it or its tenant indirectly.
         if (retainedApprovers.has(id)) expect((await root.request.patch(`/api/admin/users/${id}`, { headers, data: { status: "BLOCKED" } })).status()).toBe(200);
-        else expect((await root.request.delete(`/api/admin/users/${id}`, { headers })).status()).toBe(200);
+        // The first DELETE can spend most of the default 15 s compiling this route in isolation.
+        else expect((await root.request.delete(`/api/admin/users/${id}`, { headers, timeout: 40_000 })).status()).toBe(200);
       });
     } finally {
       for (const [index, context] of contexts.entries()) await attempt(`context ${index}`, () => context.close());
@@ -159,7 +201,7 @@ export async function ownedAccountScope(browser: Browser, tenantSlug = `e2e-${ra
     // Public APIs cannot remove tenants/catalog/audit records. Dispose the owned test database afterwards.
     if (failures.length) throw new AggregateError(failures, `Owned fixture cleanup failed for ${failures.length} resource(s)`);
   }
-  return { admin, origin, headers, tenantId: tenant.id, tenantSlug, newContext, createUser, blockOwnedAccount, post, administration, setMode, createOperator, approve,
+  return { get admin() { return admin; }, origin, headers, tenantId: tenant.id, tenantSlug, newContext, createUser, blockOwnedAccount, post, administration, setMode, createOperator, approve, withScenarioAdmin,
     trackWorkspace: (workspace: EscalaWorkspace) => { workspaces.push(workspace); return workspace; }, cleanup };
 }
 
@@ -180,13 +222,19 @@ export async function nominalEntry(page: Page, username: string, { reuseOpenForm
   return session.json() as Promise<import("../src/lib/escalas/access-contracts").EscalaSessionResponse>;
 }
 
-export async function responseWorkspace(response: APIResponse, status = 200): Promise<EscalaWorkspace> {
-  expect(response.status()).toBe(status);
+export async function responseWorkspace(response: Pick<APIResponse, "status" | "json">, status = 200): Promise<EscalaWorkspace> {
+  const received = response.status();
+  if (received !== status) {
+    const payload = await response.json().catch(() => null) as { error?: { code?: unknown } } | null;
+    const reported = payload?.error?.code;
+    const code = typeof reported === "string" && /^(?:ESCALA|API)_[A-Z0-9_]{1,63}$/.test(reported) ? reported : "NO_SAFE_CODE";
+    expect(received, `Resposta de Escalas: HTTP ${received} (${code}).`).toBe(status);
+  }
   return response.json();
 }
 
 export async function readWorkspace(page: Page, id: string) {
-  return responseWorkspace(await page.request.get("/api/escalas?id=" + encodeURIComponent(id)));
+  return responseWorkspace(await page.request.get("/api/escalas?id=" + encodeURIComponent(id), { maxRetries: 1 }));
 }
 
 /** Delete only the exact draft created by this test, after verifying its branch identity. */
@@ -208,6 +256,7 @@ export function isImportResponse(response: Response, action: "PREVIEW_REPLACE" |
 }
 
 export async function importPanel(page: Page, purpose: ImportSyncPurpose): Promise<Locator> {
+  await discardOpeningPreview(page);
   await openEscalasArea(page, "team");
   const summary = page.locator("summary").filter({ hasText: purpose === "EMPLOYEES" ? /^Importar e substituir equipe$/ : /^Importar e substituir afastamentos$/ });
   await revealEscalasControl(summary);
@@ -250,10 +299,13 @@ export async function applyReplacement(page: Page, panel: Locator, purpose: Impo
 /** Capture the actual export before relaying it; Chromium can expose an empty observer body for binary fetches. */
 export async function prepareBasicExport(
   page: Page, workspace: Pick<EscalaWorkspace, "id" | "revision">, format: "PDF" | "XLSX",
+  { draftForReview = false } = {},
 ): Promise<Buffer> {
+  await openEscalasArea(page, "files");
   const matches = ({ pathname, searchParams }: URL) => pathname === "/api/escalas/export"
     && searchParams.get("id") === workspace.id && searchParams.get("revision") === String(workspace.revision)
     && searchParams.get("format") === format.toLowerCase() && searchParams.get("mode") === "both"
+    && (searchParams.get("draft") === "true") === draftForReview
     && searchParams.get("projection") === "BASIC_SCHEDULE";
   const capture: { bytes?: Buffer } = {};
   const relay = async (route: Route) => {
@@ -268,9 +320,10 @@ export async function prepareBasicExport(
   try {
     const [response] = await Promise.all([
       page.waitForResponse(response => response.request().method() === "GET" && matches(new URL(response.url()))),
-      page.getByRole("button", { name: "Gerar " + format, exact: true }).click(),
+      page.getByRole("button", { name: "Gerar " + format + (draftForReview ? " do rascunho" : ""), exact: true }).click(),
     ]);
     expect(response.status()).toBe(200);
+    expect(response.headers()["content-type"]).toContain(format === "PDF" ? "application/pdf" : "spreadsheetml");
     const bytes = capture.bytes;
     if (!bytes?.length) throw new Error("A resposta real de " + format + " voltou vazia.");
     return bytes;
@@ -285,8 +338,8 @@ export async function downloadBytes(download: Download) {
 }
 
 export function employeeCsv(registrations: string[]) {
-  return Buffer.from(["Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos",
-    ...registrations.map(registration => `${registration};Pessoa ${registration};Loja;Operador;40;08:00-12:00 / 13:00-17:00;2020-01-01;`)].join("\r\n"));
+  return Buffer.from(["Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo",
+    ...registrations.map(registration => `${registration};Pessoa ${registration};Loja;Operador;40;08:00-12:00 / 13:00-17:00;2020-01-01;;F`)].join("\r\n"));
 }
 
 export function absenceCsv(rows: { registration: string; start: string; end: string }[], period = { start: "01/12/2026", end: "31/12/2026" }) {

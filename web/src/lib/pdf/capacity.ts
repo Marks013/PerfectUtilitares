@@ -1,4 +1,5 @@
 import type { PdfOperation, Prisma } from "@/generated/prisma/client";
+import { getPdfQueuedExpiry } from "@/lib/pdf/office-queue-budget";
 import { prisma } from "@/lib/prisma";
 import {
   assertResourceCapacity,
@@ -7,7 +8,6 @@ import {
 
 const GIB = 1024 ** 3;
 const ACTIVE_STATUSES = ["QUEUED", "RUNNING"] as const;
-const OPEN_STATUSES = ["DRAFT", "QUEUED", "RUNNING"] as const;
 
 function readPositiveInteger(value: string | undefined, fallback: number) {
   const parsed = Number(value);
@@ -88,9 +88,11 @@ export async function createPdfDraftWithCapacity(
       if (!request.isAuthenticated) {
         const openJobs = await tx.pdfJob.count({
           where: {
-            expiresAt: { gt: new Date() },
             principalKey: request.principalKey,
-            status: { in: [...OPEN_STATUSES] },
+            OR: [
+              { status: "DRAFT", expiresAt: { gt: new Date() } },
+              { status: { in: [...ACTIVE_STATUSES] } },
+            ],
           },
         });
         if (openJobs >= limits.maxPublicActiveJobs) {
@@ -118,7 +120,7 @@ export async function reservePdfJobForQueue(request: {
   isAuthenticated: boolean;
   jobId: string;
   principalKey: string;
-}) {
+}, publish: (tx: Prisma.TransactionClient, operation: PdfOperation) => Promise<void>) {
   const job = await prisma.pdfJob.findUnique({
     where: { id: request.jobId },
     select: { inputBytes: true, operation: true },
@@ -139,7 +141,7 @@ export async function reservePdfJobForQueue(request: {
 
       const current = await tx.pdfJob.findUnique({
         where: { id: request.jobId },
-        select: { inputBytes: true, status: true },
+        select: { inputBytes: true, operation: true, status: true },
       });
       if (current?.status !== "DRAFT") return false;
 
@@ -179,18 +181,23 @@ export async function reservePdfJobForQueue(request: {
         );
       }
 
+      const queuedAt = new Date();
       const claimed = await tx.pdfJob.updateMany({
         // Recheck expiration atomically: the job can expire while waiting for locks.
-        where: { id: request.jobId, status: "DRAFT", expiresAt: { gt: new Date() } },
+        where: { id: request.jobId, status: "DRAFT", expiresAt: { gt: queuedAt } },
         data: {
           completedAt: null,
           errorCode: null,
           errorMessage: null,
+          expiresAt: getPdfQueuedExpiry(queuedAt),
           progress: 0,
           status: "QUEUED",
         },
       });
-      return claimed.count === 1;
+      if (claimed.count !== 1) return false;
+      // Roll back admission if the delivery cannot be inserted in this transaction.
+      await publish(tx, current.operation);
+      return true;
     },
     { maxWait: 5_000, timeout: 15_000 },
   );

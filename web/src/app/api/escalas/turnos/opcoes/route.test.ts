@@ -1,20 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listTurnoCatalogOptions } from "@/lib/escalas/shift-catalog/catalog-options";
 import { buildEscalaApprovedPolicy } from "@/lib/escalas/approved-policy";
-import { withFixedRestSlots } from "@/lib/escalas/fixed-rest";
 import { escalaInputSchema } from "@/lib/escalas/schema";
 import type { EscalaInput } from "@/lib/escalas/types";
 import { GET, POST } from "./route";
+afterEach(() => vi.unstubAllEnvs());
 
-const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
+const state = vi.hoisted(() => ({ guard: vi.fn(), workspace: vi.fn(), revision: vi.fn(), catalog: vi.fn(), validator: vi.fn(), workforce: vi.fn(), approval: vi.fn(), session: vi.fn(), user: vi.fn(), policy: vi.fn(),
   actor: { userId: null as string | null, tenantId: "t", admin: false, moduleSessionId: "session" }, limit: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/escalas/access.server", () => ({ requireEscalaAccess: state.guard }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: state.limit }));
 vi.mock("@/lib/prisma", () => ({ prisma: { escalaWorkspace: { findFirst: state.workspace }, escalaRevision: { findUnique: state.revision },
-  escalaWorkforce: { findUnique: async () => null },
+  escalaWorkforce: { findUnique: state.workforce },
   escalaModuleAccessPolicy: { findUnique: state.policy }, escalaModuleSession: { findFirst: state.session }, user: { findFirst: state.user },
-  escalaBranchPolicyVersion: { findFirst: state.approval }, shiftCatalogEntry: { findMany: state.catalog } } }));
+  escalaBranchPolicyVersion: { findFirst: state.approval }, $queryRaw: state.catalog, escalaPayrollShiftReference: { findMany: state.validator } } }));
 function fixture(): EscalaInput {
   return { schemaVersion: 1, branchCode: "01", branchName: "Filial sintética", startDate: "2026-11-30", endDate: "2027-01-03", visibleMonth: "2026-12",
     defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
@@ -27,6 +27,17 @@ function fixture(): EscalaInput {
 }
 const query = { workspaceId: "w1", expectedRevision: 1, employeeId: "e1", effectiveFrom: "2026-12-01", effectiveUntil: "2026-12-31", search: "", cursor: 0, limit: 1 };
 const request = (extra = "") => new Request("http://localhost/api/escalas/turnos/opcoes?workspaceId=w1&expectedRevision=1&employeeId=e1&effectiveFrom=2026-12-01&effectiveUntil=2026-12-31&limit=1" + extra);
+async function reducedRevision(start: number, first: string, last: string) {
+  vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "0");
+  vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", "0");
+  const revision = await state.revision();
+  const input = revision.input as EscalaInput;
+  input.shifts[0].segments = [{ start, end: start + 360, kind: "WORK" }];
+  input.employees[0].sourceSchedule = { report: "FPRE136", code: "src", description: "Jornada parcial",
+    weekday: `${first}-${last} / 00:00-00:00`, saturday: "00:00-00:00" };
+  state.revision.mockResolvedValue({ ...revision, approvedPolicyVersionId: null });
+  return input;
+}
 beforeEach(() => {
   vi.resetAllMocks(); state.actor = { userId: null, tenantId: "t", admin: false, moduleSessionId: "session" }; state.limit.mockResolvedValue(null);
   state.guard.mockImplementation(async () => ({ ok: true, actor: state.actor }));
@@ -42,54 +53,136 @@ beforeEach(() => {
     createdAt: new Date(Date.now() - 1000), expiresAt: new Date(Date.now() + 60000), revokedAt: null,
     operator: { id: "o", tenantId: "t", active: true, permissionVersion: 1, branchGrants: [{ tenantId: "t", operatorId: "o", branchCode: "01", active: true, capabilities: ["workspace.read", "shift.manage"] }] } });
   state.catalog.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }]);
+  state.workforce.mockResolvedValue(null);
+  state.validator.mockResolvedValue([]);
 });
 describe("contextual catalog options with real access and services", () => {
-  it("returns only permitted existing definitions with exact context through HTTP", async () => {
-    const response = await GET(request()); expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ context: { workspaceId: "w1", revision: 1, employeeId: "e1", effectiveFrom: query.effectiveFrom, effectiveUntil: query.effectiveUntil }, entries: [{ code: 1500 }], nextCursor: null, pageSize: 1 });
+  it("lists a code absent from the approved plan and never exposes an uncoded shift", async () => {
+    state.catalog.mockResolvedValue([{ code: 1501, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1080 }]);
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ context: { workspaceId: "w1", revision: 1, employeeId: "e1", effectiveFrom: query.effectiveFrom, effectiveUntil: query.effectiveUntil },
+      entries: [{ code: 1501, name: "09:00 13:00 14:00 18:00", markings: ["09:00", "13:00", "14:00", "18:00"] }], nextCursor: null, pageSize: 1 });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(state.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t", code: { gt: 0 }, OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }] } }));
+    const [sql, ...args] = state.catalog.mock.calls[0];
+    expect(sql.join(" ")).toContain('"GlobalShiftCatalogEntry"');
+    expect(sql.join(" ")).not.toContain('"tenantId"');
+    expect(args).toEqual([0, true, "", "%%", "%%", 2]);
     expect(POST().status).toBe(405);
   });
 
-  it("keeps approved options after a model enrollment changes personal rests", async () => {
-    const revision = await state.revision();
-    const employee = withFixedRestSlots({ ...revision.input.employees[0], id: "enrolled" },
-      [{ weekday: 1, enabled: true }, { weekday: 3, enabled: false }]);
-    revision.input.employees = [employee];
-    state.catalog.mockResolvedValue([
-      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
-      { code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 },
-    ]);
-    const enrolledRequest = () => new Request(request().url.replace("employeeId=e1", "employeeId=enrolled"));
-    const response = await GET(enrolledRequest());
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ entries: [{ code: 1500 }] });
-    employee.weeklyHours = 42;
-    const withoutModel = await GET(enrolledRequest());
-    expect(withoutModel.status).toBe(200);
-    expect(await withoutModel.json()).toMatchObject({ entries: [] });
-  });
-  it("returns only approved options for a legacy controlled shift without a persisted schedule mode", async () => {
-    const revision = await state.revision();
-    delete revision.input.employees[0].scheduleMode;
-    const before = structuredClone(revision.input);
-    state.catalog.mockResolvedValue([
-      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
-      { code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 },
-    ]);
+  it("returns the same code through distinct authorized company contexts and not through a foreign branch", async () => {
+    const first = await (await GET(request())).json();
+    const row = await state.workspace(), rev = await state.revision(), session = await state.session();
+    const other = "other-tenant", branchCode = "03";
+    state.actor = { ...state.actor, tenantId: other };
+    state.workspace.mockResolvedValue({ ...row, tenantId: other, branchCode });
+    state.revision.mockResolvedValue({ ...rev, input: { ...rev.input, branchCode }, approvedPolicyVersionId: null });
+    state.policy.mockResolvedValue({ tenantId: other, mode: "SCOPED", version: 1 });
+    const grant = { ...session.operator.branchGrants[0], tenantId: other, branchCode };
+    state.session.mockResolvedValue({ ...session, tenantId: other,
+      operator: { ...session.operator, tenantId: other, branchGrants: [grant] } });
     const response = await GET(request());
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ context: { workspaceId: "w1", revision: 1, employeeId: "e1",
-      effectiveFrom: query.effectiveFrom, effectiveUntil: query.effectiveUntil }, entries: [
-      { code: 1500, markings: ["08:00", "12:00", "13:00", "17:00"], name: "08:00 12:00 13:00 17:00" },
-    ], nextCursor: null, pageSize: 1 });
-    expect(state.catalog).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: "t", code: { gt: 0 },
-      OR: [{ firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }] } }));
-    expect(revision.input).toEqual(before);
+    expect((await response.json()).entries).toEqual(first.entries);
+    state.workspace.mockResolvedValue({ ...row, tenantId: other, branchCode: "04" });
+    state.catalog.mockClear();
+    expect((await GET(request())).status).toBe(403);
+    expect(state.catalog).not.toHaveBeenCalled();
   });
+
+  it.each([false, true])("reports Validator availability and returns only matching unambiguous clocks for reduced journeys (enabled=%s)", async enabled => {
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_WRITES_PAUSED", enabled ? "0" : "1");
+    const revision = await state.revision();
+    const input = revision.input as EscalaInput;
+    input.employees[0].sourceSchedule = { report: "FPRE136", code: "src", description: "Reduzido",
+      weekday: "08:00-11:00 / 12:00-15:00", saturday: "08:00-12:00" };
+    state.revision.mockResolvedValue({ ...revision, approvedPolicyVersionId: null });
+    state.validator.mockResolvedValue([
+      { code: 1201, markings: "08:00 11:00 12:00 15:00" },
+      { code: 1200, markings: "09:00 12:00 13:00 16:00" },
+      { code: 1199, markings: "08:00 12:00 13:00 17:00" },
+    ]);
+    const result = await GET(request());
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.validatorSearchAvailable).toBe(enabled);
+    if (!enabled) {
+      expect(body).not.toHaveProperty("validatorEntries");
+      expect(body.entries).toMatchObject([{ code: 1500 }]);
+      expect(state.validator).not.toHaveBeenCalled();
+      return;
+    }
+    expect(body.validatorEntries).toMatchObject([{ code: 1201, fromValidator: true }, { code: 1200, fromValidator: true }]);
+    expect(body.pageSize).toBe(1);
+    expect((await (await GET(request("&search=09%3A00"))).json()).validatorEntries).toMatchObject([{ code: 1200 }]);
+    state.catalog.mockResolvedValueOnce([]);
+    const miss = await GET(request("&search=sem-correspondencia"));
+    expect(miss.status).toBe(200);
+    const noMatch = await miss.json();
+    expect(noMatch).toMatchObject({ validatorSearchAvailable: true, entries: [] });
+    expect(noMatch).not.toHaveProperty("validatorEntries");
+    expect(await (await GET(request("&cursor=1500"))).json()).not.toHaveProperty("validatorEntries");
+  });
+
+  it.each([
+    { code: 993, codeText: "0993", start: 420, first: "07:00", last: "13:00", hasWork: true, linkOnly: false },
+    { code: 3, codeText: "0003", start: 780, first: "13:00", last: "19:00", hasWork: false, linkOnly: true },
+  ])("recognizes $codeText as the current reference, outside the swap list", async ({ code, codeText, start, first, last, hasWork, linkOnly }) => {
+    const input = await reducedRevision(start, first, last);
+    if (hasWork) input.assignments = [{ employeeId: "e1", date: "2026-12-15", kind: "WORK", shiftId: "s1" }];
+    const markings = [first, last, "00:00", "00:00"];
+    const rows = [{ code, markings: markings.join(" "), linkOnly }, { code: 1180, markings: "08:00 11:00 12:00 15:00", linkOnly: false }];
+    state.validator.mockImplementation(async ({ where }) => rows.filter(row =>
+      where.markings ? where.markings.in.includes(row.markings) : row.linkOnly === where.linkOnly));
+    const response = await GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ currentPayrollReference: { code: codeText, markings },
+      validatorEntries: [{ code: 1180 }] });
+    const matching = await GET(request(`&search=${codeText}`));
+    const result = await matching.json();
+    expect(result).toMatchObject({ currentPayrollReference: { code: codeText, markings } });
+    expect(result).not.toHaveProperty("validatorEntries");
+  });
+
+  it.each(["different-work", "different-manual-choice", "ambiguous-base", "cutover-paused"] as const)(
+    "does not imply a current code when the evidence is %s", async condition => {
+      const input = await reducedRevision(420, "07:00", "13:00");
+      input.shifts.push({ id: "s2", name: "Outro", segments: [{ start: 780, end: 1140, kind: "WORK" }] });
+      if (condition === "ambiguous-base") input.employees[0].shiftIds.push("s2");
+      else input.assignments.push({ employeeId: "e1", date: "2026-12-15", kind: "WORK", shiftId: "s1" });
+      if (condition === "different-work") input.assignments.push({ employeeId: "e1", date: "2026-12-16", kind: "WORK", shiftId: "s2" });
+      if (condition === "different-manual-choice") input.employees[0].manualShiftOverrides = [{ catalogCode: null, shiftId: "s2",
+        markings: ["13:00", "19:00", "00:00", "00:00"], effectiveFrom: "2026-12-16", effectiveUntil: "2026-12-17" }];
+      if (condition === "cutover-paused") vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "1");
+      state.validator.mockResolvedValue([{ code: 993, markings: "07:00 13:00 00:00 00:00", linkOnly: false }]);
+      const response = await GET(request());
+      expect(response.status).toBe(200);
+      expect(await response.json()).not.toHaveProperty("currentPayrollReference");
+      if (condition === "cutover-paused") expect(state.validator).not.toHaveBeenCalled();
+    },
+  );
+
+  it("paginates by stable codes, keeps an incompatible match visible, and consults only active entries", async () => {
+    const rows = [
+      { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 },
+      { code: 1501, firstIn: 540, firstOut: 780, secondIn: 840, secondOut: 1040 },
+    ];
+    state.catalog.mockImplementation(async (_sql, cursor, activeOnly, search) => {
+      expect(activeOnly).toBe(true);
+      return rows.filter(row => row.code > cursor && (!search || String(row.code).includes(search)));
+    });
+    const page = await (await GET(request())).json();
+    expect(page.entries.map((entry: { code: number }) => entry.code)).toEqual([1500]);
+    expect(page.nextCursor).toBe("1500");
+    const second = await (await GET(request("&cursor=1500"))).json();
+    expect(second.entries).toMatchObject([{ code: 1501, unavailableReason: "O horário soma 07:20 de trabalho. A duração prevista para esta jornada é 08:00." }]);
+    expect(second.nextCursor).toBeNull();
+    expect((await (await GET(request("&search=1501"))).json()).entries).toEqual(second.entries);
+  });
+
   it.each(["UNTIMED", "MISSING", "NO_SHIFT", "LEGACY_ZERO_CLOCK"] as const)(
-    "withholds options for %s without broadening scope", async kind => {
+    "does not invent a reference for %s", async kind => {
       const revision = await state.revision();
       const employee = (revision.input as EscalaInput).employees[0];
       if (kind === "NO_SHIFT") {
@@ -106,11 +199,7 @@ describe("contextual catalog options with real access and services", () => {
       expect(state.catalog).not.toHaveBeenCalled();
     },
   );
-  it("returns an empty page instead of global fallback when no approved tuple matches", async () => {
-    state.catalog.mockResolvedValue([{ code: 1501, firstIn: 420, firstOut: 660, secondIn: 0, secondOut: 0 }]);
-    expect((await listTurnoCatalogOptions(state.actor, query)).entries).toEqual([]);
-    state.catalog.mockResolvedValue([]); expect((await listTurnoCatalogOptions(state.actor, query)).entries).toEqual([]);
-  });
+
   it("rejects stale revision, missing person, outside dates and revoked approval", async () => {
     expect((await GET(new Request(request().url.replace("expectedRevision=1", "expectedRevision=2")))).status).toBe(409);
     expect((await GET(new Request(request().url.replace("employeeId=e1", "employeeId=foreign")))).status).toBe(404);
@@ -142,15 +231,6 @@ describe("contextual catalog options with real access and services", () => {
     const eligible = await GET(request());
     expect(eligible.status).toBe(200);
     expect(await eligible.json()).toMatchObject({ entries: [{ code: 1500 }] });
-  });
-  it("paginates and searches company-wide only for an authorized administrator", async () => {
-    state.actor = { userId: "admin", tenantId: "t", admin: true, moduleSessionId: "" };
-    state.user.mockResolvedValue({ id: "admin", tenantId: "t", status: "ACTIVE", role: "ADMIN", securityVersion: 0 });
-    const rows = [1500, 1501, 1502].map(code => ({ code, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1020 }));
-    state.catalog.mockImplementation(async ({ where }) => rows.filter(row => row.code > where.code.gt));
-    const page = await listTurnoCatalogOptions(state.actor, query); expect(page.entries.map(entry => entry.code)).toEqual([1500]); expect(page.nextCursor).toBe("1500");
-    expect((await listTurnoCatalogOptions(state.actor, { ...query, cursor: 1500 })).entries[0].code).toBe(1501);
-    expect((await listTurnoCatalogOptions(state.actor, { ...query, search: "1502" })).entries[0].code).toBe(1502);
   });
 });
 

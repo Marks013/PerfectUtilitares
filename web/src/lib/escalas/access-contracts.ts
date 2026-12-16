@@ -2,7 +2,7 @@ import type { EscalaClientAccess } from "./access-view";
 import { canonicalBranchCode } from "./branch-code";
 import type { EscalaOperatorAdminCommand } from "./operator-admin-input";
 import type { EscalaCapability } from "./permissions";
-import type { EscalaInput } from "./types";
+import type { EscalaEmployee, EscalaGenerationConflict, EscalaInput } from "./types";
 
 /** Stable HTTP v1 contract. This module is safe for type-only frontend imports. */
 export type EscalaSessionResponse = {
@@ -38,20 +38,38 @@ export type EscalaApprovePolicyCommand = {
 };
 export type EscalaPolicyCommand = EscalaApprovePolicyCommand | { action: "REVOKE"; id: string };
 type EscalaVersionTarget = { id: string; expectedRevision: number };
-export type EscalaAbsenceCommand = {
-  action: "ADD_ABSENCE" | "REMOVE_ABSENCE"; employeeId: string; startDate: string; endDate: string;
-};
+export type EscalaEmployeeEnrollment = { regimeModelId: string; name: string; registration: string } &
+  Partial<Pick<EscalaEmployee, "sex" | "activeFrom">>;
+type EscalaAbsencePeriod = { employeeId: string; startDate: string; endDate: string };
+export type EscalaAbsenceCommand =
+  | (EscalaAbsencePeriod & { action: "ADD_ABSENCE" | "REMOVE_ABSENCE" })
+  | (EscalaAbsencePeriod & { action: "UPDATE_ABSENCE"; previousStartDate: string; previousEndDate: string });
 export type EscalaOperationalCommand =
   | { action: "CREATE_APPROVED"; approvedPolicyVersionId: string }
-  | { action: "CREATE_MONTH"; branchCode: string; month: string }
+  | { action: "CREATE_MONTH"; branchCode: string; month: string; periodMode?: import("./planning-calendar").EscalaPeriodMode;
+      branchName?: string; approvedPolicyVersionId?: string }
   | ({ action: "APPLY_PROPOSAL"; input: EscalaInput; proposalProof: string } & EscalaVersionTarget)
-  | ({ action: "ADD_EMPLOYEE"; regimeModelId: string; name: string; registration: string } & EscalaVersionTarget)
+  | ({ action: "ADD_EMPLOYEE" } & EscalaEmployeeEnrollment & EscalaVersionTarget)
   | ({ action: "REMOVE_EMPLOYEE"; employeeId: string } & EscalaVersionTarget)
   | (EscalaAbsenceCommand & EscalaVersionTarget)
   | ({ action: "ADMIN_REBASE"; approvedPolicyVersionId: string } & EscalaVersionTarget)
   | ({ action: "VALIDATE" | "SAVE"; input: EscalaInput } & EscalaVersionTarget);
 export type EscalaWorkspaceAccessMetadata = { approvedPolicyVersionId: string | null; approvedPolicyRevoked?: true };
-export type EscalaApprovedCreationMetadata = { teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION" };
+export type EscalaMonthlyInheritance = {
+  sourceMonth: string;
+  sourceStatus: "DRAFT" | "PUBLISHED";
+  clocks: number;
+  fixedRest: number;
+  restPreferences: number;
+  status?: "READY" | "REVIEW";
+  reviewReason?: "UNPUBLISHED" | "ACCESS" | "HOURS_ONLY" | "RATE_LIMIT" | "INTERRUPTED" | "CONFLICT" | "INCOMPLETE" | "TECHNICAL";
+  retryAfterSeconds?: number;
+  continuityConflicts?: EscalaGenerationConflict[];
+};
+export type EscalaApprovedCreationMetadata = {
+  teamSeed?: "LATEST_IMPORT" | "APPROVED_CONFIGURATION";
+  monthlyInheritance?: EscalaMonthlyInheritance;
+};
 
 /** UI distinction only; the server independently authorizes definition and assignment. */
 export function escalaCatalogActions(context: EscalaClientAccess, branchCode: string) {

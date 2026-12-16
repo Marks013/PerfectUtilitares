@@ -2,9 +2,11 @@
 
 `AUX-FINAL-ENVIRONMENT-PLAN r1` · despacho `AUX-FINAL-ENVIRONMENT-PLAN:r1:batch269` · gate269/reserva270 · 14/11/2026. Checkout analisado: `C:/Users/samue/Desktop/PerfectUtilitares-planejamento-20261113`.
 
-**Decisão vigente: aguardar ambiente de testes existente, sem criar outro.** Segundo a coordenação, o descartável anterior foi encerrado, não existe persistente reservado e a porta 5432 pertence a outro projeto. Essas informações não foram verificadas no host nesta tarefa. Nenhum acesso remoto, serviço, banco, teste, quality, build ou migração foi executado. A proposta abaixo não concede autorização.
+**Registro histórico, não executar como runbook.** Para o release atual, siga [Operação segura: release, incidente e recuperação](operations/RELEASE_AND_RECOVERY.md). `npm run quality` exige o Node exato de `web/.nvmrc`, o commit final em checkout limpo e `ESCALAS_RELEASE_POSTGRES_ID` de um contêiner descartável verificado. A seleção antiga do PostgreSQL do Compose descrita abaixo não é válida para a validação de release.
 
-## O que o código realmente faz
+**Decisão registrada em 14/11/2026:** aguardar o ambiente de testes existente, sem criar outro. Segundo a coordenação à época, o descartável anterior havia sido encerrado, não havia persistente reservado e a porta 5432 pertencia a outro projeto. A proposta não concede autorização e não verifica o estado atual do host.
+
+## O que o código fazia no checkout analisado
 
 | Etapa | Comportamento e evidência estática |
 | --- | --- |
@@ -45,7 +47,7 @@ Recuperação exige backup lógico de teste e restauração real em alvo autoriz
 | ADMIN e filial | admin-session.ts:11 e cenários de Escalas autenticam ADMIN; guided-workflow.spec.ts:247 e cancellation.spec.ts:75 cobrem acesso operacional compartilhado antigo. Precisam ser reconciliados com login nominal/política ADMIN_ONLY/SCOPED, precedência da conta, concessões por filial, revogação/versionamento e exclusão de análises administrativas. Não foram encontradas chamadas explícitas aos novos /access/admin e /approved-policy nos E2E lidos. |
 | Equipe e afastamentos | maintenance.spec.ts:35–44 usa prévia antiga seguida de SAVE; absences.spec.ts:151 descreve merge que preserva afastamentos. Os casos privados real-csv.spec.ts:10–13 e absences.spec.ts:25–29 são skip sem os arquivos privados e flags. Faltam PREVIEW_REPLACE/APPLY_REPLACE reais, remoções A/B→B/C, FPRE parcial bloqueado, dias mantidos fora do recorte, digest/revisão, rascunho/autosave e resultado incerto sem retry automático. Nenhuma ocorrência literal dos dois novos comandos foi encontrada em web/e2e. |
 | PDF/XLSX | operational.spec.ts:58–76 baixa ambos nos modos rest/hours/both, confere assinatura e abas; operational-report.spec.ts:71–128 confere PDF salvo, filtros e revisão. Exigir projeção administrativa/básica por papel, XLSX permitido sem análises indevidas, PDF administrativo e revogação durante entrega, sem marcar exportação como regeneração/aprovação. |
-| TXT e turnos | shift-catalog.spec.ts:11,55–87 testa catálogo, escolhas, TXT1/TXT2 e conflito; o ciclo inicial adicional é skip sem E2E_EMPTY_TURNO_CATALOG (:170–171). Os seletores registrados usam o fluxo anterior “Exportar turnos TXT da empresa”; reconciliar o teste com as duas modalidades/filtros/seleção explícita atuais. Exigir bytes/CRLF/matrícula textual, dono/tenant/revisão de manifesto, negativa após revogação e atribuição preservando bloqueios/afastamentos. |
+| TXT e turnos | **Nota atual:** `shift-catalog.spec.ts` cobre catálogo, escolhas, TXT1/TXT2 e conflito. O cenário de manutenção requer `E2E_MUTATION=1` e usa dados sintéticos sem esvaziar o catálogo. Conferir bytes/CRLF/matrícula textual, dono/tenant/revisão de manifesto, negativa após revogação e atribuição preservando bloqueios/afastamentos. |
 | Navegação/autosave | guided-workflow.spec.ts:83–171 oferece base para serialização, confirmação perdida e conflito. Acrescentar encontro real cliente→rota→PostgreSQL no novo importador, troca de contexto/sessão, bloqueio de duplo APPLY e foco acessível. Não basta API simulada ou sucesso das metades separadas. |
 
 Esta é leitura estática dos testes, sem leitura ou compilação da UI ativa. Não se declarou que seletores já falharam no navegador. Um quality com skips privados não prova o fluxo privado; registrar explicitamente execução, skip e motivo, usando dados sintéticos por padrão e arquivos privados somente sob autorização própria.

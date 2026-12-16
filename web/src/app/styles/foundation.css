@@ -14,6 +14,7 @@ html[data-theme="dark"] {
   --app-subtle: #9d8f7f;
   --app-border: #463d35;
   --app-border-strong: #66574a;
+  --app-on-canvas: #e2d8cc;
   --app-canvas: #0f0d0c;
   --app-teal: #14b8a6;
   --app-coral: #fb6f4f;
@@ -48,7 +49,7 @@ html[data-theme="dark"] {
 }
 
 .app-kicker {
-  color: var(--app-teal);
+  color: var(--app-action-blue);
   font-size: 0.7rem;
   font-weight: 900;
   letter-spacing: 0;
@@ -153,7 +154,7 @@ html[data-theme="light"] {
   --app-input: #fffdf7;
   --app-fg: #241c17;
   --app-muted: #615044;
-  --app-subtle: #816f60;
+  --app-subtle: #715e50;
   --app-border: #ddcbb7;
   --app-border-strong: #bca790;
   --app-canvas: #231d18;

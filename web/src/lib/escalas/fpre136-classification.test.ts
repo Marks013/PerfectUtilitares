@@ -32,4 +32,15 @@ describe("FPRE136 classification contract", () => {
     expect(result.employees[0].scheduleMode).toBe("TIMED");
     expect(result.shifts[0].segments).toEqual([{ start: 420, end: 660, kind: "WORK" }]);
   });
+  it("distinguishes invalid weekday and Saturday times without echoing the file values", () => {
+    const valid = ["07:00", "11:00", "00:00", "00:00"];
+    const invalid = ["não é horário", "11:00", "00:00", "00:00"];
+    for (const [data, label] of [[report(invalid, valid), "dos dias úteis"], [report(valid, invalid), "de sábado"]] as const) {
+      const result = previewEscalaRows(data, options);
+      expect(result.employees).toEqual([]);
+      expect(result.issues).toEqual([{
+        line: 6, message: `Horário ${label} inválido. Confira as entradas e saídas na origem (exemplo: 08:00).`, rejected: true,
+      }]);
+    }
+  });
 });

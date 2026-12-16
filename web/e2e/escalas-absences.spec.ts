@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
-import { applyReplacement, previewReplacement } from "./escalas-access-fixtures";
+import { discardOpeningPreview, fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { applyReplacement, downloadBytes, prepareBasicExport, previewReplacement } from "./escalas-access-fixtures";
 import { parse } from "csv-parse/sync";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
 import { strFromU8, unzipSync } from "fflate";
@@ -36,8 +36,8 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada de férias");
-  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
-  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE");
+  await fillPlanningCreationMonth(page, "2026-11");
+  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE_MONTH");
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const created: EscalaWorkspace = await (await creating).json();
   disposableId = created.id;
@@ -101,6 +101,7 @@ test("private FPRE136 and FPHI105 preserve independently checked absence dates t
   const saved: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(response => response.json());
   const persisted = new Set(saved.input.assignments.filter(item => item.kind === "ABSENCE").map(item => item.employeeId + ":" + item.date));
   expect([...expected].every(key => persisted.has(key))).toBe(true);
+  await openEscalasArea(page, "files");
   for (const format of ["PDF", "XLSX"] as const) {
     await page.getByRole("button", { name: "Gerar " + format, exact: true }).click();
     await expect(page.getByRole("link", { name: "Baixar " + format, exact: true })).toBeVisible();
@@ -155,9 +156,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   await loginAsAdmin(page);
   const origin = new URL(page.url()).origin;
   const input = newInput("E2E-ABS-" + Date.now().toString(36), "Afastamentos sintéticos", "2026-12", 40);
-  // Exercise an existing full-week plan with assignments outside the import's civil scope.
-  input.startDate = "2026-11-29";
-  input.endDate = "2027-01-02";
+  // Keep two protected days outside the import scope, but inside the civil schedule.
   input.policy.validFrom = input.startDate;
   input.policy.validUntil = input.endDate;
   input.employees = ["a", "b"].map((id, index) => ({ id, registration: "000" + (index + 1), name: index ? "Bruno Sintético" : "Ana Sintética", sector: "Loja", role: "Repositor", weeklyHours: 40, weeklyHoursMode: "BRANCH", shiftIds: [input.shifts[0].id], activeFrom: "", offMode: "VARIABLE", fixedOffDays: [], offPattern: "ANY", maxConsecutiveSundays: 2, preferredOffDays: [], historyKnown: false, history: [] }));
@@ -176,13 +175,13 @@ test("replacement blocks protected collisions, then preserves borders and locked
   await page.goto("/escala");
   await selectEscalasWorkspace(page, created);
   const csvRows = [
-    ["Período", "01/12/2026", "a", "31/12/2026"],
+    ["Período", "02/12/2026", "a", "30/12/2026"],
     ["Empresa", "Tipo", "Cadastro", "Nome", "Função", "Admissão", "Afastamento", "CID", "Situação", "Término", "Dias"],
     ["0001", "1", "0001", "Nome não utilizado", "Função não utilizada", "01/01/2020", "03/12/2026", "MEDICAL-DO-NOT-KEEP", "PRIVATE", "2", "Férias", "06/12/2026", "4"],
     ["0001", "1", "0002", "Nome não utilizado", "Função não utilizada", "01/01/2020", "09/12/2026", "", "", "2", "Férias", "11/12/2026", "3"],
   ];
   const csv = csvRows.map(row => row.map(value => '"' + value.replaceAll('"', '""') + '"').join(",")).join("\r\n");
-  const scope = { startDate: "2026-12-01", endDate: "2026-12-31" };
+  const scope = { startDate: "2026-12-02", endDate: "2026-12-30" };
   const blocked = await previewReplacement(page, "ABSENCES", { name: "FPHI105-conflito.csv", mimeType: "text/csv", buffer: Buffer.from(csv) }, scope);
   expect(blocked.preview.canApply).toBe(false);
   expect(blocked.preview.blockers.some(problem => problem.code === "PROTECTED_ASSIGNMENT")).toBe(true);
@@ -200,8 +199,19 @@ test("replacement blocks protected collisions, then preserves borders and locked
   expect((await page.request.get("/api/escalas/export?id=" + stale.id + "&revision=" + stale.revision + "&format=xlsx")).status()).toBe(409);
   await page.reload();
   await selectEscalasWorkspace(page, created);
-  await page.locator('button[aria-controls="escala-area-roster"]').click();
-  await expect(page.getByRole("button", { name: "Gerar PDF", exact: true })).toBeDisabled();
+  await discardOpeningPreview(page);
+  const exportedDraft = await prepareBasicExport(page, stale, "PDF", { draftForReview: true });
+  const draftLink = page.getByRole("link", { name: "Baixar PDF do rascunho", exact: true });
+  await expect(draftLink).toBeVisible();
+  const [draftDownload] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15_000 }), draftLink.click(),
+  ]);
+  try {
+    expect(draftDownload.suggestedFilename()).toContain(`-r${stale.revision}-both-rascunho.pdf`);
+    const downloadedDraft = await downloadBytes(draftDownload);
+    expect(downloadedDraft.subarray(0, 5).toString("ascii")).toBe("%PDF-");
+    expect(downloadedDraft.equals(exportedDraft), "O PDF baixado deve reproduzir a resposta do rascunho salvo.").toBe(true);
+  } finally { await draftDownload.delete(); }
   await page.locator('button[aria-controls="escala-area-generate"]').click();
   const generating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "GENERATE", { timeout: 40_000 });
   await page.getByRole("button", { name: "Gerar nova proposta", exact: true }).click();
@@ -222,6 +232,7 @@ test("replacement blocks protected collisions, then preserves borders and locked
   expect((await saving).status()).toBe(200);
   const saved: EscalaWorkspace = await page.request.get("/api/escalas?id=" + created.id).then(response => response.json());
   expect(saved.input.assignments).toEqual(proposal.assignments);
+  await openEscalasArea(page, "files");
   await page.getByRole("button", { name: "Gerar XLSX", exact: true }).click();
   await expect(page.getByRole("link", { name: "Baixar XLSX", exact: true })).toBeVisible();
   const downloading = page.waitForEvent("download");

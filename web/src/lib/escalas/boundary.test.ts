@@ -35,6 +35,32 @@ function sundayMondayFixture(): EscalaInput {
 }
 
 describe("explicit fixed off-day boundary reservations", () => {
+  it("counts a paid Sunday closure as rest for an adjacent published Monday off", () => {
+    const input = sundayMondayFixture();
+    Object.assign(input, { startDate: "2033-12-19", endDate: "2033-12-25", branchCode: "08", generationMode: "REST_ONLY" });
+    input.employees[0].history = [];
+    const [person] = input.employees;
+    const end = input.endDate, next = addDays(end, 1);
+    person.planningFuture = [
+      { employeeId: person.id, date: next, kind: "OFF" },
+      { employeeId: person.id, date: addDays(end, 2), kind: "WORK", shiftId: "day" },
+    ];
+    input.demands = [];
+    input.policy.validFrom = input.startDate;
+    input.policy.validUntil = input.endDate;
+    input.policy.closedDates = input.policy.holidayDates = input.policy.paidHolidayDates = [end];
+    const last: EscalaAssignment = { employeeId: person.id, date: end, kind: "HOLIDAY" };
+    const breaksPair = () => {
+      const issues = validateEscala(input).issues;
+      expect(issues.some(issue => issue.code === "INPUT_INVALID")).toBe(false);
+      return issues.some(issue => issue.code === "CONSECUTIVE_OFF" && issue.date === next);
+    };
+    input.assignments = [last];
+    expect(breaksPair()).toBe(false);
+    input.assignments = [{ ...last, kind: "ABSENCE" }];
+    expect(breaksPair()).toBe(true);
+  });
+
   it("publishes a stable Sunday/Monday fixed pattern with actual history and a reserved next Monday", () => {
     const input = sundayMondayFixture();
     const originalAssignments = structuredClone(input.assignments);

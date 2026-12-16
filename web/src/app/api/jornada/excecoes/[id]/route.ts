@@ -110,20 +110,23 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const exception = await prisma.jornadaException.update({
-      where: { id },
-      data: parsed.data,
-      select: exceptionSelect,
-    });
+    const exception = await prisma.$transaction(async (tx) => {
+      const changed = await tx.jornadaException.update({
+        where: { id },
+        data: parsed.data,
+        select: exceptionSelect,
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "UPDATE",
-        entity: "JornadaException",
-        entityId: exception.id,
-        metadata: parsed.data,
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "UPDATE",
+          entity: "JornadaException",
+          entityId: changed.id,
+          metadata: parsed.data,
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(exception);
@@ -158,20 +161,23 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const exception = await prisma.jornadaException.update({
-      where: { id },
-      data: { active: false },
-      select: exceptionSelect,
-    });
+    const exception = await prisma.$transaction(async (tx) => {
+      const changed = await tx.jornadaException.update({
+        where: { id },
+        data: { active: false },
+        select: exceptionSelect,
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "DEACTIVATE",
-        entity: "JornadaException",
-        entityId: exception.id,
-        metadata: { id },
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "DEACTIVATE",
+          entity: "JornadaException",
+          entityId: changed.id,
+          metadata: { id },
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(exception);

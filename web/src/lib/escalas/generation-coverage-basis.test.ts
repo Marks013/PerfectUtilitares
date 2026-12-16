@@ -3,7 +3,7 @@ import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { proposeAutomaticCoverage } from "./automatic-coverage";
 import { prepareGeneration } from "./generation";
 import { escalaInputSchema } from "./schema";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import type { EscalaInput } from "./types";
 
 function fixture(): EscalaInput {
@@ -31,10 +31,21 @@ describe("persisted staffing comparison basis", () => {
     expect(first.coverageBasis).toMatch(/^coverage-v1:[a-f0-9]{16}$/);
     const second = prepareGeneration(first).input;
     expect(second.demands).toBe(first.demands); expect(second.coverageBasis).toBe(first.coverageBasis);
-    expect(validateEscala(second).issues).toContainEqual(expect.objectContaining({ code: "SATURDAY_REST_FORBIDDEN", severity: "ERROR" }));
-    expect(validateEscala(second).valid).toBe(false); // Retaining a target never approves an incompatible Saturday roster.
+    expect(validateEscala(second).valid).toBe(true);
+    const proposalValidation = validateEscalaProposal(second);
+    expect(proposalValidation.issues).toContainEqual(expect.objectContaining({ code: "SATURDAY_REST_FORBIDDEN", severity: "ERROR" }));
+    expect(proposalValidation.valid).toBe(false); // Retaining a target never approves an incompatible Saturday roster.
     expect(escalaInputSchema.safeParse(second).success).toBe(true);
     expect(input).toEqual(before);
+  });
+
+  it("accepts an imposed Saturday closure without treating it as a paid holiday", () => {
+    const input = fixture();
+    input.restRulesVersion = 3;
+    input.policy.closedDates = ["2026-11-07"];
+    expect(validateEscalaProposal(input).valid).toBe(true);
+    expect(validateEscalaProposal({ ...input, policy: { ...input.policy, closedDates: [] } }).issues)
+      .toContainEqual(expect.objectContaining({ code: "SATURDAY_REST_FORBIDDEN", date: "2026-11-07" }));
   });
   it("preserves the same ruler after weekday swaps, extra allowed shifts and JSONB property ordering", () => {
     const raw = fixture();
@@ -86,5 +97,15 @@ describe("persisted staffing comparison basis", () => {
     const calculated = proposeAutomaticCoverage(input);
     expect(calculated.coverageBasis).toMatch(/^coverage-v2:[a-f0-9]{16}$/);
     expect(prepareGeneration(calculated).input.demands).toBe(calculated.demands);
+  });
+
+  it("replaces out-of-scope legacy estimates when preparing an imported period for the solver", () => {
+    const saved = prepareGeneration(fixture()).input;
+    const dates = ["2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-08"];
+    const prepared = prepareGeneration({ ...saved, scheduleWorkbookDates: dates }).input;
+    const estimates = prepared.demands.filter(demand => demand.estimated === true);
+    expect(estimates.length).toBeGreaterThan(0);
+    expect(estimates.every(demand => dates.includes(demand.date))).toBe(true);
+    expect(prepared.demands.some(demand => demand.id === "saved-estimate")).toBe(false);
   });
 });

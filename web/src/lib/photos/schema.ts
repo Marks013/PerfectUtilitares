@@ -17,6 +17,15 @@ export const PHOTO_DEFAULTS = {
 const photoOutputFormatSchema = z.enum(["jpeg", "png", "webp"]);
 const photoFormatSchema = z.enum(["original", "jpeg", "png", "webp"]);
 const photoBorderColorSchema = z.enum(["black", "white"]);
+const MAX_PHOTO_BORDER = 80;
+
+export function maxPhotoBorderWidth(width: number, height: number) {
+  return Math.min(MAX_PHOTO_BORDER, Math.floor((Math.min(width, height) - 1) / 2));
+}
+
+export function photoBorderWidthError(maximum: number) {
+  return `A borda máxima para estas dimensões é ${maximum}px.`;
+}
 
 const booleanishSchema = z.preprocess((value) => {
   if (value === "true") return true;
@@ -59,11 +68,16 @@ export const photoSettingsSchema = z.object({
     .number()
     .int("A espessura da borda precisa ser um número inteiro.")
     .min(1, "A borda mínima é 1px.")
-    .max(80, "A borda máxima é 80px.")
+    .max(MAX_PHOTO_BORDER, `A borda máxima é ${MAX_PHOTO_BORDER}px.`)
     .default(PHOTO_DEFAULTS.borderWidth),
   borderColor: photoBorderColorSchema.default(PHOTO_DEFAULTS.borderColor),
   replaceOriginal: booleanishSchema.default(PHOTO_DEFAULTS.replaceOriginal),
   convertToJpg: booleanishSchema.default(PHOTO_DEFAULTS.convertToJpg),
+}).superRefine(({ addBorder, borderWidth, width, height }, context) => {
+  const max = maxPhotoBorderWidth(width, height);
+  if (addBorder && borderWidth > max) {
+    context.addIssue({ code: "custom", path: ["borderWidth"], message: photoBorderWidthError(max) });
+  }
 });
 
 export const cropAreaSchema = z.object({

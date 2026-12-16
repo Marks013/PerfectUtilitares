@@ -13,15 +13,10 @@ import {
   RotateCw,
   Trash2,
 } from "lucide-react";
-import type {
-  MouseEvent,
-} from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { PdfPageThumbnail } from "@/components/pdf/pdf-page-thumbnail";
+import { PdfWorkspaceError } from "./pdf-job-polling";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
-import {
-  configurePdfJsClient,
-  pdfJsClientUrlOptions,
-} from "@/lib/pdf/pdfjs-client";
 export type PageRotation = 0 | 90 | 180 | 270;
 
 export type WorkspacePage = {
@@ -172,10 +167,10 @@ export const WORKSPACE_COPY: Record<
   },
   ORGANIZE: {
     eyebrow: "Organizar PDF",
-    title: "Monte o documento na ordem certa",
+    title: "Organizar páginas",
     emptyTitle: "Adicione o primeiro PDF",
     emptyDescription:
-      "As páginas aparecerão aqui para você arrastar, selecionar e reorganizar.",
+      "Mova páginas ou inverta a ordem de todas de uma vez. Confira a prévia antes de finalizar.",
     finishLabel: "Finalizar PDF",
   },
 };
@@ -203,7 +198,7 @@ export async function createOrganizerJob(operation: StructuralPdfOperation, sign
   const body = (await response.json()) as { job: { id: string } } | ApiError;
 
   if (!response.ok || !("job" in body)) {
-    throw new Error(readApiError(body, "Não foi possível iniciar o trabalho."));
+    throw new PdfWorkspaceError(readApiError(body, "Não foi possível iniciar o trabalho."));
   }
 
   return body.job.id;
@@ -249,14 +244,14 @@ export function uploadPdf(
       }
 
       reject(
-        new Error(
+        new PdfWorkspaceError(
           readApiError(body, "Não foi possível enviar o arquivo selecionado."),
         ),
       );
     });
 
     request.addEventListener("error", () => {
-      reject(new Error("A conexão foi interrompida durante o envio."));
+      reject(new PdfWorkspaceError("A conexão foi interrompida durante o envio."));
     });
 
     bindPdfUploadAbort(request, signal, reject);
@@ -264,40 +259,21 @@ export function uploadPdf(
   });
 }
 
-export async function loadPdfDocument(jobId: string, artifactId: string, signal?: AbortSignal) {
-  const pdfjs = await import("pdfjs-dist");
-  signal?.throwIfAborted();
-  configurePdfJsClient(pdfjs);
-  const task = pdfjs.getDocument(
-    pdfJsClientUrlOptions(`/api/pdf/jobs/${jobId}/inputs/${artifactId}`),
-  );
-  const abort = () => { void task.destroy(); };
-  signal?.addEventListener("abort", abort, { once: true });
-  try {
-    const document = await task.promise;
-    if (signal?.aborted) {
-      await document.loadingTask.destroy();
-      signal.throwIfAborted();
-    }
-    return document;
-  } finally {
-    signal?.removeEventListener("abort", abort);
-  }
-}
-
 export function nextRotation(rotation: PageRotation): PageRotation {
   return ((rotation + 90) % 360) as PageRotation;
 }
 
-export type SortablePageProps = {
+type SortablePageProps = {
   page: WorkspacePage;
   document: PDFDocumentProxy | undefined;
   index: number;
+  pageCount: number;
   selected: boolean;
   menuOpen: boolean;
   locked: boolean;
   onSelect: (event: MouseEvent, id: string) => void;
   onMenu: (id: string | null) => void;
+  onMove: (id: string, position: number) => void;
   onRotate: (id: string) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
@@ -307,15 +283,25 @@ export function SortablePage({
   page,
   document,
   index,
+  pageCount,
   selected,
   menuOpen,
   locked,
   onSelect,
   onMenu,
+  onMove,
   onRotate,
   onDuplicate,
   onDelete,
 }: SortablePageProps) {
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const positionInput = useRef<HTMLInputElement>(null);
+  const menuId = useId();
+  const positionId = useId();
+  const [choosingPosition, setChoosingPosition] = useState(false);
+  useEffect(() => {
+    if (choosingPosition && menuOpen && !locked) positionInput.current?.focus();
+  }, [choosingPosition, menuOpen, locked]);
   const {
     attributes,
     listeners,
@@ -348,15 +334,18 @@ export function SortablePage({
         >
           <GripVertical className="size-4" aria-hidden="true" />
         </button>
-        <span>Página {index + 1}</span>
         <button
           type="button"
           className="pdf-page-card__menu-button"
+          ref={actionsButton}
           title="Ações da página"
+          aria-label={`Ações da página ${index + 1}`}
           aria-expanded={menuOpen}
+          aria-controls={menuOpen && !locked ? menuId : undefined}
           disabled={locked}
           onClick={(event) => {
             event.stopPropagation();
+            setChoosingPosition(false);
             onMenu(menuOpen ? null : page.id);
           }}
         >
@@ -368,10 +357,15 @@ export function SortablePage({
         type="button"
         className="pdf-page-card__select"
         aria-label={`Selecionar página ${index + 1}: ${page.fileName}`}
+        aria-description={`Página original ${page.sourcePage}`}
         aria-pressed={selected}
         disabled={locked}
         onClick={(event) => onSelect(event, page.id)}
-      />
+      >
+        <span className="pdf-page-card__check" aria-hidden="true">
+          {selected ? <Check className="size-4" /> : null}
+        </span>
+      </button>
       <PdfPageThumbnail
         document={document}
         pageNumber={page.sourcePage}
@@ -380,22 +374,33 @@ export function SortablePage({
       />
 
       <footer className="pdf-page-card__footer">
+        <strong>Página {index + 1}</strong>
+        {page.sourcePage !== index + 1 ? <small>Original: {page.sourcePage}</small> : null}
         <span title={page.fileName}>{page.fileName}</span>
         {page.rotation ? <small>{page.rotation}°</small> : null}
       </footer>
 
-      {selected ? (
-        <span className="pdf-page-card__selected">
-          <Check className="size-4" aria-hidden="true" />
-          <span className="sr-only">Selecionada</span>
-        </span>
-      ) : null}
-
-      {menuOpen ? (
+      {menuOpen && !locked ? (
         <div
+          id={menuId}
           className="pdf-page-menu"
-          role="menu"
         >
+          {choosingPosition ? (
+            <form className="grid gap-1 p-1 text-sm" onSubmit={(event) => {
+              event.preventDefault();
+              const position = positionInput.current?.valueAsNumber;
+              if (position === undefined) return;
+              onMove(page.id, position);
+              onMenu(null);
+              requestAnimationFrame(() => actionsButton.current?.focus());
+            }}>
+              <label htmlFor={positionId}>Posição (1 a {pageCount})</label>
+              <input id={positionId} ref={positionInput} type="number" inputMode="numeric" min={1} max={pageCount} step={1} defaultValue={index + 1} required className="min-h-11 w-full rounded border app-border app-bg-card px-2" />
+              <button type="submit" className="min-h-11">Mover</button>
+              <button type="button" className="min-h-11" onClick={() => { onMenu(null); actionsButton.current?.focus(); }}>Cancelar</button>
+            </form>
+          ) : <>
+          {pageCount > 1 && <button type="button" className="min-h-11" onClick={() => setChoosingPosition(true)}>Mover para posição</button>}
           <button type="button" onClick={() => onRotate(page.id)}>
             <RotateCw className="size-4" aria-hidden="true" />
             Girar
@@ -412,6 +417,7 @@ export function SortablePage({
             <Trash2 className="size-4" aria-hidden="true" />
             Excluir
           </button>
+          </>}
         </div>
       ) : null}
     </article>

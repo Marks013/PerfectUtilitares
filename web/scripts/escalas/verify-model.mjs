@@ -157,12 +157,22 @@ make_untimed(person)
 person["offPattern"] = "CONSECUTIVE"
 person["planningFuture"] = [{"employeeId": "p0", "date": "2026-11-09", "kind": "OFF"},
                              {"employeeId": "p0", "date": "2026-11-10", "kind": "DUTY"}]
-# Keep the original impossible boundary as an explicit negative scenario.
-conflict = copy.deepcopy(data)
-conflict["restRulesVersion"] = 1
-conflict["assignments"] = [{"employeeId": "p0", "date": day, "kind": "OFF" if index < 2 else "DUTY"}
+# A weekly pair can adjoin a known OFF on the other side of either boundary.
+boundary = copy.deepcopy(data)
+boundary["restRulesVersion"] = 1
+boundary["assignments"] = [{"employeeId": "p0", "date": day, "kind": "OFF" if index < 2 else "DUTY"}
                            for index, day in enumerate(days_between(data["startDate"], data["endDate"]))]
-scenarios.append(("future-consecutive-rest-rejects-three-off-boundary", conflict, {"infeasible": "CONSECUTIVE_REST_LIMIT"}))
+scenarios.append(("future-consecutive-rest-warns-on-three-off-boundary", boundary,
+                  {"restBoundaryWarning": [["2026-10-31", "2026-11-02"], ["2026-11-07", "2026-11-09"]], "currentDays": 7}))
+
+# Clock-only generation cannot redistribute the OFFs to escape a forbidden run.
+four_across = copy.deepcopy(boundary)
+four_across["generationMode"] = "HOURS_ONLY"
+scenarios.append(("future-consecutive-rest-rejects-four-off-boundary", four_across, {"infeasible": "CONSECUTIVE_REST_LIMIT"}))
+same_week = copy.deepcopy(four_across)
+same_week["assignments"][2]["kind"] = "OFF"
+next(entry for entry in same_week["employees"][0]["history"] if entry["date"] == "2026-11-01")["kind"] = "ABSENCE"
+scenarios.append(("future-consecutive-rest-rejects-three-off-in-one-week", same_week, {"infeasible": "CONSECUTIVE_REST_LIMIT"}))
 # Match the viable Python regression: absence is not OFF, allowing the boundary pair.
 next(entry for entry in person["history"] if entry["date"] == "2026-10-31")["kind"] = "ABSENCE"
 scenarios.append(("future-consecutive-rest-preserves-current-neighbor", data, {"lastOff": True, "currentDays": 7}))
@@ -279,6 +289,13 @@ for (const line of result.stdout.trim().split("\n")) {
       assert(rejection.issues.some(issue => issue.code === "VARIABLE_REST_PATTERN_FIXED" && issue.severity === "ERROR"), name);
     }
     assert(validation.valid, `${name}: ${validation.issues.filter((issue) => issue.severity === "ERROR").map((issue) => issue.code).join(", ")}`);
+    if (expectations.restBoundaryWarning) {
+      const warnings = validation.issues.filter(issue => issue.code === "CONSECUTIVE_REST_WEEK_BOUNDARY");
+      assert.equal(warnings.length, 1, name);
+      assert.equal(warnings[0].severity, "WARNING", name);
+      assert(expectations.restBoundaryWarning.some(([first, last]) => warnings[0].date === first && warnings[0].periodEnd === last), name);
+      assert(!validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT"), name);
+    }
     if (expectations.sundayWeeks) {
       const dates = dateRange(input.startDate, input.endDate);
       assert.equal(dayOfWeek(dates[0]), 6, name);
@@ -329,5 +346,5 @@ for (const line of result.stdout.trim().split("\n")) {
   passed++;
   console.log(JSON.stringify({ scenario: name, verified: true, status: solved.status, seconds: solved.wallTimeSeconds }));
 }
-assert.equal(passed, properties ? 30 : 29, "Todos os cenários devem ter sido executados.");
+assert.equal(passed, properties ? 30 : 31, "Todos os cenários devem ter sido executados.");
 console.log(JSON.stringify({ verified: true, scenarios: passed, processor: "CP-SAT", verifier: "TypeScript independent" }));

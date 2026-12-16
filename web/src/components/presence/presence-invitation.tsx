@@ -1,41 +1,35 @@
 "use client";
 
 import {
-  CalendarDays,
   Check,
   ExternalLink,
   Gift,
   LoaderCircle,
-  MapPin,
+  MessageCircle,
   Minus,
   Plus,
   RefreshCw,
   UserRoundCheck,
   X,
 } from "lucide-react";
-import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { presenceCover } from "@/lib/presence/cover";
 import {
-  presenceConfirmationContractSchema,
   presenceErrorContractSchema,
   presenceStateContractSchema,
   type PresenceStateContract,
 } from "@/lib/presence/public-contract";
+import {
+  hasInvitationWhatsApp,
+  invitationWhatsAppUrl,
+  readSavedAttendance,
+} from "./invitation-actions-model";
+import { InvitationCard, invitationAccents, invitationDate } from "./invitation-card";
 import styles from "./presence-invitation.module.css";
 
 type Props = { eventSlug: string; guestSlug: string };
 const MIN_POLL_DELAY_MS = 10_000;
 const MAX_POLL_DELAY_MS = 30_000;
-
-function formatDate(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "full",
-    timeStyle: "short",
-    timeZone,
-  }).format(new Date(value));
-}
 
 function safeExternalUrl(value: string | null) {
   if (!value) return null;
@@ -48,6 +42,7 @@ function safeExternalUrl(value: string | null) {
 }
 
 async function errorMessage(response: Response, fallback: string) {
+  if (response.status >= 500) return `${fallback} Tente novamente em instantes.`;
   const parsed = presenceErrorContractSchema.safeParse(
     await response.json().catch(() => null),
   );
@@ -63,6 +58,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
   const [childCount, setChildCount] = useState(0);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const etagRef = useRef<string | null>(null);
+  const attendanceSaveVersionRef = useRef(0);
   const attendanceDirtyRef = useRef(false);
   const pollDelayRef = useRef(MIN_POLL_DELAY_MS);
 
@@ -70,6 +66,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
 
   const loadState = useCallback(
     async (quiet = false, signal?: AbortSignal) => {
+      const attendanceSaveVersion = attendanceSaveVersionRef.current;
       const response = await fetch(stateUrl, {
         cache: "no-store",
         headers: etagRef.current ? { "If-None-Match": etagRef.current } : {},
@@ -87,9 +84,10 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       const parsedState = presenceStateContractSchema.safeParse(
         await response.json(),
       );
+      if (attendanceSaveVersion !== attendanceSaveVersionRef.current) return false;
       if (!parsedState.success) {
         if (!quiet) {
-          throw new Error("O convite recebeu uma resposta inválida. Tente novamente.");
+          throw new Error("Não foi possível abrir este convite. Atualize a página para tentar novamente.");
         }
         return false;
       }
@@ -128,9 +126,11 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       } catch (caught) {
         if (active) {
           setError(
-            caught instanceof Error
-              ? caught.message
-              : "Não foi possível abrir este convite.",
+            caught instanceof TypeError
+              ? "Falha de conexão. Verifique sua internet e tente abrir o convite novamente."
+              : caught instanceof Error && !(caught instanceof SyntaxError)
+                ? caught.message
+                : "Não foi possível abrir este convite. Atualize a página para tentar novamente.",
           );
         }
       } finally {
@@ -189,7 +189,8 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     };
   }, [loadState, state]);
 
-  async function confirm(status: "CONFIRMED" | "DECLINED") {
+  async function confirm(status: "CONFIRMED" | "DECLINED", whatsappPhone?: string) {
+    if (!state?.event.confirmationOpen || pendingAction === "rsvp") return;
     if (status === "CONFIRMED" && adultCount === 0) {
       setNotice(null);
       setError("Informe ao menos um adulto antes de confirmar. Crianças são opcionais.");
@@ -198,17 +199,19 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     setPendingAction("rsvp");
     setError(null);
     setNotice(null);
+    const request = {
+      status,
+      adultCount: status === "CONFIRMED" ? adultCount : 0,
+      childCount: status === "CONFIRMED" ? childCount : 0,
+    };
+    let whatsappUrl: string | null = null;
     try {
       const response = await fetch(
         `/api/presenca/${eventSlug}/${guestSlug}/confirmacao`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            status,
-            adultCount: status === "CONFIRMED" ? adultCount : 0,
-            childCount: status === "CONFIRMED" ? childCount : 0,
-          }),
+          body: JSON.stringify(request),
         },
       );
       if (!response.ok) {
@@ -216,14 +219,15 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
           await errorMessage(response, "Não foi possível salvar sua resposta."),
         );
       } else {
-        const parsedResult = presenceConfirmationContractSchema.safeParse(
-          await response.json(),
+        const result = readSavedAttendance(
+          await response.json().catch(() => null),
+          request,
         );
-        if (!parsedResult.success) {
-          setError("A confirmação foi recebida em um formato inválido. Atualize a página.");
+        if (!result) {
+          setError("Não foi possível conferir sua resposta. Atualize a página antes de enviá-la novamente.");
           return;
         }
-        const result = parsedResult.data;
+        attendanceSaveVersionRef.current += 1;
         etagRef.current = null;
         pollDelayRef.current = MIN_POLL_DELAY_MS;
         setState((current) =>
@@ -243,11 +247,14 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
         attendanceDirtyRef.current = false;
         setAdultCount(result.adultCount);
         setChildCount(result.childCount);
-        void loadState(true);
+        void loadState(true).catch(() => undefined);
+        whatsappUrl = invitationWhatsAppUrl(whatsappPhone, result);
         setNotice(
-          status === "CONFIRMED"
-            ? "Presença confirmada. Que bom ter você com a gente!"
-            : "Resposta atualizada. Sentiremos sua falta.",
+          whatsappUrl
+            ? "Presença confirmada. Se o WhatsApp não abrir, use o link para compartilhar a resposta salva."
+            : status === "CONFIRMED"
+              ? "Presença confirmada."
+              : "Resposta salva. Você informou que não comparecerá.",
         );
       }
     } catch {
@@ -255,6 +262,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     } finally {
       setPendingAction(null);
     }
+    if (whatsappUrl) window.open(whatsappUrl, "_blank", "noopener,noreferrer");
   }
 
   async function toggleGift(giftId: string, reservedByMe: boolean) {
@@ -274,7 +282,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
         etagRef.current = null;
         await loadState();
         setNotice(
-          reservedByMe ? "Presente liberado." : "Presente escolhido para você.",
+          reservedByMe ? "Reserva cancelada. O presente está disponível." : "Presente reservado para você.",
         );
       }
     } catch {
@@ -288,7 +296,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     return (
       <main className={styles.centered} aria-busy="true">
         <LoaderCircle className={styles.spinner} aria-hidden="true" />
-        <p>Abrindo seu convite...</p>
+        <p role="status">Abrindo seu convite...</p>
       </main>
     );
   }
@@ -298,7 +306,7 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
       <main className={styles.centered}>
         <div className={styles.errorMark}><X aria-hidden="true" /></div>
         <h1>Convite indisponível</h1>
-        <p>{error}</p>
+        <p role="alert">{error}</p>
         <button type="button" className={styles.secondaryButton} onClick={() => location.reload()}>
           <RefreshCw aria-hidden="true" /> Tentar novamente
         </button>
@@ -312,7 +320,10 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
     adultCount === guest.adultCount && childCount === guest.childCount;
   const confirmationSaved =
     guest.rsvpStatus === "CONFIRMED" && attendanceUnchanged;
-  const cover = presenceCover(event.theme.cover);
+  const whatsappPhone = event.theme.whatsappPhone;
+  const canConfirmWithWhatsApp =
+    event.confirmationOpen && !confirmationSaved && hasInvitationWhatsApp(whatsappPhone);
+  const savedWhatsAppUrl = invitationWhatsAppUrl(whatsappPhone, guest);
   const giftGroups = Array.from(
     gifts.reduce((groups, gift) => {
       const key = gift.category?.id ?? "uncategorized";
@@ -351,54 +362,37 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
   return (
     <main
       className={styles.page}
-      data-preset={event.theme.preset.toLowerCase()}
-      data-accent={event.theme.accent.toLowerCase()}
+      style={{ "--presence-accent": invitationAccents[event.theme.accent].color } as React.CSSProperties}
     >
-      <header className={`${styles.hero} ${event.theme.cover === "NONE" ? styles.heroWithoutCover : ""}`}>
-        {cover.image ? <Image
-          src={cover.image}
-          alt={cover.alt}
-          fill
-          priority
-          sizes="100vw"
-        /> : null}
-        <div className={styles.heroShade} />
-        <div className={styles.theme}><ThemeToggle /></div>
-        <div className={styles.heroContent}>
-          <p className={styles.eyebrow}>{event.theme.welcomeTitle || "Você é nosso convidado"}</p>
-          <h1>{event.title}</h1>
-          <p className={styles.greeting}>Olá, {guest.name}.</p>
-        </div>
-      </header>
-
-      <section className={styles.details} aria-label="Detalhes do evento">
-        <div><CalendarDays aria-hidden="true" /><span>{formatDate(event.startsAt, event.timeZone)}</span></div>
-        {(event.venueName || event.venueAddress) && (
-          <div><MapPin aria-hidden="true" /><span>{[event.venueName, event.venueAddress].filter(Boolean).join(" · ")}</span></div>
-        )}
-      </section>
-
-      {event.description && <p className={styles.description}>{event.description}</p>}
-
-      <section className={styles.rsvp} aria-labelledby="rsvp-title">
+      <div className={styles.tools}>
+        <button type="button" onClick={() => document.getElementById("resposta")?.focus()}>Sua presença</button>
+        {gifts.length > 0 && <button type="button" onClick={() => document.getElementById("presentes")?.focus()}>Presentes</button>}
+        <ThemeToggle />
+      </div>
+      <div className={styles.letter}>
+        <InvitationCard event={event} guestName={guest.name} guestSlug={guestSlug} />
+      </div>
+      <section id="resposta" tabIndex={-1} className={styles.rsvp} aria-labelledby="rsvp-title">
         <div className={styles.sectionHeading}>
           <UserRoundCheck aria-hidden="true" />
           <div>
             <h2 id="rsvp-title">Sua presença</h2>
-            <p>Responda até {formatDate(event.confirmationDeadline, event.timeZone)}.</p>
+            <p>{event.confirmationOpen
+              ? `Responda até ${invitationDate(event.confirmationDeadline, event.timeZone)}.`
+              : "O prazo de confirmação foi encerrado."}</p>
           </div>
         </div>
 
-        <fieldset className={styles.attendanceSelector} disabled={pendingAction === "rsvp" || !event.confirmationOpen}>
+        {event.confirmationOpen && <fieldset className={styles.attendanceSelector} disabled={pendingAction === "rsvp"}>
           <legend>Quantas pessoas irão?</legend>
-          <p>Informe ao menos um adulto. A quantidade de crianças é opcional.</p>
+          <p>Inclua pelo menos um adulto para confirmar.</p>
           <div className={styles.attendanceGrid}>
             <div className={styles.attendanceRow}>
               <span><strong>Adultos</strong><small>Inclua você na contagem</small></span>
               <div className={styles.stepper}>
                 <button type="button" aria-label="Remover adulto" disabled={adultCount === 0} onClick={() => { attendanceDirtyRef.current = true; setAdultCount((value) => Math.max(0, value - 1)); }}><Minus aria-hidden="true" /></button>
                 <output aria-live="polite" aria-label={`${adultCount} adultos`}>{adultCount}</output>
-                <button type="button" aria-label="Adicionar adulto" onClick={() => { attendanceDirtyRef.current = true; setAdultCount((value) => Math.min(999, value + 1)); }}><Plus aria-hidden="true" /></button>
+                <button type="button" aria-label="Adicionar adulto" disabled={adultCount >= 999} onClick={() => { attendanceDirtyRef.current = true; setAdultCount((value) => Math.min(999, value + 1)); }}><Plus aria-hidden="true" /></button>
               </div>
             </div>
             <div className={styles.attendanceRow}>
@@ -406,11 +400,11 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
               <div className={styles.stepper}>
                 <button type="button" aria-label="Remover criança" disabled={childCount === 0} onClick={() => { attendanceDirtyRef.current = true; setChildCount((value) => Math.max(0, value - 1)); }}><Minus aria-hidden="true" /></button>
                 <output aria-live="polite" aria-label={`${childCount} crianças`}>{childCount}</output>
-                <button type="button" aria-label="Adicionar criança" onClick={() => { attendanceDirtyRef.current = true; setChildCount((value) => Math.min(999, value + 1)); }}><Plus aria-hidden="true" /></button>
+                <button type="button" aria-label="Adicionar criança" disabled={childCount >= 999} onClick={() => { attendanceDirtyRef.current = true; setChildCount((value) => Math.min(999, value + 1)); }}><Plus aria-hidden="true" /></button>
               </div>
             </div>
           </div>
-        </fieldset>
+        </fieldset>}
 
         <p className={styles.rsvpStatus} aria-live="polite">
           {guest.rsvpStatus === "CONFIRMED" && (
@@ -422,20 +416,47 @@ export function PresenceInvitation({ eventSlug, guestSlug }: Props) {
           {guest.rsvpStatus === "PENDING" && "Você ainda não respondeu ao convite."}
         </p>
 
-        <div className={styles.rsvpActions}>
-          <button type="button" aria-pressed={guest.rsvpStatus === "CONFIRMED"} className={`${styles.primaryButton} ${confirmationSaved ? styles.confirmedButton : ""}`} disabled={!event.confirmationOpen || pendingAction === "rsvp" || confirmationSaved} onClick={() => void confirm("CONFIRMED")}>
+        {event.confirmationOpen && !attendanceUnchanged && (
+          <p className={styles.rsvpHint} role="status">A quantidade escolhida ainda precisa ser salva.</p>
+        )}
+        {event.confirmationOpen && <div className={styles.rsvpActions}>
+          <button type="button" aria-pressed={confirmationSaved} className={`${styles.primaryButton} ${confirmationSaved ? styles.confirmedButton : ""}`} disabled={pendingAction === "rsvp" || confirmationSaved || adultCount < 1} onClick={() => void confirm("CONFIRMED")}>
             {pendingAction === "rsvp" ? <LoaderCircle className={styles.spinner} aria-hidden="true" /> : <Check aria-hidden="true" />}
             {confirmationSaved ? "Presença confirmada" : guest.rsvpStatus === "CONFIRMED" ? "Atualizar confirmação" : "Confirmar presença"}
           </button>
-          <button type="button" aria-pressed={guest.rsvpStatus === "DECLINED"} className={`${styles.secondaryButton} ${guest.rsvpStatus === "DECLINED" ? styles.declinedButton : ""}`} disabled={!event.confirmationOpen || pendingAction === "rsvp"} onClick={() => void confirm("DECLINED")}>
+          <button type="button" aria-pressed={guest.rsvpStatus === "DECLINED"} className={`${styles.secondaryButton} ${guest.rsvpStatus === "DECLINED" ? styles.declinedButton : ""}`} disabled={pendingAction === "rsvp" || guest.rsvpStatus === "DECLINED"} onClick={() => void confirm("DECLINED")}>
             <X aria-hidden="true" /> {guest.rsvpStatus === "DECLINED" ? "Presença desconfirmada" : "Desconfirmar presença"}
           </button>
-        </div>
-        {!event.confirmationOpen && <p className={styles.closed}>O prazo de confirmação foi encerrado.</p>}
+        </div>}
+        {(canConfirmWithWhatsApp || savedWhatsAppUrl) && (
+          <div className={styles.whatsappActions}>
+            {canConfirmWithWhatsApp && (
+              <>
+                <p id="whatsapp-rsvp-help">
+                  Sua confirmação será salva neste site primeiro. Depois, você pode enviar a mensagem pronta pelo WhatsApp.
+                </p>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  aria-describedby="whatsapp-rsvp-help"
+                  disabled={pendingAction === "rsvp" || adultCount < 1}
+                  onClick={() => void confirm("CONFIRMED", whatsappPhone)}
+                >
+                  <MessageCircle aria-hidden="true" /> Confirmar e abrir WhatsApp
+                </button>
+              </>
+            )}
+            {savedWhatsAppUrl && pendingAction !== "rsvp" && (
+              <a className={styles.whatsappLink} href={savedWhatsAppUrl} target="_blank" rel="noopener noreferrer">
+                <ExternalLink aria-hidden="true" /> Compartilhar resposta salva pelo WhatsApp
+              </a>
+            )}
+          </div>
+        )}
       </section>
 
       {gifts.length > 0 && (
-        <section className={styles.giftSection} aria-labelledby="gift-title">
+        <section id="presentes" tabIndex={-1} className={styles.giftSection} aria-labelledby="gift-title">
           <div className={styles.sectionHeading}>
             <Gift aria-hidden="true" />
             <div><h2 id="gift-title">Lista de presentes</h2><p>Escolha um item. Suas escolhas aparecem primeiro e ficam destacadas.</p></div>

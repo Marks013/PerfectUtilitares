@@ -4,45 +4,70 @@ import time
 from functools import lru_cache
 from datetime import date, timedelta
 from itertools import combinations
+from policy_reference import effective_weekly_minutes
+from holiday_week import (approved_holiday_rest_dates, closed_holiday_dates,
+                          historical_holiday_uses_sunday_rest, paid_holiday_dates)
 from rest_quality import visible_month
-from rest_configuration import repeated_variable_pattern
-from planning_calendar import is_december_cutover, planning_weeks
+from rest_configuration import (DECEMBER_2026_SINGLE_REST_WEEK, fixed_weekend_profile,
+                                repeated_variable_pattern, single_rest_december_transition_week)
+from planning_calendar import is_monthly_planning_period, planning_weeks
 
 
 def _calendar_blocks(dates, policy):
     calendar = {'startDate': dates[0], 'endDate': dates[-1],
                 'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')} if dates else {}
-    if calendar and is_december_cutover(calendar):
+    if calendar and policy.get('_periodMode'):
+        calendar['periodMode'] = policy['_periodMode']
+    if calendar and is_monthly_planning_period(calendar):
         return [week['dates'] for week in planning_weeks(calendar)]
     return [dates[index:index + 7] for index in range(0, len(dates), 7)]
 
 
-def paid_holiday_dates(policy):
-    """Closed operational holidays are real dates, never invented time credits."""
-    closed = set(policy.get("closedDates", []))
-    holidays = set(policy.get("holidayDates", []))
-    result = set()
-    for day in policy.get("paidHolidayDates", []):
-        try:
-            parsed = date.fromisoformat(day)
-        except (ValueError, TypeError):
-            continue
-        if parsed.isoformat() == day and day in closed and day in holidays:
-            result.add(day)
-    return result
+def _additional_holiday(policy, day):
+    return (day in policy["closedDates"] and day in policy["holidayDates"]
+            and day[5:] not in ("01-01", "05-01", "12-25"))
 
 
 def holiday_rest_forbidden(policy, day):
     """Sunday takes precedence over the ordinary open-holiday rest restriction."""
-    return (day in policy.get("holidayDates", []) and date.fromisoformat(day).weekday() != 6
+    weekday = date.fromisoformat(day).weekday()
+    return (day in policy.get("holidayDates", []) and weekday != 6
+            and not (fixed_weekend_profile(policy) and (weekday == 5 or day in policy.get("closedDates", [])))
             and (not policy.get("holidayRestAllowed", False)
                  or policy.get("normativeProfile") == "SINDECOMU_SUPERMARKETS_2026_2027"))
 
 
-def saturday_rest_forbidden(policy, day, old=None):
-    """Apply v2 across the generated horizon; an old draft never waives it."""
-    return (policy.get('_restRulesVersion', 1) >= 2
-            and date.fromisoformat(day).weekday() == 5)
+@lru_cache(maxsize=1024)
+def _december_holiday_neighbor(day, holidays):
+    if day[5:7] != '12':
+        return False
+    if day[5:] in ('12-24', '12-26', '12-31'):
+        return True
+    current = date.fromisoformat(day)
+    return any((current + timedelta(days=delta)).isoformat() in holidays for delta in (-1, 1))
+
+
+def december_holiday_rest_forbidden(policy, person, day, old=None):
+    if not _december_holiday_neighbor(day, tuple(policy.get('holidayDates', ()))):
+        return False
+    current = date.fromisoformat(day)
+    if day in policy['closedDates'] or current.weekday() in person['fixedOffDays']:
+        return False
+    following = (current + timedelta(days=1)).isoformat()
+    if current.weekday() == 5 and person['offPattern'] == 'CONSECUTIVE' and following in paid_holiday_dates(policy):
+        return False
+    return not (old and old['kind'] == 'OFF' and (old.get('locked') or policy.get('_generationMode') == 'HOURS_ONLY'))
+
+
+def saturday_rest_forbidden(policy, day, person=None, old=None):
+    """Forbid newly chosen Saturday rests, not a person's imposed rest."""
+    if (fixed_weekend_profile(policy) or policy.get('_restRulesVersion', 1) < 2
+            or date.fromisoformat(day).weekday() != 5 or day in policy.get('closedDates', ())):
+        return False
+    if person is not None and 5 in person['fixedOffDays']:
+        return False
+    return not (old and old['kind'] == 'OFF'
+                and (old.get('locked') is True or policy.get('_generationMode') == 'HOURS_ONLY'))
 
 
 def _mixed_week_variants(entries, choices, metrics, baseline, pid, require_two=True):
@@ -71,9 +96,14 @@ def _mixed_week_variants(entries, choices, metrics, baseline, pid, require_two=T
 
 def _spacing_rank(person, entries, prior, baseline, policy):
     """Prefer fewer adjustable pairs without mistaking an imposed rest for a choice."""
-    if person['offMode'] != 'VARIABLE' or person['offPattern'] != 'ANY':
+    if not entries or person['offMode'] != 'VARIABLE' or person['offPattern'] != 'ANY':
         return 0, 0
     known = {**prior, **entries}
+    approved = approved_holiday_rest_dates(person, baseline.values(), closed_holiday_dates(policy),
+                                           policy.get('_horizonStart', min(entries)), policy.get('_horizonEnd', max(entries)))
+    def regular_rest(day):
+        kind = known.get(day, {}).get('kind')
+        return kind == 'OFF' or kind == 'HOLIDAY' and day in approved
     pairs, imposed = 0, 0
     for after, entry in known.items():
         before = (date.fromisoformat(after) - timedelta(days=1)).isoformat()
@@ -83,7 +113,7 @@ def _spacing_rank(person, entries, prior, baseline, policy):
             continue
         if after < person['activeFrom'] or person.get('activeUntil') and after > person['activeUntil']:
             continue
-        if entry['kind'] != 'OFF' or known.get(before, {}).get('kind') != 'OFF':
+        if not regular_rest(after) or not regular_rest(before):
             continue
         pairs += 1
         adjustable = any(day in entries and not baseline.get((person['id'], day), {}).get('locked')
@@ -112,42 +142,76 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
     """Build or validate a weekly mask using the same recipient rules."""
     pid = person['id']
     fixed = set(person['fixedOffDays'])
+    fixed_weekend = fixed_weekend_profile(policy)
+    workbook_history = policy.get('_workbookHistoryDates', set())
     protected = dict(_protected_calendar_slots(pid, group, baseline, closed_holidays))
     absent = {day for day, kind in protected.items() if kind == 'ABSENCE'}
     holidays = {day for day, kind in protected.items() if kind == 'HOLIDAY'}
-    closed_weekdays = sum(weekdays[day] != 6 for day in holidays)
-    closed_sundays = sum(weekdays[day] == 6 for day in holidays)
+    # Classify preserved history by its calendar too; the supplied set only
+    # contains dates eligible for new HOLIDAY markers.
+    closed_sundays = sum(weekdays[day] == 6 and not _additional_holiday(policy, day) for day in holidays)
+    approved_holidays = {day for day in holidays if day in closed_holidays
+                         and baseline.get((pid, day), {}).get("holidayRestApproved") is True}
+    approved_days = {day for day in approved_holidays if weekdays[day] != 6 or _additional_holiday(policy, day)}
+    approved_rests = len(approved_days)
+    holiday_workday_reduction = len(holidays) - closed_sundays - approved_rests
     forced = {day for day in group if day not in absent | holidays and (
         weekdays[day] in fixed or day in policy['closedDates']
         or baseline.get((pid, day), {}).get('locked') and baseline[pid, day]['kind'] == 'OFF')}
     forbidden = {day for day in group if day in absent | holidays
         or baseline.get((pid, day), {}).get('locked') and baseline[pid, day]['kind'] in ('WORK', 'DUTY')
         or holiday_rest_forbidden(policy, day)
-        or saturday_rest_forbidden(policy, day, baseline.get((pid, day)))}
+        or december_holiday_rest_forbidden(policy, person, day, baseline.get((pid, day)))
+        or saturday_rest_forbidden(policy, day, person, baseline.get((pid, day)))}
     if preserve_rest_pattern:
         saved_rests = {day for day in group if baseline.get((pid, day), {}).get('kind') == 'OFF'}
         forced.update(saved_rests)
         forbidden.update(set(group) - saved_rests)
+    if fixed_weekend:
+        forced = {day for day in group if day not in absent | holidays and (
+            baseline.get((pid, day), {}).get('kind') == 'OFF' if day in workbook_history
+            else weekdays[day] >= 5 or day in policy['closedDates'])}
+        forbidden.update(set(group) - forced)
+        forbidden.difference_update(forced & workbook_history)
+        holiday_workday_reduction = sum(weekdays[day] < 5 and day not in approved_days
+                                        and (day in holidays or day in policy['closedDates']) for day in group)
     complete = len(group) == 7 and not absent
-    rest_target = max(0, 2 - closed_sundays)
-    sizes = (rest_target,) if complete or (cutover_first and not absent) else range(min(rest_target, len(group)), -1, -1)
+    rest_target = max(0, 2 - closed_sundays) - approved_rests
+    single_rest = single_rest_december_transition_week(policy, person, group, absent | holidays, mixed=mixed)
+    untimed = person.get('scheduleMode') in ('UNTIMED', 'MISSING')
+    six_day_clocks = {}
+    if single_rest and not untimed:
+        six_day_target = effective_weekly_minutes(person, group[-1], policy.get('_simulation', False))
+        for day in group:
+            old = baseline.get((pid, day), {})
+            six_day_clocks[day] = old.get('shiftId') if old.get('locked') else min(
+                choices[pid, day], key=lambda sid: (abs(6 * metrics[sid][0] - six_day_target), sid != selected[day], sid),
+                default=None)
+    if fixed_weekend:
+        sizes = (len(forced),)
+    elif single_rest:
+        sizes = (2, 1)
+    else:
+        sizes = (rest_target,) if complete or (cutover_first and not absent) else range(min(rest_target, len(group)), -1, -1)
     masks = (known_rests,) if known_rests is not None else (
-        pair for size in sizes for pair in combinations([d for d in group if d not in forbidden], size))
+        pair for size in sizes if size >= 0 for pair in combinations([d for d in group if d not in forbidden], size))
     for mask in masks:
         rests = set(mask)
         work_days = len(group) - len(absent) - len(holidays) - len(rests)
+        six_days = single_rest and len(rests) == 1
         if (not rests <= set(group) or len(rests) not in sizes or not forced <= rests
-                or rests & forbidden or work_days > 5
-                or complete and work_days != max(0, 5 - closed_weekdays)):
+                or rests & forbidden or work_days > (6 if six_days else 5)
+                or fixed_weekend and complete and approved_holidays and len(rests) != rest_target
+                or not fixed_weekend and not six_days and complete
+                and work_days != max(0, 5 - holiday_workday_reduction)):
             continue
         entries = {day: {'kind': 'ABSENCE' if day in absent else 'HOLIDAY' if day in holidays
-                    else 'OFF' if day in rests else 'DUTY'
-                    if person.get('scheduleMode') in ('UNTIMED', 'MISSING') else 'WORK'} for day in group}
+                    else 'OFF' if day in rests else 'DUTY' if untimed else 'WORK'} for day in group}
         valid = True
         for day, entry in entries.items():
             old = baseline.get((pid, day), {})
             if entry['kind'] == 'WORK':
-                sid = selected[day]
+                sid = six_day_clocks[day] if six_days else selected[day]
                 if sid not in choices[pid, day]:
                     valid = False
                     break
@@ -158,9 +222,14 @@ def _week_candidates(person, group, baseline, choices, metrics, policy, selected
                 break
         if not valid:
             continue
+        if six_days and not untimed and (
+                sum(metrics[entry['shiftId']][0] for entry in entries.values() if entry['kind'] == 'WORK') != six_day_target
+                or six_day_target > policy['weeklyLimit'] * 60):
+            # This is only a warm start. CP-SAT can try other legal clock combinations.
+            continue
         if mixed:
             for variant in _mixed_week_variants(entries, choices, metrics, baseline, pid,
-                                                 require_two=complete and not closed_weekdays):
+                                                 require_two=complete and not holiday_workday_reduction):
                 yield rests, variant
         else:
             yield rests, entries
@@ -173,7 +242,7 @@ def _rematerialize_calendar(person, dates, active_days, mask, baseline, choices,
     """Rebuild ordinary bits and explicit protected slots from recipient rules."""
     active_set = set(active_days)
     ordered = tuple(day for day in dates if day in active_set)
-    closed = paid_holiday_dates(policy)
+    closed = closed_holiday_dates(policy) - set(policy.get('_workbookHistoryDates', ()))
     actual_slots = _protected_calendar_slots(person['id'], ordered, baseline, closed)
     if protected_slots != actual_slots:
         return None
@@ -229,6 +298,7 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
         control.checkpoint()
     if deadline is not None and time.monotonic() >= deadline:
         return {}  # Do not spend an expired search allocation on preparation.
+    policy = {**policy, '_horizonStart': dates[0], '_horizonEnd': dates[-1]}
     # Cache pure civil instants only, never recipient results, scores or beams.
     if calendar_portfolio:
         instant = lru_cache(maxsize=4096)(instant)
@@ -236,7 +306,7 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
     def count(name, amount=1):
         if portfolio_stats is not None:
             portfolio_stats[name] = portfolio_stats.get(name, 0) + amount
-    closed_holidays = paid_holiday_dates(policy)
+    closed_holidays = closed_holiday_dates(policy) - set(policy.get('_workbookHistoryDates', ()))
     groups = {}
     leadership = []
     for person in employees:
@@ -271,7 +341,8 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
     weekdays = {day: date.fromisoformat(day).weekday() for day in dates}
     if '_visibleMonth' not in policy:
         policy = {**policy, '_visibleMonth': visible_month({'startDate': dates[0], 'endDate': dates[-1],
-                  'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY')})}
+                  'planningWeekStartsOn': policy.get('_planningWeekStartsOn', 'MONDAY'),
+                  **({'periodMode': policy['_periodMode']} if policy.get('_periodMode') else {})})}
     history_cutoff = (date.fromisoformat(dates[0]) - timedelta(days=21)).isoformat()
     for person in sorted(employees, key=lambda item: hashlib.sha256(item["id"].encode()).digest()):
         if control is not None:
@@ -438,7 +509,7 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
                             or len(variants) >= 2 or rests in variants):
                         continue
                     if _compatible(person, candidate[1], prior, metrics, policy, instant, sunday_limit, final_week,
-                                   baseline=baseline):
+                                   baseline=baseline, mixed=pid in mixed_people):
                         beam.append(candidate)
                         variants.add(rests)
                         signatures[signature] = variants
@@ -508,30 +579,45 @@ def balanced_rest_hints(employees, dates, active, baseline, choices, metrics, po
     return result
 
 
-def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit, final, baseline=None):
+def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit, final, baseline=None, mixed=False):
     if not proposed:
         return False
     if final and repeated_variable_pattern(person, list(proposed), proposed, baseline or {}, policy):
         return False
     known = {**prior, **proposed}
     first, last = min(proposed), max(proposed)
+    approved = approved_holiday_rest_dates(person, (baseline or {}).values(), closed_holiday_dates(policy),
+                                           policy.get('_horizonStart', first), policy.get('_horizonEnd', last))
+    editable = set(proposed) - set(policy.get("_workbookHistoryDates", ()))
+    affected_civil_dates = set(editable)
     lower = (date.fromisoformat(first) - timedelta(days=21)).isoformat()
     upper = max([last, *(day for day in prior if day > last)])
     timeline = [(date.fromisoformat(lower) + timedelta(days=offset)).isoformat() for offset in range((date.fromisoformat(upper) - date.fromisoformat(lower)).days + 1)]
+    rotation_start = policy.get('_workbookRotationStart')
+    rotation_days = [day for day in timeline if not rotation_start or day >= rotation_start]
     working = lambda day: known.get(day, {}).get("kind") in ("WORK", "DUTY")
-    regular_rest = lambda day: (known.get(day, {}).get("kind") == "OFF"
-                                or known.get(day, {}).get("kind") == "HOLIDAY"
-                                and date.fromisoformat(day).weekday() == 6)
+    def regular_rest(day):
+        kind = known.get(day, {}).get("kind")
+        sunday = (date.fromisoformat(day).weekday() == 6 and not _additional_holiday(policy, day)
+                  if first <= day <= last else historical_holiday_uses_sunday_rest(day))
+        return kind == "OFF" or kind == "HOLIDAY" and (day in approved or sunday)
+    single_rest_day = None
+    if policy.get('_singleRestDec2026Transition') is True and person['offPattern'] == 'CONSECUTIVE':
+        transition = [day for day in DECEMBER_2026_SINGLE_REST_WEEK if day in proposed]
+        unavailable = {day for day in transition if proposed[day]['kind'] in ('ABSENCE', 'HOLIDAY')}
+        if single_rest_december_transition_week(policy, person, transition, unavailable, mixed=mixed):
+            rests = [day for day in transition if proposed[day]['kind'] == 'OFF']
+            if len(rests) == 1:
+                single_rest_day = rests[0]
     maximum = min(5, policy["maxConsecutiveWorkDays"])
     if person['offMode'] == 'VARIABLE':
         baseline = baseline or {}
-        closed_holidays = paid_holiday_dates(policy)
-        for index in range(2, len(timeline)):
-            window = timeline[index - 2:index + 1]
-            if not all(known.get(day, {}).get('kind') == 'OFF' for day in window):
+        for index in range(2, len(rotation_days)):
+            window = rotation_days[index - 2:index + 1]
+            if not all(known.get(day, {}).get('kind') == 'OFF'
+                       or known.get(day, {}).get('kind') == 'HOLIDAY' and day in approved for day in window):
                 continue
-            mutable = any(day in proposed and day not in policy['closedDates']
-                          and day not in closed_holidays
+            mutable = any(day in editable and day not in policy['closedDates']
                           and baseline.get((person['id'], day), {}).get('kind') not in ('ABSENCE', 'HOLIDAY')
                           and not baseline.get((person['id'], day), {}).get('locked')
                           and date.fromisoformat(day).weekday() not in person['fixedOffDays']
@@ -539,9 +625,9 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             if mutable:
                 return False
     streak = 0
-    for day in timeline:
+    for index, day in enumerate(rotation_days):
         streak = streak + 1 if working(day) else 0
-        if streak > maximum:
+        if streak > maximum and any(value in editable for value in rotation_days[index - maximum:index + 1]):
             return False
     timed = []
     occupied = set()
@@ -559,28 +645,35 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             # A continuous paid span is conservative for overnight civil rest hints.
             for offset in range(start // 1440, (end - 1) // 1440 + 1):
                 civil = (date.fromisoformat(day) + timedelta(days=offset)).isoformat()
-                if civil != day and known.get(civil, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
+                if civil != day and (day in editable or civil in editable) and known.get(civil, {}).get("kind") in ("OFF", "ABSENCE", "HOLIDAY"):
                     return False
                 occupied.add(civil)
-        if day in proposed and entry["kind"] in ("WORK", "DUTY"):
+                if day in editable:
+                    affected_civil_dates.add(civil)
+        if day in editable and entry["kind"] in ("WORK", "DUTY"):
             if day in policy["closedDates"] or day in policy["holidayDates"] and day not in policy["authorizedHolidayDates"] and not policy["_simulation"]:
                 return False
-        if day in proposed and entry["kind"] == "OFF" and holiday_rest_forbidden(policy, day):
+        if day in editable and entry["kind"] == "OFF" and holiday_rest_forbidden(policy, day):
             return False
-        if (day in proposed and entry['kind'] == 'OFF'
-                and saturday_rest_forbidden(policy, day, (baseline or {}).get((person['id'], day)))):
+        if (day in editable and entry['kind'] == 'OFF'
+                and (saturday_rest_forbidden(policy, day, person, (baseline or {}).get((person['id'], day)))
+                     or december_holiday_rest_forbidden(policy, person, day, (baseline or {}).get((person['id'], day))))):
             return False
-        if day in proposed and regular_rest(day) and person["offPattern"] == "CONSECUTIVE":
+        if (not fixed_weekend_profile(policy) and day in editable and regular_rest(day)
+                and person["offPattern"] == "CONSECUTIVE" and day != single_rest_day):
             adjacent = [(date.fromisoformat(day) + timedelta(days=delta)).isoformat() for delta in (-1, 1)]
             if not any(regular_rest(other) for other in adjacent):
                 # The last day's possible pair is checked once the next week is selected.
                 if day != last or final:
                     return False
-    sundays = [day for day in timeline if date.fromisoformat(day).weekday() == 6]
-    cap = sunday_limit(person)
-    for index in range(cap, len(sundays)):
+    sundays = sorted(day for day in set(rotation_days) | affected_civil_dates
+                     if (not rotation_start or day >= rotation_start) and date.fromisoformat(day).weekday() == 6)
+    for index, day in enumerate(sundays):
+        cap = sunday_limit(person, day)
+        if index < cap:
+            continue
         group = sundays[index - cap:index + 1]
-        if any(day in proposed for day in group) and sum(day in occupied for day in group) > cap:
+        if not affected_civil_dates.isdisjoint(group) and sum(day in occupied for day in group) > cap:
             return False
     timed.sort()
     for index, (day, start, end) in enumerate(timed):
@@ -588,7 +681,7 @@ def _compatible(person, proposed, prior, metrics, policy, instant, sunday_limit,
             delta = (date.fromisoformat(next_day) - date.fromisoformat(day)).days
             if delta > 5:
                 break
-            if delta == 0 or not (day in proposed or next_day in proposed):
+            if delta == 0 or not (day in editable or next_day in editable):
                 continue
             gap = instant(next_day, next_start) - instant(day, end)
             if gap < policy["minInterShiftMinutes"]:

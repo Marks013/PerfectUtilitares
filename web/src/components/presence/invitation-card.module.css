@@ -1,0 +1,101 @@
+.card {
+  --paper: #fff6ed;
+  --ink: #392b26;
+  --highlight: var(--ink-accent);
+  --inset: clamp(1.4rem, 6cqi, 3.75rem);
+  container-type: inline-size;
+  color: var(--ink);
+  background: var(--paper);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-radius: inherit;
+}
+
+.card[data-preset="ELEGANT"] { --paper: #fbf8f1; --ink: #29272c; }
+.card[data-preset="GARDEN"] { --paper: #f6f7ef; --ink: #1f382c; }
+.card[data-preset="NIGHT"] {
+  --paper: #1a2030;
+  --ink: #fcf6e8;
+  --highlight: color-mix(in srgb, var(--ink-accent) 30%, white);
+}
+
+.cover { position: relative; isolation: isolate; }
+.photo { position: relative; aspect-ratio: 2.35; overflow: hidden; }
+.photo img { object-fit: cover; object-position: 55% 58%; }
+.inscription { padding: var(--inset) var(--inset) 0; }
+.inscription :is(h1, h3) {
+  margin: 0.76rem 0;
+  color: inherit;
+  text-wrap: balance;
+  font: 500 clamp(2.15rem, 8.5cqi, 4.75rem)/1.06 Georgia, "Times New Roman", serif;
+  letter-spacing: -0.035em;
+}
+.card[data-font="ITALIC"] .inscription :is(h1, h3) { font-style: italic; }
+.card[data-font="MODERN"] .inscription :is(h1, h3) {
+  font-family: inherit;
+  font-weight: 720;
+  letter-spacing: -0.045em;
+}
+.welcome, .details strong {
+  display: block;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 750;
+  color: var(--highlight);
+}
+.hello { font-size: clamp(1rem, 3.5cqi, 1.25rem); line-height: 1.5; }
+.card[data-align="CENTER"] .inscription,
+.card[data-align="CENTER"] .letter,
+.card[data-align="CENTER"] .signature { text-align: center; }
+.card[data-align="CENTER"] .letter { margin-inline: auto; }
+.card[data-layout="POSTER"] .cover {
+  min-height: clamp(16rem, 56cqi, 29rem);
+  display: flex;
+  align-items: flex-end;
+  color: white;
+  background: #20231e;
+}
+.card[data-layout="POSTER"] .photo { position: absolute; inset: 0; aspect-ratio: auto; z-index: -1; }
+.card[data-layout="POSTER"] .photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, rgb(9 12 14 / 0.55), rgb(9 12 14 / 0.72));
+}
+.card[data-layout="POSTER"] .inscription { width: 100%; padding-block: max(2rem, var(--inset)); }
+.card[data-layout="POSTER"] .welcome { color: inherit; }
+.card[data-layout="PORTRAIT"] .photo {
+  width: 56%;
+  margin: var(--inset) auto 0;
+  aspect-ratio: 1.25;
+  border-radius: 50% 50% 0.25rem 0.25rem / 65% 65% 0.25rem 0.25rem;
+}
+.body { padding: 1.25rem var(--inset) var(--inset); font-size: clamp(0.95rem, 2.4cqi, 1.1rem); }
+.letter { max-width: 60ch; line-height: 1.7; white-space: pre-line; margin-bottom: 1.65rem; }
+.details {
+  display: grid;
+  gap: 1.1rem;
+  padding-top: 1.45rem;
+  border-top: 1px solid color-mix(in srgb, var(--highlight) 32%, transparent);
+}
+.details > div { min-width: 0; display: flex; gap: 0.8rem; align-items: flex-start; }
+.details svg { flex: none; width: 1.2rem; height: 1.2rem; color: var(--highlight); }
+.details strong { margin-bottom: 0.2rem; }
+.details p { line-height: 1.5; white-space: pre-line; }
+.signature { color: var(--highlight); font: italic 1.35rem/1.4 Georgia, serif; margin-top: 1.6rem; }
+
+@container (min-width: 36rem) {
+  .details { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1.5rem; }
+  .card[data-layout="PORTRAIT"] .cover {
+    display: grid;
+    grid-template-columns: 40% minmax(0, 1fr);
+    align-items: center;
+    padding: var(--inset) var(--inset) 0;
+  }
+  .card[data-layout="PORTRAIT"] .photo { width: 100%; aspect-ratio: 0.83; margin: 0; }
+  .card[data-layout="PORTRAIT"] .inscription { padding: 0 0 0 4cqi; }
+  .card[data-layout="PORTRAIT"] .inscription :is(h1, h3) { font-size: 6.5cqi; }
+}

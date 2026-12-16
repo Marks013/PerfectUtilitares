@@ -1,21 +1,44 @@
-import type { EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaMonthlyInheritance, EscalaEmployeeEnrollment, EscalaOperationalCommand } from "@/lib/escalas/access-contracts";
+import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
+import type { ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
 import { operationalCommand } from "./operational-client";
+
+function inheritedDraftNotice({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
+  switch (reviewReason) {
+    case "UNPUBLISHED": return "Rascunho criado. O mês anterior não foi publicado. Confira as referências antes de gerar a proposta.";
+    case "ACCESS": return "Rascunho criado. Peça ao administrador acesso para gerar, aplicar e salvar a proposta nesta filial.";
+    case "HOURS_ONLY": return "Rascunho criado no modo de horários. Confira as folgas da grade antes de calcular os horários.";
+    case "RATE_LIMIT": return `Rascunho salvo. Aguarde${retryAfterSeconds ? ` ${retryAfterSeconds} s` : " um pouco"} e gere a proposta neste mesmo planejamento.`;
+    case "CONFLICT": return "Rascunho salvo. Confira os impedimentos da equipe e a continuidade das semanas antes de gerar a proposta.";
+    case "INCOMPLETE": return "Rascunho salvo. O cálculo não encontrou uma grade pronta. Confira a equipe e as marcações antes de tentar novamente.";
+    case "INTERRUPTED":
+    case "TECHNICAL": return "O cálculo foi interrompido. Reabra o planejamento salvo e tente gerar a proposta novamente.";
+    default: return "As referências disponíveis do mês anterior foram incluídas. Confira o rascunho e gere a grade para completar o planejamento.";
+  }
+}
 
 type Revision = Pick<EscalaWorkspace, "id" | "revision">;
 type TeamCommand =
-  | Pick<Extract<EscalaOperationalCommand, { action: "ADD_EMPLOYEE" }>, "action" | "regimeModelId" | "name" | "registration">
+  | ({ action: "ADD_EMPLOYEE" } & Required<EscalaEmployeeEnrollment>)
   | Pick<Extract<EscalaOperationalCommand, { action: "REMOVE_EMPLOYEE" }>, "action" | "employeeId">;
-export type AbsenceCommand = { action: "ADD_ABSENCE" | "REMOVE_ABSENCE"; employeeId: string; startDate: string; endDate: string };
+export type AbsenceCommand = import("@/lib/escalas/access-contracts").EscalaAbsenceCommand;
+export type CreateMonthOptions = { periodMode?: EscalaPeriodMode; branchName?: string; approvedPolicyVersionId?: string };
+export type CreateMonth = (branchCode: string, month: string, options?: CreateMonthOptions) => void;
 
-export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, run, flushDraft, acceptWorkspace, setNotice }: {
+export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, absenceTarget, shiftTarget, rebaseTarget, holidayRestTarget, post, run, flushDraft, acceptWorkspace, acceptOpenedWorkspace, setNotice }: {
   workspaceId?: string;
   canCreate: boolean;
   canChangeTeam: boolean;
   absenceTarget?: () => Revision | null;
+  shiftTarget?: () => EscalaWorkspace | null;
+  rebaseTarget?: () => Revision | null;
+  holidayRestTarget?: () => EscalaWorkspace | null;
+  post?: (command: Record<string, unknown>, signal: AbortSignal) => Promise<EscalaWorkspace>;
   run: (label: string, operation: (signal: AbortSignal, isCurrent: () => boolean) => Promise<void>) => Promise<void>;
   flushDraft: () => Promise<Revision | null>;
   acceptWorkspace: (value: EscalaWorkspace) => void;
+  acceptOpenedWorkspace: (value: EscalaWorkspace, signal: AbortSignal, isCurrent: () => boolean) => Promise<boolean>;
   setNotice: (message: string) => void;
 }) {
   function createApproved(approvedPolicyVersionId: string) {
@@ -30,15 +53,23 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
-  function createMonth(branchCode: string, month: string) {
+  function createMonth(branchCode: string, month: string, options?: CreateMonthOptions) {
     if (!canCreate) return;
     void run("Abrindo o planejamento da filial…", async (signal, isCurrent) => {
-      const saved = await operationalCommand({ action: "CREATE_MONTH", branchCode, month }, signal);
+      const saved = await operationalCommand({ action: "CREATE_MONTH", branchCode, month, ...options }, signal);
       if (!isCurrent()) return;
-      acceptWorkspace(saved);
-      setNotice(saved.canEdit
-        ? "Planejamento aberto com configuração válida. Confira as folgas e os horários herdados antes de gerar."
-        : "Planejamento aberto para consulta. Ainda não há configuração válida para gerar ou publicar.");
+      if (await acceptOpenedWorkspace(saved, signal, isCurrent) || !isCurrent()) return;
+      if ("openedExisting" in saved && saved.openedExisting === true) {
+        setNotice("Planejamento existente aberto na última revisão salva.");
+      } else if (!saved.canEdit) {
+        setNotice("Planejamento aberto para consulta. Ainda não há configuração válida para gerar ou publicar.");
+      } else if (saved.monthlyInheritance?.status === "READY") {
+        setNotice("Grade criada com as referências do mês anterior. Confira os horários e as folgas no rascunho.");
+      } else if (saved.monthlyInheritance) {
+        setNotice(inheritedDraftNotice(saved.monthlyInheritance));
+      } else {
+        setNotice("Planejamento criado. Confira a equipe antes de gerar a escala.");
+      }
     });
   }
 
@@ -53,7 +84,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
       if (!isCurrent()) return;
       acceptWorkspace(result);
       confirmed = true;
-      setNotice(adding ? "Colaborador cadastrado e salvo. Gere uma nova proposta para conferir a escala."
+      setNotice(adding ? "Colaborador cadastrado e salvo. As marcações já existentes foram preservadas. Confira os dias que ainda precisam de definição na grade."
         : "Colaborador removido desta revisão. Confira a equipe e gere outra proposta para atualizar a escala.");
     });
     return confirmed;
@@ -62,7 +93,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
   async function changeAbsence(command: AbsenceCommand) {
     const target = absenceTarget?.();
     if (!target) return false;
-    const adding = command.action === "ADD_ABSENCE";
+    const adding = command.action !== "REMOVE_ABSENCE";
     let confirmed = false;
     await run(adding ? "Salvando afastamento…" : "Excluindo afastamento…", async (signal, isCurrent) => {
       const result = await operationalCommand({ ...command, id: target.id, expectedRevision: target.revision }, signal);
@@ -76,11 +107,52 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     return confirmed;
   }
 
+  function acceptSavedEdit(before: EscalaWorkspace, saved: EscalaWorkspace, notice: string, current = shiftTarget?.()) {
+    if (!current || current.id !== before.id || current.revision !== before.revision
+      || saved.id !== current.id || saved.revision !== current.revision + 1
+      || saved.status !== "DRAFT" || !saved.input || saved.input.branchCode !== current.input.branchCode
+      || saved.input.startDate !== current.input.startDate || saved.input.endDate !== current.input.endDate) return false;
+    acceptWorkspace(saved);
+    setNotice(notice);
+    return true;
+  }
+
+  function rebaseApproved(approvedPolicyVersionId: string) {
+    const target = rebaseTarget?.();
+    if (!target) return;
+    void run("Vinculando configuração aprovada…", async (signal, isCurrent) => {
+      const result = await operationalCommand({ action: "ADMIN_REBASE", id: target.id, expectedRevision: target.revision, approvedPolicyVersionId }, signal);
+      if (isCurrent()) { acceptWorkspace(result); setNotice("Configuração vinculada em uma nova revisão. Confira os dados e gere outra proposta."); }
+    });
+  }
+
+  function changeClosedHolidayRest(command: ClosedHolidayRestCommand) {
+    const target = holidayRestTarget?.();
+    if (!target || !post) return;
+    void run(command.approved ? "Aceitando folga neste feriado…" : "Retirando exceção de folga…", async (signal, isCurrent) => {
+      const saved = await post({ ...command, action: "SET_CLOSED_HOLIDAY_REST", id: target.id, expectedRevision: target.revision }, signal);
+      if (!isCurrent()) return;
+      const current = holidayRestTarget?.();
+      if (current && !acceptSavedEdit(target, saved, command.approved ? "Folga aceita neste feriado. O planejamento continua em rascunho."
+        : "Exceção retirada. O planejamento continua em rascunho.", current)) {
+        throw new Error("O servidor não confirmou a nova revisão. Atualize a grade antes de tentar novamente.");
+      }
+    });
+  }
+
   return {
     createApproved,
     createMonth,
     changeAbsence,
-    addEmployee: (regimeModelId: string, name: string, registration: string) => changeTeam({ action: "ADD_EMPLOYEE", regimeModelId, name, registration }),
+    rebaseApproved,
+    changeClosedHolidayRest,
+    acceptShiftSwap: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
+      "Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência."),
+    acceptWorkbookImport: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
+      `Planilha aplicada e salva na revisão ${saved.revision}. Confira a grade atualizada.`),
+    acceptHolidayUpdate: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
+      `Feriados atualizados na revisão ${saved.revision}. As outras datas foram preservadas.`),
+    addEmployee: (enrollment: Required<EscalaEmployeeEnrollment>) => changeTeam({ action: "ADD_EMPLOYEE", ...enrollment }),
     removeEmployee: (employeeId: string) => changeTeam({ action: "REMOVE_EMPLOYEE", employeeId }),
   };
 }

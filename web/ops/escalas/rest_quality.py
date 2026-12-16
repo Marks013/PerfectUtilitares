@@ -1,5 +1,6 @@
 """Monthly rest quality; reported facts remain distinct from adjustable decisions."""
 from datetime import date, timedelta
+from holiday_week import approved_holiday_rest_dates, closed_holiday_dates
 from optimization import remember
 from planning_calendar import planning_month_period, planning_week_start
 
@@ -10,6 +11,8 @@ def calendar_days(first, last):
     return [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
 
 def visible_month(data):
+    if data.get('periodMode') == 'PAYROLL_21_20':
+        return None  # Every date of the 21–20 horizon is visible.
     if data.get('visibleMonth'):
         return data['visibleMonth']
     if not data.get('startDate') or not data.get('endDate'):
@@ -27,9 +30,13 @@ def visible_month(data):
         return month
     return None
 
-def in_visible(data, day):
+def visible_day_checker(data):
     month = visible_month(data)
-    return day.startswith(month + '-') if month else data['startDate'] <= day <= data['endDate']
+    if month:
+        prefix = month + '-'
+        return lambda day: day.startswith(prefix)
+    first, last = data['startDate'], data['endDate']
+    return lambda day: first <= day <= last
 
 def mutable_rest(person, day, data, records):
     old = records.get(day, {})
@@ -55,6 +62,7 @@ def person_records(person, assignments):
 def rest_pair_summary(data, assignments=None):
     assignments = data['assignments'] if assignments is None else assignments
     indexed = assignment_index(assignments)
+    in_visible = visible_day_checker(data)
     summary = {'targetMonthlyPairs': TARGET_MONTHLY_PAIRS, 'totalPairs': 0, 'imposedPairs': 0,
                'adjustablePairs': 0, 'correctableExcess': 0, 'peopleAboveTarget': 0,
                'concentration': 0, 'weeklyRepetitions': 0, 'people': []}
@@ -62,12 +70,19 @@ def rest_pair_summary(data, assignments=None):
         if person.get('planningEnabled') is False:
             continue
         records = person_records(person, indexed.get(person['id'], []))
+        approved = approved_holiday_rest_dates(person, data['assignments'], closed_holiday_dates(data['policy']),
+                                               data['startDate'], data['endDate'])
+        def regular_rest(day):
+            kind = records.get(day, {}).get('kind')
+            return kind == 'OFF' or kind == 'HOLIDAY' and day in approved
         total, imposed, weeks = 0, 0, set()
         for after, record in records.items():
+            if not regular_rest(after) or not in_visible(after):
+                continue
             if after < person['activeFrom'] or person.get('activeUntil') and after > person['activeUntil']:
                 continue
             before = (date.fromisoformat(after) - timedelta(days=1)).isoformat()
-            if not in_visible(data, after) or record['kind'] != 'OFF' or records.get(before, {}).get('kind') != 'OFF':
+            if not regular_rest(before):
                 continue
             total += 1
             if not any(mutable_rest(person, day, data, records) for day in (before, after)):
@@ -89,23 +104,28 @@ def rest_pair_summary(data, assignments=None):
 def build_rest_quality(model, data, employees, off, values, groups):
     """Keep monthly excess and group totals, without freezing every person's pairs."""
     indexed = assignment_index(data['assignments'])
+    in_visible = visible_day_checker(data)
+    first = (date.fromisoformat(data['startDate']) - timedelta(days=1)).isoformat()
+    last = (date.fromisoformat(data['endDate']) + timedelta(days=1)).isoformat()
+    timeline = calendar_days(first, last)
+    pairs = [(before, after, in_visible(after)) for before, after in zip(timeline, timeline[1:])]
     by_person, excess, horizon, outside = {}, {}, {}, {}
     for person in employees:
         if person.get('offMode') != 'VARIABLE' or person.get('offPattern') != 'ANY':
             continue
         pid = person['id']
         records = person_records(person, indexed.get(pid, []))
-        first = (date.fromisoformat(data['startDate']) - timedelta(days=1)).isoformat()
-        last = (date.fromisoformat(data['endDate']) + timedelta(days=1)).isoformat()
-        timeline = calendar_days(first, last)
+        approved = approved_holiday_rest_dates(person, data['assignments'], closed_holiday_dates(data['policy']),
+                                               data['startDate'], data['endDate'])
         monthly, forced, adjustable = [], [], []
         full, padding = [], {}
-        for before, after in zip(timeline, timeline[1:]):
+        for before, after, visible in pairs:
             if after < person['activeFrom'] or person.get('activeUntil') and after > person['activeUntil']:
                 continue
             if (pid, before) not in off and (pid, after) not in off:
                 continue
-            members = [off.get((pid, day), int(records.get(day, {}).get('kind') == 'OFF'))
+            members = [1 if day in approved and records.get(day, {}).get('kind') == 'HOLIDAY'
+                       else off.get((pid, day), int(records.get(day, {}).get('kind') == 'OFF'))
                        for day in (before, after)]
             pair = model.new_bool_var(f'rest-pair:{pid}:{before}')
             model.add_min_equality(pair, members)
@@ -114,9 +134,9 @@ def build_rest_quality(model, data, employees, off, values, groups):
             mutable = any(mutable_rest(person, day, data, records) for day in (before, after))
             if mutable:
                 full.append(pair)
-                if not in_visible(data, after):
+                if not visible:
                     padding.setdefault(after[:7], []).append(pair)
-            if in_visible(data, after):
+            if visible:
                 monthly.append(pair)
                 if mutable:
                     adjustable.append(pair)

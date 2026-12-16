@@ -34,6 +34,20 @@ const paid = (input: EscalaInput, id: string) => {
 };
 
 describe("automatic clock repairs", () => {
+  it.each(["EXCLUDE", "BRANCH_DEFAULT"] as const)("keeps a legacy four-zero FPRE136 reference untimed with %s", missingSchedule => {
+    const input = fixture();
+    const sourceSchedule = { report: "FPRE136" as const, code: "ENC", description: "Sem controle de horário",
+      weekday: "00:00-00:00 / 00:00-00:00", saturday: "07:00-11:00 / 00:00-00:00" };
+    input.employees[0] = { ...input.employees[0], sourceSchedule, shiftIds: [] };
+    input.assignments = [{ employeeId: "p1", date: input.startDate, kind: "OFF" }];
+
+    const prepared = prepareRoster(input, 42, missingSchedule);
+
+    expect(prepared.employees[0]).toMatchObject({ scheduleMode: "UNTIMED", planningEnabled: true, shiftIds: [], sourceSchedule });
+    expect(prepared.shifts).toEqual([]);
+    expect(prepared.assignments).toEqual(input.assignments);
+    expect(input.employees[0].scheduleMode).toBeUndefined();
+  });
   it.each([true, false])("inserts the policy meal at equal duration with block preference %s", blocks => {
     const value = fixture();
     const person = value.employees[0];
@@ -44,7 +58,7 @@ describe("automatic clock repairs", () => {
     const proposal = { id: `prep-${(hash >>> 0).toString(16)}`, name: "Legacy", segments };
     const original = structuredClone(proposal);
     const repaired = refreshProposedWorkBlocks(person, proposal, blocks, 1080, 60, 120);
-    expect(repaired.segments.filter(s => s.kind === "BREAK")).toEqual([{ start: 672, end: 732, kind: "BREAK" }]);
+    expect(repaired.segments.filter(s => s.kind === "BREAK")).toEqual([{ start: 670, end: 730, kind: "BREAK" }]);
     expect(repaired.segments.at(-1)?.end).toBe(984);
     expect(refreshProposedWorkBlocks(person, repaired, blocks, 1080, 60, 120)).toEqual(repaired);
     expect(proposal).toEqual(original);
@@ -126,18 +140,46 @@ describe("dated legal limits and one-file planning", () => {
 });
 
 describe("automatic split-shift work-block preference", () => {
-  it("excludes a short principal imported journey without changing its reference or inventing a pause", () => {
+  it("uses the short principal imported marks without inventing a pause", () => {
     const input = fixture(); input.simulation = true;
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "short", description: "Curta", weekday: "07:00-11:40 / 12:40-13:00", saturday: "07:00-11:40" };
     const original = structuredClone(input);
     const result = prepareRoster(input, 42, "EXCLUDE", "PRESERVE_START");
-    expect(result.employees[0].planningEnabled).toBe(false);
+    expect(result.employees[0]).toMatchObject({ simulationDailyMinutes: 300 });
+    expect(result.employees[0].planningEnabled).not.toBe(false);
     expect(result.employees[0].sourceSchedule).toEqual(original.employees[0].sourceSchedule);
-    expect(result.shifts).toEqual(original.shifts);
+    expect(result.shifts.find(shift => shift.id === result.employees[0].fixedImportedShiftId)?.segments).toEqual([
+      { start: 420, end: 700, kind: "WORK" }, { start: 700, end: 760, kind: "BREAK" }, { start: 760, end: 780, kind: "WORK" },
+    ]);
     expect(result.policy.allowShortMealSimulation).toBeUndefined();
     expect(input).toEqual(original);
   });
-  it.each([200, 210, 220, 230, 240])("balances a %i-minute opening block into exact 8h24 without moving endpoints", firstMinutes => {
+  it.each([714, 716])("rounds a new lunch starting at civil minute %i without rounding paid work", minute => {
+    const input = fixture();
+    input.shifts[0].segments = [{ start: 450, end: minute, kind: "WORK" }, { start: minute, end: minute + 120, kind: "BREAK" },
+      { start: minute + 120, end: 1020, kind: "WORK" }];
+    const before = structuredClone(input);
+    const value = prepareRoster(input, 42, "EXCLUDE", "PRESERVE_START");
+    const shift = value.shifts.find(item => item.id === value.employees[0].shiftIds[0]);
+    expect(shift?.segments).toEqual([{ start: 450, end: 715, kind: "WORK" }, { start: 715, end: 835, kind: "BREAK" },
+      { start: 835, end: 1074, kind: "WORK" }]);
+    expect(paid(value, value.employees[0].shiftIds[0])).toBe(504);
+    expect(input).toEqual(before);
+  });
+
+  it("rounds a new meal length within its limits while keeping a non-grid closing and exact work duration", () => {
+    const input = fixture(); input.storeClosingMinutes = 1051; input.policy.minMealMinutes = 61;
+    input.shifts[0].segments = [{ start: 495, end: 720, kind: "WORK" }, { start: 720, end: 783, kind: "BREAK" },
+      { start: 783, end: 1053, kind: "WORK" }];
+    const value = prepareRoster(input, 42, "EXCLUDE", "PRESERVE_END");
+    const shift = value.shifts.find(item => item.id === value.employees[0].shiftIds[0]);
+    expect(shift?.segments.at(-1)?.end).toBe(1051);
+    const meal = shift?.segments.find(part => part.kind === "BREAK");
+    expect(meal && [meal.start % 5, meal.end % 5, meal.end - meal.start]).toEqual([0, 0, 65]);
+    expect(paid(value, value.employees[0].shiftIds[0])).toBe(504);
+  });
+
+  it.each([[200, 205], [204, 204], [210, 210], [220, 220], [240, 240]])("handles a %i-minute opening block into exact 8h24 without moving endpoints", (firstMinutes, balancedFirst) => {
     const input = fixture();
     input.shifts[0].segments = [{ start: 420, end: 420 + firstMinutes, kind: "WORK" },
       { start: 420 + firstMinutes, end: 540 + firstMinutes, kind: "BREAK" },
@@ -149,12 +191,12 @@ describe("automatic split-shift work-block preference", () => {
     expect(shift?.segments[0].start).toBe(420);
     expect(shift?.segments.at(-1)?.end).toBe(1044);
     expect(shift?.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start))
-      .toEqual([Math.max(234, firstMinutes), 504 - Math.max(234, firstMinutes)]);
+      .toEqual([balancedFirst, 504 - balancedFirst]);
     expect(shift.segments[1].end - shift.segments[1].start).toBe(120);
     expect(paid(result, result.employees[0].shiftIds[0])).toBe(504);
     expect(input).toEqual(before);
   });
-  it("defaults legacy settings to disabled and preserves an explicitly enabled preference", () => {
+  it("preserves the legacy setting without letting any new proposal exceed 05:00 per period", () => {
     const legacy = fixture();
     legacy.policy.limitContinuousWorkBlocks = undefined;
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
@@ -164,12 +206,12 @@ describe("automatic split-shift work-block preference", () => {
     expect(escalaInputSchema.parse(legacy).policy.limitContinuousWorkBlocks).toBe(false);
     legacy.shifts[0].segments = [{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" }, { start: 740, end: 980, kind: "WORK" }];
     const result = prepareRoster(legacy, 42, "EXCLUDE", "PRESERVE_START");
-    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 620, kind: "WORK" }, { start: 620, end: 740, kind: "BREAK" }, { start: 740, end: 1044, kind: "WORK" }]);
+    expect(result.shifts[0].segments).toEqual([{ start: 420, end: 625, kind: "WORK" }, { start: 625, end: 745, kind: "BREAK" }, { start: 745, end: 1044, kind: "WORK" }]);
   });
-  it("supports 44h as 8h48 with blocks of 4h18 and 4h30, without changing the unpaid meal", () => {
+  it("supports exact 8h48 with rounded lunch and paid blocks within 05:00", () => {
     const result = prepareRoster(fixture("2026-11-02", 44), 44, "EXCLUDE", "PRESERVE_START");
     const shift = result.shifts[0];
-    expect(shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)).toEqual([258, 270]);
+    expect(shift.segments.filter(segment => segment.kind === "WORK").map(segment => segment.end - segment.start)).toEqual([240, 288]);
     expect(shift.segments[1].end - shift.segments[1].start).toBe(120);
     expect(paid(result, shift.id)).toBe(528);
   });
@@ -192,7 +234,7 @@ describe("branch-wide proposal preparation", () => {
     expect(escalaInputSchema.safeParse(prepared).success).toBe(true);
     expect(input).toEqual(original);
   });
-  it("leaves undefined and short original journeys outside generation until a branch default is explicitly chosen", () => {
+  it("requires an explicit branch default for missing clocks and keeps a known short clock", () => {
     const input = fixture();
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "0011", description: "NÃO SUBORDINADO A HORÁRIO", weekday: "00:00-00:00", saturday: "00:00-00:00" };
     input.employees[0].shiftIds = [];
@@ -205,9 +247,9 @@ describe("branch-wide proposal preparation", () => {
     expect(paid(included, included.employees[0].shiftIds[0])).toBe(504);
     input.employees[0].shiftIds = ["day"];
     input.shifts[0].segments = [{ start: 420, end: 660, kind: "WORK" }];
-    expect(prepareRoster(input, 42).employees[0].planningEnabled).toBe(false);
+    expect(prepareRoster(input, 42).employees[0]).toMatchObject({ planningEnabled: true, simulationDailyMinutes: 240, shiftIds: ["day"] });
   });
-  it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 626]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
+  it.each([["PRESERVE_START", 420, 1044, 660], ["PRESERVE_END", 356, 980, 655]] as const)("keeps the explicitly selected %s strategy and unpaid meal duration", (strategy, start, end, mealStart) => {
     const input = fixture();
     input.employees[0].sourceSchedule = { report: "FPRE136", code: "0026", description: "Referência", weekday: "07:00-11:00 / 13:00-16:20", saturday: "07:00-11:00" };
     const prepared = prepareRoster(input, 42, "EXCLUDE", strategy);
@@ -361,7 +403,7 @@ describe("branch-wide proposal preparation", () => {
   it("exports the effective proposed daily target without administrative verification tabs", async () => {
     const input = fixture("2028-01-03", 42);
     const validation = validateEscala(input);
-    const bytes = exportEscalaXlsx({ id: "w", revision: 1, status: "DRAFT", input, validation, canEdit: true, canPublish: true, updatedAt: "2028-01-03" });
+    const bytes = exportEscalaXlsx({ id: "w", revision: 1, status: "DRAFT", input, validation, canEdit: true, canPublish: true, updatedAt: "2028-01-03" }, "hours");
     const archive = unzipSync(bytes);
     const rows = await readSheet(Buffer.from(bytes), "Horarios");
     expect(exportedDurationMinutes(rows.find(row => row[1] === "0001")?.[7])).toBe(480);

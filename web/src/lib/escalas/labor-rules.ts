@@ -1,7 +1,8 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { isDate, weekStart } from "./dates";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaEmployee, EscalaInput, EscalaPolicy, EscalaShift, WeeklyHours } from "./types";
-import { planningWeekEnd, type PlanningCalendar } from "./planning-calendar";
+import { isDecember2026Cutover, planningWeekEnd, planningWeekStart, type PlanningCalendar } from "./planning-calendar";
 import reference from "../../../ops/escalas/policy-reference.json" with { type: "json" };
 
 /** Operational invariant of this project's 5x2 planning model, not a general legal conclusion. */
@@ -11,11 +12,16 @@ export function effectiveWorkDayLimit(policy: Pick<EscalaPolicy, "maxConsecutive
   return Math.min(MAX_CONSECUTIVE_WORK_DAYS, policy.maxConsecutiveWorkDays);
 }
 
-/** The four-hour threshold concerns a short-journey pause, never a daily or continuous-work cap. */
+const SHORT_CONTINUOUS_SIMULATION_MAX = reference.mealMinutes.shortContinuousSimulationMaximum;
+
+export function shortMealExemptInSimulation(paidMinutes: number, simulation = false, allowShortMealSimulation = false): boolean {
+  return simulation && paidMinutes <= (allowShortMealSimulation ? 360 : SHORT_CONTINUOUS_SIMULATION_MAX);
+}
+
+/** Accept short draft scenarios without changing the minimum for a publishable schedule. */
 export function minimumMealMinutes(policy: Pick<EscalaPolicy, "minMealMinutes" | "allowShortMealSimulation">, paidMinutes: number, simulation = false): number {
   if (paidMinutes > 360) return policy.minMealMinutes;
-  if (paidMinutes <= 240) return 0;
-  return simulation && policy.allowShortMealSimulation === true ? 0 : 15;
+  return paidMinutes <= 240 || shortMealExemptInSimulation(paidMinutes, simulation, policy.allowShortMealSimulation) ? 0 : 15;
 }
 
 /** An unrelated collective agreement never authorizes a longer meal interval implicitly. */
@@ -78,7 +84,40 @@ export function transitionWeeks(input: Pick<EscalaInput, "startDate" | "endDate"
     .map(day => weekStart(day, input));
 }
 
-export function effectiveSundayLimit(person: EscalaEmployee): 1 | 2 {
+export const SUNDAY_RULE_START = "2026-12-13";
+export const isLegacyWorkbookDate = (date: string) => date >= "2026-12-01" && date < SUNDAY_RULE_START;
+
+/** A transition workbook does not use the old 6×1 days to count 5×2 sequences. */
+export function decemberWorkbookRotationStart(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "scheduleWorkbookDates">) {
+  const days = input.scheduleWorkbookDates;
+  return isDecember2026Cutover(input) && days?.length && days.every(day => day >= SUNDAY_RULE_START) ? SUNDAY_RULE_START : undefined;
+}
+
+/** One opt-in week of the December rollout, not a new recurring planning regime. */
+export function allowsSingleRestDecemberTransition(input: Pick<EscalaInput, "startDate" | "endDate" | "periodMode" | "planningWeekStartsOn" | "policy" | "branchCode" | "branchName">, date: string): boolean {
+  return input.policy.allowSingleRestDec2026Transition === true && isDecember2026Cutover(input)
+    && !usesFixedWeekendProfile(input)
+    && date >= SUNDAY_RULE_START && date < "2026-12-20";
+}
+
+/** Only complete available weeks; an explicit ENC counts as work without assigning hours. */
+export function canUseSingleRestDecemberWeek(input: EscalaInput, person: EscalaEmployee, days: readonly string[],
+  unavailable: (day: string) => boolean): boolean {
+  const first = days[0], last = days.at(-1);
+  return days.length === 7 && Boolean(first && last && first === planningWeekStart(first, input)
+    && allowsSingleRestDecemberTransition(input, first)
+    && (person.offMode !== "FIXED" || days.every(day => input.scheduleWorkbookDates?.includes(day)))
+    && person.scheduleMode !== "MISSING"
+    && !usesMixed42Week(input, person, first) && person.activeFrom <= first
+    && (!person.activeUntil || person.activeUntil >= last) && !days.some(unavailable));
+}
+
+export function effectiveSundayLimit(person: EscalaEmployee, date = SUNDAY_RULE_START, useIndividualException = true): 1 | 2 {
+  if (useIndividualException && person.allowTwoConsecutiveSundays === true) return 2;
+  if (date >= SUNDAY_RULE_START) {
+    if (person.sex === "M") return 2;
+    if (person.sex === "F") return 1;
+  }
   return Math.min(person.maxConsecutiveSundays, person.sundayRestRule === "COMMERCE" ? 2 : 1) as 1 | 2;
 }
 

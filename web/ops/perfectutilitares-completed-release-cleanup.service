@@ -1,0 +1,12 @@
+[Unit]
+Description=Remove temporary PerfectUtilitares test artifacts after completed releases
+After=docker.service
+ConditionPathIsDirectory=/home/ubuntu/perfectutilitares-releases
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash -ec 'test -f /run/lock/server-operations.lock && test ! -L /run/lock/server-operations.lock || exit 1; exec 9<>/run/lock/server-operations.lock; /usr/bin/flock -n -E 75 9; exec /usr/bin/python3 -I -B /usr/local/libexec/perfectutilitares-retired-release-cleanup.py --completed-paths-only --apply --lock-file /run/lock/server-operations.lock --lock-fd 9'
+SuccessExitStatus=75
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=75s

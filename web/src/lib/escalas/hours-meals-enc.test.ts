@@ -31,13 +31,14 @@ function fixture(meal = 180, daily = 440) {
   input.simulation = false; input.generationMode = "DAYS_AND_HOURS";
   input.mixed42Sectors = []; input.policy.minMealMinutes = 60;
   input.policy.limitContinuousWorkBlocks = false;
+  const mealStart = daily === 504 ? 695 : 690;
   input.shifts = [{ id: "original", name: "Imported", segments: [
-    { start: 460, end: 690, kind: "WORK" }, { start: 690, end: 690 + meal, kind: "BREAK" },
-    { start: 690 + meal, end: 460 + daily + meal, kind: "WORK" },
+    { start: 460, end: mealStart, kind: "WORK" }, { start: mealStart, end: mealStart + meal, kind: "BREAK" },
+    { start: mealStart + meal, end: 460 + daily + meal, kind: "WORK" },
   ] }];
   const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
   input.employees = [{ ...newEmployee(42, "original"), id: "one", registration: "S1", name: "Synthetic", role: "Operador", sector: "Loja", scheduleMode: "TIMED",
-    sourceSchedule: { report: "FPRE136", code: "S", description: "Synthetic", weekday: `07:40-11:30 / ${clock(690 + meal)}-${clock(460 + daily + meal)}`, saturday: "07:00-11:00" } }];
+    sourceSchedule: { report: "FPRE136", code: "S", description: "Synthetic", weekday: `07:40-${clock(mealStart)} / ${clock(mealStart + meal)}-${clock(460 + daily + meal)}`, saturday: "07:00-11:00" } }];
   return input;
 }
 
@@ -45,7 +46,7 @@ function datedManualFixture(mode: "REST_ONLY" | "HOURS_ONLY" | "DAYS_AND_HOURS",
   const input = fixture(180, 504);
   input.generationMode = mode; input.policy.compensationAuthorized = true;
   input.employees[0] = withManualShiftOverride(input.employees[0], {
-    catalogCode: 1500, shiftId: "manual-1500", markings: ["07:40", "11:30", "13:30", "18:04"], effectiveFrom: from, effectiveUntil: until,
+    catalogCode: 1500, shiftId: "manual-1500", markings: ["07:40", "11:35", "13:35", "18:04"], effectiveFrom: from, effectiveUntil: until,
   });
   return materializeManualShiftOverrides(input);
 }
@@ -85,7 +86,7 @@ describe("dated manual meal precedence through real override helpers", () => {
   it("accepts the union of two real manual periods but rejects a gap between them", () => {
     const input = datedManualFixture("HOURS_ONLY", "2026-12-07", "2026-12-09");
     input.employees[0] = withManualShiftOverride(input.employees[0], {
-      catalogCode: 1501, shiftId: "manual-1501", markings: ["07:40", "11:30", "13:30", "18:04"], effectiveFrom: "2026-12-10", effectiveUntil: input.endDate,
+      catalogCode: 1501, shiftId: "manual-1501", markings: ["07:40", "11:35", "13:35", "18:04"], effectiveFrom: "2026-12-10", effectiveUntil: input.endDate,
     });
     const materialized = materializeManualShiftOverrides(input), before = structuredClone(materialized);
     const result = prepareGeneration(materialized).input;
@@ -94,7 +95,7 @@ describe("dated manual meal precedence through real override helpers", () => {
     expect(materialized).toEqual(before);
     const gap = datedManualFixture("HOURS_ONLY", "2026-12-07", "2026-12-08");
     gap.employees[0] = withManualShiftOverride(gap.employees[0], {
-      catalogCode: 1501, shiftId: "manual-1501", markings: ["07:40", "11:30", "13:30", "18:04"], effectiveFrom: "2026-12-10", effectiveUntil: gap.endDate,
+      catalogCode: 1501, shiftId: "manual-1501", markings: ["07:40", "11:35", "13:35", "18:04"], effectiveFrom: "2026-12-10", effectiveUntil: gap.endDate,
     });
     expect(() => prepareGeneration(materializeManualShiftOverrides(gap))).toThrow(expect.objectContaining({ code: "ESCALA_IMPORTED_MEAL_CONFLICT" }));
   });

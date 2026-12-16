@@ -12,7 +12,7 @@ describe("approved policy HTTP transport", () => {
   it("queries a canonical exact period and returns a real successful approval response", async () => {
     const query = await GET(new Request("http://localhost/api/escalas/approved-policy?branchCode=002&startDate=2026-11-30&endDate=2027-01-03"));
     expect(query.status).toBe(200); expect(await query.json()).toEqual({ policies: [] });
-    expect(mocks.list).toHaveBeenCalledWith(actor, "02", "2026-11-30", "2027-01-03");
+    expect(mocks.list).toHaveBeenCalledWith(actor, "02", "2026-11-30", "2027-01-03", undefined);
     mocks.administer.mockResolvedValue({ policy: { id: "approved", version: 1 } });
     const command = { action: "APPROVE", origin: null, selectedSeedAssignments: [], regimeModelSelections: [{ id: "model", label: "Approved", employeeId: "p" }],
       input: { schemaVersion: 1, branchCode: "02", branchName: "Synthetic", startDate: "2026-11-30", endDate: "2027-01-03", visibleMonth: "2026-12",
@@ -31,6 +31,13 @@ describe("approved policy HTTP transport", () => {
     expect(response.status).toBe(201); expect(await response.json()).toEqual({ policy: { id: "approved", version: 1 } });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(mocks.administer).toHaveBeenCalledWith(actor, command);
+  });
+  it("carries the payroll discriminator into the exact approval lookup", async () => {
+    mocks.list.mockResolvedValue({ policies: [{ id: "payroll" }] });
+    const query = await GET(new Request("http://localhost/api/escalas/approved-policy?branchCode=02&startDate=2027-02-21&endDate=2027-03-20&periodMode=PAYROLL_21_20"));
+    expect(query.status).toBe(200);
+    expect(await query.json()).toEqual({ policies: [{ id: "payroll" }] });
+    expect(mocks.list).toHaveBeenCalledWith(actor, "02", "2027-02-21", "2027-03-20", "PAYROLL_21_20");
   });
   it("rejects invalid dates and unknown query scope without calling the service", async () => {
     for (const query of ["branchCode=02&startDate=2026-02-30&endDate=2026-03-01", "branchCode=02&startDate=2026-11-30&endDate=2027-01-03&tenantId=foreign"])

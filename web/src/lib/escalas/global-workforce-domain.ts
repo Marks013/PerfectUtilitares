@@ -3,6 +3,7 @@ import { canonicalBranchCode } from "./branch-code";
 import { addDays, dateRange, isDate } from "./dates";
 import { EscalaError } from "./errors";
 import { escalaEmployeeSchema, escalaInputSchema } from "./schema";
+import { escalaAbsenceReasons, type EscalaAbsenceReason } from "./types";
 
 const date = z.string().refine(isDate, "Informe uma data real no formato AAAA-MM-DD");
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
@@ -28,11 +29,14 @@ const personSchema = z.strictObject({
   }
 });
 
+export type WorkforceAbsenceReason = EscalaAbsenceReason;
+
 const absenceSchema = z.strictObject({
   registration,
   startDate: date,
   endDate: date.nullable(),
   source: z.enum(["MANUAL", "FPHI105"]),
+  reason: z.enum(escalaAbsenceReasons).optional(),
 }).refine(item => item.endDate === null || item.endDate >= item.startDate, {
   path: ["endDate"], message: "Término anterior ao início do afastamento",
 });
@@ -41,10 +45,39 @@ type Absence = z.output<typeof absenceSchema>;
 type AbsenceKey = Pick<Absence, "registration" | "startDate">;
 const absenceKey = (item: AbsenceKey) => JSON.stringify([item.registration, item.startDate]);
 
+/** A confirmed workbook can add records. Existing events keep their provenance. */
+export function addWorkbookWorkforceAbsences(snapshot: EscalaWorkforceSnapshot, records: readonly Omit<Absence, "source">[]) {
+  const registrations = new Map<string, Absence[]>();
+  for (const event of snapshot.absences) {
+    const entries = registrations.get(event.registration) ?? [];
+    entries.push(event);
+    registrations.set(event.registration, entries);
+  }
+  const added: Absence[] = [];
+  for (const record of records) {
+    const parsed = absenceSchema.safeParse({ ...record, source: "MANUAL" });
+    if (!parsed.success) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_ABSENCE", "Informe início, término e motivo válidos para o afastamento.");
+    const item = parsed.data;
+    const entries = registrations.get(item.registration) ?? [];
+    const overlaps = entries.filter(event => (event.endDate === null || item.startDate <= event.endDate)
+      && (item.endDate === null || event.startDate <= item.endDate));
+    if (overlaps.length === 1 && overlaps[0].startDate === item.startDate && overlaps[0].endDate === item.endDate
+      && (item.reason === undefined || overlaps[0].reason === item.reason)) continue;
+    if (overlaps.length) throw new EscalaError(409, "ESCALA_WORKFORCE_CONFLICTING_ABSENCE",
+      `O afastamento iniciado em ${item.startDate.split("-").reverse().join("/")} se sobrepõe a outro registro, ou tem motivo diferente. Confira na Base Global.`);
+    entries.push(item);
+    registrations.set(item.registration, entries);
+    added.push(item);
+  }
+  if (snapshot.absences.length + added.length > 100_000) throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_CHANGE", "A Base Global atingiu o limite de afastamentos.");
+  return { snapshot: added.length ? { ...snapshot, absences: [...snapshot.absences, ...added] } : snapshot, added };
+}
+export const maxEscalaWorkforcePeople = 10_000;
+
 export const escalaWorkforceSnapshotSchema = z.strictObject({
   version: z.literal(1),
   sourceCompanyCode: z.string().regex(/^(?:0|[1-9]\d{0,59})$/).optional(),
-  people: z.array(personSchema).max(10_000),
+  people: z.array(personSchema).max(maxEscalaWorkforcePeople),
   catalogs: z.array(z.strictObject({ branchCode: branch, shifts: escalaInputSchema.shape.shifts })).max(1_000),
   absences: z.array(absenceSchema).max(100_000),
 }).superRefine(({ people, catalogs, absences }, context) => {
@@ -90,6 +123,53 @@ export const escalaWorkforceSnapshotSchema = z.strictObject({
 
 export type EscalaWorkforceSnapshot = z.output<typeof escalaWorkforceSnapshotSchema>;
 
+/** FPRE129 confirms identity data without enrolling anyone or changing existing Sunday choices. */
+export function applyEscalaWorkforceFpre129(snapshot: EscalaWorkforceSnapshot, records: readonly {
+  branchCode: string;
+  registration: string;
+  sex: "M" | "F";
+}[]) {
+  const key = (branchCode: string, registration: string) => JSON.stringify([
+    canonicalBranchCode(branchCode), registration.replace(/^0+(?=\d)/, ""),
+  ]);
+  const peopleByKey = new Map<string, EscalaWorkforceSnapshot["people"][number] | null>();
+  for (const person of snapshot.people) {
+    const { registration } = person.employee;
+    if (!/^\d{1,60}$/.test(registration)) continue;
+    const identity = key(person.branchCode, registration);
+    peopleByKey.set(identity, peopleByKey.has(identity) ? null : person);
+  }
+  const confirmed = new Map<string, "M" | "F">();
+  for (const record of records) {
+    const identity = key(record.branchCode, record.registration);
+    const previous = confirmed.get(identity);
+    if (!/^\d{1,60}$/.test(record.registration) || previous !== undefined && previous !== record.sex ||
+        peopleByKey.get(identity) === null) {
+      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION",
+        "Há matrículas ambíguas ou dados de sexo divergentes para a mesma filial. Confira o FPRE129 antes de importar.");
+    }
+    confirmed.set(identity, record.sex);
+  }
+  const matches = new Map<EscalaWorkforceSnapshot["people"][number], "M" | "F">();
+  for (const [identity, sex] of confirmed) {
+    const person = peopleByKey.get(identity);
+    if (person) matches.set(person, sex);
+  }
+  let updatedCount = 0;
+  const people = snapshot.people.map(person => {
+    const sex = matches.get(person);
+    if (sex === undefined || person.employee.sex === sex) return person;
+    updatedCount++;
+    return { ...person, employee: { ...person.employee, sex } };
+  });
+  return {
+    next: updatedCount ? { ...snapshot, people } : snapshot,
+    matchedCount: matches.size,
+    unmatchedCount: confirmed.size - matches.size,
+    updatedCount,
+  };
+}
+
 /** The file's Término is inclusive. An open reimport cannot erase a known return. */
 export function applyEscalaWorkforceFphi105(
   snapshot: EscalaWorkforceSnapshot,
@@ -114,7 +194,7 @@ export function applyEscalaWorkforceFphi105(
   for (const [key, item] of incoming) {
     const previous = absences.get(key);
     if (previous && (item.endDate === null || item.endDate === previous.endDate)) continue;
-    absences.set(key, item);
+    absences.set(key, previous?.reason && !item.reason ? { ...item, reason: previous.reason } : item);
     changed = true;
   }
   return changed ? escalaWorkforceSnapshotSchema.parse({ ...snapshot, absences: [...absences.values()] }) : snapshot;
@@ -148,11 +228,15 @@ export function dismissEscalaWorkforcePerson(
   return { ...snapshot, people: snapshot.people.map(item => item === person ? { ...person, dismissedFrom } : item) };
 }
 
-/**
- * Read model for a draft, never a published snapshot. Membership uses the current branch:
- * a transfer with no recorded effective date does not invent a historical split.
- * The caller maps official registrations to the draft's own IDs and enforces protected cells.
- */
+/** A transfer with no recorded date uses the current branch without inventing a historical split. */
+export function workforcePeopleInDraft(snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string) {
+  const branch = canonicalBranchCode(branchCode);
+  return snapshot.people.filter(person => person.branchCode === branch && person.listed !== false &&
+    person.dismissedFrom !== person.employee.activeFrom &&
+    person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
+}
+
+/** Draft projection. The caller maps official registrations to draft IDs and enforces protected cells. */
 export function projectEscalaWorkforceDraft(
   snapshot: EscalaWorkforceSnapshot, branchCode: string, startDate: string, endDate: string,
 ) {
@@ -160,13 +244,12 @@ export function projectEscalaWorkforceDraft(
     throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_PERIOD", "O rascunho deve abranger até 42 dias.");
   }
   const branch = canonicalBranchCode(branchCode);
-  const people = snapshot.people.filter(person => person.branchCode === branch && person.listed !== false &&
-    person.dismissedFrom !== person.employee.activeFrom &&
-    person.employee.activeFrom <= endDate && (person.dismissedFrom === null || person.dismissedFrom > startDate));
+  const people = workforcePeopleInDraft(snapshot, branch, startDate, endDate);
   const employees = people.map(person => person.dismissedFrom === null
     ? person.employee : { ...person.employee, activeUntil: addDays(person.dismissedFrom, -1) });
   const peopleByRegistration = new Map(employees.map(employee => [employee.registration, employee]));
   const absenceDates = new Map<string, Set<string>>();
+  const absenceReasons = new Map<string, Map<string, EscalaAbsenceReason | null>>();
   for (const absence of snapshot.absences) {
     const employee = peopleByRegistration.get(absence.registration);
     if (!employee) continue;
@@ -174,8 +257,16 @@ export function projectEscalaWorkforceDraft(
     const upper = [endDate, employee.activeUntil ?? endDate, absence.endDate ?? endDate].sort()[0];
     if (lower > upper) continue;
     const dates = absenceDates.get(absence.registration) ?? new Set<string>();
-    for (const day of dateRange(lower, upper)) dates.add(day);
+    for (const day of dateRange(lower, upper)) {
+      dates.add(day);
+      if (!absence.reason) continue;
+      const reasons = absenceReasons.get(absence.registration) ?? new Map<string, EscalaAbsenceReason | null>();
+      const prior = reasons.get(day);
+      reasons.set(day, prior === undefined || prior === absence.reason ? absence.reason : null);
+      absenceReasons.set(absence.registration, reasons);
+    }
     absenceDates.set(absence.registration, dates);
   }
-  return { employees, shifts: snapshot.catalogs.find(catalog => catalog.branchCode === branch)?.shifts ?? [], absenceDates };
+  return { employees, shifts: snapshot.catalogs.find(catalog => catalog.branchCode === branch)?.shifts ?? [], absenceDates,
+    ...(absenceReasons.size ? { absenceReasons } : {}) };
 }

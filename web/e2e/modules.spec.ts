@@ -28,24 +28,42 @@ test("presence event customization, private invitation and report work together"
   test.setTimeout(120_000);
   await login(page);
   const origin = new URL(page.url()).origin;
-  const startsAt = new Date(Date.now() + 30 * 86_400_000);
-  const deadline = new Date(Date.now() + 20 * 86_400_000);
   const reminderAt = new Date(Date.now() + 15 * 86_400_000);
   const retentionUntil = new Date(Date.now() + 210 * 86_400_000);
   const slug = `evento-e2e-${Date.now()}`;
 
-  const created = await page.request.post("/api/admin/presencas", {
-    headers: { origin },
-    data: {
-      eventSlug: slug,
-      title: "Celebração E2E",
-      startsAt: startsAt.toISOString(),
-      confirmationDeadline: deadline.toISOString(),
-      status: "DRAFT",
-    },
-  });
+  await page.goto("/admin/presencas");
+  await expect(page.getByRole("heading", { name: "Convites", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Atualizar", exact: true })).toBeEnabled();
+  const newEvent = page.getByRole("button", { name: "Novo evento", exact: true });
+  if (await newEvent.isVisible()) await newEvent.click();
+  const create = page.getByRole("form", { name: "Novo evento" });
+  await create.getByLabel("Nome do evento", { exact: true }).fill("Celebração E2E");
+  await create.getByRole("button", { name: "Estilo" }).click();
+  await create.getByRole("button", { name: "Encontro", exact: true }).click();
+  await create.getByRole("button", { name: "Opções" }).click();
+  await create.getByLabel("Traje sugerido").fill("Esporte fino");
+  await expect(page.getByLabel("Prévia do convite", { exact: true })).toContainText("Esporte fino");
+  await create.getByLabel("Endereço curto").fill(slug);
+  const creation = page.waitForResponse((response) =>
+    response.url().endsWith("/api/admin/presencas") &&
+    response.request().method() === "POST",
+  );
+  await create.getByRole("button", { name: "Criar evento" }).click();
+  const created = await creation;
   expect(created.status()).toBe(201);
   const event = await created.json();
+  await expect(page.getByRole("heading", { name: "Celebração E2E", level: 2 })).toBeVisible();
+  await page.getByText("Meus eventos", { exact: true }).click();
+  await expect(page.getByRole("button", { name: /Celebração E2E/, pressed: true })).toHaveCount(1);
+  await page.getByText("Meus eventos", { exact: true }).click();
+  await expect(page.getByLabel("Prévia do convite", { exact: true })).toContainText("Esporte fino");
+  await expect(page.getByRole("combobox", { name: "Situação do evento" })).toHaveValue("DRAFT");
+  await page.getByRole("button", { name: "Ampliar prévia" }).click();
+  const preview = page.getByRole("dialog", { name: "Prévia ampliada" });
+  await expect(preview).toContainText("Esporte fino");
+  await page.keyboard.press("Escape");
+  await expect(preview).not.toBeVisible();
 
   const guestCreated = await page.request.post(
     `/api/admin/presencas/${event.id}/convidados`,
@@ -125,6 +143,9 @@ test("presence event customization, private invitation and report work together"
           cover: "WEDDING",
           accent: "GREEN",
           welcomeTitle: "Vamos celebrar juntos",
+          dressCode: "Esporte fino",
+          signature: "Com carinho, os anfitriões",
+          layout: "PORTRAIT",
         },
         reminderAt: reminderAt.toISOString(),
         retentionUntil: retentionUntil.toISOString(),
@@ -143,6 +164,8 @@ test("presence event customization, private invitation and report work together"
   await page.goto(guest.shortUrl);
   await expect(page.getByRole("heading", { name: "Celebração E2E" })).toBeVisible();
   await expect(page.getByText("Vamos celebrar juntos")).toBeVisible();
+  await expect(page.getByText("Esporte fino")).toBeVisible();
+  await expect(page.getByText("Com carinho, os anfitriões")).toBeVisible();
   await expect(page.getByText("Olá, Convidada E2E.")).toBeVisible();
   await expect(page.locator("header img")).toHaveAttribute(
     "src",
@@ -181,7 +204,7 @@ test("presence event customization, private invitation and report work together"
 test("disabled Events blocks access and hides the administrator menu", async ({ page }) => {
   test.skip(process.env.EVENTS_ENABLED === "true", "Events is explicitly enabled");
   await login(page);
-  await expect(page.getByRole("link", { name: "Eventos", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Convites e eventos", exact: true })).toHaveCount(0);
   for (const path of ["/admin/presencas", "/api/admin/presencas", "/presenca/teste/convidado", "/p/teste", "/api/webhooks/resend"]) {
     const response = await page.request.get(path);
     expect(response.status()).toBe(503);
@@ -240,8 +263,14 @@ test("photo endpoint processes real image bytes and dimensions", async ({ page }
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toBe("image/jpeg");
 
-  const metadata = await sharp(await response.body()).metadata();
-  expect(metadata).toMatchObject({ format: "jpeg", width: 364, height: 482 });
+  const output = await response.body();
+  const metadata = await sharp(output).metadata();
+  expect(metadata).toMatchObject({ format: "jpeg", width: 354, height: 472 });
+  const { data: borderPixel } = await sharp(output)
+    .extract({ left: 20, top: 2, width: 1, height: 1 })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  expect(Math.max(...borderPixel)).toBeLessThan(20);
 
   const reprocessed = await page.request.post("/api/fotos/processar", {
     headers: { origin },
@@ -283,15 +312,14 @@ test("Jornada opens validation directly and preserves administrative tabs", asyn
   await entry.click();
   await expect(page).toHaveURL(/\/jornada\/validar(?:\?|$)/, { timeout: 30_000 });
   const tabs = page.getByRole("navigation", { name: "Ferramentas de Jornada" });
-  await expect(tabs.getByRole("link", { name: "Validar", exact: true })).toHaveAttribute("aria-current", "page");
-  for (const name of ["Regras", "Códigos", "Histórico"]) {
-    await expect(tabs.getByRole("link", { name, exact: true })).toHaveCount(0);
-  }
+  await expect(page.getByRole("heading", { name: "Validar jornada", exact: true })).toBeVisible();
+  await expect(tabs).toHaveCount(0);
   await loginAsAdmin(page);
   await page.goto("/jornada/validar");
   for (const name of ["Validar", "Regras", "Códigos", "Histórico"]) {
     await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible();
   }
+  await expect(tabs.getByRole("link", { name: "Validar", exact: true })).toHaveAttribute("aria-current", "page");
   await tabs.getByRole("link", { name: "Regras", exact: true }).click();
   // The isolated development server compiles this route on its first visit.
   await expect(page).toHaveURL(/\/jornada\/regras(?:\?|$)/, { timeout: 30_000 });
@@ -385,7 +413,7 @@ test("salary adjustment uses its own standard lock and keeps dark contrast", asy
       return (lighter + 0.05) / (darker + 0.05);
     }
     const heading = document.querySelector("h1");
-    const hero = heading?.closest("header > div");
+    const hero = heading?.closest("header");
     const headingStyle = heading ? getComputedStyle(heading) : null;
     const heroStyle = hero ? getComputedStyle(hero) : null;
     const pureWhitePanels = [...document.querySelectorAll("main *")].filter(
@@ -408,9 +436,14 @@ test("salary adjustment uses its own standard lock and keeps dark contrast", asy
   expect(visualAudit.heroContrast).toBeGreaterThanOrEqual(4.5);
   expect(visualAudit.pureWhitePanels).toBe(0);
 
+  const revokedSession = page.waitForResponse((response) =>
+    response.url().endsWith("/api/reajuste-salarial/access/session") &&
+    response.request().method() === "DELETE",
+  );
   await page.getByRole("button", {
     name: "Bloquear módulo de reajuste salarial",
   }).click();
+  expect((await revokedSession).status()).toBe(200);
   await expect(page).toHaveURL(/\/reajuste-salarial\/acesso(?:\?|$)/);
 });
 
@@ -580,6 +613,7 @@ test("Unimed calculates a manual dependent from birth and inclusion dates", asyn
   await page.getByLabel("Pesquisar beneficiário").fill("4954");
   await page.getByRole("button", { name: "Buscar agora" }).click();
   await page.getByRole("button", { name: /Titular E2E/ }).click();
+  await page.locator("summary").filter({ hasText: /^Valores e dependentes$/ }).click();
   await page.getByRole("button", { name: "Adicionar dependente" }).click();
 
   const manualDependent = page.locator("details").last();

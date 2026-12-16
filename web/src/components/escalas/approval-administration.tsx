@@ -15,7 +15,7 @@ export function ApprovalAdministration({ workspace, disabled, prepare, rebase }:
   const access = useEscalaClientAccess();
   const administrative = access?.channel === "ACCOUNT" && access.administrator && access.allBranches;
   const input = workspace.input;
-  const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, administrative);
+  const policies = useApprovedPolicies(input.branchCode, input.startDate, input.endDate, administrative, workspace.revision, input.periodMode);
   const [models, setModels] = useState<Record<string, string>>({});
   const [includeProtectedDays, setIncludeProtectedDays] = useState(false);
   const [reviewed, setReviewed] = useState(false);

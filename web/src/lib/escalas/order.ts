@@ -1,4 +1,4 @@
-import { visibleDates } from "./dates";
+import { operationalDates } from "./dates";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
 const portuguese = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
@@ -15,15 +15,28 @@ export function compareBranches(
 
 /** Shared sector order for grids, shortage lists and filters; never an allocation priority. */
 export function compareSectors(left: string, right: string): number {
-  return portuguese.compare(left, right) || exact.compare(left, right);
+  // A collation tie such as "Setor 02" and "Setor 2" still denotes two separate groups.
+  return portuguese.compare(left, right) || exact.compare(left, right) || (left === right ? 0 : left < right ? -1 : 1);
 }
 
 type DisplayEmployee = Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">;
 
+export type EscalaDisplayOrder = "schedule" | "name";
+
+function compareSectorAndRole(left: DisplayEmployee, right: DisplayEmployee): number {
+  return compareSectors(left.sector, right.sector)
+    || portuguese.compare(left.role, right.role)
+    || exact.compare(left.role, right.role);
+}
+
 function compareEmployeeIdentity(left: DisplayEmployee, right: DisplayEmployee): number {
   return portuguese.compare(left.name, right.name)
     || portuguese.compare(left.role, right.role)
-    || portuguese.compare(left.registration, right.registration)
+    || compareRegistration(left, right);
+}
+
+function compareRegistration(left: DisplayEmployee, right: DisplayEmployee): number {
+  return portuguese.compare(left.registration, right.registration)
     || exact.compare(left.registration, right.registration)
     || exact.compare(left.id, right.id);
 }
@@ -39,17 +52,22 @@ export function compareProposedSchedules(left: string, right: string): number {
 
 /** Presentation only: sector, role, complete clock sequence, then name and stable identity ties. */
 export function sortScheduleEntries<T extends { employee: DisplayEmployee; schedule: string }>(entries: readonly T[]): T[] {
-  return [...entries].sort((left, right) => portuguese.compare(left.employee.sector, right.employee.sector)
-    || exact.compare(left.employee.sector, right.employee.sector)
-    || portuguese.compare(left.employee.role, right.employee.role)
-    || exact.compare(left.employee.role, right.employee.role)
+  return [...entries].sort((left, right) => compareSectorAndRole(left.employee, right.employee)
     || compareProposedSchedules(left.schedule, right.schedule)
     || compareEmployeeIdentity(left.employee, right.employee));
 }
 
+/** Keep monthly rest rows alphabetical within each sector and role. */
+export function sortRestEntries<T extends { employee: DisplayEmployee }>(entries: readonly T[]): T[] {
+  return [...entries].sort((left, right) => compareSectorAndRole(left.employee, right.employee)
+    || compareEmployeeIdentity(left.employee, right.employee));
+}
+
 /** Screen order uses actual proposed shifts, not original imported references or shift IDs. */
-export function sortHoursEmployees(input: EscalaInput): EscalaEmployee[] {
-  const visible = new Set(visibleDates(input));
+export function sortHoursEmployees(input: EscalaInput, order: EscalaDisplayOrder = "schedule"): EscalaEmployee[] {
+  if (order === "name") return [...input.employees].sort((left, right) => compareSectors(left.sector, right.sector)
+    || portuguese.compare(left.name, right.name) || compareRegistration(left, right));
+  const visible = new Set(operationalDates(input));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const noClock = new Set(input.employees.filter(person => person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING").map(person => person.id));
   const schedules = new Map<string, Set<string>>();
@@ -68,7 +86,6 @@ export function sortHoursEmployees(input: EscalaInput): EscalaEmployee[] {
 
 /** Canonical presentation order only; never use names as an allocation priority. */
 export function sortEmployees<T extends Pick<EscalaEmployee, "id" | "name" | "registration" | "sector" | "role">>(employees: readonly T[]): T[] {
-  return [...employees].sort((left, right) => portuguese.compare(left.sector, right.sector)
-    || exact.compare(left.sector, right.sector)
+  return [...employees].sort((left, right) => compareSectors(left.sector, right.sector)
     || compareEmployeeIdentity(left, right));
 }

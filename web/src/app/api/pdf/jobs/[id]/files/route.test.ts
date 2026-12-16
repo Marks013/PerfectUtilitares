@@ -138,6 +138,48 @@ describe("POST /api/pdf/jobs/:id/files", () => {
     );
   });
 
+  it("stores the fifth PDF for an Office export and rejects a sixth before upload", async () => {
+    const draft = {
+      _count: { artifacts: 4 },
+      id: "job-12345678",
+      inputBytes: 5n,
+      operation: "PDF_TO_WORD",
+      status: "DRAFT",
+    };
+    mocks.findFirst.mockResolvedValueOnce(draft).mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
+
+    const fifth = await POST(request(), context);
+    const sixth = await POST(request(), context);
+
+    expect(fifth.status).toBe(201);
+    expect(await fifth.json()).toMatchObject({ artifactId: "artifact-1" });
+    expect(sixth.status).toBe(409);
+    expect(await sixth.json()).toMatchObject({ error: { code: "PDF_FILE_LIMIT" } });
+    expect(mocks.writeUpload).toHaveBeenCalledOnce();
+    expect(mocks.update).toHaveBeenCalledOnce();
+  });
+
+  it("discards a staged PDF when another upload fills the Office batch", async () => {
+    const draft = {
+      _count: { artifacts: 4 },
+      id: "job-12345678",
+      inputBytes: 5n,
+      operation: "PDF_TO_EXCEL",
+      status: "DRAFT",
+    };
+    mocks.findFirst.mockResolvedValueOnce(draft)
+      .mockResolvedValueOnce({ ...draft, _count: { artifacts: 5 } });
+
+    const response = await POST(request(), context);
+
+    expect(response.status).toBe(409);
+    expect(mocks.removeStorageKey).toHaveBeenCalledExactlyOnceWith(
+      "job-12345678/input/artifact-1.pdf",
+    );
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["", "O nome do arquivo enviado está vazio. Renomeie o PDF e tente novamente."],
     ["%ZZ.pdf", "O nome do arquivo enviado é inválido."],

@@ -3,6 +3,7 @@ import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGen
 import { EscalaError, requireEscalaCapability, type EscalaActor } from "./access";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
+import { scopedMonthDraft } from "./scoped-month-draft";
 import { EscalaSolverError } from "./solver-errors";
 
 const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), create: vi.fn(), count: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn(), get: vi.fn(), generate: vi.fn(), recheck: vi.fn(), cancel: vi.fn() }));
@@ -129,6 +130,36 @@ async function completionAuthorization() {
 }
 
 describe("generation operation ownership and atomic lifecycle", () => {
+  it("does not reserve the operator's calculation slot for the legacy January horizon", async () => {
+    const input = { ...scopedMonthDraft("02", "2027-01"), startDate: "2026-12-27", endDate: "2027-02-06" };
+    mocks.get.mockResolvedValue({ id: "w1", revision: 1, status: "DRAFT", input });
+    await expect(startGenerationOperation(actor, "owner", "w1", 1)).rejects.toMatchObject({ code: "ESCALA_CIVIL_MONTH_REQUIRED" });
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("does not start an administrator calculation that cannot deliver a proof after revocation", async () => {
+    const { approval, value } = approvedGenerationFixture();
+    approval.revokedAt = new Date();
+    const admin = { userId: "admin", tenantId: "t1", admin: true, accountSessionId: "account-session" };
+    authorization.user.mockResolvedValue({ id: admin.userId, tenantId: "t1", status: "ACTIVE", role: "ADMIN" });
+    mocks.get.mockResolvedValue({ id: "w1", revision: 1, status: "DRAFT", input: value, approvedPolicyVersionId: approval.id });
+    await expect(startGenerationOperation(admin, "owner", "w1", 1)).rejects.toMatchObject({ code: "ESCALA_CONFIG_REVOKED" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("allows a fresh February hours-only reference but does not reserve a slot for an incomplete roster", async () => {
+    const input = { ...scopedMonthDraft("02", "2027-02"), generationMode: "HOURS_ONLY" as const,
+      employees: [{ ...newEmployee(42, "day"), id: "p1", activeFrom: "2027-02-01" }] };
+    const draft = { id: "w1", revision: 1, status: "DRAFT", input };
+    mocks.get.mockResolvedValue(draft);
+    await expect(startGenerationOperation(actor, "owner", "w1", 1)).resolves.toMatchObject({ state: "CREATED" });
+    mocks.create.mockClear();
+    mocks.get.mockResolvedValue({ ...draft, input: { ...input, assignments: [{ employeeId: "p1", date: "2027-02-02", kind: "OFF" }] } });
+    await expect(startGenerationOperation(actor, "owner", "w1", 1)).rejects.toMatchObject({ code: "ESCALA_HOURS_BASELINE_INCOMPLETE" });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
   it.each((["FEASIBLE", "INFEASIBLE"] as const).flatMap(status => (["approval", "revision"] as const).map(change => ({ status, change }))))
     ("withholds $status when $change changes during completion using the real final guard", async ({ status, change }) => {
       const fixture = await completionAuthorization();

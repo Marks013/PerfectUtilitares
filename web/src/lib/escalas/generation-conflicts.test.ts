@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { addDays, dateRange } from "./dates";
-import { findGenerationConflicts } from "./generation-conflicts";
+import { findFixedHolidayRestConflicts, findGenerationConflicts } from "./generation-conflicts";
 import type { EscalaInput } from "./types";
 
 function fixture(): EscalaInput {
@@ -10,6 +10,46 @@ function fixture(): EscalaInput {
   input.demands = dateRange(input.startDate, addDays(input.startDate, 6)).flatMap(date => input.shifts[0].segments.filter(segment => segment.kind === "WORK").map((segment, index) => ({ id: date + "-" + index, date, sector: "Loja", role: "Repositor", start: segment.start, end: segment.end, minimum: 1, estimated: false })));
   return input;
 }
+
+it.each(["absence", "closed", "inactive", "allowed", "excluded", "sunday"])(
+  "does not diagnose an open-holiday fixed rest conflict for %s",
+  scenario => {
+    const input = fixture();
+    const day = scenario === "sunday" ? "2026-11-08" : "2026-11-04";
+    input.policy.holidayDates = [day];
+    input.policy.holidayRestAllowed = scenario === "allowed";
+    input.policy.closedDates = scenario === "closed" ? [day] : [];
+    input.employees[0] = {
+      ...input.employees[0],
+      activeFrom: scenario === "inactive" ? "2026-11-05" : input.startDate,
+      planningEnabled: scenario !== "excluded",
+      offMode: "FIXED",
+      fixedOffDays: [scenario === "sunday" ? 6 : 2, 3],
+    };
+    if (scenario === "absence") input.assignments = [{ employeeId: "p1", date: day, kind: "ABSENCE", locked: true }];
+    expect(findFixedHolidayRestConflicts(input)).toEqual([]);
+  },
+);
+
+it("diagnoses an open holiday conflict only inside the workbook selection", () => {
+  const input = fixture();
+  input.policy.holidayDates = ["2026-11-04", "2026-11-11"];
+  input.policy.holidayRestAllowed = false;
+  input.employees[0] = { ...input.employees[0], activeFrom: input.startDate, offMode: "MIXED", fixedOffDays: [2] };
+  input.scheduleWorkbookDates = ["2026-11-11"];
+  expect(findFixedHolidayRestConflicts(input).map(conflict => conflict.date)).toEqual(["2026-11-11"]);
+});
+
+it("does not block a required Saturday rest on an open holiday in the weekend profile", () => {
+  const input = fixture();
+  input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+  input.policy.holidayDates = ["2026-11-07"];
+  input.policy.holidayRestAllowed = false;
+  input.employees[0] = { ...input.employees[0], activeFrom: input.startDate, offMode: "FIXED", fixedOffDays: [5, 6] };
+  expect(findFixedHolidayRestConflicts(input)).toEqual([]);
+  delete input.policy.planningProfile;
+  expect(findFixedHolidayRestConflicts(input).map(conflict => conflict.date)).toEqual(["2026-11-07"]);
+});
 
 function lockedLongTurn(month = "2027-01"): EscalaInput {
   const input = newInput("01", "Loja", month, 42);
@@ -27,6 +67,22 @@ function lockedLongTurn(month = "2027-01"): EscalaInput {
 }
 
 describe("necessary generation conflicts", () => {
+  it("points to the separate meal rule for a preserved FPRE136 partial clock", () => {
+    const input = fixture();
+    input.demands = [];
+    input.generationMode = "REST_ONLY";
+    input.simulation = true;
+    input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    input.shifts = [{ id: "short", name: "6h", segments: [{ kind: "WORK", start: 420, end: 780 }] }];
+    input.employees[0] = { ...input.employees[0], shiftIds: ["short"], fixedImportedShiftId: "short", simulationDailyMinutes: 360,
+      sourceSchedule: { report: "FPRE136", code: "1", description: "Original", weekday: "00:00-00:00 / 07:00-13:00", saturday: "00:00-00:00" } };
+    expect(findGenerationConflicts(input)).toEqual([expect.objectContaining({
+      code: "IMPORTED_PARTIAL_MEAL_REQUIRED", target: "rules", employeeId: "p1", message: expect.stringContaining("Intervalos de jornadas curtas"),
+    })]);
+    input.policy.allowShortMealSimulation = true;
+    expect(findGenerationConflicts(input)).toEqual([]);
+  });
+
   it("proves required coverage above the available weekly hours without blaming locks", () => {
     const input = fixture(), before = JSON.stringify(input);
     expect(findGenerationConflicts(input)).toEqual([expect.objectContaining({ code: "COVERAGE_WEEKLY_CAPACITY", target: "coverage", sector: "Loja", role: "Repositor", message: expect.stringContaining("56h00") })]);

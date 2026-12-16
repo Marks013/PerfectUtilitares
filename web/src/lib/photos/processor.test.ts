@@ -260,6 +260,23 @@ describe("photo processor", () => {
     ]);
   });
 
+  it("avoids case-insensitive collisions with both original and suffixed ZIP entries", async () => {
+    const image = await makeImageBuffer();
+    const originals = ["foto.jpg", "FOTO-2.jpg", "FOTO.jpg", "foto.jpg"];
+    const photos = await Promise.all(originals.map((name) => processPhoto(
+      { name, type: "image/jpeg", buffer: image },
+      { ...settings, replaceOriginal: true },
+    )));
+    const failureReport = "Uma imagem não pôde ser processada.";
+    const zip = await JSZip.loadAsync(await buildPhotoZip(photos, failureReport));
+
+    expect(Object.keys(zip.files)).toEqual([
+      "foto.jpg", "FOTO-2.jpg", "FOTO-3.jpg", "foto-4.jpg", "falhas.txt",
+    ]);
+    await expect(zip.file("FOTO-3.jpg")?.async("nodebuffer")).resolves.toEqual(photos[2].buffer);
+    await expect(zip.file("falhas.txt")?.async("string")).resolves.toBe(failureReport);
+  });
+
   it("applies legacy-style brightness, contrast and border settings", async () => {
     const photo = await processPhoto(
       {
@@ -278,7 +295,19 @@ describe("photo processor", () => {
 
     const metadata = await sharp(photo.buffer).metadata();
 
-    expect(metadata.width).toBe(364);
-    expect(metadata.height).toBe(482);
+    expect(metadata.width).toBe(354);
+    expect(metadata.height).toBe(472);
+  });
+
+  it("applies five border pixels within the same 3×4 canvas", async () => {
+    const input = { name: "foto.png", type: "image/png", buffer: await makeImageBuffer("png") };
+    for (const addBorder of [false, true]) {
+      const photo = await processPhoto(input, { ...settings, addBorder });
+      const { data, info } = await sharp(photo.buffer).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      expect(info).toMatchObject({ width: 354, height: 472, channels: 3 });
+      const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3)];
+      expect(pixel(20, 4)).toEqual(addBorder ? [0, 0, 0] : [128, 168, 216]);
+      expect(pixel(20, 5)).toEqual([128, 168, 216]);
+    }
   });
 });

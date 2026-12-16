@@ -4,7 +4,12 @@ import { compressPdfFile } from "@/lib/pdf/compression";
 import { mapWithConcurrency } from "@/lib/pdf/compression-concurrency";
 import { buildPdfFromImages } from "@/lib/pdf/images-to-pdf";
 import { convertPdfToOffice } from "@/lib/pdf/office-export";
-import { getPdfJobExpiry } from "@/lib/pdf/constants";
+import {
+  getPdfResultExpiry,
+  isPdfOfficeExport,
+  MAX_PDF_OFFICE_EXPORT_FILES,
+  PDF_OFFICE_BATCH_LIMIT_MESSAGE,
+} from "@/lib/pdf/constants";
 import { convertOfficeToPdf } from "@/lib/pdf/office";
 import {
   jpgToPdfOptionsSchema,
@@ -17,13 +22,13 @@ import {
   type PdfExecution,
   STRUCTURAL_OPERATIONS,
   createOutputName,
-  createSplitOutputName,
   parseAnnotations,
   parseManifest,
   requireFirstInput,
   requireStructuralManifest,
   updateProgress,
 } from "./processor-support";
+import { numberedPageName } from "./numbered-output";
 import {
   removePdfStorageKey,
   writeBinaryOutput,
@@ -216,7 +221,7 @@ export async function processPdfJob(
         prisma.pdfJob.update({
           where: execution,
           data: {
-            expiresAt: getPdfJobExpiry(),
+            expiresAt: getPdfResultExpiry(),
             completedAt: new Date(),
             errorCode: failures.length ? "PDF_COMPRESSION_PARTIAL" : null,
             errorMessage: partialMessage,
@@ -231,6 +236,7 @@ export async function processPdfJob(
     if (job.operation === "JPG_TO_PDF") {
       const options = jpgToPdfOptionsSchema.parse(job.options ?? {});
       const outputBytes = await buildPdfFromImages({
+        imageMode: options.imageMode,
         inputs: inputArtifacts,
         margin: options.margin,
         pageSize: options.pageSize,
@@ -262,7 +268,7 @@ export async function processPdfJob(
         prisma.pdfJob.update({
           where: execution,
           data: {
-            expiresAt: getPdfJobExpiry(),
+            expiresAt: getPdfResultExpiry(),
             completedAt: new Date(),
             errorCode: null,
             errorMessage: null,
@@ -275,12 +281,9 @@ export async function processPdfJob(
       return;
     }
 
-    if (
-      job.operation === "PDF_TO_WORD" ||
-      job.operation === "PDF_TO_EXCEL"
-    ) {
-      if (inputArtifacts.length > 5) {
-        throw new PdfProcessingError("PDF_OFFICE_BATCH_LIMIT", "Converta até 5 PDFs por vez.");
+    if (isPdfOfficeExport(job.operation)) {
+      if (inputArtifacts.length > MAX_PDF_OFFICE_EXPORT_FILES) {
+        throw new PdfProcessingError("PDF_OFFICE_BATCH_LIMIT", PDF_OFFICE_BATCH_LIMIT_MESSAGE);
       }
       const extension = job.operation === "PDF_TO_WORD" ? "docx" : "xlsx";
       const mimeType = extension === "docx"
@@ -307,7 +310,7 @@ export async function processPdfJob(
           sizeBytes: output.sizeBytes, storageKey: output.storageKey,
         })) }),
         prisma.pdfJob.update({ where: execution, data: {
-          expiresAt: getPdfJobExpiry(),
+          expiresAt: getPdfResultExpiry(),
           completedAt: new Date(), errorCode: null, errorMessage: null,
           outputBytes: outputs.reduce((sum, output) => sum + output.sizeBytes, BigInt(0)),
           progress: 100, status: "SUCCEEDED",
@@ -374,7 +377,7 @@ export async function processPdfJob(
         prisma.pdfJob.update({
           where: execution,
           data: {
-            expiresAt: getPdfJobExpiry(),
+            expiresAt: getPdfResultExpiry(),
             completedAt: new Date(),
             errorCode: null,
             errorMessage: null,
@@ -393,9 +396,6 @@ export async function processPdfJob(
       const options = pdfToJpgOptionsSchema.parse(savedOptions.jpg ?? savedOptions);
       const outputs: Array<Awaited<ReturnType<typeof writeBinaryOutput>>> = [];
       const firstInput = requireFirstInput(inputArtifacts);
-      const baseName =
-        firstInput.originalName.replace(/\.pdf$/i, "") || "documento";
-
       await renderPdfPagesToJpeg({
         dpi: options.dpi,
         inputs: artifactsById,
@@ -403,12 +403,9 @@ export async function processPdfJob(
         quality: options.quality,
         onProgress: reportProgress,
         async onOutput(_instruction, bytes, outputIndex) {
-          const suffix = `-pagina-${String(outputIndex + 1).padStart(3, "0")}`;
-          // Storage caps the base at 170 UTF-16 units; reserve the page number.
-          const pageBase = baseName.slice(0, 170 - suffix.length).replace(/[\uD800-\uDBFF]$/, "");
           const output = await writeBinaryOutput(
             job.id,
-            `${pageBase}${suffix}.jpg`,
+            numberedPageName(firstInput.originalName, outputIndex + 1, "jpg"),
             "jpg",
             bytes,
           );
@@ -439,7 +436,7 @@ export async function processPdfJob(
         prisma.pdfJob.update({
           where: execution,
           data: {
-            expiresAt: getPdfJobExpiry(),
+            expiresAt: getPdfResultExpiry(),
             completedAt: new Date(),
             errorCode: null,
             errorMessage: null,
@@ -463,7 +460,7 @@ export async function processPdfJob(
         async onOutput(_instruction, bytes, outputIndex) {
           const output = await writePdfOutput(
             job.id,
-            createSplitOutputName(firstInput.originalName, outputIndex + 1),
+            numberedPageName(firstInput.originalName, outputIndex + 1, "pdf"),
             bytes,
           );
           writtenStorageKeys.push(output.storageKey);
@@ -493,7 +490,7 @@ export async function processPdfJob(
         prisma.pdfJob.update({
           where: execution,
           data: {
-            expiresAt: getPdfJobExpiry(),
+            expiresAt: getPdfResultExpiry(),
             completedAt: new Date(),
             errorCode: null,
             errorMessage: null,
@@ -545,7 +542,7 @@ export async function processPdfJob(
       prisma.pdfJob.update({
         where: execution,
         data: {
-          expiresAt: getPdfJobExpiry(),
+          expiresAt: getPdfResultExpiry(),
           completedAt: new Date(),
           errorCode: null,
           errorMessage: null,

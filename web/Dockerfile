@@ -5,11 +5,12 @@
 # Keep pinned Alpine releases and signature checks; permit an official HTTPS
 # mirror when the default CDN is unreachable from the build network.
 ARG ALPINE_APK_MIRROR=dl-cdn.alpinelinux.org
-FROM node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 ARG ALPINE_APK_MIRROR
 RUN case "$ALPINE_APK_MIRROR" in dl-cdn.alpinelinux.org|dl-3.alpinelinux.org) ;; *) exit 64 ;; esac \
     && sed -i "s|https://dl-cdn.alpinelinux.org/alpine/|https://${ALPINE_APK_MIRROR}/alpine/|g" /etc/apk/repositories \
-    && apk add --no-cache 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' libc6-compat openssl vips
+    && apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+      'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' libc6-compat openssl vips
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NPM_CONFIG_UPDATE_NOTIFIER=false
@@ -18,8 +19,10 @@ FROM alpine:3.24.1@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6ee
 ARG ALPINE_APK_MIRROR
 RUN case "$ALPINE_APK_MIRROR" in dl-cdn.alpinelinux.org|dl-3.alpinelinux.org) ;; *) exit 64 ;; esac \
     && sed -i "s|https://dl-cdn.alpinelinux.org/alpine/|https://${ALPINE_APK_MIRROR}/alpine/|g" /etc/apk/repositories \
-    && apk add --no-cache 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' ca-certificates libc6-compat libstdc++ openssl
+    && apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
+      'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' ca-certificates libc6-compat libstdc++ openssl
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
+RUN test "$(node --version)" = "v24.24.0"
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -56,6 +59,8 @@ ARG GOOGLE_SITE_VERIFICATION
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
+ARG SOURCE_REVISION=untracked
+ARG BUILD_DATE=1970-01-01T00:00:00Z
 ENV AUTH_URL=$AUTH_URL
 ENV NEXTAUTH_URL=$NEXTAUTH_URL
 ENV APP_URL=$APP_URL
@@ -64,6 +69,8 @@ ENV GOOGLE_SITE_VERIFICATION=$GOOGLE_SITE_VERIFICATION
 ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 ENV SENTRY_ORG=$SENTRY_ORG
 ENV SENTRY_PROJECT=$SENTRY_PROJECT
+ENV SOURCE_REVISION=$SOURCE_REVISION
+ENV BUILD_DATE=$BUILD_DATE
 COPY --from=prisma-generated /app/node_modules ./node_modules
 COPY . .
 COPY --from=prisma-generated /app/src/generated/prisma ./src/generated/prisma
@@ -99,7 +106,7 @@ LABEL org.opencontainers.image.title="PerfectUtilitares Migrator" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 USER 1000:1000
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && node --import tsx prisma/seed.ts"]
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 FROM prisma-generated AS pdf-worker-builder
 COPY prisma.config.ts tsconfig.json ./
@@ -112,8 +119,6 @@ ENV NODE_ENV=production
 RUN apk add --no-cache \
     font-dejavu \
     font-liberation \
-    libreoffice-calc \
-    libreoffice-writer \
     'giflib>=5.2.2-r2' \
     ghostscript \
     jbig2enc \
@@ -139,15 +144,15 @@ RUN --mount=type=cache,id=perfectutilitares-office-pip-py314-arm64,target=/root/
     && python3 -m venv /opt/pdf-office \
     && /opt/pdf-office/bin/pip install --require-hashes --only-binary=:all: -r /tmp/office-requirements.txt \
     && /opt/pdf-office/bin/pip check \
-    && /opt/pdf-office/bin/python3 -c 'from importlib.metadata import version; import pdfplumber, openpyxl, docx; assert [version(name) for name in ("pillow", "cryptography")] == ["13.0.0", "50.0.2"]' \
+    && /opt/pdf-office/bin/python3 -c 'from importlib.metadata import version; import pdfplumber, openpyxl, docx; from pypdfium2 import raw; assert callable(raw.FPDFTextObj_GetTextRenderMode); assert [version(name) for name in ("pillow", "cryptography")] == ["13.0.0", "50.0.2"]' \
     && /opt/pdf-runtime/bin/python3 -m pip uninstall --yes pip \
     && /opt/pdf-office/bin/python3 -m pip uninstall --yes pip \
     && /opt/pdf-runtime/bin/python3 -c 'from importlib.util import find_spec; import ocrmypdf, pikepdf; assert find_spec("pip") is None' \
     && /opt/pdf-office/bin/python3 -c 'from importlib.util import find_spec; import pdfplumber, openpyxl, docx; assert find_spec("pip") is None'
 
 FROM pdf-runtime AS pdf-worker
-# Keep the runtime zlib fix even when an older base layer is reused.
-RUN apk add --no-cache 'zlib>=1.3.2-r1'
+# Keep security fixes even when an older PDF runtime layer is reused.
+RUN apk add --no-cache 'zlib>=1.3.2-r1' 'dbus-libs>=1.16.6-r0'
 ENV PDF_OFFICE_PYTHON=/opt/pdf-office/bin/python3 \
     PDF_OFFICE_SCRIPT=/app/pdf-office/office-export.py \
     PATH=/opt/pdf-runtime/bin:$PATH \
@@ -155,18 +160,24 @@ ENV PDF_OFFICE_PYTHON=/opt/pdf-office/bin/python3 \
     PYTHONDONTWRITEBYTECODE=1
 COPY --from=pdf-office-deps /opt/pdf-runtime /opt/pdf-runtime
 COPY --from=pdf-office-deps /opt/pdf-office /opt/pdf-office
-COPY src/lib/pdf/office-export.py src/lib/pdf/office-export-word.py src/lib/pdf/office-export-excel.py /app/pdf-office/
+COPY --chmod=0444 src/lib/pdf/office-export.py src/lib/pdf/office-export-word.py src/lib/pdf/office-export-excel.py /app/pdf-office/
 COPY --from=pdf-worker-deps --chown=1001:1001 /app/node_modules ./node_modules
 COPY --from=pdf-worker-builder --chown=1001:1001 /app/dist ./dist
-COPY --chown=1001:1001 src/lib/pdf/mono-xobject-resample.py ./mono-xobject-resample.py
-COPY --chown=1001:1001 src/lib/pdf/jpeg-xobject-resample.py ./jpeg-xobject-resample.py
+COPY --chmod=0444 src/lib/pdf/mono-xobject-resample.py ./mono-xobject-resample.py
+COPY --chmod=0444 src/lib/pdf/jpeg-xobject-resample.py ./jpeg-xobject-resample.py
 COPY ops/container-health/pdf-worker-healthcheck /usr/local/bin/pdf-worker-healthcheck
-RUN chmod 0555 /usr/local/bin/pdf-worker-healthcheck \
+COPY --chmod=0444 ops/pdf-office-sandbox/healthcheck.mjs /app/pdf-office-healthcheck.mjs
+# BuildKit applies COPY --chmod to the new directory too. Allow traversal
+# without making the bundled Office scripts writable or executable.
+RUN chmod 0555 /app/pdf-office /usr/local/bin/pdf-worker-healthcheck \
     && command -v pngquant \
     && command -v unpaper \
     && test "$(command -v python3)" = "/opt/pdf-runtime/bin/python3" \
     && test "$(command -v ocrmypdf)" = "/opt/pdf-runtime/bin/ocrmypdf" \
     && test "$(head -n 1 /opt/pdf-runtime/bin/ocrmypdf)" = "#!/opt/pdf-runtime/bin/python3" \
+    && ocr_languages="$(tesseract --list-langs)" \
+    && printf '%s\n' "$ocr_languages" | grep -qx 'por' \
+    && printf '%s\n' "$ocr_languages" | grep -qx 'eng' \
     && for package in py3-pillow py3-cryptography py3-setuptools; do \
       if apk info --exists "$package"; then \
         echo "Unexpected system Python package: $package" >&2; exit 1; \
@@ -182,8 +193,18 @@ LABEL org.opencontainers.image.title="PerfectUtilitares PDF Worker" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 USER 1001:1001
+RUN for script in "$PDF_OFFICE_SCRIPT" /app/pdf-office/office-export-word.py /app/pdf-office/office-export-excel.py; do \
+      test -r "$script" && test ! -w "$script" || { echo "Invalid PDF worker script permissions: $script" >&2; exit 1; }; \
+    done
 HEALTHCHECK --interval=60s --timeout=10s --start-period=45s --retries=3 CMD ["/usr/local/bin/pdf-worker-healthcheck"]
 CMD ["node", "dist/pdf-worker.mjs"]
+
+# Only the synthetic PDF→DOCX fidelity suite re-renders a generated DOCX locally.
+# This target is never installed as the worker or included in Docker Compose.
+FROM pdf-worker AS pdf-office-regression
+USER root
+RUN apk add --no-cache libreoffice-writer
+USER 1001:1001
 
 FROM runtime-base AS runner
 RUN apk add --no-cache 'zlib>=1.3.2-r1'
@@ -206,6 +227,7 @@ RUN chmod 0555 /usr/local/bin/app-readiness
 ARG SOURCE_REVISION=untracked
 ARG BUILD_DATE=1970-01-01T00:00:00Z
 ENV SOURCE_REVISION=${SOURCE_REVISION}
+ENV BUILD_DATE=${BUILD_DATE}
 LABEL org.opencontainers.image.title="PerfectUtilitares Web" \
       org.opencontainers.image.description="Aplicacao web do PerfectUtilitares" \
       org.opencontainers.image.source="https://github.com/Marks013/PerfectUtilitares" \

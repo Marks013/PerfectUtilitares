@@ -1,0 +1,21 @@
+import { z } from "zod";
+import { EscalaError } from "./errors";
+
+const minutes = z.number().int().min(1).max(2880);
+
+export const restOnlyClockContext = z.object({
+  employeeId: z.string().min(1).max(100),
+  registration: z.string().min(1).max(160),
+  requiredMinutes: z.array(minutes).min(1).max(12),
+  availableMinutes: z.array(minutes).max(12),
+  fixedWeekend: z.boolean(),
+});
+
+export type RestOnlyClockContext = z.infer<typeof restOnlyClockContext>;
+
+export class RestOnlyClockRequired extends EscalaError {
+  constructor(public readonly context: RestOnlyClockContext) {
+    super(422, "ESCALA_REST_ONLY_CLOCK_REQUIRED",
+      "Não há horário cadastrado compatível para gerar só folgas. Confira os horários da equipe. A escala salva foi preservada.");
+  }
+}

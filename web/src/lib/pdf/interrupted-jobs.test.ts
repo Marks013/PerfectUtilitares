@@ -28,6 +28,7 @@ const older = new Date("2026-11-05T17:55:00Z");
 const snapshot = { id: "job-1", status: "RUNNING", updatedAt: older, recoveryAttempt: 0 };
 const row = {
   ...snapshot, expiresAt: new Date("2026-11-05T18:10:00Z"),
+  operation: "COMPRESS",
   principalKey: "principal-key", artifacts: [{ id: "input-1" }],
 };
 const failedDelivery = {
@@ -57,12 +58,14 @@ describe("reconcileInterruptedPdfJobs", () => {
       data: {
         status: "QUEUED", recoveryAttempt: 1, startedAt: null, completedAt: null,
         errorCode: null, errorMessage: null, progress: 0,
+        expiresAt: new Date("2026-11-05T18:50:00Z"),
       },
     });
     expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing",
       { jobId: "job-1", recoveryAttempt: 1 },
       {
-        id: "delivery-job-1-1", retryLimit: 0, group: { id: row.principalKey, tier: "authenticated" },
+        id: "delivery-job-1-1", retryLimit: 0, retentionSeconds: 3_000,
+        group: { id: row.principalKey, tier: "authenticated" },
         db: { executeSql: expect.any(Function) },
       },
     );
@@ -74,6 +77,35 @@ describe("reconcileInterruptedPdfJobs", () => {
     await Promise.all([run(), run()]);
     expect(mocks.send).toHaveBeenCalledOnce();
     expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("recovers a long Office batch once with the same deadline and principal", async () => {
+    const admitted = { ...row, operation: "WORD_TO_PDF", expiresAt: new Date("2026-11-05T18:26:00Z") };
+    mocks.findMany.mockResolvedValue([admitted]);
+    mocks.findJobs.mockResolvedValueOnce([{ ...failedDelivery, priority: 1, expireInSeconds: 2_400 }]);
+
+    await run();
+
+    expect(mocks.txUpdate).toHaveBeenCalledExactlyOnceWith({
+      where: { ...snapshot, expiresAt: { gt: now } },
+      data: expect.objectContaining({ status: "QUEUED", recoveryAttempt: 1, expiresAt: new Date("2026-11-05T19:10:00Z") }),
+    });
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith("perfect-pdf-processing", { jobId: row.id, recoveryAttempt: 1 }, expect.objectContaining({
+      priority: 1, expireInSeconds: 2_400, retryLimit: 0, retentionSeconds: 4_200,
+      group: { id: row.principalKey, tier: "authenticated" },
+    }));
+  });
+
+  it("keeps a terminal Office interruption visible for the ordinary result window", async () => {
+    mocks.findMany.mockResolvedValue([{ ...row, operation: "EXCEL_TO_PDF", recoveryAttempt: 1, expiresAt: older }]);
+    mocks.findJobs.mockResolvedValueOnce([{ ...failedDelivery, priority: 1, expireInSeconds: 2_400 }]);
+
+    await run();
+
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      data: expect.objectContaining({ status: "FAILED", expiresAt: new Date("2026-11-05T18:10:00Z") }),
+    }));
   });
 
   it("rejects the transaction if the recovery delivery was not created", async () => {
@@ -119,12 +151,16 @@ describe("reconcileInterruptedPdfJobs", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 
-  it("closes a stranded queued job after the queue retention window", async () => {
-    const abandoned = { ...snapshot, status: "QUEUED", updatedAt: new Date("2026-11-04T17:00:00Z") };
+  it("closes a legacy stranded queued job after the settlement grace, before file expiry", async () => {
+    const abandoned = { ...snapshot, status: "QUEUED", updatedAt: new Date(now.getTime() - 5 * 60_000) };
     mocks.findMany.mockResolvedValue([{ ...row, ...abandoned }]);
     mocks.findJobs.mockResolvedValue([]);
     await run();
-    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: abandoned }));
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: abandoned,
+      data: expect.objectContaining({ status: "FAILED", errorCode: "PDF_PROCESSING_INTERRUPTED" }),
+    }));
+    expect(mocks.send).not.toHaveBeenCalled();
   });
 
   it("bounds the scan and advances beyond healthy queued jobs", async () => {

@@ -33,14 +33,14 @@ describe("support simulation without administrative prerequisites", () => {
     expect(validation.issues.some(issue => issue.code === "COMPENSATION_REQUIRED" && issue.severity === "WARNING")).toBe(true);
     expect(validation.issues.some(issue => issue.code === "COVERAGE_REVIEW_PENDING" && issue.severity === "WARNING")).toBe(true);
   });
-  it("preserves a short principal reference while excluding it from generation without inventing a contract", () => {
+  it("keeps a short principal clock eligible for rests without changing the weekly contract reference", () => {
     const original = reference("07:00-11:00");
     original.shifts = [{ id: "source", name: "Original 4h", segments: [{ start: 420, end: 660, kind: "WORK" }] }];
     const before = structuredClone(original);
     const proposal = prepareGeneration(original);
-    expect(proposal.preparation.excludedEmployeeIds).toEqual(["p1"]);
-    expect(proposal.input.employees[0]).toMatchObject({ planningEnabled: false, weeklyHours: 42, shiftIds: ["source"] });
-    expect(proposal.input.employees[0].simulationDailyMinutes).toBeUndefined();
+    expect(proposal.preparation.excludedEmployeeIds).toEqual([]);
+    expect(proposal.input.employees[0]).toMatchObject({ weeklyHours: 42, shiftIds: ["source"], simulationDailyMinutes: 240 });
+    expect(proposal.preparation.includedEmployees).toBe(1);
     expect(proposal.input.shifts).toEqual(original.shifts);
     expect(proposal.input.assignments).toEqual([]);
     expect(original).toEqual(before);

@@ -2,6 +2,7 @@ import { absoluteMinute, addDays as importDate, dateRange, dayOfWeek, visibleDat
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { keepsPriorityLeader } from "./movement";
 import { keepsSaturdayBalance } from "./saturday-balance";
+import { introducesDecemberHolidayRest } from "./holiday-rest";
 import { polishEqualClockRestPairs } from "./paired-rest-polish";
 import { regularRestQuality } from "./rest-spacing";
 import { exchangeRestImprovement, exchangeRestRepair } from "./rest-exchange";
@@ -9,7 +10,7 @@ import { repairUntimedRests } from "./untimed-rest-repair";
 import { buildCoveragePresence } from "./coverage-presence";
 import { variableRestIssues } from "./rest-configuration";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { validateEmployee } from "./validation-employee";
 import { workJourney } from "./validation-time";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaValidation } from "./types";
@@ -22,28 +23,42 @@ const REFINEMENT_CHECK_RESERVE_MS = 60;
 const key = (date: string, sector: string) => `${date}\0${sector}`;
 const repairableRestIssue = (code: string) => code === "CONSECUTIVE_REST_LIMIT" || code === "VARIABLE_REST_PATTERN_FIXED";
 
+function assignmentsByEmployee(input: EscalaInput) {
+  const index = new Map<string, EscalaAssignment[]>();
+  for (const assignment of input.assignments) {
+    const records = index.get(assignment.employeeId) ?? [];
+    records.push(assignment);
+    index.set(assignment.employeeId, records);
+  }
+  return index;
+}
+
+function defaultRefinementBudget(input: EscalaInput) {
+  const assignments = assignmentsByEmployee(input);
+  return input.employees.some(person => regularRestQuality(input, person, assignments.get(person.id) ?? []).longWindows.length > 0) ? 2500 : 1500;
+}
+
 /** A bounded batch of independent sector improvements, never a substitute for the solver or its verifier. */
 export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput {
   // Existing drafts may need several local exchanges before any complete seed is valid.
   // This bounded preparation is separate from CP-SAT's unchanged 12-second search.
-  const repairRequired = input.employees.some(person => regularRestQuality(input, person).longWindows.length > 0);
-  const allotted = budgetMs ?? (repairRequired ? 2500 : 1500);
+  const allotted = budgetMs ?? defaultRefinementBudget(input);
   if (!Number.isFinite(allotted) || allotted <= 0) return input;
   const deadline = performance.now() + Math.min(allotted, 2500);
   const state = { checked: 0 };
   let proposal = input;
   let best = input;
-  let validation = validateEscala(input);
+  let validation = validateEscalaProposal(input);
   const repairing = validation.issues.some(issue => repairableRestIssue(issue.code));
   // A successful pass can open a new safe exchange. Keep one shared deadline
   // and preserve service minute-for-minute, while leaving time for normal repair.
   const exactDeadline = deadline - Math.min(350, allotted / 2);
   for (let pass = 0; pass < 3 && performance.now() < exactDeadline; pass++) {
     const spaced = polishEqualClockRestPairs(proposal, validation, exactDeadline);
-    if (spaced === proposal) break;
+    if (spaced === proposal || introducesDecemberHolidayRest(proposal, spaced)) break;
     proposal = spaced;
     best = spaced;
-    validation = validateEscala(spaced);
+    validation = validateEscalaProposal(spaced);
   }
   for (let pass = 0; pass < 32 && state.checked < 32 && performance.now() < deadline - 160; pass++) {
     // Offer a safe joint exchange before independent improvements consume every check.
@@ -51,16 +66,17 @@ export function refineRoster(input: EscalaInput, budgetMs?: number): EscalaInput
     if (next === proposal) next = refinePass(proposal, deadline - 120, state, validation);
     if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = exchangeRestRepair(proposal, validation, deadline - 120);
     if (next === proposal && validation.issues.some(issue => issue.code === "CONSECUTIVE_REST_LIMIT")) next = repairUntimedRests(proposal, validation, deadline - 120);
-    if (next === proposal) break;
+    if (next === proposal || introducesDecemberHolidayRest(proposal, next)) break;
     proposal = next;
-    validation = validateEscala(proposal);
+    validation = validateEscalaProposal(proposal);
     if (validation.valid) {
       best = proposal;
       if (repairing) {
         // A legacy pattern must become valid before attempting to improve Sunday service.
         if (state.checked < 32 && performance.now() < deadline - 160) {
           const sunday = refinePass(proposal, deadline - 120, state, validation, true);
-          if (sunday !== proposal && validateEscala(sunday).valid && performance.now() < deadline) best = sunday;
+          if (sunday !== proposal && !introducesDecemberHolidayRest(proposal, sunday)
+            && validateEscalaProposal(sunday).valid && performance.now() < deadline) best = sunday;
         }
         break;
       }
@@ -82,12 +98,7 @@ function refinePass(input: EscalaInput, deadline: number, state: { checked: numb
   const weekByDate = new Map(days.map(date => [date, weekStart(date, input)]));
   const shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
   const closed = new Set(input.policy.closedDates);
-  const assignments = new Map<string, EscalaAssignment[]>();
-  for (const assignment of input.assignments) {
-    const records = assignments.get(assignment.employeeId) ?? [];
-    records.push(assignment);
-    assignments.set(assignment.employeeId, records);
-  }
+  const assignments = assignmentsByEmployee(input);
   const demands = new Map<string, EscalaInput["demands"]>();
   for (const demand of input.demands) {
     if (demand.minimum <= 0) continue;

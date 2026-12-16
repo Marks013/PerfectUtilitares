@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   module: vi.fn(), pathname: "/escala" as string | null,
@@ -31,6 +31,8 @@ vi.mock("@/lib/escalas/operator-session-store", () => ({ getEscalaScopedModuleSe
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 import { AppShell } from "./app-shell";
 
+afterEach(() => vi.unstubAllEnvs());
+
 async function renderShell() {
   return renderToStaticMarkup(
     await AppShell({ children: <main>Conteúdo</main> }),
@@ -42,12 +44,27 @@ describe("AppShell Jornada navigation", () => {
     state.session = null; state.module.mockReset().mockResolvedValue(null); state.pathname = "/escala";
   });
 
+  it("shows the public build identifier and distinguishes a rebuild of the same commit", async () => {
+    vi.stubEnv("SOURCE_REVISION", "abcdef1234567890abcdef1234567890abcdef12");
+    vi.stubEnv("BUILD_DATE", "2026-12-01T13:20:15.000Z");
+    const initial = await renderShell();
+    expect(initial).toMatch(/Build <code[^>]*>abcdef123456<\/code>/);
+    expect(initial).toContain('<time dateTime="2026-12-01T13:20:15.000Z">');
+    expect(initial).toContain("10:20:15");
+    vi.stubEnv("BUILD_DATE", "2026-12-01T13:25:30.000Z");
+    expect(await renderShell()).toContain("10:25:30");
+    vi.stubEnv("SOURCE_REVISION", "123456abcdef7890123456abcdef7890123456ab");
+    expect(await renderShell()).toMatch(/Build <code[^>]*>123456abcdef<\/code>/);
+    vi.stubEnv("SOURCE_REVISION", "untracked");
+    expect(await renderShell()).not.toMatch(/Build <code/);
+  });
+
   it("opens Jornada directly in Validar without a dropdown", async () => {
     const html = await renderShell();
 
     expect(html).toContain("Validador de Jornada");
     expect(html).toContain("Manutenção de PDFs");
-    expect(html).toContain('href="/reajuste-salarial"');
+    expect(html).not.toContain('href="/reajuste-salarial"');
     expect(html).toContain('href="/jornada/validar"');
     expect(html).toMatch(/<a[^>]+href="\/jornada\/validar"[^>]*>Validador de Jornada<\/a>/);
     expect(html).not.toContain("<summary");
@@ -59,6 +76,14 @@ describe("AppShell Jornada navigation", () => {
     expect(html).toContain("Escalas 5×2 · Acesso restrito");
     expect(html).not.toContain('href="/conta"');
     expect(state.module).not.toHaveBeenCalled();
+  });
+
+  it("restores the Reajuste link only when the module is enabled", async () => {
+    vi.stubEnv("REAJUSTE_SALARIAL_ENABLED", "true");
+    const html = await renderShell();
+    expect(html).toContain('href="/reajuste-salarial"');
+    expect(html).toContain('href="/unimed"');
+    expect(html).toContain('href="/escala"');
   });
 
   it("keeps administrative navigation while Jornada options live inside the module", async () => {
@@ -81,6 +106,7 @@ describe("AppShell Jornada navigation", () => {
     expect(html).not.toContain('href="/jornada/historico"');
     expect(html).toContain('href="/admin/ferias"');
     expect(html).toContain('href="/escala"');
+    expect(html).not.toContain('href="/reajuste-salarial"');
   });
 
   it.each([

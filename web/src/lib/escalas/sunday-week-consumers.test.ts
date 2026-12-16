@@ -43,6 +43,21 @@ const weekCodes = (input: EscalaInput) => validateEscala(input).issues
   .filter(issue => ["FIVE_BY_TWO", "WEEKLY_MINUTES", "WEEKLY_LIMIT", "MIXED_42_WEEK"].includes(issue.code));
 
 describe("versioned Sunday weeks in production TypeScript consumers", () => {
+  it("counts known long shifts in the adjacent period toward the payroll week limit", () => {
+    const input: EscalaInput = { ...fixture(), startDate: "2027-01-21", endDate: "2027-02-20", periodMode: "PAYROLL_21_20", mixed42Sectors: ["Caixa"] };
+    input.shifts[0].segments[2].end = 1020;
+    input.shifts.push({ id: "long", name: "9h", segments: [
+      { start: 480, end: 750, kind: "WORK" }, { start: 750, end: 930, kind: "BREAK" }, { start: 930, end: 1200, kind: "WORK" },
+    ] });
+    input.employees[0].shiftIds = ["day", "long"];
+    input.employees[0].planningHistory = ["2027-01-18", "2027-01-19"].map(date => ({ employeeId: "person", date, kind: "WORK", shiftId: "long" }));
+    input.assignments = ["2027-01-21", "2027-01-22", "2027-01-23"].map(date => ({ employeeId: "person", date, kind: "WORK", shiftId: "day" }));
+    expect(weekCodes(input)).toEqual([]);
+    input.assignments[0] = { ...input.assignments[0], shiftId: "long" };
+    input.assignments[2] = { employeeId: "person", date: "2027-01-23", kind: "OFF" };
+    expect(weekCodes(input)).toEqual([expect.objectContaining({ code: "MIXED_42_WEEK", date: "2027-01-21" })]);
+  });
+
   it("validates two actual Sunday–Saturday weeks without borrowing the following Sunday", () => {
     const input = fixture(), original = structuredClone(input);
     expect(input.assignments.find(day => day.date === "2026-12-06")?.kind).toBe("WORK");

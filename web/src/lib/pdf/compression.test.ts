@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { degrees, PDFDocument, rgb } from "pdf-lib";
+import { degrees, PDFDocument, PDFName, PDFNumber, PDFRawStream, rgb } from "pdf-lib";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -113,6 +113,42 @@ describe("PDF raster compression", () => {
       const outputBytes = await readFile(outputPath);
       expect(outputBytes.subarray(0, 4).toString()).toBe("%PDF");
       expect((await PDFDocument.load(outputBytes)).getPageCount()).toBe(2);
+    }
+  });
+
+  it.each(["pdfjs", "poppler"])("preserves the visible area and physical scale with %s", async (renderer) => {
+    process.env.PDF_RENDERER = renderer;
+    const directory = await mkdtemp(path.join(tmpdir(), "perfect-pdf-compression-"));
+    temporaryDirectories.push(directory);
+    const inputPath = path.join(directory, "crop.pdf");
+    const outputPath = path.join(directory, "result.pdf");
+    const document = await PDFDocument.create();
+    for (const unit of [1, 2]) {
+      const page = document.addPage([300, 200]);
+      page.node.set(PDFName.of("UserUnit"), PDFNumber.of(unit));
+      page.setCropBox(50, 40, 120, 60);
+      page.setRotation(degrees(90));
+      page.drawRectangle({ x: 0, y: 0, width: 300, height: 200, color: rgb(0, 0, 1) });
+      page.drawRectangle({ x: 50, y: 40, width: 120, height: 60, color: rgb(1, 0, 0) });
+    }
+    await writeFile(inputPath, await document.save());
+    await rasterizePdfForCompression({ inputPath, options: options({ dpi: 72 }), outputPath });
+    const result = await PDFDocument.load(await readFile(outputPath));
+    const imageWidths = result.context.enumerateIndirectObjects().flatMap(([, obj]) =>
+      obj instanceof PDFRawStream && obj.dict.get(PDFName.of("Subtype")) === PDFName.of("Image")
+        ? [obj.dict.lookup(PDFName.of("Width"), PDFNumber).asNumber()]
+        : []);
+    expect(imageWidths).toEqual([120, 240]);
+    process.env.PDF_RENDERER = "pdfjs";
+    for (const pageNumber of [1, 2]) {
+      const bytes = await renderPdfPageToPng({ inputPath: outputPath, pageNumber, dpi: 72 });
+      const { data, info } = await sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      expect([info.width, info.height]).toEqual([60 * pageNumber, 120 * pageNumber]);
+      for (const [x, y] of [[4, 4], [info.width - 5, info.height - 5]]) {
+        const offset = (y * info.width + x) * info.channels;
+        expect(data[offset]).toBeGreaterThan(230);
+        expect(data[offset + 2]).toBeLessThan(25);
+      }
     }
   });
 

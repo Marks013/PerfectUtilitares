@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderAsAdministrator } from "./access-test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HoursProposal, hoursArePrepared, hoursProposalGroups, prepareHoursProposal } from "./hours-proposal";
+import { ContinuousWorkOption, HoursProposal, hoursArePrepared, hoursProposalGroups, prepareHoursProposal } from "./hours-proposal";
+import { BulkControls } from "./bulk-controls";
 import { groupValidationIssues } from "./validation-guidance";
 import { ValidationResults } from "./results";
 import { changeBranchWeeklyHours, coverageDefinitionChanged, newEmployee, newInput } from "./workspace-model";
@@ -21,6 +22,21 @@ function reference() {
 }
 
 describe("explicit branch hours selection before mass days off", () => {
+  it("keeps reference comparison and suppresses clock replacement shortcuts for the fixed-weekend branch", () => {
+    const input = { ...reference(), branchCode: "10", branchName: "Atacado" };
+    const onChange = vi.fn();
+    const proposal = renderAsAdministrator(<HoursProposal input={input} disabled={false} onChange={onChange} />);
+    const bulk = renderAsAdministrator(<BulkControls input={input} disabled={false} onChange={onChange} />);
+    const blocks = renderAsAdministrator(<ContinuousWorkOption input={input} disabled={false} onChange={onChange} />);
+    expect(proposal).toContain("Comparar horário original e proposto");
+    expect(proposal).toContain("ajustar só a entrada");
+    expect(proposal).not.toContain("ajustar a saída");
+    expect(bulk).not.toContain("Usar horário padrão");
+    expect(bulk).toContain("As folgas fixas seguem o cadastro de cada colaborador");
+    expect(blocks).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("checks prepared hours against the selected week convention across the December transition", () => {
     const input = newInput("06", "Loja sintética", "2026-12", 44);
     delete input.visibleMonth;
@@ -156,8 +172,8 @@ describe("actionable grouped validation", () => {
     expect(groups[0].guidance.target).toBe("generate");
     review.view = "reviews";
     const html = renderToStaticMarkup(<ValidationResults input={reference()} validation={{ valid: true, readyToPublish: false, issues, summaries: [], minimumCoverageMargin: null }} onResolve={vi.fn()} />);
-    expect(html).toContain("Pode continuar com revisão (1)");
-    expect(html).toContain("Gerar proposta mensal");
+    expect(html).toContain("Pendências a conferir (1)");
+    expect(html).toContain("Abrir Montar escala");
     expect(html).toContain("Escala ainda não gerada");
     expect(html).not.toContain("Ver detalhes (4000)");
     expect(html.length).toBeLessThan(10000);
@@ -170,7 +186,7 @@ describe("actionable grouped validation", () => {
       { code: "COVERAGE_PENDING", severity: "PENDING", message: "Setor sem demanda" },
       { code: "COVERAGE_REVIEW_PENDING", severity: "PENDING", message: "Estimar demanda" },
     ]);
-    expect(groups.map((group) => group.guidance.target)).toEqual([undefined, "generate", "coverage"]);
+    expect(groups.map((group) => group.guidance.target)).toEqual([undefined, "coverage", "coverage"]);
     expect(groups[0].guidance.instruction).toContain("publicar internamente");
     expect(groups[0].guidance.action).toBeUndefined();
     expect(groups[2].guidance.instruction).toContain("necessidade operacional conhecida");
@@ -181,7 +197,7 @@ describe("actionable grouped validation", () => {
     const issues = [{ code: "ESTIMATED_COVERAGE_GAP", severity: "PENDING" as const, date: input.startDate, message: "Loja: presente 1, estimativa 2, 08:00–12:00." }];
     const groups = groupValidationIssues(issues);
     expect(groups[0].guidance.target).toBe("coverage");
-    expect(groups[0].guidance.instruction).toContain("não prova falta de pessoal");
+    expect(groups[0].guidance.instruction).toContain("Os mínimos confirmados aparecem separadamente.");
   });
 
   it("allows explicit coverage confirmation to freeze estimates without immediately invalidating that confirmation", () => {

@@ -29,8 +29,16 @@ describe("Escalas import preview", () => {
     const preview = previewEscalaRows([header, missing, sector], options);
     expect(preview.employees).toEqual([]);
     expect(preview.issues).toHaveLength(2);
-    expect(preview.issues[0].message).toContain("data real de admissão");
-    expect(preview.issues[1].message).toContain("setor");
+    expect(preview.issues).toEqual([
+      { line: 2, message: "Informe a data real de admissão, como 2020-01-31 (ano-mês-dia).", rejected: true },
+      { line: 3, message: "Preencha: setor.", rejected: true },
+    ]);
+  });
+  it("names the invalid field without showing the entered data", () => {
+    const value = row(); value[3] = "Z".repeat(121);
+    expect(previewEscalaRows([header, value], options).issues).toEqual([
+      { line: 2, message: "Cargo: use até 120 caracteres.", rejected: true },
+    ]);
   });
   it("keeps homonyms distinct but excludes every occurrence of a repeated registration", () => {
     const second = row(); second[0] = "0002";

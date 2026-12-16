@@ -30,6 +30,41 @@ export function getRule(
   );
 }
 
+export function createUnmatchedDurationMessages(
+  rules: JornadaRuleInput[],
+  duracaoMinutos: number,
+  tipoDia: DiaValido,
+  periodos: readonly [number] | readonly [number, number],
+): string[] {
+  const ativas = rules.filter(
+    (rule) => rule.active !== false && rule.diasValidos.includes(tipoDia),
+  );
+  const duracoes = [...new Set(ativas.map((rule) => rule.duracaoMinutos))]
+    .sort((a, b) => a - b);
+  const messages = [
+    `Total informado: ${formatarDuracao(duracaoMinutos)}. Não existe regra ativa para esta duração neste tipo de dia.`,
+  ];
+  if (!duracoes.length) return messages;
+
+  const distance = Math.min(...duracoes.map((total) => Math.abs(total - duracaoMinutos)));
+  const nearestRules = ativas.filter((rule) => Math.abs(rule.duracaoMinutos - duracaoMinutos) === distance);
+  if (nearestRules.length === 1) {
+    const [reference] = nearestRules;
+    const limite = reference.limitePeriodoMinutos;
+    const nomes = periodos.length === 1 ? ["Período único"] : ["Primeiro período", "Segundo período"];
+    messages.push(
+      `Regra mais próxima, apenas como referência: ${formatarDuracao(reference.duracaoMinutos)} de trabalho, com limite de ${formatarDuracao(limite)} por período. O total informado está ${distance} min ${duracaoMinutos > reference.duracaoMinutos ? "acima" : "abaixo"} dessa duração.`,
+    );
+    periodos.forEach((minutos, index) => {
+      if (minutos > limite) {
+        messages.push(`${nomes[index]}: ${formatarDuracao(minutos)}, ${minutos - limite} min acima do limite de ${formatarDuracao(limite)} dessa referência.`);
+      }
+    });
+  }
+  messages.push(`Jornadas ativas: ${duracoes.map(formatarDuracao).join(", ")}.`);
+  return messages;
+}
+
 export function createError(
   mensagem: string,
   tipoDia: DiaValido,

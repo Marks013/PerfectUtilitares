@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { UNLINKED_WEBHOOK_RETENTION_MS } from "@/lib/presence/webhook";
 
 const REVOKED_SESSION_GRACE_MS = 7 * 24 * 60 * 60 * 1_000;
 const WEBHOOK_EVENT_RETENTION_MS = 180 * 24 * 60 * 60 * 1_000;
@@ -9,7 +10,7 @@ export async function cleanupPresenceData(now = new Date()) {
     now.getTime() - WEBHOOK_EVENT_RETENTION_MS,
   );
 
-  const [sessions, webhookEvents, events] = await prisma.$transaction([
+  const [sessions, webhookEvents, events, photos] = await prisma.$transaction([
     prisma.presenceGuestSession.deleteMany({
       where: {
         OR: [
@@ -19,10 +20,22 @@ export async function cleanupPresenceData(now = new Date()) {
       },
     }),
     prisma.presenceWebhookEvent.deleteMany({
-      where: { createdAt: { lte: webhookBefore } },
+      where: {
+        OR: [
+          { createdAt: { lte: webhookBefore } },
+          { deliveryId: null, createdAt: { lte: new Date(now.getTime() - UNLINKED_WEBHOOK_RETENTION_MS) } },
+        ],
+      },
     }),
     prisma.presenceEvent.deleteMany({
       where: { status: "ARCHIVED", retentionUntil: { lte: now } },
+    }),
+    prisma.presenceCoverPhoto.deleteMany({
+      where: {
+        createdAt: { lt: new Date(now.getTime() - 86_400_000) },
+        events: { none: {} },
+        templates: { none: {} },
+      },
     }),
   ]);
 
@@ -30,5 +43,6 @@ export async function cleanupPresenceData(now = new Date()) {
     sessions: sessions.count,
     webhookEvents: webhookEvents.count,
     events: events.count,
+    photos: photos.count,
   };
 }

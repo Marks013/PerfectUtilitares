@@ -71,7 +71,7 @@ const toolGroups = [
       },
       {
         label: "Organizar PDF",
-        description: "Arraste, selecione, gire e reorganize.",
+        description: "Mova, gire ou inverta a ordem das páginas.",
         href: "/pdf/organizar",
         icon: Layers3,
         available: true,

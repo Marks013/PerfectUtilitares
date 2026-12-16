@@ -6,24 +6,41 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AppNavigation } from "@/components/app-navigation";
 import { AppNavLink } from "@/components/app-nav-link";
 import { isEventsEnabled } from "@/lib/presence/feature";
+import { isReajusteSalarialEnabled } from "@/lib/reajuste-salarial/feature";
+import styles from "./app-shell.module.css";
 
-const publicNavItems = [
-  { href: "/fotos", label: "Fotos 3x4" },
-  { href: "/pdf", label: "Manutenção de PDFs" },
-  { href: "/unimed", label: "Unimed" },
-  { href: "/reajuste-salarial", label: "Reajuste" },
-  { href: "/escala", label: "Escalas 5×2 · Acesso restrito" },
-];
+const buildTimeFormat = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short", timeStyle: "medium", timeZone: "America/Sao_Paulo",
+});
+
+function BuildVersion() {
+  const revision = process.env.SOURCE_REVISION ?? "";
+  if (!/^[a-f0-9]{40}$/.test(revision)) return null;
+  const buildTime = new Date(process.env.BUILD_DATE ?? "");
+  const hasBuildTime = Number.isFinite(buildTime.valueOf()) && buildTime.valueOf() > 0;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 leading-relaxed tabular-nums">
+      <span className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--app-border)] px-2 py-0.5">
+        Build <code className="font-medium text-[color:var(--app-fg)]">{revision.slice(0, 12)}</code>
+      </span>
+      {hasBuildTime && <span><time dateTime={buildTime.toISOString()}>{buildTimeFormat.format(buildTime)}</time> (Brasília)</span>}
+    </p>
+  );
+}
 
 export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const activeSession = session?.user.status !== "ACTIVE" ? null : session;
   const navItems = [
-    ...publicNavItems,
+    { href: "/fotos", label: "Fotos 3x4" },
+    { href: "/pdf", label: "Manutenção de PDFs" },
+    { href: "/unimed", label: "Unimed" },
+    ...(isReajusteSalarialEnabled() ? [{ href: "/reajuste-salarial", label: "Reajuste" }] : []),
+    { href: "/escala", label: "Escalas 5×2 · Acesso restrito" },
     ...(activeSession ? [{ href: "/conta", label: "Conta" }] : []),
     ...(activeSession?.user.role === "ADMIN"
       ? [
-          ...(isEventsEnabled() ? [{ href: "/admin/presencas", label: "Eventos" }] : []),
+          ...(isEventsEnabled() && activeSession.user.tenantId ? [{ href: "/admin/presencas", label: "Convites e eventos" }] : []),
           ...(activeSession.user.tenantId
             ? [{ href: "/admin/ferias", label: "Férias" }]
             : []),
@@ -39,16 +56,16 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     "Acesso público";
 
   return (
-    <div className="app-frame min-h-dvh">
-      <div className="app-ambient" aria-hidden="true" />
-      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-5">
-        <div className="app-shell-bar mx-auto max-w-7xl rounded-[1.75rem] border border-white/10 bg-[color:var(--app-shell)] px-4 py-3 shadow-[var(--app-shell-shadow)] backdrop-blur-xl sm:px-5">
-          <Link href="/dashboard" className="group flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-2xl bg-[linear-gradient(135deg,var(--app-coral),var(--app-teal))] text-base font-black text-white shadow-[0_18px_40px_rgba(14,165,157,0.28)] transition-transform duration-300 group-hover:rotate-3 group-hover:scale-105">
+    <div className={styles.frame}>
+      <a className={styles.skipLink} href="#conteudo-principal">Ir para o conteúdo</a>
+      <header className={styles.header}>
+        <div className={`app-shell-bar ${styles.bar}`}>
+          <Link href="/dashboard" className={styles.wordmark}>
+            <span className={styles.monogram} aria-hidden="true">
               PU
             </span>
             <span className="min-w-0">
-              <span className="block text-base font-black tracking-normal text-[color:var(--app-fg)]">
+              <span className={styles.brandName}>
                 PerfectUtilitares
               </span>
               <span className="block max-w-[13rem] truncate text-xs font-medium text-[color:var(--app-muted)]">
@@ -93,11 +110,11 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
-      <main className="relative z-10 mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:py-10">
+      <main id="conteudo-principal" className={styles.main} tabIndex={-1}>
         {children}
       </main>
-      <footer className="relative z-10 mx-auto max-w-7xl px-4 pb-8 sm:px-6">
-        <div className="flex flex-col gap-3 border-t border-[color:var(--app-border)] pt-5 text-xs text-[color:var(--app-muted)] sm:flex-row sm:items-center sm:justify-between">
+      <footer className={styles.footer}>
+        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t border-[color:var(--app-border)] pt-5 text-xs leading-relaxed text-[color:var(--app-muted)]">
           <p>PerfectUtilitares · ferramentas online para tarefas do dia a dia.</p>
           <nav className="flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="Informações legais">
             <Link href="/privacidade" className="hover:text-[color:var(--app-fg)]">
@@ -113,6 +130,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
               Contato
             </Link>
           </nav>
+          <BuildVersion />
         </div>
       </footer>
     </div>

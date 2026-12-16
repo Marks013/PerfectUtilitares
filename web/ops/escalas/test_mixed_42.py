@@ -57,6 +57,31 @@ class Mixed42Test(unittest.TestCase):
         data["assignments"].append(locked("2027-01-08"))
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
+    def test_mixed_sector_keeps_two_long_days_cap_for_new_hire_and_departure(self):
+        for field, value in (("activeFrom", "2027-01-06"), ("activeUntil", "2027-01-08")):
+            with self.subTest(field=field):
+                data = mixed_fixture(start="2027-01-03")
+                data.update(planningWeekStartsOn="SUNDAY", restRulesVersion=3)
+                data["employees"][0].update({field: value, "history": []})
+                dates = ["2027-01-06", "2027-01-07", "2027-01-08"]
+                data["demands"] = [{"date": day, "sector": "Reposição", "start": 1140, "end": 1200,
+                                    "minimum": 1, "estimated": True} for day in dates]
+                result = solve(data)
+                self.assertIn(result["status"], ("FEASIBLE", "OPTIMAL"), result)
+                self.assertLessEqual(sum(a.get("shiftId") == "long" for a in result["assignments"]), 2)
+
+    def test_payroll_boundary_counts_known_long_days_toward_same_week_cap(self):
+        data = mixed_fixture(start="2027-01-21")
+        data.update(endDate="2027-02-20", periodMode="PAYROLL_21_20", planningWeekStartsOn="SUNDAY")
+        data["employees"][0].update(history=[], planningHistory=[locked("2027-01-18"), locked("2027-01-19")])
+        data["assignments"] = [locked("2027-01-21", sid="day")]
+        result = solve(data)
+        self.assertIn(result["status"], ("FEASIBLE", "OPTIMAL"), result)
+        self.assertFalse(any(a.get("shiftId") == "long" and a["date"] <= "2027-01-23"
+                             for a in result["assignments"]))
+        data["assignments"] = [locked("2027-01-21")]
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
     def test_invalid_break_or_blocks_cannot_override_the_daily_limit(self):
         for start, end in [(750, 900), (735, 915)]:
             with self.subTest(start=start, end=end):

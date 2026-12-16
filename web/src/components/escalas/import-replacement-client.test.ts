@@ -13,6 +13,19 @@ function preview(): ImportSyncPreview {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe("administrative replacement boundary", () => {
+  it("accepts structured FPRE136 clock blockers without treating them as permission to save", () => {
+    const markings = "08:00 12:00 13:00 17:24";
+    const p = preview(); p.canApply = false;
+    p.blockers = [{ code: "SOURCE_JOURNEY_CODE", message: "Ainda não tem código" }]; p.counts.blockers = 1;
+    expect(validateImportPreview(p, command, workspace).blockers).toHaveLength(1);
+    p.missingJourneyCodes = [markings]; p.creatableJourneyCodes = [markings];
+    expect(validateImportPreview(p, command, workspace)).toMatchObject({ missingJourneyCodes: [markings], creatableJourneyCodes: [markings] });
+    expect(() => validateImportPreview({ ...p, missingJourneyCodes: undefined }, command, workspace)).toThrow();
+    expect(() => validateImportPreview({ ...p, creatableJourneyCodes: ["08:01 12:00 13:00 17:24"] }, command, workspace)).toThrow();
+    expect(() => validateImportPreview({ ...p, layout: "ESCALA_TEMPLATE" }, command, workspace)).toThrow();
+    expect(() => validateImportPreview(p, { ...command, action: "APPLY_REPLACE", completeScopeConfirmed: true,
+      confirm: true, expectedImpactHash: p.expectedImpactHash }, workspace)).toThrow();
+  });
   it("keeps removals, textual identities, technical borders and approval consequences", () => {
     expect(validateImportPreview(preview(), command, workspace).impact.people.removed[0].registration).toBe("0007");
     expect(validateImportPreview(preview(), command, workspace).effect.approvalInvalidated).toBe(true);
@@ -55,6 +68,13 @@ describe("administrative replacement boundary", () => {
     expect(() => validateImportPreview(resolved, command, workspace)).toThrow();
     expect(() => validateImportPreview(resolved, { ...command, registrationCorrections: [{ line: 9, registration: "0008" }] }, workspace)).toThrow();
     expect(validateImportPreview(resolved, { ...command, registrationCorrections: [{ line: 3, registration: "0008" }] }, workspace).canApply).toBe(true);
+  });
+  it("preserves missing employee fields and rejects contradictory permission or duplicate registrations", () => {
+    const row = { registration: "0008", name: "Nova pessoa", needsSex: true, needsAdmission: false };
+    const pending = { ...preview(), canApply: false, missingEmployeeDetails: [row] };
+    expect(validateImportPreview(pending, command, workspace).missingEmployeeDetails).toEqual([row]);
+    expect(() => validateImportPreview({ ...pending, canApply: true }, command, workspace)).toThrow();
+    expect(() => validateImportPreview({ ...pending, missingEmployeeDetails: [row, row] }, command, workspace)).toThrow();
   });
   it("accepts identical preview but rejects no-change status when the preview has changes", () => {
     const identical = preview(); identical.canApply = false; identical.effect.noChanges = true;

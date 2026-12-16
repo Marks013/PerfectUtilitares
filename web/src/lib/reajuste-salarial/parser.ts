@@ -2,6 +2,7 @@ import { SalaryAdjustmentError } from "./errors";
 import { MAX_ROWS_PER_FILE } from "./limits";
 import { parseMoneyCents } from "./money";
 import { readPayrollWorkbookSheets } from "./ooxml-reader";
+import { readPayrollCompany } from "./payroll-company";
 import type { Competency, ParsedPayrollFile, ParsedPayrollRow } from "./types";
 
 type ParserContext = {
@@ -299,7 +300,7 @@ export async function parseSalaryAdvanceWorkbook(
   bytes: Buffer,
   competency: Competency,
   sourceFile: string,
-): Promise<ParsedPayrollFile> {
+): Promise<ParsedPayrollFile & { company: string | null }> {
   let workbook: ReturnType<typeof readPayrollWorkbookSheets>;
   try {
     workbook = readPayrollWorkbookSheets(bytes);
@@ -331,14 +332,13 @@ export async function parseSalaryAdvanceWorkbook(
     );
   }
 
+  const context = { competency, sourceFile, sourceSheet: selected.sheet };
+  const rows = parsePayrollSheetRows(selected.data as unknown[][], context);
   return {
     competency,
     sourceFile,
     sourceSheet: selected.sheet,
-    rows: parsePayrollSheetRows(selected.data as unknown[][], {
-      competency,
-      sourceFile,
-      sourceSheet: selected.sheet,
-    }),
+    company: readPayrollCompany(selected.data as unknown[][], context, rows[0]?.sourceRow ?? Infinity),
+    rows,
   };
 }

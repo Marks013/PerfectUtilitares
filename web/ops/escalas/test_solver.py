@@ -5,13 +5,15 @@ from unittest.mock import patch
 from datetime import date, timedelta
 from ortools.sat.python import cp_model
 
-from solver import _feasibility_hints, admissible, certificate_authorizes, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
+from solver import _civil_rest, _feasibility_hints, admissible, days_between, effective_weekly_hours, legal_weekly_hours, occupied_dates, shift_metrics, solve, sunday_limit
 from weekend_balance import weekend_objectives
 
 
 def fixture(hours=42, people=1, weeks=1, start_date="2026-11-02", shift_hours=None):
     start = date.fromisoformat(start_date)
     minutes = (shift_hours if shift_hours is not None else hours) * 12
+    first_end = 480 + max(240, minutes - 270)
+    second_start = first_end + 60
     data = {
         "schemaVersion": 1, "branchCode": "01", "branchName": "Filial de teste",
         "startDate": start.isoformat(), "endDate": (start + timedelta(days=weeks * 7 - 1)).isoformat(),
@@ -23,9 +25,9 @@ def fixture(hours=42, people=1, weeks=1, start_date="2026-11-02", shift_hours=No
                    "maxConsecutiveWorkDays": 6, "closedDates": [], "holidayDates": [],
                    "authorizedHolidayDates": [], "holidayRestAllowed": False, "nightWorkReviewed": False},
         "shifts": [{"id": "day", "name": "Diurno", "segments": [
-            {"start": 480, "end": 720, "kind": "WORK"},
-            {"start": 720, "end": 780, "kind": "BREAK"},
-            {"start": 780, "end": 780 + minutes - 240, "kind": "WORK"}]}],
+            {"start": 480, "end": first_end, "kind": "WORK"},
+            {"start": first_end, "end": second_start, "kind": "BREAK"},
+            {"start": second_start, "end": 540 + minutes, "kind": "WORK"}]}],
         "employees": [], "demands": [], "assignments": [],
     }
     for index in range(people):
@@ -159,16 +161,19 @@ class SolverTests(unittest.TestCase):
         person["planningFuture"] = [{"employeeId": person["id"], "date": "2026-11-09", "kind": "DUTY"}]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
-    def test_consecutive_boundary_pair_does_not_authorize_three_variable_rests(self):
+    def test_consecutive_boundary_pair_can_join_exactly_three_offs_between_weeks(self):
         data = fixture(40)
         person = data["employees"][0]
         make_untimed(person)
         person["offPattern"] = "CONSECUTIVE"
         person["planningFuture"] = [{"employeeId": person["id"], "date": "2026-11-09", "kind": "OFF"},
                                      {"employeeId": person["id"], "date": "2026-11-10", "kind": "DUTY"}]
-        # Prior Saturday/Sunday OFF plus mandatory next Monday OFF leave no
-        # two-rest weekly pair without creating a three-OFF boundary block.
-        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+        # The weekly pair is still required. It may adjoin known OFFs before or after the horizon.
+        result = solve(data)
+        self.assert_feasible(result)
+        rests = {item['date'] for item in result['assignments'] if item['kind'] == 'OFF'}
+        self.assertEqual(len(rests), 2)
+        self.assertTrue('2026-11-02' in rests or {'2026-11-07', '2026-11-08'} <= rests)
 
     def test_first_future_consecutive_rest_preserves_its_current_neighbor(self):
         data = fixture(40)
@@ -616,6 +621,67 @@ class SolverTests(unittest.TestCase):
         person["maxConsecutiveSundays"] = 1
         self.assertEqual(sunday_limit(person), 1)
 
+    def test_registered_sunday_rule_starts_on_december_thirteenth(self):
+        data = fixture(40, start_date="2026-12-07")
+        person = data["employees"][0]
+        person.update(sex="M", sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1)
+        self.assertEqual(sunday_limit(person, "2026-12-06"), 1)
+        self.assertEqual(sunday_limit(person, "2026-12-13"), 2)
+        person["history"][-1].update(kind="WORK", shiftId="day")
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-13", "kind": "WORK", "shiftId": "day", "locked": True}]
+        self.assert_feasible(solve(data))
+        person["sex"] = "F"
+        self.assertEqual(sunday_limit(person, "2026-12-13"), 1)
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
+    def test_individual_sunday_exception_takes_precedence_independently_of_sex_and_date(self):
+        for sex in (None, "F", "M"):
+            for day in ("2026-12-06", "2026-12-13"):
+                with self.subTest(sex=sex, day=day):
+                    person = {"sundayRestRule": "PROTECTIVE", "maxConsecutiveSundays": 1}
+                    if sex is not None:
+                        person["sex"] = sex
+                    expected = 2 if sex == "M" and day == "2026-12-13" else 1
+                    self.assertEqual(sunday_limit(person, day), expected)
+                    person["allowTwoConsecutiveSundays"] = False
+                    self.assertEqual(sunday_limit(person, day), expected)
+                    person["allowTwoConsecutiveSundays"] = True
+                    self.assertEqual(sunday_limit(person, day), 2)
+
+    def test_individual_sunday_exception_allows_two_but_never_three_across_history(self):
+        data = fixture(40, start_date="2026-12-07")
+        person = data["employees"][0]
+        person.update(sex="F", sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1)
+        person["history"][-1].update(kind="WORK", shiftId="day")  # December 6.
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-13", "kind": "WORK", "shiftId": "day", "locked": True}]
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+        person["allowTwoConsecutiveSundays"] = True
+        self.assert_feasible(solve(data))
+        person["history"][-8].update(kind="WORK", shiftId="day")  # November 29.
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
+    def test_overnight_saturday_counts_against_the_saved_sunday_boundary(self):
+        saturday, sunday = "2026-12-19", "2026-12-20"
+        for sex, exception, third_sunday, expected in (
+            ("F", False, False, cp_model.INFEASIBLE), ("M", False, False, cp_model.OPTIMAL),
+            ("F", True, False, cp_model.OPTIMAL), ("F", True, True, cp_model.INFEASIBLE),
+        ):
+            with self.subTest(sex=sex, exception=exception, third_sunday=third_sunday):
+                model = cp_model.CpModel()
+                person = fixture()["employees"][0]
+                person.update(sex=sex, sundayRestRule="PROTECTIVE", maxConsecutiveSundays=1,
+                              allowTwoConsecutiveSundays=exception)
+                night = model.new_bool_var("overnight")
+                model.add(night == 1)
+                prior = {"2026-12-13": {"kind": "DUTY"}}
+                if third_sunday:
+                    prior["2026-12-06"] = {"kind": "DUTY"}
+                _civil_rest(model, person, [saturday, sunday], [saturday],
+                            {("p0", saturday): {"night": night}}, {}, {}, prior, {},
+                            lambda _shift, _day: ({saturday, sunday},), {sunday})
+                result = cp_model.CpSolver().solve(model)
+                self.assertEqual(result, expected)
+
     def test_cct_requires_certificate_for_sunday_and_holiday_work_is_informative_only(self):
         data = fixture(40)
         policy = data["policy"]
@@ -686,16 +752,6 @@ class SolverTests(unittest.TestCase):
                               holidayDates=["2026-11-02"], holidayRestAllowed=True)
         data["assignments"] = [{"employeeId": "p0", "date": "2026-11-02", "kind": "OFF", "locked": True}]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
-
-    def test_certificate_cannot_extend_expired_cct_validity(self):
-        policy = fixture(40)["policy"]
-        policy["operationalCertificate"] = {
-            "identifier": "Certidão de cenário", "validFrom": "2026-01-01", "validUntil": "2028-12-31",
-            "reviewedBy": "DP", "reviewed": True, "sundays": True, "holidays": True, "after20": True,
-        }
-        self.assertTrue(certificate_authorizes(policy, "2027-05-31", "after20"))
-        self.assertFalse(certificate_authorizes(policy, "2027-06-01", "after20"))
-        self.assertFalse(certificate_authorizes(policy, "2026-05-31", "after20"))
 
     def test_incompatible_shift_is_not_filled_with_extra_day(self):
         data = fixture(40)
@@ -772,6 +828,11 @@ class SolverTests(unittest.TestCase):
         data = fixture(weeks=2)
         person = data["employees"][0]
         person.update(offMode="FIXED", fixedOffDays=[0, 6], offPattern="CONSECUTIVE")
+        data["assignments"] = [
+            {"employeeId": "p0", "date": "2026-11-02", "kind": "OFF", "locked": False},
+            {"employeeId": "p0", "date": "2026-11-03", "kind": "WORK", "shiftId": "day", "locked": True},
+            {"employeeId": "p0", "date": "2026-11-04", "kind": "OFF", "locked": False},
+        ]
         for entry in person["history"]:
             if date.fromisoformat(entry["date"]).weekday() in (0, 6):
                 entry.update(kind="OFF"); entry.pop("shiftId", None)
@@ -781,6 +842,7 @@ class SolverTests(unittest.TestCase):
         self.assert_feasible(result)
         self.assertEqual([a["date"] for a in result["assignments"] if a["kind"] == "OFF"],
                          ["2026-11-02", "2026-11-08", "2026-11-09", "2026-11-15"])
+        self.assertIn(data["assignments"][1], result["assignments"])
         data["policy"]["holidayDates"] = ["2026-11-16"]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
 
@@ -952,6 +1014,43 @@ if __name__ == "__main__":
 
 
 class SupportSimulationTests(unittest.TestCase):
+    def test_reduced_worker_can_generate_days_in_selected_part_without_inventing_history(self):
+        data = fixture(hours=42, people=2)
+        data["simulation"] = True
+        days = days_between(data["startDate"], data["endDate"])
+        data["scheduleWorkbookDates"] = days[2:]
+        data["employees"][1].update(simulationDailyMinutes=240, shiftIds=["short"], fixedImportedShiftId="short", history=[])
+        data["shifts"].append({"id": "short", "name": "4h", "segments": [{"start": 480, "end": 720, "kind": "WORK"}]})
+        preserved = {"employeeId": "p1", "date": days[0], "kind": "ABSENCE", "locked": True}
+        data["assignments"] = [preserved, {"employeeId": "p0", "date": days[0], "kind": "WORK", "shiftId": "day"},
+                               {"employeeId": "p0", "date": days[1], "kind": "OFF"}]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        reduced = [day for day in result["assignments"] if day["employeeId"] == "p1"]
+        self.assertIn(preserved, reduced)
+        self.assertEqual({day["date"] for day in reduced}, {days[0], *days[2:]})
+        self.assertTrue(all(day["shiftId"] == "short" for day in reduced if day["kind"] == "WORK"))
+
+    def test_hours_only_keeps_reduced_saved_clock_and_leaves_missing_days_empty(self):
+        data = fixture(hours=42, people=2)
+        data.update(simulation=True, generationMode="HOURS_ONLY")
+        days = days_between(data["startDate"], data["endDate"])
+        data["employees"][1].update(simulationDailyMinutes=360, shiftIds=["short", "saved"], fixedImportedShiftId="short", history=[])
+        data["shifts"] += [
+            {"id": "short", "name": "6h", "segments": [
+                {"start": 480, "end": 660, "kind": "WORK"}, {"start": 660, "end": 675, "kind": "BREAK"},
+                {"start": 675, "end": 855, "kind": "WORK"}]},
+            {"id": "saved", "name": "4h", "segments": [{"start": 540, "end": 780, "kind": "WORK"}]},
+        ]
+        saved = {"employeeId": "p1", "date": days[3], "kind": "WORK", "shiftId": "saved", "locked": False}
+        data["assignments"] = [saved] + [
+            {"employeeId": "p0", "date": day, "kind": "WORK", "shiftId": "day"} if index < 5
+            else {"employeeId": "p0", "date": day, "kind": "OFF"} for index, day in enumerate(days)
+        ]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertEqual([day for day in result["assignments"] if day["employeeId"] == "p1"], [saved])
+
     def test_thousands_of_optional_role_targets_cannot_starve_initial_feasibility(self):
         data = fixture(hours=42, people=150, weeks=6)
         data["simulation"] = True

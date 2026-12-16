@@ -36,6 +36,7 @@ vi.mock("node:fs/promises", () => ({
 vi.mock("pdf-lib", () => ({
   degrees: (angle: number) => ({ angle }),
   PDFName: { of: (name: string) => name },
+  PDFNumber: class {},
   PDFDocument: {
     create: mocks.pdfCreate,
     load: mocks.pdfLoad,
@@ -47,6 +48,11 @@ vi.mock("sharp", () => ({
 }));
 
 vi.mock("@/lib/pdf/render", () => ({
+  openPdfPageRenderer: async (inputPath: string) => ({
+    document: await mocks.pdfLoad(await mocks.readFile(inputPath), { updateMetadata: false }),
+    renderPage: (options: { dpi: number; pageNumber: number }) =>
+      mocks.render({ ...options, inputPath }),
+  }),
   renderPdfPageToPng: mocks.render,
   renderPdfPagesToPng: mocks.render,
 }));
@@ -119,6 +125,7 @@ function pdfPage(width = 595, height = 842) {
   const box = { x: 0, y: 0, width, height };
 
   return {
+    node: { lookupMaybe: () => undefined },
     getArtBox: () => box,
     getBleedBox: () => box,
     getCropBox: () => box,
@@ -131,6 +138,7 @@ function pdfPage(width = 595, height = 842) {
 function pdfDocument(pages: ReturnType<typeof pdfPage>[]) {
   return {
     catalog: { has: vi.fn().mockReturnValue(false) },
+    context: { enumerateIndirectObjects: () => [] },
     getPage: (index: number) => pages[index],
     getPageCount: () => pages.length,
   };
@@ -311,6 +319,32 @@ describe("PDF compression control paths", () => {
     });
   });
 
+  it("skips structural refinement when a later validated image candidate reaches the early target", async () => {
+    vi.stubEnv("PDF_COMPRESSION_MIN_SAVINGS_RATIO", "0.005");
+    vi.stubEnv("PDF_COMPRESSION_MIN_VISUAL_SAVINGS_RATIO", "0.03");
+    mockQpdfClose(0); // JPEG is valid, but the reduction is only 4%.
+    mockQpdfClose(0); // Image optimization with qpdf produces no reduction.
+    mockQpdfClose(0); // Ghostscript is valid and reaches the balanced target.
+    mocks.stat.mockImplementation(async (filePath: string) => ({
+      size: filePath.endsWith(".jpeg-xobjects.pdf") ? 960 :
+        filePath.endsWith(".gs-images.pdf") ? 750 : 1_000,
+    }));
+
+    const result = await compressPdfFile({
+      inputStorageKey: "jobs/job-1/input.pdf",
+      jobId: "job-1",
+      options: compressionOptions("AUTO"),
+      outputName: "compressed.pdf",
+    });
+
+    expect(result).toMatchObject({
+      outcome: "COMPRESSED",
+      selectedCandidate: { kind: "GS_IMAGE_RECOMPRESSION" },
+      preservation: { semanticValidated: true },
+    });
+    expect(mocks.spawn.mock.calls.map(([tool]) => tool)).toEqual(["python3", "qpdf", "gs"]);
+  });
+
   it("cleans up the candidate and reservation if moving the winner fails", async () => {
     mockQpdfClose(0);
     const jpegPath = "/tmp/output.partial.preserving.jpeg-xobjects.pdf";
@@ -400,7 +434,7 @@ describe("PDF compression control paths", () => {
     });
   });
 
-  it("reports no valid candidate when qpdf is unavailable in lossless mode", async () => {
+  it("reports tool unavailability separately from an integrity rejection in lossless mode", async () => {
     mockQpdfUnavailable();
 
     await expect(
@@ -411,7 +445,7 @@ describe("PDF compression control paths", () => {
         outputName: "compressed.pdf",
       }),
     ).rejects.toMatchObject({
-      code: "PDF_COMPRESSION_NO_VALID_CANDIDATE",
+      code: "PDF_TOOL_UNAVAILABLE",
     });
 
     expect(mocks.copyFile).not.toHaveBeenCalled();
@@ -420,6 +454,33 @@ describe("PDF compression control paths", () => {
       temporaryPath: "/tmp/output.partial",
     });
     expect(mocks.rm).toHaveBeenCalledTimes(11);
+  });
+
+  it.each([true, false])("reports the delivered structures after raster selection (saved=%s)", async (changed) => {
+    mockQpdfClose(1);
+    mocks.pdfCreate.mockResolvedValue({ save: async () => Buffer.from("%PDF-1.7") });
+    mocks.stat.mockImplementation(async (filePath: string) => ({
+      size: filePath === "/tmp/input.pdf" || !changed ? 200 : 100,
+    }));
+    const result = await compressPdfFile({
+      inputStorageKey: "jobs/job-1/input.pdf",
+      jobId: "job-1",
+      options: compressionOptions("RASTER"),
+      outputName: "compressed.pdf",
+    });
+    expect(result).toMatchObject({
+      outcome: changed ? "COMPRESSED" : "UNCHANGED",
+      strategy: changed ? "RASTER" : "SKIP",
+      textLayerPreserved: !changed,
+      preservation: {
+        textLayer: !changed,
+        annotations: !changed,
+        forms: !changed,
+        bookmarks: !changed,
+        metadata: !changed,
+        semanticValidated: false,
+      },
+    });
   });
 
   it("discards the reservation when raster compression exceeds the render limit", async () => {

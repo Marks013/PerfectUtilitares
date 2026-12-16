@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getRateLimitKey } from "@/lib/api/rate-limit";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
 import { requireEscalaAccountSession } from "@/lib/escalas/account-precedence.server";
 import { getEscalaAccountClientAccess } from "@/lib/escalas/account-access-view.server";
 import { ESCALA_ACCESS_COOKIE, escalaSessionCookieOptions, revokeEscalaModuleSessionCookie } from "@/lib/escalas/module-session";
-import { createEscalaScopedModuleSession } from "@/lib/escalas/operator-session-issuer";
+import { createEscalaScopedModuleSession, EscalaLoginRejectionLimitError } from "@/lib/escalas/operator-session-issuer";
 import { getEscalaScopedModuleSession, verifyEscalaScopedSessionCookie, escalaScopedClientAccess } from "@/lib/escalas/operator-session-store";
 
 export const runtime = "nodejs";
@@ -27,7 +28,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const origin = requireSameOrigin(request);
   if (origin) return origin;
-  const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-access-unlock", limit: 5, windowMs: 5 * 60_000 });
+  const limited = await enforcePersistentRateLimit(request, { keyPrefix: "escalas-access-unlock", limit: 20, windowMs: 5 * 60_000 });
   if (limited) return limited;
   const content = requireContentType(request, ["application/json"]) ?? requireMaxContentLength(request, 4096);
   if (content) return content;
@@ -42,14 +43,21 @@ export async function POST(request: Request) {
     if (account.response.status !== 401) return account.response;
     const parsed = unlock.safeParse(body.data);
     if (!parsed.success) return jsonError(400, "ESCALA_INVALID_COMMAND", "Informe somente o nome cadastrado.");
-    const session = await createEscalaScopedModuleSession(parsed.data.username);
+    const session = await createEscalaScopedModuleSession(parsed.data.username, getRateLimitKey("escalas-access-rejected", request.headers));
     if (!session) return jsonError(401, "ESCALA_ACCESS_REQUIRED", "O nome não possui acesso operacional ativo. Consulte o administrador.");
     const resolved = await verifyEscalaScopedSessionCookie(session.value);
     if (!resolved) return jsonError(401, "ESCALA_ACCESS_REQUIRED", "O acesso mudou durante a entrada. Tente novamente.");
     const response = privateJson({ access: access(session.expiresAt), context: escalaScopedClientAccess(resolved) });
     response.cookies.set(ESCALA_ACCESS_COOKIE, session.value, escalaSessionCookieOptions(session.maxAgeSeconds));
     return response;
-  } catch { return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "Não foi possível liberar o acesso agora. Tente novamente; nenhum planejamento foi alterado."); }
+  } catch (error) {
+    if (error instanceof EscalaLoginRejectionLimitError) {
+      const response = jsonError(429, "ESCALA_ACCESS_REJECTED_LIMIT", "Houve várias entradas recusadas nesta rede. Confira o nome cadastrado antes de tentar novamente.");
+      response.headers.set("Retry-After", String(Math.max(1, Math.ceil((error.resetAt.getTime() - Date.now()) / 1_000))));
+      return response;
+    }
+    return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "Não foi possível liberar o acesso agora. Tente novamente; nenhum planejamento foi alterado.");
+  }
 }
 export async function DELETE(request: Request) {
   const origin = requireSameOrigin(request);

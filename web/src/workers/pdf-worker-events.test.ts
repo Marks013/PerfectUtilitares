@@ -17,6 +17,9 @@ vi.mock("node:fs/promises", () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: vi.fn().mockResolvedValue([]) } }));
+vi.mock("@/lib/seo/web-vitals-retention", () => ({
+  runWebVitalsRetention: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/lib/pdf/processor", () => ({ processPdfJob: vi.fn() }));
 vi.mock("@/lib/auth/password-recovery-worker", () => ({
   registerPasswordRecoveryWorker: vi.fn().mockResolvedValue(undefined),
@@ -31,7 +34,15 @@ vi.mock("@/lib/pdf/interrupted-jobs", () => ({
 }));
 vi.mock("@/lib/pdf/retention", () => ({
   cleanupCompletedPdfJobInputs: vi.fn(),
+  cleanupDeletedPdfFiles: vi.fn(),
   cleanupExpiredPdfJobs: mocks.cleanupPdf,
+}));
+vi.mock("@/lib/escalas/operational-retention", () => ({
+  cleanupExpiredEscalaOperations: vi.fn(),
+}));
+
+vi.mock("@/lib/auth/invitation-retention", () => ({
+  cleanupExpiredAccountInvitations: vi.fn(),
 }));
 vi.mock("@/lib/presence/delivery", () => {
   mocks.deliveryImported();
@@ -62,8 +73,9 @@ afterEach(() => {
 describe("Events maintenance suspension", () => {
   it("keeps PDF work running without loading or scheduling Events", async () => {
     vi.stubEnv("EVENTS_ENABLED", "false");
+    vi.stubEnv("PDF_WORKER_CONCURRENCY", "2");
     await import("@/workers/pdf-worker");
-    expect(mocks.work).toHaveBeenCalledOnce();
+    expect(mocks.work).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(2);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(mocks.cleanupPdf).toHaveBeenCalledTimes(2);

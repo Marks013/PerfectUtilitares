@@ -1,46 +1,47 @@
-"""Variable rests avoid three-day blocks without changing explicit decisions."""
+"""Variable rests allow an exact boundary triple without changing explicit decisions."""
 import copy
 import unittest
 from datetime import date, timedelta
 
 from ortools.sat.python import cp_model
 from optimization import Snapshot, _phase_budget, _spacing_people
+from rest_quality import build_rest_quality
 import solver
-from solver import _rest_distribution, _rest_spacing, _streaks, solve
+from solver import _rest_distribution, solve
 from test_solver import fixture, make_untimed
 
 
 class VariableRestTests(unittest.TestCase):
-    def window(self, off_mode="VARIABLE", baseline=None, prior=None, active=None):
+    def window(self, off_mode="VARIABLE", baseline=None, prior=None, active=None, dates=None, convention="SUNDAY"):
         data = fixture(40)
         person = data["employees"][0]
         person["offMode"] = off_mode
-        dates = ["2026-11-08", "2026-11-09", "2026-11-10"]
+        dates = dates or ["2026-11-08", "2026-11-09", "2026-11-10"]
         active = dates if active is None else active
         model = cp_model.CpModel()
         offs = {("p0", day): model.new_bool_var("off:" + day) for day in active}
         solver._variable_rest_streaks(model, person, dates, offs, prior or {}, active,
-                              baseline or {}, data["policy"])
+                              baseline or {}, {**data["policy"], "_planningWeekStartsOn": convention})
         for variable in offs.values():
             model.add(variable == 1)
         engine = cp_model.CpSolver()
         engine.parameters.num_workers = 1
         return engine.solve(model)
 
-    def test_existing_streak_model_rejects_three_offs_across_two_weeks(self):
-        data = fixture(40)
-        person = data['employees'][0]
-        dates = ['2026-11-08', '2026-11-09', '2026-11-10']
-        model = cp_model.CpModel()
-        offs = {('p0', day): model.new_bool_var('off:' + day) for day in dates}
-        work = {('p0', day): model.new_bool_var('work:' + day) for day in dates}
-        _streaks(model, person, dates, work, offs, {}, dates, data['policy'])
-        for key in offs:
-            model.add(offs[key] == 1)
-            model.add(work[key] == 0)
-        engine = cp_model.CpSolver()
-        engine.parameters.num_workers = 1
-        self.assertEqual(engine.solve(model), cp_model.INFEASIBLE)
+    def test_exactly_three_offs_across_actual_week_boundary_are_allowed(self):
+        for days in (["2026-12-25", "2026-12-26", "2026-12-27"],
+                     ["2026-12-26", "2026-12-27", "2026-12-28"]):
+            self.assertEqual(self.window(dates=days), cp_model.OPTIMAL)
+        self.assertEqual(self.window(convention="MONDAY"), cp_model.OPTIMAL)
+
+    def test_four_offs_rejected_across_boundary_even_with_three_protected_days(self):
+        days = ["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28"]
+        baseline = {("p0", day): {"kind": "OFF", "locked": True} for day in days[:3]}
+        self.assertEqual(self.window(dates=days), cp_model.INFEASIBLE)
+        self.assertEqual(self.window(dates=days, baseline=baseline), cp_model.INFEASIBLE)
+        prior = {day: {"kind": "OFF"} for day in days[:3]}
+        self.assertEqual(self.window(dates=days[-1:], active=days[-1:], prior=prior), cp_model.INFEASIBLE)
+        self.assertEqual(self.window(dates=days[-1:], active=days[-1:], prior=dict(list(prior.items())[1:])), cp_model.OPTIMAL)
 
     def test_sunday_monday_tuesday_offs_are_not_allowed_in_variable_mode(self):
         self.assertEqual(self.window(), cp_model.INFEASIBLE)
@@ -59,6 +60,29 @@ class VariableRestTests(unittest.TestCase):
             engine = cp_model.CpSolver()
             engine.parameters.num_workers = 1
             self.assertEqual(engine.solve(model), cp_model.OPTIMAL)
+
+    def test_approved_holiday_counts_in_a_variable_rest_run_without_becoming_mutable(self):
+        for approved, locked, expected in ((True, False, cp_model.INFEASIBLE),
+                                           (False, False, cp_model.OPTIMAL),
+                                           (True, True, cp_model.OPTIMAL)):
+            with self.subTest(approved=approved, locked=locked):
+                data = fixture(40)
+                dates = ['2026-11-08', '2026-11-09', '2026-11-10']
+                holiday = dates[1]
+                person = data['employees'][0]
+                baseline = {('p0', day): {'employeeId': 'p0', 'date': day,
+                    'kind': 'HOLIDAY' if day == holiday else 'OFF', 'locked': locked or day == holiday,
+                    **({'holidayRestApproved': True} if day == holiday and approved else {})} for day in dates}
+                policy = {**data['policy'], 'closedDates': [holiday], 'holidayDates': [holiday],
+                          '_planningWeekStartsOn': 'SUNDAY'}
+                model = cp_model.CpModel()
+                offs = {('p0', day): model.new_bool_var(day) for day in dates}
+                solver._variable_rest_streaks(model, person, dates, offs, {}, dates, baseline, policy)
+                for key, variable in offs.items():
+                    model.add(variable == int(key[1] != holiday))
+                engine = cp_model.CpSolver()
+                engine.parameters.num_workers = 1
+                self.assertEqual(engine.solve(model), expected)
 
     def test_explicit_fixed_mode_and_fully_locked_offs_are_preserved(self):
         self.assertEqual(self.window("FIXED"), cp_model.OPTIMAL)
@@ -127,15 +151,17 @@ class RestSpacingTests(unittest.TestCase):
     def spacing(self, kinds, off_pattern='ANY', off_mode='VARIABLE'):
         data = fixture(40)
         person = data['employees'][0]
-        person.update(offPattern=off_pattern, offMode=off_mode)
-        model, values, offs, baseline = cp_model.CpModel(), {}, {}, {}
+        person.update(offPattern=off_pattern, offMode=off_mode, history=[])
+        model, values, offs = cp_model.CpModel(), {}, {}
         dates = [(date.fromisoformat(data['startDate']) + timedelta(days=index)).isoformat() for index in range(len(kinds))]
+        data['endDate'] = dates[-1]
         for day, kind in zip(dates, kinds):
             variable = model.new_bool_var(day)
             offs['p0', day] = variable
             values[variable.index] = int(kind == 'OFF')
-            baseline['p0', day] = {'kind': kind}
-        terms, by_person = _rest_spacing(model, [person], dates, offs, baseline, {'p0': {}}, data['policy'], values)
+            data['assignments'].append({'employeeId': 'p0', 'date': day, 'kind': kind})
+        by_person = build_rest_quality(model, data, [person], offs, values, [['p0']])['people']
+        terms = [term for terms in by_person.values() for term in terms]
         return Snapshot(values).value(sum(terms)), by_person
 
     def test_pairs_are_soft_costs_but_absence_and_holiday_are_not_off(self):

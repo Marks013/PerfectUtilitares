@@ -1,5 +1,10 @@
 import { assignmentKey } from "./manual-absence";
+import { applyLocalHolidayCalendar } from "./calendar";
+import { dayOfWeek, workbookHistoryDates } from "./dates";
 import { EscalaError } from "./errors";
+import { SUPERMARKET_CCT } from "./labor-rules";
+import { isMonthlyPlanningPeriod, isDecember2026Cutover } from "./planning-calendar";
+import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { EscalaInput, EscalaAssignment } from "./types";
 
 const geometry = (shift: EscalaInput["shifts"][number]) =>
@@ -24,9 +29,43 @@ export function retainMonthlyCarry(previous: EscalaInput | undefined, next: Esca
   }) };
 }
 
+export function usesSoftMonthlyCarry(input: EscalaInput): boolean {
+  return isMonthlyPlanningPeriod(input) && !isDecember2026Cutover(input) && input.generationMode !== "HOURS_ONLY";
+}
+
+/** Only persisted, permitted coincidences are promises, not ordinary learned rests. */
+export function inheritedOpenHolidayRestKeys(input: EscalaInput): Set<string> {
+  const carried = input.assignments.filter(day => day.kind === "OFF" && day.monthlyCarry && day.carriedHolidayRest);
+  if (!carried.length) return new Set();
+  const calendar = applyLocalHolidayCalendar(input);
+  const holidays = new Set(calendar.policy.holidayDates), closed = new Set(calendar.policy.closedDates);
+  const historical = workbookHistoryDates(calendar);
+  const permitsRest = calendar.policy.holidayRestAllowed && calendar.policy.normativeProfile !== SUPERMARKET_CCT;
+  const saturdaySlots = new Set(calendar.employees.filter(person => person.fixedOffDays.includes(5)).map(person => person.id));
+  return new Set(carried.filter(day => {
+    if (!holidays.has(day.date) || closed.has(day.date) || historical.has(day.date)) return false;
+    const weekday = dayOfWeek(day.date);
+    if (weekday === 5) return usesFixedWeekendProfile(calendar) || permitsRest && saturdaySlots.has(day.employeeId);
+    return weekday === 6 || permitsRest;
+  }).map(assignmentKey));
+}
+
+export function preservesInheritedOpenHolidayRests(keys: ReadonlySet<string>, assignments: readonly EscalaAssignment[]): boolean {
+  if (!keys.size) return true;
+  const remaining = new Set(keys);
+  for (const day of assignments) {
+    if (day.kind === "OFF") remaining.delete(assignmentKey(day));
+    if (!remaining.size) return true;
+  }
+  return false;
+}
+
 /** Prepare against the inherited geometry without turning it into a permanent user lock. */
 export function prepareWithMonthlyCarry<T extends { input: EscalaInput }>(input: EscalaInput, prepare: (input: EscalaInput) => T): T {
-  const pinned = new Map(input.assignments.filter(day => day.monthlyCarry && day.kind !== "HOLIDAY").map(day => [assignmentKey(day), day]));
+  const soft = usesSoftMonthlyCarry(input);
+  const holidayRests = soft ? inheritedOpenHolidayRestKeys(input) : undefined;
+  const pinned = new Map(input.assignments.filter(day => day.monthlyCarry && day.kind !== "HOLIDAY"
+    && (!soft || holidayRests?.has(assignmentKey(day)))).map(day => [assignmentKey(day), day]));
   if (!pinned.size) return prepare(input);
   const result = prepare({ ...input, assignments: input.assignments.map(day => pinned.has(assignmentKey(day)) ? { ...day, locked: true } : day) });
   const restored = new Set<string>();

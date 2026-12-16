@@ -2,6 +2,8 @@ import type { EscalaInput, EscalaIssue } from "./types";
 import { addDays } from "./dates";
 import { CCT_UNTIL, SUPERMARKET_CCT } from "./labor-rules";
 
+export const NIGHT_CREDIT_NOTICE = "A Escala mantém os horários registrados. O Departamento Pessoal confere o excedente noturno no sistema de folha. Este aviso não bloqueia a publicação.";
+
 /** Documentary evidence describes a reference, never permission to use the planning tool. */
 const documentaryCodes = new Set([
   "POLICY_PENDING", "POLICY_VALIDITY", "CCT_VALIDITY", "TRANSITION_WEEK_PENDING",
@@ -25,6 +27,12 @@ export function referenceNotices(issues: EscalaIssue[]): EscalaIssue[] {
           ? "A referência normativa está ausente, incompleta ou fora da vigência. Você pode planejar e publicar internamente; isso não confirma autorização nem conformidade."
           : "Há uma referência documental a conferir para este cenário. Ela não bloqueia o planejamento ou a publicação interna e não altera as regras configuradas." }];
   });
+}
+
+export function customExpiryReminder(input: Pick<EscalaInput, "policy" | "endDate">) {
+  const until = input.policy.validUntil;
+  if (input.policy.normativeProfile !== "CUSTOM" || !until || input.endDate > until || input.endDate < addDays(until, -30)) return;
+  return `A configuração personalizada vale até ${until.split("-").reverse().join("/")}. Confira a vigência antes de abrir o próximo período.`;
 }
 
 /** Advance reference reminder follows the planned period, not the machine clock. */

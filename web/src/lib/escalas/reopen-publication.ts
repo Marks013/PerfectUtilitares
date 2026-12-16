@@ -11,7 +11,7 @@ const stale = () => new EscalaError(409, "ESCALA_STALE_REVISION", "A versão da 
 export async function reopenEscalaPublication(actor: EscalaActor, id: string, expectedRevision: number) {
   const current = await getEscala(actor, id);
   const branchCode = current.input.branchCode;
-  await requireEscalaCapability(actor, "workspace.publish", branchCode);
+  await requireEscalaCapability(actor, "workspace.reopen", branchCode);
   if (current.revision !== expectedRevision) throw stale();
   if (current.status !== "PUBLISHED") throw new EscalaError(409, "ESCALA_NOT_PUBLISHED", "Somente a publicação atual pode ser reaberta.");
 
@@ -20,7 +20,7 @@ export async function reopenEscalaPublication(actor: EscalaActor, id: string, ex
   const provenance = actor.moduleSessionId ? { accessChannel: "ESCALAS_USERNAME_ONLY", moduleSessionId: actor.moduleSessionId } : {};
   const workforce = await prisma.$transaction(async (tx) => {
     await lockEscalaAccess(tx, actor.tenantId);
-    await requireEscalaCapability(actor, "workspace.publish", branchCode, tx);
+    await requireEscalaCapability(actor, "workspace.reopen", branchCode, tx);
     const source = await tx.escalaRevision.findUnique({
       where: { tenantId_workspaceId_revision: { tenantId: actor.tenantId, workspaceId: id, revision: expectedRevision } },
       select: { status: true, input: true, approvedPolicyVersionId: true },

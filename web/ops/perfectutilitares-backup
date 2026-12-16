@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 077
 
 REPOSITORY=${REPOSITORY:-/home/ubuntu/PerfectUtilitares/web}
 BACKUP_ROOT=${BACKUP_ROOT:-/home/ubuntu/perfectutilitares-backups}
@@ -7,6 +8,8 @@ BACKUP_DAILY_KEEP_DAYS=${BACKUP_DAILY_KEEP_DAYS:-7}
 BACKUP_MAX_AGE_DAYS=${BACKUP_MAX_AGE_DAYS:-30}
 BACKUP_RCLONE_REMOTE=${BACKUP_RCLONE_REMOTE:-}
 LOCK_FILE=${BACKUP_LOCK_FILE:-/run/lock/perfectutilitares-backup.lock}
+CONFIG_DIR=${BACKUP_CONFIG_DIR:-/home/ubuntu/perfectutilitares-config}
+HOST_FILES_HELPER=$(realpath -- "$(dirname -- "$0")/perfectutilitares-backup-host-files.py")
 
 case "$BACKUP_DAILY_KEEP_DAYS" in
   ''|*[!0-9]*) echo "BACKUP_DAILY_KEEP_DAYS invalido" >&2; exit 2 ;;
@@ -42,29 +45,19 @@ mkdir -m 0700 "$partial"
 cleanup() { rm -rf -- "$partial"; }
 trap cleanup EXIT HUP INT TERM
 cd "$REPOSITORY"
-docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_dump --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --format=custom --compress=9 --no-owner --no-privileges' > "$partial/database.dump"
-docker compose exec -T db sh -c 'exec pg_restore --list' < "$partial/database.dump" >/dev/null
-paths_file="$partial/host-files.list"
-for source in \
-  /home/ubuntu/perfectutilitares-config \
-  /home/ubuntu/PerfectUtilitares/storage/unimed-templates \
-  /home/ubuntu/PerfectUtilitares/web/.env
-do
-  [ -e "$source" ] && printf '%s\n' "${source#/}" >> "$paths_file"
-done
-
-if [ -s "$paths_file" ]; then
-  tar -C / -czf "$partial/host-files.tar.gz" -T "$paths_file"
-fi
-rm -f -- "$paths_file"
+docker compose exec -T db sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" exec pg_dump --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --format=custom --compress=9' \
+  > "$partial/database.dump" 2>/dev/null ||
+  { echo "Falha ao exportar a base PostgreSQL." >&2; exit 1; }
+docker compose exec -T db sh -c 'exec pg_restore --list' < "$partial/database.dump" >/dev/null 2>&1 ||
+  { echo "O dump PostgreSQL gerado não pôde ser lido." >&2; exit 1; }
+python3 "$HOST_FILES_HELPER" create "$partial" "$CONFIG_DIR" "$REPOSITORY/.env"
 printf '%s\n' \
   "created_utc=$backup_id" \
   "repository=$REPOSITORY" \
-  "database_format=postgres-custom" > "$partial/metadata.txt"
+  "database_format=postgres-custom-with-acls" > "$partial/metadata.txt"
 (
   cd "$partial"
-  sha256sum database.dump metadata.txt > SHA256SUMS
-  [ ! -f host-files.tar.gz ] || sha256sum host-files.tar.gz >> SHA256SUMS
+  sha256sum database.dump metadata.txt host-files.json host-files.tar.gz > SHA256SUMS
 )
 
 mv -- "$partial" "$final"

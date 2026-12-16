@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PHOTO_DEFAULTS } from "./schema";
+import { PHOTO_DEFAULTS, photoSettingsSchema } from "./schema";
 import { parseBatchCropAreas, parsePhotoSettings } from "./request";
 
 describe("parsePhotoSettings", () => {
@@ -16,6 +16,27 @@ describe("parsePhotoSettings", () => {
     expect(settings.height).toBe(PHOTO_DEFAULTS.height);
     expect(settings.addBorder).toBe(true);
     expect(settings.replaceOriginal).toBe(true);
+  });
+});
+
+describe("photo border settings", () => {
+  it("keeps at least one usable pixel in both dimensions", () => {
+    const settings = { width: 100, height: 190, addBorder: true };
+    expect(photoSettingsSchema.safeParse({ ...settings, borderWidth: 49 }).success).toBe(true);
+    const result = photoSettingsSchema.safeParse({ ...settings, borderWidth: 50 });
+    expect(result.error?.issues).toMatchObject([{
+      path: ["borderWidth"],
+      message: "A borda máxima para estas dimensões é 49px.",
+    }]);
+    expect(photoSettingsSchema.safeParse({ ...settings, addBorder: false, borderWidth: 50 }).success).toBe(true);
+  });
+
+  it("preserves the fixed 3x4 format and its existing border allowance", () => {
+    const request = new FormData();
+    request.set("width", "100");
+    request.set("height", "100");
+    request.set("borderWidth", "80");
+    expect(parsePhotoSettings(request)).toMatchObject({ width: 354, height: 472, borderWidth: 80 });
   });
 });
 

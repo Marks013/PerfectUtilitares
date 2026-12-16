@@ -79,7 +79,7 @@ describe("Escalas permission foundation (not connected to live access)", () => {
 
   it("rejects privileged capabilities injected into an operator grant", () => {
     const principal = operator(ESCALA_CAPABILITIES);
-    for (const capability of ["workspace.publish", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"]) {
+    for (const capability of ["workspace.unlock", "workspace.reopen", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"]) {
       expect(allowed(principal, capability)).toBe(false);
     }
     expect(allowed({ ...principal, role: "ADMIN" } as Operator, "access.manage")).toBe(false);
@@ -127,7 +127,7 @@ describe("Escalas permission foundation (not connected to live access)", () => {
   it("maps PLANNER operational actions without legacy administrative privileges", () => {
     const planner = account("PLANNER");
     for (const capability of ESCALA_OPERATOR_CAPABILITIES) expect(allowed(planner, capability)).toBe(true);
-    for (const capability of ["workspace.publish", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"]) {
+    for (const capability of ["workspace.unlock", "workspace.reopen", "workspace.delete", "import.manage", "export.integration", "report.analytics", "settings.manage", "access.manage"]) {
       expect(allowed(planner, capability)).toBe(false);
     }
   });

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { applyRestEligibility } from "./eligibility";
-import { prepareGeneration } from "./generation";
+import { matchesRestOnlyReferences, prepareGeneration } from "./generation";
 import { previewEscalaRows } from "./import";
 import { prepareRoster } from "./preparation";
+import { adaptCompatibleSchedules } from "./schedule-adaptation";
+import { manualShiftIssues, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 
 function fixture(weekday: string) {
   const input = newInput("02", "Teste", "2026-11", 42);
@@ -22,21 +24,7 @@ function report(weekday: string[]) {
     ["Sábado:", "08:00", "-", "12:00", "00:00", "-", "00:00"]];
 }
 
-describe("short principal imported journeys stay outside generation", () => {
-  it.each(["07:00-10:00 / 12:00-14:50", "07:00-11:00 / 00:00-00:00", "07:00-10:00 / 11:00-14:00", "07:00-13:00 / 00:00-00:00"])("excludes %s without extending clocks or deleting protected records", weekday => {
-    const input = fixture(weekday);
-    input.employees[0].history = [{ employeeId: "person", date: "2026-10-25", kind: "WORK", shiftId: input.shifts[0].id, locked: true }];
-    const original = structuredClone(input), result = prepareGeneration(input);
-    expect(result.input.employees[0]).toMatchObject({ planningEnabled: false, weeklyHours: 42, sourceSchedule: input.employees[0].sourceSchedule });
-    expect(result.input.employees[0].planningExclusionReason).toContain("até 6h, inclusive");
-    expect(result.input.employees[0].shiftIds).toEqual(original.employees[0].shiftIds);
-    expect(result.input.employees[0].history).toEqual(original.employees[0].history);
-    expect(result.preparation.excludedEmployeeIds).toEqual(["person"]);
-    expect(result.preparation.includedEmployees).toBe(0);
-    expect(result.input.assignments).toEqual(input.assignments);
-    expect(result.input.shifts).toEqual(input.shifts);
-    expect(input).toEqual(original);
-  });
+describe("short weekday clocks stay fixed while rests remain plannable", () => {
   it("keeps a 4h Saturday separate from an 8h weekday reference (40h + 4h)", () => {
     const rows = report(["08:00", "12:00", "13:00", "17:00"]);
     const preview = previewEscalaRows(rows, { branchCode: "02", startDate: "2026-11-02", defaultWeeklyHours: 42 });
@@ -63,19 +51,47 @@ describe("short principal imported journeys stay outside generation", () => {
     expect(applyRestEligibility(person)).toEqual(person);
   });
   it.each([
-    { markings: ["07:00", "11:00", "00:00", "00:00"], weekday: "07:00-11:00" },
-    { markings: ["07:00", "10:00", "12:00", "14:50"], weekday: "07:00-10:00 / 12:00-14:50" },
-    { markings: ["07:00", "10:00", "11:00", "14:00"], weekday: "07:00-10:00 / 11:00-14:00" },
-  ])("excludes principal $weekday in preview and explicit bulk setup too", ({ markings, weekday }) => {
+    { markings: ["07:00", "11:00", "00:00", "00:00"], minutes: 240 },
+    { markings: ["07:00", "10:00", "10:15", "13:05"], minutes: 350 },
+    { markings: ["07:00", "10:00", "10:15", "13:15"], minutes: 360 },
+  ])("keeps $minutes minutes and any protected days in every mode", ({ markings, minutes }) => {
     const preview = previewEscalaRows(report(markings), { branchCode: "02", startDate: "2026-11-02", defaultWeeklyHours: 42 });
-    expect(preview.employees[0].planningEnabled).toBe(false);
-    const input = fixture(weekday); input.assignments = [];
-    const before = structuredClone(input), prepared = prepareRoster(input, 42, "BRANCH_DEFAULT");
-    expect(prepared.employees[0].planningEnabled).toBe(false);
-    expect(prepared.employees[0].sourceSchedule).toEqual(before.employees[0].sourceSchedule);
-    expect(prepared.employees[0].shiftIds).toEqual(before.employees[0].shiftIds);
-    expect(prepared.shifts).toEqual(before.shifts);
-    expect(input).toEqual(before);
+    expect(preview.employees[0].planningEnabled).toBe(true);
+    const [shift] = preview.shifts, [person] = preview.employees;
+    const input = fixture(person.sourceSchedule?.weekday ?? "");
+    input.shifts = [shift];
+    input.employees = [{ ...person, id: "person", activeFrom: "2020-01-01" }];
+    input.assignments[1].shiftId = shift.id;
+    input.mixed42Sectors = [person.sector];
+    for (const mode of ["REST_ONLY", "DAYS_AND_HOURS", "HOURS_ONLY"] as const) {
+      const source = { ...input, generationMode: mode };
+      const before = structuredClone(source), result = prepareGeneration(source);
+      expect(result.preparation).toMatchObject({ includedEmployees: 1, adjustedEmployeeIds: [], excludedEmployeeIds: [] });
+      expect(result.input.employees[0]).toMatchObject({ planningEnabled: true, simulationDailyMinutes: minutes,
+        fixedImportedShiftId: shift.id, shiftIds: [shift.id] });
+      expect(result.input.assignments).toEqual(before.assignments);
+      expect(result.input.shifts).toEqual([shift]);
+      expect(source).toEqual(before);
+    }
+    const unlocked = { ...input, assignments: [] };
+    expect(prepareRoster(unlocked, 40, "BRANCH_DEFAULT").shifts).toEqual([shift]);
+    expect(adaptCompatibleSchedules(unlocked, "BOTH").input.employees).toEqual(unlocked.employees);
+  });
+  it("keeps a manually edited clock on its date and the original on new workdays", () => {
+    const source = fixture("07:00-11:00");
+    source.shifts = [{ id: "short", name: "Curto", segments: [{ start: 420, end: 660, kind: "WORK" }] }];
+    const employee = { ...source.employees[0], shiftIds: ["short"], sourceSchedule: undefined };
+    source.employees = [withManualShiftOverride(employee, { catalogCode: 1500, shiftId: "late", markings: ["08:00", "12:00", "00:00", "00:00"],
+      effectiveFrom: "2026-11-03", effectiveUntil: "2026-11-03" })];
+    source.assignments = [];
+    const edited = materializeManualShiftOverrides({ ...source, generationMode: "HOURS_ONLY" });
+    expect(manualShiftIssues(edited)).toEqual([]);
+    const input = prepareGeneration({ ...edited, generationMode: "DAYS_AND_HOURS" }).input;
+    const work = { employeeId: "person", date: "2026-11-03", kind: "WORK" as const, shiftId: "late" };
+    expect(matchesRestOnlyReferences(input, [work])).toBe(true);
+    expect(matchesRestOnlyReferences(input, [{ ...work, date: "2026-11-04" }])).toBe(false);
+    expect(matchesRestOnlyReferences(input, [{ ...work, date: "2026-11-04", shiftId: "short" }])).toBe(true);
+    expect(matchesRestOnlyReferences(input, [{ employeeId: work.employeeId, date: work.date, kind: "OFF" }])).toBe(true);
   });
   it("does not exclude a six-hour-and-one-minute principal reference or a compatible 42h clock", () => {
     for (const weekday of ["07:00-10:00 / 11:00-14:01", "08:00-12:00 / 13:00-17:24"]) {

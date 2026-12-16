@@ -18,4 +18,16 @@ describe("indexed employee search", () => {
     expect(searchEmployees(index, "  ")).toEqual(index.map(item => item.employee));
     expect(searchEmployees(index, "")).toEqual(index.map(item => item.employee));
   });
+
+  it("combines name, registration, sector and role in any order", () => {
+    const index = indexEmployees(team);
+    expect(searchEmployees(index, "auxILIAR   001\tJose acougue")).toEqual([team[0]]);
+    expect(searchEmployees(index, "TESTE Maria")).toEqual([team[1]]);
+    expect(searchEmployees(index, "Jose Operadora")).toEqual([]);
+  });
+
+  it("preserves the order supplied by the caller", () => {
+    const reverse = [...team].reverse();
+    expect(searchEmployees(indexEmployees(reverse), "")).toEqual(reverse);
+  });
 });

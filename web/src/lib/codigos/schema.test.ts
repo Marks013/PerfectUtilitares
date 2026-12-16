@@ -9,7 +9,7 @@ describe("codigo jornada schema", () => {
     });
 
     expect(parsed).toEqual({
-      codigo: "001",
+      codigo: "0001",
       horariosOriginal: "08:00   12:00  13:00 17:00",
       horariosNormalizado: "08:00 12:00 13:00 17:00",
     });
@@ -22,5 +22,9 @@ describe("codigo jornada schema", () => {
     });
 
     expect(parsed.success).toBe(false);
+  });
+
+  it.each(["AB3", "00003"])("recusa novos códigos fora da máscara: %s", codigo => {
+    expect(codigoJornadaSchema.safeParse({ codigo, horariosOriginal: "07:00 13:00" }).success).toBe(false);
   });
 });

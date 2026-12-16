@@ -3,7 +3,7 @@ import { isEscalaPlanningParticipant } from "./eligibility";
 import { regularRestQuality } from "./rest-spacing";
 import { preservesRestDistribution } from "./rest-quality";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import { validateEscala } from "./validation";
+import { validateEscalaProposal } from "./validation";
 import { validateEmployee } from "./validation-employee";
 import { workJourney } from "./validation-time";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaValidation } from "./types";
@@ -118,5 +118,5 @@ export function polishEqualClockRestPairs(input: EscalaInput, validation: Escala
   }
   if (!replacements.size) return input;
   const proposal = {...input, assignments: input.assignments.map(day => replacements.get(day) ?? day)};
-  return preservesRestDistribution(input, proposal, true) && validateEscala(proposal).valid ? proposal : input;
+  return preservesRestDistribution(input, proposal, true) && validateEscalaProposal(proposal).valid ? proposal : input;
 }

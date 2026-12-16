@@ -6,27 +6,37 @@ import { createEscala, createEscalaApproved, createEscalaMonth, addEscalaEmploye
 import { isDate } from "@/lib/escalas/dates";
 import { validateEscala } from "@/lib/escalas/validation";
 import { reopenEscalaPublication } from "@/lib/escalas/reopen-publication";
-import { syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
+import { previewEscalaWorkforceDraft, syncEscalaWorkforceDraft } from "@/lib/escalas/global-workforce-sync";
+import { WorkforceDraftConflict, workforceConflictContext } from "@/lib/escalas/workforce-conflict";
+import { RestOnlyClockRequired, restOnlyClockContext } from "@/lib/escalas/rest-only-clock-error";
 import { solveOwner, startGenerationOperation, runGenerationOperation, cancelGenerationOperation, generationOperationStatus } from "@/lib/escalas/solve-operations";
 import { escalaFailure, escalaJson } from "./http";
 import { defaultNewEscalaWorkBlocks } from "@/lib/escalas/creation-policy-defaults";
+import { completeMonthlyDraft } from "@/lib/escalas/monthly-completion.server";
+import { changeClosedHolidayRest } from "@/lib/escalas/holiday-rest-approval.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 const id = z.string().trim().min(1).max(100);
 const version = { id, expectedRevision: z.number().int().min(1).max(2_000_000_000) };
-const absenceDate = z.string().refine(isDate);
-const absenceTarget = { ...version, employeeId: id, startDate: absenceDate, endDate: absenceDate };
+const civilDate = z.string().refine(isDate);
+const absenceTarget = { ...version, employeeId: id, startDate: civilDate, endDate: civilDate };
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("CREATE"), input: z.unknown() }).strict(),
   z.object({ action: z.literal("UPGRADE_CALENDAR"), ...version }).strict(),
   z.strictObject({ action: z.literal("CREATE_APPROVED"), approvedPolicyVersionId: id }),
-  z.strictObject({ action: z.literal("CREATE_MONTH"), branchCode: z.string().trim().min(1).max(40), month: z.string().regex(/^20\d{2}-(?:0[1-9]|1[0-2])$/) }),
+  z.strictObject({ action: z.literal("CREATE_MONTH"), branchCode: z.string().trim().min(1).max(40), month: z.string().regex(/^20\d{2}-(?:0[1-9]|1[0-2])$/),
+    periodMode: z.enum(["CALENDAR_MONTH", "PAYROLL_21_20"]).optional(), branchName: z.string().trim().min(1).max(160).optional(),
+    approvedPolicyVersionId: id.optional() }),
   z.strictObject({ action: z.literal("APPLY_PROPOSAL"), ...version, input: z.unknown(), proposalProof: z.string().min(1).max(4096) }),
-  z.strictObject({ action: z.literal("ADD_EMPLOYEE"), ...version, regimeModelId: id, name: z.string().trim().min(1).max(160), registration: z.string().trim().min(1).max(160) }),
+  z.strictObject({ action: z.literal("ADD_EMPLOYEE"), ...version, regimeModelId: id, name: z.string().trim().min(1).max(160),
+    registration: z.string().trim().min(1).max(160), sex: z.enum(["M", "F"]).optional(), activeFrom: civilDate.optional(),
+  }).refine(data => (data.sex === undefined) === (data.activeFrom === undefined), "Preencha sexo cadastral e data de admissão juntos."),
   z.strictObject({ action: z.literal("REMOVE_EMPLOYEE"), ...version, employeeId: z.string().trim().min(1).max(160) }),
   z.strictObject({ action: z.literal("ADD_ABSENCE"), ...absenceTarget }),
   z.strictObject({ action: z.literal("REMOVE_ABSENCE"), ...absenceTarget }),
+  z.strictObject({ action: z.literal("UPDATE_ABSENCE"), ...absenceTarget, previousStartDate: civilDate, previousEndDate: civilDate }),
+  z.strictObject({ action: z.literal("SET_CLOSED_HOLIDAY_REST"), ...version, employeeId: id, date: civilDate, approved: z.boolean() }),
   z.strictObject({ action: z.literal("ADMIN_REBASE"), ...version, approvedPolicyVersionId: id }),
   z.object({ action: z.literal("SAVE"), ...version, input: z.unknown() }).strict(),
   z.object({ action: z.literal("VALIDATE"), input: z.unknown(), id: id.optional(), expectedRevision: version.expectedRevision.optional() }).strict(),
@@ -36,7 +46,8 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("GENERATION_STATUS"), operationId: z.uuid() }).strict(),
   z.object({ action: z.literal("PUBLISH"), ...version }).strict(),
   z.strictObject({ action: z.literal("REOPEN_PUBLICATION"), ...version }),
-  z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version }),
+  z.strictObject({ action: z.literal("PREVIEW_WORKFORCE_SYNC"), ...version }),
+  z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version, previewProof: z.string().min(1).max(4096) }),
 ]);
 
 export async function GET(request: Request) {
@@ -47,6 +58,7 @@ export async function GET(request: Request) {
     const requestedId = new URL(request.url).searchParams.get("id");
     if (requestedId !== null) {
       if (!id.safeParse(requestedId).success) return jsonError(400, "ESCALA_INVALID_ID", "Identificador de escala inválido.");
+      // Next owns HTTP framing; a pre-compressed Web Response can lose its encoding header.
       return escalaJson(await getEscalaForRead(actor, requestedId));
     }
     const createScope = await allowedBranches(actor, "workspace.create");
@@ -75,8 +87,9 @@ export async function POST(request: Request) {
     switch (data.action) {
       case "CREATE": return escalaJson(await createEscala(actor, parseEscalaInput(defaultNewEscalaWorkBlocks(data.input))), 201);
       case "CREATE_MONTH": {
-        const workspace = await createEscalaMonth(actor, data.branchCode, data.month);
-        return escalaJson(workspace, workspace.openedExisting ? 200 : 201);
+        const workspace = await createEscalaMonth(actor, data.branchCode, data.month,
+          { periodMode: data.periodMode, branchName: data.branchName, approvedPolicyVersionId: data.approvedPolicyVersionId });
+        return escalaJson(await completeMonthlyDraft(actor, request, workspace), workspace.openedExisting ? 200 : 201);
       }
       case "UPGRADE_CALENDAR": return escalaJson(await upgradeEscalaCalendar(actor, data.id, data.expectedRevision), 201);
       case "CREATE_APPROVED": return escalaJson(await createEscalaApproved(actor, data.approvedPolicyVersionId), 201);
@@ -85,7 +98,11 @@ export async function POST(request: Request) {
       case "REMOVE_EMPLOYEE": return escalaJson(await removeEscalaEmployee(actor, data.id, data.expectedRevision, data.employeeId));
       case "ADD_ABSENCE":
       case "REMOVE_ABSENCE": return escalaJson(await changeEscalaAbsence(actor, data.id, data.expectedRevision, { action: data.action, employeeId: data.employeeId, startDate: data.startDate, endDate: data.endDate }));
+      case "UPDATE_ABSENCE": return escalaJson(await changeEscalaAbsence(actor, data.id, data.expectedRevision, { action: data.action,
+        employeeId: data.employeeId, startDate: data.startDate, endDate: data.endDate, previousStartDate: data.previousStartDate, previousEndDate: data.previousEndDate }));
       case "ADMIN_REBASE": return escalaJson(await rebaseEscalaApproval(actor, data.id, data.expectedRevision, data.approvedPolicyVersionId));
+      case "SET_CLOSED_HOLIDAY_REST": return escalaJson(await changeClosedHolidayRest(actor, data.id, data.expectedRevision,
+        { employeeId: data.employeeId, date: data.date, approved: data.approved }));
       case "SAVE": return escalaJson(await saveEscala(actor, data.id, data.expectedRevision, parseEscalaInput(data.input)));
       case "VALIDATE": {
         const input = parseEscalaInput(data.input);
@@ -105,9 +122,24 @@ export async function POST(request: Request) {
         return escalaJson(await saveEscala(actor, data.id, data.expectedRevision, current.input, true));
       }
       case "REOPEN_PUBLICATION": return escalaJson(await reopenEscalaPublication(actor, data.id, data.expectedRevision));
-      case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision));
+      case "PREVIEW_WORKFORCE_SYNC": return escalaJson({ preview: await previewEscalaWorkforceDraft(actor, data.id, data.expectedRevision) });
+      case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof));
     }
-  } catch (error) { return escalaFailure(error); }
+  } catch (error) {
+    if (error instanceof RestOnlyClockRequired) {
+      const details = guard.actor.admin ? restOnlyClockContext.safeParse(error.context).data : undefined;
+      return jsonError(error.status, error.code, error.message, details ? { restOnlyClock: details } : undefined);
+    }
+    if (error instanceof WorkforceDraftConflict) {
+      const context = workforceConflictContext.safeParse({
+        ...error.context, condition: error.context.condition ?? error.message,
+      });
+      const details = guard.actor.admin && context.success ? { workforceConflict: context.data } : undefined;
+      return jsonError(error.status, error.code,
+        "A atualização encontrou uma diferença que afeta a escala preenchida. A revisão salva foi preservada.", details);
+    }
+    return escalaFailure(error);
+  }
 }
 
 export function PATCH() { return methodNotAllowed(["GET", "POST", "DELETE"]); }

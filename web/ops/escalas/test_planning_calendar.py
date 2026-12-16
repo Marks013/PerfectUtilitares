@@ -3,7 +3,7 @@ from datetime import date, timedelta
 import copy
 import unittest
 
-from planning_calendar import (planning_month_period, planning_week_end,
+from planning_calendar import (is_december_cutover, planning_month_period, planning_week_end,
                                planning_week_start, planning_week_starts_on,
                                planning_weeks)
 
@@ -11,6 +11,32 @@ SUNDAY = {'planningWeekStartsOn': 'SUNDAY'}
 
 
 class PlanningCalendarTests(unittest.TestCase):
+    def test_payroll_period_clips_edge_weeks_without_the_civil_december_exception(self):
+        cases = (
+            ('2026-12-21', '2027-01-20', [6, 7, 7, 7, 4]),
+            ('2027-01-21', '2027-02-20', [3, 7, 7, 7, 7]),
+            ('2028-02-21', '2028-03-20', [6, 7, 7, 7, 2]),
+        )
+        for first, last, lengths in cases:
+            with self.subTest(first=first, last=last):
+                data = {**SUNDAY, 'startDate': first, 'endDate': last, 'periodMode': 'PAYROLL_21_20'}
+                weeks = planning_weeks(data)
+                self.assertEqual([len(week['dates']) for week in weeks], lengths)
+                self.assertEqual(weeks[0]['dates'][0], first)
+                self.assertEqual(weeks[-1]['dates'][-1], last)
+                self.assertFalse(is_december_cutover(data))
+
+    def test_payroll_marker_cannot_reinterpret_other_horizons(self):
+        for fields in (
+            {'endDate': '2027-02-21'},
+            {'visibleMonth': '2027-02'},
+            {'periodMode': 'CALENDAR_MONTH'},
+        ):
+            data = {**SUNDAY, 'startDate': '2027-01-21', 'endDate': '2027-02-20',
+                    'periodMode': 'PAYROLL_21_20', **fields}
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                planning_weeks(data)
+
     def test_missing_metadata_is_legacy_not_sunday(self):
         self.assertEqual(planning_week_starts_on({}), 'MONDAY')
         self.assertEqual(planning_week_start('2026-12-13'), '2026-12-07')

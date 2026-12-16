@@ -73,6 +73,30 @@ export function parseBatchCropAreas(formData: FormData): Record<string, CropArea
   }
 }
 
+const batchEditSchema = z.strictObject({
+  brightness: z.number().min(0.1).max(3),
+  contrast: z.number().min(0.1).max(3),
+  crop: cropAreaSchema.optional(),
+});
+
+export function parseBatchEdits(formData: FormData, fileCount: number) {
+  const fields = formData.getAll("photoEdits");
+  if (!fields.length) return undefined;
+
+  try {
+    const [raw] = fields;
+    if (fields.length !== 1 || typeof raw !== "string" || formData.getAll("files").length !== fileCount) {
+      throw new Error("Inconsistent photo edit mapping");
+    }
+    return z.array(batchEditSchema).length(fileCount).parse(JSON.parse(raw));
+  } catch {
+    throw new PhotoProcessingError(
+      "INVALID_PHOTO_EDITS",
+      "Os ajustes não correspondem às fotos selecionadas. Selecione o lote novamente.",
+    );
+  }
+}
+
 export async function readPhotoInput(file: File): Promise<PhotoInput> {
   return {
     name: file.name,

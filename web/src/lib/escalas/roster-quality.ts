@@ -1,6 +1,8 @@
 import { buildCoveragePresence, coverageAt, sectorCoverageGaps, type SectorCoverageGap } from "./coverage-presence";
+import { trainingCoverageLookup } from "./training-coverage";
 import { coverageServiceScopes, type CoverageServiceScope } from "./coverage-protection";
-import { dateRange, dayOfWeek, visibleDates } from "./dates";
+import { dateRange, dayOfWeek, operationalDates, workbookHistoryDates, workbookOptionalHistoryDates } from "./dates";
+import { hasPreparedReducedClock } from "./reduced-clock";
 import { preparedShiftSignature } from "./preparation";
 import { isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
 import { currentLeadership } from "./leadership";
@@ -9,9 +11,9 @@ import { preservesRestDistribution } from "./rest-quality";
 import { regularRestQuality } from "./rest-spacing";
 import { storeClosingMinutes } from "./store-hours";
 import type { EscalaInput, EscalaValidation } from "./types";
-import { validateEscala } from "./validation";
+import { protectedRestFrom, type RestProtection, validateEscalaProposal } from "./validation";
 import { weekendBalance } from "./weekend-balance";
-import { effectiveWeeklyMinutes, effectiveWorkDayLimit } from "./labor-rules";
+import { allowsSingleRestDecemberTransition, effectiveSundayLimit, effectiveWeeklyMinutes, effectiveWorkDayLimit, TRANSITION_42_DATE } from "./labor-rules";
 import { isDecember2026Cutover, planningWeekStartsOn } from "./planning-calendar";
 
 function missing(gap: SectorCoverageGap): number {
@@ -73,10 +75,11 @@ export function sameCoverageScenario(reference: EscalaInput, proposal: EscalaInp
       dates.map(date => effectiveWeeklyMinutes(person, date, input))])).sort();
   return reference.branchCode === proposal.branchCode && reference.timeZone === proposal.timeZone
     && planningWeekStartsOn(reference) === planningWeekStartsOn(proposal)
+    && reference.scheduleWorkbookLegacyPrefixOmitted === proposal.scheduleWorkbookLegacyPrefixOmitted
     && reference.startDate === proposal.startDate && reference.endDate === proposal.endDate
     && reference.defaultWeeklyHours === proposal.defaultWeeklyHours
     && storeClosingMinutes(reference) === storeClosingMinutes(proposal)
-    && JSON.stringify(visibleDates(reference)) === JSON.stringify(visibleDates(proposal))
+    && JSON.stringify(operationalDates(reference)) === JSON.stringify(operationalDates(proposal))
     && JSON.stringify([...reference.policy.closedDates].sort()) === JSON.stringify([...proposal.policy.closedDates].sort())
     && JSON.stringify(cohort(reference)) === JSON.stringify(cohort(proposal));
 }
@@ -86,9 +89,12 @@ export function completeRoster(input: EscalaInput, requireKnownClocks = true): b
   if (requireKnownClocks && input.employees.some(person => person.planningEnabled !== false && person.scheduleMode === "MISSING")) return false;
   const knownShifts = new Set(input.shifts.map(shift => shift.id));
   if (requireKnownClocks && input.assignments.some(day => day.kind === "WORK" && !knownShifts.has(day.shiftId ?? ""))) return false;
-  const dates = dateRange(input.startDate, input.endDate);
+  const optionalHistory = workbookOptionalHistoryDates(input);
+  const workbookHistory = workbookHistoryDates(input);
+  const dates = dateRange(input.startDate, input.endDate).filter(date => !optionalHistory.has(date));
   return input.employees.filter(person => person.planningEnabled !== false).every(person => dates.every(date =>
-    date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)));
+    date < person.activeFrom || Boolean(person.activeUntil && date > person.activeUntil) || assigned.has(`${person.id}\0${date}`)
+    || hasPreparedReducedClock(person) && (input.generationMode === "HOURS_ONLY" || workbookHistory.has(date))));
 }
 
 function comparableRoster(reference: EscalaInput, proposal: EscalaInput, requireKnownClocks = true): boolean {
@@ -100,6 +106,10 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
   const before = operationalEscalaInput(persisted), after = operationalEscalaInput(prepared);
   if (persisted.needsRegeneration || prepared.needsRegeneration || !before.demands.some(demand => demand.estimated)
     || !before.assignments.length || !sameCoverageScenario(before, after) || !completeRoster(before)) return prepared;
+  if (prepared.scheduleWorkbookDates) {
+    const dates = new Set(prepared.scheduleWorkbookDates);
+    if (before.demands.some(demand => demand.estimated === true && !dates.has(demand.date))) return prepared;
+  }
   const sorted = (values: unknown[]) => values.map(value => JSON.stringify(value)).sort();
   const required = (input: EscalaInput) => sorted(input.demands.filter(demand => !demand.estimated)
     .map(demand => [demand.id, demand.date, demand.sector, demand.role ?? null, demand.start, demand.end, demand.minimum]));
@@ -108,6 +118,7 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
     const clock = (day: EscalaInput["assignments"][number]) => [day.date, day.kind, day.locked ?? false, shifts.get(day.shiftId ?? "") ?? null];
     const people = input.employees.filter(person => person.planningEnabled !== false).map(person => [
       person.id, person.offMode, [...person.fixedOffDays].sort(), person.offPattern, person.maxConsecutiveSundays, person.sundayRestRule ?? null,
+      effectiveSundayLimit(person, input.startDate), effectiveSundayLimit(person, input.endDate),
       [...person.preferredOffDays].sort(), person.historyKnown,
       person.sourceSchedule?.weekday ?? null, person.sourceSchedule?.saturday ?? null,
       sorted((person.manualShiftOverrides ?? []).map(choice => [choice.effectiveFrom, choice.effectiveUntil, choice.markings])),
@@ -117,6 +128,7 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
       sorted((input.movementPriorities ?? []).map(priority => [priority.startDate, priority.endDate, priority.sector ?? null, priority.level])),
       policy.normativeProfile ?? "CUSTOM", policy.weeklyLimit, policy.dailyLimitMinutes, policy.minInterShiftMinutes, policy.minWeeklyRestMinutes,
       policy.minMealMinutes, Boolean(policy.allowShortMealSimulation), Boolean(policy.limitContinuousWorkBlocks),
+      allowsSingleRestDecemberTransition(input, TRANSITION_42_DATE),
       policy.mealIntervalAgreement?.maximumMinutes ?? null, effectiveWorkDayLimit(policy), policy.holidayRestAllowed,
       [...policy.holidayDates].sort(), [...policy.authorizedHolidayDates].sort(), [...(policy.paidHolidayDates ?? [])].sort(),
       sorted(people), sorted(input.assignments.filter(day => day.locked || day.kind === "ABSENCE" || day.kind === "HOLIDAY")
@@ -131,7 +143,7 @@ export function alignPersistedCoverageTarget(persisted: EscalaInput, prepared: E
 /** Exact civil boundaries shared by both candidates. Dates rotate inside each scope, not across roles or clocks. */
 function roleTimeQuality(reference: EscalaInput, proposal: EscalaInput, coverageReference: EscalaInput, includeService = true,
   dates = dateRange(coverageReference.startDate, coverageReference.endDate)) {
-  const visible = new Set(visibleDates(coverageReference));
+  const visible = new Set(operationalDates(coverageReference));
   const byDate = new Map(dates.map(date => [date, coverageServiceScopes(date, visible)]));
   const inputs = (includeService ? [reference, proposal] : [reference]).map(input => ({ ...input, demands: coverageReference.demands }));
   const presences = inputs.map(input => buildCoveragePresence(input));
@@ -208,6 +220,7 @@ const DECEMBER_ADVISORY_DATES = dateRange("2026-12-01", "2026-12-05");
 /** Soft concentration metric for the first partial December week, not a coverage minimum. */
 function decemberOpeningRestExcess(input: EscalaInput, dates: readonly string[]): number {
   if (dates.length < 2) return 0;
+  const isTraining = trainingCoverageLookup(input);
   const days = new Set(dates);
   const current = new Map(input.assignments.filter(day => days.has(day.date))
     .map(day => [`${day.employeeId}\0${day.date}`, day.kind]));
@@ -231,6 +244,7 @@ function decemberOpeningRestExcess(input: EscalaInput, dates: readonly string[])
     for (const date of dates) {
       let eligible = 0, off = 0;
       for (const id of ids) {
+        if (isTraining(id, date)) continue;
         const kind = current.get(`${id}\0${date}`);
         if (kind === "OFF" || kind === "WORK" || kind === "DUTY") eligible++;
         if (kind === "OFF") off++;
@@ -302,6 +316,13 @@ function* datedDeficitIncreases(before: Map<string, DatedDeficitBand[]>, after: 
   }
 }
 
+/** Clock edits compare each mandatory band, including later gaps omitted from the review summary. */
+export function firstMandatoryCoverageIncrease(before: EscalaInput, after: EscalaInput) {
+  const dates = before.scheduleWorkbookDates;
+  return datedDeficitIncreases(datedDeficitBands(before, before, false, dates),
+    datedDeficitBands(after, before, false, dates)).next().value;
+}
+
 /** This explicit notice does not change the estimate source, findings, or publication gates. */
 export function decemberEstimatedCoverageNotice(reference: EscalaInput, proposal: EscalaInput): string | undefined {
   if (!isDecember2026Cutover(reference) || !isDecember2026Cutover(proposal) || !comparableRoster(reference, proposal)) return undefined;
@@ -317,7 +338,7 @@ export function decemberEstimatedCoverageNotice(reference: EscalaInput, proposal
 }
 
 function comparisonDates(input: EscalaInput) {
-  const month = new Set(visibleDates(input));
+  const month = new Set(operationalDates(input));
   const sundays = new Set(dateRange(input.startDate, input.endDate).filter(day => dayOfWeek(day) === 6));
   const monthSundays = new Set([...sundays].filter(day => month.has(day)));
   return { month, sundays, monthSundays };
@@ -448,8 +469,8 @@ export function preservesAdmittedDecemberCoverage(merit: ReturnType<typeof compa
 export function isOperationallyReusable(validation: EscalaValidation): boolean {
   return validation.valid && !validation.issues.some(issue => issue.code === "DAY_PENDING" || issue.code === "MEAL_INTERVAL_EXCESSIVE");
 }
-export function isReusableRoster(input: EscalaInput): boolean {
-  return operationalEscalaInput(input).assignments.length > 0 && isOperationallyReusable(validateEscala(input));
+export function isReusableRoster(input: EscalaInput, restProtection?: RestProtection): boolean {
+  return operationalEscalaInput(input).assignments.length > 0 && isOperationallyReusable(validateEscalaProposal(input, restProtection));
 }
 
 /** Reject an inferior complete candidate; never assemble unverified sector fragments. */
@@ -458,15 +479,15 @@ export type RosterSelectionReason = "REFERENCE_NOT_COMPARABLE" | "ROLE_TIME_COVE
   | "OPERATIONAL_IMPROVEMENT" | "REST_DISTRIBUTION" | "REST_WINDOW" | "SATURDAY_BALANCE" | "SUNDAY_BALANCE" | "ACCEPTED";
 export function selectVerifiedRoster(rawReference: EscalaInput, rawProposal: EscalaInput,
   onDecision?: (reason: RosterSelectionReason, regression?: RosterCoverageRegression) => void, coverageReference = rawReference, mode?: RosterCoverageMode,
-  presenceRepair = false): { input: EscalaInput; retainedReference: boolean } {
+  presenceRepair = false, restProtection = protectedRestFrom(rawReference)): { input: EscalaInput; retainedReference: boolean } {
   const decision = (retainedReference: boolean, reason: RosterSelectionReason, regression?: RosterCoverageRegression) => {
     onDecision?.(reason, regression);
     return { input: retainedReference ? rawReference : rawProposal, retainedReference };
   };
   const reference = operationalEscalaInput(rawReference), proposal = operationalEscalaInput(rawProposal);
   // First-time generation or an invalid old draft has no verified comparison incumbent.
-  if (!isReusableRoster(reference)) return decision(false, "REFERENCE_UNVERIFIED");
-  if (!isReusableRoster(proposal)) return decision(true, "PROPOSAL_INVALID");
+  if (!isReusableRoster(reference, restProtection)) return decision(false, "REFERENCE_UNVERIFIED");
+  if (!isReusableRoster(proposal, restProtection)) return decision(true, "PROPOSAL_INVALID");
   const assignments = new Map(rawProposal.assignments.map(record => [`${record.employeeId}\0${record.date}`, record]));
   const administrativeIds = new Set(rawReference.employees.filter(person => isAdministrativeEscalaSector(person.sector)).map(person => person.id));
   for (const old of rawReference.assignments) {
@@ -485,8 +506,8 @@ export function selectVerifiedRoster(rawReference: EscalaInput, rawProposal: Esc
   const afterLeaders = leaders(proposal);
   if ([...leaders(reference)].some(key => !afterLeaders.has(key))) return decision(true, "PRIORITY_LEADERSHIP");
   // Long regular-rest windows remain protected even during coverage recovery.
-  const beforePeople = new Map(reference.employees.map(person => [person.id, regularRestQuality(reference, person)]));
-  if (proposal.employees.some(person => regularRestQuality(proposal, person).longWindows.length > (beforePeople.get(person.id)?.longWindows.length ?? 0))) return decision(true, "REST_WINDOW");
+  const beforePeople = new Map(reference.employees.map(person => [person.id, regularRestQuality(reference, person, undefined, restProtection.lockedDays)]));
+  if (proposal.employees.some(person => regularRestQuality(proposal, person, undefined, restProtection.lockedDays).longWindows.length > (beforePeople.get(person.id)?.longWindows.length ?? 0))) return decision(true, "REST_WINDOW");
   // Mandatory rules (including manual minima, rest, hours and Saturday v2)
   // were independently validated above. Preserve actual daily service and
   // declared peak leadership, but do not turn an estimated zero-gap date or
@@ -494,9 +515,10 @@ export function selectVerifiedRoster(rawReference: EscalaInput, rawProposal: Esc
   if (comparison.improved) return decision(false, historicalComparison.comparable ? "OPERATIONAL_IMPROVEMENT" : "REFERENCE_NOT_COMPARABLE");
   // When operational coverage ties, retain the established quality policy.
   if (!(presenceRepair && mode === "DECEMBER_PRESENCE_PRIORITY" && isDecember2026Cutover(reference) && isDecember2026Cutover(proposal))
-    && !preservesRestDistribution(reference, proposal)) return decision(true, "REST_DISTRIBUTION");
+    && !preservesRestDistribution(reference, proposal, false, restProtection.lockedDays)) return decision(true, "REST_DISTRIBUTION");
   for (const weekday of [5, 6] as const) {
-    if (!noIncrease(weekendBalance(reference, weekday), weekendBalance(reference, weekday, proposal.assignments)))
+    if (!noIncrease(weekendBalance(reference, weekday, reference.assignments, restProtection),
+      weekendBalance(reference, weekday, proposal.assignments, restProtection)))
       return decision(true, weekday === 5 ? "SATURDAY_BALANCE" : "SUNDAY_BALANCE");
   }
   if (proposal.generationMode !== "HOURS_ONLY" && isDecember2026Cutover(proposal)) {

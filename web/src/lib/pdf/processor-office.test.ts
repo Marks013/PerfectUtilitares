@@ -99,7 +99,9 @@ describe("PDF Office export processor integration", () => {
     ["PDF_TO_EXCEL", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
   ])("persists %s with correct filename, bytes and MIME", async (operation, extension, mimeType) => {
     mocks.find.mockResolvedValue(job(operation, 2));
+    const before = Date.now();
     await processPdfJob(attempt);
+    const after = Date.now();
     expect(mocks.capacity).toHaveBeenCalledWith({ inputBytes: 400, multiplier: 2 });
     expect(mocks.export).toHaveBeenCalledTimes(2);
     expect(mocks.export).toHaveBeenNthCalledWith(1, expect.objectContaining({
@@ -114,6 +116,9 @@ describe("PDF Office export processor integration", () => {
     expect(mocks.update).toHaveBeenLastCalledWith({ where: execution, data: expect.objectContaining({
       status: "SUCCEEDED", progress: 100, outputBytes: 6n, errorCode: null, errorMessage: null,
     }) });
+    const expiry = mocks.update.mock.lastCall?.[0].data.expiresAt as Date;
+    expect(expiry.getTime()).toBeGreaterThanOrEqual(before + 600_000);
+    expect(expiry.getTime()).toBeLessThanOrEqual(after + 600_000);
     expect(mocks.transaction).toHaveBeenCalledOnce();
     expect(mocks.remove).not.toHaveBeenCalled();
   });

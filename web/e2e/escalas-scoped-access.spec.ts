@@ -3,11 +3,12 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { strFromU8, unzipSync } from "fflate";
 import { newEmployee, newInput, changeMixed42Sectors } from "../src/components/escalas/workspace-model";
+import type { WorkforceImportPreview } from "../src/components/escalas/workforce-panel-client";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import type { TurnoCatalogSyncResult, TurnoSwapPreviewDto } from "../src/lib/escalas/shift-catalog/contracts";
 import { pdfJsServerDocumentOptions } from "../src/lib/pdf/pdfjs-server";
-import { downloadBytes, employeeCsv, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { downloadBytes, employeeCsv, ensureSyntheticFpre136Clock, nominalEntry, operationalCapabilities, ownedAccountScope, prepareBasicExport, readWorkspace, responseWorkspace, syntheticBranch } from "./escalas-access-fixtures";
+import { discardOpeningPreview, fillPlanningCreationMonth, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 
 type OwnedScope = Awaited<ReturnType<typeof ownedAccountScope>>;
 type NominalInfrastructure = { foreign: OwnedScope; second: BrowserContext; other: Page };
@@ -24,23 +25,29 @@ function usesIsolatedNominalProfile() {
 
 async function warmDevelopmentRoutes(admin: Page) {
   if (process.env.E2E_PRODUCTION === "1") return;
-  // Warm route compilation only. The invalid GET never reaches the export cache or touches a workspace.
-  for (const [path, status] of [["/escala", 200], ["/api/escalas/export", 400]] as const) {
+  // Compile routes using requests that never load a workspace, change permissions or warm the PDF cache.
+  for (const [path, status] of [
+    ["/escala", 200], ["/api/escalas/export", 400],
+    ["/api/escalas/operational-report", 400], ["/api/escalas/turnos/export/manifest", 405],
+  ] as const) {
     const response = await admin.request.get(path, { maxRedirects: 0, timeout: 40_000 });
     try { expect(response.status(), "Development warmup " + path).toBe(status); }
     finally { await response.dispose(); }
   }
 }
 
-const test = base.extend<{ nominalInfrastructure: NominalInfrastructure }>({
-  nominalInfrastructure: [async ({ browser }, use) => {
+const test = base.extend<{ scenarioScope: OwnedScope; nominalInfrastructure: NominalInfrastructure }>({
+  scenarioScope: async ({}, use) => {
     const scope = nominalScope();
+    await scope.withScenarioAdmin(() => use(scope));
+  },
+  nominalInfrastructure: [async ({ browser, scenarioScope: scope }, use) => {
     let foreign: OwnedScope | undefined;
     let second: BrowserContext | undefined;
     const failures: unknown[] = [];
     try {
       const [external, secondary] = await Promise.allSettled([
-        ownedAccountScope(browser).then(value => { foreign = value; return value; }),
+        ownedAccountScope(browser, undefined, "nominal-foreign-tenant").then(value => { foreign = value; return value; }),
         (async () => {
           second = await scope.newContext();
           return { second, other: await second.newPage() };
@@ -66,7 +73,8 @@ const test = base.extend<{ nominalInfrastructure: NominalInfrastructure }>({
 // The runner reserves one disposable tenant before server boot. Scenarios use separate
 // operators, workspaces and browser contexts, and run serially because the mode is tenant-wide.
 test.skip(() => !usesIsolatedNominalProfile(), "Requires an explicitly authorized disposable nominal database");
-test.use({ trace: "off", screenshot: "off", video: "off" });
+// Routes compiled on demand can take longer than the app response itself on the isolated runner.
+test.use({ trace: "off", screenshot: "off", video: "off", actionTimeout: 40_000 });
 test.describe.configure({ mode: "serial", retries: 0, timeout: 240_000 });
 
 test.beforeAll(async ({ browser }) => {
@@ -75,7 +83,7 @@ test.beforeAll(async ({ browser }) => {
   if (!usesIsolatedNominalProfile() || !slug || !/^e2e-[a-z0-9]+-[a-f0-9]{16}$/.test(slug) || process.env.DEFAULT_TENANT_SLUG !== slug) {
     throw new Error("Set a fresh E2E_EXCLUSIVE_SCOPED_TENANT_SLUG and the same DEFAULT_TENANT_SLUG before server boot; never reuse principal");
   }
-  ownedNominalScope = await ownedAccountScope(browser, slug);
+  ownedNominalScope = await ownedAccountScope(browser, slug, "nominal-owned-tenant");
   await warmDevelopmentRoutes(ownedNominalScope.admin);
 });
 
@@ -100,7 +108,7 @@ async function pdfText(bytes: Buffer) {
 }
 
 async function expectBasicDownloads(page: Page, workspace: EscalaWorkspace, employeeName: string) {
-  await openEscalasArea(page, "roster");
+  await openEscalasArea(page, "files");
   for (const format of ["pdf", "xlsx"] as const) {
     const expected = await prepareBasicExport(page, workspace, format === "pdf" ? "PDF" : "XLSX");
     const link = page.getByRole("link", { name: `Baixar ${format.toUpperCase()}`, exact: true });
@@ -144,8 +152,8 @@ async function editName(page: Page, previous: string, next: string) {
   await form.getByRole("button", { name: "Aplicar cadastro à proposta", exact: true }).click();
 }
 
-test("nominal access owns its scope, preserves admin configuration, operates the roster and revokes stale contexts and downloads", async ({ page, nominalInfrastructure }) => {
-  const scope = nominalScope();
+test("nominal access owns its scope, preserves admin configuration, operates the roster and revokes stale contexts and downloads", async ({ page, nominalInfrastructure, scenarioScope: scope }) => {
+  test.setTimeout(360_000);
   const { foreign, second, other } = nominalInfrastructure;
   const headers = scope.headers;
   const post = (data: Record<string, unknown>) => page.request.post("/api/escalas", { headers, data });
@@ -219,10 +227,27 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: "Strict" });
     expect((await page.request.get("/api/admin/users")).status()).toBe(401);
     expect((await page.request.get("/api/unimed/access/session")).status()).toBe(401);
+
+    const payrollPreview = { action: "PREVIEW_PAYROLL_REFERENCES", includeValidator: false,
+      supplements: [{ code: "1298", markings: "06:13 12:13" }] };
+    const adminPreview = await scope.admin.request.post("/api/escalas/turnos", { headers, data: payrollPreview });
+    expect(adminPreview.status()).toBe(200);
+    const { previewId } = await adminPreview.json() as { previewId: string };
+    expect(previewId).toMatch(/^[a-f0-9]{64}$/);
+    for (const data of [payrollPreview, { ...payrollPreview, action: "APPLY_PAYROLL_REFERENCES", previewId, confirm: true }]) {
+      const denied = await page.request.post("/api/escalas/turnos", { headers, data });
+      expect(denied.status()).toBe(403);
+      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_ACTION_FORBIDDEN" } });
+    }
+
     await page.getByText("Criar planejamento", { exact: true }).click();
-    await page.getByLabel("Mês do novo planejamento", { exact: true }).fill("2026-12");
+    await fillPlanningCreationMonth(page, "2026-12");
     await page.getByLabel("Configuração aprovada", { exact: true }).selectOption(approved.id);
-    const creating = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "CREATE_APPROVED");
+    const creating = page.waitForResponse(response => {
+      if (response.request().method() !== "POST") return false;
+      const request = response.request().postDataJSON();
+      return request?.action === "CREATE_MONTH" && request.approvedPolicyVersionId === approved.id;
+    });
     await page.getByRole("button", { name: "Criar com esta equipe", exact: true }).click();
     const createdResponse = await creating; expect(createdResponse.status()).toBe(201);
     let workspace = scope.trackWorkspace(await createdResponse.json() as EscalaWorkspace);
@@ -271,41 +296,41 @@ test("nominal access owns its scope, preserves admin configuration, operates the
       { id: draftTarget.id, revision: draftTarget.expectedRevision }, { id: workspace.id, revision: workspace.revision },
     ]);
     const draft = await responseWorkspace(draftResponse);
+    expect(access.context.branches[0].capabilities).not.toContain("workspace.publish");
     expect(draft).toMatchObject({ id: draftTarget.id, revision: draftTarget.expectedRevision, status: "DRAFT",
-      canEdit: false, canPublish: false, approvedPolicyVersionId: null, input: { visibleMonth: "2027-01" } });
-    const deniedDraftActions = await Promise.all([
-      post({ action: "GENERATE", ...draftTarget }), post({ action: "SAVE", ...draftTarget, input: draft.input }),
-      page.request.get(`/api/escalas/export?id=${draftTarget.id}&revision=${draftTarget.expectedRevision}&format=pdf`),
-    ]);
-    for (const denied of deniedDraftActions) {
-      expect(denied.status()).toBe(409);
-      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_CONFIG_APPROVAL_REQUIRED" } });
-    }
+      canEdit: true, canPublish: false, approvedPolicyVersionId: null, input: { visibleMonth: "2027-01" } });
+    const validation = await post({ action: "VALIDATE", ...draftTarget, input: draft.input });
+    expect(validation.status()).toBe(200);
+    expect(await validation.json()).toMatchObject({ valid: expect.any(Boolean) });
     expect((await page.request.get(`/api/escalas?id=${adminOnlyWorkspace.id}`)).status()).toBe(403);
     expect((await post({ action: "GENERATE", id: adminOnlyWorkspace.id, expectedRevision: adminOnlyWorkspace.revision })).status()).toBe(403);
     await openEscalasArea(page, "generate");
-    const weeklyHours = page.getByLabel("Jornada semanal", { exact: true });
-    await expect(weeklyHours).toHaveValue("40");
-    await expect(weeklyHours).toBeDisabled();
+    await expect(page.getByLabel("Jornada semanal", { exact: true })).toHaveValue("40");
     await expect(page.getByText(/^Alternar dias de 8h e 9h/)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Relatórios e gráficos PDF", exact: true, includeHidden: true })).toHaveCount(0);
+    await openEscalasArea(page, "files");
+    const reports = page.locator("#escala-area-files").getByRole("region", { name: "Relatórios e gráficos PDF", exact: true });
+    await expect(reports).toBeVisible();
+    await expect(page.getByRole("button", { name: "Empresa", exact: true, includeHidden: true })).toHaveCount(0);
     await expect(page.getByText("Turnos e arquivos de integração", { exact: true })).toHaveCount(0);
     await openEscalasArea(page, "team");
     await expect(page.getByText("Importar ou atualizar arquivos da equipe", { exact: true })).toHaveCount(0);
 
-    // Administrative definitions are denied by real routes, with a valid input/revision baseline.
-    const alterations: EscalaInput[] = [
-      { ...workspace.input, defaultWeeklyHours: 42 }, { ...workspace.input, mixed42Sectors: ["Loja"] },
-      { ...workspace.input, shifts: workspace.input.shifts.map(shift => ({ ...shift, name: "Definição indevida" })) },
-      { ...workspace.input, policy: { ...workspace.input.policy, maxConsecutiveWorkDays: 4 } },
-      { ...workspace.input, assignments: [] },
+    // Probe each guard separately: removing the holiday is a calendar conflict, not the absence permission check.
+    const alterations: { label: string; patch: Partial<EscalaInput>; status: number; code: string }[] = [
+      { label: "fora do regime", patch: { mixed42Sectors: ["Loja"] }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "turno aprovado", patch: { shifts: workspace.input.shifts.map(shift => ({ ...shift, name: "Definição indevida" })) }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "limite de dias seguidos", patch: { policy: { ...workspace.input.policy, maxConsecutiveWorkDays: 4 } }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "afastamento protegido", patch: { assignments: workspace.input.assignments.filter(day => day.kind !== "ABSENCE") }, status: 403, code: "ESCALA_PROTECTED_INPUT" },
+      { label: "feriado fechado", patch: { assignments: workspace.input.assignments.filter(day => day.kind !== "HOLIDAY") }, status: 409, code: "ESCALA_MANUAL_HOLIDAY" },
     ];
-    const deniedAlterations = await Promise.all(alterations.map(attempted =>
-      post({ action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: attempted })));
-    for (const denied of deniedAlterations) {
-      expect(denied.status()).toBe(403); expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_PROTECTED_INPUT" } });
+    for (const { label, patch, status, code } of alterations) {
+      const denied = await post({ action: "SAVE", id: workspace.id, expectedRevision: workspace.revision, input: { ...workspace.input, ...patch } });
+      const responseCode = (await denied.json()).error?.code;
+      expect({ status: denied.status(), code: responseCode }, label).toEqual({ status, code });
     }
-    expect((await readWorkspace(scope.admin, workspace.id)).input).toEqual(workspace.input);
+    const unchanged = await readWorkspace(scope.admin, workspace.id);
+    expect(unchanged.revision).toBe(workspace.revision);
+    expect(unchanged.input).toEqual(workspace.input);
     expect((await page.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [{ workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["day"] }] } })).status()).toBe(403);
     expect((await page.request.get("/api/escalas/import?purpose=EMPLOYEES")).status()).toBe(403);
     const deniedImport = await page.request.post("/api/escalas/import", { headers, multipart: {
@@ -322,8 +347,11 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     const synced = await scope.admin.request.post("/api/escalas/turnos", { headers, data: { action: "SYNC", confirm: true, sources: [{ workspaceId: workspace.id, expectedRevision: workspace.revision, localShiftIds: ["day"] }] } });
     expect(synced.status()).toBe(201); const catalog = await synced.json() as TurnoCatalogSyncResult;
     expect(catalog.entries).toHaveLength(1); expect(catalog.entries[0].code).toBeGreaterThanOrEqual(1500);
-    const swapButton = page.getByRole("button", { name: "Trocar turno de Pessoa nominal", exact: true, includeHidden: true });
-    await revealEscalasControl(swapButton); await swapButton.click();
+    await discardOpeningPreview(page);
+    const swapButton = page.locator("#escala-team-restrictions").getByRole("button", { name: "Alterar horário de Pessoa nominal", exact: true, includeHidden: true });
+    await revealEscalasControl(swapButton);
+    await expect(swapButton).toBeEnabled();
+    await swapButton.click();
     const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa nominal", exact: true });
     await swap.getByRole("radio", { name: new RegExp(`^${catalog.entries[0].code} ·`) }).check();
     const previewing = page.waitForResponse(response => response.request().method() === "POST" && response.request().postDataJSON()?.action === "PREVIEW_SWAP");
@@ -415,20 +443,24 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     const exportUrl = (format: "pdf" | "xlsx", projection = "BASIC_SCHEDULE") => `/api/escalas/export?id=${workspace.id}&revision=${workspace.revision}&format=${format}&mode=both&projection=${projection}`;
     // Warm the full administrative PDF first; a later basic request must not receive analytical cached bytes.
     const full = await scope.admin.request.get(exportUrl("pdf", "ADMIN_FULL")); expect(full.status()).toBe(200);
-    const [fullText, deniedFull, deniedReport, deniedManifest] = await Promise.all([
+    const [fullText, deniedFull, branchReport, deniedReport, deniedManifest] = await Promise.all([
       full.body().then(pdfText),
       page.request.get(exportUrl("pdf", "ADMIN_FULL")),
       page.request.get(`/api/escalas/operational-report?workspaceId=${workspace.id}&revision=${workspace.revision}&month=2026-12&section=journeys`),
+      page.request.get(`/api/escalas/operational-report?workspaceId=${adminOnlyWorkspace.id}&revision=${adminOnlyWorkspace.revision}&month=2026-12&section=journeys`),
       page.request.post("/api/escalas/turnos/export/manifest", { headers, data: { month: 12, year: 2026, selections: [{ workspaceId: workspace.id, revision: workspace.revision, employees: [{ employeeId: "person", localShiftId: "day" }] }] } }),
     ]);
     expect(fullText).toContain("Desfalques de cobertura");
     expect(deniedFull.status()).toBe(403);
+    expect(branchReport.status()).toBe(200);
+    expect(branchReport.headers()["content-type"]).toContain("application/pdf");
+    expect(await pdfText(await branchReport.body())).toContain("Pessoa autorizada");
     expect(deniedReport.status()).toBe(403);
     expect(deniedManifest.status()).toBe(403);
     await expectBasicDownloads(page, workspace, "Pessoa autorizada");
 
     // Revoke between the visible preparation click and the real request reaching the server; no bytes/download may escape.
-    await openEscalasArea(page, "roster");
+    await openEscalasArea(page, "files");
     let arrived!: () => void; const requestHeld = new Promise<void>(resolve => { arrived = resolve; });
     const release = new Promise<void>(resolve => { heldRelease = resolve; }); let downloads = 0; page.on("download", () => downloads++);
     await page.route("**/api/escalas/export?*", async route => { arrived(); await release; await route.continue(); });
@@ -441,13 +473,25 @@ test("nominal access owns its scope, preserves admin configuration, operates the
     expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_ACCESS_REQUIRED" } });
     await page.unrouteAll({ behavior: "wait" }); expect(downloads).toBe(0);
     await expect(page.getByRole("link", { name: "Baixar PDF", exact: true })).toHaveCount(0);
-    // Admission #5 opens B only; A and its recovery must never be silently sent under B's context.
+    // After the grant change, the new session opens B only and cannot reuse A's recovery.
     await nominalEntry(page, operator.username, { reuseOpenForm: true }); await selectEscalasWorkspace(page, adminOnlyWorkspace);
     expect((await page.request.get(`/api/escalas?id=${workspace.id}`)).status()).toBe(403);
     await expect(page.getByRole("alert", { name: "Rascunho recuperável", exact: true })).toHaveCount(0);
     expect((await readWorkspace(scope.admin, workspace.id)).revision).toBe(workspace.revision);
     expect((await page.request.post("/api/escalas/access/session", { headers: { origin: "https://foreign.invalid" }, data: { username: operator.username } })).status()).toBe(403);
-    expect((await page.request.post("/api/escalas/access/session", { headers, data: { username: "unknown-synthetic-person" } })).status()).toBe(429);
+    const rateLimitClient = await scope.newContext("nominal-unlock-rate-limit");
+    try {
+      const attempt = () => rateLimitClient.request.post("/api/escalas/access/session", { headers, data: { username: "unknown-synthetic-person" } });
+      for (let count = 0; count < 5; count++) expect((await attempt()).status()).toBe(401);
+      const limited = await attempt();
+      expect(limited.status()).toBe(429);
+      expect(limited.headers()["retry-after"]).toMatch(/^[1-9]\d*$/);
+      expect(await limited.json()).toMatchObject({
+        error: { code: "ESCALA_ACCESS_REJECTED_LIMIT" },
+      });
+    } finally {
+      await rateLimitClient.close();
+    }
     const last = (await scope.administration()).operators.find(item => item.id === operator.id); if (!last) throw new Error("Owned operator missing");
     await scope.administration({ action: "REVOKE_SESSIONS", operatorId: last.id, expectedPermissionVersion: last.permissionVersion });
     expect((await page.request.get("/api/escalas/access/session")).status()).toBe(401);
@@ -459,8 +503,7 @@ test("nominal access owns its scope, preserves admin configuration, operates the
   }
 });
 
-test("blocked account cannot borrow a nominal session and site logout permits scoped re-entry", async ({ page }) => {
-  const scope = nominalScope();
+test("blocked account cannot borrow a nominal session and site logout permits scoped re-entry", async ({ page, scenarioScope: scope }) => {
   const headers = scope.headers;
   const input = nominalInput("LOGOUT");
   const foreignInput = nominalInput("LOGOUT-DENIED");
@@ -557,8 +600,7 @@ test("blocked account cannot borrow a nominal session and site logout permits sc
   }
 });
 
-test("nominal operator records and removes only an authorized draft's manual absence", async () => {
-  const scope = nominalScope();
+test("nominal operator records and removes only an authorized draft's manual absence", async ({ scenarioScope: scope }) => {
   const input = nominalInput("ABSENCE");
   const foreignInput = nominalInput("ABSENCE-DENIED");
   const approved = await scope.approve(input);
@@ -588,6 +630,7 @@ test("nominal operator records and removes only an authorized draft's manual abs
       .map(day => day.date).sort();
 
     await selectEscalasWorkspace(page, workspace);
+    await discardOpeningPreview(page);
     await openPanel();
     await page.getByLabel("Colaborador", { exact: true }).selectOption(range.employeeId);
     await page.getByLabel("Início do afastamento", { exact: true }).fill(range.startDate);
@@ -610,21 +653,35 @@ test("nominal operator records and removes only an authorized draft's manual abs
     expect(stale.status()).toBe(409);
     expect(await stale.json()).toMatchObject({ error: { code: "ESCALA_STALE_REVISION" } });
 
-    await page.reload();
-    await selectEscalasWorkspace(page, added);
-    await openPanel();
-    const remove = page.getByRole("button", { name: "Excluir afastamento de Pessoa nominal, 10/12/2026 a 11/12/2026", exact: true });
-    await expect(remove).toBeVisible();
-    await remove.click();
-    const dialog = page.getByRole("dialog", { name: "Excluir afastamento?", exact: true });
-    await expect(dialog).toBeVisible();
+    const openCellAbsence = async (draft: EscalaWorkspace) => {
+      await page.reload();
+      await selectEscalasWorkspace(page, draft);
+      await discardOpeningPreview(page);
+      await openEscalasArea(page, "roster");
+      await page.getByRole("button", { name: /^Pessoa nominal, 10\/12\/2026:/ }).click();
+      await page.getByText("Conferir ou corrigir afastamento", { exact: true }).click();
+      return page.getByRole("form", { name: "Afastamento deste colaborador", exact: true });
+    };
+    const absenceEditor = await openCellAbsence(added);
+    await expect(absenceEditor.getByLabel("Início do afastamento", { exact: true })).toHaveValue(range.startDate);
+    await expect(absenceEditor.getByLabel("Último dia do afastamento", { exact: true })).toHaveValue(range.endDate);
+    const editedRange = { ...range, endDate: "2026-12-12" };
+    await absenceEditor.getByLabel("Último dia do afastamento", { exact: true }).fill(editedRange.endDate);
+    const editing = waitForAction("UPDATE_ABSENCE");
+    await absenceEditor.getByRole("button", { name: "Salvar afastamento", exact: true }).click();
+    const edited = await responseWorkspace(await editing, 200);
+    expect(edited).toMatchObject({ revision: added.revision + 1 });
+    expect(edited.input.assignments).toContainEqual({ employeeId: range.employeeId, date: editedRange.endDate, kind: "ABSENCE", absenceSource: "MANUAL" });
+
+    const removeEditor = await openCellAbsence(edited);
+    await removeEditor.getByRole("button", { name: "Excluir afastamento", exact: true }).click();
     const removing = waitForAction("REMOVE_ABSENCE");
-    await dialog.getByRole("button", { name: "Confirmar exclusão", exact: true }).click();
+    await removeEditor.getByRole("button", { name: "Confirmar exclusão", exact: true }).click();
     const removedResponse = await removing;
     expect(removedResponse.status()).toBe(200);
     const saved = await readWorkspace(page, added.id);
-    expect(saved).toMatchObject({ revision: added.revision + 1, status: "DRAFT" });
-    expect(saved.input.assignments.filter(day => day.employeeId === range.employeeId && days.includes(day.date))).toEqual([]);
+    expect(saved).toMatchObject({ revision: edited.revision + 1, status: "DRAFT" });
+    expect(saved.input.assignments.filter(day => day.employeeId === range.employeeId && [...days, editedRange.endDate].includes(day.date))).toEqual([]);
     expect(saved.input.assignments).toContainEqual({ employeeId: "person", date: "2026-12-09", kind: "ABSENCE", locked: true });
   } finally {
     await context.close();
@@ -632,12 +689,11 @@ test("nominal operator records and removes only an authorized draft's manual abs
   }
 });
 
-test("nominal operator saves independent fixed and rotating rests with the approved generation mode", async () => {
-  const scope = nominalScope();
+test("nominal operator configures branch generation and saves independent fixed and rotating rests", async ({ scenarioScope: scope }) => {
   const input = nominalInput("PERSONAL-REST");
   input.policy.coverageReview = "CONFIRMED";
   const approved = await scope.approve(input);
-  const workspace = scope.trackWorkspace(await responseWorkspace(await scope.post({
+  const initial = scope.trackWorkspace(await responseWorkspace(await scope.post({
     action: "CREATE_APPROVED", approvedPolicyVersionId: approved.id,
   }), 201));
   const operator = await scope.createOperator([{ branchCode: input.branchCode, active: true, capabilities: [...operationalCapabilities] }]);
@@ -646,12 +702,20 @@ test("nominal operator saves independent fixed and rotating rests with the appro
     await scope.setMode("SCOPED");
     const page = await context.newPage();
     await nominalEntry(page, operator.username);
-    await selectEscalasWorkspace(page, workspace);
+    await selectEscalasWorkspace(page, initial);
+    await discardOpeningPreview(page);
     await openEscalasArea(page, "generate");
-    const generationModes = page.getByRole("group", { name: "O que gerar?", exact: true });
-    await expect(generationModes.getByRole("radio", { name: "Folgas e horários", exact: true })).toBeChecked();
-    for (const radio of await generationModes.getByRole("radio").all()) await expect(radio).toBeDisabled();
-    await expect(page.getByRole("button", { name: /^(Gerar nova proposta|Gerar escala e horários)$/ })).toBeEnabled();
+    const generationMode = page.getByRole("group", { name: "O que gerar?", exact: true });
+    await expect(generationMode.getByRole("radio", { name: "Folgas e horários", exact: true })).toBeChecked();
+    const configuring = page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname === "/api/escalas" && response.request().postDataJSON()?.action === "SAVE"
+      && response.request().postDataJSON()?.id === initial.id);
+    await generationMode.getByRole("radio", { name: "Só folgas", exact: true }).check();
+    const workspace = await responseWorkspace(await configuring, 200);
+    expect(workspace).toMatchObject({ revision: initial.revision + 1, approvedPolicyVersionId: approved.id, input: {
+      generationMode: "REST_ONLY", policy: initial.input.policy, assignments: initial.input.assignments,
+    } });
+    await expect(page.getByRole("button", { name: /^(Gerar nova proposta|Gerar folgas)$/ })).toBeEnabled();
 
     const openEditor = async () => {
       await openEscalasArea(page, "team");
@@ -679,6 +743,7 @@ test("nominal operator saves independent fixed and rotating rests with the appro
 
     await page.reload();
     await selectEscalasWorkspace(page, fixed);
+    await discardOpeningPreview(page);
     const reopened = await openEditor();
     await expect(reopened.getByLabel("Primeira folga", { exact: true })).toHaveValue("1");
     await reopened.getByLabel("Primeira folga", { exact: true }).selectOption("variable");
@@ -689,6 +754,213 @@ test("nominal operator saves independent fixed and rotating rests with the appro
     } });
     expect((await readWorkspace(scope.admin, workspace.id)).input.employees).toEqual(rotated.input.employees);
   } finally {
+    await scope.setMode("ADMIN_ONLY");
+  }
+});
+
+test("nominal clock search finds new company codes, refuses an incompatible workload and preserves protected days", async ({ scenarioScope: scope }, testInfo) => {
+  const { admin, headers } = scope;
+  // The API context already has a base URL; the page starts at about:blank.
+  // Enter the isolated app before a fixture verifies the page's actual origin.
+  await admin.goto("/escala");
+  const branch = "90", outsideBranch = "91", registration = "900090";
+  const workforce = "/api/escalas/workforce";
+  const prior = await admin.request.get(`${workforce}?branchCode=${branch}`);
+  expect(prior.status()).toBe(200);
+  const { sourceCompanyCode = "1" } = await prior.json() as { sourceCompanyCode?: string };
+  const shortClock = await ensureSyntheticFpre136Clock(admin, ["07:10", "11:10", "12:10", "15:30"]);
+  // The catalog outlives the tenant between retries; don't reuse the previously confirmed geometry.
+  const minute = 1 + testInfo.retry;
+  const part = (value: number) => String(value).padStart(2, "0");
+  const otherBranchMarks = [`10:${part(minute)}`, `14:${part(minute)}`, `15:${part(minute)}`, `19:${part(24 + minute)}`] as const;
+  const [otherIn, otherOut, otherReturn, otherEnd] = otherBranchMarks;
+  const buffer = Buffer.from([
+    `"${sourceCompanyCode}","-","Empresa sintética","Pág.:","1"`, '"Quadro de Horários"', '"","Nome","Cargo","Horário"',
+    '"90.01 , FILIAL, Loja"', '"Horário:","101","-","Curto"',
+    `"${registration}","-","Pessoa relógio nominal","Atendente","07:10","-","11:10","12:10","-","15:30"`,
+    '"Sábado:","07:10","-","11:10","12:10","-","15:30"',
+    '"91.01 , FILIAL, Loja"', '"Horário:","102","-","Outra filial"',
+    `"900091","-","Pessoa da outra filial","Atendente","${otherIn}","-","${otherOut}","${otherReturn}","-","${otherEnd}"`,
+    `"Sábado:","${otherIn}","-","${otherOut}","${otherReturn}","-","${otherEnd}"`,
+  ].join("\r\n"), "utf8");
+  const importWorkforce = (command: Record<string, unknown>) => admin.request.post(workforce, { headers, multipart: {
+    command: JSON.stringify({ purpose: "EMPLOYEES", sourceCompanyCode, ...command }),
+    file: { name: "equipe-relogio-sintetica.csv", mimeType: "text/csv", buffer },
+  } });
+  const pendingPreview = await importWorkforce({ action: "IMPORT_PREVIEW" });
+  expect(pendingPreview.status()).toBe(200);
+  const { preview: pending } = await pendingPreview.json() as { preview: WorkforceImportPreview };
+  expect(pending).toMatchObject({ branchCodes: [branch, outsideBranch], canApply: false });
+  expect(pending.missingEmployeeDetails).toMatchObject([
+    { branchCode: branch, registration, needsSex: true, needsAdmission: true },
+    { branchCode: outsideBranch, registration: "900091", needsSex: true, needsAdmission: true },
+  ]);
+  const employeeDetails = [
+    { branchCode: branch, registration, sex: "F", activeFrom: "2026-12-07" },
+    { branchCode: outsideBranch, registration: "900091", sex: "F", activeFrom: "2020-01-01" },
+  ];
+  const missingClock = await importWorkforce({ action: "IMPORT_PREVIEW", employeeDetails });
+  expect(missingClock.status()).toBe(200);
+  const { preview: missingReference } = await missingClock.json() as { preview: WorkforceImportPreview };
+  expect(missingReference).toMatchObject({ canApply: false, missingJourneyCodes: [otherBranchMarks.join(" ")],
+    creatableJourneyCodes: [otherBranchMarks.join(" ")] });
+  const refused = await importWorkforce({ action: "IMPORT_APPLY", expectedRevision: missingReference.revision,
+    impactHash: missingReference.impactHash, employeeDetails });
+  expect(refused.status()).toBe(422);
+  expect(await refused.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_JOURNEY_CODES_REQUIRED" } });
+
+  const otherBranchClock = await ensureSyntheticFpre136Clock(admin, otherBranchMarks);
+  const importPreview = await importWorkforce({ action: "IMPORT_PREVIEW", employeeDetails });
+  expect(importPreview.status()).toBe(200);
+  const { preview: imported } = await importPreview.json() as { preview: WorkforceImportPreview };
+  expect(imported).toMatchObject({ branchCodes: [branch, outsideBranch], canApply: true, revision: missingReference.revision });
+  expect((await importWorkforce({ action: "IMPORT_APPLY", expectedRevision: imported.revision, impactHash: imported.impactHash, employeeDetails })).status()).toBe(200);
+
+  const clock = (id: string, start: number): EscalaInput["shifts"][number] => ({ id, name: id, segments: [
+    { start, end: start + 240, kind: "WORK" }, { start: start + 240, end: start + 300, kind: "BREAK" },
+    { start: start + 300, end: start + 564, kind: "WORK" },
+  ] });
+  const first = clock("grade-0917", 557), second = clock("grade-1017", 617);
+  const input = newInput(branch, "Filial relógio sintética", "2026-12", 42);
+  input.storeClosingMinutes = 1260;
+  input.shifts = [first, second];
+  input.employees = [{ ...newEmployee(42, [first.id, second.id]), id: "relogio-pessoa", registration, name: "Pessoa relógio nominal",
+    role: "Atendente", sector: "Loja", activeFrom: "2026-12-07", activeUntil: "2026-12-09", scheduleMode: "TIMED", weeklyHoursMode: "BRANCH" }];
+  input.assignments = [{ employeeId: input.employees[0].id, date: "2026-12-09", kind: "ABSENCE", locked: true }];
+  const initial = scope.trackWorkspace(await responseWorkspace(await scope.post({ action: "CREATE", input }), 201));
+  const outside = scope.trackWorkspace(await responseWorkspace(await scope.post({ action: "CREATE",
+    input: newInput(outsideBranch, "Outra filial relógio", "2026-12", 42) }), 201));
+  const person = initial.input.employees.find(item => item.registration === registration);
+  if (!person || !outside.input.employees[0]) throw new Error("Equipe sintética ausente na projeção da filial");
+  const firstDay = { employeeId: person.id, date: "2026-12-07", kind: "WORK" as const, shiftId: first.id, locked: false };
+  const secondDay = { employeeId: person.id, date: "2026-12-08", kind: "WORK" as const, shiftId: second.id, locked: false };
+  const absence = initial.input.assignments.find(day => day.employeeId === person.id && day.date === "2026-12-09");
+  expect(absence).toMatchObject({ kind: "ABSENCE", locked: true });
+  if (!absence) throw new Error("Afastamento sintético ausente do rascunho");
+  const saved = await responseWorkspace(await scope.post({ action: "SAVE", id: initial.id, expectedRevision: initial.revision,
+    input: { ...initial.input, employees: initial.input.employees.map(item => item.id === person.id
+      ? { ...item, shiftIds: [...new Set([...item.shiftIds, first.id, second.id])] } : item), assignments: [firstDay, secondDay, absence] } }));
+  expect(saved.validation.issues.filter(issue => issue.severity === "ERROR").map(issue => issue.code)).toEqual([]);
+  const createCode = async (markings: TurnoSwapPreviewDto["target"]["markings"]) => {
+    const response = await admin.request.post("/api/escalas/turnos", { headers, data: { action: "CREATE_CATALOG", markings } });
+    expect(response.status()).toBe(201);
+    const entry = await response.json() as import("../src/lib/escalas/shift-catalog/contracts").TurnoCatalogEntryDto;
+    expect(entry).toMatchObject({ code: expect.any(Number), markings });
+    expect(entry.code).toBeGreaterThanOrEqual(1500);
+    return entry;
+  };
+  const availableClock = await createCode(["08:33", "12:33", "13:33", "17:57"]);
+  expect(availableClock.code).not.toBe(shortClock.code);
+  const availableSegments = clock("candidate", 513).segments;
+  expect(saved.input.shifts.map(shift => shift.segments)).not.toContainEqual(availableSegments);
+
+  const operator = await scope.createOperator([{ branchCode: branch, active: true, capabilities: [...operationalCapabilities] }]);
+  const context = await scope.newContext("nominal-clock-options");
+  try {
+    await scope.setMode("SCOPED");
+    const page = await context.newPage();
+    await nominalEntry(page, operator.username);
+    await selectEscalasWorkspace(page, saved);
+    await discardOpeningPreview(page);
+    await openEscalasArea(page, "team");
+    const record = page.getByRole("button", { name: "Editar cadastro de Pessoa relógio nominal", exact: true });
+    await revealEscalasControl(record);
+    await record.click();
+    const personnel = page.locator("#escala-workforce");
+    const name = "Ficha de Pessoa relógio nominal";
+    const file = personnel.getByRole("region", { name, exact: true });
+    await expect(file.getByRole("heading", { name, exact: true })).toBeFocused();
+    await expect(file.getByLabel("Matrícula", { exact: true })).toHaveValue(registration);
+    await expect(file.getByLabel("Nome", { exact: true })).toBeEditable();
+    await expect(file.getByLabel("Sexo cadastral", { exact: true })).toBeDisabled();
+    await expect(file.getByRole("button", { name: "Salvar dados do colaborador", exact: true })).toBeEnabled();
+    await personnel.locator(":scope > summary").click();
+    const editor = page.locator("#escala-team-restrictions").getByRole("button", { name: "Alterar horário de Pessoa relógio nominal", exact: true, includeHidden: true });
+    await revealEscalasControl(editor); await editor.click();
+    const swap = page.getByRole("region", { name: "Atribuir turno cadastrado a Pessoa relógio nominal", exact: true });
+    await swap.getByLabel("Aplicar a partir de", { exact: true }).fill("2026-12-08");
+    const search = swap.getByLabel("Buscar horário pelo código ou pelas horas", { exact: true });
+    const searchFor = async (clock: string) => {
+      const response = page.waitForResponse(result => new URL(result.url()).pathname === "/api/escalas/turnos/opcoes"
+        && new URL(result.url()).searchParams.get("search") === clock);
+      await search.fill(clock);
+      const result = await response;
+      expect(result.status()).toBe(200);
+      return await result.json() as import("../src/lib/escalas/shift-catalog/flow-contracts").TurnoCatalogOptionsDto;
+    };
+    expect((await searchFor(String(shortClock.code))).entries).toMatchObject([{ code: shortClock.code, markings: shortClock.markings,
+      unavailableReason: "O horário soma 07:20 de trabalho. A duração prevista para esta jornada é 08:24." }]);
+    await expect(swap.getByRole("radio", { name: new RegExp(`^${shortClock.code} · 07:10`) })).toBeDisabled();
+    const previewShort = await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id,
+      effectiveFrom: "2026-12-08", catalogCode: shortClock.code,
+    } });
+    expect(previewShort.status()).toBe(200);
+    const rejected = await previewShort.json() as TurnoSwapPreviewDto;
+    expect(rejected).toMatchObject({ canApply: false, target: { code: shortClock.code },
+      validationIssues: expect.arrayContaining([{ code: "MANUAL_SHIFT_WEEKLY_HOURS", message: expect.any(String), date: secondDay.date }]) });
+    expect((await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "APPLY_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id, effectiveFrom: "2026-12-08",
+      catalogCode: shortClock.code, previewId: rejected.previewId, confirm: true,
+    } })).status()).toBe(422);
+    // A registered clock is global; access to the other branch and its assignments remains denied below.
+    expect((await searchFor(otherIn)).entries).toMatchObject([{ code: otherBranchClock.code, markings: otherBranchClock.markings }]);
+    expect((await searchFor("09:17")).entries).toEqual([]);
+    const uncoded = await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: saved.id, expectedRevision: saved.revision, employeeId: person.id,
+      effectiveFrom: "2026-12-08", branchShiftId: `workspace:${first.id}`,
+    } });
+    expect(uncoded.status()).toBe(400);
+    expect(await uncoded.json()).toMatchObject({ error: { code: "TURNO_INVALID_COMMAND" } });
+    const deniedQuery = new URLSearchParams({ workspaceId: outside.id, expectedRevision: String(outside.revision),
+      employeeId: outside.input.employees[0].id, effectiveFrom: "2026-12-08" });
+    expect((await page.request.get(`/api/escalas/turnos/opcoes?${deniedQuery}`)).status()).toBe(403);
+    expect((await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: outside.id, expectedRevision: outside.revision, employeeId: outside.input.employees[0].id,
+      effectiveFrom: "2026-12-08", catalogCode: availableClock.code,
+    } })).status()).toBe(403);
+    expect((await searchFor(String(availableClock.code))).entries).toMatchObject([{ code: availableClock.code, markings: availableClock.markings }]);
+    await swap.getByRole("radio", { name: new RegExp(`^${availableClock.code} · 08:33`) }).check();
+    const capture = (action: "PREVIEW_SWAP" | "APPLY_SWAP") => page.waitForResponse(response => new URL(response.url()).pathname === "/api/escalas/turnos"
+      && response.request().method() === "POST" && response.request().postDataJSON()?.action === action);
+    const review = capture("PREVIEW_SWAP");
+    await swap.getByRole("button", { name: "Conferir troca de turno", exact: true }).click();
+    const reviewed = await review;
+    expect(reviewed.status()).toBe(200);
+    const proposed = await reviewed.json() as TurnoSwapPreviewDto;
+    expect(reviewed.request().postDataJSON()).toMatchObject({ catalogCode: availableClock.code });
+    expect(proposed).toMatchObject({ canApply: true, target: { code: availableClock.code, markings: availableClock.markings },
+      affected: [{ date: secondDay.date, nextCatalogCode: availableClock.code }], preserved: [{ date: absence.date, reason: "ABSENCE" }] });
+    expect((await readWorkspace(admin, saved.id)).revision).toBe(saved.revision);
+    const confirm = capture("APPLY_SWAP");
+    await swap.getByRole("button", { name: "Salvar troca de turno", exact: true }).click();
+    const confirmation = await confirm;
+    expect(confirmation.status()).toBe(200);
+    const updated = await confirmation.json() as EscalaWorkspace;
+    const nextShiftId = proposed.affected[0].nextShiftId;
+    expect(updated).toMatchObject({ revision: saved.revision + 1, status: "DRAFT",
+      input: { assignments: [firstDay, { ...secondDay, shiftId: nextShiftId }, absence],
+        employees: [{ manualShiftOverrides: [{ catalogCode: availableClock.code, shiftId: nextShiftId, markings: availableClock.markings }] }] } });
+    expect(updated.input.shifts.find(shift => shift.id === nextShiftId)?.segments).toEqual(availableSegments);
+    expect((await readWorkspace(admin, outside.id)).revision).toBe(outside.revision);
+    const archive = await admin.request.post("/api/escalas/turnos", { headers, data: {
+      action: "SET_CATALOG_ARCHIVED", code: availableClock.code, archived: true, confirm: true,
+    } });
+    expect(archive.status()).toBe(200);
+    const archivedQuery = new URLSearchParams({ workspaceId: updated.id, expectedRevision: String(updated.revision),
+      employeeId: person.id, effectiveFrom: "2026-12-08", search: availableClock.markings.join(" ") });
+    const archivedOptions = await page.request.get(`/api/escalas/turnos/opcoes?${archivedQuery}`);
+    expect(archivedOptions.status()).toBe(200);
+    expect(await archivedOptions.json()).toMatchObject({ entries: [] });
+    const archivedSwap = await page.request.post("/api/escalas/turnos", { headers, data: {
+      action: "PREVIEW_SWAP", workspaceId: updated.id, expectedRevision: updated.revision, employeeId: person.id,
+      effectiveFrom: "2026-12-08", catalogCode: availableClock.code,
+    } });
+    expect(archivedSwap.status()).toBe(409);
+    expect(await archivedSwap.json()).toMatchObject({ error: { code: "TURNO_ARCHIVED" } });
+    expect((await readWorkspace(admin, updated.id)).input.assignments).toEqual(updated.input.assignments);
+  } finally {
+    await context.close();
     await scope.setMode("ADMIN_ONLY");
   }
 });

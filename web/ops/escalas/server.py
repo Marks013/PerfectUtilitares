@@ -30,7 +30,7 @@ class SolverHTTPServer(ThreadingHTTPServer):
         if not self.handlers.acquire(blocking=False):
             try:
                 request.settimeout(0.1)
-                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+                request.sendall(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 3\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
             except OSError:
                 pass
             self.shutdown_request(request)

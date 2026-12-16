@@ -27,7 +27,7 @@ export function ImportChanges({ input, employees, shifts, choices, disabled, onC
   return <section aria-label="Conferência das mudanças da equipe" className="space-y-2 rounded-lg border border-[color:var(--app-border)] p-3">
     <h3 className="text-sm font-semibold">O que será importado</h3>
     <p className="text-sm">{counts("NEW")} novos · {counts("UNCHANGED")} sem alteração · {counts("CHANGED")} com mudanças · {counts("CONFLICT")} para conferir.</p>
-    {hasConflicts && <p role="alert" className="text-sm font-semibold">Importação bloqueada: há matrículas repetidas ou vínculos ambíguos. Corrija o arquivo e confira novamente antes de aplicar.</p>}
+    {hasConflicts && <p role="alert" className="text-sm font-semibold">Importação bloqueada. Confira as matrículas indicadas abaixo no cadastro de origem, corrija o arquivo e confira novamente.</p>}
     <p className="text-xs text-[color:var(--app-muted)]">Novos registros serão incluídos. Pessoas já cadastradas só mudam com sua confirmação. Folgas, afastamentos, carga individual, bloqueios e histórico são preservados. Ausência no arquivo não exclui ninguém.</p>
     <div className="max-h-64 space-y-2 overflow-y-auto">
       {reviewEntries.map(entry => <div key={entry.rowKey} className="border-t border-[color:var(--app-border)] py-2 text-sm">

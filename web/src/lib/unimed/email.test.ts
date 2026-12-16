@@ -16,7 +16,8 @@ describe("Unimed email", () => {
     expect(html).toContain("529.982.247-25");
     expect(html).toContain("font-family: Calibri");
     expect(html).toContain("Bom dia,");
-    expect(html).toContain("Segue em anexo.");
+    expect(html).toContain("Solicitamos a planilha de coparticipação");
+    expect(html).not.toContain("Segue em anexo.");
     expect(html).toContain("<strong>Titular:</strong>");
     expect(html).toContain("<strong>Departamento Pessoal</strong>");
     expect(html).toContain("Supermercado Planalto - Matriz");

@@ -1,7 +1,19 @@
 import type { EscalaShift } from "@/lib/escalas/types";
+import { readTurnoClockMarks } from "@/lib/escalas/shift-catalog/domain";
 import { parseClock } from "./workspace-model";
 
 type DraftSegment = { start: string; end: string; kind: EscalaShift["segments"][number]["kind"] };
+export function segmentsFromShiftName(name: string): DraftSegment[] | null {
+  const marks = readTurnoClockMarks(name);
+  if (!marks) return null;
+  const [start, mealStart, mealEnd, end] = marks;
+  const periods: DraftSegment[] = [{ start, end: mealStart, kind: "WORK" }];
+  if (mealEnd !== "00:00" || end !== "00:00") {
+    if (mealEnd > mealStart) periods.push({ start: mealStart, end: mealEnd, kind: "BREAK" });
+    periods.push({ start: mealEnd, end, kind: "WORK" });
+  }
+  return periods;
+}
 export type ShiftFieldError = { message: string; index: number; field: "start" | "end" };
 export function readShiftSegments(segments: DraftSegment[]): { segments: EscalaShift["segments"] } | { error: ShiftFieldError } {
   const parsed: EscalaShift["segments"] = [];

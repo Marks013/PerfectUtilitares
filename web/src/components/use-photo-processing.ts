@@ -6,9 +6,10 @@ import type { Area } from "react-easy-crop";
 import type { PhotoSettings } from "@/lib/photos/schema";
 import {
   appendSettings,
-  appendBatchCrops,
+  appendBatchPhotoEdits,
   describePhotoZipResult,
   getErrorMessage,
+  PhotoWorkspaceError,
   getDownloadFileName,
   getEditorState,
   getFileKey,
@@ -80,7 +81,7 @@ export function usePhotoProcessing({
     });
 
     if (!response.ok) {
-      throw new Error(await getErrorMessage(response));
+      throw new PhotoWorkspaceError(await getErrorMessage(response));
     }
 
     const blob = await response.blob();
@@ -97,7 +98,7 @@ export function usePhotoProcessing({
       formData.append("files", file);
     });
     appendSettings(formData, values);
-    appendBatchCrops(formData, files, editorStates);
+    appendBatchPhotoEdits(formData, files, editorStates);
 
     const response = await fetch("/api/fotos/lote", {
       method: "POST",
@@ -106,7 +107,7 @@ export function usePhotoProcessing({
     });
 
     if (!response.ok) {
-      throw new Error(await getErrorMessage(response));
+      throw new PhotoWorkspaceError(await getErrorMessage(response));
     }
 
     const blob = await response.blob();
@@ -130,7 +131,7 @@ export function usePhotoProcessing({
       signal: AbortSignal;
     }) => {
       if (operationId !== operation.current)
-        throw new Error("Operação cancelada.");
+        throw new PhotoWorkspaceError("Operação cancelada.");
       setWorkPreview(getPreviewForFile(file));
       setWorkProgress({
         kind: "process",
@@ -187,9 +188,9 @@ export function usePhotoProcessing({
       signal: AbortSignal;
     }) => {
       if (operationId !== operation.current)
-        throw new Error("Operação cancelada.");
+        throw new PhotoWorkspaceError("Operação cancelada.");
       if (!hasFiles) {
-        throw new Error("Selecione ao menos uma foto JPG, PNG ou WEBP.");
+        throw new PhotoWorkspaceError("Selecione ao menos uma foto JPG, PNG ou WEBP.");
       }
 
       setWorkPreview(getPreviewForFile(files[0]));

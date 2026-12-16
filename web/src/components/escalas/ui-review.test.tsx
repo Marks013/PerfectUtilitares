@@ -61,6 +61,15 @@ describe("Escalas readable operational review", () => {
     expect(input).toEqual(before);
   });
 
+  it("omits a shift used only before the imported dates", () => {
+    const {input} = sample();
+    input.scheduleWorkbookDates = ["2026-11-13"];
+    input.assignments[0].date = "2026-11-13";
+    const html = renderToStaticMarkup(<ShiftSummary input={input} usedOnly />);
+    expect(html).toContain("09:36–14:00 / 16:00–20:00");
+    expect(html).not.toContain("09:40–13:30 / 15:30–20:04");
+  });
+
   it("preserves excluded records in a separate actionable relation and exposes the recorded reason", () => {
     const {input} = sample();
     const html = renderWithContext(
@@ -99,7 +108,9 @@ describe("Escalas readable operational review", () => {
     expect(rules).toContain("limite antigo de 6 dias");
     expect(rules).toMatch(/Sequência máxima<\/dt><dd[^>]*>5 dias<\/dd>/);
     expect(rules).not.toContain('type="number"');
-    expect(rules).toContain("Feriados do período");
+    expect(rules).toContain('aria-label="Feriados e fechamentos"');
+    expect(rules).toContain("Feriados registrados neste planejamento");
+    expect(rules).toContain("Fechamentos específicos da filial fora de feriados");
     expect(input.policy.maxConsecutiveWorkDays).toBe(6);
     const shifts = renderToStaticMarkup(<Shifts input={input} disabled={false} onChange={vi.fn()} />);
     expect(shifts).toContain("Turnos disponíveis para a proposta");
@@ -119,7 +130,7 @@ describe("Escalas readable operational review", () => {
     expect(html).toContain("Informações (1)");
     expect(html).toContain("101 · Pessoa incluída"); expect(html).not.toContain("102 · Outra pessoa");
     const informational = renderToStaticMarkup(<ValidationResults input={input} validation={{ ...validation, issues: validation.issues.filter(issue => issue.severity === "WARNING") }} onResolve={vi.fn()} />);
-    expect(informational).toContain("Informações e limites de conferência (1)");
+    expect(informational).toContain("Informações desta revisão (1)");
     expect(informational).toContain("102 · Outra pessoa");
     expect(html).toContain("Período afetado");
     expect(informational).toContain("Nenhuma correção é necessária por esse tratamento");

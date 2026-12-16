@@ -1,0 +1,58 @@
+import type { EscalaWorkspace } from "@/lib/escalas/types";
+import { describe, expect, it, vi } from "vitest";
+import { workspaceTeamActions } from "./workspace-team-actions";
+
+const draft = {
+  id: "planning", revision: 8, status: "DRAFT",
+  input: { branchCode: "18", startDate: "2026-12-01", endDate: "2026-12-31" },
+} as EscalaWorkspace;
+const command = { employeeId: "p1", date: "2026-12-25", approved: true };
+
+function setup() {
+  const signal = new AbortController().signal;
+  const post = vi.fn<NonNullable<Parameters<typeof workspaceTeamActions>[0]["post"]>>();
+  const acceptWorkspace = vi.fn();
+  const setNotice = vi.fn();
+  const holidayRestTarget = vi.fn<() => EscalaWorkspace | null>(() => draft);
+  const run = vi.fn<Parameters<typeof workspaceTeamActions>[0]["run"]>(async (_label, operation) => {
+    await operation(signal, () => true);
+  });
+  const actions = workspaceTeamActions({ canCreate: false, canChangeTeam: false, post, holidayRestTarget, run, acceptWorkspace,
+    setNotice, flushDraft: vi.fn(), acceptOpenedWorkspace: vi.fn() });
+  return { ...actions, post, holidayRestTarget, acceptWorkspace, setNotice, run, signal };
+}
+
+describe("revisão da exceção de folga no feriado", () => {
+  it("adota apenas a nova revisão de rascunho devolvida pela ação", async () => {
+    const state = setup();
+    const saved = { ...draft, revision: 9 };
+    state.post.mockResolvedValueOnce(saved);
+    state.changeClosedHolidayRest(command);
+    await state.run.mock.results[0].value;
+    expect(state.post).toHaveBeenCalledExactlyOnceWith({ ...command, id: draft.id, expectedRevision: 8,
+      action: "SET_CLOSED_HOLIDAY_REST" }, state.signal);
+    expect(state.acceptWorkspace).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(state.setNotice).toHaveBeenCalledExactlyOnceWith("Folga aceita neste feriado. O planejamento continua em rascunho.");
+  });
+
+  it("não aplica a resposta quando o rascunho mudou durante o pedido", async () => {
+    const state = setup();
+    state.post.mockImplementationOnce(async () => {
+      state.holidayRestTarget.mockReturnValue(null);
+      return { ...draft, revision: 9 };
+    });
+    state.changeClosedHolidayRest(command);
+    await state.run.mock.results[0].value;
+    expect(state.acceptWorkspace).not.toHaveBeenCalled();
+    expect(state.setNotice).not.toHaveBeenCalled();
+  });
+
+  it("exibe falha se o servidor não confirmar a nova revisão", async () => {
+    const state = setup();
+    state.post.mockResolvedValueOnce(draft);
+    state.changeClosedHolidayRest(command);
+    await expect(state.run.mock.results[0].value).rejects.toThrow("O servidor não confirmou a nova revisão.");
+    expect(state.acceptWorkspace).not.toHaveBeenCalled();
+    expect(state.setNotice).not.toHaveBeenCalled();
+  });
+});

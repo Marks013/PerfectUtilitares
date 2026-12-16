@@ -49,6 +49,15 @@ export async function POST(request: Request, context: RouteContext) {
   if (result.kind === "DELIVERY_BUSY") {
     return jsonError(409, "DELIVERY_BUSY", "Este envio ainda está em andamento.");
   }
+  if (result.kind === "DELIVERY_RECIPIENT_CHANGED") {
+    return jsonError(409, "DELIVERY_RECIPIENT_CHANGED", "O convite mudou. Emita um novo convite para o endereço atual.");
+  }
+  if (result.kind === "DELIVERY_UNCONFIRMED") {
+    return jsonError(409, "DELIVERY_UNCONFIRMED", "O prazo de reenvio seguro terminou. Confira a entrega anterior antes de enviar outro convite.");
+  }
+  if (result.kind === "EVENT_CLOSED") {
+    return jsonError(409, "EVENT_CLOSED", "O evento não está publicado ou o prazo de confirmação encerrou.");
+  }
 
   return NextResponse.json(result, {
     headers: { "Cache-Control": "private, no-store" },

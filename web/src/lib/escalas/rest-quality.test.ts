@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "../../components/escalas/workspace-model";
 import { compareRestQuality, preservesRestDistribution, restPairSummary } from "./rest-quality";
+import { protectedRestFrom } from "./validation";
 
 function fixture() {
   const input = newInput("06", "Teste", "2026-11", 42);
@@ -30,6 +31,22 @@ describe("monthly rest pair contract", () => {
     input.employees[0].offPattern = "CONSECUTIVE";
     expect(restPairSummary(input)).toMatchObject({ totalPairs: 3, imposedPairs: 3, adjustablePairs: 0, correctableExcess: 0 });
   });
+  it("counts an approved holiday as a rest without making the holiday adjustable", () => {
+    const input = fixture();
+    input.assignments = [{ employeeId: "a", date: "2026-11-02", kind: "HOLIDAY", holidayRestApproved: true, locked: false },
+      { employeeId: "a", date: "2026-11-03", kind: "OFF", locked: true }];
+    expect(restPairSummary(input)).toMatchObject({ totalPairs: 1, imposedPairs: 1, adjustablePairs: 0 });
+    input.assignments[1].locked = false;
+    expect(restPairSummary(input)).toMatchObject({ totalPairs: 1, imposedPairs: 0, adjustablePairs: 1 });
+  });
+  it("only trusts a boundary holiday approval from published planning history", () => {
+    const input = fixture();
+    input.employees[0].history = [{ employeeId: "a", date: "2026-10-31", kind: "HOLIDAY", holidayRestApproved: true }];
+    input.assignments = [{ employeeId: "a", date: "2026-11-01", kind: "OFF" }];
+    expect(restPairSummary(input).totalPairs).toBe(0);
+    input.employees[0].planningHistory = [...input.employees[0].history];
+    expect(restPairSummary(input).totalPairs).toBe(1);
+  });
   it("continues preferring fewer adjustable pairs when everyone is below two", () => {
     const input = fixture();
     input.assignments = [{ employeeId: "a", date: "2026-11-02", kind: "OFF" }, { employeeId: "a", date: "2026-11-03", kind: "OFF" }];
@@ -41,6 +58,16 @@ describe("monthly rest pair contract", () => {
     input.assignments = ["a", "b"].flatMap(employeeId => [2, 3].map(day => ({ employeeId, date: `2026-11-0${day}`, kind: "OFF" as const })));
     const next = { ...input, assignments: input.assignments.filter(record => record.employeeId !== "b").concat([9, 10].map(day => ({ employeeId: "a", date: `2026-11-${String(day).padStart(2, "0")}`, kind: "OFF" as const }))) };
     expect(preservesRestDistribution(input, next)).toBe(false);
+  });
+  it("uses the same temporary protection for both candidates when ranking rest distribution", () => {
+    const input = fixture();
+    const pair = (employeeId: string, days: string[], locked?: boolean) => days.map(date => ({ employeeId, date, kind: "OFF" as const, locked }));
+    input.assignments = [...pair("a", ["2026-11-07", "2026-11-08"]), ...pair("b", ["2026-11-16", "2026-11-17"], false)];
+    const proposed = { ...input, assignments: [...input.assignments.slice(0, 2), ...pair("a", ["2026-11-16", "2026-11-17"], false)] };
+    const protection = protectedRestFrom(input, "OPERATOR");
+    expect(restPairSummary(proposed, protection.lockedDays)).toMatchObject({ totalPairs: 2, imposedPairs: 1, adjustablePairs: 1, concentration: 0 });
+    expect(preservesRestDistribution(input, proposed)).toBe(false);
+    expect(preservesRestDistribution(input, proposed, false, protection.lockedDays)).toBe(true);
   });
   it("counts repeated adjacent weeks but not a pair repeated after a free week", () => {
     const input = fixture();

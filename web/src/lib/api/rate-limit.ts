@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 const buckets = new Map<string, { count: number; resetAt: number }>();
 const MAX_BUCKETS = 10_000;
 let sharedChecks = 0;
+let cleanupRunning = false;
 
 export type RateLimitOptions = {
   limit: number;
@@ -101,17 +102,11 @@ export async function checkSharedRateLimit(
     `;
 
     sharedChecks += 1;
-    if (sharedChecks % 500 === 0) {
-      await prisma.$executeRaw`
-        DELETE FROM "ApiRateLimitBucket"
-        WHERE "key" IN (
-          SELECT "key"
-          FROM "ApiRateLimitBucket"
-          WHERE "resetAt" < ${now}
-          ORDER BY "resetAt" ASC
-          LIMIT 500
-        )
-      `;
+    if (sharedChecks % 500 === 0 && !cleanupRunning) {
+      cleanupRunning = true;
+      void cleanupSharedRateLimits(now).finally(() => {
+        cleanupRunning = false;
+      });
     }
 
     if (!bucket) {
@@ -125,6 +120,24 @@ export async function checkSharedRateLimit(
     };
   } catch (error) {
     throw new SharedRateLimitUnavailableError({ cause: error });
+  }
+}
+
+async function cleanupSharedRateLimits(now: Date) {
+  try {
+    await prisma.$executeRaw`
+      WITH expired AS (
+        SELECT "key" FROM "ApiRateLimitBucket"
+        WHERE "resetAt" < ${now}
+        ORDER BY "resetAt" ASC
+        LIMIT 500 FOR UPDATE SKIP LOCKED
+      )
+      DELETE FROM "ApiRateLimitBucket" b
+      USING expired
+      WHERE b."key" = expired."key" AND b."resetAt" < ${now}
+    `;
+  } catch {
+    console.warn(JSON.stringify({ event: "rate_limit_cleanup_failed" }));
   }
 }
 

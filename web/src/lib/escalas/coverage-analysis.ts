@@ -1,9 +1,10 @@
 import { coverageBasis, matchesCoverageBasis } from "./automatic-coverage";
 import { canonicalBranchCode } from "./branch-code";
 import { buildCoveragePresence, coverageTimeline, type CoveragePresence } from "./coverage-presence";
+import { trainingCoverageLookup } from "./training-coverage";
 import { dateRange, visibleDates, weekStart } from "./dates";
-import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput } from "./eligibility";
-import { fpre136WeekdayMinutes } from "./fpre136-schedule";
+import { applyRestEligibility, isAdministrativeEscalaSector, operationalEscalaInput, shortFpre136Minutes } from "./eligibility";
+import { fpre136WeeklyMinutes } from "./fpre136-schedule";
 import { isHoursReferenceOnly } from "./hours-reference";
 import { effectiveWeeklyMinutes } from "./labor-rules";
 import { compareSectors } from "./order";
@@ -188,6 +189,7 @@ function accumulate(current: CoverageDemandMetrics | null, slice: CoverageSliceR
 
 function analyzeSectors(reference: EscalaInput, candidate: EscalaInput, dates: string[], estimatesValid: boolean, details: boolean): CoverageSectorMetrics[] {
   const input = eligibleInput(candidate), ref = eligibleInput(reference), index = buildCoveragePresence(input);
+  const isTraining = trainingCoverageLookup(input), wasTraining = trainingCoverageLookup(ref);
   const credited = buildCoveragePresence({ ...input, shifts: input.shifts.map(shift => ({ ...shift,
     segments: shift.segments.map(segment => ({ ...segment, kind: segment.kind === "BREAK" ? "BREAK" as const : "WORK" as const })) })) });
   const assigned = records(input), refAssigned = records(ref), shifts = new Map(input.shifts.map(shift => [shift.id, shift]));
@@ -209,7 +211,8 @@ function analyzeSectors(reference: EscalaInput, candidate: EscalaInput, dates: s
     for (const date of dates) {
       const current = (members.get(sector) ?? []).filter(person => active(person, date));
       const currentIds = new Set(current.map(person => person.id));
-      const withoutClock = current.filter(person => !timed(person) || assigned.get(key(date, person.id))?.kind === "DUTY");
+      const withoutClock = current.filter(person => !isTraining(person.id, date)
+        && (!timed(person) || assigned.get(key(date, person.id))?.kind === "DUTY"));
       for (const person of withoutClock) withoutClockIds.add(person.id);
       row.withoutClockPersonDays += withoutClock.length;
       const withoutClockToday = new Set(withoutClock.map(person => person.id));
@@ -219,9 +222,10 @@ function analyzeSectors(reference: EscalaInput, candidate: EscalaInput, dates: s
         for (const clockIndex of [index, credited]) clockIndex.set(sectorDay,
           (clockIndex.get(sectorDay) ?? []).filter(interval => !withoutClockToday.has(interval.employee.id)));
       }
-      const unknown = new Set((referenceMembers.get(sector) ?? []).filter(person => active(person, date) && timed(person)
+      const unknown = new Set((referenceMembers.get(sector) ?? []).filter(person => active(person, date) && timed(person) && !wasTraining(person.id, date)
         && refAssigned.get(key(date, person.id))?.kind !== "DUTY" && !currentIds.has(person.id)).map(person => person.id));
       for (const person of timedCurrent) {
+        if (isTraining(person.id, date)) continue;
         const record = assigned.get(key(date, person.id));
         if (record?.kind === "OFF" || record?.kind === "ABSENCE" || record?.kind === "HOLIDAY") continue;
         const shift = shifts.get(record?.shiftId ?? "");
@@ -272,7 +276,8 @@ function comparableCohort(reference: EscalaInput, candidate: EscalaInput, dates:
       : person.planningEnabled === false || other.planningEnabled === false ? "PLANNING_EXCLUDED"
       : !timed(person) || !timed(other) || !validClock(ref, person) || !validClock(next, other)
         || dates.some(date => refRecords.get(key(date, person.id))?.kind === "DUTY" || nextRecords.get(key(date, person.id))?.kind === "DUTY") ? "UNKNOWN_CLOCK"
-      : person.simulationDailyMinutes !== undefined || other.simulationDailyMinutes !== undefined ? "SHORT_REFERENCE"
+      : person.simulationDailyMinutes !== undefined || other.simulationDailyMinutes !== undefined
+        || shortFpre136Minutes(person) !== undefined || shortFpre136Minutes(other) !== undefined ? "SHORT_REFERENCE"
       : !dates.length || dates.some(date => !active(person, date) || !active(other, date)) ? "PARTIAL_EMPLOYMENT" : null;
     if (reason) { excluded[reason] = (excluded[reason] ?? 0) + 1; continue; }
     if (other) { people.push({ reference: person, candidate: other }); const source = person.weeklyHoursMode ?? "UNSPECIFIED"; sources[source] = (sources[source] ?? 0) + 1; }
@@ -290,12 +295,8 @@ function nominalComparison(reference: EscalaInput, candidate: EscalaInput, dates
     }
     const imported = person.reference.sourceSchedule;
     if (imported?.report === "FPRE136") {
-      const weekday = fpre136WeekdayMinutes(imported.weekday), saturday = fpre136WeekdayMinutes(imported.saturday);
-      // An explicitly supplied zero Saturday is known rest. Blank or malformed Saturday is unknown, not zero.
-      const parts = imported.saturday.trim().split(/\s*\/\s*/);
-      const zeroSaturday = parts.length <= 2 && parts.every(part => /^00:00\s*-\s*00:00$/.test(part));
-      const saturdayMinutes = saturday ?? (zeroSaturday ? 0 : null);
-      if (weekday !== null && saturdayMinutes !== null) known.push({ person, hours: (5 * weekday + saturdayMinutes) / 60, origin: "FPRE136_INFERRED" });
+      const minutes = fpre136WeeklyMinutes(imported);
+      if (minutes !== null) known.push({ person, hours: minutes / 60, origin: "FPRE136_INFERRED" });
       continue;
     }
     const configured = planningWeeklyHours(person.reference, reference.defaultWeeklyHours, reference.defaultWeeklyHours);

@@ -31,8 +31,15 @@ import {
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
+import { JPG_TO_PDF_PRINT_DPI, type JpgToPdfImageMode } from "@/lib/pdf/constants";
 import { PdfWorkspaceResetBoundary } from "./pdf-workspace-reset-boundary";
+import { PdfWorkspaceError, pollPdfJob } from "./pdf-job-polling";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
+import {
+  getImageBatchCapacityError,
+  MAX_JPG_TO_PDF_IMAGES,
+} from "./images-to-pdf-workspace-model";
+import type { PdfWorkspaceActivityReporter } from "./pdf-workspace-reset-boundary";
 
 type ImageItem = {
   id: string;
@@ -51,10 +58,6 @@ type JobResponse = {
 
 function readApiError(value: unknown, fallback: string) {
   return (value as ApiError | null)?.error?.message ?? fallback;
-}
-
-function wait(milliseconds: number) {
-  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
 
 function triggerDownload(url: string) {
@@ -91,11 +94,11 @@ function uploadImage(
       if (request.status >= 200 && request.status < 300) resolve();
       else
         reject(
-          new Error(readApiError(body, `Falha ao enviar ${file.name}.`)),
+          new PdfWorkspaceError(readApiError(body, `Falha ao enviar ${file.name}.`)),
         );
     });
     request.addEventListener("error", () =>
-      reject(new Error(`A conexão foi interrompida ao enviar ${file.name}.`)),
+      reject(new PdfWorkspaceError(`A conexão foi interrompida ao enviar ${file.name}.`)),
     );
     bindPdfUploadAbort(request, signal, reject);
     request.send(file);
@@ -156,11 +159,16 @@ function SortableImage({
   );
 }
 
-function ImagesToPdfWorkspaceSession() {
+function ImagesToPdfWorkspaceSession({
+  reportActivity,
+}: {
+  reportActivity: PdfWorkspaceActivityReporter;
+}) {
   const processingAbort = useRef<AbortController | null>(null);
   const [items, setItems] = useState<ImageItem[]>([]);
   const itemsRef = useRef<ImageItem[]>([]);
   const [pageSize, setPageSize] = useState<"A4" | "IMAGE">("A4");
+  const [imageMode, setImageMode] = useState<JpgToPdfImageMode>("PRESERVE");
   const [margin, setMargin] = useState(24);
   const [jobId, setJobId] = useState<string | null>(null);
   const [output, setOutput] = useState<JobOutput | null>(null);
@@ -187,6 +195,13 @@ function ImagesToPdfWorkspaceSession() {
     itemsRef.current = items;
   }, [items]);
 
+  useEffect(() => {
+    reportActivity({
+      hasWork: Boolean(items.length || jobId || output),
+      processing: busy,
+    });
+  }, [busy, items.length, jobId, output, reportActivity]);
+
   useEffect(
     () => () => {
       processingAbort.current?.abort();
@@ -198,23 +213,24 @@ function ImagesToPdfWorkspaceSession() {
   );
 
   const onDrop = (files: File[]) => {
+    const capacityError = getImageBatchCapacityError(itemsRef.current.length, files.length);
+    if (capacityError) {
+      setError(capacityError);
+      return;
+    }
     setError(null);
     setOutput(null);
     setJobId(null);
     setPhase("IDLE");
     setItems((current) => {
-      const next = [
+      return [
         ...current,
         ...files.map((file) => ({
-        file,
-        id: crypto.randomUUID(),
-        url: URL.createObjectURL(file),
+          file,
+          id: crypto.randomUUID(),
+          url: URL.createObjectURL(file),
         })),
       ];
-      next.slice(20).forEach((item) => {
-        URL.revokeObjectURL(item.url);
-      });
-      return next.slice(0, 20);
     });
   };
 
@@ -226,7 +242,6 @@ function ImagesToPdfWorkspaceSession() {
         "image/webp": [".webp"],
       },
       disabled: locked,
-      maxFiles: 20,
       maxSize: 25 * 1024 * 1024,
       onDrop,
     });
@@ -274,14 +289,14 @@ function ImagesToPdfWorkspaceSession() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           operation: "JPG_TO_PDF",
-          options: { margin, pageSize },
+          options: { imageMode, margin, pageSize },
         }),
       });
       const createBody = (await createResponse.json()) as
         | { job: { id: string } }
         | ApiError;
       if (!createResponse.ok || !("job" in createBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(createBody, "Não foi possível iniciar o trabalho."),
         );
       }
@@ -310,7 +325,7 @@ function ImagesToPdfWorkspaceSession() {
         | { job: JobResponse }
         | ApiError;
       if (!queueResponse.ok || !("job" in queueBody)) {
-        throw new Error(
+        throw new PdfWorkspaceError(
           readApiError(queueBody, "Não foi possível criar o PDF."),
         );
       }
@@ -318,61 +333,43 @@ function ImagesToPdfWorkspaceSession() {
       setDetail("Aguardando processamento");
       setProgress(0);
 
-      for (let attempt = 0; attempt < 600; attempt += 1) {
-        await wait(1_000);
-        signal.throwIfAborted();
-        const response = await fetch(`/api/pdf/jobs/${currentJobId}`, {
-          signal,
-          cache: "no-store",
-        });
-        const body = (await response.json()) as
-          | { job: JobResponse }
-          | ApiError;
-        if (!response.ok || !("job" in body)) {
-          throw new Error(
-            readApiError(body, "Não foi possível acompanhar o trabalho."),
+      const artifacts = await pollPdfJob<JobOutput | { id: string; kind: string }, JobOutput>({
+        jobId: currentJobId,
+        signal,
+        isOutput: (artifact): artifact is JobOutput => artifact.kind === "OUTPUT",
+        onConnectionIssue: (message) => {
+          if (message) setDetail(message);
+        },
+        onUpdate: (job, outputs) => {
+          setPhase(job.status === "RUNNING" ? "RUNNING" : "QUEUED");
+          setProgress(job.progress);
+          setDetail(
+            job.status === "RUNNING"
+              ? "Montando páginas"
+              : "Aguardando para criar o PDF",
           );
-        }
-        const result = body.job.artifacts.find(
-          (artifact): artifact is JobOutput => artifact.kind === "OUTPUT",
-        );
-        signal.throwIfAborted();
-        if (body.job.status === "SUCCEEDED" && result) {
-          setOutput(result);
-          setPhase("SUCCEEDED");
-          setProgress(100);
-          setDetail("PDF concluído");
-          triggerDownload(
-            `/api/pdf/jobs/${currentJobId}/outputs/${result.id}`,
-          );
-          return;
-        }
-        if (
-          body.job.status === "FAILED" ||
-          body.job.status === "CANCELLED" ||
-          body.job.status === "EXPIRED"
-        ) {
-          throw new Error(
-            body.job.errorMessage ?? "O PDF não pôde ser criado.",
-          );
-        }
-        setPhase(body.job.status === "RUNNING" ? "RUNNING" : "QUEUED");
-        setProgress(body.job.progress);
-        setDetail(
-          body.job.status === "RUNNING"
-            ? "Montando páginas"
-            : "Aguardando para criar o PDF",
-        );
-      }
-      throw new Error(
-        "A criação está levando mais tempo que o esperado. Tente novamente em instantes ou use menos imagens.",
-      );
+          if (job.status === "SUCCEEDED") {
+            const result = outputs[0];
+            if (result) {
+              setOutput(result);
+              setPhase("SUCCEEDED");
+              setProgress(100);
+              setDetail("PDF concluído");
+            }
+          }
+        },
+      });
+      const result = artifacts[0];
+      if (!result) throw new PdfWorkspaceError("A criação terminou sem gerar um PDF.");
+      signal.throwIfAborted();
+      triggerDownload(`/api/pdf/jobs/${currentJobId}/outputs/${result.id}`);
+      return;
     } catch (caught) {
       if (signal.aborted) return;
       setPhase("IDLE");
       setProgress(0);
       setError(
-        caught instanceof Error
+        caught instanceof PdfWorkspaceError
           ? caught.message
           : "Não foi possível criar o PDF.",
       );
@@ -401,6 +398,7 @@ function ImagesToPdfWorkspaceSession() {
             <button
               type="button"
               data-active={pageSize === "A4"}
+              aria-pressed={pageSize === "A4"}
               disabled={locked}
               onClick={() => setPageSize("A4")}
             >
@@ -409,12 +407,29 @@ function ImagesToPdfWorkspaceSession() {
             <button
               type="button"
               data-active={pageSize === "IMAGE"}
+              aria-pressed={pageSize === "IMAGE"}
               disabled={locked}
               onClick={() => setPageSize("IMAGE")}
             >
               Ajustar à imagem
             </button>
           </div>
+        </div>
+        <div className="pdf-image-settings__group">
+          <strong>Resolução das imagens</strong>
+          <div className="pdf-segmented-control">
+            <button type="button" data-active={imageMode === "PRESERVE"}
+              aria-pressed={imageMode === "PRESERVE"} disabled={locked}
+              onClick={() => setImageMode("PRESERVE")}>
+              Original
+            </button>
+            <button type="button" data-active={imageMode === "PRINT"}
+              aria-pressed={imageMode === "PRINT"} disabled={locked}
+              onClick={() => setImageMode("PRINT")}>
+              Otimizar para impressão
+            </button>
+          </div>
+          {imageMode === "PRINT" && pageSize === "A4" ? <small>Até {JPG_TO_PDF_PRINT_DPI} DPI em A4</small> : null}
         </div>
         <label>
           <span>
@@ -443,7 +458,7 @@ function ImagesToPdfWorkspaceSession() {
         <span>
           Arraste imagens ou <strong>selecione arquivos</strong>
         </span>
-        <small>JPG, PNG ou WEBP · até 20 imagens</small>
+        <small>JPG, PNG ou WEBP · até {MAX_JPG_TO_PDF_IMAGES} imagens no total</small>
       </div>
 
       {error ? (
@@ -541,5 +556,11 @@ function ImagesToPdfWorkspaceSession() {
 }
 
 export function ImagesToPdfWorkspace() {
-  return <PdfWorkspaceResetBoundary><ImagesToPdfWorkspaceSession /></PdfWorkspaceResetBoundary>;
+  return (
+    <PdfWorkspaceResetBoundary>
+      {({ reportActivity }, key) => (
+        <ImagesToPdfWorkspaceSession key={key} reportActivity={reportActivity} />
+      )}
+    </PdfWorkspaceResetBoundary>
+  );
 }

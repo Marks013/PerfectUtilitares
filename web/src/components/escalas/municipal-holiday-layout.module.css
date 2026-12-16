@@ -1,0 +1,72 @@
+.fields {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fields > legend {
+  margin-block-end: .75rem;
+  font-weight: 650;
+}
+
+.filters, .dateControls {
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .5rem .75rem;
+}
+
+.dateControls > button {
+  white-space: normal;
+}
+
+.entries, .impactList {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style-type: disc;
+  overflow-wrap: anywhere;
+}
+
+.impactList {
+  padding-inline-start: 1.25rem;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: .5rem .875rem;
+  padding: .75rem 0;
+  border-block-start: 1px solid var(--app-border);
+}
+
+.entry time {
+  font-variant-numeric: tabular-nums;
+}
+
+.entryTitle {
+  display: grid;
+  min-inline-size: 0;
+  gap: .25rem;
+}
+
+.entryActions {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 40rem) {
+  .filters {
+    grid-template-columns: minmax(0, 2fr) minmax(8rem, 1fr);
+  }
+
+  .dateControls {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: stretch;
+  }
+
+  .entryActions {
+    grid-column: 2;
+  }
+}

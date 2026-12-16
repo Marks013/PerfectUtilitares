@@ -1,6 +1,11 @@
 /** Versioned, tenant-scoped inputs. All durations are integer minutes. */
 export type WeeklyHours = 40 | 42 | 44;
 type SundayRestRule = "PROTECTIVE" | "UNREVIEWED" | "CLT_386" | "COMMERCE";
+export const escalaAbsenceReasons = ["VACATION", "ABSENCE", "MEDICAL_CERTIFICATE"] as const;
+export type EscalaAbsenceReason = (typeof escalaAbsenceReasons)[number];
+export const escalaAbsenceReasonLabels: Record<EscalaAbsenceReason, string> = {
+  VACATION: "Férias", ABSENCE: "Falta", MEDICAL_CERTIFICATE: "Atestado",
+};
 export type EscalaAssignment = {
   employeeId: string;
   date: string;
@@ -8,8 +13,11 @@ export type EscalaAssignment = {
   shiftId?: string;
   locked?: boolean;
   absenceSource?: "MANUAL";
+  absenceReason?: EscalaAbsenceReason;
   monthlyCarry?: true;
   carriedHolidayRest?: true;
+  /** Administrative decision for this saved closed holiday only. */
+  holidayRestApproved?: true;
 };
 export type EscalaShift = {
   id: string;
@@ -18,11 +26,13 @@ export type EscalaShift = {
   segments: { start: number; end: number; kind: "WORK" | "PAID_BREAK" | "BREAK" }[];
 };
 export type EscalaManualShiftOverride = {
-  catalogCode: number;
+  catalogCode: number | null;
   shiftId: string;
   markings: readonly [string, string, string, string];
   effectiveFrom: string;
   effectiveUntil: string;
+  /** Continue in the next compatible planning period; stored dates remain bounded to this revision. */
+  continues?: true;
 };
 
 export type EscalaFixedRestSlot = { enabled: boolean; weekday: number | null };
@@ -53,6 +63,8 @@ export type EscalaEmployee = {
   manualShiftByDate?: Record<string, string>;
   /** Empty means employment dates are unknown; it never represents a new admission. */
   activeFrom: string;
+  /** Optional for historical records created before the field was introduced. */
+  sex?: "M" | "F";
   activeUntil?: string;
   planningEnabled?: boolean;
   /** DUTY assigns a workday without inventing a clock schedule or credited hours. */
@@ -66,6 +78,7 @@ export type EscalaEmployee = {
   fixedRestSlots?: [EscalaFixedRestSlot, EscalaFixedRestSlot];
   offPattern: "ANY" | "CONSECUTIVE" | "PREFER_CONSECUTIVE";
   maxConsecutiveSundays: 1 | 2;
+  allowTwoConsecutiveSundays?: boolean;
   /** Explicit legal classification, never inferred from names or the numeric cap. */
   sundayRestRule?: SundayRestRule;
   preferredOffDays: number[];
@@ -102,7 +115,10 @@ export type EscalaPolicy = {
   dailyLimitMinutes: number;
   compensationAuthorized: boolean;
   normativeProfile?: "CUSTOM" | "SINDECOMU_SUPERMARKETS_2026_2027";
+  planningProfile?: "FIXED_WEEKEND_ENTRY_ONLY";
   transitionWeekAccepted?: boolean;
+  /** Opt-in for the 13–19 December 2026 transition week in the civil December plan. */
+  allowSingleRestDec2026Transition?: boolean;
   coverageReview?: "SUGGESTED" | "CONFIRMED";
   collectiveAgreement?: {
     source: string; validFrom: string; validUntil: string; reviewedBy: string; reviewed: boolean;
@@ -123,7 +139,7 @@ export type EscalaPolicy = {
   maxConsecutiveWorkDays: number;
   /** Opt-in draft exception for the 15-minute pause in journeys over four and up to six hours. */
   allowShortMealSimulation?: boolean;
-  /** Optional preference: rebalance automatic two-block proposals up to 4h30; disabled by default to preserve coverage. */
+  /** Optional preference: rebalance automatic two-block proposals; disabled by default to preserve coverage. */
   limitContinuousWorkBlocks?: boolean;
   /** Dates that may not be worked, and holiday work expressly authorized by the policy. */
   closedDates: string[];
@@ -132,7 +148,21 @@ export type EscalaPolicy = {
   holidayRestAllowed: boolean;
   nightWorkReviewed: boolean;
 };
+export type EscalaTrainingTransfer = {
+  id: string;
+  direction: "OUTBOUND" | "INBOUND";
+  peerWorkspaceId: string;
+  peerBranchCode: string;
+  employeeId: string;
+  registration: string;
+  employeeName: string;
+  startDate: string;
+  endDate: string;
+  days: { date: string; kind: "WORK" | "DUTY" | "OFF" | "HOLIDAY"; clockLabel?: string; paidMinutes?: number; overnight?: true; previousLocked?: boolean }[];
+};
+
 export type EscalaInput = {
+  trainingTransfers?: EscalaTrainingTransfer[];
   schemaVersion: 1;
   /** Missing metadata preserves Monday-based saved revisions. New proposals use Sunday. */
   planningWeekStartsOn?: "MONDAY" | "SUNDAY";
@@ -157,6 +187,11 @@ export type EscalaInput = {
   endDate: string;
   /** Civil month shown to users. Technical dates retain full weeks for continuity. */
   visibleMonth?: string;
+  /** The payroll cycle is named by its closing month, taken from endDate. */
+  periodMode?: "PAYROLL_21_20";
+  scheduleWorkbookDates?: string[];
+  /** An imported December 2026 schedule started on the 13th without a preceding 6×1 roster. */
+  scheduleWorkbookLegacyPrefixOmitted?: true;
   defaultWeeklyHours: WeeklyHours;
   /** Opt-in draft distribution: 3 × 8h and 2 × 9h with a 3h meal in selected sectors. */
   mixed42Sectors?: string[];
@@ -175,14 +210,21 @@ export type EscalaIssue = {
   severity: "ERROR" | "PENDING" | "WARNING";
   employeeId?: string;
   date?: string;
+  /** Start of the sequence when date identifies the point where the rule was exceeded. */
+  periodStart?: string;
   /** End of a concrete affected interval, not the first day of a repeated warning. */
   periodEnd?: string;
+  /** Configured duration or limit used to distinguish overlapping duration checks. */
+  referenceMinutes?: number;
+  actualMinutes?: number;
 };
 export type EscalaEmployeeSummary = {
   employeeId: string;
   workedMinutes: number;
   workDays: number;
   offDays: number;
+  /** Subset of displayed rests, not extra days or a store opening. */
+  holidayOffDays?: number;
   maxStreak: number;
   sundaysWorked: number;
 };
@@ -278,6 +320,8 @@ export type EscalaWorkspace = {
   updatedAt: string;
   workforce?: {
     needsSync: boolean;
+    /** Draft IDs whose imported source still matches the confirmed team base. */
+    officialFpre136EmployeeIds?: string[];
     legacyAbsenceDays?: [employeeId: string, date: string][];
     /** Presentation only. Published revisions use the snapshot saved at publication. */
     openEndedAbsenceEmployeeIds?: string[];

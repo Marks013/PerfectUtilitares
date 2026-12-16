@@ -112,3 +112,19 @@ describe("explicit Sunday calendar upgrade", () => {
     expect(source).toEqual(before);
   });
 });
+
+it("converts January to a closed civil month while preserving manual days and border history", () => {
+  const source = { ...legacy(), visibleMonth: "2027-01", planningWeekStartsOn: "SUNDAY" as const,
+    startDate: "2026-12-27", endDate: "2027-02-06", assignments: [
+      { employeeId: "e1", date: "2026-12-31", kind: "OFF" as const, locked: true },
+      { employeeId: "e1", date: "2027-01-04", kind: "WORK" as const, shiftId: "day", locked: true },
+      { employeeId: "e1", date: "2027-01-05", kind: "OFF" as const, locked: true },
+    ] };
+  source.assignments[1].shiftId = source.shifts[0].id;
+  const copy = structuredClone(source);
+  const draft = escalaInputSchema.parse(sundayCalendarDraft(source, origin));
+  expect(draft).toMatchObject({ startDate: "2027-01-01", endDate: "2027-01-31" });
+  expect(draft.assignments).toEqual(source.assignments.slice(1));
+  expect(draft.employees[0].planningHistory).toEqual(source.assignments.slice(0, 1));
+  expect(source).toEqual(copy);
+});

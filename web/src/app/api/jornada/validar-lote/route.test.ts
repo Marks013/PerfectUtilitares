@@ -242,10 +242,19 @@ describe("Jornada batch validation upload", () => {
     const zip = new JSZip();
     zip.file("[Content_Types].xml", "<Types/>");
     zip.file("_rels/.rels", "<Relationships/>");
-    zip.file("xl/workbook.xml", "<workbook/>");
-    zip.file("xl/worksheets/sheet1.xml", `<worksheet><sheetData>
+    const namespace = "http://schemas.openxmlformats.org";
+    const office = `${namespace}/officeDocument/2006/relationships`;
+    zip.file("xl/workbook.xml", `<workbook xmlns="${namespace}/spreadsheetml/2006/main" xmlns:r="${office}">
+      <sheets><sheet name="Jornada importada" sheetId="2" r:id="rId1"/></sheets>
+      </workbook>`);
+    zip.file("xl/_rels/workbook.xml.rels", `<Relationships xmlns="${namespace}/package/2006/relationships">
+      <Relationship Id="rId1" Type="${office}/worksheet" Target="worksheets/sheet2.xml"/>
+      </Relationships>`);
+    zip.file("xl/worksheets/sheet2.xml", `<worksheet><sheetData>
       <row r="3"><c r="A3" t="inlineStr"><is><t>TESTE01</t></is></c>
       <c r="B3" t="inlineStr"><is><t>08:00 às 12:00 e 13:00 às 17:00</t></is></c></row>
+      <row r="5"><c r="A5" t="inlineStr"><is><t>TESTE02</t></is></c>
+      <c r="B5" t="inlineStr"><is><t>Marcação ilegível</t></is></c></row>
       </sheetData></worksheet>`);
     const bytes = await zip.generateAsync({ type: "uint8array" });
     const form = new FormData();
@@ -259,10 +268,15 @@ describe("Jornada batch validation upload", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      totalLinhas: 1,
+      nomePlanilha: "Jornada importada",
+      totalLinhas: 2,
       validos: 1,
-      erros: 0,
-      linhas: [{ matricula: "TESTE01", resultado: { duracaoCalculada: "08:00" } }],
+      erros: 1,
+      linhas: [
+        { matricula: "TESTE01", resultado: { duracaoCalculada: "08:00" } },
+        { matricula: "TESTE02", resultado: { valido: false } },
+      ],
+      linhasComErro: [{ numeroLinha: 5, matricula: "TESTE02" }],
     });
   });
 

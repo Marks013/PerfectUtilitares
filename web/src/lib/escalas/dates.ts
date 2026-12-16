@@ -1,4 +1,4 @@
-import { isDecember2026Cutover, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
+import { isDecember2026Cutover, isMonthlyPlanningPeriod, isPayrollPeriod, planningWeeks, planningWeekStart, planningWeekEnd, type PlanningCalendar, type PlanningPeriod } from "./planning-calendar";
 
 const DAY_MS = 86_400_000;
 const branchFormatter = new Intl.DateTimeFormat("en-CA", {
@@ -36,7 +36,7 @@ export function dateRange(start: string, end: string): string[] {
 
 /** Calendar weeks for calculations that also accept unvalidated legacy previews. */
 export function planningWeekDates(input: PlanningPeriod & PlanningCalendar): string[][] {
-  if (isDecember2026Cutover(input)) return planningWeeks(input).map(week => week.dates);
+  if (isMonthlyPlanningPeriod(input)) return planningWeeks(input).map(week => week.dates);
   const days = dateRange(input.startDate, input.endDate);
   return days.filter((_, index) => index % 7 === 0).map((_, index) => days.slice(index * 7, index * 7 + 7));
 }
@@ -64,7 +64,15 @@ export function monthBounds(month: string): { startDate: string; endDate: string
 
 type PresentationPeriod = { startDate: string; endDate: string; visibleMonth?: string } & PlanningCalendar;
 
+export function escalaDuration(minutes: number): string {
+  return `${Math.floor(minutes / 60).toString().padStart(2, "0")}:${(minutes % 60).toString().padStart(2, "0")}`;
+}
+
 export function visibleDates(input: PresentationPeriod): string[] {
+  if (input.periodMode) {
+    if (!isPayrollPeriod(input) || input.visibleMonth) throw new Error("Período de folha inválido.");
+    return dateRange(input.startDate, input.endDate);
+  }
   if (input.visibleMonth) {
     const month = monthBounds(input.visibleMonth);
     if (month.startDate < input.startDate || month.endDate > input.endDate) throw new Error("O mês não está contido no horizonte técnico.");
@@ -79,4 +87,22 @@ export function visibleDates(input: PresentationPeriod): string[] {
   if (weekStart(month.startDate, input) === input.startDate && planningWeekEnd(month.endDate, input) === input.endDate)
     return dateRange(month.startDate, month.endDate);
   return technical;
+}
+
+/** Published and editable dates selected by the spreadsheet. Technical dates remain saved for continuity. */
+export function operationalDates(input: PresentationPeriod & { scheduleWorkbookDates?: readonly string[] }): string[] {
+  return input.scheduleWorkbookDates ? [...input.scheduleWorkbookDates] : visibleDates(input);
+}
+
+/** Dates of this month outside the workbook selection, distinct from technical week padding. */
+export function workbookHistoryDates(input: PresentationPeriod & { scheduleWorkbookDates?: readonly string[] }): Set<string> {
+  if (!input.scheduleWorkbookDates) return new Set();
+  const imported = new Set(input.scheduleWorkbookDates);
+  return new Set(visibleDates(input).filter(date => !imported.has(date)));
+}
+
+/** The transition workbook may intentionally leave its 6×1 prefix unrecorded. */
+export function workbookOptionalHistoryDates(input: PresentationPeriod & { scheduleWorkbookLegacyPrefixOmitted?: true }): Set<string> {
+  return new Set(input.scheduleWorkbookLegacyPrefixOmitted && isDecember2026Cutover(input)
+    ? dateRange("2026-12-01", "2026-12-12") : []);
 }

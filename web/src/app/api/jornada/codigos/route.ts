@@ -10,15 +10,27 @@ import {
   requireMaxContentLength,
   requireSameOrigin,
 } from "@/lib/api/security";
+import { listCodigoJornadaPage } from "@/lib/codigos/repository";
+import { formatCodigoJornada } from "@/lib/codigos/code-format";
 import { codigoJornadaSchema, zodIssueDetails } from "@/lib/codigos/schema";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
   const guard = await requireAdmin();
   if (!guard.ok) {
     return guard.response;
+  }
+
+  const params = new URL(request.url).searchParams;
+  if (params.has("page") || params.has("q")) {
+    const page = params.get("page") ?? "1";
+    const query = params.get("q")?.trim() ?? "";
+    if (!/^[1-9]\d{0,8}$/.test(page) || query.length > 80) {
+      return jsonError(400, "CODIGO_QUERY_INVALID", "Informe uma página válida e busque com até 80 caracteres.");
+    }
+    return NextResponse.json(await listCodigoJornadaPage(prisma, Number(page), query));
   }
 
   const codigos = await prisma.codigoJornada.findMany({
@@ -26,7 +38,7 @@ export async function GET() {
     take: 200,
   });
 
-  return NextResponse.json(codigos);
+  return NextResponse.json(codigos.map(row => ({ ...row, codigo: formatCodigoJornada(row.codigo) })));
 }
 
 export function PATCH() {
@@ -83,21 +95,24 @@ export async function POST(request: Request) {
   }
 
   try {
-    const codigo = await prisma.codigoJornada.create({
-      data: {
-        ...parsed.data,
-        origem: "MANUAL",
-      },
-    });
+    const codigo = await prisma.$transaction(async (tx) => {
+      const changed = await tx.codigoJornada.create({
+        data: {
+          ...parsed.data,
+          origem: "MANUAL",
+        },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "CREATE",
-        entity: "CodigoJornada",
-        entityId: codigo.id,
-        metadata: parsed.data,
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "CREATE",
+          entity: "CodigoJornada",
+          entityId: changed.id,
+          metadata: parsed.data,
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(codigo, { status: 201 });

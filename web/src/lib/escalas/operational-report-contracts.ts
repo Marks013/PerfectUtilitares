@@ -1,21 +1,28 @@
 import { z } from "zod";
+import { HOURS_WITHOUT_DAILY_SCHEDULE_LABEL } from "./export-labels";
 
 export const OPERATIONAL_REPORT_PATH = "/api/escalas/operational-report";
 export const OPERATIONAL_REPORT_METHOD = "GET";
 export const OPERATIONAL_REPORT_CONTENT_TYPE = "application/pdf";
-export const OPERATIONAL_REPORT_SECTIONS = ["summary", "calendar", "journeys", "variants", "presence", "coverage"] as const;
+export const OPERATIONAL_REPORT_SECTIONS = ["coverage-map", "summary", "calendar", "journeys", "variants", "presence", "coverage"] as const;
 export type OperationalReportSection = typeof OPERATIONAL_REPORT_SECTIONS[number];
 export type OperationalReportGenerationMode = "REST_ONLY" | "DAYS_AND_HOURS" | "HOURS_ONLY";
 export const OPERATIONAL_REPORT_SECTION_LABELS: Readonly<Record<OperationalReportSection, string>> = {
+  "coverage-map": "Mapa de cobertura e turnos",
   summary: "Resumo mensal", calendar: "Calendário mensal", journeys: "Jornadas e turnos",
   variants: "Catálogo de variantes", presence: "Mapa diário por horário", coverage: "Cobertura por faixa",
 };
 // UI preferences only: presets resolve to sections, never to assignments or saved settings.
 export const OPERATIONAL_REPORT_PRESETS = {
+  map: { label: "Mapa de cobertura e turnos", sections: ["coverage-map"] },
   monthly: { label: "Planejamento mensal", sections: ["summary", "calendar", "journeys"] },
   day: { label: "Conferir um dia", sections: ["presence", "coverage"] },
-  references: { label: "Referências de horários", sections: ["journeys", "variants"] },
+  references: { label: HOURS_WITHOUT_DAILY_SCHEDULE_LABEL, sections: ["journeys", "variants"] },
 } as const satisfies Record<string, { label: string; sections: readonly OperationalReportSection[] }>;
+
+export function reportDateRequired(sections: readonly OperationalReportSection[]) {
+  return sections.includes("coverage-map") || sections.includes("presence");
+}
 
 const civilMonth = /^20\d{2}-(0[1-9]|1[0-2])$/;
 function isCivilDate(value: string): boolean {
@@ -31,20 +38,27 @@ const sector = z.string().min(1).max(120).refine(value => value.trim().length > 
 export const operationalReportOptionsSchema = z.object({
   workspaceId: identifier,
   revision: z.number().int().min(1).max(2_000_000_000),
-  // The visible civil month, never inferred from the technical horizon's startDate.
+  // The planning competence is verified against the authorized workspace.
   month: z.string().regex(civilMonth),
   format: z.literal("pdf").default("pdf"),
-  sections: z.array(z.enum(OPERATIONAL_REPORT_SECTIONS)).min(1).max(6),
+  sections: z.array(z.enum(OPERATIONAL_REPORT_SECTIONS)).min(1).max(OPERATIONAL_REPORT_SECTIONS.length),
   sectors: z.array(sector).max(100).default([]),
   date: z.string().refine(isCivilDate, "Data civil inválida").optional(),
 }).strict().superRefine((value, context) => {
-  if (value.date && value.date.slice(0, 7) !== value.month) context.addIssue({ code: "custom", path: ["date"], message: "Selecione uma data do mês visível" });
-  if (value.sections.includes("presence") && !value.date) context.addIssue({ code: "custom", path: ["date"], message: "Selecione a data do mapa diário" });
+  if (reportDateRequired(value.sections) && !value.date) context.addIssue({ code: "custom", path: ["date"], message: "Selecione a data do mapa diário" });
 }).transform(value => ({ ...value,
   sections: OPERATIONAL_REPORT_SECTIONS.filter(section => value.sections.includes(section)),
   sectors: [...new Set(value.sectors)].sort(),
 }));
 export type OperationalReportOptions = z.output<typeof operationalReportOptionsSchema>;
+
+export function operationalReportFilename(branchCode: string, { month, revision, date, sections }:
+  Pick<OperationalReportOptions, "month" | "revision"> & Partial<Pick<OperationalReportOptions, "date" | "sections">>, payroll = false) {
+  const branch = branchCode.replace(/[^a-zA-Z0-9_-]/g, "_");
+  const period = payroll ? "-21-a-20" : "";
+  return date && sections?.includes("coverage-map") ? `mapa-cobertura-${branch}-${date}${period}-r${revision}.pdf`
+    : `operacional-${branch}-${month}${period}-r${revision}.pdf`;
+}
 
 /** Repeated section/sector keys are lists; repeated scalar keys and unknown keys are errors. */
 export function parseOperationalReportQuery(params: URLSearchParams) {
@@ -79,15 +93,22 @@ export type OperationalReportContext = {
   generationMode: OperationalReportGenerationMode;
   /** Derived by the caller from the canonical roster/reference-only contract, not assignment count alone. */
   hasRoster: boolean; sectors: readonly string[];
+  workbookDates?: readonly string[];
+  /** Days in the operating period, including both months of a payroll cycle. */
+  reportDates?: readonly string[];
 };
-export type OperationalReportSelectionIssue = { field: "workspaceId" | "revision" | "month" | "sections" | "sectors"; message: string };
+export type OperationalReportSelectionIssue = { field: "workspaceId" | "revision" | "month" | "date" | "sections" | "sectors"; message: string };
 
 /** UI preflight and server validation share this rule; it does not replace tenant authorization. */
 export function validateOperationalReportSelection(options: OperationalReportOptions, context: OperationalReportContext): OperationalReportSelectionIssue[] {
   const issues: OperationalReportSelectionIssue[] = [];
   if (options.workspaceId !== context.workspaceId) issues.push({ field: "workspaceId", message: "Selecione a grade atual" });
   if (options.revision !== context.revision) issues.push({ field: "revision", message: "A revisão selecionada mudou" });
-  if (options.month !== context.visibleMonth) issues.push({ field: "month", message: "Use o mês visível da grade selecionada" });
+  if (options.month !== context.visibleMonth) issues.push({ field: "month", message: "Use a competência da grade selecionada" });
+  if (options.date && context.workbookDates && !context.workbookDates.includes(options.date))
+    issues.push({ field: "date", message: "Escolha um dia visível no período importado" });
+  else if (options.date && !(context.reportDates ? context.reportDates.includes(options.date) : options.date.slice(0, 7) === context.visibleMonth))
+    issues.push({ field: "date", message: "Escolha um dia visível neste planejamento" });
   const allowed = operationalReportCapabilities(context.generationMode, context.hasRoster).sections;
   if (options.sections.some(section => !allowed.includes(section))) issues.push({ field: "sections", message: "Sem grade, selecione somente referências de jornadas ou variantes" });
   if (options.sectors.some(sector => !context.sectors.includes(sector))) issues.push({ field: "sectors", message: "Selecione setores da grade atual" });

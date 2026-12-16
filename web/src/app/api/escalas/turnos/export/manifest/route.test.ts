@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/escalas/access", async original => {
   const actual = await original<typeof import("@/lib/escalas/access")>();
   return { ...actual, requireEscalaCapability: vi.fn(async (actor: { admin: boolean }) => {
     if (!actor.admin) throw new actual.EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Ação administrativa não permitida.");
   }) };
 });
+afterEach(() => vi.unstubAllEnvs());
 import { DELETE, GET, PATCH, POST } from "./route";
 
 const mocks = vi.hoisted(() => ({ guard: vi.fn(), rate: vi.fn(), create: vi.fn() }));
@@ -25,6 +26,13 @@ beforeEach(() => {
 });
 
 describe("/api/escalas/turnos/export/manifest", () => {
+  it("pausa manifestos de integração sem emitir arquivo nem reservar códigos", async () => {
+    vi.stubEnv("ESCALAS_PAYROLL_REFERENCE_CUTOVER_PAUSED", "1");
+    const response = await POST(request({ month: 12, year: 2026, selections: [{ workspaceId: "w1", revision: 3, employees: [] }] }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: "TURNO_PAYROLL_CUTOVER_PAUSED" } });
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
   it("creates a manifest from an explicitly selected plan and employee reference", async () => {
     const response = await POST(request({ month: 12, year: 2026, selections: [{ workspaceId: "w1", revision: 3, employees: [{ employeeId: "e1", localShiftId: "s1" }] }] }));
     expect(response.status).toBe(201);

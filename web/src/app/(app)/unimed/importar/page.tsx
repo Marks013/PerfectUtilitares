@@ -13,7 +13,7 @@ export default async function UnimedImportPage() {
   const session = await requireUnimedManagerPage("PUBLISH");
   return (
     <>
-      <UnimedModuleNav showManagement accessRole={session.role} />
+      <UnimedModuleNav current="importar" showManagement accessRole={session.role} />
       <UnimedImportWorkspace />
     </>
   );

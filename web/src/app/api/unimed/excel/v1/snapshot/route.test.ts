@@ -4,9 +4,12 @@ import "@/test/unimed-route-rate-limit.mock";
 const mocks = vi.hoisted(() => ({
   authenticate: vi.fn(),
   createSnapshot: vi.fn(),
+  version: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { $transaction: mocks.transaction } }));
 
 vi.mock("@/lib/unimed/excel-device", () => ({
   authenticateUnimedExcelDevice: mocks.authenticate,
@@ -14,6 +17,7 @@ vi.mock("@/lib/unimed/excel-device", () => ({
 
 vi.mock("@/lib/unimed/excel-snapshot", () => ({
   createUnimedExcelSnapshot: mocks.createSnapshot,
+  getUnimedExcelSnapshotVersion: mocks.version,
 }));
 
 import { GET, POST } from "@/app/api/unimed/excel/v1/snapshot/route";
@@ -33,8 +37,11 @@ beforeEach(() => {
     deviceId: "device-1",
     tenantId: "tenant-1",
     label: "Planilha DP",
+    snapshotScope: "CALCULATION",
   });
   mocks.createSnapshot.mockResolvedValue(snapshot);
+  mocks.version.mockResolvedValue(snapshot.snapshotVersion);
+  mocks.transaction.mockImplementation((callback) => callback({ transaction: true }));
 });
 
 describe("Unimed Excel snapshot API", () => {
@@ -54,7 +61,9 @@ describe("Unimed Excel snapshot API", () => {
       "private, max-age=0, must-revalidate",
     );
     await expect(response.json()).resolves.toEqual(snapshot);
-    expect(mocks.createSnapshot).toHaveBeenCalledWith("tenant-1");
+    expect(mocks.createSnapshot).toHaveBeenCalledWith("tenant-1", {
+      db: { transaction: true }, scope: "CALCULATION", asOf: expect.any(Date), version: "abc123",
+    });
   });
 
   it("returns 304 when the local cache is current", async () => {
@@ -62,7 +71,7 @@ describe("Unimed Excel snapshot API", () => {
       new Request("http://localhost/api/unimed/excel/v1/snapshot", {
         headers: {
           authorization: "Bearer pu_unimed_test",
-          "if-none-match": '"abc123"',
+          "if-none-match": '"expired", W/"abc123"',
           "x-forwarded-for": "127.2.0.4",
         },
       }),
@@ -70,6 +79,8 @@ describe("Unimed Excel snapshot API", () => {
 
     expect(response.status).toBe(304);
     expect(response.headers.get("etag")).toBe('"abc123"');
+    expect(mocks.version).toHaveBeenCalledOnce();
+    expect(mocks.createSnapshot).not.toHaveBeenCalled();
   });
 
   it("rejects writes", () => {

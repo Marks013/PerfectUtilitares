@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "./fixtures";
 import { strFromU8, unzipSync } from "fflate";
+import { readSheet } from "read-excel-file/node";
 import type { EscalaInput, EscalaWorkspace } from "../src/lib/escalas/types";
 import { effectiveWeeklyMinutes } from "../src/lib/escalas/labor-rules";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, revealEscalasControl } from "./escalas-selection";
+import { fillPlanningCreationMonth, openEscalasArea, revealEscalasControl } from "./escalas-selection";
 import { applyReplacement, previewReplacement } from "./escalas-access-fixtures";
 
 // An optional user-owned file is supplied at runtime. No private fixture, trace or screenshot is retained.
@@ -21,8 +22,8 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await revealEscalasControl(page.getByLabel("Código da filial", { exact: true }));
   await page.getByLabel("Código da filial", { exact: true }).fill("02");
   await page.getByLabel("Nome da filial (opcional)", { exact: true }).fill("Validação privada isolada");
-  await page.getByLabel("Mês de referência", { exact: true }).fill("2026-11");
-  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE");
+  await fillPlanningCreationMonth(page, "2026-11");
+  const creating = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/escalas") && response.request().postDataJSON()?.action === "CREATE_MONTH");
   await page.getByRole("button", { name: "Iniciar planejamento", exact: true }).click();
   const createdResponse = await creating;
   expect(createdResponse.status()).toBe(201);
@@ -80,6 +81,7 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   await page.getByRole("button", { name: "Aplicar proposta à grade", exact: true }).click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   expect((await saving).status()).toBe(200);
+  await openEscalasArea(page, "files");
   for (const format of ["PDF", "XLSX"] as const) {
     await page.getByRole("button", { name: "Gerar " + format, exact: true }).click();
     await expect(page.getByRole("link", { name: "Baixar " + format, exact: true })).toBeVisible();
@@ -97,10 +99,14 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
     if (format === "XLSX") {
       const zip = unzipSync(bytes);
       const main = strFromU8(zip["xl/worksheets/sheet1.xml"]);
-      expect(proposed.employees.filter(person => !learnerIds.has(person.id)).every(person => main.includes(">" + person.registration + "<"))).toBe(true);
+      const filter = /<autoFilter ref="A4:[A-Z]+(\d+)"/.exec(main);
+      if (!filter) throw new Error("The combined report must identify the roster range");
+      const sheet = await readSheet(bytes, "Escala");
+      const rosterRegistrations = new Set(sheet.slice(4, Number(filter[1])).map(row => row[1]));
+      expect(proposed.employees.filter(person => !learnerIds.has(person.id)).every(person => rosterRegistrations.has(person.registration))).toBe(true);
       const allSheets = Object.entries(zip).filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name)).map(([, bytes]) => strFromU8(bytes)).join(" ");
       expect(proposed.employees.every(person => allSheets.includes(">" + person.registration + "<"))).toBe(true);
-      expect(proposed.employees.filter(person => learnerIds.has(person.id)).every(person => !main.includes(">" + person.registration + "<"))).toBe(true);
+      expect(proposed.employees.filter(person => learnerIds.has(person.id)).every(person => !rosterRegistrations.has(person.registration))).toBe(true);
       expect(strFromU8(zip["xl/workbook.xml"])).not.toMatch(/name="(?:Capacidade|Desfalques|Analises|Análises)"/);
     }
     await download.delete();

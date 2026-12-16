@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { degrees, PDFDocument, rgb } from "pdf-lib";
+import { degrees, PDFDocument, PDFName, PDFNumber, rgb } from "pdf-lib";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runWithPdfAbortSignal } from "@/lib/pdf/execution-abort";
 import { renderPdfPagesToJpeg, renderPdfPageToPng } from "@/lib/pdf/render";
 import type { PdfManifest } from "@/lib/pdf/schema";
 
@@ -56,6 +57,20 @@ describe.each(["pdfjs", "poppler"])("JPEG using %s", (renderer) => {
     await createSource();
     const metadata = await sharp(await convert()).metadata();
     expect(metadata).toMatchObject({ format: "jpeg", width: 160, height: 200, density: 144, chromaSubsampling: "4:4:4" });
+  });
+
+  it("preserves physical size when the PDF uses a non-default UserUnit", async () => {
+    const document = await PDFDocument.create();
+    const page = document.addPage([300, 200]);
+    page.setCropBox(50, 40, 120, 60);
+    page.setRotation(degrees(90));
+    page.node.set(PDFName.of("UserUnit"), PDFNumber.of(2));
+    await writeFile(inputPath, await document.save());
+    expect(await sharp(await convert(instruction, 72)).metadata()).toMatchObject({
+      width: 120,
+      height: 240,
+      density: 72,
+    });
   });
 
   it("applies manifest crop relative to CropBox and combines rotations", async () => {
@@ -117,6 +132,39 @@ describe.each(["pdfjs", "poppler"])("JPEG using %s", (renderer) => {
     await createSource();
     await expect(convert({ ...instruction, crop: { x: 90, y: 0, width: 30, height: 20 } })).rejects.toMatchObject({ code: "INVALID_CROP" });
   });
+
+  it("stops when cancellation occurs between pages", async () => {
+    await createSource();
+    const controller = new AbortController();
+    const reason = new Error("test cancellation");
+    const onOutput = vi.fn(() => controller.abort(reason));
+    await expect(runWithPdfAbortSignal(controller.signal, () => renderPdfPagesToJpeg({
+      inputs,
+      manifest: { version: 1, pages: [instruction, { ...instruction, id: "second" }] },
+      dpi: 72,
+      onOutput,
+    }))).rejects.toBe(reason);
+    expect(onOutput).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("loads the source and prepared document only once for a JPEG batch", async () => {
+  vi.stubEnv("PDF_RENDERER", "poppler");
+  await createSource();
+  const load = vi.spyOn(PDFDocument, "load");
+  const onOutput = vi.fn();
+  try {
+    await renderPdfPagesToJpeg({
+      inputs,
+      manifest: { version: 1, pages: [instruction, { ...instruction, id: "second" }] },
+      dpi: 72,
+      onOutput,
+    });
+    expect(onOutput).toHaveBeenCalledTimes(2);
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally {
+    load.mockRestore();
+  }
 });
 
 it.each([0, Number.NaN, Number.POSITIVE_INFINITY, 301])("rejects invalid DPI %s", async (dpi) => {

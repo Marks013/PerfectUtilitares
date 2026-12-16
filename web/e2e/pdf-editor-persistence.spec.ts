@@ -28,11 +28,13 @@ for (const failure of ["network", "401"] as const) {
     let releaseSave: (() => void) | undefined;
     let finalizing = false;
     let queued = false;
+    let queueCalls = 0;
     let finalAnnotations = 0;
     await page.route(/\/api\/pdf\/jobs\/[^/]+$/, async (route) => {
       if (route.request().method() !== "PATCH") {
         if (queued) return route.fulfill({ json: { job: {
-          id: "test", status: "SUCCEEDED", progress: 100,
+          id: new URL(route.request().url()).pathname.split("/").at(-1),
+          status: "SUCCEEDED", progress: 100,
           artifacts: [{ id: "result", kind: "OUTPUT" }],
         } } });
         return route.continue();
@@ -49,8 +51,11 @@ for (const failure of ["network", "401"] as const) {
       await route.continue();
     });
     await page.route(/\/api\/pdf\/jobs\/[^/]+\/queue$/, async (route) => {
+      queueCalls += 1;
       queued = true;
-      await route.fulfill({ json: { job: { id: "test", status: "RUNNING", progress: 1 } } });
+      if (failure === "network") return route.abort("failed");
+      const id = new URL(route.request().url()).pathname.split("/").at(-2);
+      await route.fulfill({ json: { job: { id, status: "RUNNING", progress: 1, artifacts: [] } } });
     });
     await page.route(/\/api\/pdf\/jobs\/[^/]+\/outputs\/result$/, (route) =>
       route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.7\n") }));
@@ -67,6 +72,7 @@ for (const failure of ["network", "401"] as const) {
     expect(finalAnnotations).toBe(1);
     releaseSave?.();
     await expect(page.getByText("PDF pronto para download")).toBeVisible();
+    expect(queueCalls).toBe(1);
     await overlay.click({ position: { x: 100, y: 100 } });
     await expect(page.locator(".pdf-editor-annotation--text")).toHaveCount(1);
   });

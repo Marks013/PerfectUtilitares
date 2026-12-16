@@ -14,6 +14,10 @@ export function validateEmployeeForm(draft: EscalaEmployee, team: EscalaEmployee
   for (const [field, label] of [["registration", "a matrícula"], ["name", "o nome"], ["sector", "o setor"], ["role", "o cargo"]] as const) {
     if (!draft[field].trim()) errors[field] = `Informe ${label}.`;
   }
+  if (!team.some(person => person.id === draft.id)) {
+    if (!draft.activeFrom) errors.activeFrom = "Informe a data real de admissão.";
+    if (!draft.sex) errors.sex = "Informe o sexo cadastral.";
+  }
   if (team.some(person => person.id !== draft.id && person.registration.trim() === draft.registration.trim()))
     errors.registration = "Essa matrícula já está cadastrada nesta filial.";
   if (isEscalaPlanningParticipant(draft) && draft.scheduleMode !== "UNTIMED" && draft.scheduleMode !== "MISSING" && !draft.shiftIds.length)

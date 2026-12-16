@@ -24,6 +24,27 @@ beforeEach(() => {
   mocks.update.mockResolvedValue({ count: 1 }); mocks.create.mockResolvedValue({ id: "o" });
 });
 describe("administrative operator persistence and HTTP", () => {
+  it("orders operators by the lowest active canonical branch, then name, without changing grants", async () => {
+    const grant = (branchCode: string, active = true) => ({ branchCode, active, capabilities: ["workspace.read"] });
+    const operator = (id: string, displayName: string, branchGrants: ReturnType<typeof grant>[]) =>
+      ({ id, usernameNormalized: id, displayName, active: true, permissionVersion: 1, branchGrants });
+    const noBranches = operator("absent", "Abel", []);
+    const inactiveGrants = operator("inactive-only", "Zeno", [grant("01", false)]);
+    const shuffled = ["18", "11", "8", "16", "06", "10", "01", "7", "002"].map(code =>
+      operator(`branch-${code}`, `Pessoa ${code}`, [grant(code)]));
+    const multi = operator("multiple", "Alice", [grant("11"), grant("01", false), grant("006")]);
+    const alphaTie = operator("peer", "Bruno", [grant("02")]);
+    mocks.operators.mockResolvedValue([noBranches, inactiveGrants, ...shuffled, multi, alphaTie]);
+    const response = await GET();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.operators.map(({ id }: { id: string }) => id)).toEqual([
+      "branch-01", "peer", "branch-002", "multiple", "branch-06", "branch-7", "branch-8",
+      "branch-10", "branch-11", "branch-16", "branch-18", "absent", "inactive-only",
+    ]);
+    expect(body.operators.find(({ id }: { id: string }) => id === "multiple").branchGrants).toEqual(multi.branchGrants);
+  });
+
   it("creates a normalized operator with explicit grants through a successful HTTP request", async () => {
     mocks.create.mockResolvedValue({ id: "o" });
     mocks.replace.mockImplementation(async ({ data }) => {

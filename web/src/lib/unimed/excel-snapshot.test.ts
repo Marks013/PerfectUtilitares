@@ -5,17 +5,19 @@ const mocks = vi.hoisted(() => ({
   branches: vi.fn(),
   configuration: vi.fn(),
   priceHistory: vi.fn(),
+  loans: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     unimedCompetency: { findMany: mocks.competencies },
     unimedBranch: { findMany: mocks.branches },
+    unimedPayrollLoan: { findMany: mocks.loans },
   },
 }));
 
 vi.mock("@/lib/unimed/configuration", () => ({
-  getUnimedConfiguration: mocks.configuration,
+  getUnimedSnapshotConfiguration: mocks.configuration,
   getUnimedPriceHistory: mocks.priceHistory,
 }));
 
@@ -47,10 +49,11 @@ beforeEach(() => {
       active: true,
     },
   ]);
-  mocks.competencies.mockResolvedValue([
+  const competencies = [
     {
       year: 2026,
       month: 8,
+      id: "competency-1",
       status: "ACTIVE",
       beneficiaries: [
         {
@@ -99,6 +102,7 @@ beforeEach(() => {
       ],
       payrollLoans: [
         {
+          competencyId: "competency-1",
           sourceKey: "loan-1",
           beneficiary: { sourceKey: "beneficiary-1" },
           sourceRow: 2,
@@ -122,7 +126,9 @@ beforeEach(() => {
         },
       ],
     },
-  ]);
+  ];
+  mocks.competencies.mockResolvedValue(competencies);
+  mocks.loans.mockResolvedValue(competencies[0].payrollLoans);
   mocks.priceHistory.mockResolvedValue([
     {
       status: "ACTIVE",
@@ -168,6 +174,30 @@ beforeEach(() => {
 });
 
 describe("Unimed Excel snapshot", () => {
+  it("minimizes newly scoped data and skips payroll-loan queries", async () => {
+    const result = await createUnimedExcelSnapshot("tenant-1", {
+      scope: "CALCULATION",
+      asOf: new Date("2026-12-02T12:00:00Z"),
+      version: "validator-from-revision",
+    });
+    expect(result.snapshotVersion).toBe("validator-from-revision");
+    expect(result.competencies[0]).toMatchObject({
+      beneficiaries: [{
+        registration: "1001", birthDate: "1990-01-02", cpf: null, rg: null, address: null,
+      }],
+      payrollLoans: [],
+    });
+    expect(result.competencies[0].invoiceItems[0].amount).toBe("25.50");
+    expect(mocks.loans).not.toHaveBeenCalled();
+    expect(mocks.competencies).toHaveBeenCalledWith(expect.objectContaining({
+      include: expect.objectContaining({
+        beneficiaries: expect.objectContaining({
+          select: expect.objectContaining({ cpf: false, rg: false, address: false }),
+        }),
+      }),
+    }));
+  });
+
   it("serializes tenant data deterministically without persistence metadata", async () => {
     const first = await createUnimedExcelSnapshot("tenant-1");
     const second = await createUnimedExcelSnapshot("tenant-1");

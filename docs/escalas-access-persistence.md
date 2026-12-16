@@ -1,5 +1,7 @@
 # Persistência candidata para os acessos de Escalas
 
+> Registro histórico do protótipo. A cadeia vigente está em `web/prisma/migrations`; não use o SQL candidato desta página como migração operacional. Consulte o [procedimento de release](operations/RELEASE_AND_RECOVERY.md).
+
 13/11/2026. Base `c10602c246f3ec7a5f4bf64ae805cddf3cb960ce`, branch isolada `codex/escalas-permissoes-isoladas`. A avaliação independente liberou este corte offline porque as reservas atuais do Central não incluem Prisma. A integração de sessões, serviços, rotas e relatórios continua aguardando a base integrada.
 
 ## Estado da entrega

@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findUnique: vi.fn(),
   update: vi.fn(),
-  removePdfJobFiles: vi.fn(),
   deleteAccount: vi.fn(),
 }));
 
@@ -56,10 +55,6 @@ vi.mock("@/lib/prisma", () => ({
   prisma: { user: { findUnique: mocks.findUnique } },
 }));
 
-vi.mock("@/lib/pdf/storage", () => ({
-  removePdfJobFiles: mocks.removePdfJobFiles,
-}));
-
 vi.mock("@/lib/users/account-mutations", () => ({
   adminUserSelect: { id: true, email: true },
   updateUserWithAdminInvariant: mocks.update,
@@ -107,15 +102,16 @@ describe("admin user resource behavior", () => {
         role: "OPERATOR",
         status: "ACTIVE",
       },
-      pdfJobIds: ["pdf-job-one", "pdf-job-two"],
     });
-    mocks.removePdfJobFiles.mockResolvedValue(undefined);
   });
 
   it("reads an existing user and rejects invalid or missing ids", async () => {
     const success = await GET(request("GET"), context());
     expect(success.status).toBe(200);
     await expect(success.json()).resolves.toMatchObject({ id: targetId });
+    expect(mocks.findUnique).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { id: targetId },
+    }));
 
     const invalid = await GET(request("GET"), context("short"));
     expect(invalid.status).toBe(400);
@@ -182,11 +178,15 @@ describe("admin user resource behavior", () => {
     ).toBe(400);
   });
 
-  it("deletes a user, cleans every PDF job and maps invariant outcomes", async () => {
+  it("deletes a user and maps invariant outcomes", async () => {
     const success = await DELETE(request("DELETE"), context());
     expect(success.status).toBe(200);
     await expect(success.json()).resolves.toEqual({ id: targetId });
-    expect(mocks.removePdfJobFiles).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteAccount).toHaveBeenCalledExactlyOnceWith({
+      targetUserId: targetId,
+      actorUserId: session.user.id,
+      action: "DELETE",
+    });
 
     const self = await DELETE(request("DELETE"), context(session.user.id));
     expect(self.status).toBe(400);
@@ -205,5 +205,16 @@ describe("admin user resource behavior", () => {
       reason: "LAST_ACTIVE_ADMIN",
     });
     expect((await DELETE(request("DELETE"), context())).status).toBe(400);
+  });
+
+  it("lets an active administrator transfer a user to another company", async () => {
+    const tenantId = "other-company";
+    const response = await PATCH(request("PATCH", { tenantId }), context());
+    expect(response.status).toBe(200);
+    expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+      targetUserId: targetId,
+      actorUserId: session.user.id,
+      data: { tenantId },
+    });
   });
 });

@@ -37,7 +37,7 @@ for (const width of [1280, 390]) {
     let releasePricing: (() => void) | undefined;
     await page.route("**/api/unimed/calculation", async (route) => {
       requests += 1;
-      if (fail) return route.fulfill({ status: 503, json: { error: "Serviço indisponível. Tente calcular novamente." } });
+      if (fail) return route.fulfill({ status: 503, json: { error: "Detalhe interno do teste" } });
       const input = route.request().postDataJSON() as {
         dependentIds: string[];
         manualDependents: Array<{ clientId: string; birthDate: string; inclusionDate?: string }>;
@@ -64,6 +64,10 @@ for (const width of [1280, 390]) {
     await page.goto("/unimed");
     const calculate = page.getByRole("button", { name: /^(Recalcular|Calcular) exclusão$/ });
     const feedback = page.getByRole("alert", { name: "Não foi possível concluir" });
+    const valuesToggle = page.locator("summary").filter({ hasText: /^Valores e dependentes$/ });
+    await expect(page.getByRole("heading", { name: "Cálculo de exclusão" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Cálculo", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByText("Disponível após o cálculo", { exact: true })).toBeVisible();
     await calculate.click();
     await expect(feedback).toBeFocused();
     await expect(feedback).toBeInViewport();
@@ -78,6 +82,8 @@ for (const width of [1280, 390]) {
     await page.getByRole("button", { name: /Titular de teste/ }).click();
     await expect(calculate).toHaveText("Recalcular exclusão");
     const selection = page.getByRole("checkbox", { name: "Incluir Dependente de teste no cálculo" });
+    await expect(selection).toBeHidden();
+    await valuesToggle.click();
     await selection.uncheck();
     const before = requests;
     await calculate.click();
@@ -89,6 +95,8 @@ for (const width of [1280, 390]) {
     expect(requests).toBe(before);
     await calculate.click();
     await expect(feedback).toBeFocused();
+    await valuesToggle.click();
+    await expect(selection).toBeHidden();
     await feedback.getByRole("button", { name: "Marque ao menos um dependente para esta exclusão." }).click();
     await expect(page.getByRole("group", { name: "Dependentes", exact: true })).toBeFocused();
     await expect(selection).toBeInViewport();
@@ -102,6 +110,7 @@ for (const width of [1280, 390]) {
     await expect(feedback).toBeFocused();
     await expect(feedback).toBeInViewport();
     await expect(feedback).toContainText("Serviço indisponível. Tente calcular novamente.");
+    await expect(feedback).not.toContainText("Detalhe interno do teste");
     fail = false;
     await calculate.click();
     await expect(feedback).toHaveCount(0);

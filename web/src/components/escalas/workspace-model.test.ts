@@ -33,7 +33,7 @@ function employee(registration: string): EscalaEmployee {
 }
 
 describe("Escalas workspace model", () => {
-  it("enables the 4h30 work-block preference for new December and January plans, not legacy snapshots", () => {
+  it("enables the work-block balance preference for new December and January plans, not legacy snapshots", () => {
     for (const month of ["2026-12", "2027-01"]) {
       const input = newInput("07", "Hiper", month, 42);
       expect(input.policy.limitContinuousWorkBlocks).toBe(true);
@@ -116,6 +116,30 @@ describe("Escalas workspace model", () => {
     expect(hasOutdatedResults({ ...previous, defaultWeeklyHours: 44, employees: [{ ...previous.employees[0], weeklyHours: 44 }] }, validation)).toBe(false);
     expect(hasOutdatedResults(input, null)).toBe(false);
   });
+
+  it("keeps the saved roster and coverage review current when only estimates change", () => {
+    const input = newInput("06", "Sintética", "2026-12", 42);
+    const minimum = { id: "minimum", date: "2026-12-15", sector: "Loja", start: 480, end: 600, minimum: 1, estimated: false };
+    const estimate = { ...minimum, id: "estimate", start: 600, end: 720, estimated: true };
+    input.policy.coverageReview = "CONFIRMED";
+    input.demands = [minimum, estimate];
+    input.coverageBasis = "coverage-v2:old";
+    input.assignments = [{ employeeId: "person", date: "2026-12-15", kind: "OFF" }];
+    const refreshed = { ...input, demands: [{ ...estimate, id: "updated", minimum: 2 }, { ...minimum }], coverageBasis: "coverage-v3:new" };
+    for (const next of [refreshed, { ...refreshed, demands: [minimum], coverageBasis: undefined }]) {
+      expect(scenarioDefinitionChanged(input, next)).toBe(false);
+      expect(coverageDefinitionChanged(input, next)).toBe(false);
+      expect(next.policy.coverageReview).toBe("CONFIRMED");
+    }
+
+    for (const demands of [[{ ...minimum, minimum: 2 }, estimate], [estimate],
+      [minimum, { ...estimate, estimated: false }], [{ ...minimum, estimated: true }, estimate]]) {
+      const next = { ...input, demands };
+      expect(scenarioDefinitionChanged(input, next)).toBe(true);
+      expect(coverageDefinitionChanged(input, next)).toBe(true);
+    }
+  });
+
   it.each([
     [40, 480],
     [42, 504],
@@ -137,14 +161,14 @@ describe("Escalas workspace model", () => {
     expect(escalaInputSchema.safeParse(input).success).toBe(true);
   });
 
-  it("aligns normal months and clips the December 2026 transition", () => {
+  it("uses civil month dates, including December 2026", () => {
     expect(monthPeriod("2026-10")).toEqual({
-      startDate: "2026-09-27",
+      startDate: "2026-10-01",
       endDate: "2026-10-31",
     });
     expect(monthPeriod("2026-08")).toEqual({
-      startDate: "2026-07-26",
-      endDate: "2026-09-05",
+      startDate: "2026-08-01",
+      endDate: "2026-08-31",
     });
     expect(datesBetween("2026-07-26", "2026-09-05")).toHaveLength(42);
     const input = newInput("06", "Loja sintética", "2026-12", 42);
@@ -160,12 +184,15 @@ describe("Escalas workspace model", () => {
     expect(addDate("2024-03-01", -1)).toBe("2024-02-29");
   });
 
-  it.each(["", "2026-13", "2026-00", "26-10", "1999-12", "2000-01", "2099-12", "2100-01"])(
+  it.each(["", "2026-13", "2026-00", "26-10", "1999-12", "2100-01"])(
     "rejects an invalid month: %s",
     (month) => {
       expect(() => monthPeriod(month)).toThrow();
     },
   );
+  it.each(["2000-01", "2099-12"])("allows an edge month of the supported period: %s", month => {
+    expect(monthPeriod(month)).toEqual({ startDate: `${month}-01`, endDate: `${month}-31` });
+  });
 
   it("preserves exact minute displays and explicit next-day offsets", () => {
     expect(clock(504)).toBe("08:24");

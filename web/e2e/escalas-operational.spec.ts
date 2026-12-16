@@ -2,9 +2,9 @@ import { expect, test } from "./fixtures";
 import { unzipSync, strFromU8 } from "fflate";
 import { newEmployee, newInput } from "../src/components/escalas/workspace-model";
 import type { EscalaWorkspace } from "../src/lib/escalas/types";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { loginAsAdmin } from "./admin-session";
-import { openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
+import { discardOpeningPreview, openEscalasArea, revealEscalasControl, selectEscalasWorkspace } from "./escalas-selection";
 
 async function openWorkspace(page: Page, workspace: EscalaWorkspace) {
   await page.goto("/escala");
@@ -32,51 +32,106 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
   const response = await page.request.post("/api/escalas", {headers:{origin},data:{action:"CREATE",input}});
   expect(response.status()).toBe(201);
   let workspace: EscalaWorkspace = await response.json();
+  const endpoint = "**/api/escalas";
+  const revisionId = workspace.id;
+  let releasePreview = () => {};
+  const conferenceOpened = new Promise<void>((resolve) => { releasePreview = resolve; });
+  const holdPreview = async (route: Route) => {
+    const request = route.request();
+    const body = request.method() === "POST" ? request.postDataJSON() : null;
+    if (body?.action === "GENERATE" && body.id === revisionId) await conferenceOpened;
+    await route.continue();
+  };
+  await page.route(endpoint, holdPreview);
   try {
     await openWorkspace(page, workspace);
+    await openEscalasArea(page, "roster");
     const grade = page.locator('[aria-label="Grade mensal da equipe, com rolagem horizontal e vertical"]');
     await expect(grade).toBeVisible();
     await expect(grade).not.toContainText("Pessoa fora da proposta");
     await expect(grade).toContainText("09:36-14:00 / 16:00-20:00");
+    await openEscalasArea(page, "review");
+    releasePreview();
+    await expect(page.getByRole("region", { name: "Prévia automática do planejamento", exact: true })).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("#escala-area-review")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Conferência da escala", exact: true })).toBeVisible();
+    await discardOpeningPreview(page);
+    await page.unroute(endpoint, holdPreview);
+    await openEscalasArea(page, "files");
+    await expect(page.locator("#escala-area-files")).toBeVisible();
     await openEscalasArea(page, "coverage");
-    await page.getByLabel("Data da cobertura",{exact:true}).selectOption("2026-11-02");
-    await page.getByLabel("Setor no gráfico",{exact:true}).selectOption("Reposição");
-    await expect(page.getByRole("img",{name:/Presença por horário/})).toBeVisible();
+    const coverage = page.getByRole("region", { name: "Colaboradores por horário", exact: true });
+    await coverage.getByLabel("Data da cobertura", { exact: true }).selectOption("2026-11-02");
+    await coverage.getByLabel("Setor no gráfico", { exact: true }).selectOption("Reposição");
+    await expect(coverage.getByRole("img", { name: /Presença por horário/ })).toBeVisible();
     // Independent clock arithmetic: these expected identities are not calculated by the product helper.
     const expectedPresence: [number, string[]][] = [[576,["p0"]],[580,["p0","p1"]],[616,["p0","p1","p2"]],[810,["p0","p2"]],[840,["p2"]],[900,[]],[930,["p1"]],[960,["p0","p1"]],[990,["p0","p1","p2"]],[1200,["p1","p2"]],[1204,["p2"]]];
     for(const [minute, ids] of expectedPresence) {
-      await page.getByLabel("Faixa de horário e colaboradores",{exact:true}).selectOption(String(minute));
+      await coverage.getByLabel("Faixa de horário e colaboradores", { exact: true }).selectOption(String(minute));
       const expected = workspace.input.employees.filter(person => ids.includes(person.id));
-      await expect(page.getByRole("heading",{name:new RegExp(": " + expected.length + " trabalhando$")})).toBeVisible();
-      const live = page.locator('[aria-live="polite"][aria-atomic="true"]').filter({has:page.getByRole("heading",{name:new RegExp(": " + expected.length + " trabalhando$")})});
-      for(const person of expected) await expect(live).toContainText(person.name);
-      await expect(live).not.toContainText("Pessoa fora da proposta");
-      await expect(live).not.toContainText("Horário não informado");
+      const status = coverage.getByRole("status").filter({ hasText: new RegExp(`: ${expected.length} trabalhando$`) });
+      await expect(status).toBeVisible();
+      await expect(status).toHaveAttribute("aria-atomic", "true");
+      const people = coverage.getByRole("listitem");
+      await expect(people).toHaveCount(expected.length);
+      for (const person of expected) {
+        await expect(people.filter({ hasText: person.name })).toBeVisible();
+      }
+      await expect(people.filter({ hasText: "Pessoa fora da proposta" })).toHaveCount(0);
+      await expect(people.filter({ hasText: "Horário não informado" })).toHaveCount(0);
     }
     for(const width of [375,768,1280]) {await page.setViewportSize({width,height:900});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
-    await openEscalasArea(page, "roster");
-    for(const mode of ["rest","hours","both"]) {
-      await page.getByLabel("Conteúdo do PDF e XLSX",{exact:true}).selectOption(mode);
-      await expect(page.getByLabel("Visualização da escala",{exact:true})).toHaveValue(mode);
-      if(mode==="hours") await expect(grade).toHaveCount(0); else await expect(grade).toBeVisible();
+    await openEscalasArea(page, "files");
+    const files = page.locator("#escala-area-files");
+    const exportMode = files.getByLabel("Conteúdo do PDF e XLSX", { exact: true });
+    await expect(exportMode).toHaveValue("both");
+    for (const [mode, area] of [["rest", "hours"], ["hours", "roster"], ["both", "hours"]] as const) {
+      await exportMode.selectOption(mode);
+      await openEscalasArea(page, area);
+      const grid = page.getByRole("region", { name: area === "hours" ? "Tabela de horários da filial" : "Grade mensal da filial", exact: true });
+      await expect(grid).toBeVisible();
+      if (area === "hours") {
+        await grid.getByLabel("Dia para consultar horários", { exact: true }).selectOption("2026-11-02");
+        const hours = grid.getByRole("table", { name: /^Horários da escala em 02\/11\/2026\./ });
+        await expect(hours).toBeVisible();
+        const collaborator = hours.getByRole("row").filter({ has: page.getByRole("rowheader", { name: /^100 - Pessoa 0/ }) });
+        await expect(collaborator.getByRole("cell", { name: "09:36-14:00 / 16:00-20:00", exact: true })).toBeVisible();
+      } else await expect(grade).toBeVisible();
+      await expect(grid.getByLabel("Visualização da escala", { exact: true })).toHaveCount(0);
+      const order = grid.getByLabel("Ordenar por", { exact: true });
+      if (mode === "rest") {
+        await expect(order).toHaveValue("schedule");
+        await order.selectOption({ label: "Setor, nome" });
+      }
+      await expect(order).toHaveValue("name");
+      await openEscalasArea(page, "files");
+      await expect(exportMode).toHaveValue(mode);
       for(const format of ["pdf","xlsx"]) {
-        const exporting=page.waitForResponse(r=>r.url().includes("/api/escalas/export") && r.url().includes("format="+format));
-        await page.getByRole("button",{name:"Gerar "+format.toUpperCase(),exact:true}).click();
-        await expect(page.getByRole("link",{name:"Baixar "+format.toUpperCase(),exact:true})).toBeVisible();
+        const exporting = page.waitForResponse(r => {
+          const url = new URL(r.url());
+          return url.pathname === "/api/escalas/export" && url.searchParams.get("format") === format;
+        });
+        await files.getByRole("button",{name:"Gerar "+format.toUpperCase(),exact:true}).click();
+        const link = files.getByRole("link", { name: "Baixar " + format.toUpperCase(), exact: true });
+        await expect(link).toBeVisible();
         const downloading=page.waitForEvent("download");
-        await page.getByRole("link",{name:"Baixar "+format.toUpperCase(),exact:true}).click();
+        await link.click();
         const exported=await exporting;expect(exported.status()).toBe(200);expect(new URL(exported.url()).searchParams.get("mode")).toBe(mode);
+        expect(new URL(exported.url()).searchParams.get("order")).toBe("name");
+        expect(exported.headers()["content-type"]).toBe(format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         const download=await downloading;expect(await download.failure()).toBeNull();
         const stream=await download.createReadStream();if(!stream)throw Error("Missing report stream");
         const chunks:Buffer[]=[];for await(const chunk of stream)chunks.push(Buffer.from(chunk));const bytes=Buffer.concat(chunks);
         expect(bytes.length).toBeGreaterThan(1000);
-        if(format==="xlsx") {const files=unzipSync(bytes),book=strFromU8(files["xl/workbook.xml"]);expect(book.includes('name="Escala"')).toBe(mode!=="hours");expect(book.includes('name="Horarios"')).toBe(mode!=="rest");expect(book).toContain('name="Excluidos"');}
+        if(format==="xlsx") {const archive=unzipSync(bytes),book=strFromU8(archive["xl/workbook.xml"]);expect(book.includes('name="Escala"')).toBe(mode!=="hours");expect(book.includes('name="Horarios"')).toBe(mode==="hours");expect(book).toContain('name="Excluidos"');}
         else expect(bytes.subarray(0,4).toString()).toBe("%PDF");
         await download.delete();
       }
     }
     expect((await page.request.get("/api/escalas?id="+workspace.id).then(r=>r.json())).input).toEqual(workspace.input);
   } finally {
+    releasePreview();
+    await page.unroute(endpoint, holdPreview);
     workspace=await page.request.get("/api/escalas?id="+workspace.id).then(r=>r.json());
     expect((await page.request.delete("/api/escalas",{headers:{origin},data:{workspaceId:workspace.id,expectedRevision:workspace.revision}})).status()).toBe(200);
   }
@@ -98,6 +153,7 @@ test("short-journey pause flexibility requires an explicit scenario choice, surv
     await pauseShortcut.click();
     const toggle=page.getByRole("checkbox",{name:"Simular jornada de mais de 4h até 6h sem pausa de 15 minutos",exact:true});
     await expect(toggle).toBeVisible();
+    await expect(toggle).toBeEnabled({ timeout: 60_000 });
     await expect(toggle).not.toBeChecked();
     const saving=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/escalas")&&r.request().postDataJSON()?.action==="SAVE");
     await toggle.check();

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
     unimedInvoiceItem: { findMany: vi.fn() },
     unimedPayrollLoan: { findMany: vi.fn() },
     unimedPlanPriceVersion: { findMany: vi.fn() },
+    unimedBillingSetting: { findFirst: vi.fn() },
   };
   return { tx, transaction: vi.fn() };
 });
@@ -35,9 +36,29 @@ beforeEach(() => {
   mocks.tx.unimedInvoiceItem.findMany.mockResolvedValue([]);
   mocks.tx.unimedPayrollLoan.findMany.mockResolvedValue([]);
   mocks.tx.unimedPlanPriceVersion.findMany.mockResolvedValue([]);
+  mocks.tx.unimedBillingSetting.findFirst.mockResolvedValue(null);
 });
 
 describe("Férias: leitura consistente e isolada", () => {
+  it("keeps the historical pricing bracket and report fingerprint after a later bracket edit", async () => {
+    const price = {
+      id: "price-a", planCode: "1013", companyAmount: 120, employeeAmount: 40,
+      validFrom: new Date("2026-09-01"), validTo: new Date("2026-09-30"),
+      ageBracket: { code: "A", minAge: 0, maxAge: 39 },
+    };
+    mocks.tx.unimedPlanPriceVersion.findMany.mockResolvedValue([price]);
+    mocks.tx.unimedBillingSetting.findFirst.mockResolvedValue({
+      ageBracketSnapshot: [{ ...price.ageBracket, label: "A", sortOrder: 1 }],
+    });
+    const before = await readFeriasSnapshot("tenant-a", "2026-09");
+    mocks.tx.unimedPlanPriceVersion.findMany.mockResolvedValue([
+      { ...price, ageBracket: { ...price.ageBracket, maxAge: 49 } },
+    ]);
+    const after = await readFeriasSnapshot("tenant-a", "2026-09");
+    expect(after.prices).toEqual(before.prices);
+    expect(after.prices[0]?.ageBracket.maxAge).toBe(39);
+    expect(after.revision).toBe(before.revision);
+  });
   it("scopes branch identity evidence to the tenant and fingerprints changes", async () => {
     mocks.tx.unimedBranch.findMany.mockResolvedValue([{ code: "MATRIZ", cnpj: "76361807000898" }]);
     const first = await readFeriasSnapshot("tenant-a", "2026-09");

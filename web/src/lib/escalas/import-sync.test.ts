@@ -8,11 +8,15 @@ import { reopenEscalaPublication } from "./reopen-publication";
 import { buildEscalaApprovedPolicy } from "./approved-policy";
 import type { ImportSyncCommand, ImportSyncPreview, ImportSyncPreviewCommand } from "./import-sync-contracts";
 const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), workspace: vi.fn(), update: vi.fn(), revision: vi.fn(), audit: vi.fn(), importSeed: vi.fn(), policy: vi.fn(), guard: vi.fn(), revisionRead: vi.fn(), approval: vi.fn() }));
+// These scenarios seed only w1, so queries for neighboring workspaces are empty.
+const workspaceDb = vi.hoisted(() => ({ findFirst: mocks.workspace, updateMany: mocks.update, findMany: async () => [] }));
 const legacy = vi.hoisted(() => ({ escalaWorkforce: { findUnique: async () => null } }));
+const catalogs = vi.hoisted(() => ({ escalaPayrollShiftReference: { findMany: vi.fn() }, globalShiftCatalogEntry: { findMany: vi.fn() } }));
+const acquire = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: {
-  ...legacy,
+  ...legacy, ...catalogs,
   user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy },
-  escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
+  escalaWorkspace: workspaceDb, escalaRevision: { findUnique: mocks.revisionRead, create: mocks.revision },
   auditLog: { create: mocks.audit }, $transaction: mocks.transaction,
   escalaBranchPolicyVersion: { findFirst: mocks.approval },
 } }));
@@ -20,18 +24,21 @@ vi.mock("./access.server", () => ({ requireEscalaAccess: mocks.guard }));
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/api/security", async original => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: async () => null }));
 const actor: EscalaActor = { tenantId: "tenant", userId: "admin", admin: true, accountSecurityVersion: 0 };
-const header = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos";
-const employeeRow = (registration: string, name = "Pessoa", hours = "") => `${registration};${name};Loja;Operador;${hours};08:00-12:00 / 13:00-17:24;2020-01-01;`;
-const file = (text = [header, employeeRow("0002"), employeeRow("0003")].join("\n")) => ({ buffer: Buffer.from(text), extension: "csv" as const });
+const header = "Matricula;Nome;Setor;Cargo;CargaSemanal;Horarios;Admissao;RegraDomingos;Sexo";
+const employeeRow = (registration: string, name = "Pessoa", hours = "", sex: "" | "M" | "F" = "") =>
+  `${registration};${name};Loja;Operador;${hours};08:00-12:00 / 13:00-17:24;2020-01-01;;${sex}`;
+const newEmployeeRow = (registration: string, name = "Pessoa", sex: "M" | "F" = "M") => employeeRow(registration, name, "", sex);
+const file = (text = [header, employeeRow("0002"), newEmployeeRow("0003")].join("\n")) => ({ buffer: Buffer.from(text), extension: "csv" as const });
 const command = (purpose: "EMPLOYEES" | "ABSENCES" = "EMPLOYEES"): ImportSyncPreviewCommand => ({ action: "PREVIEW_REPLACE", purpose, workspaceId: "w1", expectedRevision: 1, startDate: purpose === "EMPLOYEES" ? "2026-11-30" : "2026-12-01", endDate: purpose === "EMPLOYEES" ? "2027-01-03" : "2026-12-31", completeScopeConfirmed: true });
 const absenceFile = (registration = "0002", start = "03/12/2026", end = "03/12/2026", extra = "") => file([
   "Período,01/12/2026,a,31/12/2026", "Empresa,Tipo,Cadastro,Nome,Função,Admissão,Afastamento,CID,Situação,Término,Dias",
   ["1", "1", registration, "PRIVATE-NAME", "PRIVATE-ROLE", "01/01/2020", start, "PRIVATE-CID", "PRIVATE-MEDICAL", "2", "Afastamento", end, "999"].join(","), extra,
 ].filter(Boolean).join("\n"));
-function fpreSection(company: string, page: number, registration: string, withContext = true) {
+function fpreSection(company: string, page: number, registration: string, withContext = true,
+  [firstIn, firstOut, secondIn, secondOut]: readonly [string, string, string, string] = ["08:00", "12:00", "13:00", "17:24"]) {
   return [[company, "-", "Empresa", "Pág.:", String(page)], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
     ...(withContext ? [["02.01 , FILIAL, Loja"], ["Horário:", "0026", "-", "Diurno"]] : []),
-    [registration, "-", "Pessoa", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:24"], ["Sábado:", "08:00", "-", "12:00", "13:00", "-", "17:24"]];
+    [registration, "-", "Pessoa", "Operador", firstIn, "-", firstOut, secondIn, "-", secondOut], ["Sábado:", firstIn, "-", firstOut, secondIn, "-", secondOut]];
 }
 const fpreFile = (rows: string[][]) => file(rows.map(row => row.map(cell => JSON.stringify(cell)).join(",")).join("\n"));
 function initial(): EscalaInput {
@@ -57,6 +64,11 @@ beforeEach(() => {
   value = initial(); revision = 1; revisions = []; audits = []; fail = null; beforeTransaction = undefined; afterTransaction = undefined; approvalId = null; workspaceStatus = "DRAFT";
   mocks.guard.mockResolvedValue({ ok: true, actor }); mocks.user.mockImplementation(async () => user());
   mocks.policy.mockResolvedValue({ mode: "ADMIN_ONLY", version: 1 });
+  acquire.mockResolvedValue(1);
+  catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([]);
+  catalogs.globalShiftCatalogEntry.findMany.mockImplementation(async ({ where }) => [
+    { code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 },
+  ].filter(row => where.OR.some((marks: Record<string, number>) => Object.entries(marks).every(([key, value]) => row[key as keyof typeof row] === value))));
   mocks.workspace.mockImplementation(async ({ where }) => where.id === "w1" && where.tenantId === "tenant" && (where.revision === undefined || where.revision === revision)
     ? { id: "w1", tenantId: "tenant", revision, status: workspaceStatus, branchCode: "02", branchName: "Filial", startDate: value.startDate, endDate: value.endDate, updatedAt: new Date("2026-11-01") } : null);
   mocks.revisionRead.mockImplementation(async () => ({ input: structuredClone(value), revision, status: workspaceStatus, approvedPolicyVersionId: approvalId, createdAt: new Date("2026-11-01") }));
@@ -66,8 +78,8 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async callback => {
     beforeTransaction?.();
     const snapshot = structuredClone({ value, revision, revisions, audits, workspaceStatus });
-    const tx = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkspace: { findFirst: mocks.workspace, updateMany: mocks.update }, escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead }, auditLog: { create: mocks.audit }, escalaImportedTeam: { upsert: mocks.importSeed }, escalaBranchPolicyVersion: { findFirst: mocks.approval }, $executeRaw: async () => 1, $queryRaw: async () => [] };
-    try { const result = await callback({ ...tx, ...legacy }); afterTransaction?.(); return result; }
+    const tx = { user: { findFirst: mocks.user }, escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkspace: workspaceDb, escalaRevision: { create: mocks.revision, findUnique: mocks.revisionRead }, auditLog: { create: mocks.audit }, escalaImportedTeam: { upsert: mocks.importSeed }, escalaBranchPolicyVersion: { findFirst: mocks.approval }, $executeRaw: acquire, $queryRaw: async () => [] };
+    try { const result = await callback({ ...tx, ...legacy, ...catalogs }); afterTransaction?.(); return result; }
     catch (error) { ({ value, revision, revisions, audits, workspaceStatus } = snapshot); throw error; }
   });
 });
@@ -81,6 +93,55 @@ async function http(settings: ImportSyncCommand | Record<string, unknown>, sourc
   return POST(new Request("http://localhost/api/escalas/import", { method: "POST", headers: { origin: "http://localhost" }, body }));
 }
 describe("administrative replacement with real service and authorization", () => {
+  it("blocks one missing official code per clock and keeps the existing roster unchanged", async () => {
+    value = december();
+    value.assignments = [{ employeeId: "e2", date: "2026-12-01", kind: "OFF", locked: true }];
+    const before = structuredClone(value), settings = decemberCommand();
+    const marks = ["07:00", "13:00", "00:00", "00:00"] as const;
+    const source = fpreFile([...fpreSection("1", 1, "0001", true, marks), ...fpreSection("1", 2, "0002", false, marks)]);
+    const reviewed = await http(settings, source);
+    expect(reviewed.status).toBe(200);
+    const { preview } = await reviewed.json() as { preview: ImportSyncPreview };
+    expect(preview).toMatchObject({ canApply: false, blockers: [{ code: "SOURCE_JOURNEY_CODE", message: expect.stringContaining("07:00") }] });
+    const denied = await http({ ...settings, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
+    expect(denied.status).toBe(422);
+    expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_IMPORT_BLOCKED" } });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(acquire).not.toHaveBeenCalled();
+    expect(value).toEqual(before);
+    expect(revisions).toEqual([]);
+    expect(mocks.importSeed).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the approved official code under the catalog lock and rejects a changed code before writing", async () => {
+    value = december();
+    value.assignments = [{ employeeId: "e2", date: "2026-12-01", kind: "OFF", locked: true }];
+    const before = structuredClone(value), settings = decemberCommand();
+    const marks = ["07:00", "13:00", "00:00", "00:00"] as const;
+    const source = fpreFile([...fpreSection("1", 1, "0001", true, marks), ...fpreSection("1", 2, "0002", false, marks)]);
+    catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 993, markings: marks.join(" ") }]);
+    const preview = await previewAdminImport(actor, settings, source);
+    expect(preview).toMatchObject({ canApply: true, blockers: [] });
+    expect(acquire).not.toHaveBeenCalled();
+    beforeTransaction = () => catalogs.escalaPayrollShiftReference.findMany.mockImplementation(async () => {
+      expect(acquire.mock.calls.slice(0, 2).map(([, key]) => key)).toEqual(["escala-access:tenant", "escalas-shift-catalog:global"]);
+      return [{ code: 994, markings: marks.join(" ") }];
+    });
+    await expect(apply(settings, source, preview)).rejects.toMatchObject({ code: "ESCALA_IMPORT_STALE_IMPACT" });
+    expect(value).toEqual(before);
+    expect(revisions).toEqual([]);
+    expect(audits).toEqual([]);
+    expect(mocks.importSeed).not.toHaveBeenCalled();
+
+    beforeTransaction = undefined;
+    catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 994, markings: marks.join(" ") }]);
+    const result = await apply(settings, source);
+    expect(result.workspace.input.assignments).toEqual(before.assignments);
+    expect(result.workspace.input.employees[0].sourceSchedule).toMatchObject({ code: "0026", weekday: "07:00-13:00 / 00:00-00:00" });
+    expect(value.employees.every(person => !person.manualShiftOverrides)).toBe(true);
+    expect(revisions).toHaveLength(1);
+    expect(mocks.importSeed).toHaveBeenCalledOnce();
+  });
   it("requests a missing FPRE136 identity by physical line, rechecks it on APPLY, and never rewrites an identical file", async () => {
     value = december();
     const settings = decemberCommand();
@@ -93,18 +154,30 @@ describe("administrative replacement with real service and authorization", () =>
     expect(preview.blockers).toEqual([expect.objectContaining({ code: "SOURCE_IDENTITY", line: 12 })]);
     expect(preview.canApply).toBe(false);
     const correction = { ...settings, registrationCorrections: [{ line: 12, registration: "0003" }] };
-    const reviewedResponse = await http(correction, source);
+    const withoutDetails = await previewAdminImport(actor, correction, source);
+    expect(withoutDetails.canApply).toBe(false);
+    expect(withoutDetails.blockers).toContainEqual(expect.objectContaining({ code: "EMPLOYEE_DETAILS" }));
+    expect(withoutDetails.missingEmployeeDetails).toEqual([
+      { registration: "0003", name: "Pessoa", needsSex: true, needsAdmission: true },
+    ]);
+    await expect(apply(correction, source, withoutDetails)).rejects.toMatchObject({ code: "ESCALA_IMPORT_BLOCKED" });
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    const employeeDetails = [{ registration: "0003", sex: "M" as const, activeFrom: "2026-11-18" }];
+    const completed = { ...correction, employeeDetails };
+    const reviewedResponse = await http(completed, source);
     expect(reviewedResponse.status).toBe(200);
     const { preview: reviewed }: { preview: ImportSyncPreview } = await reviewedResponse.json();
     expect(reviewed.canApply).toBe(true);
     expect(reviewed.missingRegistrations).toEqual([expect.objectContaining({ line: 12, resolved: true })]);
     expect(reviewed.impact.people.removed.map(person => person.registration)).toEqual(["0001"]);
     expect(reviewed.impact.people.added.map(person => person.registration)).toEqual(["0003"]);
-    const approval = { ...correction, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: reviewed.expectedImpactHash };
+    const approval = { ...completed, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: reviewed.expectedImpactHash };
     expect((await http({ ...approval, registrationCorrections: [{ line: 12, registration: "0004" }] }, source)).status).toBe(409);
     expect(mocks.transaction).not.toHaveBeenCalled();
     expect((await http(approval, source)).status).toBe(200);
     expect(value.employees.map(person => person.registration).sort()).toEqual(["0002", "0003"]);
+    expect(value.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "M", activeFrom: "2026-11-18" });
+    expect(value.employees.find(person => person.registration === "0002")?.sex).toBeUndefined();
     expect(revision).toBe(2);
     expect(audits).toHaveLength(1);
     expect(mocks.importSeed).toHaveBeenCalledTimes(1);
@@ -113,7 +186,7 @@ describe("administrative replacement with real service and authorization", () =>
     const repeatedReview = await previewAdminImport(actor, repeated, source);
     expect(repeatedReview).toMatchObject({ canApply: false, blockers: [], effect: { noChanges: true, approvalInvalidated: false },
       counts: { updatedPeople: 0, addedPeople: 0, removedPeople: 0, unchangedPeople: 2, assignmentChanges: 0 } });
-    const noChanges = await http({ ...approval, expectedRevision: revision, expectedImpactHash: repeatedReview.expectedImpactHash }, source);
+    const noChanges = await http({ ...repeated, action: "APPLY_REPLACE", confirm: true, expectedImpactHash: repeatedReview.expectedImpactHash }, source);
     expect(noChanges.status).toBe(422);
     expect(await noChanges.json()).toMatchObject({ error: { code: "ESCALA_IMPORT_NO_CHANGES" } });
     expect(value).toEqual(saved);
@@ -125,7 +198,7 @@ describe("administrative replacement with real service and authorization", () =>
   it("fills a blank template matrícula but protects a filled row, duplicates and an existing matrícula with another name", async () => {
     value = december();
     const settings = decemberCommand();
-    const source = file([header, employeeRow("0002"), employeeRow("", "Pessoa Nova")].join("\r\n"));
+    const source = file([header, employeeRow("0002"), newEmployeeRow("", "Pessoa Nova", "F")].join("\r\n"));
     for (const [line, registration, code] of [[2, "0005", "SOURCE_IDENTITY"], [3, "0002", "SOURCE_PARTIAL"], [3, "0001", "SOURCE_IDENTITY"]] as const) {
       const reviewed = await previewAdminImport(actor, { ...settings, registrationCorrections: [{ line, registration }] }, source);
       expect(reviewed.canApply).toBe(false);
@@ -166,7 +239,7 @@ describe("administrative replacement with real service and authorization", () =>
   });
   it.each([["0002", "1"], ["0008", "8"]])("requires the complete official number when a shorter numeric correction would duplicate a binding", async (existingRow, incomplete) => {
     value = december();
-    const source = file([header, employeeRow(existingRow), employeeRow("")].join("\n"));
+    const source = file([header, existingRow === "0002" ? employeeRow(existingRow) : newEmployeeRow(existingRow), employeeRow("")].join("\n"));
     const settings = { ...decemberCommand(), registrationCorrections: [{ line: 3, registration: incomplete }] };
     const reviewed = await previewAdminImport(actor, settings, source);
     expect(reviewed.canApply).toBe(false);
@@ -372,22 +445,24 @@ describe("administrative replacement with real service and authorization", () =>
     ];
     const original = structuredClone(value);
     const source = fpreFile([...fpreSection("1", 1, "0002"), ...fpreSection("1", 2, "0003", false), ...fpreSection("1", 3, "0004", false)]);
-    const settings = decemberCommand();
+    const settings = { ...decemberCommand(), employeeDetails: [
+      { registration: "0003", sex: "M" as const, activeFrom: "2026-11-18" },
+      { registration: "0004", sex: "F" as const, activeFrom: "2026-11-29" },
+    ] };
     const response = await http(settings, source);
     expect(response.status).toBe(200);
     const { preview } = await response.json() as { preview: ImportSyncPreview };
     expect(preview.canApply).toBe(true);
     expect(preview.impact.people.removed.map(person => person.registration)).toEqual(["0001"]);
     expect(preview.counts).toMatchObject({ removedPeople: 1, removedAbsenceDays: 1 });
-    expect(preview.warnings.filter(warning => warning.code === "UNKNOWN_BINDING")).toEqual([
-      { code: "UNKNOWN_BINDING", message: expect.stringContaining("Vínculos sem data no cadastro: 2") },
-    ]);
+    expect(preview.warnings.filter(warning => warning.code === "UNKNOWN_BINDING")).toEqual([]);
     const committed = await http({ ...settings, action: "APPLY_REPLACE", completeScopeConfirmed: true, confirm: true, expectedImpactHash: preview.expectedImpactHash }, source);
     expect(committed.status).toBe(200);
     expect(revision).toBe(2);
     expect(value.assignments).toEqual(original.assignments.filter(day => day.employeeId === "e2"));
     expect(value.employees.find(person => person.id === "e2")?.activeFrom).toBe("2020-01-01");
-    expect(value.employees.find(person => person.registration === "0003")?.activeFrom).toBe("");
+    expect(value.employees.find(person => person.registration === "0003")).toMatchObject({ sex: "M", activeFrom: "2026-11-18" });
+    expect(value.employees.find(person => person.registration === "0004")).toMatchObject({ sex: "F", activeFrom: "2026-11-29" });
     expect(value.policy.closedDates).toEqual(original.policy.closedDates);
     expect(audits).toHaveLength(1);
     expect(value.needsRegeneration).toBe(true);
@@ -412,7 +487,8 @@ describe("administrative replacement with real service and authorization", () =>
     value.assignments = [{ employeeId: "e2", date: "2026-12-01", kind: "WORK", shiftId: "day" }];
     const previous = structuredClone(value.assignments);
     const rows = fpreSection("1", 1, "0002");
-    rows[5][9] = "16:00";
+    rows[5][9] = "16:20";
+    catalogs.escalaPayrollShiftReference.findMany.mockResolvedValue([{ code: 26, markings: "08:00 12:00 13:00 16:20" }]);
     const result = await apply(decemberCommand(), fpreFile(rows));
     expect(result.summary.impact.references).toHaveLength(1);
     expect(result.workspace.input.assignments).toEqual(previous);
@@ -601,7 +677,7 @@ describe("administrative replacement with real service and authorization", () =>
   });
   it("preserves proven outside bindings and distinguishes zero-prefixed textual employee registrations", async () => {
     value.employees.push({ ...value.employees[0], id: "outside", registration: "9", activeFrom: "2019-01-01", activeUntil: "2020-12-31", history: [] });
-    const source = file([header, employeeRow("0002"), employeeRow("2"), employeeRow("A7")].join("\n"));
+    const source = file([header, employeeRow("0002"), newEmployeeRow("2"), newEmployeeRow("A7", "Pessoa", "F")].join("\n"));
     const first = await previewAdminImport(actor, command(), source), second = await previewAdminImport(actor, command(), source);
     expect(first.impact.people.added[0].id).toBe(second.impact.people.added[0].id);
     await apply(command(), source, first);
@@ -611,7 +687,7 @@ describe("administrative replacement with real service and authorization", () =>
     const [kept, removed] = value.employees;
     kept.name = "Edição manual";
     value.employees = [kept, { ...removed, id: "manual-person", registration: "0999", history: [] }];
-    const source = file([header, employeeRow(kept.registration, "Nome do arquivo"), employeeRow(removed.registration)].join("\n"));
+    const source = file([header, employeeRow(kept.registration, "Nome do arquivo"), newEmployeeRow(removed.registration)].join("\n"));
 
     const result = await apply(command(), source);
     expect(result.workspace.input.employees).toEqual(expect.arrayContaining([

@@ -2,24 +2,53 @@
 // PERFECT_PDF_ADAPTIVE_V4_2
 // PERFECT_PDF_FULL32_V2_2
 
+import { PDF_COMPRESSION_PRESETS } from "@/lib/pdf/compression-policy";
 import type { usePdfCompressWorkspaceController } from "./pdf-compress-workspace";
+import type { PdfOutput } from "./pdf-compress-workspace-model";
 
 type Model = ReturnType<typeof usePdfCompressWorkspaceController>;
+const DPI_OPTIONS = [72, 96, 120, 150, 200, 220, 300] as const;
+
+function unchangedResultHint(output: PdfOutput, settings: Model["settings"]): string | null {
+  const compression = output.metadata?.compression;
+  const profile = compression?.analysis;
+  if (!settings || compression?.outcome !== "UNCHANGED" || !profile?.sourceDpi || profile.contentKind === "VECTOR") return null;
+  const method = compression.requested?.method ?? settings.method;
+  const profileUsed = compression.requested?.quality ?? settings.preset;
+  if (method === "LOSSLESS" || (profileUsed === "AUTOMATIC" && !settings.userOverrides.dpi)) return null;
+  const currentLimit = Math.min(profile.sourceDpi, compression.requested?.dpi ?? settings.dpi);
+  const smaller = DPI_OPTIONS.filter((dpi) => dpi < currentLimit).at(-1);
+  if (!smaller) return null;
+  if ((profileUsed === "BALANCED" || profileUsed === "PRINT") && currentLimit > PDF_COMPRESSION_PRESETS.SCREEN.dpi) {
+    return "Se precisar reduzir mais, experimente o perfil Compacto e confira a legibilidade.";
+  }
+  return `Se precisar reduzir mais, tente ${smaller} DPI nas opções avançadas e confira a legibilidade.`;
+}
 
 export function PdfCompressWorkspaceView({ model }: { model: Model }) {
   const { Archive, ArrowLeft, ChevronDown, COLOR_OPTIONS, Check, Download, FileSearch, FileText, Gauge, Link, Loader2, METHOD_OPTIONS, Minimize2, Palette, Printer, QUALITY_OPTIONS, ScanLine, ShieldCheck, SlidersHorizontal, Sparkles, Upload, X, analyses, analysisProgress, analysisSummary, analyzing, applyDocumentRecommendation, applyPreset, busy, error, files, formatBytes, getColorModeLabel, getContentKindLabel, getDetectedDpiLabel, getFileKey, getInputProps, getRootProps, inputBytes, isDragActive, jobId, outputBytes, outputs, processFiles, removeFile, savedPercent, setError, setWarning, settings, updateSettings, warning, work } = model;
   const presetLabel = analyzing
     ? "Analisando"
-    : settings?.preset === "SOURCE"
+    : settings?.preset === "AUTOMATIC"
       ? "Automático"
       : settings?.preset
         ? QUALITY_OPTIONS.find((option) => option.value === settings.preset)?.label
         : settings
           ? "Personalizado"
-          : "Aguardando PDF";
+          : "Análise indisponível";
   const PresetStatusIcon = settings?.preset === null ? SlidersHorizontal : Sparkles;
+  const analysesByFile = new Map(analyses.map((analysis) => [analysis.fileKey, analysis]));
+  const resultCounts = outputs.reduce((counts, output) => {
+    const compression = output.metadata?.compression;
+    if (compression?.outcome === "COMPRESSED") counts.compressed++;
+    if (compression?.outcome === "UNCHANGED") counts.unchanged++;
+    if (Number(compression?.sourceSizeBytes) > 0) counts.knownSourceSize++;
+    return counts;
+  }, { compressed: 0, unchanged: 0, knownSourceSize: 0 });
+  const partialResult = work.phase === "PARTIAL";
+  const batchResult = partialResult || outputs.length > 1;
   return (
-<div className="pdf-workspace">
+    <div className="pdf-workspace pdf-compression-workspace">
       <header className="pdf-workspace__header">
         <div className="pdf-workspace__title">
           <Link href="/pdf" className="pdf-icon-button" title="Voltar">
@@ -33,7 +62,21 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
         </div>
       </header>
 
-      <section className="pdf-compress-settings">
+      <div
+        {...getRootProps({
+          className: "pdf-dropzone pdf-dropzone--large",
+          "data-active": isDragActive,
+        })}
+      >
+        <input {...getInputProps({ "aria-label": "Selecionar arquivos PDF" })} />
+        <Upload className="size-6" aria-hidden="true" />
+        <span>
+          Arraste PDFs ou <strong>selecione arquivos</strong>
+        </span>
+        <small>Até 20 arquivos · 100 MB por arquivo · 500 MB no total</small>
+      </div>
+
+      {files.length > 0 && <section className="pdf-compress-settings">
         <div className="pdf-compress-settings__heading">
           <div>
             <strong>Configuração da compactação</strong>
@@ -42,7 +85,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 ? `Analisando ${analysisProgress.completed} de ${analysisProgress.total}`
                 : analyses.length
                   ? "Ajuste inicial calculado conforme o conteúdo enviado."
-                  : "Envie um PDF para detectar suas características."}
+                  : "Confira o arquivo enviado e tente novamente."}
             </small>
           </div>
           <span className="pdf-compress-settings__status">
@@ -51,7 +94,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
           </span>
         </div>
 
-        {analysisSummary ? (
+        {analysisSummary && !analyzing ? (
           <div className="pdf-compression-detected" aria-live="polite">
             <div className="pdf-compression-detected__heading">
               <FileSearch className="size-5" aria-hidden="true" />
@@ -77,8 +120,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 <dt>Resolução estimada</dt>
                 <dd>
                   {analysisSummary.sourceDpi === null
-                    ? "Não se aplica a vetores"
-                    : `${analysisSummary.sourceDpi} DPI`}
+                    ? "Sem resolução de imagem estimada"
+                    : `${analysisSummary.sourceDpi} DPI${files.length > 1 ? " · referência do lote" : ""}`}
                 </dd>
               </div>
             </dl>
@@ -99,26 +142,25 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             <span>
               <strong>Nenhuma configuração aplicada</strong>
               <small>
-                Os controles serão preenchidos somente após a análise do
-                documento.
+                A análise do documento é necessária para ajustar os controles.
               </small>
             </span>
           </div>
         )}
 
-        <fieldset className="pdf-quality-control">
+        {!analyzing && settings && <fieldset className="pdf-quality-control">
           <legend className="sr-only">Perfil de compactação</legend>
           <label
-            data-active={settings?.preset === "SOURCE"}
-            data-disabled={busy || analyzing || !analyses.length}
+            data-active={settings.preset === "AUTOMATIC"}
+            data-disabled={busy || !analyses.length}
           >
             <input
               className="sr-only"
               type="radio"
               name="compression-preset"
-              value="SOURCE"
-              checked={settings?.preset === "SOURCE"}
-              disabled={busy || analyzing || !analyses.length}
+              value="AUTOMATIC"
+              checked={settings.preset === "AUTOMATIC"}
+              disabled={busy || !analyses.length}
               onChange={() => applyDocumentRecommendation(analyses)}
             />
             <span className="pdf-quality-control__title">
@@ -137,16 +179,16 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             return (
               <label
                 key={option.value}
-                data-active={settings?.preset === option.value}
-                data-disabled={busy || analyzing || !files.length}
+                data-active={settings.preset === option.value}
+                data-disabled={busy}
               >
                 <input
                   className="sr-only"
                   type="radio"
                   name="compression-preset"
                   value={option.value}
-                  checked={settings?.preset === option.value}
-                  disabled={busy || analyzing || !files.length}
+                  checked={settings.preset === option.value}
+                  disabled={busy}
                   onChange={() => applyPreset(option.value)}
                 />
                 <span className="pdf-quality-control__title">
@@ -157,7 +199,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               </label>
             );
           })}
-          {settings?.preset === null ? (
+          {settings.preset === null ? (
             <div className="pdf-quality-control__custom" aria-live="polite">
               <span className="pdf-quality-control__title">
                 <SlidersHorizontal className="size-4" aria-hidden="true" />
@@ -166,9 +208,9 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
               <small>Alterações manuais aplicadas</small>
             </div>
           ) : null}
-        </fieldset>
+        </fieldset>}
 
-        {settings ? (
+        {!analyzing && settings ? (
           <>
             <details className="pdf-compression-advanced">
               <summary>
@@ -278,13 +320,16 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     updateSettings({ dpi: Number(event.target.value) })
                   }
                 >
-                  {[72, 96, 120, 150, 200, 220, 300].map((dpi) => (
+                  {DPI_OPTIONS.map((dpi) => (
                     <option key={dpi} value={dpi}>
                       {dpi} DPI
                     </option>
                   ))}
                 </select>
-                <small>Menos DPI reduz mais; 150 DPI mantém boa leitura.</small>
+                <small>{settings.method === "LOSSLESS" ? "O modo sem perdas não altera a resolução."
+                  : settings.preset === "AUTOMATIC" && !settings.userOverrides.dpi
+                    ? "O Automático escolhe por arquivo. Se você alterar este valor, ele vira um alvo comum para as imagens do lote."
+                    : "Um DPI menor pode reduzir o tamanho, mas também a nitidez. Confira textos pequenos e gráficos."}</small>
               </label>
 
               {settings.colorMode === "MONOCHROME" ? (
@@ -352,8 +397,8 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                 {settings.method === "LOSSLESS"
                   ? "Mantém texto pesquisável, elementos gráficos e imagens originais."
                   : settings.method === "AUTO"
-                    ? settings.preset === "SOURCE"
-                      ? "Analisa cada PDF do lote. Mantém texto pesquisável e não força conversão de cor."
+                     ? settings.preset === "AUTOMATIC"
+                       ? "O servidor analisa cada PDF do lote. Só os ajustes avançados que você alterar são comuns a todos."
                       : settings.colorMode === "KEEP_DETECTED"
                       ? `Imagens: alvo de ${settings.dpi} DPI e qualidade JPEG de ${settings.imageQuality}%. Mantém texto pesquisável e não força conversão de cor.`
                       : `Imagens: alvo de ${settings.dpi} DPI. Tratamento solicitado: ${COLOR_OPTIONS.find((option) => option.value === settings.colorMode)?.label}. Mantém texto pesquisável.`
@@ -370,26 +415,12 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
             </div>
           </>
         ) : null}
-      </section>
-
-      <div
-        {...getRootProps({
-          className: "pdf-dropzone pdf-dropzone--large",
-          "data-active": isDragActive,
-        })}
-      >
-        <input {...getInputProps({ "aria-label": "Selecionar arquivos PDF" })} />
-        <Upload className="size-6" aria-hidden="true" />
-        <span>
-          Arraste PDFs ou <strong>selecione arquivos</strong>
-        </span>
-        <small>Até 20 arquivos · 100 MB por arquivo · 500 MB no total</small>
-      </div>
+      </section>}
 
       {warning ? (
         <div className="pdf-alert" role="status">
           {warning}
-          <button type="button" onClick={() => setWarning(null)} title="Fechar">
+          <button type="button" onClick={() => setWarning(null)} aria-label="Fechar aviso">
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -397,7 +428,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       {error ? (
         <div className="pdf-alert pdf-alert--danger" role="alert">
           {error}
-          <button type="button" onClick={() => setError(null)} title="Fechar">
+          <button type="button" onClick={() => setError(null)} aria-label="Fechar erro">
             <X className="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -434,36 +465,32 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
           </header>
 
           <div className="pdf-compress-file-list">
-            {files.map((file) => (
-              <div key={getFileKey(file)} className="pdf-compress-file-row">
+            {files.map((file) => {
+              const key = getFileKey(file);
+              const analysis = analysesByFile.get(key);
+              return <div key={key} className="pdf-compress-file-row">
                 <FileText className="size-5" aria-hidden="true" />
                 <span>
                   <strong>{file.name}</strong>
                   <small>
                     {formatBytes(file.size)}
-                    {(() => {
-                      const analysis = analyses.find(
-                        (item) => item.fileKey === getFileKey(file),
-                      );
-                      if (!analysis) return "";
-                      return ` · ${analysis.pageCount} página${
+                    {analysis ? ` · ${analysis.pageCount} página${
                         analysis.pageCount === 1 ? "" : "s"
                       } · ${getContentKindLabel(analysis)} · ${getColorModeLabel(
                         analysis.colorMode,
-                      )} · ${getDetectedDpiLabel(analysis)}`;
-                    })()}
+                      )} · ${getDetectedDpiLabel(analysis)}` : null}
                   </small>
                 </span>
                 <button
                   type="button"
                   disabled={busy || analyzing}
-                  title={`Remover ${file.name}`}
-                  onClick={() => removeFile(getFileKey(file))}
+                  aria-label={`Remover ${file.name}`}
+                  onClick={() => removeFile(key)}
                 >
                   <X className="size-4" aria-hidden="true" />
                 </button>
-              </div>
-            ))}
+              </div>;
+            })}
           </div>
         </section>
       ) : null}
@@ -492,33 +519,36 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
       ) : null}
 
       {outputs.length && jobId ? (
-        <section className="pdf-output-panel">
-          <div className="pdf-output-panel__heading">
+        <section className="pdf-output-panel pdf-compression-result" aria-labelledby="pdf-compression-result-title">
+          <div className="pdf-output-panel__heading" role="status" data-partial={partialResult}>
             <span>
-              <Check className="size-5" aria-hidden="true" />
+              {partialResult ? <X className="size-5" aria-hidden="true" /> : <Check className="size-5" aria-hidden="true" />}
             </span>
             <div>
-              <strong>
-                {work.phase === "PARTIAL"
-                  ? "Alguns arquivos foram compactados"
+              <h2 id="pdf-compression-result-title">
+                {partialResult
+                  ? "Lote concluído com falhas"
                   : work.phase === "UNCHANGED"
                     ? "Nenhuma redução segura foi obtida"
-                    : "Compactação concluída com sucesso"}
-              </strong>
+                    : resultCounts.unchanged > 0 ? "Lote concluído com originais preservados" : "Compactação concluída com sucesso"}
+              </h2>
               <small>
                 {work.phase === "UNCHANGED"
-                  ? `Mantivemos o original para evitar perda de qualidade · ${formatBytes(outputBytes)}`
-                  : savedPercent > 0
-                    ? `${savedPercent}% menor · ${formatBytes(outputBytes)}`
+                  ? `${formatBytes(outputBytes)} · ${outputs.length === 1 ? "original disponível" : "originais disponíveis"}`
+                  : resultCounts.knownSourceSize !== outputs.length
+                    ? `${formatBytes(outputBytes)} · comparação de tamanho indisponível`
+                    : savedPercent > 0
+                    ? `${savedPercent}% menor${batchResult ? " nos arquivos disponíveis" : ""} · ${formatBytes(outputBytes)}`
                     : `Sem redução mensurável · ${formatBytes(outputBytes)}`}
               </small>
+              {batchResult && resultCounts.compressed + resultCounts.unchanged > 0 && <small>
+                Com redução: {resultCounts.compressed} · Originais: {resultCounts.unchanged}
+              </small>}
             </div>
           </div>
           {work.phase === "UNCHANGED" ? (
-            <p className="text-sm app-text-muted" role="status">
-              O original está disponível abaixo. Tente o perfil Compacto ou uma
-              resolução menor, se a leitura continuar adequada. Confira o motivo
-              nos detalhes de cada arquivo.
+            <p className="text-sm app-text-muted">
+              {outputs.length === 1 ? "O original está disponível abaixo." : "Os originais estão disponíveis abaixo."} Confira o motivo em cada arquivo.
             </p>
           ) : null}
           <div className="pdf-output-list">
@@ -532,6 +562,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                   ? Math.round((1 - outputSize / originalSize) * 100)
                   : 0;
               const compression = output.metadata?.compression;
+              const hint = unchangedResultHint(output, settings);
               return (
                 <div key={output.id} className="min-w-0">
                   <a
@@ -550,15 +581,19 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                           : ""}
                     </small>
                     {compression?.preservation?.semanticValidated ? (
-                      <small>Integridade do conteúdo verificada.</small>
+                      <small>Estruturas verificadas; aparência conferida em até 5 páginas.</small>
                     ) : null}
                     {compression?.requested &&
                     (compression.strategy === "STRUCTURAL" || compression.strategy === "SKIP") ? (
-                      <small>Ajustes visuais não aplicados; conteúdo original preservado.</small>
+                      <small>Ajustes visuais não aplicados.</small>
                     ) : null}
                   </span>
+                  <span className="sr-only">{compression?.outcome === "UNCHANGED" ? "Baixar arquivo original" : "Baixar arquivo resultante"}</span>
                   <Download className="size-4" aria-hidden="true" />
                   </a>
+                  {compression?.outcome === "UNCHANGED" && (compression.planReason || hint) && <p className="pdf-compression-result__advice">
+                    {compression.planReason}{compression.planReason && hint ? " " : null}{hint}
+                  </p>}
                   {compression ? (
                   <details className="mt-1 rounded-xl border app-border p-3 text-xs app-text-muted">
                     <summary className="cursor-pointer font-semibold">
@@ -567,7 +602,7 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     </summary>
                     <div className="mt-2 grid gap-2">
                     {compression.strategy ? <small>Método: {compression.strategy}</small> : null}
-                    {compression?.planReason ? (
+                    {compression.planReason && compression.outcome !== "UNCHANGED" ? (
                       <small>{compression.planReason}</small>
                     ) : null}
                     {compression?.notApplied?.length ? (
@@ -577,8 +612,9 @@ export function PdfCompressWorkspaceView({ model }: { model: Model }) {
                     ) : null}
                     {compression?.preservation?.semanticValidated ? (
                       <small>
-                        Integridade semântica validada: texto/OCR, links,
-                        formulários, bookmarks e metadata preservados.
+                        Comparação de texto/OCR, links, formulários, marcadores
+                        e metadados concluída. A conferência visual foi feita
+                        em uma amostra de até 5 páginas.
                       </small>
                     ) : null}
                     {compression?.selectedCandidate ? (

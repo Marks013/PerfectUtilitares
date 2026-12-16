@@ -1,16 +1,26 @@
 import type { PdfArtifact, PdfJob } from "@/generated/prisma/client";
+import { publicPdfFailure } from "./public-failure";
+import { orderedPageArtifacts } from "./numbered-output";
 
 type JobWithArtifacts = PdfJob & { artifacts?: PdfArtifact[] };
 
 export function serializePdfJob(job: JobWithArtifacts) {
+  const isPartial = job.status === "SUCCEEDED" && job.errorCode === "PDF_COMPRESSION_PARTIAL";
+  const counts = isPartial ? /^(\d{1,2}) de (\d{1,2}) arquivo/.exec(job.errorMessage ?? "") : null;
+  const failure = job.errorCode || job.errorMessage
+    ? publicPdfFailure(job.errorCode, job.id)
+    : null;
+  const partialMessage = counts
+    ? `${counts[1]} de ${counts[2]} arquivo(s) falharam na compactação. Os demais estão disponíveis para download.`
+    : "Alguns arquivos não puderam ser compactados. Os demais estão disponíveis para download.";
   return {
     id: job.id,
     operation: job.operation,
     status: job.status,
     progress: job.progress,
     options: job.options,
-    errorCode: job.errorCode,
-    errorMessage: job.errorMessage,
+    errorCode: isPartial ? "PDF_COMPRESSION_PARTIAL" : failure?.code ?? null,
+    errorMessage: isPartial ? partialMessage : failure?.message ?? null,
     inputBytes: job.inputBytes.toString(),
     outputBytes: job.outputBytes.toString(),
     startedAt: job.startedAt,
@@ -18,7 +28,7 @@ export function serializePdfJob(job: JobWithArtifacts) {
     expiresAt: job.expiresAt,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
-    artifacts: job.artifacts?.map((artifact) => ({
+    artifacts: job.artifacts && orderedPageArtifacts(job.operation, job.artifacts).map((artifact) => ({
       id: artifact.id,
       kind: artifact.kind,
       originalName: artifact.originalName,

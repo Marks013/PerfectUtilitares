@@ -9,7 +9,6 @@ import {
   Download,
   FileSpreadsheet,
   History,
-  Info,
   Loader2,
   RotateCcw,
   TableProperties,
@@ -62,6 +61,7 @@ import { JornadaValidationFormView } from "./jornada-validation-form-view";
 
 export function useJornadaValidationFormController({ userId }: { userId: string }) {
   const sessionRequest = useRef(new AbortController());
+  const pendingPair = useRef<{ body: string; requestId: string } | null>(null);
   useEffect(() => {
     sessionRequest.current = new AbortController();
     return () => sessionRequest.current.abort();
@@ -144,17 +144,15 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   const autoFormatStorageKey = getAutoFormatStorageKey(userId);
 
   useEffect(() => {
-    const stored =
-      window.localStorage.getItem(autoFormatStorageKey) ??
-      window.localStorage.getItem(AUTO_FORMAT_KEY);
-    if (stored != null) {
-      form.setValue("autoFormatar", stored === "true");
+    try {
+      const stored =
+        window.localStorage.getItem(autoFormatStorageKey) ??
+        window.localStorage.getItem(AUTO_FORMAT_KEY);
+      form.setValue("autoFormatar", stored !== "false");
+    } catch {
+      // A configuração padrão continua disponível quando o armazenamento está bloqueado.
     }
   }, [autoFormatStorageKey, form]);
-
-  useEffect(() => {
-    window.localStorage.setItem(autoFormatStorageKey, String(autoFormatar));
-  }, [autoFormatStorageKey, autoFormatar]);
 
   useEffect(() => {
     if (!canShowSabado) {
@@ -421,18 +419,25 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
             horarios: horariosFormatados,
           };
 
+      const body = JSON.stringify(payload);
+      if (hasAccount && payload.modo !== "simples" && pendingPair.current?.body !== body) {
+        pendingPair.current = { body, requestId: crypto.randomUUID() };
+      }
+      const pair = pendingPair.current?.body === body ? pendingPair.current : null;
       const response = await fetch("/api/jornada/validar", {
         signal: sessionRequest.current.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: pair ? JSON.stringify({ ...payload, requestId: pair.requestId }) : body,
       });
 
       if (!response.ok) {
         throw new Error(await getErrorMessage(response));
       }
 
-      return (await response.json()) as ValidationResponse;
+      const result = (await response.json()) as ValidationResponse;
+      if (pendingPair.current === pair) pendingPair.current = null;
+      return result;
     },
     onSuccess: () => {
       if (sessionRequest.current.signal.aborted) return;
@@ -565,26 +570,32 @@ export function useJornadaValidationFormController({ userId }: { userId: string 
   const horariosField = form.register("horarios");
   const segundaJornadaField = form.register("segundaJornadaHorarios");
   const sabadoField = form.register("sabadoHorarios");
+  const autoFormatarField = form.register("autoFormatar", {
+    onChange: (event) => {
+      try {
+        window.localStorage.setItem(autoFormatStorageKey, String(event.target.checked));
+      } catch {
+        // A preferência permanece ativa nesta página.
+      }
+    },
+  });
   const batchTopErrors = batchMutation.data?.linhasComErro.slice(0, 12) ?? [];
   const batchRepeated = Object.entries(batchMutation.data?.jornadasRepetidas ?? {})
     .sort(([, left], [, right]) => right - left)
     .slice(0, 6);
 
-    return { AlertTriangle, CheckCircle2, Clock3, Download, FileSpreadsheet, History, INTERJORNADA_HELP_TEXT, Info, Link, Loader2, ResultCard, RotateCcw, TableProperties, Trash2, Upload, addPdfPerson, allVisibleSelected, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, bulkSelectionMode, canShowSabado, clearHistoryMutation, createPdfPerson, duracaoPrincipal, duracaoSegundaJornada, exportError, exportSelected, filteredHistorico, form, formatDate, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, getPrimaryMessage, getSecondaryMessages, hasAccount, hideInvalidHistory, historico, historicoQuery, historyPage, historyPageCount, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, isExporting, joinCodigos, mutation, pdfPeopleByKey, removePdfPerson, sabadoField, segundaJornadaField, selectableVisibleHistorico, selectedDeleteMutation, selectedErrorCount, selectedHistoryIds, selectedItemCount, selectedSet, selectedValidCount, selectionMode, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, setHideInvalidHistory, setHistoryPage, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna, toggleAllVisible, toggleOne, totalErrorCount, totalValidCount, updatePdfPerson, visibleHistorico };
+    return { AlertTriangle, CheckCircle2, Clock3, Download, FileSpreadsheet, History, INTERJORNADA_HELP_TEXT, Link, Loader2, ResultCard, RotateCcw, TableProperties, Trash2, Upload, addPdfPerson, allVisibleSelected, autoFormatar, autoFormatarField, batchFile, batchMutation, batchPdfDetalhado, batchPdfError, batchRepeated, batchTopErrors, batchUsarHorariosAgrupados, batchValidarIntervalos, batchValidarJornada, batchValidarPeriodos, bulkSelectionMode, canShowSabado, clearHistoryMutation, createPdfPerson, duracaoPrincipal, duracaoSegundaJornada, exportError, exportSelected, filteredHistorico, form, formatDate, formatField, getCombinedMonthlyHours, getCombinedWeeklyHours, getPrimaryMessage, getSecondaryMessages, hasAccount, hideInvalidHistory, historico, historicoQuery, historyPage, historyPageCount, horariosField, interjornadaAtiva, isBatchPdfExporting, isCombinedResponse, isExporting, joinCodigos, mutation, pdfPeopleByKey, removePdfPerson, sabadoField, segundaJornadaField, selectableVisibleHistorico, selectedDeleteMutation, selectedErrorCount, selectedHistoryIds, selectedItemCount, selectedSet, selectedValidCount, selectionMode, setBatchFile, setBatchPdfDetalhado, setBatchPdfError, setBatchUsarHorariosAgrupados, setBatchValidarIntervalos, setBatchValidarJornada, setBatchValidarPeriodos, setHideInvalidHistory, setHistoryPage, submitBatchPdfExport, submitBatchValidation, submitValidation, sumDurations, temJornadaNoturna, toggleAllVisible, toggleOne, totalErrorCount, totalValidCount, updatePdfPerson, visibleHistorico };
 }
 
-function JornadaValidationSession(props: Parameters<typeof useJornadaValidationFormController>[0]) {
-  return <JornadaValidationFormView model={useJornadaValidationFormController(props)} />;
+function JornadaValidationSession({ onClear, ...props }: Parameters<typeof useJornadaValidationFormController>[0] & { onClear: () => void }) {
+  return <JornadaValidationFormView model={useJornadaValidationFormController(props)} onClear={onClear} />;
 }
 
 export function JornadaValidationForm(props: Parameters<typeof useJornadaValidationFormController>[0]) {
   const [session, setSession] = useState(0);
-  return <>
-    <div className="flex justify-end px-4 pt-4">
-      <button type="button" className="jornada-secondary-button" onClick={() => setSession((value) => value + 1)}>
-        <RotateCcw className="size-4" aria-hidden="true" /> Limpar dados
-      </button>
-    </div>
-    <JornadaValidationSession key={session} {...props} />
-  </>;
+  return <JornadaValidationSession
+    key={session}
+    {...props}
+    onClear={() => setSession((value) => value + 1)}
+  />;
 }

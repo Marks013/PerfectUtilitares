@@ -7,8 +7,10 @@ import type { EscalaWorkspace } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
 import { ImportEmployees } from "./coverage-import";
 import { Field } from "./controls";
+import { Fpre136MissingJourneys } from "./fpre136-missing-journeys";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { requestImportReplacement, type ImportReplacementResult, type ReplaceImport } from "./import-replacement-client";
+import { ScheduleWorkbookImport } from "./schedule-workbook-import";
 import { newEmployee, newInput } from "./workspace-model";
 
 // Exercise the real component handlers with stateful hooks; browser coverage remains in E2E.
@@ -18,6 +20,14 @@ let hooks = createHooks();
 let changed = false;
 vi.mock("react", async importOriginal => {
   const actual = await importOriginal<typeof import("react")>();
+  function memo<T>(factory: () => T, deps: readonly unknown[]) {
+    const slot = hooks.cursor++;
+    if (hooks.deps[slot]?.length !== deps.length || deps.some((value, i) => !Object.is(value, hooks.deps[slot]?.[i]))) {
+      hooks.slots[slot] = factory();
+      hooks.deps[slot] = deps;
+    }
+    return hooks.slots[slot] as T;
+  }
   function queueEffect(queue: 'effects' | 'layout', effect: () => unknown, deps?: readonly unknown[]) {
     const current = hooks;
     const slot = current.cursor++;
@@ -42,13 +52,8 @@ vi.mock("react", async importOriginal => {
     },
     useRef<T>(initial: T) { const slot = hooks.cursor++; if (!(slot in hooks.slots)) hooks.slots[slot] = { current: initial }; return hooks.slots[slot]; },
     useId() { return `synthetic-${hooks.cursor++}`; },
-    useCallback<T>(callback: T, deps: readonly unknown[]) {
-      const slot = hooks.cursor++;
-      if (!hooks.deps[slot] || deps.some((value, i) => !Object.is(value, hooks.deps[slot]?.[i]))) {
-        hooks.slots[slot] = callback; hooks.deps[slot] = deps;
-      }
-      return hooks.slots[slot];
-    },
+    useMemo: memo,
+    useCallback: <T,>(callback: T, deps: readonly unknown[]) => memo(() => callback, deps),
     useEffect(effect: () => unknown, deps?: readonly unknown[]) { queueEffect("effects", effect, deps); },
     useLayoutEffect(effect: () => unknown, deps?: readonly unknown[]) { queueEffect("layout", effect, deps); },
   };
@@ -82,7 +87,7 @@ function text(node: ReactNode): string {
 function button(prefix: string) {
   return nodes(tree).find(node => node.type === "button" && text(node).startsWith(prefix))?.props;
 }
-const checkPreview = () => button("Conferir substituição");
+const checkPreview = () => button("Conferir substituição") ?? button("Conferir dados preenchidos");
 const apply = () => button("Confirmar e salvar substituição");
 
 function unmountChild() {
@@ -138,6 +143,72 @@ async function click(action: ControlProps | undefined) {
   action.onClick();
   await settle();
 }
+
+it("exige nova prévia quando a aplicação do XLSX recebe 422", async () => {
+  const state = createHooks();
+  const input = newInput("07", "Filial sintética", "2026-12", 42);
+  const workspace: EscalaWorkspace = {
+    id: "sintetico", revision: 2, status: "DRAFT", input, canEdit: true, canPublish: false, updatedAt: "2026-12-01",
+    validation: { valid: true, readyToPublish: false, issues: [], summaries: [], minimumCoverageMargin: null },
+  };
+  const previewResponse = () => Response.json({ preview: {
+    previewId: "a".repeat(64), dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }], newShifts: [],
+    fixed: [], people: 1, restChanges: 1, clockChanges: 0, preserved: 0,
+  } });
+  const fetcher = vi.fn().mockImplementationOnce(previewResponse)
+    .mockResolvedValueOnce(Response.json({ error: { message: "O turno foi retirado do catálogo." } }, { status: 422 }))
+    .mockImplementationOnce(previewResponse);
+  const onApplied = vi.fn();
+  const importControl = {}, otherAreaControl = {};
+  const panel = { open: true, contains: (element: unknown) => element === importControl };
+  const previewHeading = {
+    closest: (selector: string) => selector === "details" ? panel : null,
+    ownerDocument: { activeElement: importControl, body: {} },
+    focus: vi.fn(), scrollIntoView: vi.fn(),
+  };
+  vi.stubGlobal("fetch", fetcher);
+  const paint = () => {
+    hooks = state;
+    state.cursor = 0;
+    tree = ScheduleWorkbookImport({ workspace, disabled: false, onApplied });
+    const anchor = nodes(tree).find(node => node.type === "h3" && text(node) === "Prévia da importação");
+    const props = anchor?.props as (ControlProps & { ref?: { current: unknown }; tabIndex?: number }) | undefined;
+    if (props?.ref) {
+      props.ref.current = previewHeading;
+      expect(props.tabIndex).toBe(-1);
+    }
+    for (const effect of state.effects.splice(0)) effect();
+    changed = false;
+  };
+  const settleWorkbook = async () => {
+    for (let i = 0; i < 30; i++) { if (changed) paint(); await Promise.resolve(); }
+    if (changed) paint();
+  };
+  paint();
+  control("file")({ target: { files: [new File(["sintético"], "escala.xlsx")] } });
+  await settleWorkbook();
+  expect(fetcher).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(500);
+  await settleWorkbook();
+  expect(button("Aplicar ao rascunho")).toBeDefined();
+  expect(previewHeading.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  expect(previewHeading.scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "center" });
+  button("Aplicar ao rascunho")?.onClick?.();
+  await settleWorkbook();
+  expect(button("Aplicar ao rascunho")).toBeUndefined();
+  expect(button("Conferir mudanças")?.disabled).toBe(false);
+  expect(onApplied).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(500);
+  await settleWorkbook();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  previewHeading.ownerDocument.activeElement = otherAreaControl;
+  button("Conferir mudanças")?.onClick?.();
+  await settleWorkbook();
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(button("Aplicar ao rascunho")).toBeDefined();
+  expect(previewHeading.focus).toHaveBeenCalledTimes(1);
+  expect(previewHeading.scrollIntoView).toHaveBeenCalledTimes(1);
+});
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(done => { resolve = done; });
@@ -204,6 +275,25 @@ afterEach(() => {
   for (const cleanup of parent.cleanup) cleanup?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("liga a pendência de código FPRE136 à conferência de novo, sem habilitar a substituição", async () => {
+  const markings = "08:00 12:00 13:00 17:24";
+  const replaceImport = replaceWith(async (_file, command) => ({ preview: {
+    ...preview(props.workspace, command, [{ code: "SOURCE_JOURNEY_CODE", message: "Sem código." }]),
+    layout: "FPRE136", missingJourneyCodes: [markings], creatableJourneyCodes: [markings],
+  } }));
+  await select();
+  await click(checkPreview());
+  const controls = nodes(tree);
+  const recheck = controls.find(node => node.type === "button" && text(node) === "Conferir arquivo novamente");
+  const blocker = controls.find(node => node.type === Fpre136MissingJourneys);
+  expect(recheck?.props).toMatchObject({ disabled: false, ref: expect.any(Object) });
+  expect(blocker?.props).toMatchObject({
+    reviewButton: (recheck?.props as { ref?: unknown } | undefined)?.ref, missing: [markings],
+  });
+  expect(apply()?.disabled).toBe(true);
+  expect(replaceImport).toHaveBeenCalledOnce();
 });
 
 describe.each([
@@ -334,6 +424,44 @@ describe("replacement request feedback", () => {
     expect(replace.mock.calls[3][1]).toMatchObject({ action: "APPLY_REPLACE", expectedImpactHash: "8".repeat(64), registrationCorrections: [{ line: 3, registration: "0008" }] });
   });
 
+  it("asks for the missing sex and admission, then requires a fresh preview after any edit", async () => {
+    const pending = { registration: "0002", name: "Pessoa nova", needsSex: true, needsAdmission: true };
+    const replace = replaceWith(async (_file, command) => {
+      const saved = command.employeeDetails?.find(row => row.registration === pending.registration);
+      const result = preview(props.workspace, command);
+      result.canApply = Boolean(saved?.sex && saved.activeFrom);
+      result.expectedImpactHash = (saved?.sex === "F" ? "f" : "a").repeat(64);
+      if (!result.canApply) result.missingEmployeeDetails = [pending];
+      return command.action === "PREVIEW_REPLACE" ? { preview: result } : { summary: result, workspace: { ...props.workspace, revision: command.expectedRevision + 1 } };
+    });
+    await select();
+    await click(checkPreview());
+    expect(renderToStaticMarkup(tree)).toContain("Pessoa nova · Matrícula 0002");
+    expect(renderToStaticMarkup(tree)).toContain("Data de admissão");
+    expect(apply()?.disabled).toBe(true);
+    const setSex = (sex: string) => nodes(tree).find(node => node.type === "select")?.props.onChange?.({ target: { value: sex } });
+    setSex("M");
+    await settle();
+    control("date")({ target: { value: "2026-12-05" } });
+    await settle();
+    await click(checkPreview());
+    expect(replace.mock.calls[1][1]).toMatchObject({ action: "PREVIEW_REPLACE", employeeDetails: [{ registration: "0002", sex: "M", activeFrom: "2026-12-05" }] });
+    control("checkbox", 1)({ target: { checked: true } });
+    await settle();
+    expect(apply()?.disabled).toBe(false);
+
+    setSex("F");
+    await settle();
+    expect(apply()).toBeUndefined();
+    await click(checkPreview());
+    expect(apply()?.disabled).toBe(true);
+    control("checkbox", 1)({ target: { checked: true } });
+    await settle();
+    await click(apply());
+    expect(replace.mock.calls[3][1]).toMatchObject({ action: "APPLY_REPLACE", expectedImpactHash: "f".repeat(64),
+      employeeDetails: [{ registration: "0002", sex: "F", activeFrom: "2026-12-05" }] });
+  });
+
   it("does not carry a registration correction across a file or saved revision change", async () => {
     const replace = replaceWith(async (_file, command) => {
       const result = preview(props.workspace, command, [{ code: "SOURCE_IDENTITY", line: 3, message: "Informe a matrícula." }]);
@@ -397,7 +525,7 @@ describe("replacement request feedback", () => {
     await click(checkPreview());
     const html = renderToStaticMarkup(tree);
     expect(html.match(/Afastamento em atribuição protegida\./g)).toHaveLength(1);
-    expect(html).toContain("1 motivo bloqueante");
+    expect(html).toContain("1 problema encontrado");
     expect(html).toContain("03/12/2026 a 04/12/2026");
     expect(html).toContain("Avisos que não bloqueiam");
     expect(html).toContain("2 tipos de aviso");
@@ -407,6 +535,21 @@ describe("replacement request feedback", () => {
     expect(html).toContain("Linha 17");
     expect(html).toContain("2 ocorrências");
     expect(apply()?.disabled).toBe(true);
+  });
+
+  it("shows excluded attendance markings as an informational warning without blocking eligible absences", async () => {
+    component = AbsenceImport;
+    replaceWith(async (_file, command) => {
+      const result = preview(props.workspace, command);
+      result.warnings.push({ code: "SOURCE_WARNING", message: "2 apontamentos de falta ficaram fora da importação. O relatório não comprova afastamento de dia inteiro para essas marcações." });
+      return { preview: result };
+    });
+    await select();
+    await click(checkPreview());
+    expect(renderToStaticMarkup(tree)).toContain("2 apontamentos de falta ficaram fora da importação.");
+    control("checkbox", 1)({ target: { checked: true } });
+    await settle();
+    expect(apply()?.disabled).toBe(false);
   });
 
   it("shows FPRE136 departures openly and applies them only after explicit confirmation", async () => {

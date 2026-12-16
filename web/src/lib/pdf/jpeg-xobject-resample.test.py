@@ -61,6 +61,60 @@ def inspect(blob):
 
 
 class BudgetPriorityTest(unittest.TestCase):
+    def test_selective_mode_skips_an_oversized_image_and_keeps_a_smaller_one(self):
+        original = io.BytesIO()
+        with pikepdf.Pdf.open(io.BytesIO(make_pdf())) as pdf:
+            pdf.pages[0].Resources.XObject.Scan.Width = 8192
+            pdf.pages[0].Resources.XObject.Scan.Height = 8192
+            pdf.save(original)
+        first, second = inspect(original.getvalue())[3]
+        uses = {first: (8192, 8192, "gray", True, 300), second: (64, 64, "gray", True, 300)}
+        output = io.BytesIO()
+        with patch.object(RESAMPLE, "get_uses", return_value=uses):
+            stats = RESAMPLE.transform(original, output, 150, 72, False, True, downsample_only=True)
+        self.assertEqual(stats["decodedPixels"], 64 * 64)
+        self.assertEqual(stats["budgetSkippedImages"], 1)
+        self.assertEqual(inspect(output.getvalue())[2], [8192, 32])
+
+    def test_uses_physical_dpi_on_pages_with_different_units(self):
+        original = io.BytesIO()
+        with pikepdf.Pdf.open(io.BytesIO(make_pdf())) as pdf:
+            pdf.pages[0].UserUnit = 2
+            pdf.save(original)
+        keys = inspect(original.getvalue())[3]
+        rows = [
+            f"{page} 0 image 64 64 gray 1 8 jpeg no {obj} {gen} 300 300 1K 40%".split()
+            for page, (obj, gen) in enumerate(keys, 1)
+        ]
+        output = io.BytesIO()
+        with patch.object(RESAMPLE, "list_images", return_value=rows):
+            RESAMPLE.transform(original, output, 150, 72, False, True, downsample_only=True)
+        self.assertEqual(inspect(output.getvalue())[2], [64, 33])
+
+    def test_downsample_only_protects_reused_low_dpi_jpeg_and_saves_pixel_budget(self):
+        original = make_pdf()
+        title, contents, _, keys = inspect(original)
+        rows = [
+            f"{page} 0 image 64 64 gray 1 8 jpeg no {obj} {gen} {dpi} {dpi} 1K 40%".split()
+            for page, (obj, gen), dpi in [(1, keys[0], 300), (2, keys[0], 120), (2, keys[1], 300)]
+        ]
+        output = io.BytesIO()
+        with (
+            patch.object(RESAMPLE, "list_images", return_value=rows),
+            patch.object(RESAMPLE, "MAX_TOTAL_PIXELS", 64 * 64),
+        ):
+            stats = RESAMPLE.transform(
+                io.BytesIO(original), output, 150, 72, False, True, downsample_only=True
+            )
+        self.assertEqual(stats["decodedPixels"], 64 * 64)
+        self.assertEqual(stats["imagesRewritten"], 1)
+        self.assertEqual(inspect(output.getvalue())[:3], (title, contents, [64, 33]))
+        with pikepdf.Pdf.open(io.BytesIO(original)) as before, pikepdf.Pdf.open(output) as after:
+            self.assertEqual(
+                before.pages[0].Resources.XObject.Scan.read_raw_bytes(),
+                after.pages[0].Resources.XObject.Scan.read_raw_bytes(),
+            )
+
     def test_prefers_high_yield_image_under_same_budget_without_changing_pages(self):
         original = make_pdf()
         title, page_contents, widths, keys = inspect(original)

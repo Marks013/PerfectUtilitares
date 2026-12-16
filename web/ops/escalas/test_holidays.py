@@ -4,13 +4,12 @@ import time
 import unittest
 from unittest.mock import patch
 import solver
-import solver
-from hints import balanced_rest_hints, paid_holiday_dates
+from hints import balanced_rest_hints, closed_holiday_dates, paid_holiday_dates
 from test_solver import fixture
 
 
-def holiday_data(day="2026-12-25", start="2026-12-21", closed=True):
-    data = fixture(42, start_date=start)
+def holiday_data(day="2026-12-25", start="2026-12-21", closed=True, hours=42):
+    data = fixture(hours, start_date=start)
     data["simulation"] = True
     data["generationMode"] = "DAYS_AND_HOURS"
     data["policy"]["holidayDates"] = [day]
@@ -22,13 +21,127 @@ def holiday_data(day="2026-12-25", start="2026-12-21", closed=True):
 
 class HolidayTests(unittest.TestCase):
     def models(self):
-        return (solver, solver)
+        return (solver,)
 
     def feasible(self, module, data):
         with patch.object(module, "MAX_SECONDS", 2):
             result = module.solve(data)
         self.assertIn(result["status"], ("FEASIBLE", "OPTIMAL"), result)
         return result["assignments"]
+
+    def test_individual_approval_allows_five_workdays_without_opening_christmas(self):
+        data = holiday_data()
+        data["assignments"] = [
+            {"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+             "locked": True, "holidayRestApproved": True},
+            *[{"employeeId": "p0", "date": f"2026-12-{day}", "kind": "WORK",
+               "shiftId": data["shifts"][0]["id"], "locked": True} for day in (21, 22, 23, 24, 26)],
+        ]
+        entries = self.feasible(solver, data)
+        self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
+        self.assertEqual(next(a for a in entries if a["date"] == "2026-12-25")["kind"], "HOLIDAY")
+        del data["assignments"][0]["holidayRestApproved"]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_approved_holiday_always_consumes_one_rest_without_locked_workdays(self):
+        data = holiday_data()
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True}]
+        before = copy.deepcopy(data)
+        entries = self.feasible(solver, data)
+        self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
+        self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 1)
+        self.assertEqual(next(a for a in entries if a["date"] == "2026-12-25"),
+                         {"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY", "locked": True})
+        self.assertEqual(data, before)
+
+    def test_approved_holiday_cannot_be_ignored_to_keep_two_protected_rests(self):
+        data = holiday_data()
+        data["assignments"] = [
+            {"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+             "locked": True, "holidayRestApproved": True},
+            *[{"employeeId": "p0", "date": f"2026-12-{day}", "kind": "OFF", "locked": True}
+              for day in (22, 27)],
+        ]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+        del data["assignments"][0]["holidayRestApproved"]
+        entries = self.feasible(solver, data)
+        self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 4)
+        self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 2)
+
+    def test_three_approved_holidays_conflict_instead_of_capping_their_count(self):
+        data = holiday_data()
+        days = ["2026-12-21", "2026-12-23", "2026-12-25"]
+        data["policy"].update(holidayDates=days, closedDates=days, paidHolidayDates=[days[-1]])
+        data["assignments"] = [{"employeeId": "p0", "date": day, "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True} for day in days]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_approved_holiday_completes_a_required_consecutive_rest_pair(self):
+        data = holiday_data()
+        data["employees"][0]["offPattern"] = "CONSECUTIVE"
+        data["assignments"] = [
+            {"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+             "locked": True, "holidayRestApproved": True},
+            {"employeeId": "p0", "date": "2026-12-24", "kind": "OFF", "locked": True},
+        ]
+        entries = self.feasible(solver, data)
+        self.assertEqual([a["date"] for a in entries if a["kind"] == "OFF"], ["2026-12-24"])
+        self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
+
+    def test_approved_holiday_does_not_waive_full_weekly_hours(self):
+        data = holiday_data()
+        data["shifts"] = fixture(42, shift_hours=40)["shifts"]
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True}]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_fixed_weekend_cannot_add_an_approved_weekday_as_a_third_rest(self):
+        for day, start, expected in (("2026-12-25", "2026-12-21", False),
+                                     ("2027-12-25", "2027-12-20", True)):
+            with self.subTest(day=day):
+                data = holiday_data(day, start, hours=40)
+                data["policy"]["planningProfile"] = "FIXED_WEEKEND_ENTRY_ONLY"
+                data["assignments"] = [{"employeeId": "p0", "date": day, "kind": "HOLIDAY",
+                                        "locked": True, "holidayRestApproved": True}]
+                if expected:
+                    entries = self.feasible(solver, data)
+                    self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
+                    self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 1)
+                else:
+                    self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_approval_on_official_sunday_does_not_count_the_same_rest_twice(self):
+        data = holiday_data("2023-01-01", "2022-12-26")
+        data["assignments"] = [{"employeeId": "p0", "date": "2023-01-01", "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True}]
+        entries = self.feasible(solver, data)
+        self.assertEqual(sum(a["kind"] == "WORK" for a in entries), 5)
+        self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 1)
+
+    def test_fixed_weekend_counts_approved_sunday_when_another_day_is_closed(self):
+        data = holiday_data("2023-01-01", "2022-12-26")
+        data["policy"]["planningProfile"] = "FIXED_WEEKEND_ENTRY_ONLY"
+        data["policy"]["closedDates"].append("2022-12-27")
+        data["assignments"] = [{"employeeId": "p0", "date": "2023-01-01", "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True}]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+        del data["assignments"][0]["holidayRestApproved"]
+        self.feasible(solver, data)
+
+    def test_balanced_hint_keeps_the_approved_rest_in_its_weekly_mask(self):
+        data = holiday_data()
+        data["assignments"] = [{"employeeId": "p0", "date": "2026-12-25", "kind": "HOLIDAY",
+                                "locked": True, "holidayRestApproved": True}]
+        dates = solver.days_between(data["startDate"], data["endDate"])
+        baseline = {(a["employeeId"], a["date"]): a for a in data["assignments"]}
+        choices = {("p0", day): {"day": 1} for day in dates}
+        metrics = {s["id"]: solver.shift_metrics(s) for s in data["shifts"]}
+        proposals = balanced_rest_hints(data["employees"], dates, {"p0": dates}, baseline, choices,
+            metrics, {**data["policy"], "_simulation": True}, solver.instant, solver.sunday_limit)
+        self.assertIn("p0", proposals)
+        self.assertEqual(sum(a["kind"] == "WORK" for a in proposals["p0"].values()), 5)
+        self.assertEqual(sum(a["kind"] == "OFF" for a in proposals["p0"].values()), 1)
 
     def test_open_sunday_holiday_can_be_a_regular_rest_even_under_cct(self):
         for module in self.models():
@@ -58,6 +171,101 @@ class HolidayTests(unittest.TestCase):
                 shifts = {s["id"]: s for s in data["shifts"]}
                 self.assertEqual(sum(solver.shift_metrics(shifts[a["shiftId"]])[0] for a in entries if a["kind"] == "WORK"), 2016)
                 self.assertEqual(data, before)
+
+    def test_additional_closures_do_not_consume_ordinary_rest_or_credit_work(self):
+        for day in ("2026-11-20", "2026-11-22"):
+            for untimed in (False, True):
+                with self.subTest(day=day, untimed=untimed):
+                    data = holiday_data(day, "2026-11-16")
+                    data["policy"].update(paidHolidayDates=[], authorizedHolidayDates=[])
+                    if untimed:
+                        data["employees"][0].update(scheduleMode="UNTIMED", shiftIds=[])
+                    before = copy.deepcopy(data)
+                    entries = self.feasible(solver, data)
+                    self.assertEqual(next(a for a in entries if a["date"] == day),
+                                     {"employeeId": "p0", "date": day, "kind": "HOLIDAY"})
+                    self.assertEqual(sum(a["kind"] == "OFF" for a in entries), 2)
+                    self.assertEqual(sum(a["kind"] == ("DUTY" if untimed else "WORK") for a in entries), 4)
+                    self.assertEqual(data, before)
+
+    def test_additional_closure_keeps_actual_absence_but_rejects_locked_work(self):
+        day = "2026-11-20"
+        data = holiday_data(day, "2026-11-16")
+        data["policy"].update(paidHolidayDates=[], authorizedHolidayDates=[])
+        absent = {"employeeId": "p0", "date": day, "kind": "ABSENCE", "locked": True}
+        data["assignments"] = [absent]
+        self.assertIn(absent, self.feasible(solver, data))
+        data["assignments"] = [{**absent, "kind": "WORK", "shiftId": "day"}]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_additional_closure_does_not_generate_estimated_shortage_or_ignore_confirmed_demand(self):
+        day = "2026-11-20"
+        data = holiday_data(day, "2026-11-16")
+        data["policy"].update(paidHolidayDates=[], authorizedHolidayDates=[])
+        demand = {"sector": "Reposição", "date": day, "start": 480, "end": 720, "minimum": 1}
+        data["demands"] = [{**demand, "estimated": True}]
+        self.assertEqual(solver._coverage(solver.cp_model.CpModel(), data, [], {}, {}, time.monotonic()), [])
+        data["demands"] = [demand]
+        self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_additional_sunday_rest_already_saved_is_unchanged_in_hours_only(self):
+        start, closed = "2026-11-16", "2026-11-22"
+        data = holiday_data(closed, start)
+        data.update(generationMode="HOURS_ONLY")
+        data["policy"].update(paidHolidayDates=[], authorizedHolidayDates=[])
+        for day in solver.days_between(start, closed):
+            kind = "OFF" if day in (start, closed) else "WORK"
+            entry = {"employeeId": "p0", "date": day, "kind": kind, "locked": day == closed}
+            if kind == "WORK":
+                entry["shiftId"] = "day"
+            data["assignments"].append(entry)
+        self.assertIn(data["assignments"][-1], self.feasible(solver, data))
+
+    def test_history_sunday_holiday_only_completes_rest_pair_on_official_dates(self):
+        for start, end, expected in (("2026-06-01", "2026-06-06", False),
+                                     ("2023-01-02", "2023-01-07", True)):
+            with self.subTest(start=start):
+                data = fixture(42, start_date=start)
+                data.update(simulation=True, generationMode="DAYS_AND_HOURS")
+                person = data["employees"][0]
+                person.update(offPattern="CONSECUTIVE", activeUntil=end)
+                person["history"][-1]["kind"] = "HOLIDAY"
+                for day in solver.days_between(start, end):
+                    entry = {"employeeId": "p0", "date": day, "kind": "OFF" if day == start else "WORK",
+                             "locked": True}
+                    if day != start:
+                        entry["shiftId"] = "day"
+                    data["assignments"].append(entry)
+                if expected:
+                    self.assertEqual(self.feasible(solver, data), data["assignments"])
+                else:
+                    self.assertEqual(solver.solve(data)["status"], "INFEASIBLE")
+
+    def test_december_holiday_neighbors_keep_work_and_move_unlocked_rest(self):
+        for start, holiday, protected_days in (
+            ('2026-12-21', '2026-12-25', ('2026-12-24', '2026-12-26')),
+            ('2026-12-28', '2027-01-01', ('2026-12-31',)),
+        ):
+            with self.subTest(holiday=holiday):
+                data = holiday_data(holiday, start)
+                data['assignments'] = [{'employeeId': 'p0', 'date': day, 'kind': 'OFF'} for day in protected_days]
+                entries = self.feasible(solver, data)
+                self.assertTrue(all(entry['kind'] == 'WORK' for entry in entries if entry['date'] in protected_days))
+                self.assertEqual(sum(entry['kind'] == 'OFF' for entry in entries), 2)
+
+    def test_december_holiday_neighbor_keeps_protected_rest(self):
+        for protection in ('locked', 'fixed', 'closed'):
+            with self.subTest(protection=protection):
+                data = holiday_data()
+                day = {'employeeId': 'p0', 'date': '2026-12-24', 'kind': 'OFF'}
+                if protection == 'locked':
+                    data['assignments'] = [{**day, 'locked': True}]
+                elif protection == 'fixed':
+                    data['employees'][0]['fixedOffDays'] = [3]
+                else:
+                    data['policy']['closedDates'].append(day['date'])
+                entries = self.feasible(solver, data)
+                self.assertEqual(next(a['kind'] for a in entries if a['date'] == day['date']), 'OFF')
 
     def test_closed_sunday_counts_as_one_of_the_two_regular_rests(self):
         for module in self.models():
@@ -169,6 +377,16 @@ class HolidayTests(unittest.TestCase):
         policy = {"paidHolidayDates": ["2026-02-30", "2026-12-25", "2026-11-20"],
                   "closedDates": ["2026-02-30", "2026-12-25"], "holidayDates": ["2026-02-30", "2026-12-25", "2026-11-20"]}
         self.assertEqual(paid_holiday_dates(policy), {"2026-12-25"})
+
+    def test_operational_holidays_exclude_ordinary_closures_and_unclosed_holidays(self):
+        policy = {"paidHolidayDates": ["2026-12-25", "2026-11-20"],
+                  "closedDates": ["2026-02-30", "2026-11-20", "2026-12-24", "2026-12-25"],
+                  "holidayDates": ["2026-02-30", "2026-11-20", "2026-12-25", "2027-01-01"]}
+        self.assertEqual(closed_holiday_dates(policy), {"2026-11-20", "2026-12-25"})
+        self.assertEqual(paid_holiday_dates(policy), {"2026-12-25"})
+        policy["paidHolidayDates"] = []
+        self.assertEqual(closed_holiday_dates(policy), {"2026-11-20"})
+        self.assertEqual(paid_holiday_dates(policy), set())
 
     def test_holiday_weeks_skip_the_ordinary_five_day_hint(self):
         data = holiday_data()

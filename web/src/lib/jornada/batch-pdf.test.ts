@@ -20,6 +20,8 @@ describe("generateJornadaBatchReportPdf", () => {
     const report: JornadaBatchReport = {
       arquivoOrigem: "FPRE110.xlsx",
       nomePlanilha: "Planilha1",
+      linhasLidas: 2,
+      linhasIgnoradas: 0,
       totalLinhas: 2,
       validos: 2,
       erros: 0,
@@ -72,6 +74,8 @@ describe("generateJornadaBatchReportPdf", () => {
     const report: JornadaBatchReport = {
       arquivoOrigem: "FPRE110.xlsx",
       nomePlanilha: "Planilha1",
+      linhasLidas: 4,
+      linhasIgnoradas: 2,
       totalLinhas: 2,
       validos: 1,
       erros: 1,
@@ -106,5 +110,17 @@ describe("generateJornadaBatchReportPdf", () => {
 
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
     expect(pdf.byteLength).toBeGreaterThan(500);
+    const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const task = getDocument({ data: new Uint8Array(pdf), useSystemFonts: true, disableFontFace: true });
+    try {
+      const doc = await task.promise;
+      const content = await (await doc.getPage(1)).getTextContent();
+      const text = content.items.flatMap((item) => "str" in item ? [item.str] : []).join(" ");
+      expect(text).toMatch(/Lidas:\s*4\s*\|\s*Ignoradas:\s*2/);
+      expect(text).toMatch(/Linha 10.*123/);
+    } finally {
+      await task.destroy();
+    }
+    await expect(generateJornadaBatchReportPdf({ ...report, totalLinhas: 0 })).rejects.toThrow("sem jornadas conferidas");
   });
 });

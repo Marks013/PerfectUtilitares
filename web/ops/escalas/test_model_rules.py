@@ -2,12 +2,57 @@
 import copy
 import unittest
 from datetime import date, timedelta
+from unittest.mock import patch
 
-from solver import admissible, effective_weekly_minutes, shift_metrics, solve
+from solver import _feasibility_hints, admissible, effective_weekly_minutes, shift_metrics, solve
 from test_solver import fixture
 
 
 class ModelRuleTests(unittest.TestCase):
+    def test_personal_rest_profile_works_on_saturday_without_reimposing_the_old_weekend(self):
+        for branch_code, branch_name in (('01', 'Matriz'), ('10', 'Atacado')):
+            with self.subTest(branch_code=branch_code):
+                data = fixture(42)
+                data.update(branchCode=branch_code, branchName=branch_name, restRulesVersion=3)
+                # The application sends personal slots, not the historical branch-wide preset.
+                data['employees'][0].update(offMode='FIXED', fixedOffDays=[2, 6], fixedRestSlots=[
+                    {'enabled': True, 'weekday': 2}, {'enabled': True, 'weekday': 6},
+                ])
+                before = copy.deepcopy(data)
+                result = solve(data)
+                self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+                self.assertEqual([day['kind'] for day in result['assignments']],
+                                 ['WORK', 'WORK', 'OFF', 'WORK', 'WORK', 'WORK', 'OFF'])
+                self.assertEqual(data, before)
+
+    def test_fixed_weekend_keeps_saturday_holiday_and_does_not_move_its_rest_to_a_weekday(self):
+        data = fixture(40, start_date='2027-12-20')
+        data['branchCode'] = '10'
+        data['restRulesVersion'] = 3
+        data['policy'].update(planningProfile='FIXED_WEEKEND_ENTRY_ONLY', closedDates=['2027-12-25'],
+                              holidayDates=['2027-12-25'], paidHolidayDates=['2027-12-25'])
+        data['employees'][0]['offPattern'] = 'CONSECUTIVE'
+        before = copy.deepcopy(data)
+        result = solve(data)
+        self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+        self.assertEqual([day['kind'] for day in result['assignments']], ['WORK'] * 5 + ['HOLIDAY', 'OFF'])
+        self.assertEqual(data, before)
+
+    def test_fixed_weekend_uses_attendance_without_clocks_and_preserves_protected_absence(self):
+        data = fixture(42)
+        data['branchCode'] = '01'
+        data['restRulesVersion'] = 3
+        data['policy']['planningProfile'] = 'FIXED_WEEKEND_ENTRY_ONLY'
+        person = data['employees'][0]
+        person.update(scheduleMode='UNTIMED', shiftIds=[], history=[])
+        data['assignments'] = [{'employeeId': 'p0', 'date': '2026-11-04', 'kind': 'ABSENCE', 'locked': True}]
+        result = solve(data)
+        self.assertIn(result['status'], ('OPTIMAL', 'FEASIBLE'), result)
+        self.assertEqual([day['kind'] for day in result['assignments']],
+                         ['DUTY', 'DUTY', 'ABSENCE', 'DUTY', 'DUTY', 'OFF', 'OFF'])
+        self.assertTrue(all('shiftId' not in day for day in result['assignments']))
+        self.assertIn(data['assignments'][0], result['assignments'])
+
     def test_42_and_44h_simulation_does_not_fabricate_compensation_authorization(self):
         for hours, daily in ((42, 504), (44, 528)):
             with self.subTest(hours=hours):
@@ -64,27 +109,215 @@ class ModelRuleTests(unittest.TestCase):
         self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
         self.assertEqual(result["assignments"][0]["kind"], "OFF")
 
+    def test_partial_workbook_preserves_past_work_and_applies_new_fixed_rest_only_in_scope(self):
+        data = fixture(weeks=2)
+        first = date.fromisoformat(data["startDate"])
+        dates = [(first + timedelta(days=offset)).isoformat() for offset in range(14)]
+        data["scheduleWorkbookDates"] = dates[7:]
+        data["employees"][0].update(offMode="MIXED", fixedOffDays=[1],
+                                    fixedRestSlots=[{"enabled": True, "weekday": 1},
+                                                    {"enabled": False, "weekday": None}])
+        data["assignments"] = [{"employeeId": "p0", "date": day,
+                                **({"kind": "WORK", "shiftId": "day"} if offset < 5 else {"kind": "OFF"})}
+                               for offset, day in enumerate(dates[:7])]
+        original = copy.deepcopy(data)
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(result["assignments"][:7], original["assignments"])
+        self.assertEqual(result["assignments"][8]["kind"], "OFF")
+        self.assertEqual(data, original)
+        data["assignments"].pop(0)
+        missing = solve(data)
+        self.assertEqual(missing["status"], "INFEASIBLE")
+        self.assertEqual(missing["assignments"], [])
+
+    def test_december_workbook_can_omit_the_prefix_and_keep_an_isolated_absence(self):
+        data = fixture(40, start_date="2026-12-01")
+        imported = [f"2026-12-{day:02}" for day in range(13, 32)]
+        absence = dict(employeeId="p0", date="2026-12-09", kind="ABSENCE", locked=True)
+        data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
+                    scheduleWorkbookDates=imported, scheduleWorkbookLegacyPrefixOmitted=True,
+                    assignments=[absence])
+        data["employees"][0]["history"] = []
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertEqual([row["date"] for row in result["assignments"]], [absence["date"], *imported])
+        self.assertEqual(result["assignments"][0], absence)
+
+        clocks_only = solve({**data, "assignments": result["assignments"], "generationMode": "HOURS_ONLY"})
+        self.assertIn(clocks_only["status"], ("OPTIMAL", "FEASIBLE"), clocks_only)
+        self.assertEqual([row["date"] for row in clocks_only["assignments"]], [absence["date"], *imported])
+        later_gap = solve({**data, "scheduleWorkbookDates": imported[1:]})
+        self.assertEqual(later_gap["status"], "INFEASIBLE")
+        self.assertEqual(later_gap["assignments"], [])
+
+    def test_december_workbook_blocks_historical_overnight_work_on_a_current_absence(self):
+        data = fixture(40, start_date="2026-12-01")
+        data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
+                    scheduleWorkbookDates=[f"2026-12-{day:02}" for day in range(13, 32)],
+                    scheduleWorkbookLegacyPrefixOmitted=True)
+        data["employees"][0].update(history=[], sex="F")
+        data["shifts"].append(dict(id="night", name="Noturno histórico",
+                                   segments=[dict(start=1200, end=1500, kind="WORK")]))
+        night = dict(employeeId="p0", date="2026-12-12", kind="WORK", shiftId="night", locked=True)
+        absence = dict(employeeId="p0", date="2026-12-13", kind="ABSENCE", locked=True)
+        # A conflict entirely inside the immutable prefix stays historical.
+        legacy = solve({**data, "assignments": [
+            {**night, "date": "2026-12-10"}, {**absence, "date": "2026-12-11"},
+        ]})
+        self.assertIn(legacy["status"], ("OPTIMAL", "FEASIBLE"), legacy)
+        self.assertEqual(legacy["assignments"][:2], [
+            {**night, "date": "2026-12-10"}, {**absence, "date": "2026-12-11"},
+        ])
+
+        full = solve({**data, "assignments": [night, absence]})
+        self.assertEqual(full["status"], "INFEASIBLE", full)
+        after_overlap = [row for row in legacy["assignments"] if row["date"] > absence["date"]]
+        hours = solve({**data, "generationMode": "HOURS_ONLY", "assignments": [night, absence, *after_overlap]})
+        self.assertEqual(hours["status"], "INFEASIBLE", hours)
+
+    def test_partial_workbook_preserves_historical_and_locked_current_saturday_rests(self):
+        data = fixture(start_date="2026-12-01")
+        data.update(branchCode="08", endDate="2026-12-31", planningWeekStartsOn="SUNDAY",
+                    restRulesVersion=3, generationMode="REST_ONLY")
+        data["scheduleWorkbookDates"] = [f"2026-12-{day:02}" for day in range(13, 32)]
+        data["employees"][0].update(history=[], offMode="MIXED", fixedOffDays=[1],
+                                    fixedRestSlots=[{"enabled": True, "weekday": 1},
+                                                    {"enabled": False, "weekday": None}])
+        for day in range(1, 13):
+            entry = dict(employeeId="p0", date=f"2026-12-{day:02}", kind="OFF")
+            if day not in (4, 5, 6, 9):
+                entry.update(kind="WORK", shiftId="day")
+            if day == 5:
+                entry["locked"] = True
+            data["assignments"].append(entry)
+
+        original = copy.deepcopy(data)
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"), result)
+        self.assertEqual(result["assignments"][:12], original["assignments"])
+        self.assertEqual(data, original)
+        assignments = {row["date"]: row["kind"] for row in result["assignments"]}
+        self.assertTrue(all(assignments[day] == "OFF" for day in ("2026-12-15", "2026-12-22", "2026-12-29")))
+
+        reused = []
+
+        def collect_seed_reuse(*args, **kwargs):
+            value = _feasibility_hints(*args, **kwargs)
+            reused.append(value)
+            return value
+
+        saved = {**data, "assignments": result["assignments"]}
+        with patch("solver._feasibility_hints", side_effect=collect_seed_reuse):
+            recalculated = solve(saved)
+        self.assertIn(recalculated["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(recalculated["assignments"][:12], original["assignments"])
+        self.assertTrue(reused and reused[0], "A valid saved roster should be reused as the initial seed")
+
+        locked = dict(employeeId="p0", date="2026-12-19", kind="OFF", locked=True)
+        unlocked = dict(employeeId="p0", date="2026-12-26", kind="OFF")
+        data["assignments"].extend((locked, unlocked))
+        adapted = solve(data)
+        self.assertIn(adapted["status"], ("OPTIMAL", "FEASIBLE"), adapted)
+        self.assertEqual(adapted["assignments"][:12], original["assignments"])
+        self.assertIn(locked, adapted["assignments"])
+        self.assertIn({**unlocked, "kind": "WORK", "shiftId": "day"}, adapted["assignments"])
+
+    def test_partial_workbook_ignores_old_violations_but_enforces_crossing_work_streak(self):
+        data = fixture(weeks=2)
+        first = date.fromisoformat(data["startDate"])
+        dates = [(first + timedelta(days=offset)).isoformat() for offset in range(14)]
+        data["scheduleWorkbookDates"] = dates[7:]
+        late = copy.deepcopy(data["shifts"][0])
+        late["id"] = "late"
+        for segment in late["segments"]:
+            segment["start"] += 240
+            segment["end"] += 240
+        data["shifts"].append(late)
+        data["assignments"] = [{"employeeId": "p0", "date": day,
+                                **({"kind": "WORK", "shiftId": "late" if index == 0 else "day"}
+                                   if index < 6 else {"kind": "OFF"})}
+                               for index, day in enumerate(dates[:7])]
+        original = copy.deepcopy(data["assignments"])
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(result["assignments"][:7], original)
+        data["assignments"][0] = {"employeeId": "p0", "date": dates[0], "kind": "OFF"}
+        data["assignments"][6] = {"employeeId": "p0", "date": dates[6], "kind": "WORK", "shiftId": "day"}
+        data["assignments"].append({"employeeId": "p0", "date": dates[7],
+                                    "kind": "WORK", "shiftId": "day", "locked": True})
+        self.assertEqual(solve(data)["status"], "INFEASIBLE")
+
+    def test_standard_simulation_accepts_continuous_work_only_through_four_hours_thirty(self):
+        policy = fixture(start_date="2026-12-07")["policy"]
+        day = "2026-12-07"
+        for simulation, duration, expected in (
+            (False, 240, True), (False, 270, False), (False, 271, False),
+            (True, 240, True), (True, 270, True), (True, 271, False),
+        ):
+            with self.subTest(simulation=simulation, duration=duration):
+                shift = {"id": "short", "name": "Curto", "segments": [{"start": 480, "end": 480 + duration, "kind": "WORK"}]}
+                self.assertEqual(admissible(shift, {**policy, "_simulation": simulation}, day), expected)
+
+    def test_four_hour_thirty_simulation_produces_complete_assignments_without_opt_in(self):
+        data = fixture(42, start_date="2026-12-07")
+        data["simulation"] = True
+        data["employees"][0]["simulationDailyMinutes"] = 270
+        data["shifts"][0]["segments"] = [{"start": 480, "end": 750, "kind": "WORK"}]
+        result = solve(data)
+        self.assertIn(result["status"], ("OPTIMAL", "FEASIBLE"))
+        self.assertEqual(sum(entry["kind"] == "WORK" for entry in result["assignments"]), 5)
+        self.assertEqual(sum(entry["kind"] == "OFF" for entry in result["assignments"]), 2)
+
     def test_short_pause_opt_in_is_simulation_only_and_not_a_daily_cap(self):
         policy = fixture()["policy"]
-        shift = {"id": "short", "name": "Curto", "segments": [{"start": 480, "end": 780, "kind": "WORK"}]}
+        shift = {"id": "short", "name": "Curto", "segments": [
+            {"start": 480, "end": 750, "kind": "WORK"},
+            {"start": 750, "end": 760, "kind": "BREAK"},
+            {"start": 760, "end": 790, "kind": "WORK"},
+        ]}
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["allowShortMealSimulation"] = True
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["_simulation"] = True
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
-        shift["segments"][0]["end"] = 840  # Exactly six hours is still the short-journey threshold.
+        unsplit = {"id": "unsplit", "name": "Sem intervalo",
+                   "segments": [{"start": 480, "end": 780, "kind": "WORK"}]}
+        self.assertTrue(admissible(unsplit, policy, "2026-11-02"))
+        unsplit["segments"][0]["end"] = 781
+        self.assertFalse(admissible(unsplit, policy, "2026-11-02"))
+        # Six work hours remain eligible for simulation with two blocks and an unpaid gap.
+        shift["segments"] = [{"start": 480, "end": 750, "kind": "WORK"},
+                             {"start": 750, "end": 760, "kind": "BREAK"},
+                             {"start": 760, "end": 850, "kind": "WORK"}]
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
-        shift["segments"][0]["end"] = 841
+        shift["segments"][-1]["end"] = 851
         self.assertFalse(admissible(shift, policy, "2026-11-02"))
         policy["allowShortMealSimulation"] = False
-        shift["segments"][0]["end"] = 720
+        shift["segments"] = [{"start": 480, "end": 720, "kind": "WORK"}]
         self.assertTrue(admissible(shift, policy, "2026-11-02"))
+
+    def test_block_limit_with_real_meal_and_adjacent_paid_segments(self):
+        policy = fixture()["policy"]
+        for length, allowed in ((300, True), (301, False)):
+            with self.subTest(length=length):
+                end = 480 + length
+                parts = [{"start": 480, "end": 720, "kind": "WORK"},
+                         {"start": 720, "end": end, "kind": "PAID_BREAK"},
+                         {"start": end, "end": end + 60, "kind": "BREAK"},
+                         {"start": end + 60, "end": 1020, "kind": "WORK"}]
+                shift = {"id": "split", "name": "Limite do bloco", "segments": parts}
+                self.assertEqual(admissible(shift, policy, "2026-11-02"), allowed)
 
     def test_short_pause_opt_in_produces_real_complete_assignments(self):
         data = fixture(42)
         data["simulation"] = True
         data["employees"][0]["simulationDailyMinutes"] = 300
-        data["shifts"][0]["segments"] = [{"start": 480, "end": 780, "kind": "WORK"}]
+        data["shifts"][0]["segments"] = [
+            {"start": 480, "end": 750, "kind": "WORK"},
+            {"start": 750, "end": 760, "kind": "BREAK"},
+            {"start": 760, "end": 790, "kind": "WORK"},
+        ]
         self.assertEqual(solve(data)["status"], "INFEASIBLE")
         data["policy"]["allowShortMealSimulation"] = True
         result = solve(data)

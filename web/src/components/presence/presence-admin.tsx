@@ -1,59 +1,42 @@
 "use client";
 
 import {
-  Archive,
-  CalendarDays,
-  Clipboard,
-  Link2,
-  LoaderCircle,
-  Mail,
-  MapPin,
-  Plus,
-  RefreshCw,
-  Save,
-  Search,
-  Send,
-  Trash2,
-  UserRoundPlus,
-  Users,
+  ChartNoAxesColumn, ChevronDown, Copy, Gift, LoaderCircle, Mail, Plus, RefreshCw, Trash2, Users,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { presenceShortUrlForOrigin } from "@/lib/presence/public-url";
 import {
-  type PresenceEventDetail,
-  type PresenceEventSummary,
-  type PresenceStatus,
-  deliveryLabel,
-  localDateInput,
-  presenceApi,
-  rsvpLabel,
-  slugifyPresence,
-  statusLabel,
+  type PresenceEventDetail, type PresenceEventSummary, type PresenceStatus,
+  presenceApi, slugifyPresence, statusLabel,
 } from "./presence-admin-model";
 import { PresenceAdminOverview } from "./presence-admin-overview";
+import { PresenceEditor } from "./presence-editor";
+import { PresenceGuestManager } from "./presence-guest-manager";
 import { PresenceGiftManager } from "./presence-gift-manager";
-import { PresenceThemeSettings } from "./presence-theme-settings";
+import styles from "./presence-admin.module.css";
 
-const panel = "rounded-2xl border border-[color:var(--app-border)] bg-[color:var(--app-card)] shadow-[var(--app-panel-shadow)]";
-const field = "mt-1 min-h-11 w-full rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm text-[color:var(--app-fg)] outline-none focus:border-[color:var(--app-action-blue)]";
-const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-action-blue)] px-4 text-sm font-bold text-[color:var(--app-action-text)] hover:bg-[color:var(--app-action-blue-hover)] disabled:cursor-not-allowed disabled:opacity-50";
-const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-3 text-sm font-semibold text-[color:var(--app-fg)] hover:border-[color:var(--app-action-blue)] disabled:opacity-50";
-const danger = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[color:var(--app-danger)] px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50";
+const areas = [
+  { key: "editor", label: "Convite", icon: Mail },
+  { key: "guests", label: "Convidados", icon: Users },
+  { key: "gifts", label: "Presentes", icon: Gift },
+  { key: "overview", label: "Resumo", icon: ChartNoAxesColumn },
+] as const;
+type Area = typeof areas[number]["key"];
+
+const availableStatuses: Record<PresenceStatus, PresenceStatus[]> = {
+  DRAFT: ["DRAFT", "PUBLISHED", "ARCHIVED"],
+  PUBLISHED: ["PUBLISHED", "CLOSED", "ARCHIVED"],
+  CLOSED: ["CLOSED", "PUBLISHED", "ARCHIVED"],
+  ARCHIVED: ["ARCHIVED", "DRAFT"],
+};
 
 function ErrorNote({ message }: { message: string | null }) {
   return message ? (
-    <p role="alert" className="mt-3 rounded-xl border border-[color:var(--app-danger-border)] bg-[color:var(--app-danger-soft)] px-3 py-2 text-sm text-[color:var(--app-danger)]">
+    <p role="alert" className="rounded-xl border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
       {message}
     </p>
   ) : null;
@@ -63,71 +46,145 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 }
 
-function isRetryableDelivery(status: string | undefined) {
-  return ["FAILED", "BOUNCED", "COMPLAINED", "SUPPRESSED"].includes(
-    status ?? "",
-  );
-}
-
 export function PresenceAdmin() {
   const [events, setEvents] = useState<PresenceEventSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<PresenceEventDetail | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [selection, setSelection] = useState<{ id: string } | null>(null);
+  const selectionRef = useRef(selection);
+  const selectedId = selection?.id;
+  const detailRequest = useRef<{ controller: AbortController; promise: Promise<boolean> } | null>(null);
+  const [loadedDetail, setDetail] = useState<PresenceEventDetail | null>(null);
+  const detail = loadedDetail?.id === selectedId ? loadedDetail : null;
+  const [listLoading, setListLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const loading = listLoading || detailLoading;
+  const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [latestLink, setLatestLink] = useState<string | null>(null);
-  const [guestSearch, setGuestSearch] = useState("");
-  const [guestFilter, setGuestFilter] = useState<
-    "ALL" | "PENDING" | "CONFIRMED" | "DECLINED"
-  >("ALL");
+  const [mode, setMode] = useState<"edit" | "new" | "duplicate">("edit");
+  const [area, setArea] = useState<Area>("editor");
+  const [dirty, setDirty] = useState(false);
+  const switcher = useRef<HTMLDetailsElement>(null);
 
-  const loadEvents = useCallback(async () => {
-    const data = await presenceApi<PresenceEventSummary[]>("/api/admin/presencas");
+  const cancelDetail = useCallback(() => {
+    detailRequest.current?.controller.abort();
+    detailRequest.current = null;
+  }, []);
+
+  const selectEvent = useCallback((id: string | null) => {
+    if ((selectionRef.current?.id ?? null) === id) return;
+    cancelDetail();
+    const next = id === null ? null : { id };
+    selectionRef.current = next;
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(next !== null);
+    setLatestLink(null);
+    setSelection(next);
+  }, [cancelDetail]);
+
+  const loadEvents = useCallback(async (signal?: AbortSignal) => {
+    const data = await presenceApi<PresenceEventSummary[]>("/api/admin/presencas", { signal });
+    if (signal?.aborted) return;
     setEvents(data);
-    setSelectedId((current) => current ?? data[0]?.id ?? null);
-  }, []);
+    if (!selectionRef.current) {
+      if (data.length) selectEvent(data[0].id);
+      else setMode("new");
+    }
+  }, [selectEvent]);
 
-  const loadDetail = useCallback(async (eventId: string) => {
-    const data = await presenceApi<PresenceEventDetail>(`/api/admin/presencas/${eventId}`);
-    setDetail(data);
-  }, []);
+  const loadDetail = useCallback((target: { id: string }, afterMutation = false): Promise<boolean> => {
+    if (selectionRef.current !== target) return Promise.resolve(false);
+    if (!afterMutation && detailRequest.current) return detailRequest.current.promise;
+    cancelDetail();
+    const controller = new AbortController();
+    const { signal } = controller;
+    const isCurrent = () => !signal.aborted && selectionRef.current === target;
+    const promise = presenceApi<PresenceEventDetail>(`/api/admin/presencas/${target.id}`, { signal })
+      .then((data) => {
+        if (!isCurrent()) return false;
+        if (data.id !== target.id) throw new Error("Não foi possível carregar o evento selecionado.");
+        setDetail(data);
+        setDetailError(null);
+        return true;
+      })
+      .catch((cause: unknown) => {
+        if (!isCurrent()) return false;
+        throw cause;
+      })
+      .finally(() => {
+        if (!isCurrent()) return;
+        detailRequest.current = null;
+        setDetailLoading(false);
+      });
+    detailRequest.current = { controller, promise };
+    return promise;
+  }, [cancelDetail]);
 
   useEffect(() => {
-    loadEvents().catch((cause: Error) => setError(cause.message)).finally(() => setLoading(false));
+    const controller = new AbortController();
+    const { signal } = controller;
+    loadEvents(signal)
+      .catch((cause: Error) => {
+        if (!signal.aborted) setError(cause.message);
+      })
+      .finally(() => {
+        if (!signal.aborted) setListLoading(false);
+      });
+    return () => controller.abort();
   }, [loadEvents]);
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      return;
-    }
-    setLoading(true);
-    loadDetail(selectedId).catch((cause: Error) => setError(cause.message)).finally(() => setLoading(false));
-  }, [loadDetail, selectedId]);
-
-  useEffect(() => {
-    if (!selectedId) return;
+    if (!selection) return;
+    void loadDetail(selection).catch((cause: Error) => {
+      if (selectionRef.current === selection) setDetailError(cause.message);
+    });
     const updateWhenVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      void loadDetail(selectedId).catch(() => undefined);
+      if (document.visibilityState !== "visible" || detailRequest.current) return;
+      void loadDetail(selection).catch(() => undefined);
     };
     const timer = window.setInterval(updateWhenVisible, 5_000);
     document.addEventListener("visibilitychange", updateWhenVisible);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", updateWhenVisible);
+      if (selectionRef.current === selection) cancelDetail();
     };
-  }, [loadDetail, selectedId]);
+  }, [cancelDetail, loadDetail, selection]);
 
-  async function refresh() {
+  async function refreshAfterMutation(eventId: string) {
     setError(null);
-    await Promise.all([loadEvents(), selectedId ? loadDetail(selectedId) : Promise.resolve()]);
+    const target = selectionRef.current;
+    await Promise.all([loadEvents(), target?.id === eventId ? loadDetail(target, true) : undefined]);
+  }
+
+  async function refreshFromButton() {
+    let target = selectionRef.current;
+    setRefreshing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const list = loadEvents();
+      if (!target) {
+        await list;
+        target = selectionRef.current;
+      }
+      const [, applied] = await Promise.all([list, target ? loadDetail(target) : true]);
+      if (applied && selectionRef.current === target) setNotice("Eventos atualizados.");
+    } catch (cause) {
+      if (selectionRef.current === target) {
+        setError(cause instanceof Error ? cause.message : "Não foi possível atualizar os eventos. Tente novamente.");
+      }
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   async function sendInvitations(guestIds: string[]) {
     if (!detail || !guestIds.length) return;
+    setLatestLink(null);
     setBusy("delivery-send");
     setError(null);
     setNotice(null);
@@ -140,11 +197,12 @@ export function PresenceAdmin() {
       });
       const sent = result.results.filter((item) => item.status === "SENT").length;
       const failed = result.results.filter((item) => item.status === "FAILED").length;
+      const pending = result.results.filter((item) => item.status === "SENDING").length;
       const skipped = result.results.filter((item) => item.status === "SKIPPED").length;
       setNotice(
-        `${sent} convite${sent === 1 ? " enviado" : "s enviados"}.${failed ? ` ${failed} falharam.` : ""}${skipped ? ` ${skipped} sem e-mail foram ignorados.` : ""}`,
+        `${sent} convite${sent === 1 ? " enviado" : "s enviados"}.${pending ? ` ${pending} em envio.` : ""}${failed ? ` ${failed} falharam.` : ""}${skipped ? ` ${skipped} ignorados.` : ""}`,
       );
-      await refresh();
+      await refreshAfterMutation(detail.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível enviar os convites.");
     } finally {
@@ -154,13 +212,14 @@ export function PresenceAdmin() {
 
   async function retryDelivery(deliveryId: string) {
     if (!detail) return;
+    setLatestLink(null);
     setBusy(`delivery-${deliveryId}`);
     setError(null);
     setNotice(null);
     try {
       await presenceApi(`/api/admin/presencas/${detail.id}/entregas/${deliveryId}/reenviar`, { method: "POST" });
       setNotice("Convite reenviado.");
-      await refresh();
+      await refreshAfterMutation(detail.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível reenviar o convite.");
     } finally {
@@ -168,71 +227,50 @@ export function PresenceAdmin() {
     }
   }
 
-  async function createEvent(form: HTMLFormElement) {
-    const data = new FormData(form);
-    const title = String(data.get("title") ?? "").trim();
-    const startsAt = new Date(String(data.get("startsAt")));
-    const deadline = new Date(String(data.get("deadline")));
-    setBusy("event-create");
+  async function saveEvent(payload: Record<string, unknown>) {
+    const editing = mode === "edit" && Boolean(detail);
+    setBusy(editing ? "event-update" : "event-create");
     setError(null);
+    setNotice(null);
     try {
-      const created = await presenceApi<{ id: string }>("/api/admin/presencas", {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          eventSlug: slugifyPresence(String(data.get("eventSlug") || title)),
-          startsAt: startsAt.toISOString(),
-          confirmationDeadline: deadline.toISOString(),
-          venueName: String(data.get("venueName") ?? ""),
-          venueAddress: String(data.get("venueAddress") ?? ""),
-          status: "DRAFT",
-        }),
-      });
-      form.reset();
-      await loadEvents();
-      setSelectedId(created.id);
+      const saved = await presenceApi<{ id: string }>(
+        editing ? `/api/admin/presencas/${detail?.id}` : "/api/admin/presencas",
+        { method: editing ? "PATCH" : "POST", body: JSON.stringify(payload) },
+      );
+      if (!editing) {
+        selectEvent(saved.id);
+        setMode("edit");
+        setArea("editor");
+      }
+      setLatestLink(null);
+      setDirty(false);
+      setNotice(editing ? "Alterações salvas." : "Rascunho criado. Adicione os convidados e publique quando estiver pronto.");
+      try {
+        if (editing) await refreshAfterMutation(saved.id);
+        else await loadEvents();
+      } catch {
+        setError("O evento foi salvo. Use Atualizar para carregar a versão mais recente.");
+      }
+      return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível criar o evento.");
+      setError(cause instanceof Error ? cause.message : "Confira os dados e tente salvar outra vez.");
+      return false;
     } finally {
       setBusy(null);
     }
-  }
-
-  async function updateEvent(payload: Record<string, unknown>) {
-    if (!detail) return;
-    setBusy("event-update");
-    setError(null);
-    try {
-      await presenceApi(`/api/admin/presencas/${detail.id}`, { method: "PATCH", body: JSON.stringify(payload) });
-      await refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Não foi possível atualizar o evento.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function saveEventForm(form: HTMLFormElement) {
-    const data = new FormData(form);
-    await updateEvent({
-      title: String(data.get("title") ?? ""),
-      eventSlug: slugifyPresence(String(data.get("eventSlug") ?? "")),
-      startsAt: new Date(String(data.get("startsAt"))).toISOString(),
-      confirmationDeadline: new Date(String(data.get("deadline"))).toISOString(),
-      venueName: String(data.get("venueName") ?? ""),
-      venueAddress: String(data.get("venueAddress") ?? ""),
-      description: String(data.get("description") ?? ""),
-    });
   }
 
   async function deleteEvent() {
     if (!detail) return;
+    setNotice(null);
+    setError(null);
     setBusy("event-delete");
     try {
       await presenceApi(`/api/admin/presencas/${detail.id}`, { method: "DELETE" });
-      setSelectedId(null);
-      setDetail(null);
+      selectEvent(null);
+      setArea("editor");
       await loadEvents();
+      setNotice("Evento excluído.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível excluir o evento.");
     } finally {
@@ -244,6 +282,8 @@ export function PresenceAdmin() {
     if (!detail) return;
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
+    setNotice(null);
+    setError(null);
     setBusy("guest-create");
     setLatestLink(null);
     try {
@@ -259,7 +299,7 @@ export function PresenceAdmin() {
       setLatestLink(
         presenceShortUrlForOrigin(result.shortUrl, window.location.origin),
       );
-      await refresh();
+      await refreshAfterMutation(detail.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível criar o convite.");
     } finally {
@@ -269,6 +309,8 @@ export function PresenceAdmin() {
 
   async function guestAction(guestId: string, action: "decline" | "reset" | "link" | "delete") {
     if (!detail) return;
+    setNotice(null);
+    setError(null);
     setBusy(`guest-${guestId}`);
     setLatestLink(null);
     try {
@@ -283,7 +325,7 @@ export function PresenceAdmin() {
         const status = action === "decline" ? "DECLINED" : "PENDING";
         await presenceApi(`/api/admin/presencas/${detail.id}/convidados/${guestId}`, { method: "PATCH", body: JSON.stringify({ rsvpStatus: status }) });
       }
-      await refresh();
+      await refreshAfterMutation(detail.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível atualizar o convite.");
     } finally {
@@ -294,6 +336,9 @@ export function PresenceAdmin() {
   async function saveGuest(guestId: string, form: HTMLFormElement) {
     if (!detail) return;
     const data = new FormData(form);
+    setLatestLink(null);
+    setNotice(null);
+    setError(null);
     setBusy(`guest-${guestId}`);
     try {
       await presenceApi(`/api/admin/presencas/${detail.id}/convidados/${guestId}`, {
@@ -304,7 +349,7 @@ export function PresenceAdmin() {
           guestSlug: slugifyPresence(String(data.get("guestSlug") ?? "")),
         }),
       });
-      await refresh();
+      await refreshAfterMutation(detail.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o convite.");
     } finally {
@@ -312,153 +357,138 @@ export function PresenceAdmin() {
     }
   }
 
-  const filteredGuests = useMemo(() => {
-    const guests = detail?.guests ?? [];
-    const term = guestSearch.trim().toLocaleLowerCase("pt-BR");
-    return guests.filter((guest) => {
-      if (guestFilter !== "ALL" && guest.rsvpStatus !== guestFilter) return false;
-      if (!term) return true;
-      return `${guest.name} ${guest.email ?? ""}`
-        .toLocaleLowerCase("pt-BR")
-        .includes(term);
-    });
-  }, [detail, guestFilter, guestSearch]);
+  const creating = mode !== "edit";
+  const locked = busy !== null;
+
+  function navigate(next: typeof mode, id?: string) {
+    if (dirty && !window.confirm("Descartar as alterações que ainda não foram salvas?")) return;
+    if (switcher.current) switcher.current.open = false;
+    setNotice(null);
+    setError(null);
+    setLatestLink(null);
+    setMode(next);
+    setDirty(false);
+    setArea("editor");
+    if (id) selectEvent(id);
+  }
 
   return (
-    <div className="space-y-5 text-[color:var(--app-fg)]">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-bold text-[color:var(--app-action-green)]">Acesso reservado</p>
-          <h1 className="mt-1 text-balance text-2xl font-black sm:text-3xl">Gestão de eventos</h1>
-          <p className="mt-1 max-w-2xl text-pretty text-sm text-[color:var(--app-muted)]">Crie convites individuais, acompanhe confirmações e organize a lista de presentes.</p>
+    <div className={styles.workspace}>
+      <header className={styles.header}>
+        <h1>Convites</h1>
+        <div className={styles.actions}>
+          {events.length > 0 && (
+            <details ref={switcher} className={styles.switcher} onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector("summary")?.focus();
+              }
+            }} onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+            }}>
+              <summary>Meus eventos <ChevronDown aria-hidden="true" /></summary>
+              <div className={styles.menu}>
+                {events.map((item) => (
+                  <button type="button" key={item.id} aria-pressed={!creating && item.id === selectedId}
+                    disabled={locked} onClick={() => {
+                      if (item.id === selectedId && !creating) {
+                        if (switcher.current) switcher.current.open = false;
+                      } else navigate("edit", item.id);
+                    }}>
+                    <span>{item.title}</span>
+                    <small>{formatDate(item.startsAt)} · {statusLabel[item.status]}</small>
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+          <button type="button" className={styles.refresh} onClick={() => void refreshFromButton()} disabled={loading || refreshing || locked}>
+            <RefreshCw aria-hidden="true" /><span>{loading || refreshing ? "Atualizando..." : "Atualizar"}</span>
+          </button>
+          {!creating && !listLoading && <button type="button" className={styles.primary} onClick={() => navigate("new")} disabled={locked || loading}>
+            <Plus aria-hidden="true" />Novo evento
+          </button>}
         </div>
-        <button type="button" onClick={() => void refresh()} className={secondary} disabled={loading}>
-          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" /> Atualizar
-        </button>
       </header>
-
       <ErrorNote message={error} />
-      {notice ? <p role="status" className="rounded-xl border border-[color:var(--app-action-green)] bg-[color:var(--app-surface)] px-3 py-2 text-sm text-[color:var(--app-fg)]">{notice}</p> : null}
-
-      <section className={`${panel} p-4 sm:p-5`}>
-        <div className="mb-4 flex items-center gap-2"><CalendarDays className="size-5 text-[color:var(--app-action-blue)]" /><h2 className="text-lg font-bold">Novo evento</h2></div>
-        <form onSubmit={(event) => { event.preventDefault(); void createEvent(event.currentTarget); }} className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <label className="text-sm font-semibold">Nome<input name="title" required minLength={2} maxLength={120} className={field} placeholder="Aniversário da Marina" /></label>
-          <label className="text-sm font-semibold">Endereço curto<input name="eventSlug" maxLength={80} className={field} placeholder="aniversario-marina" /></label>
-          <label className="text-sm font-semibold">Data do evento<input name="startsAt" type="datetime-local" required defaultValue={localDateInput(new Date(Date.now() + 30 * 86_400_000))} className={field} /></label>
-          <label className="text-sm font-semibold">Confirmar até<input name="deadline" type="datetime-local" required defaultValue={localDateInput(new Date(Date.now() + 23 * 86_400_000))} className={field} /></label>
-          <label className="text-sm font-semibold">Local<input name="venueName" maxLength={160} className={field} placeholder="Salão principal" /></label>
-          <label className="text-sm font-semibold md:col-span-2">Endereço<input name="venueAddress" maxLength={300} className={field} placeholder="Rua, número e cidade" /></label>
-          <button type="submit" className={`${primary} self-end`} disabled={busy === "event-create"}>{busy === "event-create" ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />} Criar evento</button>
-        </form>
-      </section>
-
-      <div className="grid gap-5 xl:grid-cols-[20rem_minmax(0,1fr)]">
-        <aside className={`${panel} max-h-[44rem] overflow-y-auto p-3`}>
-          <div className="mb-3 flex items-center justify-between px-1"><h2 className="font-bold">Eventos</h2><span className="text-sm tabular-nums text-[color:var(--app-muted)]">{events.length}</span></div>
-          <div className="space-y-2">
-            {events.map((item) => (
-              <button key={item.id} type="button" onClick={() => { setError(null); setSelectedId(item.id); }} className={`w-full rounded-xl border p-3 text-left ${item.id === selectedId ? "border-[color:var(--app-action-blue)] bg-[color:var(--app-card-raised)]" : "border-[color:var(--app-border)] bg-[color:var(--app-surface)]"}`}>
-                <span className="block truncate font-bold">{item.title}</span>
-                <span className="mt-1 block text-xs text-[color:var(--app-muted)]">{formatDate(item.startsAt)}</span>
-                <span className="mt-2 flex items-center justify-between text-xs"><span>{statusLabel[item.status]}</span><span className="tabular-nums">{item._count.guests} pessoas</span></span>
+      <ErrorNote message={detailError} />
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
+      {loading && !detail && !creating && <p role="status" className={styles.loading}><LoaderCircle aria-hidden="true" />Carregando eventos…</p>}
+      {creating ? (
+        <>
+          <h2>{mode === "duplicate" ? "Duplicar convite" : "Novo evento"}</h2>
+          <PresenceEditor
+            key={mode}
+            detail={mode === "duplicate" ? detail ?? undefined : undefined}
+            duplicate={mode === "duplicate"} onDirty={setDirty} busy={locked}
+            onCancel={detail ? () => navigate("edit") : undefined} onSave={saveEvent}
+          />
+        </>
+      ) : detail && (
+        <>
+          <div className={styles.event}>
+            <h2>{detail.title}</h2>
+            <div className={styles.actions}>
+              <button type="button" onClick={() => navigate("duplicate")} disabled={locked}>
+                <Copy aria-hidden="true" />Duplicar
+              </button>
+              <select aria-label="Situação do evento" value={detail.status} disabled={locked || dirty}
+                onChange={(e) => {
+                  const status = e.target.value as PresenceStatus;
+                  const warning = status === "PUBLISHED"
+                    ? "Publicar o evento e liberar os links individuais? Os e-mails são enviados na aba Convidados."
+                    : `Alterar a situação do evento para “${statusLabel[status]}”?`;
+                  if (window.confirm(warning)) void saveEvent({ status });
+                }}>
+                {availableStatuses[detail.status].map((status) => <option key={status} value={status}>{statusLabel[status]}</option>)}
+              </select>
+            </div>
+          </div>
+          <nav aria-label="Áreas do evento" className={styles.nav}>
+            {areas.map(({ key, label, icon: Icon }) => (
+              <button type="button" key={key} aria-pressed={area === key} disabled={locked}
+                onClick={() => { setArea(key); setError(null); setNotice(null); }}>
+                <Icon aria-hidden="true" />{label}{key === "editor" && dirty && <span className={styles.dirty}><span className="sr-only">Alterações pendentes</span></span>}
               </button>
             ))}
-            {!events.length && !loading ? <p className="px-2 py-8 text-center text-sm text-[color:var(--app-muted)]">Nenhum evento criado.</p> : null}
+          </nav>
+          <div hidden={area !== "editor"}>
+            <PresenceEditor key={detail.id} detail={detail} onDirty={setDirty} busy={locked} onSave={saveEvent} />
           </div>
-        </aside>
-
-        <main className="min-w-0 space-y-5">
-          {loading && !detail ? <div className={`${panel} grid min-h-72 place-items-center`}><LoaderCircle className="size-7 animate-spin text-[color:var(--app-action-blue)]" /></div> : null}
-          {detail ? (
-            <>
-              <section className={`${panel} p-4 sm:p-5`}>
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0"><h2 className="truncate text-xl font-black">{detail.title}</h2><p className="mt-1 text-sm text-[color:var(--app-muted)]">/{detail.eventSlug}</p></div>
-                  <select aria-label="Situação do evento" value={detail.status} onChange={(event) => void updateEvent({ status: event.target.value as PresenceStatus })} className={`${field} mt-0 w-auto`} disabled={busy === "event-update"}>
-                    {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
-                </div>
-                <PresenceAdminOverview detail={detail} />
-                <div className="mt-4 grid gap-2 text-sm text-[color:var(--app-muted)] sm:grid-cols-2"><p className="flex items-center gap-2"><CalendarDays className="size-4" />{formatDate(detail.startsAt)}</p><p className="flex items-center gap-2"><MapPin className="size-4" />{detail.venueName || "Local não informado"}</p></div>
-                <details className="mt-4 rounded-xl border border-[color:var(--app-border)] bg-[color:var(--app-surface)] p-3">
-                  <summary className="cursor-pointer font-bold">Editar informações do evento</summary>
-                  <form onSubmit={(event) => { event.preventDefault(); void saveEventForm(event.currentTarget); }} className="mt-4 grid gap-3 md:grid-cols-2">
-                    <label className="text-sm font-semibold">Nome<input name="title" required defaultValue={detail.title} className={field} /></label>
-                    <label className="text-sm font-semibold">Endereço curto<input name="eventSlug" required defaultValue={detail.eventSlug} className={field} /></label>
-                    <label className="text-sm font-semibold">Data do evento<input name="startsAt" type="datetime-local" required defaultValue={localDateInput(new Date(detail.startsAt))} className={field} /></label>
-                    <label className="text-sm font-semibold">Confirmar até<input name="deadline" type="datetime-local" required defaultValue={localDateInput(new Date(detail.confirmationDeadline))} className={field} /></label>
-                    <label className="text-sm font-semibold">Local<input name="venueName" defaultValue={detail.venueName ?? ""} className={field} /></label>
-                    <label className="text-sm font-semibold">Endereço<input name="venueAddress" defaultValue={detail.venueAddress ?? ""} className={field} /></label>
-                    <label className="text-sm font-semibold md:col-span-2">Mensagem<textarea name="description" defaultValue={detail.description ?? ""} maxLength={2_000} rows={3} className={`${field} py-3`} /></label>
-                    <button type="submit" className={`${primary} md:col-span-2 md:justify-self-start`} disabled={busy === "event-update"}><Save className="size-4" /> Salvar alterações</button>
-                  </form>
-                </details>
-                <PresenceThemeSettings
-                  detail={detail}
-                  busy={busy === "event-update"}
-                  onSave={updateEvent}
-                />
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {(detail.status === "DRAFT" || detail.status === "ARCHIVED") ? <AlertDialog><AlertDialogTrigger asChild><button type="button" className={danger}><Trash2 className="size-4" /> Excluir evento</button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir este evento?</AlertDialogTitle><AlertDialogDescription>Convites, respostas e presentes serão removidos definitivamente.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => void deleteEvent()}>Excluir definitivamente</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog> : <span className="inline-flex items-center gap-2 text-xs text-[color:var(--app-muted)]"><Archive className="size-4" /> Arquive antes de excluir</span>}
-                </div>
-              </section>
-
-              <section className={`${panel} p-4 sm:p-5`}>
-                <div className="mb-4 flex items-center gap-2"><UserRoundPlus className="size-5 text-[color:var(--app-action-green)]" /><h2 className="text-lg font-bold">Convidar pessoa</h2></div>
-                <form onSubmit={(event) => { event.preventDefault(); void createGuest(event.currentTarget); }} className="grid gap-3 md:grid-cols-3">
-                  <label className="text-sm font-semibold">Nome<input name="name" required maxLength={120} className={field} /></label>
-                  <label className="text-sm font-semibold">E-mail opcional<input name="email" type="email" maxLength={254} className={field} /></label>
-                  <label className="text-sm font-semibold">Identificação do link<input name="guestSlug" maxLength={80} className={field} placeholder="gerado pelo nome" /></label>
-                  <button type="submit" className={primary} disabled={busy === "guest-create"}><Plus className="size-4" /> Gerar convite</button>
-                </form>
-                {latestLink ? <div className="mt-4 rounded-xl border border-[color:var(--app-action-green)] bg-[color:var(--app-surface)] p-3"><p className="text-sm font-bold">Link pronto. Ele só será exibido agora.</p><div className="mt-2 flex gap-2"><input readOnly value={latestLink} className={`${field} mt-0 min-w-0`} /><button type="button" className={secondary} aria-label="Copiar link" title="Copiar link" onClick={() => void navigator.clipboard.writeText(latestLink)}><Clipboard className="size-4" /></button></div></div> : null}
-              </section>
-
-              <section className={`${panel} overflow-hidden`}>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--app-border)] px-4 py-4 sm:px-5"><div className="flex items-center gap-2"><Users className="size-5 text-[color:var(--app-action-blue)]" /><h2 className="text-lg font-bold">Lista de presença</h2><span className="text-sm tabular-nums text-[color:var(--app-muted)]">{filteredGuests.length}/{detail.guests.length}</span></div><AlertDialog><AlertDialogTrigger asChild><button type="button" className={primary} disabled={detail.status !== "PUBLISHED" || busy === "delivery-send" || !detail.guests.some((guest) => guest.email)}>{busy === "delivery-send" ? <LoaderCircle className="size-4 animate-spin" /> : <Send className="size-4" />} Enviar por e-mail</button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Enviar convites por e-mail?</AlertDialogTitle><AlertDialogDescription>O envio será feito para todas as pessoas com e-mail cadastrado. Convites enviados anteriormente receberão um novo link individual.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => void sendInvitations(detail.guests.filter((guest) => guest.email).map((guest) => guest.id))}>Enviar convites</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>
-                <div className="grid gap-3 border-b border-[color:var(--app-border)] bg-[color:var(--app-surface)] px-4 py-3 sm:grid-cols-[minmax(0,1fr)_13rem] sm:px-5">
-                  <label className="relative"><span className="sr-only">Buscar convidado</span><Search className="pointer-events-none absolute left-3 top-3.5 size-4 text-[color:var(--app-muted)]" aria-hidden="true" /><input value={guestSearch} onChange={(event) => setGuestSearch(event.target.value)} className={`${field} mt-0 pl-9`} placeholder="Buscar por nome ou e-mail" /></label>
-                  <label><span className="sr-only">Filtrar respostas</span><select value={guestFilter} onChange={(event) => setGuestFilter(event.target.value as typeof guestFilter)} className={`${field} mt-0`}><option value="ALL">Todas as respostas</option><option value="PENDING">Aguardando</option><option value="CONFIRMED">Confirmados</option><option value="DECLINED">Não participarão</option></select></label>
-                </div>
-                <div className="max-h-[35rem] divide-y divide-[color:var(--app-border)] overflow-y-auto">
-                  {filteredGuests.map((guest) => (
-                    <div key={guest.id} className="p-4">
-                      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-                        <div className="min-w-0"><p className="truncate font-bold">{guest.name}</p><p className="truncate text-xs text-[color:var(--app-muted)]">{guest.email || `/${guest.guestSlug}`} · {rsvpLabel[guest.rsvpStatus]}{guest.rsvpStatus === "CONFIRMED" ? ` · ${guest.adultCount} adulto(s) · ${guest.childCount} criança(s)` : ""}</p>{guest.deliveries[0] ? <p className="mt-1 flex items-center gap-1 text-xs text-[color:var(--app-muted)]"><Mail className="size-3.5" /> {deliveryLabel[guest.deliveries[0].status]}{guest.deliveries[0].sentAt ? ` em ${formatDate(guest.deliveries[0].sentAt)}` : ""}{guest.deliveries[0].attemptCount > 1 ? ` · ${guest.deliveries[0].attemptCount} tentativas` : ""}</p> : null}</div>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" className={secondary} onClick={() => void guestAction(guest.id, "reset")} disabled={busy === `guest-${guest.id}`}>Aguardar</button>
-                          <button type="button" className={secondary} onClick={() => void guestAction(guest.id, "decline")} disabled={busy === `guest-${guest.id}`}>Não participará</button>
-                          <button type="button" className={secondary} title="Gerar novo link" onClick={() => void guestAction(guest.id, "link")} disabled={busy === `guest-${guest.id}`}><Link2 className="size-4" /> Renovar</button>
-                          {guest.email ? <button type="button" className={secondary} onClick={() => isRetryableDelivery(guest.deliveries[0]?.status) ? void retryDelivery(guest.deliveries[0].id) : void sendInvitations([guest.id])} disabled={detail.status !== "PUBLISHED" || busy === "delivery-send" || busy === `delivery-${guest.deliveries[0]?.id}`}><Mail className="size-4" /> {isRetryableDelivery(guest.deliveries[0]?.status) ? "Tentar novamente" : ["SENT", "DELIVERED", "DELAYED"].includes(guest.deliveries[0]?.status ?? "") ? "Reenviar e-mail" : "Enviar e-mail"}</button> : null}
-                          <AlertDialog><AlertDialogTrigger asChild><button type="button" className={danger} aria-label={`Excluir convite de ${guest.name}`}><Trash2 className="size-4" /></button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Excluir convite?</AlertDialogTitle><AlertDialogDescription>O acesso de {guest.name} e suas reservas serão removidos.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancelar</AlertDialogCancel><AlertDialogAction onClick={() => void guestAction(guest.id, "delete")}>Excluir</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
-                        </div>
-                      </div>
-                      <details className="mt-3 text-sm">
-                        <summary className="cursor-pointer font-semibold text-[color:var(--app-muted)]">Editar convite</summary>
-                        <form onSubmit={(event) => { event.preventDefault(); void saveGuest(guest.id, event.currentTarget); }} className="mt-3 grid gap-3 sm:grid-cols-3">
-                          <label className="font-semibold">Nome<input name="name" required defaultValue={guest.name} className={field} /></label>
-                          <label className="font-semibold">E-mail<input name="email" type="email" defaultValue={guest.email ?? ""} className={field} /></label>
-                          <label className="font-semibold">Identificação<input name="guestSlug" required defaultValue={guest.guestSlug} className={field} /></label>
-                          <button type="submit" className={`${primary} sm:col-span-3 sm:justify-self-start`} disabled={busy === `guest-${guest.id}`}><Save className="size-4" /> Salvar convite</button>
-                        </form>
-                      </details>
-                    </div>
-                  ))}
-                  {!detail.guests.length ? <p className="p-8 text-center text-sm text-[color:var(--app-muted)]">Adicione a primeira pessoa convidada.</p> : null}
-                  {detail.guests.length && !filteredGuests.length ? <p className="p-8 text-center text-sm text-[color:var(--app-muted)]">Nenhum convite corresponde aos filtros.</p> : null}
-                </div>
-              </section>
-
-              <PresenceGiftManager
-                detail={detail}
-                onRefresh={refresh}
-                onError={setError}
-              />
-            </>
-          ) : null}
-        </main>
-      </div>
+          {area === "guests" && <PresenceGuestManager
+            key={detail.id} detail={detail} busy={busy} latestLink={latestLink}
+            onCreate={createGuest} onSave={saveGuest} onAction={guestAction}
+            onSend={sendInvitations} onRetry={retryDelivery}
+          />}
+          {area === "gifts" && <PresenceGiftManager
+            key={detail.id} detail={detail}
+            onRefresh={() => refreshAfterMutation(detail.id)} onError={setError}
+          />}
+          {area === "overview" && (
+            <section className={styles.overview}>
+              <h3>Respostas e entregas</h3>
+              <PresenceAdminOverview detail={detail} />
+              {(detail.status === "DRAFT" || detail.status === "ARCHIVED") && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <button type="button" disabled={locked || dirty} className={styles.delete}><Trash2 aria-hidden="true" />Excluir evento</button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Excluir este evento?</AlertDialogTitle>
+                      <AlertDialogDescription>Convites, respostas e presentes serão removidos definitivamente.</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => void deleteEvent()}>Excluir definitivamente</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
+            </section>
+          )}
+        </>
+      )}
     </div>
   );
 }

@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { fixedRestConfigurationError } from "./fixed-rest";
 import { isPlanningClosedHoliday } from "./calendar";
-import { addDays, dateRange, isDate, monthBounds } from "./dates";
+import { addDays, dateRange, isDate, monthBounds, visibleDates } from "./dates";
 import { canonicalBranchCode } from "./branch-code";
-import { planningWeeks } from "./planning-calendar";
+import { hasLegacyReducedExclusion } from "./eligibility";
+import { isDecember2026Cutover, planningWeeks } from "./planning-calendar";
+import { escalaAbsenceReasons } from "./types";
+import { PAYROLL_REFERENCE_MAX_CODE } from "./shift-catalog/domain";
 
 import { manualCatalogShift } from "./shift-catalog/manual-override";
 const identifier = z.string().trim().min(1).max(100).regex(/^[\p{L}\p{N}_.:-]+$/u, "Identificador inválido");
@@ -16,7 +19,8 @@ const days = z.array(z.number().int().min(0).max(6)).max(7).refine((value) => ne
 const assignment = z.strictObject({
   employeeId: identifier, date, kind: z.enum(["WORK", "DUTY", "OFF", "ABSENCE", "HOLIDAY"]),
   shiftId: identifier.optional(), locked: z.boolean().optional(), absenceSource: z.literal("MANUAL").optional(),
-  monthlyCarry: z.literal(true).optional(), carriedHolidayRest: z.literal(true).optional(),
+  absenceReason: z.enum(escalaAbsenceReasons).optional(),
+  monthlyCarry: z.literal(true).optional(), carriedHolidayRest: z.literal(true).optional(), holidayRestApproved: z.literal(true).optional(),
 }).superRefine((value, context) => {
   if ((value.kind === "WORK") !== (value.shiftId !== undefined)) {
     context.addIssue({ code: "custom", path: ["shiftId"], message: "Somente trabalho deve ter um turno, e todo trabalho exige turno" });
@@ -24,11 +28,17 @@ const assignment = z.strictObject({
   if (value.absenceSource && value.kind !== "ABSENCE") {
     context.addIssue({ code: "custom", path: ["absenceSource"], message: "A origem manual exige afastamento" });
   }
+  if (value.absenceReason && value.kind !== "ABSENCE") {
+    context.addIssue({ code: "custom", path: ["absenceReason"], message: "O motivo exige uma marcação de afastamento" });
+  }
   if (value.carriedHolidayRest && (value.kind !== "OFF" && value.kind !== "HOLIDAY" || !value.monthlyCarry)) {
     context.addIssue({ code: "custom", path: ["carriedHolidayRest"], message: "A coincidência com feriado exige uma folga herdada" });
   }
   if (value.monthlyCarry && value.kind === "ABSENCE") {
     context.addIssue({ code: "custom", path: ["monthlyCarry"], message: "Afastamentos não são herdados da escala anterior" });
+  }
+  if (value.holidayRestApproved && value.kind !== "HOLIDAY") {
+    context.addIssue({ code: "custom", path: ["holidayRestApproved"], message: "A exceção individual exige um feriado fechado." });
   }
 });
 
@@ -58,15 +68,18 @@ const shift = z.strictObject({
 });
 
 const manualShiftOverride = z.strictObject({
-  catalogCode: z.number().int().min(1500).max(2_000_000_000), shiftId: identifier,
+  catalogCode: z.union([z.number().int().min(1500).max(2_000_000_000), z.number().int().min(1).max(PAYROLL_REFERENCE_MAX_CODE)]).nullable(), shiftId: identifier,
   markings: z.tuple([z.string().max(5), z.string().max(5), z.string().max(5), z.string().max(5)]), effectiveFrom: date, effectiveUntil: date,
+  continues: z.literal(true).optional(),
 }).superRefine((value, context) => {
   if (value.effectiveUntil < value.effectiveFrom) context.addIssue({ code: "custom", path: ["effectiveUntil"], message: "Vigência manual invertida" });
+  if (value.catalogCode === null && value.continues) context.addIssue({ code: "custom", path: ["continues"], message: "Horário local exige vigência limitada a este planejamento" });
   try { manualCatalogShift(value); } catch { context.addIssue({ code: "custom", path: ["markings"], message: "Marcações manuais inválidas" }); }
 });
 
 export const escalaEmployeeSchema = z.strictObject({
   id: identifier, registration: label, name: label,
+  sex: z.enum(["M", "F"]).optional(),
   sector: z.string().trim().max(160), role: z.string().trim().max(160), weeklyHours,
   leadership: z.strictObject({ role: z.enum(["SECTOR", "BRANCH", "NONE"]), source: z.enum(["INFERRED", "MANUAL"]),
     sectors: z.array(label).max(250).refine(values => new Set(values).size === values.length, "Setores de responsabilidade duplicados"),
@@ -91,6 +104,7 @@ export const escalaEmployeeSchema = z.strictObject({
   ]).optional(),
   offPattern: z.enum(["ANY", "CONSECUTIVE", "PREFER_CONSECUTIVE"]),
   maxConsecutiveSundays: z.union([z.literal(1), z.literal(2)]), preferredOffDays: days,
+  allowTwoConsecutiveSundays: z.boolean().optional(),
   sundayRestRule: z.enum(["PROTECTIVE", "UNREVIEWED", "CLT_386", "COMMERCE"]).optional(),
   historyKnown: z.boolean(), history: z.array(assignment).max(56),
   planningHistory: z.array(assignment).max(56).optional(),
@@ -109,7 +123,9 @@ const policy = z.strictObject({
   reviewed: z.boolean(), reviewedBy: z.string().trim().max(160), weeklyLimit: weeklyHours,
   dailyLimitMinutes: z.number().int().min(1).max(600), compensationAuthorized: z.boolean(),
   normativeProfile: z.enum(["CUSTOM", "SINDECOMU_SUPERMARKETS_2026_2027"]).optional(),
+  planningProfile: z.literal("FIXED_WEEKEND_ENTRY_ONLY").optional(),
   transitionWeekAccepted: z.boolean().optional(),
+  allowSingleRestDec2026Transition: z.boolean().optional(),
   coverageReview: z.enum(["SUGGESTED", "CONFIRMED"]).optional(),
   collectiveAgreement: z.strictObject({
     source: z.string().trim().max(1000), validFrom: z.union([date, z.literal("")]), validUntil: z.union([date, z.literal("")]),
@@ -146,6 +162,16 @@ const policy = z.strictObject({
 });
 
 export const escalaInputSchema = z.strictObject({
+  trainingTransfers: z.array(z.strictObject({
+    id: identifier, direction: z.enum(["OUTBOUND", "INBOUND"]), peerWorkspaceId: identifier,
+    peerBranchCode: label.transform(canonicalBranchCode), employeeId: identifier, registration: label, employeeName: label,
+    startDate: planningDate, endDate: planningDate,
+    days: z.array(z.strictObject({
+      date: planningDate, kind: z.enum(["WORK", "DUTY", "OFF", "HOLIDAY"]),
+      clockLabel: z.string().min(1).max(160).optional(), paidMinutes: z.number().int().min(1).max(1440).optional(),
+      overnight: z.literal(true).optional(), previousLocked: z.boolean().optional(),
+    })).min(1).max(42),
+  })).max(250).optional(),
   planningWeekStartsOn: z.enum(["MONDAY", "SUNDAY"]).optional(),
   planningCalendarSource: z.strictObject({ workspaceId: identifier, revision: z.number().int().min(1).max(2_000_000_000) }).optional(),
   simulation: z.boolean().optional(),
@@ -157,6 +183,9 @@ export const escalaInputSchema = z.strictObject({
   schemaVersion: z.literal(1), branchCode: label.transform(canonicalBranchCode), branchName: label, startDate: planningDate, endDate: planningDate,
   restRulesVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   visibleMonth: z.string().regex(/^20\d{2}-(0[1-9]|1[0-2])$/).optional(),
+  periodMode: z.literal("PAYROLL_21_20").optional(),
+  scheduleWorkbookDates: z.array(date).min(1).max(42).optional(),
+  scheduleWorkbookLegacyPrefixOmitted: z.literal(true).optional(),
   defaultWeeklyHours: weeklyHours, timeZone: z.literal("America/Sao_Paulo"), policy,
   mixed42Sectors: z.array(label).max(250)
     .refine(sectors => new Set(sectors).size === sectors.length, "Setores duplicados na jornada mista").optional(),
@@ -172,19 +201,67 @@ export const escalaInputSchema = z.strictObject({
   })).max(12000), assignments: z.array(assignment).max(10500),
 }).superRefine((value, context) => {
   if (!isDate(value.startDate) || !isDate(value.endDate)) return;
+  if (value.trainingTransfers?.length) {
+    const links = new Set<string>(), slots = new Set<string>();
+    for (const link of value.trainingTransfers) {
+      const key = JSON.stringify([link.id, link.peerWorkspaceId, link.direction]);
+      if (links.has(key) || link.peerBranchCode === value.branchCode || link.startDate < value.startDate || link.endDate > value.endDate
+        || link.startDate !== link.days[0]?.date || link.endDate !== link.days.at(-1)?.date) {
+        context.addIssue({ code: "custom", path: ["trainingTransfers"], message: "Realocação vinculada inválida" });
+        break;
+      }
+      links.add(key);
+      for (const [index, day] of link.days.entries()) {
+        const slot = JSON.stringify([link.registration, day.date]);
+        const clockInvalid = day.kind === "WORK" ? day.clockLabel === undefined || day.paidMinutes === undefined
+          : day.clockLabel !== undefined || day.paidMinutes !== undefined || day.overnight === true;
+        if (slots.has(slot) || day.date !== addDays(link.startDate, index) || clockInvalid ||
+          link.direction === "INBOUND" && day.previousLocked !== undefined) {
+          context.addIssue({ code: "custom", path: ["trainingTransfers"], message: "Dias de treinamento duplicados ou inconsistentes" });
+          break;
+        }
+        slots.add(slot);
+      }
+    }
+  }
   try {
     planningWeeks(value);
   } catch {
-    context.addIssue({ code: "custom", path: ["endDate"], message: value.planningWeekStartsOn === "SUNDAY"
+    context.addIssue({ code: "custom", path: ["endDate"], message: value.periodMode
+      ? "O período de folha deve ir do dia 21 ao dia 20 do mês seguinte"
+      : value.planningWeekStartsOn === "SUNDAY"
       ? "Selecione de 1 a 6 semanas completas, de domingo a sábado"
       : "Selecione de 1 a 6 semanas completas, de segunda a domingo" });
+    if (value.periodMode) return;
   }
   if (value.planningCalendarSource && value.planningWeekStartsOn !== "SUNDAY")
     context.addIssue({ code: "custom", path: ["planningCalendarSource"], message: "A origem de atualização exige semana de domingo a sábado" });
-  if (value.visibleMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth)) {
+  if (value.policy.allowSingleRestDec2026Transition && !isDecember2026Cutover(value))
+    context.addIssue({ code: "custom", path: ["policy", "allowSingleRestDec2026Transition"],
+      message: "A opção de uma folga de 13 a 19/12/2026 vale apenas no rascunho civil de dezembro de 2026, com semana de domingo a sábado." });
+  if (value.periodMode && value.visibleMonth) {
+    context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O período de folha usa a competência da data de encerramento" });
+  } else if (value.visibleMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth)) {
     const month = monthBounds(value.visibleMonth);
     if (month.startDate < value.startDate || month.endDate > value.endDate)
       context.addIssue({ code: "custom", path: ["visibleMonth"], message: "O horizonte técnico deve conter todo o mês selecionado" });
+  }
+  const workbookHistory = new Set<string>();
+  if (value.scheduleWorkbookLegacyPrefixOmitted && (!isDecember2026Cutover(value)
+    || !value.scheduleWorkbookDates?.length || value.scheduleWorkbookDates.some(day => day < "2026-12-13" || day > "2026-12-31"))) {
+    context.addIssue({ code: "custom", path: ["scheduleWorkbookLegacyPrefixOmitted"],
+      message: "A dispensa do histórico 6×1 vale apenas para a planilha de dezembro de 2026 com datas a partir de 13/12" });
+  }
+  if (value.scheduleWorkbookDates && (!value.periodMode || !value.visibleMonth)
+    && (!value.visibleMonth || /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.visibleMonth))) {
+    const month = value.visibleMonth ? monthBounds(value.visibleMonth) : value;
+    if (month.startDate >= value.startDate && month.endDate <= value.endDate) {
+      const dates = new Set(visibleDates(value));
+      if (value.scheduleWorkbookDates.some((day, index, ordered) => !dates.has(day) || index > 0 && day <= ordered[index - 1]))
+        context.addIssue({ code: "custom", path: ["scheduleWorkbookDates"], message: "As datas da planilha devem estar em ordem e pertencer ao período do rascunho" });
+      const editableDates = new Set(value.scheduleWorkbookDates);
+      for (const day of dates) if (!editableDates.has(day)) workbookHistory.add(day);
+    }
   }
   for (const field of ["employees", "shifts", "demands"] as const) {
     const seen = new Set<string>();
@@ -227,7 +304,12 @@ export const escalaInputSchema = z.strictObject({
     });
     if (person.manualShiftByDate) {
       const expected: Record<string, string> = {};
-      if (isDate(value.startDate) && isDate(value.endDate) && person.planningEnabled !== false) for (const day of dateRange(value.startDate, value.endDate)) {
+      // Legacy reduced rows may store an empty map until they receive a new dated selection.
+      const projectsManualChoices = person.planningEnabled !== false || hasLegacyReducedExclusion(person) && Object.keys(person.manualShiftByDate).length > 0;
+      if (projectsManualChoices && isDate(value.startDate) && isDate(value.endDate)) for (const day of dateRange(value.startDate, value.endDate)) {
+        // Older revisions may still store a correct, redundant projection for
+        // a workbook history date. Such a choice is never applied to that date.
+        if (workbookHistory.has(day) && !Object.hasOwn(person.manualShiftByDate, day)) continue;
         const selection = intervals.find(entry => day >= entry.effectiveFrom && day <= entry.effectiveUntil);
         if (selection && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil)) expected[day] = selection.shiftId;
       }

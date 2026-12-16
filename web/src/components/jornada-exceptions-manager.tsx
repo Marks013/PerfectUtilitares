@@ -143,8 +143,8 @@ export function JornadaExceptionsManager({
             Exceções autorizadas
           </h2>
           <p className="mt-1 max-w-3xl text-sm app-text-muted">
-            Autorize um horário exato para um usuário específico. A validação só
-            passa quando a escala digitada bater exatamente com a exceção ativa.
+            Autorize um horário exato para um usuário específico. A exceção
+            respeita o limite de cada período de trabalho da regra ativa.
           </p>
         </div>
         <ShieldCheck className="size-5 app-text-muted" aria-hidden="true" />

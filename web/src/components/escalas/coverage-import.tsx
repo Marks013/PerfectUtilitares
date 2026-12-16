@@ -6,7 +6,7 @@ import type { EscalaInput } from "@/lib/escalas/types";
 import { compareSectors } from "@/lib/escalas/order";
 import { ImportReplacement, type ImportReplacementProps } from "./import-replacement";
 import { MovementPriorities } from "./movement-priorities";
-import { matchesCoverageBasis, proposeAutomaticCoverage, summarizeAutomaticCoverage } from "@/lib/escalas/automatic-coverage";
+import { matchesCoverageBasis, proposeAutomaticCoverage, refreshInformationalCoverage, summarizeAutomaticCoverage } from "@/lib/escalas/automatic-coverage";
 import { isDecember2026Cutover } from "@/lib/escalas/planning-calendar";
 import { buttonClass, Check, controlClass, Field, panelClass, primaryClass } from "./controls";
 import {
@@ -157,8 +157,11 @@ export function Coverage({
         <button type="button" disabled={disabled} className={buttonClass} onClick={() => {
           setError("");
           try {
-            onChange(proposeAutomaticCoverage({ ...input, coverageBasis: undefined, demands: input.demands.filter(demand => demand.estimated !== true) }));
-            setNotice("Estimativas recalculadas no rascunho. Confira a cobertura antes de gerar uma proposta.");
+            const refreshed = refreshInformationalCoverage({ ...input, coverageBasis: undefined, demands: input.demands.filter(demand => demand.estimated !== true) });
+            onChange(refreshed);
+            setNotice(refreshed.demands.some(demand => demand.estimated === true)
+              ? "Estimativas recalculadas no rascunho. A grade e os mínimos confirmados foram preservados."
+              : "Algumas faixas ainda estão sem estimativa. Confira a presença prevista pelos horários da grade.");
           } catch (cause) { setError(errorMessage(cause)); }
         }}>Recalcular apenas estimativas</button>
       </div>}

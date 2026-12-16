@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newEmployee, newInput } from "@/components/escalas/workspace-model";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { fixedRestConfigurationError, fixedRestProjection, fixedRestSlots, withFixedRestSlots } from "./fixed-rest";
-import { applyBranchRestCalendar, variableRestGroups, variableRestIssues } from "./rest-configuration";
+import { applyBranchRestCalendar, applyFixedWeekendProfile, fixedWeekendEditIssue, usesFixedWeekendProfile, usesFixedWeekendStandardClock, variableRestGroups, variableRestIssues } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
 import { prepareGeneration } from "./generation";
 import { generationScenarioBasis } from "./hours-reference";
@@ -24,6 +24,47 @@ function fixture(branchCode = "06"): EscalaInput {
 }
 
 describe("explicit personal rest configuration", () => {
+  it.each([["01", "Matriz"], ["10", "Atacado"]])("does not create fixed rests when there is no saved predecessor (%s)", (code, name) => {
+    const before = { ...fixture(code), branchName: name, assignments: [] };
+    const result = prepareGeneration(before).input;
+    expect(result.policy.planningProfile).toBeUndefined();
+    expect(result.employees[0]).toMatchObject({ offMode: "VARIABLE", fixedOffDays: [] });
+    expect(result.assignments).toEqual(before.assignments);
+    expect(result.policy.closedDates).toEqual(before.policy.closedDates);
+  });
+  it("does not disable an explicit legacy policy in Multi Atacado or a namesake branch", () => {
+    for (const input of [{ ...fixture("16"), branchName: "Multi Atacado" }, fixture("10")]) {
+      input.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+      expect(usesFixedWeekendProfile(input)).toBe(true);
+    }
+  });
+  it("recognizes only controlled branch-level clocks, including legacy clocks with registered references", () => {
+    const branch = { ...fixture("10"), branchName: "Atacado" };
+    const legacy = { ...branch.employees[0], weeklyHoursMode: "BRANCH" as const };
+    expect(usesFixedWeekendStandardClock(branch, legacy)).toBe(true);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, shiftIds: [] })).toBe(false);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, scheduleMode: "MISSING" })).toBe(false);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, scheduleMode: "UNTIMED" })).toBe(false);
+    expect(usesFixedWeekendStandardClock(branch, { ...legacy, weeklyHoursMode: "INDIVIDUAL" })).toBe(false);
+    expect(usesFixedWeekendStandardClock({ ...branch, branchCode: "16", branchName: "Multi Atacado" }, legacy)).toBe(false);
+  });
+  it.each([["01", "Matriz"], ["10", "Atacado"]])("lets %s edit both days even with the stored legacy policy", (code, name) => {
+    const before = { ...fixture(code), branchName: name };
+    before.policy.planningProfile = "FIXED_WEEKEND_ENTRY_ONLY";
+    const change = (date: string, kind: "OFF" | "WORK", closedDates: string[] = []) => ({
+      ...before, policy: { ...before.policy, closedDates },
+      assignments: before.assignments.map(day => day.date === date ? { ...day, kind } : day),
+    });
+    expect(fixedWeekendEditIssue(before, before)).toBeUndefined();
+    expect(fixedWeekendEditIssue(before, change("2026-12-04", "OFF", ["2026-12-04"]))).toBeUndefined();
+    expect(fixedWeekendEditIssue(before, change("2026-12-04", "OFF"))).toBeUndefined();
+    expect(fixedWeekendEditIssue(before, change("2026-12-06", "WORK"))).toBeUndefined();
+
+    const edited = withFixedRestSlots(before.employees[0], [{ enabled: true, weekday: 2 }, { enabled: false, weekday: 6 }]);
+    const next = { ...before, employees: [edited], assignments: [] };
+    expect(applyFixedWeekendProfile(next)).toBe(next);
+    expect(prepareGeneration(next).input.employees[0].fixedRestSlots).toEqual(edited.fixedRestSlots);
+  });
   it("projects all four enable combinations and preserves independent stored weekdays", () => {
     const employee = fixture().employees[0];
     for (const first of [false, true]) for (const second of [false, true]) {

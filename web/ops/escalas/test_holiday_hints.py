@@ -100,8 +100,8 @@ class HolidayHintTests(unittest.TestCase):
         data["policy"].update(holidayDates=["2026-12-25"], authorizedHolidayDates=["2026-12-25"],
                               closedDates=["2026-12-25"], paidHolidayDates=["2026-12-25"])
         data["assignments"] = [{"employeeId": "p0", "date": day,
-                                "kind": "HOLIDAY" if day == "2026-12-25" else "OFF" if day in ("2026-12-26", "2026-12-27") else "WORK",
-                                **({"shiftId": "day"} if day < "2026-12-25" else {})}
+                                "kind": "HOLIDAY" if day == "2026-12-25" else "OFF" if day in ("2026-12-22", "2026-12-27") else "WORK",
+                                **({"shiftId": "day"} if day not in ("2026-12-22", "2026-12-25", "2026-12-27") else {})}
                                for day in solver.days_between(data["startDate"], data["endDate"])]
         checked = []
         original = solver._feasibility_hints
@@ -167,17 +167,17 @@ class HolidayHintTests(unittest.TestCase):
         data["policy"].update(holidayDates=["2026-12-25"], authorizedHolidayDates=["2026-12-25"],
                               closedDates=["2026-12-25"], paidHolidayDates=["2026-12-25"])
         data["assignments"] = [{"employeeId": "p0", "date": day, "kind": "WORK", "shiftId": "day"}
-                               if date.fromisoformat(day).weekday() < 5 else {"employeeId": "p0", "date": day, "kind": "OFF"}
+                               if day not in ('2026-12-22', '2026-12-27') else {"employeeId": "p0", "date": day, "kind": "OFF"}
                                for day in solver.days_between(data["startDate"], data["endDate"])]
         first_decisions = {}
         result, calls, reused_reference = self.tracked_seed(data, first_decisions)
         self.assertTrue(reused_reference[0])  # Saved OFFs survive; the old WORK roster does not.
         self.assertEqual(calls[0], (True, cp_model.OPTIMAL))
         self.assertEqual({name[len('o:p0:'):] for name, value in first_decisions.items()
-                          if name.startswith('o:p0:') and value}, {'2026-12-26', '2026-12-27'})
+                          if name.startswith('o:p0:') and value}, {'2026-12-22', '2026-12-27'})
         self.assertEqual({name[len('w:p0:'):] for name, value in first_decisions.items()
                           if name.startswith('w:p0:') and value},
-                         {'2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24'})
+                         {'2026-12-21', '2026-12-23', '2026-12-24', '2026-12-26'})
         self.assertEqual(first_decisions['w:p0:2026-12-25'], 0)
         self.assertEqual(first_decisions['o:p0:2026-12-25'], 0)
         self.assertEqual(next(a for a in result["assignments"] if a["date"] == "2026-12-25")["kind"], "HOLIDAY")

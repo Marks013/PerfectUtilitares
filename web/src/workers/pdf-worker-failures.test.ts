@@ -3,9 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   access: vi.fn(),
   captureException: vi.fn(),
+  cleanupDeleted: vi.fn(),
   cleanupExpired: vi.fn(),
+  cleanupEscalas: vi.fn(),
   cleanupInputs: vi.fn(),
   cleanupPresence: vi.fn(),
+  cleanupVitals: vi.fn(),
   findUnique: vi.fn(),
   init: vi.fn(),
   processJob: vi.fn(),
@@ -50,7 +53,17 @@ vi.mock("@/lib/pdf/interrupted-jobs", () => ({
 }));
 vi.mock("@/lib/pdf/retention", () => ({
   cleanupCompletedPdfJobInputs: mocks.cleanupInputs,
+  cleanupDeletedPdfFiles: mocks.cleanupDeleted,
   cleanupExpiredPdfJobs: mocks.cleanupExpired,
+}));
+vi.mock("@/lib/escalas/operational-retention", () => ({
+  cleanupExpiredEscalaOperations: mocks.cleanupEscalas,
+}));
+vi.mock("@/lib/auth/invitation-retention", () => ({
+  cleanupExpiredAccountInvitations: vi.fn(),
+}));
+vi.mock("@/lib/seo/web-vitals-retention", () => ({
+  runWebVitalsRetention: mocks.cleanupVitals,
 }));
 vi.mock("@/lib/presence/delivery", () => ({
   processDuePresenceReminders: mocks.reminders,
@@ -71,8 +84,8 @@ beforeEach(() => {
   vi.stubEnv("EVENTS_ENABLED", "false");
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
   for (const mock of [
-    mocks.access, mocks.cleanupExpired, mocks.cleanupInputs,
-    mocks.cleanupPresence, mocks.processJob, mocks.queryRaw,
+    mocks.access, mocks.cleanupDeleted, mocks.cleanupExpired, mocks.cleanupEscalas, mocks.cleanupInputs,
+    mocks.cleanupPresence, mocks.cleanupVitals, mocks.processJob, mocks.queryRaw,
     mocks.reconcile,
     mocks.reminders, mocks.rename, mocks.retries, mocks.work, mocks.writeFile,
   ]) mock.mockResolvedValue(undefined);
@@ -139,10 +152,31 @@ describe("PDF worker local failure reporting", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expectLocalFailure("pdf_worker_retention_failed");
+    await vi.dynamicImportSettled();
+    expect(mocks.reconcile).toHaveBeenCalledOnce();
+    expect(mocks.cleanupEscalas).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(mocks.cleanupExpired).toHaveBeenCalledTimes(2);
-    expect(mocks.reconcile).toHaveBeenCalledOnce();
+    expect(mocks.reconcile).toHaveBeenCalledTimes(2);
     expect(console.error).toHaveBeenCalledOnce();
+  });
+
+  it("holds the retention slot until a sibling cleanup settles after expiry fails", async () => {
+    let finishRemoval = () => {};
+    const removal = new Promise<void>((resolve) => { finishRemoval = resolve; });
+    mocks.cleanupDeleted.mockReturnValueOnce(removal);
+    mocks.cleanupExpired.mockRejectedValueOnce(privateError);
+    await import("@/workers/pdf-worker");
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.cleanupExpired).toHaveBeenCalledOnce();
+    expect(mocks.cleanupDeleted).toHaveBeenCalledOnce();
+    expect(mocks.reconcile).toHaveBeenCalledOnce();
+
+    finishRemoval();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(mocks.cleanupExpired).toHaveBeenCalledTimes(2);
+    expect(mocks.cleanupDeleted).toHaveBeenCalledTimes(2);
   });
 
   it("reports failed presence maintenance without marking its cleanup as complete", async () => {

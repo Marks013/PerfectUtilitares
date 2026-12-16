@@ -4,47 +4,101 @@ import { operationalEscalaInput } from "./eligibility";
 import { EscalaError } from "./errors";
 import type { EscalaWorkforceSnapshot } from "./global-workforce-domain";
 import { escalaInputSchema } from "./schema";
-import type { EscalaInput } from "./types";
+import type { EscalaInput, EscalaTrainingTransfer } from "./types";
 
-function workdays(rawInput: EscalaInput, registrations: ReadonlySet<string>) {
+type TrainingLink = Pick<EscalaTrainingTransfer, "id" | "direction" | "peerBranchCode">;
+type Workday = { registration: string; date: string; anchorDate: string; training?: TrainingLink };
+const dayKey = (registration: string, date: string) => JSON.stringify([registration, date]);
+const isWork = (kind: string) => kind === "WORK" || kind === "DUTY";
+
+function workdays(rawInput: EscalaInput, registrations: ReadonlySet<string>, trainingOnly = false): Workday[] {
   const input = operationalEscalaInput(rawInput);
   const visible = new Set(visibleDates(input));
   const people = new Map(input.employees.filter(person => registrations.has(person.registration)).map(person => [person.id, person]));
   const nightShifts = new Set(input.shifts.filter(shift => shift.segments.some(segment => segment.kind !== "BREAK" && segment.end > 1440)).map(shift => shift.id));
-  return input.assignments.flatMap(day => {
+  const anchors = new Set<string>(), assignments = new Map(input.assignments.map(day => [dayKey(day.employeeId, day.date), day]));
+  const result: Workday[] = [];
+  for (const link of input.trainingTransfers ?? []) {
+    if (!registrations.has(link.registration)) continue;
+    const training = { id: link.id, direction: link.direction, peerBranchCode: link.peerBranchCode };
+    for (const day of link.days) {
+      if (!isWork(day.kind)) continue;
+      const key = dayKey(link.employeeId, day.date);
+      const isSource = link.direction === "OUTBOUND";
+      if (isSource) anchors.add(key);
+      const shiftId = isSource ? assignments.get(key)?.shiftId : undefined;
+      const overnight = day.kind === "WORK" && (day.overnight || nightShifts.has(shiftId ?? ""));
+      for (const date of [day.date, ...(overnight ? [addDays(day.date, 1)] : [])])
+        result.push({ registration: link.registration, date, anchorDate: day.date, training });
+    }
+  }
+  if (trainingOnly) return result;
+  for (const day of input.assignments) {
     const person = people.get(day.employeeId);
     if (!person || !visible.has(day.date) || day.date < person.activeFrom || person.activeUntil && day.date > person.activeUntil ||
-      day.kind !== "WORK" && day.kind !== "DUTY") return [];
-    return [day.date, ...(day.kind === "WORK" && nightShifts.has(day.shiftId ?? "") ? [addDays(day.date, 1)] : [])]
-      .map(date => ({ registration: person.registration, date }));
-  });
+      !isWork(day.kind) || anchors.has(dayKey(person.id, day.date))) continue;
+    for (const date of [day.date, ...(day.kind === "WORK" && nightShifts.has(day.shiftId ?? "") ? [addDays(day.date, 1)] : [])])
+      result.push({ registration: person.registration, date, anchorDate: day.date });
+  }
+  return result;
 }
+
+const containsTraining = { OR: [
+  { input: { path: ["trainingTransfers"], array_contains: [{ direction: "OUTBOUND" }] } },
+  { input: { path: ["trainingTransfers"], array_contains: [{ direction: "INBOUND" }] } },
+] } satisfies Prisma.EscalaRevisionWhereInput;
+
+function sameTrainingPair(current: Workday, currentBranch: string, peer: Workday, peerBranch: string) {
+  const a = current.training, b = peer.training;
+  return Boolean(a && b && a.id === b.id && a.direction !== b.direction
+    && a.peerBranchCode === peerBranch && b.peerBranchCode === currentBranch && current.anchorDate === peer.anchorDate);
+}
+
+const unreadable = () => new EscalaError(409, "ESCALA_TRANSFER_CONTINUITY", "A continuidade da escala de uma pessoa transferida não pôde ser conferida.");
 
 /** This read runs under the tenant-wide write/admission lock of the publication transaction. */
 export async function assertTransferredWorkDoesNotOverlap(tx: Prisma.TransactionClient, tenantId: string, input: EscalaInput,
-  snapshot: EscalaWorkforceSnapshot) {
+  snapshot?: EscalaWorkforceSnapshot) {
   const inDraft = new Set(input.employees.map(person => person.registration));
   // An initial import can already contain a transfer without prior branch metadata.
-  const registrations = new Set(snapshot.people.filter(person => person.branchCode === input.branchCode &&
+  const ordinary = new Set((snapshot?.people ?? []).filter(person => person.branchCode === input.branchCode &&
     inDraft.has(person.employee.registration)).map(person => person.employee.registration));
-  if (!registrations.size) return;
+  const registrations = new Set([...inDraft, ...(input.trainingTransfers ?? []).map(link => link.registration)]);
   const current = workdays(input, registrations);
   const dates = current.map(day => day.date).sort();
   const first = dates[0], last = dates.at(-1);
   if (!first || !last) return;
-  const rows = await tx.escalaWorkspace.findMany({
-    where: { tenantId, branchCode: { not: input.branchCode }, startDate: { lte: last }, endDate: { gte: addDays(first, -1) },
-      revisions: { some: { tenantId, status: "PUBLISHED" } } },
+  const period = { tenantId, branchCode: { not: input.branchCode }, startDate: { lte: last }, endDate: { gte: addDays(first, -1) } };
+  const needsOrdinaryPeers = current.some(day => day.training || ordinary.has(day.registration));
+  const published = await tx.escalaWorkspace.findMany({
+    where: { ...period, revisions: { some: { tenantId, status: "PUBLISHED", ...(needsOrdinaryPeers ? {} : containsTraining) } } },
     select: { branchCode: true, revisions: { where: { tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
-  const currentDays = new Set(current.map(day => JSON.stringify([day.registration, day.date])));
-  for (const row of rows) {
-    const previous = escalaInputSchema.safeParse(row.revisions[0]?.input);
-    if (!previous.success || previous.data.branchCode !== row.branchCode) {
-      throw new EscalaError(409, "ESCALA_TRANSFER_CONTINUITY", "A continuidade da escala de uma pessoa transferida não pôde ser conferida.");
-    }
-    const conflict = workdays(previous.data, registrations).find(day => currentDays.has(JSON.stringify([day.registration, day.date])));
-    if (conflict) throw new EscalaError(409, "ESCALA_TRANSFER_PUBLISHED_OVERLAP",
-      `Já existe trabalho publicado para a mesma matrícula em outra filial em ${conflict.date}. Confira a vigência da equipe antes de publicar.`);
+  const drafts = await tx.escalaWorkspace.findMany({
+    where: { ...period, status: "DRAFT", revisions: { some: { tenantId, status: "DRAFT", ...containsTraining } } },
+    select: { branchCode: true, revision: true, revisions: { where: { tenantId, status: "DRAFT" },
+      orderBy: { revision: "desc" }, take: 1, select: { revision: true, input: true } } },
+  });
+  const indexed = new Map<string, Workday[]>();
+  for (const day of current) {
+    const key = dayKey(day.registration, day.date);
+    const matches = indexed.get(key) ?? [];
+    matches.push(day);
+    indexed.set(key, matches);
+  }
+  const ensureNoOverlap = (branchCode: string, raw: unknown, trainingOnly: boolean) => {
+    const peer = escalaInputSchema.safeParse(raw);
+    if (!peer.success || peer.data.branchCode !== branchCode) throw unreadable();
+    const conflict = workdays(peer.data, registrations, trainingOnly).find(day =>
+      indexed.get(dayKey(day.registration, day.date))?.some(currentDay =>
+        (currentDay.training || day.training || ordinary.has(day.registration)) && !sameTrainingPair(currentDay, input.branchCode, day, branchCode)));
+    if (conflict) throw new EscalaError(409, trainingOnly ? "ESCALA_TRAINING_OVERLAP" : "ESCALA_TRANSFER_PUBLISHED_OVERLAP",
+      `Já existe ${trainingOnly ? "treinamento confirmado" : "trabalho publicado"} para a mesma matrícula em outra filial em ${conflict.date}. Confira a vigência da equipe antes de publicar.`);
+  };
+  for (const row of published) ensureNoOverlap(row.branchCode, row.revisions[0]?.input, false);
+  for (const row of drafts) {
+    const version = row.revisions[0];
+    if (!version || version.revision !== row.revision) throw unreadable();
+    ensureNoOverlap(row.branchCode, version.input, true);
   }
 }

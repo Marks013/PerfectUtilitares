@@ -74,7 +74,8 @@ async function pdf(page: Page, kind: "summary" | "detailed" = "detailed") {
   const document = await PDFDocument.load(await readFile((await download.path())!));
   expect(document.getPageCount()).toBeGreaterThanOrEqual(1);
   expect(document.getTitle()).toBe(kind === "summary" ? "Antecipação Salarial — Resumo Consolidado" : "Antecipação Salarial — Apuração Detalhada");
-  await expect(page.getByText(/PDF gerado\. Download iniciado:/)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "PDF gerado." }))
+    .toHaveText(`PDF gerado. Baixando ${download.suggestedFilename()}.`);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -242,7 +243,7 @@ test("review regressions preserve four bases, show monthly subtotals and cancel 
   releasePdf();
   await expect(page.getByRole("article")).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: "Incluir diferenças de bônus e domingos", exact: true })).not.toBeChecked();
-  await expect(page.getByText("PDF gerado. Download iniciado.", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "PDF gerado." })).toHaveCount(0);
   expect(downloads).toEqual([]);
 });
 

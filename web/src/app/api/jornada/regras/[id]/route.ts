@@ -115,19 +115,22 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const rule = await prisma.jornadaRule.update({
-      where: { id },
-      data: parsed.data,
-    });
+    const rule = await prisma.$transaction(async (tx) => {
+      const changed = await tx.jornadaRule.update({
+        where: { id },
+        data: parsed.data,
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "UPDATE",
-        entity: "JornadaRule",
-        entityId: rule.id,
-        metadata: parsed.data,
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "UPDATE",
+          entity: "JornadaRule",
+          entityId: changed.id,
+          metadata: parsed.data,
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(rule);
@@ -162,19 +165,22 @@ export async function DELETE(request: Request, context: RouteContext) {
   }
 
   try {
-    const rule = await prisma.jornadaRule.update({
-      where: { id },
-      data: { active: false },
-    });
+    const rule = await prisma.$transaction(async (tx) => {
+      const changed = await tx.jornadaRule.update({
+        where: { id },
+        data: { active: false },
+      });
 
-    await prisma.auditLog.create({
-      data: {
-        userId: guard.session.user.id,
-        action: "DEACTIVATE",
-        entity: "JornadaRule",
-        entityId: rule.id,
-        metadata: { id },
-      },
+      await tx.auditLog.create({
+        data: {
+          userId: guard.session.user.id,
+          action: "DEACTIVATE",
+          entity: "JornadaRule",
+          entityId: changed.id,
+          metadata: { id },
+        },
+      });
+      return changed;
     });
 
     return NextResponse.json(rule);

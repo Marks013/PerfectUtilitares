@@ -14,10 +14,6 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  configurePdfJsClient,
-  pdfJsClientUrlOptions,
-} from "@/lib/pdf/pdfjs-client";
 import { combinePageRotation } from "@/lib/pdf/geometry";
 import type { PdfAnnotation, PdfManifest } from "@/lib/pdf/schema";
 import { bindPdfUploadAbort } from "./pdf-upload-abort";
@@ -146,27 +142,6 @@ export function uploadPdf(
   });
 }
 
-export async function loadPdfDocument(jobId: string, artifactId: string, signal?: AbortSignal) {
-  const pdfjs = await import("pdfjs-dist");
-  signal?.throwIfAborted();
-  configurePdfJsClient(pdfjs);
-  const task = pdfjs.getDocument(
-    pdfJsClientUrlOptions(`/api/pdf/jobs/${jobId}/inputs/${artifactId}`),
-  );
-  const abort = () => { void task.destroy(); };
-  signal?.addEventListener("abort", abort, { once: true });
-  try {
-    const document = await task.promise;
-    if (signal?.aborted) {
-      await document.loadingTask.destroy();
-      signal.throwIfAborted();
-    }
-    return document;
-  } finally {
-    signal?.removeEventListener("abort", abort);
-  }
-}
-
 function clampPoint(point: Point): Point {
   return {
     x: Math.max(0, Math.min(1, point.x)),
@@ -214,6 +189,7 @@ export function EditorCanvas({
   const startRef = useRef<Point | null>(null);
   const pointsRef = useRef<Point[]>([]);
   const [aspectRatio, setAspectRatio] = useState(Math.SQRT1_2);
+  const [preview, setPreview] = useState<"loading" | "ready" | "failed">("loading");
   const [areaPreview, setAreaPreview] = useState<{
     height: number;
     width: number;
@@ -241,49 +217,44 @@ export function EditorCanvas({
   }, [locked, page.id, tool]);
 
   useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
     let cancelled = false;
     let renderTask: { cancel: () => void; promise: Promise<void> } | undefined;
+    setPreview("loading");
 
-    async function render() {
-      const sourcePage = await document.getPage(page.sourcePage);
-      if (cancelled || !canvasRef.current) return;
+    const render = async () => {
+      try {
+        const sourcePage = await document.getPage(page.sourcePage);
+        if (cancelled) return;
 
-      const displayRotation = combinePageRotation(
-        sourcePage.rotate,
-        page.rotation,
-      );
-      const base = sourcePage.getViewport({
-        scale: 1,
-        rotation: displayRotation,
-      });
-      const scale = Math.min(2, 1_400 / base.width);
-      setPageSize({ width: base.width / sourcePage.userUnit, height: base.height / sourcePage.userUnit });
-      const viewport = sourcePage.getViewport({
-        scale,
-        rotation: displayRotation,
-      });
-      const canvas = canvasRef.current;
-      const context = canvas.getContext("2d", { alpha: false });
-      if (!context) return;
+        const displayRotation = combinePageRotation(sourcePage.rotate, page.rotation);
+        const base = sourcePage.getViewport({ scale: 1, rotation: displayRotation });
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        const scale = Math.min(2 * pixelRatio, 1_400 * pixelRatio / base.width, 2_240 / base.width, 2_240 / base.height);
+        const viewport = sourcePage.getViewport({ scale, rotation: displayRotation });
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Canvas indisponível");
 
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.floor(viewport.width * pixelRatio);
-      canvas.height = Math.floor(viewport.height * pixelRatio);
-      setAspectRatio(viewport.width / viewport.height);
-      renderTask = sourcePage.render({
-        canvas,
-        canvasContext: context,
-        viewport,
-        transform:
-          pixelRatio === 1 ? undefined : [pixelRatio, 0, 0, pixelRatio, 0, 0],
-      });
-      await renderTask.promise;
-    }
+        canvas.width = Math.max(1, Math.ceil(viewport.width));
+        canvas.height = Math.max(1, Math.ceil(viewport.height));
+        setAspectRatio(base.width / base.height);
+        setPageSize({ width: base.width / sourcePage.userUnit, height: base.height / sourcePage.userUnit });
+        renderTask = sourcePage.render({ canvas, canvasContext: context, viewport });
+        await renderTask.promise;
+        if (!cancelled) setPreview("ready");
+      } catch {
+        if (!cancelled) setPreview("failed");
+      }
+    };
 
     void render();
     return () => {
       cancelled = true;
       renderTask?.cancel();
+      canvas.width = 0;
+      canvas.height = 0;
     };
   }, [document, page.rotation, page.sourcePage]);
 
@@ -327,12 +298,17 @@ export function EditorCanvas({
   }
 
   return (
-    <div ref={containerRef} className="pdf-editor-canvas" data-tool={tool} data-locked={locked} style={{ aspectRatio }}>
-      <canvas ref={canvasRef} aria-label={`Página ${page.sourcePage}`} />
+    <div ref={containerRef} className="pdf-editor-canvas" data-tool={tool} data-locked={locked} data-preview={preview} aria-busy={preview === "loading"} style={{ aspectRatio }}>
+      <canvas ref={canvasRef} aria-label={`Página ${page.sourcePage}`} width={0} height={0} />
+      {preview !== "ready" ? (
+        <span className="pdf-editor-canvas__status" role="status">
+          {preview === "loading" ? "Carregando página" : "Não foi possível exibir esta página."}
+        </span>
+      ) : null}
       <div
         className="pdf-editor-canvas__overlay"
         onPointerDown={(event) => {
-          if (locked || tool === "SELECT") return;
+          if (locked || preview !== "ready" || tool === "SELECT") return;
           const point = pointFromEvent(event);
 
           if (tool === "TEXT") {

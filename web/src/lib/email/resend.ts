@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Resend } from "resend";
 
 let resendClient: Resend | null = null;
@@ -50,7 +51,7 @@ export function verifyResendWebhook(input: {
   });
 }
 
-export async function sendInvitationEmail({
+function accountInvitationMessage({
   to,
   name,
   tenantName,
@@ -61,19 +62,15 @@ export async function sendInvitationEmail({
   tenantName: string;
   inviteUrl: string;
 }) {
-  const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL;
 
-  if (!apiKey || !from) {
-    throw new Error("RESEND_NOT_CONFIGURED");
-  }
+  if (!process.env.RESEND_API_KEY || !from) return null;
 
-  const client = getResendClient(apiKey);
   const safeName = escapeHtml(name);
   const safeTenantName = escapeHtml(tenantName);
   const safeInviteUrl = escapeHtml(inviteUrl);
 
-  const result = await client.emails.send({
+  return {
     from,
     to,
     subject: "Convite para o Sistema Web",
@@ -86,8 +83,35 @@ export async function sendInvitationEmail({
         <p>Este convite expira em 7 dias.</p>
       </div>
     `,
-  });
-  acceptedEmailId(result);
+  };
+}
+
+type InvitationMessageInput = Parameters<typeof accountInvitationMessage>[0];
+
+function resendDeliveryEndpoint() {
+  return new URL("/emails", process.env.RESEND_API_BASE_URL?.trim() || "https://api.resend.com");
+}
+
+export function invitationEmailFingerprint(input: InvitationMessageInput) {
+  const message = accountInvitationMessage(input);
+  if (!message) return null;
+  // Bind an attempt to the provider account and endpoint as well as the body.
+  return createHash("sha256").update(JSON.stringify([
+    resendDeliveryEndpoint().href, process.env.RESEND_API_KEY, message,
+  ])).digest("hex");
+}
+
+export async function sendInvitationEmail(
+  input: InvitationMessageInput,
+  attempt?: { idempotencyKey: string; fingerprint: string },
+) {
+  const apiKey = process.env.RESEND_API_KEY;
+  const message = accountInvitationMessage(input);
+  if (!apiKey || !message) throw new Error("RESEND_NOT_CONFIGURED");
+  if (attempt && invitationEmailFingerprint(input) !== attempt.fingerprint) {
+    throw new Error("RESEND_INVITATION_PAYLOAD_CHANGED");
+  }
+  await sendBoundedResendEmail(apiKey, message, attempt?.idempotencyKey);
 }
 
 function resendErrorCode(error: unknown) {
@@ -240,9 +264,14 @@ export async function sendPasswordResetEmail({
       </div>
     `,
   };
-  // The SDK's send options do not expose AbortSignal. Use the same REST API for
-  // this bounded background delivery without modifying other email adapters.
-  const endpoint = new URL("/emails", process.env.RESEND_API_BASE_URL?.trim() || "https://api.resend.com");
+  await sendBoundedResendEmail(apiKey, payload, idempotencyKey);
+}
+
+async function sendBoundedResendEmail(
+  apiKey: string, payload: { from: string; to: string; subject: string; html: string }, idempotencyKey?: string,
+) {
+  // The SDK's send options do not expose AbortSignal.
+  const endpoint = resendDeliveryEndpoint();
   const headers = new Headers({ "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` });
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
   let response: Response;

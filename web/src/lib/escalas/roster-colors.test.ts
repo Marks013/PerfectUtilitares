@@ -15,10 +15,17 @@ function contrast(first: string, second: string) {
 }
 
 describe("roster state palette", () => {
-  it("strengthens only rest and holiday backgrounds", () => {
-    expect(ROSTER_STATE_COLORS).toEqual(["#FFFFFF", "#86EFAC", "#DBEAFE", "#FCD34D", "#F3E8FF", "#FEE2E2", "#F1F5F9"]);
+  it("keeps the full palette and strengthens rest and holiday backgrounds", () => {
+    expect(ROSTER_STATE_COLORS).toEqual(["#FFFFFF", "#86EFAC", "#DBEAFE", "#FCD34D", "#F3E8FF", "#FEE2E2", "#F1F5F9", "#FDBA74"]);
     expect(contrast(rosterCellColors("F").backgroundColor, "#FFFFFF")).toBeGreaterThan(contrast("#DCFCE7", "#FFFFFF"));
     expect(contrast(rosterCellColors("FE").backgroundColor, "#FFFFFF")).toBeGreaterThan(contrast("#FEF3C7", "#FFFFFF"));
+  });
+
+  it("reserves orange for an approved holiday rest in the grid and PDF", () => {
+    expect(rosterCellColors("F", true)).toEqual({ backgroundColor: "#FDBA74", color: ROSTER_STATE_TEXT });
+    expect(rosterPdfColor("F", true)).toEqual([253 / 255, 186 / 255, 116 / 255]);
+    expect(rosterCellColors("F", false).backgroundColor).toBe("#86EFAC");
+    expect(rosterCellColors("FE", true).backgroundColor).toBe("#FCD34D");
   });
 
   it("keeps normal text readable on every state background", () => {

@@ -39,6 +39,7 @@ vi.mock("@/lib/usage/record", () => ({
 vi.mock("@/lib/photos/request", () => ({
   isUploadedFile: (value: unknown) => value instanceof File,
   parseBatchCropAreas: () => ({}),
+  parseBatchEdits: () => undefined,
   parseCropArea: () => undefined,
   parsePhotoSettings: () => ({
     width: 300,
@@ -74,6 +75,7 @@ vi.mock("@/lib/photos/processor", () => {
 });
 
 vi.mock("@/lib/pdf/access", () => ({
+  refreshPdfGuestAccess: vi.fn(async () => undefined),
   getPdfOwnerContext: vi.fn(async () => ({
     session: {
       user: {
@@ -130,7 +132,13 @@ vi.mock("@/lib/pdf/storage", async () => {
     }
   }
   return {
-    createPdfStorageReadStream: () => Readable.from(Buffer.from("artifact")),
+    openPdfStorageDownload: async () => ({
+      handle: {
+        close: vi.fn(async () => undefined),
+        createReadStream: () => Readable.from(Buffer.from("artifact")),
+      },
+      stats: { size: 8 },
+    }),
     OFFICE_FORMATS: {
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
         { extension: ".docx" },
@@ -171,7 +179,10 @@ vi.mock("archiver", async () => {
   const { EventEmitter } = await import("node:events");
   class ZipArchive extends EventEmitter {
     destination?: { end: (value: Buffer) => void };
-    file() {}
+    append(source: import("node:stream").Readable) {
+      source.resume();
+      source.once("end", () => this.emit("entry"));
+    }
     pipe(destination: { end: (value: Buffer) => void }) {
       this.destination = destination;
       return destination;

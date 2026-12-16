@@ -4,7 +4,7 @@ import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { alignPersistedCoverageTarget, selectVerifiedRoster, coverageQuality, compareRosterCoverage, frozenCoverageComparison, isOperationallyReusable, isReusableRoster } from "./roster-quality";
 import { buildCoveragePresence, coverageAt } from "./coverage-presence";
 import { frozenCoverageService } from "./coverage-protection";
-import { validateEscala } from "./validation";
+import { validateEscala, validateEscalaProposal } from "./validation";
 import type { EscalaAssignment, EscalaInput } from "./types";
 import { addDays, dateRange } from "./dates";
 import { weekendBalance } from "./weekend-balance";
@@ -368,7 +368,8 @@ describe("independent incumbent quality acceptance", () => {
     expect(validateEscala(reference).valid).toBe(true);
     reference.restRulesVersion = 2;
     const original = structuredClone(reference);
-    const validation = validateEscala(reference);
+    expect(validateEscala(reference).valid).toBe(true);
+    const validation = validateEscalaProposal(reference);
     expect(validation.valid).toBe(false);
     expect(validation.issues.some(issue => issue.code === "SATURDAY_REST_FORBIDDEN")).toBe(true);
     const proposal: EscalaInput = { ...reference, assignments: reference.assignments.map((record): EscalaAssignment => {

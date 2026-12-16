@@ -9,4 +9,4 @@ EnvironmentFile=-/etc/perfectutilitares-backup.conf
 ExecStart=/usr/local/sbin/perfectutilitares-backup-verify latest
 User=root
 Group=root
-TimeoutStartSec=30min
+TimeoutStartSec=75min

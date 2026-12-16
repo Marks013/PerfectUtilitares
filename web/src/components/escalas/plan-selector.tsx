@@ -4,29 +4,32 @@ import { useState } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
 import { visibleDates } from "@/lib/escalas/dates";
 import { compareBranches } from "@/lib/escalas/order";
-import { planningWeekLabel } from "@/lib/escalas/planning-calendar";
+import { planningCompetence, planningWeekLabel } from "@/lib/escalas/planning-calendar";
 import { canDisplayEscalaAction, useEscalaClientAccess } from "./access-context";
 import { controlClass, Field, primaryClass } from "./controls";
 import styles from "./escalas.module.css";
+import filtersStyles from "./planning-controls.module.css";
 import type { WorkspaceSummary } from "./use-escalas-workspace";
 
 const MONTHS = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
 const displayDate = (value: string) => value.split("-").reverse().join("/");
 const weekLabel = (plan: WorkspaceSummary) => planningWeekLabel(plan.input);
+function periodKind(plan: WorkspaceSummary): string {
+  if (plan.input.periodMode === "PAYROLL_21_20") return "Fechamento de folha (21 a 20)";
+  return planningCompetence(plan.input) ? "Mês civil" : "Período personalizado";
+}
 
 /** Reuse the same legacy-month interpretation as the roster; never change a saved period. */
 export function planPeriod(plan: WorkspaceSummary) {
   const dates = visibleDates(plan.input), start = dates[0] ?? plan.input.startDate, end = dates.at(-1) ?? plan.input.endDate;
-  const month = (plan.input.visibleMonth ?? start.slice(0, 7));
-  const monthly = Boolean(plan.input.visibleMonth) || start.endsWith("-01")
-    && end === new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).toISOString().slice(0, 10);
+  const competence = planningCompetence(plan.input);
+  const month = competence ?? start.slice(0, 7);
+  const monthLabel = `${MONTHS[Number(month.slice(5)) - 1]} de ${month.slice(0, 4)}`;
+  const datesLabel = `${displayDate(start)} a ${displayDate(end)}`;
+  const label = plan.input.periodMode === "PAYROLL_21_20"
+    ? `${monthLabel} · ${periodKind(plan)} · ${datesLabel}` : competence ? monthLabel : datesLabel;
   return { branch: canonicalBranchCode(plan.input.branchCode), year: month.slice(0, 4), month: month.slice(5, 7), key: month,
-    label: monthly ? `${MONTHS[Number(month.slice(5)) - 1]} de ${month.slice(0, 4)}` : `${displayDate(start)} a ${displayDate(end)}` };
-}
-
-function newest(plans: readonly WorkspaceSummary[]) {
-  return [...plans].sort((a, b) => planPeriod(b).key.localeCompare(planPeriod(a).key)
-    || b.updatedAt.localeCompare(a.updatedAt) || b.revision - a.revision || a.id.localeCompare(b.id));
+    label };
 }
 
 type PlanFilters = { branch?: string; year?: string; month?: string; planId?: string };
@@ -40,15 +43,17 @@ export function planSelection(plans: readonly WorkspaceSummary[], selectedId?: s
   }
   const requestedBranch = filters.branch ?? period?.branch;
   const branch = fixedBranch ?? (requestedBranch && branches.has(requestedBranch) ? requestedBranch : undefined);
-  const branchPlans = branch ? plans.filter(plan => planPeriod(plan).branch === branch) : [];
-  const years = [...new Set(branchPlans.map(plan => planPeriod(plan).year))].sort().reverse();
+  const branchPlans = branch ? plans.filter(plan => canonicalBranchCode(plan.input.branchCode) === branch)
+    .map(plan => ({ plan, period: plan === active && period ? period : planPeriod(plan) })) : [];
+  const years = [...new Set(branchPlans.map(entry => entry.period.year))].sort().reverse();
   const requestedYear = filters.year ?? (branch === period?.branch ? period?.year : undefined);
   const year = years.find(value => value === requestedYear);
-  const yearPlans = branchPlans.filter(plan => planPeriod(plan).year === year);
-  const months = [...new Set(yearPlans.map(plan => planPeriod(plan).month))].sort();
+  const yearPlans = branchPlans.filter(entry => entry.period.year === year);
+  const months = [...new Set(yearPlans.map(entry => entry.period.month))].sort();
   const requestedMonth = filters.month ?? (branch === period?.branch && year === period?.year ? period?.month : undefined);
   const month = months.find(value => value === requestedMonth);
-  const matching = month ? newest(yearPlans.filter(plan => planPeriod(plan).month === month)) : [];
+  const matching = month ? yearPlans.filter(entry => entry.period.month === month).map(entry => entry.plan)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.revision - a.revision || a.id.localeCompare(b.id)) : [];
   const chosen = matching.length === 1 ? matching[0] : matching.find(plan => plan.id === (filters.planId ?? selectedId));
   return { active, period, branches: [...branches.values()].sort(compareBranches),
     branch, years, year, months, month, matching, chosen };
@@ -69,6 +74,7 @@ export function PlanSelector({ plans, selectedId, disabled, onSelect, showSummar
   const filters = selection && selection.workspaceId === selectedId && selection.fixedBranch === fixedBranch ? selection.filters : {};
   const { active, period, branches, branch, years, year, month, months, matching, chosen } = planSelection(allowedPlans, selectedId, fixedBranch, filters);
   const canOpen = !disabled && Boolean(chosen && chosen.id !== selectedId);
+  const includesPayroll = matching.some(plan => plan.input.periodMode === "PAYROLL_21_20");
   const changeFilters = (next: PlanFilters) => {
     setSelection({ filters: next, workspaceId: selectedId, fixedBranch });
   };
@@ -89,17 +95,19 @@ export function PlanSelector({ plans, selectedId, disabled, onSelect, showSummar
     {!disabled && access && !unrestricted && <p className={styles.muted}>Se o período já existe, peça ao administrador para conferir a configuração vinculada ao planejamento.</p>}
   </div>;
 
-  return <div className={styles.stackSmall}>
-    <form className={styles.stackSmall} onSubmit={event => {
+  return <div className={filtersStyles.planSelector}>
+    <form onSubmit={event => {
       event.preventDefault();
       if (canOpen && chosen) onSelect(chosen.id);
     }}>
-      <fieldset disabled={disabled} className={`${styles.formGrid} ${styles.formGridWide}`}>
+      <fieldset disabled={disabled} className={filtersStyles.planFields} data-multiple-versions={matching.length > 1}>
         <legend className="sr-only">Selecionar planejamento por filial, ano e mês</legend>
-        {branchIdentity ?? <Field label="Filial">{id => <select id={id} className={controlClass} value={branch ?? ""} onChange={event => changeFilters({ branch: event.target.value, year: "", month: "", planId: "" })}>
-          <option value="" disabled>Selecione a filial</option>
-          {branches.map(option => <option key={option.branchCode} value={option.branchCode}>Filial {option.branchCode} · {option.branchName}</option>)}
-        </select>}</Field>}
+        <div className={filtersStyles.periodBranch}>
+          {branchIdentity ?? <Field label="Filial">{id => <select id={id} className={controlClass} value={branch ?? ""} onChange={event => changeFilters({ branch: event.target.value, year: "", month: "", planId: "" })}>
+            <option value="" disabled>Selecione a filial</option>
+            {branches.map(option => <option key={option.branchCode} value={option.branchCode}>Filial {option.branchCode} · {option.branchName}</option>)}
+          </select>}</Field>}
+        </div>
         <Field label="Ano">{id => <select id={id} className={controlClass} disabled={!years.length} value={year ?? ""} onChange={event => changeFilters({ ...filters, year: event.target.value, month: "", planId: "" })}>
           {!year && <option value="" disabled>{branch ? "Selecione o ano" : "Selecione a filial primeiro"}</option>}
           {years.map(option => <option key={option} value={option}>{option}</option>)}
@@ -108,15 +116,18 @@ export function PlanSelector({ plans, selectedId, disabled, onSelect, showSummar
           {!month && <option value="" disabled>{year ? "Selecione o mês" : branch ? "Selecione o ano primeiro" : "Selecione a filial primeiro"}</option>}
           {months.map(option => <option key={option} value={option}>{MONTHS[Number(option) - 1]}</option>)}
         </select>}</Field>
-        {matching.length > 1 && <Field label="Planejamento" hint="Há mais de uma versão para o mês. Confira o período e a revisão.">{id => <select id={id} className={controlClass} value={chosen?.id ?? ""} onChange={event => changeFilters({ ...filters, planId: event.target.value })}>
-          <option value="" disabled>Selecione a versão</option>
-          {matching.map(plan => <option key={plan.id} value={plan.id}>{displayDate(plan.input.startDate)} a {displayDate(plan.input.endDate)} · {weekLabel(plan)} · {plan.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {plan.revision}</option>)}
-        </select>}</Field>}
+        {matching.length > 1 && <div className={filtersStyles.planVersion}>
+          <Field label="Planejamento">{id => <select id={id} className={controlClass} value={chosen?.id ?? ""} onChange={event => changeFilters({ ...filters, planId: event.target.value })}>
+            <option value="" disabled>Selecione a versão</option>
+            {matching.map(plan => <option key={plan.id} value={plan.id}>{includesPayroll && `${periodKind(plan)} · `}{displayDate(plan.input.startDate)} a {displayDate(plan.input.endDate)} · {weekLabel(plan)} · {plan.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {plan.revision}</option>)}
+          </select>}</Field>
+        </div>}
+        <button type="submit" className={`${primaryClass} ${filtersStyles.planAction}`} disabled={!canOpen} data-opened-plan={active?.id}>Abrir planejamento</button>
       </fieldset>
-      <div className={styles.actions}>
-        <button type="submit" className={primaryClass} disabled={!canOpen} data-opened-plan={active?.id}>Abrir planejamento</button>
-      </div>
     </form>
+    {chosen && chosen.id !== selectedId && <p className={styles.muted}>
+      <strong>{periodKind(chosen)}</strong> · {displayDate(chosen.input.startDate)} a {displayDate(chosen.input.endDate)} · {chosen.status === "PUBLISHED" ? "Publicada" : "Rascunho"} · revisão {chosen.revision}
+    </p>}
     {showSummary && active && period && <p className={styles.muted}><strong>Planejamento aberto:</strong> Filial {period.branch} · {period.label} · {weekLabel(active)} · {active.status === "PUBLISHED" ? "Publicada" : "Rascunho"}</p>}
   </div>;
 }

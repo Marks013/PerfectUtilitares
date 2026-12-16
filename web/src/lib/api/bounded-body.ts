@@ -8,9 +8,13 @@ export class RequestBodyReadError extends Error {
   }
 }
 
-export function boundedRequestBody(body: ReadableStream<Uint8Array>, maxBytes: number) {
+export function boundedRequestBody(
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  timeoutMs = TOTAL_TIMEOUT_MS,
+) {
   const reader = body.getReader();
-  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   let received = 0;
   let closed = false;
 

@@ -54,6 +54,42 @@ class RestQualityTests(unittest.TestCase):
             data['assignments'][3]['kind'] = kind
             self.assertEqual(rest_pair_summary(data)['totalPairs'], 0)
 
+    def test_approved_holiday_counts_in_pairs_and_stays_imposed(self):
+        data = self.data()
+        self.off(data, '2026-12-24')
+        data['policy'].update(closedDates=['2026-12-25'], holidayDates=['2026-12-25'],
+                              paidHolidayDates=['2026-12-25'])
+        holiday = next(a for a in data['assignments'] if a['date'] == '2026-12-25')
+        holiday.update(kind='HOLIDAY', holidayRestApproved=True, locked=True)
+        summary = rest_pair_summary(data)
+        self.assertEqual((summary['totalPairs'], summary['imposedPairs'], summary['adjustablePairs']), (1, 0, 1))
+        model, values, offs = cp_model.CpModel(), {}, {}
+        for item in data['assignments']:
+            var = model.new_bool_var(item['date'])
+            offs['p0', item['date']] = var
+            values[var.index] = int(item['kind'] == 'OFF')
+        quality = build_rest_quality(model, data, data['employees'], offs, values, [['p0']])
+        self.assertEqual(Snapshot(values).value(sum(quality['people']['p0'])), 1)
+        self.off(data, '2026-12-24', locked=True)
+        summary = rest_pair_summary(data)
+        self.assertEqual((summary['totalPairs'], summary['imposedPairs'], summary['adjustablePairs']), (1, 1, 0))
+        del holiday['holidayRestApproved']
+        self.assertEqual(rest_pair_summary(data)['totalPairs'], 0)
+
+    def test_only_published_neighbor_approval_can_complete_a_pair(self):
+        data = self.data()
+        data.update(startDate='2026-12-01', endDate='2026-12-31')
+        data['assignments'] = [a for a in data['assignments'] if data['startDate'] <= a['date'] <= data['endDate']]
+        self.off(data, '2026-12-01')
+        person = data['employees'][0]
+        prior = {'employeeId': 'p0', 'date': '2026-11-30', 'kind': 'HOLIDAY',
+                 'holidayRestApproved': True, 'locked': True}
+        person['history'] = [prior]
+        self.assertEqual(rest_pair_summary(data)['totalPairs'], 0)
+        person['history'] = []
+        person['planningHistory'] = [prior]
+        self.assertEqual(rest_pair_summary(data)['totalPairs'], 1)
+
     def test_only_adjustable_excess_counts_and_second_day_respects_active_dates(self):
         data = self.data()
         self.off(data, '2026-12-02', '2026-12-03', '2026-12-09', '2026-12-10', '2026-12-16', '2026-12-17', locked=True)

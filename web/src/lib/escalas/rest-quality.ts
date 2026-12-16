@@ -1,6 +1,7 @@
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { addDays, dayOfWeek, planningWeekDates, visibleDates, weekStart } from "./dates";
 import { effectiveSundayLimit, effectiveWeeklyHours } from "./labor-rules";
+import { assignmentKey } from "./manual-absence";
 import type { EscalaEmployee, EscalaInput } from "./types";
 
 type RestPersonQuality = {
@@ -14,28 +15,36 @@ export type RestPairSummary = {
 };
 
 /** Only explicitly variable, adjustable dates participate in automatic spacing. */
-function personPairs(input: EscalaInput, person: EscalaEmployee) {
+function personPairs(input: EscalaInput, person: EscalaEmployee, protectedDays?: ReadonlySet<string>) {
   const records = new Map([...(person.planningHistory ?? []), ...person.history, ...(person.planningFuture ?? []),
     ...input.assignments.filter(record => record.employeeId === person.id)].map(record => [record.date, record]));
+  const approvedRests = new Set([...input.assignments.filter(record => record.employeeId === person.id),
+    ...(person.planningHistory ?? []), ...(person.planningFuture ?? [])]
+    .filter(record => record.kind === "HOLIDAY" && record.holidayRestApproved).map(record => record.date));
   const mutable = (day: string) => {
     const record = records.get(day);
     return person.offMode === "VARIABLE" && person.offPattern === "ANY" && day >= input.startDate && day <= input.endDate
-      && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil) && record && !record.locked
+      && day >= person.activeFrom && (!person.activeUntil || day <= person.activeUntil) && record
+      && record.kind === "OFF" && !(protectedDays?.has(assignmentKey(record)) ?? record.locked)
       && !input.policy.closedDates.includes(day) && !person.fixedOffDays.includes(dayOfWeek(day));
   };
-  return [...records].flatMap(([after, record]) => {
+  const regularRest = (day: string) => {
+    const record = records.get(day);
+    return record?.kind === "OFF" || record?.kind === "HOLIDAY" && approvedRests.has(day);
+  };
+  return [...records.keys()].flatMap(after => {
     const before = addDays(after, -1);
-    if (record.kind !== "OFF" || records.get(before)?.kind !== "OFF" || after < input.startDate
+    if (!regularRest(after) || !regularRest(before) || after < input.startDate
       || after > addDays(input.endDate, 1) || after < person.activeFrom || person.activeUntil && after > person.activeUntil) return [];
     return [{ after, adjustable: Boolean(mutable(before) || mutable(after)) }];
   });
 }
 
 /** Each pair belongs to the calendar period containing its second regular OFF. */
-export function restPairSummary(input: EscalaInput): RestPairSummary {
+export function restPairSummary(input: EscalaInput, protectedDays?: ReadonlySet<string>): RestPairSummary {
   const visible = new Set(visibleDates(input));
   const people = input.employees.filter(isEscalaPlanningParticipant).map(person => {
-    const pairs = personPairs(input, person).filter(pair => visible.has(pair.after));
+    const pairs = personPairs(input, person, protectedDays).filter(pair => visible.has(pair.after));
     const totalPairs = pairs.length, imposedPairs = pairs.filter(pair => !pair.adjustable).length;
     const adjustablePairs = totalPairs - imposedPairs;
     const weeks = new Set(pairs.filter(pair => pair.adjustable).map(pair => weekStart(pair.after, input)));
@@ -63,7 +72,7 @@ function groups(input: EscalaInput, summary: RestPairSummary) {
   for (const person of input.employees) {
     if (!isEscalaPlanningParticipant(person)) continue;
     const noClock = person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING";
-    const key = JSON.stringify([noClock, person.sector, effectiveSundayLimit(person),
+    const key = JSON.stringify([noClock, person.sector, effectiveSundayLimit(person, input.endDate),
       noClock ? [] : weeks.map(week => effectiveWeeklyHours(person, week[0], input))]);
     result.set(key, (result.get(key) ?? 0) + (byPerson.get(person.id)?.adjustablePairs ?? 0));
   }
@@ -71,8 +80,9 @@ function groups(input: EscalaInput, summary: RestPairSummary) {
 }
 
 /** Do not transfer an excess, concentrate an equal total, or hide pairs in padding. */
-export function preservesRestDistribution(input: EscalaInput, proposal: EscalaInput, requireImprovement = false): boolean {
-  const before = restPairSummary(input), after = restPairSummary(proposal);
+export function preservesRestDistribution(input: EscalaInput, proposal: EscalaInput, requireImprovement = false,
+  protectedDays?: ReadonlySet<string>): boolean {
+  const before = restPairSummary(input, protectedDays), after = restPairSummary(proposal, protectedDays);
   const original = new Map(before.people.map(person => [person.employeeId, person]));
   if (after.people.some(person => person.correctableExcess > (original.get(person.employeeId)?.correctableExcess ?? 0))) return false;
   const oldGroups = groups(input, before);
@@ -81,7 +91,7 @@ export function preservesRestDistribution(input: EscalaInput, proposal: EscalaIn
     && after.concentration > before.concentration) return false;
   const visible = new Set(visibleDates(input));
   const boundaryPairs = (value: EscalaInput) => value.employees.filter(isEscalaPlanningParticipant)
-    .flatMap(person => personPairs(value, person).filter(pair => pair.adjustable && !visible.has(pair.after))
+    .flatMap(person => personPairs(value, person, protectedDays).filter(pair => pair.adjustable && !visible.has(pair.after))
       .map(pair => `${person.id}\0${pair.after.slice(0, 7)}`)).reduce((counts, key) => counts.set(key, (counts.get(key) ?? 0) + 1), new Map<string, number>());
   const boundaryBefore = boundaryPairs(input);
   if ([...boundaryPairs(proposal)].some(([key, count]) => count > (boundaryBefore.get(key) ?? 0))) return false;

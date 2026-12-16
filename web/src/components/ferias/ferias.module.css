@@ -1,0 +1,120 @@
+.module {
+  display: grid;
+  gap: clamp(0.85rem, 2vw, 1.25rem);
+  min-width: 0;
+  max-width: 72rem;
+  margin-inline: auto;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+  color: var(--app-fg);
+  padding: clamp(0.8rem, 2vw, 1.5rem);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  border-bottom: 1px solid var(--app-border);
+  padding-bottom: 0.85rem;
+}
+
+.panel {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-md);
+  background: var(--app-card);
+  padding: clamp(0.85rem, 2vw, 1.45rem);
+}
+
+.panelTitle { font-size: 1.15rem; font-weight: 750; }
+
+.file {
+  display: block;
+  min-height: 2.75rem;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--app-border);
+  border-radius: 0.55rem;
+  background: var(--app-input);
+  padding: 0.35rem;
+  font-size: 0.875rem;
+}
+
+.file::file-selector-button {
+  min-height: 2.35rem;
+  margin-right: 0.5rem;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 0.45rem;
+  background: var(--app-surface);
+  color: var(--app-fg);
+  padding: 0.35rem 0.65rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.actions,
+.exportActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.exportActions {
+  justify-content: space-between;
+  border-top: 1px solid var(--app-border);
+  padding-top: 0.85rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--app-border-strong);
+  border-radius: 0.55rem;
+  background: var(--app-surface);
+  padding: 0.45rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.button.primary {
+  border-color: transparent;
+  background: var(--app-action-blue);
+  color: var(--app-action-text);
+}
+
+.button:hover:not(:disabled) { background: var(--app-surface-strong); }
+.button.primary:hover:not(:disabled) { background: var(--app-action-blue-hover); }
+.button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.module :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--app-teal);
+  outline-offset: 2px;
+}
+
+.warning, .error {
+  border: 1px solid var(--feedback-border);
+  border-radius: 0.55rem;
+  background: var(--feedback-surface);
+  color: var(--feedback-text);
+  padding: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.warning {
+  --feedback-border: var(--app-warning-border);
+  --feedback-surface: var(--app-warning-soft);
+  --feedback-text: var(--app-warning-text);
+}
+
+.error {
+  --feedback-border: var(--app-danger-border);
+  --feedback-surface: var(--app-danger-soft);
+  --feedback-text: var(--app-danger-text);
+}

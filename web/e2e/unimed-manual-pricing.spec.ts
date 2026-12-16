@@ -53,6 +53,7 @@ test("manual dependent calculates through the real API without a beneficiary bas
     await page.getByLabel("Pesquisar beneficiário").fill("Titular sintético manual");
     await page.getByRole("button", { name: "Buscar agora" }).click();
     await page.getByRole("button", { name: /Titular sintético manual/ }).click();
+    await page.locator("summary").filter({ hasText: /^Valores e dependentes$/ }).click();
     await page.getByRole("button", { name: "Adicionar dependente" }).click();
     const manual = page.locator("details").last();
     if ((await manual.getAttribute("open")) === null) await manual.locator("summary").click();

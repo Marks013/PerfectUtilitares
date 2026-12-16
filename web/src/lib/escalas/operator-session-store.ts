@@ -1,3 +1,4 @@
+import { recoveryScope } from "./recovery-scope.server";
 import { cookies } from "next/headers";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -12,7 +13,7 @@ export type EscalaScopedSessionContext = Extract<EscalaOperatorSessionResolution
 export function escalaScopedClientAccess(session: EscalaScopedSessionContext): EscalaClientAccess {
   const principal = session.principal;
   const codes = [...new Set(principal.branchGrants.map(grant => canonicalBranchCode(grant.branchCode)))].sort();
-  return { channel: "USERNAME", roleLabel: "Operador", administrator: false, allBranches: false,
+  return { channel: "USERNAME", recoveryScope: recoveryScope("USERNAME", principal.tenantId, principal.id), roleLabel: "Operador", administrator: false, allBranches: false,
     expiresAt: new Date(session.expiresAtMs).toISOString(), branches: codes.flatMap(code => {
       const capabilities = ESCALA_CAPABILITIES.filter(capability => decideEscalaPermission({ principal,
         tenantId: principal.tenantId, mode: "SCOPED", branchCode: code }, capability).allowed);

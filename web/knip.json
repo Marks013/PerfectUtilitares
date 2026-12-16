@@ -1,12 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "scripts/escalas/verify-model.mjs",
     "scripts/verify-escalas-upgrade-ci.mjs",
     "src/workers/ferias-workbook-worker.ts",
     "src/workers/unimed-workbook-worker.ts",
     "ops/audit-backup.mjs",
     "ops/configure-audit-ingress.mjs",
+    "ops/pdf-office-sandbox/healthcheck.mjs",
+    "ops/pdf-office-sandbox/server.mjs",
     "ops/provision-runtime-database.mjs"
   ],
   "ignoreFiles": [

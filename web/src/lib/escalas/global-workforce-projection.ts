@@ -1,22 +1,35 @@
 import { canonicalBranchCode } from "./branch-code";
 import { applyLocalHolidayCalendar } from "./calendar";
-import { addDays } from "./dates";
+import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
+import { addDays, planningWeekDates, workbookHistoryDates } from "./dates";
+import { shortFpre136Minutes } from "./eligibility";
 import { EscalaError } from "./errors";
+import { effectiveScheduleMode, fpre136WeeklyMinutes, hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { projectEscalaWorkforceDraft, type EscalaWorkforceSnapshot } from "./global-workforce-domain";
+import { hasChosenWorkforceShift } from "./global-workforce-shift-rules";
+import { mealMinutes, paidMinutes } from "./generation-references";
+import { effectiveWeeklyHours, maximumMealMinutes, minimumMealMinutes, usesMixed42 } from "./labor-rules";
 import { stableEscalaJson } from "./operational-input-policy";
+import { importedShiftReference, planningWeeklyHours } from "./preparation";
+import { usesEntryOnlyClockProfile } from "./rest-configuration";
 import { escalaInputSchema } from "./schema";
+import { exceedsShiftWorkBlock } from "./shift-catalog/domain";
 import { manualShiftAt } from "./shift-catalog/manual-override";
-import type { EscalaAssignment, EscalaEmployee, EscalaShift, EscalaWorkspace } from "./types";
+import { fitsStoreClosing, storeClosingMinutes } from "./store-hours";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift, EscalaWorkspace } from "./types";
+import { workforceClock } from "./workforce-clock";
+import { WorkforceDraftConflict, type WorkforceConflictContext } from "./workforce-conflict";
 
 type Draft = Pick<EscalaWorkspace, "status" | "input">;
 type ManagedEmploymentEnd = { employeeId: string; localActiveUntil: string | null; baseActiveUntil: string };
+export type WorkforceProjectionOptions = { preserveSavedWorkClocks?: boolean };
 const keyOf = (entry: Pick<EscalaAssignment, "employeeId" | "date">) => `${entry.employeeId}\0${entry.date}`;
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
 const inEmployment = (person: EscalaEmployee, day: string) =>
   person.activeFrom <= day && (!person.activeUntil || day <= person.activeUntil);
 
-function conflict(message: string): never {
-  throw new EscalaError(409, "ESCALA_WORKFORCE_DRAFT_CONFLICT", message);
+function conflict(reason: WorkforceConflictContext["reason"], message: string, registration?: string, date?: string): never {
+  throw new WorkforceDraftConflict(message, { reason, registration, date });
 }
 
 function hasContinuity(person: EscalaEmployee) {
@@ -27,16 +40,50 @@ function earlierEnd(local: string | undefined, base: string | undefined) {
   return local && (!base || local < base) ? local : base;
 }
 
+/** Preserve a valid draft reference from a 44h source whose imported clock did not change. */
+export function canRetainPreparedWorkforceClock(input: EscalaInput, prior: EscalaEmployee, imported: EscalaEmployee,
+  shifts: ReadonlyMap<string, EscalaShift>, importedShifts: ReadonlyMap<string, EscalaShift> = shifts): boolean {
+  const schedule = imported.sourceSchedule;
+  if (input.defaultWeeklyHours !== 42 || usesEntryOnlyClockProfile(input) || prior.registration !== imported.registration
+    || prior.manualShiftOverrides?.length || prior.manualShiftBaseIds?.length || imported.manualShiftOverrides?.length
+    || schedule?.report !== "FPRE136" || !same(prior.sourceSchedule, schedule) || fpre136WeeklyMinutes(schedule) !== 44 * 60
+    || effectiveScheduleMode(prior) !== "TIMED" || effectiveScheduleMode(imported) !== "TIMED"
+    || imported.fixedImportedShiftId && hasChosenWorkforceShift(imported, imported.fixedImportedShiftId)
+    || !prior.shiftIds.length || !imported.shiftIds.length
+    || prior.fixedImportedShiftId && !prior.shiftIds.includes(prior.fixedImportedShiftId)) return false;
+  const official = importedShiftReference(imported);
+  if (!official || paidMinutes(official) === 42 * 12
+    || !imported.shiftIds.every(id => same(importedShifts.get(id)?.segments, official.segments))) return false;
+  const load = planningWeeklyHours(prior, input.defaultWeeklyHours, input.defaultWeeklyHours);
+  const target = load.weeklyHours * 12;
+  const weeks = planningWeekDates(input).filter(week => week.some(date => date >= input.startDate && date <= input.endDate
+    && inEmployment(prior, date) && inEmployment(imported, date)));
+  if (target !== 42 * 12 || target > input.policy.dailyLimitMinutes
+    || prior.simulationDailyMinutes !== undefined && prior.simulationDailyMinutes < target
+    || usesMixed42(input, { ...prior, ...load, sector: imported.sector })
+    || !weeks.length || weeks.some(week => effectiveWeeklyHours(load, week[0], input) !== 42)) return false;
+  const closing = storeClosingMinutes(input);
+  return prior.shiftIds.every(id => {
+    const shift = shifts.get(id);
+    if (!shift || paidMinutes(shift) !== target || exceedsShiftWorkBlock(shift) || !fitsStoreClosing(shift, closing)) return false;
+    const meal = mealMinutes(shift);
+    return meal >= minimumMealMinutes(input.policy, target, input.simulation)
+      && weeks.every(week => meal <= maximumMealMinutes(input.policy, week[0]));
+  });
+}
+
 function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
-  localShifts: ReadonlyMap<string, EscalaShift>, sourceShifts: ReadonlyMap<string, EscalaShift>): EscalaEmployee {
+  localShifts: ReadonlyMap<string, EscalaShift>, sourceShifts: ReadonlyMap<string, EscalaShift>,
+  chosenDefaultId?: string): EscalaEmployee {
   const preferred = [...new Set([...(old.manualShiftBaseIds ?? old.shiftIds), ...(old.originalShiftIds ?? [])])];
   const localId = (id: string) => {
     const incoming = sourceShifts.get(id);
-    if (!incoming) conflict("O cadastro exige uma referência de turno não encontrada.");
+    if (!incoming) conflict("SHIFT_REFERENCE_MISSING", "O cadastro exige uma referência de turno não encontrada.", old.registration);
     const collision = localShifts.get(id);
     if (collision && !same(collision.segments, incoming.segments)) {
-      conflict("Um identificador de turno da base já existe no rascunho com outra geometria.");
+      conflict("SHIFT_ID_CONFLICT", "Um identificador de turno da base já existe no rascunho com outras marcações.", old.registration);
     }
+    if (id === chosenDefaultId && !old.manualShiftOverrides?.length) return id;
     // Keep the draft identity when only the external ID differs.
     return preferred.find(candidate => same(localShifts.get(candidate)?.segments, incoming.segments)) ?? id;
   };
@@ -47,29 +94,53 @@ function reconcileShiftIds(old: EscalaEmployee, source: EscalaEmployee,
   };
 }
 
-function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined): EscalaEmployee {
+function mergeExistingPerson(old: EscalaEmployee, source: EscalaEmployee, activeUntil: string | undefined,
+  preserveSavedWorkClocks: boolean, keepChosenClock: boolean, updateAroundManualShift: boolean, defaultHours: EscalaInput["defaultWeeklyHours"]): EscalaEmployee {
+  const sourceSchedule = source.sourceSchedule ?? old.sourceSchedule;
+  const updatedReference = { ...old, sourceSchedule, scheduleMode: source.scheduleMode ?? old.scheduleMode };
+  const importedForty = hasFpre136FortyHourWeek(updatedReference);
   const next = {
     ...old,
+    ...(old.weeklyHoursMode !== "INDIVIDUAL" && (importedForty || hasFpre136FortyHourWeek(old))
+      ? { weeklyHours: importedForty ? 40 as const : defaultHours, weeklyHoursMode: "BRANCH" as const }
+      : {}),
     name: source.name,
     sector: source.sector,
     role: source.role,
     activeFrom: source.activeFrom || old.activeFrom,
     activeUntil,
+    sex: source.sex ?? old.sex,
     leadership: old.leadership?.source === "MANUAL" ? old.leadership : source.leadership,
   };
   for (const entry of [...old.history, ...(old.planningHistory ?? []), ...(old.planningFuture ?? [])]) {
     if (inEmployment(old, entry.date) && !inEmployment(next, entry.date)) {
-      conflict("A vigência da base conflita com uma decisão de continuidade do rascunho.");
+      conflict("EMPLOYMENT_CONFLICT", "A vigência da base conflita com uma decisão de continuidade do rascunho.", old.registration, entry.date);
     }
   }
 
+  // The current import guides new proposals while existing work keeps its saved shift IDs.
+  if (preserveSavedWorkClocks) {
+    const refreshed = !keepChosenClock && (shortFpre136Minutes(old) !== undefined || shortFpre136Minutes(source) !== undefined)
+      ? importedShiftReference(source) : null;
+    const importedChanged = refreshed && !same(importedShiftReference(old)?.segments, refreshed.segments);
+    return {
+      ...next,
+      sourceSchedule: source.sourceSchedule ?? old.sourceSchedule,
+      fixedImportedShiftId: importedChanged ? undefined : old.fixedImportedShiftId,
+    };
+  }
   // A source without an explicit clock reference does not erase a draft's local choice.
   if (!source.sourceSchedule && !source.scheduleMode && !source.shiftIds.length) return next;
   const newIds = source.shiftIds;
   if (old.manualShiftOverrides?.length) {
     const oldBase = old.manualShiftBaseIds ?? old.shiftIds;
+    if (updateAroundManualShift && newIds.length && (!source.scheduleMode || source.scheduleMode === "TIMED")) {
+      return { ...next, shiftIds: newIds, manualShiftBaseIds: newIds, originalShiftIds: source.originalShiftIds,
+        fixedImportedShiftId: source.fixedImportedShiftId, sourceSchedule: source.sourceSchedule ?? old.sourceSchedule };
+    }
     if (!same(oldBase, newIds) || source.scheduleMode && source.scheduleMode !== "TIMED") {
-      conflict("A referência da base conflita com um turno escolhido manualmente.");
+      conflict("MANUAL_SHIFT_CONFLICT", "A referência da base conflita com um turno escolhido manualmente.",
+        old.registration, old.manualShiftOverrides[0].effectiveFrom);
     }
     return { ...next, sourceSchedule: source.sourceSchedule ?? old.sourceSchedule };
   }
@@ -92,11 +163,11 @@ function appendReferencedShifts(shifts: EscalaShift[], sources: EscalaShift[], e
     if (!referenced.has(shift.id)) continue;
     const prior = byId.get(shift.id);
     if (prior && !same(prior.segments, shift.segments)) {
-      conflict("Um identificador de turno da base já existe no rascunho com outra geometria.");
+      conflict("SHIFT_ID_CONFLICT", "Um identificador de turno da base já existe no rascunho com outras marcações.");
     }
     if (!prior) byId.set(shift.id, structuredClone(shift));
   }
-  if ([...referenced].some(id => !byId.has(id))) conflict("O cadastro exige uma referência de turno não encontrada.");
+  if ([...referenced].some(id => !byId.has(id))) conflict("SHIFT_REFERENCE_MISSING", "O cadastro exige uma referência de turno não encontrada.");
   return [...byId.values()];
 }
 
@@ -106,6 +177,7 @@ export function materializeEscalaWorkforceDraft(
   snapshot: EscalaWorkforceSnapshot,
   previousManagedAbsenceKeys: ReadonlySet<string> = new Set(),
   previousManagedEmploymentEnds: readonly ManagedEmploymentEnd[] = [],
+  { preserveSavedWorkClocks = false }: WorkforceProjectionOptions = {},
 ) {
   if (workspace.status !== "DRAFT") {
     throw new EscalaError(409, "ESCALA_WORKFORCE_PUBLISHED", "Reabra a publicação como rascunho antes de sincronizar a base.");
@@ -113,18 +185,21 @@ export function materializeEscalaWorkforceDraft(
   const input = workspace.input;
   const branch = canonicalBranchCode(input.branchCode);
   if (!snapshot.catalogs.some(catalog => catalog.branchCode === branch)) {
-    conflict("A filial não tem uma equipe global confirmada. O rascunho foi preservado.");
+    conflict("BASE_UNCONFIRMED", "A filial não tem uma equipe global confirmada. O rascunho foi preservado.");
   }
-  const { employees: sources, shifts: sourceShifts, absenceDates } =
+  const { employees: sources, shifts: sourceShifts, absenceDates, absenceReasons } =
     projectEscalaWorkforceDraft(snapshot, branch, input.startDate, input.endDate);
   const localShiftById = new Map(input.shifts.map(shift => [shift.id, shift]));
   const sourceShiftById = new Map(sourceShifts.map(shift => [shift.id, shift]));
   const oldByRegistration = new Map<string, EscalaEmployee>();
   for (const old of input.employees) {
-    if (oldByRegistration.has(old.registration)) conflict("Há mais de um vínculo local para a mesma matrícula.");
+    if (oldByRegistration.has(old.registration)) conflict("DUPLICATE_EMPLOYMENT", "Há mais de um vínculo local para a mesma matrícula.", old.registration);
     oldByRegistration.set(old.registration, old);
   }
   const sourceByRegistration = new Map(sources.map(person => [person.registration, person]));
+  const peopleWithSavedWork = preserveSavedWorkClocks && input.generationMode !== "HOURS_ONLY"
+    ? new Set(input.assignments.filter(entry => entry.kind === "WORK").map(entry => entry.employeeId))
+    : undefined;
   const previousEnds = new Map(previousManagedEmploymentEnds.map(entry => [entry.employeeId, entry]));
   const managedEmploymentEnds: ManagedEmploymentEnd[] = [];
   const employmentEnd = (id: string, local: string | undefined, base: string | undefined) => {
@@ -132,79 +207,124 @@ export function materializeEscalaWorkforceDraft(
     return earlierEnd(local, base);
   };
   const employees: EscalaEmployee[] = [];
+  const retainedDraftClocks = new Set<string>();
   for (const old of input.employees) {
     const source = sourceByRegistration.get(old.registration);
     if (!source) {
       if (old.manualShiftOverrides?.length || hasContinuity(old)) {
-        conflict("A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade.");
+        conflict("EMPLOYMENT_CONFLICT", "A retirada de um vínculo atingiria um ajuste manual ou registro de continuidade.", old.registration);
       }
       continue;
     }
     const previous = previousEnds.get(old.id);
     const local = previous && old.activeUntil === previous.baseActiveUntil ? previous.localActiveUntil ?? undefined : old.activeUntil;
-    employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById),
-      employmentEnd(old.id, local, source.activeUntil)));
+    const sourceDefault = sourceShiftById.get(source.fixedImportedShiftId ?? "");
+    const chosenDefault = sourceDefault && hasChosenWorkforceShift(source, sourceDefault.id) ? sourceDefault : undefined;
+    const localDefault = workforceClock(old, localShiftById);
+    const newChosenDefault = chosenDefault
+      && !same(chosenDefault.segments, localDefault?.segments);
+    // A routine import is a reference for future proposals. It must not replace the
+    // base of an existing dated manual choice or invalidate its saved workdays.
+    const preserveDraftClock = (peopleWithSavedWork?.has(old.id) === true
+      || preserveSavedWorkClocks && Boolean(old.manualShiftOverrides?.length))
+      && old.scheduleMode !== "UNTIMED" && old.scheduleMode !== "MISSING" && old.shiftIds.length > 0
+      && source.scheduleMode !== "UNTIMED" && source.scheduleMode !== "MISSING" && source.shiftIds.length > 0
+      && !newChosenDefault;
+    if (preserveDraftClock) retainedDraftClocks.add(old.id);
+    const preserveClocks = preserveDraftClock || preserveSavedWorkClocks
+      && canRetainPreparedWorkforceClock(input, old, source, localShiftById, sourceShiftById);
+    const chosenDefaultId = preserveSavedWorkClocks ? chosenDefault?.id : undefined;
+    employees.push(mergeExistingPerson(old, reconcileShiftIds(old, source, localShiftById, sourceShiftById, chosenDefaultId),
+      employmentEnd(old.id, local, source.activeUntil), preserveClocks, Boolean(chosenDefault || localDefault),
+      preserveSavedWorkClocks && Boolean(newChosenDefault), input.defaultWeeklyHours));
   }
+  const newEmployeeIds = new Set<string>();
   for (const source of sources) {
     if (!oldByRegistration.has(source.registration)) {
       employmentEnd(source.id, undefined, source.activeUntil);
       employees.push(structuredClone(source));
+      newEmployeeIds.add(source.id);
     }
   }
   const peopleById = new Map(employees.map(person => [person.id, person]));
-  if (peopleById.size !== employees.length) conflict("O identificador global colide com outro vínculo do rascunho.");
+  if (peopleById.size !== employees.length) conflict("DUPLICATE_EMPLOYMENT", "O identificador global colide com outro vínculo do rascunho.");
   const shifts = appendReferencedShifts(input.shifts, sourceShifts, employees);
   const shiftsById = new Map(shifts.map(shift => [shift.id, shift]));
   const calendar = applyLocalHolidayCalendar(input).policy;
   const closed = new Set(calendar.closedDates);
   const holidays = new Set(calendar.holidayDates);
+  const historicalDays = preserveSavedWorkClocks ? workbookHistoryDates(input) : new Set<string>();
   const desiredAbsence = new Map<string, EscalaAssignment>();
   for (const person of employees) {
     for (const date of absenceDates.get(person.registration) ?? []) {
-      if (!inEmployment(person, date)) continue;
-      const entry = { employeeId: person.id, date, kind: "ABSENCE" } as const;
+      if (!inEmployment(person, date) || historicalDays.has(date)) continue;
+      const reason = absenceReasons?.get(person.registration)?.get(date);
+      const entry = { employeeId: person.id, date, kind: "ABSENCE", ...(reason ? { absenceReason: reason } : {}) } as const;
       desiredAbsence.set(keyOf(entry), entry);
     }
   }
 
   const assignments = new Map<string, EscalaAssignment>();
+  const previousPeople = new Map(input.employees.map(person => [person.id, person]));
+  // A clock retained for one protected date must not become a default for an editable date.
+  const projectedClocks = new Map(employees.map(person => [person.id, new Set(person.shiftIds)]));
   const managedAbsenceKeys = new Set<string>();
   for (const entry of input.assignments) {
     const key = keyOf(entry);
     const person = peopleById.get(entry.employeeId);
-    const requested = desiredAbsence.delete(key);
+    const requested = desiredAbsence.get(key);
+    desiredAbsence.delete(key);
+    const historical = historicalDays.has(entry.date);
     const officialHoliday = entry.kind === "HOLIDAY" && (closed.has(entry.date) || holidays.has(entry.date));
     const ownedAbsence = entry.kind === "ABSENCE" && !entry.locked && !entry.absenceSource && previousManagedAbsenceKeys.has(key);
     if (!person || !inEmployment(person, entry.date)) {
-      if (entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday) {
-        conflict("A vigência da base atingiria um dia bloqueado ou protegido.");
+      if (historical || entry.locked || entry.kind === "ABSENCE" && !ownedAbsence || entry.kind === "HOLIDAY" && !officialHoliday) {
+        conflict("EMPLOYMENT_CONFLICT", "A vigência da base atingiria um dia bloqueado ou protegido.",
+          previousPeople.get(entry.employeeId)?.registration, entry.date);
       }
       continue;
     }
-    if (ownedAbsence && !requested) continue;
-    if (requested && entry.kind === "ABSENCE" && ownedAbsence) managedAbsenceKeys.add(key);
-    if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
-      if (entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || manualShiftAt(person, entry.date)) {
-        conflict("O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.");
+    if (ownedAbsence && !requested && !historical) continue;
+    if (ownedAbsence) {
+      managedAbsenceKeys.add(key);
+      if (requested && !historical && requested.absenceReason !== entry.absenceReason) {
+        const { absenceReason: _previous, ...rest } = entry;
+        assignments.set(key, { ...rest, ...(requested.absenceReason ? { absenceReason: requested.absenceReason } : {}) });
+        continue;
       }
-      assignments.set(key, { employeeId: person.id, date: entry.date, kind: "ABSENCE" });
+    }
+    if (requested && entry.kind !== "ABSENCE" && !officialHoliday) {
+      if (entry.locked !== false || entry.kind === "HOLIDAY" || closed.has(entry.date) || entry.kind === "WORK" && manualShiftAt(person, entry.date)) {
+        conflict("PROTECTED_ABSENCE", "O afastamento da base conflita com um dia bloqueado, fechamento ou ajuste manual.", person.registration, entry.date);
+      }
+      assignments.set(key, requested);
       managedAbsenceKeys.add(key);
       continue;
     }
     if (entry.kind === "WORK") {
       const manual = manualShiftAt(person, entry.date);
       const timed = person.scheduleMode !== "UNTIMED" && person.scheduleMode !== "MISSING";
-      if (!timed || !entry.shiftId || (manual ? manual !== entry.shiftId : !person.shiftIds.includes(entry.shiftId))) {
+      const allowed = projectedClocks.get(person.id);
+      if (!timed || !entry.shiftId || (manual ? manual !== entry.shiftId : !allowed?.has(entry.shiftId))) {
         const previousShift = entry.shiftId && localShiftById.get(entry.shiftId);
-        const equivalent = timed && !manual && previousShift && person.shiftIds.some(id =>
+        const equivalent = timed && !manual && previousShift && allowed && [...allowed].some(id =>
           same(previousShift.segments, shiftsById.get(id)?.segments));
-        if (equivalent && entry.shiftId && person.shiftIds.length < 12) {
-          // A protected decision can retain another local ID for the same clock.
-          person.shiftIds = [...person.shiftIds, entry.shiftId];
+        const previous = previousPeople.get(entry.employeeId);
+        const keepSavedClock = preserveSavedWorkClocks && timed && !manual && previousShift && (
+          (entry.locked !== false || historical) && previous?.shiftIds.includes(previousShift.id)
+          || retainedDraftClocks.has(person.id) && !previous?.manualShiftOverrides?.some(choice => choice.shiftId === previousShift.id)
+        );
+        if ((equivalent || keepSavedClock) && entry.shiftId
+          && (person.shiftIds.includes(entry.shiftId) || person.shiftIds.length < 12)) {
+          // A clock used by a saved workday may outlive the employee's list of defaults.
+          if (!person.shiftIds.includes(entry.shiftId)) {
+            person.shiftIds = [...person.shiftIds, entry.shiftId];
+            if (person.manualShiftBaseIds) person.manualShiftBaseIds = [...person.shiftIds];
+          }
         } else {
           if (entry.locked === false && !manual && !closed.has(entry.date) && !holidays.has(entry.date) &&
             input.generationMode !== "HOURS_ONLY") continue;
-          conflict("Uma atribuição existente não é compatível com o turno indicado pela base.");
+          conflict("PROTECTED_WORK", "Uma atribuição existente não é compatível com o turno indicado pela base.", person.registration, entry.date);
         }
       }
     }
@@ -212,8 +332,6 @@ export function materializeEscalaWorkforceDraft(
   }
   for (const [key, entry] of desiredAbsence) {
     if (closed.has(entry.date)) continue;
-    const person = peopleById.get(entry.employeeId);
-    if (person && manualShiftAt(person, entry.date)) conflict("O afastamento da base conflita com um ajuste manual.");
     assignments.set(key, entry);
     managedAbsenceKeys.add(key);
   }
@@ -225,17 +343,25 @@ export function materializeEscalaWorkforceDraft(
     const nextDate = addDays(entry.date, 1);
     const nextKey = keyOf({ employeeId: entry.employeeId, date: nextDate });
     if (managedAbsenceKeys.has(nextKey) || person?.activeUntil === entry.date) {
-      conflict("Um turno existente ultrapassa o início de um afastamento ou desligamento.");
+      conflict("OVERNIGHT_CONFLICT", "Um turno existente ultrapassa o início de um afastamento ou desligamento.", person?.registration, entry.date);
     }
   }
 
   const nextAssignments = [...assignments.values()];
+  // Only the explicit draft sync seeds missing closures for the new team members.
+  if (preserveSavedWorkClocks && newEmployeeIds.size) {
+    nextAssignments.push(...missingClosedHolidayAssignments({ ...input, employees, shifts, assignments: nextAssignments }, newEmployeeIds));
+  }
   const changed = !same(input.employees, employees) || !same(input.shifts, shifts) || !same(input.assignments, nextAssignments);
   if (!changed) return { input, managedAbsenceKeys, managedEmploymentEnds, changed };
   const parsed = escalaInputSchema.safeParse({
     ...input, employees, shifts, assignments: nextAssignments,
     needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined,
   });
-  if (!parsed.success) conflict("A base não pode ser aplicada sem revisar as vigências e os ajustes do rascunho.");
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path.map(String).join(".");
+    throw new WorkforceDraftConflict("A base não pode ser aplicada sem revisar as vigências e os ajustes do rascunho.",
+      { reason: "INVALID_PROJECTED_DRAFT", field });
+  }
   return { input: parsed.data, managedAbsenceKeys, managedEmploymentEnds, changed };
 }

@@ -209,6 +209,21 @@
   height: 100%;
 }
 
+.pdf-editor-canvas__status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  color: #4b5563;
+  text-align: center;
+}
+
+.pdf-editor-canvas:not([data-preview="ready"]) > canvas,
+.pdf-editor-canvas:not([data-preview="ready"]) .pdf-editor-canvas__overlay {
+  visibility: hidden;
+}
+
 .pdf-editor-canvas__overlay,
 .pdf-editor-annotation {
   position: absolute;

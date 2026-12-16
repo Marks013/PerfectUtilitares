@@ -5,6 +5,7 @@ import {
   getPdfOwnerContext,
   getPdfPrincipal,
   pdfJobAccessWhere,
+  refreshPdfGuestAccess,
   type PdfOwnerContext,
 } from "@/lib/pdf/access";
 
@@ -161,5 +162,44 @@ describe("getPdfOwnerContext", () => {
       }),
     );
     expect(set.mock.calls[0]?.[1]).not.toBe(owner.ownerSessionHash);
+  });
+
+  it("renews the exact owner at admission without exposing the job to a second browser", async () => {
+    const token = "synthetic-original-owner-token";
+    let browserOwner = { value: token, expires: Date.now() + 60_000 };
+    const set = vi.fn((_name: string, value: string, options: { maxAge: number }) => {
+      browserOwner = { value, expires: Date.now() + options.maxAge * 1_000 };
+    });
+    const get = vi.fn(() => browserOwner.expires > Date.now() ? { value: browserOwner.value } : undefined);
+    vi.mocked(auth).mockResolvedValue(null as never);
+    vi.mocked(cookies).mockResolvedValue({ get, set } as never);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubEnv("PDF_ANONYMOUS_SESSION_TTL_MINUTES", "120");
+    try {
+      const owner = await getPdfOwnerContext({ createAnonymous: true });
+      expect(set).not.toHaveBeenCalled();
+
+      await refreshPdfGuestAccess(owner, "DRAFT");
+      expect(set).toHaveBeenLastCalledWith("perfectutilitares.pdf-owner", token,
+        expect.objectContaining({ httpOnly: true, maxAge: 120 * 60 }));
+
+      vi.setSystemTime(Date.now() + 119 * 60_000);
+      await refreshPdfGuestAccess(owner, "QUEUED");
+      expect(set).toHaveBeenLastCalledWith("perfectutilitares.pdf-owner", token,
+        expect.objectContaining({ httpOnly: true, maxAge: (24 * 60 + 272) * 60 }));
+      vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
+      expect(await getPdfOwnerContext()).toEqual(owner);
+
+      get.mockReturnValue({ value: "another-browser-token" });
+      const other = await getPdfOwnerContext();
+      expect(other.ownerSessionHash).not.toBe(owner.ownerSessionHash);
+      expect(pdfJobAccessWhere(other).AND).not.toContainEqual({ OR: [{ ownerSessionHash: owner.ownerSessionHash }] });
+      await refreshPdfGuestAccess(owner, "QUEUED");
+      expect(set).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    }
   });
 });

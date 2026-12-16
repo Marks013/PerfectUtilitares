@@ -1,22 +1,24 @@
 import { canonicalBranchCode } from "./branch-code";
 import { EscalaError } from "./errors";
-import { planningMonthPeriod } from "./planning-calendar";
+import { type EscalaPeriodMode, planningPeriodForMonth } from "./planning-calendar";
 import type { EscalaInput } from "./types";
 
 /** A new month may be prepared without claiming administrative approval. */
-export function scopedMonthDraft(branch: string, month: string): EscalaInput {
+export function scopedMonthDraft(branch: string, month: string, mode?: EscalaPeriodMode, branchName?: string): EscalaInput {
   const branchCode = canonicalBranchCode(branch);
   if (!branchCode || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(branchCode)) {
     throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Informe uma filial válida.");
   }
-  if (!/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month) || month < "2000-02" || month > "2099-11") {
+  if (!/^20\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) {
     throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Informe um mês válido para o planejamento.");
   }
   const calendar = { planningWeekStartsOn: "SUNDAY" as const };
-  const period = planningMonthPeriod(month, calendar);
+  let period: ReturnType<typeof planningPeriodForMonth>;
+  try { period = planningPeriodForMonth(month, mode); }
+  catch { throw new EscalaError(400, "ESCALA_INVALID_INPUT", "Selecione uma competência válida para este calendário."); }
   return {
-    ...calendar, ...period, schemaVersion: 1, branchCode, branchName: `Filial ${branchCode}`,
-    visibleMonth: month, defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
+    ...calendar, ...period, schemaVersion: 1, branchCode, branchName: branchName || `Filial ${branchCode}`,
+    ...(period.periodMode ? {} : { visibleMonth: month }), defaultWeeklyHours: 40, timeZone: "America/Sao_Paulo",
     needsRegeneration: true,
     policy: {
       source: "", reviewed: false, reviewedBy: "", validFrom: period.startDate, validUntil: period.endDate,

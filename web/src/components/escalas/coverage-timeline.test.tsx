@@ -21,5 +21,16 @@ it("keeps exact time and count labels outside the scaled SVG on narrow screens",
   expect(html).toContain("Entradas ou retornos");
   expect(html).toMatch(/<title id="escala-coverage-chart-title">Presença por horário em Loja,/);
   expect(html).toContain("pessoa(s), mínimo");
+  expect(html).toMatch(/<span role="status" aria-atomic="true"><span class="sr-only">Loja · [^<]+<\/span>09:36–14:00: 1 trabalhando<\/span><\/h3>/);
+  expect(html).toContain("<strong>1 — Pessoa</strong>");
   expect(errors).not.toHaveBeenCalled();
+});
+
+it("only offers dates present in the imported workbook", () => {
+  const input = newInput("02", "Filial", "2026-12", 42);
+  input.scheduleWorkbookDates = ["2026-12-13", "2026-12-15"];
+  const html = renderToStaticMarkup(<CoverageTimeline input={input} />);
+  expect(html.match(/<option value="2026-12-\d{2}"/g)).toEqual([
+    '<option value="2026-12-13"', '<option value="2026-12-15"',
+  ]);
 });

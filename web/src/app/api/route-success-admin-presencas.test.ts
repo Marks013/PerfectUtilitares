@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  photo: vi.fn(),
   eventFindFirst: vi.fn(), eventUpdate: vi.fn(), eventDelete: vi.fn(),
   guestFindFirst: vi.fn(), guestUpdate: vi.fn(), guestDelete: vi.fn(),
   sessionUpdateMany: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock("@/lib/api/security", async (importOriginal) => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    presenceCoverPhoto: { findFirst: mocks.photo },
     presenceEvent: { findFirst: mocks.eventFindFirst, update: mocks.eventUpdate, delete: mocks.eventDelete },
     presenceGuest: { findFirst: mocks.guestFindFirst, update: mocks.guestUpdate, delete: mocks.guestDelete },
     presenceGuestSession: { updateMany: mocks.sessionUpdateMany },
@@ -135,6 +137,41 @@ describe("route-success: admin presencas fase 2", () => {
         where: { id: "event-1", tenantId: "tenant-1" },
       }),
     );
+  });
+
+  it("saves a custom invitation without rescheduling an existing reminder", async () => {
+    const photoId = "ckv1234567891234567891234";
+    mocks.photo.mockResolvedValue({ id: photoId });
+    const theme = {
+      coverPhotoId: photoId, focusX: 34, focusY: 52, zoom: 130, showMap: true, whatsappPhone: "5511999990000",
+      preset: "NIGHT", cover: "BIRTHDAY", accent: "PLUM", welcomeTitle: "Vamos celebrar",
+      layout: "POSTCARD", typography: "ITALIC", alignment: "CENTER", signature: "Com carinho",
+      dressCode: "Esporte fino", directions: "Entrada lateral",
+    };
+    mocks.eventFindFirst.mockResolvedValue({
+      id: "event-1", status: "PUBLISHED", startsAt: new Date("2027-02-15T21:00:00Z"),
+      confirmationDeadline: new Date("2027-02-01T21:00:00Z"),
+      reminderAt: new Date("2027-01-20T21:00:00Z"),
+    });
+    mocks.eventUpdate.mockResolvedValue({ id: "event-1", publicRevision: 5 });
+    const response = await eventRoute.PATCH(
+      new Request("http://localhost/api/admin/presencas/event-1", {
+        method: "PATCH",
+        headers: { origin: "http://localhost", "content-type": "application/json" },
+        body: JSON.stringify({ theme }),
+      }),
+      context,
+    );
+    expect(response.status).toBe(200);
+    expect(mocks.eventFindFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "event-1", tenantId: "tenant-1" },
+    }));
+    expect(mocks.eventUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        theme, coverPhotoId: photoId, publicRevision: { increment: 1 }, reminderAt: undefined, reminderProcessedAt: undefined,
+      }),
+    }));
+    expect(mocks.photo).toHaveBeenCalledWith({ where: { id: photoId, tenantId: "tenant-1" }, select: { id: true } });
   });
 
   it("rejects an unsafe archived-to-published transition", async () => {

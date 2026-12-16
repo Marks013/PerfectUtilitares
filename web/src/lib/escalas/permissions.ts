@@ -3,12 +3,13 @@ import { canonicalBranchCode } from "./branch-code";
 /** Initial operator grant. An absent/empty stored grant never receives these defaults implicitly. */
 export const ESCALA_OPERATOR_CAPABILITIES = Object.freeze([
   "workspace.read", "workspace.create", "workspace.save", "schedule.generate", "schedule.apply",
-  "employee.manage", "shift.manage", "export.schedule.pdf", "export.schedule.xlsx",
+  "employee.manage", "shift.manage", "workspace.publish", "import.schedule.xlsx",
+  "export.schedule.pdf", "export.schedule.xlsx",
 ] as const);
 
 export const ESCALA_CAPABILITIES = Object.freeze([
   ...ESCALA_OPERATOR_CAPABILITIES,
-  "workspace.publish", "workspace.delete", "import.manage", "export.integration",
+  "workspace.unlock", "workspace.reopen", "workspace.delete", "import.manage", "export.integration",
   "report.analytics", "settings.manage", "access.manage",
 ] as const);
 
@@ -88,8 +89,9 @@ export function decideEscalaPermission(context: EscalaPermissionContext, capabil
     if (!grant) return deny("BRANCH_FORBIDDEN");
     if (grant.role === "VIEWER") return viewerCapabilities.has(capability) ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
     if (grant.role !== "PLANNER" && grant.role !== "APPROVER") return deny("CAPABILITY_FORBIDDEN");
-    // APPROVER is a per-branch legacy grant, never a role granted by username entry.
-    if (grant.role === "APPROVER" && capability === "workspace.publish") return { allowed: true };
+    if (capability === "workspace.unlock" || capability === "workspace.reopen") {
+      return grant.role === "APPROVER" ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
+    }
     return operatorCapabilities.has(capability) ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
   }
 
@@ -98,7 +100,7 @@ export function decideEscalaPermission(context: EscalaPermissionContext, capabil
   if (grants.length > 1) return deny("AMBIGUOUS_GRANT");
   const grant = grants[0];
   if (grant?.active !== true) return deny("BRANCH_FORBIDDEN");
-  // A forged/stale grant cannot delegate import, analytics, configuration, publication or administration.
+  // A forged/stale grant cannot delegate administrative capabilities.
   return operatorCapabilities.has(capability) && grant.capabilities.includes(capability)
     ? { allowed: true } : deny("CAPABILITY_FORBIDDEN");
 }

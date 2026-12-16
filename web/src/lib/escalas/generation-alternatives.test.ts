@@ -51,7 +51,7 @@ describe("stable automatic clock reference boundaries", () => {
     expect(second.input.assignments).toEqual(saved.assignments);
   });
 
-  it("excludes a legacy short imported roster without expanding its clock, preserving protected records", () => {
+  it("keeps the roster eligible without expanding its short imported clock or dropping existing days", () => {
     const raw = fixture(), source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Fixture reference missing");
     source.weekday = "14:00-17:00 / 17:15-20:05";
@@ -69,19 +69,20 @@ describe("stable automatic clock reference boundaries", () => {
     const first = prepareGeneration(raw), second = prepareGeneration(first.input);
     for (const result of [first, second]) {
       expect(result.preparation.adjustedEmployeeIds).toEqual([]);
-      expect(result.preparation.excludedEmployeeIds).toEqual(["p1"]);
-      expect(result.input.assignments).toEqual(original.assignments.filter(record => record.locked || record.kind === "ABSENCE"));
-      expect(result.input.employees[0].planningEnabled).toBe(false);
+      expect(result.preparation.excludedEmployeeIds).toEqual([]);
+      expect(result.input.assignments).toEqual(original.assignments);
+      expect(result.input.employees[0]).toMatchObject({ simulationDailyMinutes: 350, fixedImportedShiftId: "source" });
+      expect(result.input.employees[0].planningEnabled).not.toBe(false);
       expect(result.input.employees[0].sourceSchedule).toEqual(original.employees[0].sourceSchedule);
       expect(result.input.shifts).toEqual(original.shifts);
-      expect(result.input.demands).toEqual(original.demands);
+      expect(result.input.demands.filter(demand => !demand.estimated)).toEqual(original.demands.filter(demand => !demand.estimated));
     }
     expect(raw).toEqual(original);
   });
 
   it("does not rebalance an already compatible stable clock when the work-block preference is enabled", () => {
     const saved = prepareGeneration(fixture()).input, canonical = options(saved)[0];
-    expect(canonical.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270)).toBe(true);
+    expect(canonical.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300)).toBe(true);
     saved.assignments = [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: canonical.id },
       { employeeId: "p1", date: "2026-11-03", kind: "ABSENCE", locked: true }];
     saved.policy.limitContinuousWorkBlocks = true;
@@ -112,20 +113,21 @@ describe("stable automatic clock reference boundaries", () => {
     rest.shifts.push(other);
     expect(matchesRestOnlyReferences(rest, [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: rest.employees[0].shiftIds[0] }])).toBe(true);
     expect(matchesRestOnlyReferences(rest, [{ employeeId: "p1", date: "2026-11-02", kind: "WORK", shiftId: other.id }])).toBe(false);
-    expect(prepareGeneration({ ...fixture(), generationMode: "REST_ONLY" }).input.employees[0].shiftIds).toHaveLength(1);
+    expect(() => prepareGeneration({ ...fixture(), generationMode: "REST_ONLY" })).toThrow(
+      expect.objectContaining({ code: "ESCALA_REST_ONLY_CLOCK_REQUIRED" }));
   });
 
-  it("excludes short references and keeps every included optional continuous work block within 4h30", () => {
+  it("keeps short references and every optional continuous work block within 05:00", () => {
     const raw = fixture(); raw.policy.limitContinuousWorkBlocks = true;
     const balanced = options(prepareGeneration(raw).input);
     expect(balanced).toHaveLength(1);
-    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 270))).toBe(true);
+    expect(balanced.every(shift => shift.segments.filter(part => part.kind === "WORK").every(part => part.end - part.start <= 300))).toBe(true);
     const source = raw.employees[0].sourceSchedule;
     if (!source) throw new Error("Fixture reference missing");
-    source.weekday = "07:00-12:00";
-    raw.shifts[0].segments = [{ start: 420, end: 720, kind: "WORK" }];
+    source.weekday = "07:00-11:30";
+    raw.shifts[0].segments = [{ start: 420, end: 690, kind: "WORK" }];
     const short = prepareGeneration(raw).input;
-    expect(short.employees[0].planningEnabled).toBe(false);
+    expect(short.employees[0]).toMatchObject({ simulationDailyMinutes: 270, fixedImportedShiftId: "source" });
     expect(short.shifts).toEqual(raw.shifts);
   });
 

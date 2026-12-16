@@ -5,6 +5,7 @@ export const PDF_COMPRESSION_PROTOCOL_REVISION =
 
 export type PdfCompressionQuality =
   | "SOURCE"
+  | "AUTOMATIC"
   | "CUSTOM"
   | "SCREEN"
   | "BALANCED"

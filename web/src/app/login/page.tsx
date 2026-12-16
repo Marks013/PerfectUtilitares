@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
-import { Camera, Clock3, KeyRound, Sparkles } from "lucide-react";
+import { KeyRound } from "lucide-react";
 import Link from "next/link";
 import { auth } from "@/auth";
+import styles from "@/components/portal-auth.module.css";
 import { BCRYPT_PASSWORD_MAX_LENGTH } from "@/lib/auth/password";
 import { parseRetryAfterSeconds, retryAfterInstruction } from "@/lib/api/retry-after";
 import { loginAction } from "./actions";
+import { LoginSubmitButton } from "./login-submit-button";
 
 export const metadata = {
   robots: { index: false, follow: false },
@@ -47,94 +49,55 @@ export default async function LoginPage({
     : null;
 
   return (
-    <main className="login-gateway min-h-dvh px-4 py-8">
-      <section className="login-gateway__intro">
-        <div className="login-gateway__brand">PU</div>
-        <p className="dashboard-kicker">PerfectUtilitares</p>
-        <h1>Use as ferramentas livremente. Entre quando quiser guardar seu trabalho.</h1>
-        <p>
-          Jornada, Fotos 3x4 e PDF são públicos. A conta mantém seu histórico
-          de validações e dá acesso aos recursos pessoais.
-        </p>
-        <div className="login-gateway__features">
-          <span>
-            <Clock3 className="size-4" aria-hidden="true" />
-            Validador de jornada
-          </span>
-          <span>
-            <Camera className="size-4" aria-hidden="true" />
-            Editor de fotos
-          </span>
-          <span>
-            <Sparkles className="size-4" aria-hidden="true" />
-            Fluxo direto
-          </span>
+    <main className={styles.gateway}>
+      <div className={styles.frame}>
+        <div className={styles.intro}>
+          <Link className={styles.brand} href="/dashboard">PerfectUtilitares</Link>
+          <h1>Acesse sua conta</h1>
+          <p>Consulte seu histórico de validações e use as ferramentas disponíveis para o seu perfil.</p>
         </div>
-      </section>
-      <form
-        action={loginAction}
-        className="login-gateway__form w-full max-w-sm app-radius-lg border app-border app-bg-card p-6 app-shadow"
-      >
-        <div className="flex items-center gap-2">
-          <KeyRound className="size-5 app-text-muted" aria-hidden="true" />
-          <h2 className="text-xl font-semibold app-text">Entrar</h2>
-        </div>
-        <p className="mt-1 text-sm app-text-muted">
-          Use seu e-mail e senha para acessar seu histórico.
-        </p>
-        <input type="hidden" name="callbackUrl" value={callbackUrl} />
-
-        {errorMessage ? (
-          <div className="mt-4 app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
-            {errorMessage}
+        <form action={loginAction} aria-labelledby="login-title" className={styles.card}>
+          <div className={styles.formHead}>
+            <span className={styles.formIcon}><KeyRound size={20} aria-hidden="true" /></span>
+            <h2 id="login-title">Entrar</h2>
           </div>
-        ) : null}
+          <input type="hidden" name="callbackUrl" value={callbackUrl} />
 
-        <label className="mt-5 block text-sm font-medium app-text">
-          E-mail
-          <input
-            name="email"
-            type="email"
-            autoComplete="username"
-            maxLength={254}
-            required
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-base sm:text-sm outline-none focus:border-neutral-900"
-            placeholder="nome@empresa.com"
-          />
-        </label>
+          {errorMessage ? (
+            <p role="alert" className="app-radius-md border app-border-danger app-bg-danger-soft px-3 py-2 text-sm app-text-danger">
+              {errorMessage}
+            </p>
+          ) : null}
 
-        <label className="mt-4 block text-sm font-medium app-text">
-          Senha
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
-            required
-            className="mt-1 w-full app-radius-md border app-border px-3 py-2 text-base sm:text-sm outline-none focus:border-neutral-900"
-            placeholder="Digite sua senha"
-          />
-        </label>
+          <label className={styles.field}>
+            E-mail
+            <input
+              name="email"
+              type="email"
+              autoComplete="username"
+              maxLength={254}
+              required
+              placeholder="nome@empresa.com"
+            />
+          </label>
 
-        <button
-          type="submit"
-          className="app-primary-button mt-5 w-full app-radius-md px-3 py-2 text-sm font-medium"
-        >
-          Entrar
-        </button>
-        <Link
-          href="/esqueci-senha"
-          className="mt-3 inline-flex w-full justify-center app-radius-md border app-border px-3 py-2 text-sm font-medium app-text-muted app-hover-surface"
-        >
-          Esqueci minha senha
-        </Link>
-        <Link
-          href="/dashboard"
-          className="mt-3 inline-flex w-full justify-center app-radius-md border border-emerald-300 px-3 py-2 text-sm font-medium app-text-success hover:bg-emerald-50"
-        >
-          Continuar sem entrar
-        </Link>
-      </form>
+          <label className={styles.field}>
+            Senha
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              maxLength={BCRYPT_PASSWORD_MAX_LENGTH}
+              required
+              placeholder="Digite sua senha"
+            />
+          </label>
+
+          <Link href="/esqueci-senha" className={styles.recoveryLink}>Esqueci minha senha</Link>
+          <LoginSubmitButton />
+          <Link href="/dashboard" className={styles.link}>Continuar sem entrar</Link>
+        </form>
+      </div>
     </main>
   );
 }

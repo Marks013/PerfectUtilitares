@@ -121,8 +121,8 @@ export function usePhoto3x4WorkspaceController({ userId }: { userId: string }) {
     : 1;
   const cropModeDescription =
     selectedEditor.cropMode === "manual"
-      ? "Recorte manual permite arrastar e aproximar a foto antes de processar."
-      : "Auto-crop enquadra automaticamente a imagem em 3x4. Auto detectar rosto procura o rosto e ajusta o recorte.";
+      ? "Arraste a foto ou use o zoom para ajustar o enquadramento."
+      : "O recorte automático centraliza a foto. Use a detecção de rosto para ajustar o enquadramento.";
   const progressPercent = workProgress
     ? Math.round((workProgress.current / Math.max(1, workProgress.total)) * 100)
     : 0;
