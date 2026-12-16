@@ -14,7 +14,7 @@ import { clock } from "./workspace-model";
 import { DecemberTransitionRestOption, LaborPolicyFields, ShortMealSimulation } from "./labor-policy-fields";
 import { HolidayCalendarFields } from "./holiday-calendar-fields";
 import { ShiftSummary } from "./shift-summary";
-import { exceedsShiftWorkBlock, TURNO_WORK_BLOCK_LIMIT_CLOCK } from "@/lib/escalas/shift-catalog/domain";
+import { exceedsShiftWorkBlock, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, type TurnoMealContext } from "@/lib/escalas/shift-catalog/domain";
 import { assertLocalShiftCatalogIntegrity, isLocalShiftReferenced, localShiftMealIssue } from "@/lib/escalas/shift-catalog/local-integrity";
 
 export function Rules({ input, disabled, draft = false, onChange, onManageHolidays }: {
@@ -54,10 +54,12 @@ type SegmentDraft = {
 
 function ShiftEditor({
   shift,
+  mealContext,
   onSave,
   onCancel,
 }: {
   shift: EscalaShift;
+  mealContext?: TurnoMealContext;
   onSave: (shift: EscalaShift) => void;
   onCancel: () => void;
 }) {
@@ -193,7 +195,7 @@ function ShiftEditor({
       {workBlocks.length > 0 && <p role="status">Tempo trabalhado: <strong>{workBlocks.map(clock).join(" + ")}{workBlocks.length > 1
         ? ` = ${clock(workBlocks.reduce((total, minutes) => total + minutes, 0))}` : ""}</strong>.</p>}
       {"segments" in preview && exceedsShiftWorkBlock(preview) && <p className={styles.errorText}>Novos períodos de trabalho podem ter no máximo {TURNO_WORK_BLOCK_LIMIT_CLOCK}.</p>}
-      {"segments" in preview && localShiftMealIssue(preview) && <p className={styles.errorText}>{localShiftMealIssue(preview)}</p>}
+      {"segments" in preview && localShiftMealIssue(preview, mealContext) && <p className={styles.errorText}>{localShiftMealIssue(preview, mealContext)}</p>}
       {error && !fieldError && (
         <p role="alert" className={styles.errorText}>
           {error}
@@ -282,6 +284,7 @@ export function Shifts({
           <ShiftEditor
             key={editing.id}
             shift={editing}
+            mealContext={planningMealContext(input)}
             onCancel={() => setEditing(null)}
             onSave={(shift) => {
               const next = {

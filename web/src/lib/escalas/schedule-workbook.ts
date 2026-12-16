@@ -18,7 +18,7 @@ import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-res
 import { clockValues, readWeeklyApplications } from "./schedule-workbook-clocks";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import { collectRowError, paidBreakError, rowError, ScheduleWorkbookContentError, workBlockIssue, workbookError, workbookIssuesError, type WorkbookIssue } from "./schedule-workbook-errors";
-import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, minutesClock, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
+import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, minutesClock, planningMealContext, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
 import { manualCatalogShift, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaTrainingTransfer } from "./types";
@@ -515,7 +515,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         continue;
       }
       if (!real?.code || changingWork) {
-        const mealIssue = turnoClockMealIssue(marks);
+        const mealIssue = turnoClockMealIssue(marks, planningMealContext(input));
         if (mealIssue) { addIssue(rowError(row.line, mealIssue, marks)); continue; }
       }
       if (reduced !== undefined && changingWork) {

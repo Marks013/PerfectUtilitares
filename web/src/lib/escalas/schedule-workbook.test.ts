@@ -870,6 +870,20 @@ describe("round trip do XLSX de planejamento", () => {
     }));
   });
 
+  it("importa jornada reduzida contínua com a permissão de intervalo ativa e recusa sem ela", async () => {
+    const source = fixture();
+    source.input.assignments = source.input.assignments.map(day => day.kind === "WORK" ? { ...day, locked: false } : day);
+    const [row] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
+    const marks = ["08:00", "13:00", "00:00", "00:00"] as const;
+    const reduced = { ...row, clocks: new Map(row.dates.map(date => [date, marks])) };
+    expect(() => planScheduleWorkbook(source.input, [reduced], new Map())).toThrow(expect.objectContaining({
+      status: 422, details: { issues: [expect.objectContaining({ line: row.line, message: expect.stringMatching(/00:15 de intervalo/) })] },
+    }));
+    const allowed = { ...source.input, simulation: true, policy: { ...source.input.policy, allowShortMealSimulation: true } };
+    const plan = planScheduleWorkbook(allowed, [reduced], new Map());
+    expect(plan.usedClocks.size).toBeGreaterThan(0);
+  });
+
   it("inclui o diagnóstico de cada linha mesmo quando o resumo abrevia a lista", async () => {
     const source = fixture();
     const [parsed] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
