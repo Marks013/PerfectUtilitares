@@ -596,6 +596,8 @@ export function EscalasWorkspace() {
             {reviewContext?.target === "team" && <p className={styles.muted}>Confira as folgas fixas e os horários permitidos do colaborador indicado. Dias bloqueados e ausências aparecem na área Escala. Nada será alterado apenas por abrir esta conferência.</p>}
           </div>
           <Employees input={input} disabled={!editTeam} managedTeam={globalTeam} swapDisabled={swapDisabled}
+            onStandingHolidayRest={unrestricted && workspace.status === "DRAFT" ? model.changeStandingHolidayRest : undefined}
+            standingHolidayRestDisabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}
             onEditManagedEmployee={globalTeam && editTeam ? person => openWorkforceEditor(person.registration) : undefined}
             onSwap={canSwapShift ? person => setSwap({ id: person.id, area: "team" }) : undefined} onRemoveEmployee={globalTeam ? undefined : model.removeEmployee} onChange={(next) => model.update(manageSettings ? pruneMixed42Sectors(next) : next)} review={reviewContext?.target === "team" ? reviewContext : undefined} />
           {swap?.area === "team" && shiftEditor}
