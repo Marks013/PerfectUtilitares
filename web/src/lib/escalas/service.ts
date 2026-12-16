@@ -1,3 +1,4 @@
+import { keepBranchProfile, withBranchProfile } from "./branch-profile.server";
 import type { Prisma } from "@/generated/prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -54,7 +55,6 @@ import { materializeFpre136References } from "./fpre136-schedule";
 import { savedWorkspaceView } from "./saved-workspace-view";
 import { assertWorkbookAbsenceProjection, persistWorkbookWorkforceAbsences, prepareLocalWorkbookAbsences,
   verifyWorkbookWorkforceAbsences, type WorkbookAbsenceEvent, type WorkbookWorkforceAbsenceIntent } from "./workbook-workforce-absences";
-
 export { listEscalas } from "./workspace-list.server";
 
 function actorProvenance(actor: EscalaActor) {
@@ -187,7 +187,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
         }
       }
     }
-    input = await withMunicipalHolidays(actor.tenantId, input, tx);
+    input = await withBranchProfile(actor.tenantId, await withMunicipalHolidays(actor.tenantId, input, tx));
     const projection = base ? projectWorkforceForDraft(input, carryWorkforceState(input, originWorkforce), base) : null;
     if (projection) {
       if (applicableApproval) assertApprovedWorkforceClocks(input, projection.input, applicableApproval, base?.snapshot);
@@ -374,7 +374,7 @@ type ScheduleWorkbookSave = {
 export async function saveEscala(actor: EscalaActor, id: string, expectedRevision: number, input: EscalaInput, publish = false,
   options: { proposalProof?: string; catalogIntent?: boolean; assignedCatalogCode?: number; assignedValidatorClock?: ValidatorShiftIntent; serverEnrollment?: { employeeId: string; regimeModelId: string }; serverRemoval?: { employeeId: string }; rebaseId?: string; adminImport?: AdminImportSaveIntent; manualAbsence?: EscalaAbsenceCommand; scheduleWorkbook?: ScheduleWorkbookSave; holidayRest?: ClosedHolidayRestCommand } = {}) {
   input = { ...input, branchCode: canonicalBranchCode(input.branchCode) };
-  const current = await getEscala(actor, id);
+  const current = await getEscala(actor, id); input = keepBranchProfile(current.input, input);
   requireEscalaPermission(current, publish ? "publish" : "edit");
   assertRevision(current, expectedRevision);
   assertTrainingDraftUnchanged(current.input, input);

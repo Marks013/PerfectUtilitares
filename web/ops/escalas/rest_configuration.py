@@ -45,6 +45,15 @@ def fixed_rest_projection(person):
     return mode, days
 
 
+def branch_closes_on_sunday(data):
+    """Administrative branch parameter; saved scenarios without it keep the legacy code 02 rule."""
+    profile = data.get('branchProfile')
+    if isinstance(profile, dict):
+        return profile.get('closesOnSunday') is True
+    code = data.get('branchCode', '').strip()
+    return code.isascii() and code.isdigit() and int(code) == 2
+
+
 def effective_rest_input(data):
     """v3 branch 02 Sundays are closures, not paid holidays or personal settings."""
     for person in data['employees']:
@@ -55,8 +64,7 @@ def effective_rest_input(data):
              'fixedRestSlots': [{'enabled': True, 'weekday': weekday} for weekday in (5, 6)]}
             if person.get('planningEnabled') is not False else person for person in data['employees']
         ]}
-    code = data.get('branchCode', '').strip()
-    if data.get('restRulesVersion', 1) < 3 or not code.isascii() or not code.isdigit() or int(code) != 2:
+    if data.get('restRulesVersion', 1) < 3 or not branch_closes_on_sunday(data):
         return data
     first = date.fromisoformat(data['startDate']) - timedelta(days=1)
     last = date.fromisoformat(data['endDate']) + timedelta(days=1)
