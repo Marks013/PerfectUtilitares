@@ -100,7 +100,7 @@ export function ManualAbsences({ workspace, administrator, disabled, changeAbsen
           <Field label="Início do afastamento" error={submitted && (!startDate || Boolean(first && startDate < first || last && startDate > last)) ? "Escolha uma data no período ativo deste planejamento." : undefined}>
             {(id) => <input id={id} type="date" required min={first} max={last} value={startDate} className={controlClass} disabled={disabled || !canAdd || Boolean(confirmation)} onChange={event => setStart(event.target.value)} />}
           </Field>
-          <Field label="Fim do afastamento" error={submitted && (!endDate || endDate < startDate || Boolean(last && endDate > last)) ? "Informe uma data igual ou posterior ao início, dentro do período." : undefined}>
+          <Field label="Último dia do afastamento" error={submitted && (!endDate || endDate < startDate || Boolean(last && endDate > last)) ? "Informe uma data igual ou posterior ao início, dentro do período." : undefined}>
             {(id) => <input id={id} type="date" required min={startDate || first} max={last} value={endDate} className={controlClass} disabled={disabled || !canAdd || Boolean(confirmation)} onChange={event => setEnd(event.target.value)} />}
           </Field>
         </div>

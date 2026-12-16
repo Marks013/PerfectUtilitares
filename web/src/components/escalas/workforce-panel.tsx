@@ -348,7 +348,7 @@ function AbsenceForm({ registration, absence, disabled, mutate, onCancel }: {
     <h3 className={styles.sectionTitle}>{absence ? `Editar afastamento de ${labelDate(absence.startDate)}` : "Novo afastamento"}</h3>
     <div className={styles.formGrid}>
       <Field label="Início do afastamento">{id => <input id={id} className={controlClass} required type="date" value={start} onChange={event => setStart(event.target.value)} disabled={disabled} />}</Field>
-      {!open && <Field label="Último dia de afastamento" error={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined}>
+      {!open && <Field label="Último dia do afastamento" error={wrongEnd ? "Informe uma data igual ou posterior ao início." : undefined}>
         {id => <input id={id} className={controlClass} required min={start || undefined} type="date" value={end} onChange={event => setEnd(event.target.value)} disabled={disabled} />}
       </Field>}
     </div>

@@ -63,7 +63,7 @@ describe("AppShell Jornada navigation", () => {
     const html = await renderShell();
 
     expect(html).toContain("Validador de Jornada");
-    expect(html).toContain("Manutenção de PDFs");
+    expect(html).toContain("Ferramentas PDF");
     expect(html).not.toContain('href="/reajuste-salarial"');
     expect(html).toContain('href="/jornada/validar"');
     expect(html).toMatch(/<a[^>]+href="\/jornada\/validar"[^>]*>Validador de Jornada<\/a>/);

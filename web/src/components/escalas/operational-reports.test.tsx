@@ -92,4 +92,15 @@ describe("seletor do PDF operacional", () => {
     expect(saved).not.toContain(reason);
     expect(saved).not.toMatch(/<fieldset[^>]*disabled=""/);
   });
+
+  it("não repete o aviso de atualização da equipe que a área já mostra", () => {
+    const workspace = fixture();
+    workspace.workforce = { needsSync: true } as EscalaWorkspace["workforce"];
+    const inArea = renderToStaticMarkup(<OperationalReports workspace={workspace} canUpdateTeam workforceUpdateInWorkspace />);
+    expect(inArea).not.toContain("liberados após a atualização da equipe");
+    expect(inArea).not.toContain("#escala-workforce-sync");
+    expect(inArea).toContain("<fieldset disabled");
+    const standalone = renderToStaticMarkup(<OperationalReports workspace={workspace} canUpdateTeam />);
+    expect(standalone).toContain('href="#escala-workforce-sync"');
+  });
 });

@@ -32,8 +32,8 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
   const session = await auth();
   const activeSession = session?.user.status !== "ACTIVE" ? null : session;
   const navItems = [
-    { href: "/fotos", label: "Fotos 3x4" },
-    { href: "/pdf", label: "Manutenção de PDFs" },
+    { href: "/fotos", label: "Fotos 3×4" },
+    { href: "/pdf", label: "Ferramentas PDF" },
     { href: "/unimed", label: "Unimed" },
     ...(isReajusteSalarialEnabled() ? [{ href: "/reajuste-salarial", label: "Reajuste" }] : []),
     { href: "/escala", label: "Escalas 5×2 · Acesso restrito" },
