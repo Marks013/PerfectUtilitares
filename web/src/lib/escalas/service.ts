@@ -529,8 +529,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   const unchangedDraft = !publish && current.status === "DRAFT" && !Object.keys(options).length
     && approvalId === current.approvedPolicyVersionId && stableEscalaJson(current.input) === stableEscalaJson(input);
   const revision = expectedRevision + 1;
-  const updatedAt = new Date();
-  let groupedAutosave = false;
+  const updatedAt = new Date(); let groupedAutosave = false;
   let restHiddenEmployeeIds: string[] = [];
   let officialFpre136EmployeeIds: string[] | undefined;
   let workbookWorkforce: EscalaWorkspace["workforce"];
@@ -646,8 +645,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
         ...(projected ? { workforceState: projected.state as Prisma.InputJsonValue } : {}) },
     });
     if (updated.count !== 1) throw new EscalaError(409, "ESCALA_STALE_REVISION", "Esta escala foi alterada por outra pessoa. Recarregue a versão atual antes de continuar.");
-    const autosave = isAutosaveCandidate({ publish, optionCount: Object.keys(options).length, status: current.status,
-      approvalChanged: approvalId !== current.approvedPolicyVersionId });
+    const autosave = isAutosaveCandidate({ publish, optionCount: Object.keys(options).length, status: current.status, approvalChanged: approvalId !== current.approvedPolicyVersionId });
     groupedAutosave = autosave && await replaceGroupedAutosave(tx, { actor, workspaceId: id, previousRevision: expectedRevision, approvalId, now: updatedAt });
     await tx.escalaRevision.create({ data: { tenantId: actor.tenantId, workspaceId: id, revision, status,
       input: snapshotJson(input), createdById: actor.userId, approvedPolicyVersionId: approvalId, ...actorProvenance(actor),
@@ -658,8 +656,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
       tenantId: actor.tenantId, workspaceId: id, revision, startDate: importedTeam.startDate, endDate: importedTeam.endDate, input,
     });
     await tx.auditLog.create({ data: { userId: actor.userId, action: publish ? "PUBLISH" : "UPDATE", entity: "EscalaWorkspace", entityId: id,
-      metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision, previousRevision: expectedRevision, employeeCount: input.employees.length,
-        ...(groupedAutosave ? { groupedAutosave: true } : {}),
+      metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision, previousRevision: expectedRevision, employeeCount: input.employees.length, ...(groupedAutosave ? { groupedAutosave: true } : {}),
         approvedPolicyVersionId: approvalId, approvalInvalidated: Boolean(current.approvedPolicyVersionId && !approvalId),
         ...(options.adminImport ? { adminImport: options.adminImport.audit } : {}),
         ...(workbook ? { importedScheduleWorkbook: { ...workbook.audit,
@@ -710,8 +707,8 @@ export async function deleteEscala(actor: EscalaActor, id: string, expectedRevis
     await assertNoExternalPlanReferences(tx, current);
     const approvalOrigins = await tx.escalaBranchPolicyVersion.count({ where: { tenantId: actor.tenantId, originWorkspaceId: id } });
     if (approvalOrigins && (!actor.admin || published)) throw new EscalaError(409, "ESCALA_DELETE_DEPENDENCY", published
-      ? "Este planejamento publicado originou a configuração aprovada da filial. O histórico de aprovação é preservado; mantenha o planejamento."
-      : "Este rascunho originou uma configuração aprovada da filial. Só um administrador pode excluí-lo, removendo junto a aprovação substituída.");
+      ? "Este planejamento publicado originou a configuração aprovada da filial; o histórico de aprovação é preservado."
+      : "Este rascunho originou uma configuração aprovada da filial. Só um administrador pode excluí-lo.");
     await assertNoOperationalPlanData(tx, current);
     if (approvalOrigins) await removeReplacedDraftApprovals(tx, actor.tenantId, current);
     if (published) await assertPublishedPlanCanBeDeleted(tx, current);

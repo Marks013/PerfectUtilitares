@@ -255,10 +255,8 @@ export function useEscalasWorkspace() {
       }
     }
     // Opening no longer writes closed-holiday marks; the first ordinary edit carries them (server: closedHolidayCompletionBaseline).
-    if (canDisplayEscalaAction(access, "schedule.apply", draft.branchCode)) {
-      const holidays = missingClosedHolidayAssignments(draft);
-      if (holidays.length) draft = { ...draft, assignments: [...draft.assignments, ...holidays] };
-    }
+    const holidays = canDisplayEscalaAction(access, "schedule.apply", draft.branchCode) ? missingClosedHolidayAssignments(draft) : [];
+    if (holidays.length) draft = { ...draft, assignments: [...draft.assignments, ...holidays] };
     latestInput.current = draft; latestDirty.current = true;
     saveQueue.edit(draft);
     setInput(draft);

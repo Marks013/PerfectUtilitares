@@ -6,7 +6,7 @@ import type { Prisma } from "@/generated/prisma/client";
  * by holiday hours, an approval origin, an imported team or another planning's calendar origin always stay.
  * The default is a simulation: it lists what would be removed and deletes nothing.
  */
-export type RetentionCandidate = { id: string; tenantId: string; workspaceId: string; revision: number; createdAt: string };
+type RetentionCandidate = { id: string; tenantId: string; workspaceId: string; revision: number; createdAt: string };
 export type RetentionResult = { simulated: boolean; candidates: RetentionCandidate[]; removed: number };
 
 type Db = Pick<Prisma.TransactionClient, "escalaWorkspace" | "escalaRevision" | "escalaImportedTeam">;

@@ -13,7 +13,12 @@ export function stableEscalaJson(value: unknown): string {
   return JSON.stringify(value);
 }
 const same = (a: unknown, b: unknown) => stableEscalaJson(a) === stableEscalaJson(b);
-const forbidden = () => { throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", "A alteração contém campos administrativos ou registros protegidos. Os dados foram preservados."); };
+const brDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split("-").reverse().join("/") : date;
+const KIND_LABEL: Record<string, string> = { ABSENCE: "afastamento", HOLIDAY: "feriado fechado", OFF: "folga bloqueada", WORK: "dia de trabalho bloqueado", DUTY: "plantão" };
+/** Names the protected day when known, without personal data, and says where to correct it. */
+const forbidden = (entry?: { date: string; kind: string }) => { throw new EscalaError(403, "ESCALA_PROTECTED_INPUT", entry
+  ? `A alteração tocaria o ${KIND_LABEL[entry.kind] ?? "registro protegido"} de ${brDate(entry.date)}. Nada foi salvo. Use a ação própria na grade ou peça a um administrador para desbloquear o dia.`
+  : "A alteração contém campos administrativos ou registros protegidos. Os dados foram preservados. Peça a um administrador para conferir a mudança em Colaboradores ou nas regras."); };
 const generationFields = ["generationMode", "defaultWeeklyHours", "storeClosingMinutes", "mixed42Sectors"] as const;
 
 /** A pure Sunday setting edit can recheck saved days without requiring a new proposal. */
@@ -54,7 +59,7 @@ export function assertEscalaProtectedAssignments(previous: EscalaInput, next: Es
       && old.kind !== "ABSENCE" && old.kind !== "HOLIDAY" && same({ ...old, locked: false }, entry);
   for (const entry of previous.assignments) {
     if (entry.locked !== false || entry.kind === "ABSENCE" || entry.kind === "HOLIDAY") {
-      if (!same(entry, nextAssignments.get(key(entry))) && !unlock(entry, nextAssignments.get(key(entry))) && !manualEdits?.has(key(entry))) forbidden();
+      if (!same(entry, nextAssignments.get(key(entry))) && !unlock(entry, nextAssignments.get(key(entry))) && !manualEdits?.has(key(entry))) forbidden(entry);
     }
   }
   let trustedHolidays: Set<string> | undefined;
@@ -67,7 +72,7 @@ export function assertEscalaProtectedAssignments(previous: EscalaInput, next: Es
       if (trustedHolidays.has(entry.date)) continue;
     }
     const changedLock = old ? entry.locked !== old.locked : entry.locked !== false;
-    if ((entry.kind === "ABSENCE" || entry.kind === "HOLIDAY" || changedLock) && !same(old, entry) && !unlock(old, entry)) forbidden();
+    if ((entry.kind === "ABSENCE" || entry.kind === "HOLIDAY" || changedLock) && !same(old, entry) && !unlock(old, entry)) forbidden(entry);
   }
 }
 

@@ -16,7 +16,7 @@ function dependency(message: string) {
 const brDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split("-").reverse().join("/") : value;
 
 /** Names the planning that holds a deletion, so the user knows where to go. Never includes personal data. */
-export async function describeBlockingPlan(db: Prisma.TransactionClient, tenantId: string, workspaceId: string | undefined, fallbackBranch?: string) {
+async function describeBlockingPlan(db: Prisma.TransactionClient, tenantId: string, workspaceId: string | undefined, fallbackBranch?: string) {
   const plan = workspaceId ? await db.escalaWorkspace.findFirst({ where: { tenantId, id: workspaceId },
     select: { branchCode: true, branchName: true, startDate: true, endDate: true, status: true } }) : null;
   if (!plan) return fallbackBranch ? `um planejamento da filial ${fallbackBranch}` : "outro planejamento";
