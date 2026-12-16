@@ -83,7 +83,7 @@ export function JornadaHistoryTable({ items }: JornadaHistoryTableProps) {
             type="button"
             onClick={clearEverything}
             disabled={items.length === 0 || isClearingAll}
-            className="inline-flex items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-60"
+            className="inline-flex items-center gap-2 app-radius-md border app-border-danger app-bg-danger-soft px-4 py-2 text-sm font-medium app-text-danger app-hover-danger disabled:opacity-60"
           >
             {isClearingAll ? (
               <Loader2 className="size-4 animate-spin" aria-hidden="true" />

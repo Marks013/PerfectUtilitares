@@ -322,9 +322,9 @@
 }
 
 .jornada-primary-button {
-  min-height: 3.15rem;
+  min-height: var(--app-control-height);
   border: 1px solid transparent;
-  border-radius: 0.6rem;
+  border-radius: var(--app-control-radius);
   background: var(--app-action-blue);
   color: var(--app-action-text);
   font-size: 0.95rem;

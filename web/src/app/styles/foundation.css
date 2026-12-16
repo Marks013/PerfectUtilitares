@@ -44,6 +44,10 @@ html[data-theme="dark"] {
   --app-shell-shadow: 0 18px 70px rgb(0 0 0 / 0.3);
   --app-radius-md: 0.9rem;
   --app-radius-lg: 1.4rem;
+  --app-control-radius: 0.625rem;
+  --app-control-height: 2.75rem;
+  --app-control-weight: 700;
+  --app-on-danger: #2a0a10;
 }
 
 .legal-content {
@@ -182,6 +186,7 @@ html[data-theme="light"] {
   --app-warning-soft: #fef3c7;
   --app-warning-border: #fde68a;
   --app-action-text: #ffffff;
+  --app-on-danger: #ffffff;
   --app-teal-soft: #d6f1ed;
   --app-shadow: 0 18px 48px rgb(81 61 38 / 0.15);
   --app-shell-shadow: 0 18px 50px rgb(117 88 52 / 0.16);

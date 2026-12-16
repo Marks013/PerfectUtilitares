@@ -132,7 +132,7 @@ export function ManagedUsersList({
                         <button
                           type="button"
                           disabled={deleteMutation.isPending}
-                          className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger hover:bg-red-50 disabled:opacity-60"
+                          className="inline-flex items-center gap-1 app-radius-md border app-border-danger px-3 py-2 text-sm font-medium app-text-danger app-hover-danger disabled:opacity-60"
                         >
                           <Trash2 className="size-4" aria-hidden="true" />
                           Excluir
@@ -152,7 +152,7 @@ export function ManagedUsersList({
                           </AlertDialogCancel>
                           <AlertDialogAction
                             onClick={() => deleteMutation.mutate(user)}
-                            className="app-radius-md app-bg-danger px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
+                            className="app-radius-md app-bg-danger px-4 py-2 text-sm font-medium"
                           >
                             Excluir
                           </AlertDialogAction>

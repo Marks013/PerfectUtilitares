@@ -467,20 +467,20 @@
 .pdf-primary-action,
 .pdf-secondary-action {
   display: inline-flex;
-  min-height: 2.45rem;
+  min-height: var(--app-control-height);
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
   border: 1px solid;
-  border-radius: 7px;
+  border-radius: var(--app-control-radius);
   padding: 0 0.8rem;
-  font-size: 0.75rem;
-  font-weight: 850;
+  font-size: 0.875rem;
+  font-weight: var(--app-control-weight);
 }
 
 .pdf-primary-action {
-  border-color: color-mix(in srgb, var(--app-action-green) 60%, transparent);
-  background: var(--app-action-green);
+  border-color: transparent;
+  background: var(--app-action-blue);
   color: var(--app-action-text);
 }
 
