@@ -87,9 +87,23 @@ export function toEscalaProblem(cause: unknown, operation = "Ação no planejame
   if (code === "ESCALA_SAVE_UNCERTAIN") return problem("A gravação ainda não pôde ser confirmada.", "O rascunho foi preservado. Reconecte e use Tentar salvar; primeiro consultaremos a revisão salva, sem repetir uma gravação às cegas.");
   if (code === "ESCALA_ABSENCE_IMPORT_PROTECTED") return problem("O operador só pode excluir lançamentos manuais.", "Peça ao administrador para conferir os afastamentos importados ou legados.");
   if (status === 403) return problem("Esta ação não está disponível para sua conta.", "Os dados foram preservados. Confira sua sessão ou peça acesso de edição a esta filial.");
-  if (code === "ESCALA_DELETE_DEPENDENCY") return problem("A continuidade ou o histórico impede esta exclusão.", "Confira o calendário, os dias compartilhados, as realocações e as aprovações vinculadas a este planejamento. Nenhum registro foi removido.");
-  if (code === "ESCALA_DELETE_HOLIDAY_HOURS") return problem("Há horas de feriado registradas neste planejamento.", "Confira os lançamentos de feriado antes de excluir. Nenhum registro foi removido.");
-  if (code === "ESCALA_DELETE_SOLVE_ACTIVE") return problem("Há um cálculo em andamento neste planejamento.", "Aguarde o fim do cálculo ou cancele a geração antes de excluir. Nenhum registro foi removido.");
+  if (code?.startsWith("ESCALA_DELETE_") || code === "ESCALA_TRAINING_PROTECTED") {
+    // The server names the planning that holds the deletion and the way out; keep it instead of a generic text.
+    const detail = cause instanceof EscalaRequestError && cause.message.trim() ? cause.message.trim() : "";
+    const titles: Record<string, string> = {
+      ESCALA_DELETE_DEPENDENCY: "A continuidade ou o histórico impede esta exclusão.",
+      ESCALA_DELETE_HOLIDAY_HOURS: "Há horas de feriado registradas neste planejamento.",
+      ESCALA_DELETE_SOLVE_ACTIVE: "Há um cálculo em andamento neste planejamento.",
+      ESCALA_TRAINING_PROTECTED: "Este planejamento participa de uma realocação.",
+    };
+    const fallback: Record<string, string> = {
+      ESCALA_DELETE_DEPENDENCY: "Confira o calendário, os dias compartilhados, as realocações e as aprovações vinculadas a este planejamento.",
+      ESCALA_DELETE_HOLIDAY_HOURS: "Confira os lançamentos de feriado antes de excluir.",
+      ESCALA_DELETE_SOLVE_ACTIVE: "Aguarde o fim do cálculo ou cancele a geração antes de excluir.",
+      ESCALA_TRAINING_PROTECTED: "Desfaça a realocação em Base de pessoal antes de excluir.",
+    };
+    if (code in titles) return problem(titles[code], `${detail || fallback[code]} Nenhum registro foi removido.`);
+  }
   if (code === "ESCALA_STALE_REVISION" || status === 409 && !code) return problem("Este planejamento foi atualizado em outra aba.", "Confira a revisão mais recente. Suas alterações locais só serão descartadas após sua confirmação.", "reload", "Conferir revisão atual");
   if (code === "ESCALA_ABSENCE_PERIOD" || code === "ESCALA_ABSENCE_EMPLOYEE") return problem(
     "Confira o colaborador e as datas do afastamento.", "Informe um período válido dentro das datas visíveis do rascunho. Para incluir um afastamento, o colaborador precisa estar ativo nesse período.");

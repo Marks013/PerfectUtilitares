@@ -702,7 +702,9 @@ export async function deleteEscala(actor: EscalaActor, id: string, expectedRevis
     if (published) requireEscalaPermission(permission, "publish");
     await assertNoExternalPlanReferences(tx, current);
     const approvalOrigins = await tx.escalaBranchPolicyVersion.count({ where: { tenantId: actor.tenantId, originWorkspaceId: id } });
-    if (approvalOrigins && (!actor.admin || published)) throw new EscalaError(409, "ESCALA_DELETE_DEPENDENCY", "Este histórico de aprovação não pode ser excluído.");
+    if (approvalOrigins && (!actor.admin || published)) throw new EscalaError(409, "ESCALA_DELETE_DEPENDENCY", published
+      ? "Este planejamento publicado originou a configuração aprovada da filial. O histórico de aprovação é preservado; mantenha o planejamento."
+      : "Este rascunho originou uma configuração aprovada da filial. Só um administrador pode excluí-lo, removendo junto a aprovação substituída.");
     await assertNoOperationalPlanData(tx, current);
     if (approvalOrigins) await removeReplacedDraftApprovals(tx, actor.tenantId, current);
     if (published) await assertPublishedPlanCanBeDeleted(tx, current);
