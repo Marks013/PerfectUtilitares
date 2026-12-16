@@ -605,6 +605,33 @@ describe("serviço interno da base global de Escalas", () => {
       .rejects.toMatchObject({ status: 422, code: "ESCALA_WORKFORCE_MULTIPLE_SOURCE_COMPANIES" });
   });
 
+  it("lista quem sumiu do arquivo novo com o último dia sugerido e desliga com a data ajustada, mantendo o histórico", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-16T12:00:00Z"));
+    try {
+      const rows = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"],
+        ["02.01 , FILIAL SINTÉTICA, CAIXA"], ["Horário:", "0026", "-", "Diurno"],
+        ["0010", "-", "Pessoa nova", "Operador", "08:00", "-", "12:00", "13:00", "-", "17:24"],
+        ["Sábado:", "08:00", "-", "12:00", "13:00", "-", "17:24"]];
+      const file = Buffer.from(rows.map(row => row.map(value => JSON.stringify(value)).join(",")).join("\r\n"));
+      db.catalogList.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }]);
+      const employeeDetails = [{ branchCode: "02", registration: "0010", sex: "F", activeFrom: "2026-12-01" }];
+      const preview = await importEscalaWorkforce(admin, { action: "IMPORT_PREVIEW", purpose: "EMPLOYEES", employeeDetails }, file);
+      if (!("preview" in preview) || !preview.preview) throw new Error("Prévia ausente");
+      expect(preview.preview).toMatchObject({ requiresRemovalConfirmation: true, removedPeople: [
+        { branchCode: "02", registration: "0007", name: "Pessoa A", activeFrom: "2026-12-01", suggestedLastDay: "2026-12-01" },
+      ] });
+      await expect(importEscalaWorkforce(admin, { action: "IMPORT_APPLY", purpose: "EMPLOYEES", expectedRevision: 3,
+        impactHash: preview.preview.impactHash, confirmRemovals: true, employeeDetails,
+        dismissals: [{ registration: "0099", lastDay: "2026-12-10" }] }, file)).rejects.toMatchObject({ code: "ESCALA_WORKFORCE_PREVIEW_CHANGED" });
+      await expect(importEscalaWorkforce(admin, { action: "IMPORT_APPLY", purpose: "EMPLOYEES", expectedRevision: 3,
+        impactHash: preview.preview.impactHash, confirmRemovals: true, employeeDetails,
+        dismissals: [{ registration: "0007", lastDay: "2026-12-10" }] }, file)).resolves.toEqual({ revision: 4, changed: true });
+      const removed = changes().snapshot.people.find(person => person.employee.registration === "0007");
+      expect(removed).toMatchObject({ listed: false, dismissedFrom: "2026-12-11", employee: { id: "pessoa-a" } });
+    } finally { vi.useRealTimers(); }
+  });
+
   it("fecha pela filial anterior o mesmo afastamento após transferência confirmada e projeta o retorno apenas no destino", async () => {
     const file = transferReport();
     db.catalogList.mockResolvedValue([{ code: 1500, firstIn: 480, firstOut: 720, secondIn: 780, secondOut: 1044 }]);

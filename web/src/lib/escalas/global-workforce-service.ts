@@ -405,6 +405,31 @@ async function requireWorkforceImporter(tx: Prisma.TransactionClient, actor: Esc
   if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem importar para a base global.");
 }
 
+/** Default last day for people the new file no longer lists: the final day of the month before the import. */
+export function lastDayOfPreviousMonth(now: Date) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
+}
+
+/** Lists leave the roster dismissed, with the history kept. Dates default to the suggestion and can be adjusted per person. */
+function dismissRemovedPeople(next: EscalaWorkforceSnapshot, removed: readonly { registration: string; suggestedLastDay: string }[],
+  supplied: readonly { registration: string; lastDay: string }[] = []) {
+  const known = new Set(removed.map(person => person.registration));
+  if (supplied.some(item => !known.has(item.registration)) || new Set(supplied.map(item => item.registration)).size !== supplied.length) {
+    throw new EscalaError(409, "ESCALA_WORKFORCE_PREVIEW_CHANGED", "A lista de saídas mudou. Confira o arquivo de novo.");
+  }
+  const dates = new Map(supplied.map(item => [item.registration, item.lastDay]));
+  return removed.reduce((snapshot, person) => {
+    const lastDay = dates.get(person.registration) ?? person.suggestedLastDay;
+    const target = snapshot.people.find(item => item.employee.registration === person.registration);
+    // dismissedFrom is the first day outside the company, so the chosen last day stays inside the employment.
+    const dismissedFrom = addDays(lastDay, 1);
+    if (target && dismissedFrom < target.employee.activeFrom) {
+      throw new EscalaError(422, "ESCALA_WORKFORCE_INVALID_DISMISSAL", `${target.employee.name}: o último dia não pode ser anterior à admissão.`);
+    }
+    return dismissEscalaWorkforcePerson(snapshot, person.registration, dismissedFrom);
+  }, next);
+}
+
 const normalizeCompanyCode = (value: string) => value.replace(/^0+(?=\d)/, "");
 const companyRequired = () => new EscalaError(409, "ESCALA_WORKFORCE_SOURCE_COMPANY_REQUIRED",
   "Informe o código oficial da empresa ao conferir o FPRE136 para vincular a origem da base global.");
@@ -518,10 +543,11 @@ const importFields = { purpose: z.enum(["EMPLOYEES", "ABSENCES", "DEMOGRAPHICS"]
 const workforceImportCommandSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...importFields, action: z.literal("IMPORT_PREVIEW"), expectedRevision: importRevision.optional() }),
   z.strictObject({ ...importFields, action: z.literal("IMPORT_APPLY"), expectedRevision: importRevision, impactHash: z.hash("sha256"),
-    confirmRemovals: z.boolean().optional() }),
+    confirmRemovals: z.boolean().optional(),
+    dismissals: z.array(z.strictObject({ registration: z.string().trim().min(1).max(160), lastDay: date })).max(maxEscalaWorkforcePeople).optional() }),
 ]).refine(command => command.purpose === "EMPLOYEES" || command.registrationCorrections === undefined &&
   command.employeeDetails === undefined && command.sourceCompanyCode === undefined &&
-  (command.action !== "IMPORT_APPLY" || command.confirmRemovals === undefined));
+  (command.action !== "IMPORT_APPLY" || command.confirmRemovals === undefined && command.dismissals === undefined));
 type ImportCommand = z.output<typeof workforceImportCommandSchema>;
 
 function completeImportedEmployees(previews: EscalaImportPreview[],
@@ -613,6 +639,13 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
     else if (person.listed !== false && (!previous || previous.listed === false)) impact.branch(person.branchCode).added++;
   }
   const impactByBranch = impact.result();
+  const suggestedLastDay = lastDayOfPreviousMonth(new Date());
+  const removedPeople = next.people.flatMap(person => {
+    const previous = before.get(person.employee.registration);
+    if (person.listed !== false || !previous || previous.listed === false || person.dismissedFrom !== null) return [];
+    return [{ branchCode: person.branchCode, registration: person.employee.registration, name: person.employee.name,
+      activeFrom: person.employee.activeFrom, suggestedLastDay: suggestedLastDay < person.employee.activeFrom ? person.employee.activeFrom : suggestedLastDay }];
+  }).sort((a, b) => a.branchCode.localeCompare(b.branchCode) || a.name.localeCompare(b.name));
   const requiresRemovalConfirmation = impactByBranch.some(branch => branch.removed > 0 || branch.transferredOut > 0);
   const fileHash = createHash("sha256").update(file).digest("hex");
   const impactHash = createHash("sha256").update(JSON.stringify([
@@ -622,7 +655,8 @@ async function prepareFpre136(tx: Prisma.TransactionClient, tenantId: string, cu
     ...(missingEmployeeDetails.length ? { missingEmployeeDetails } : {}),
     ...(missingJourneyCodes.length ? { missingJourneyCodes } : {}),
     ...(creatableJourneyCodes.length ? { creatableJourneyCodes } : {}),
-    canApply, rowCount, changed: next !== current.snapshot, impactByBranch, requiresRemovalConfirmation } };
+    canApply, rowCount, changed: next !== current.snapshot, impactByBranch, requiresRemovalConfirmation,
+    ...(removedPeople.length ? { removedPeople } : {}) } };
 }
 
 export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unknown, file: Buffer) {
@@ -652,6 +686,8 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
       throw new EscalaError(409, "ESCALA_WORKFORCE_REMOVALS_CONFIRMATION_REQUIRED", "Confira quem sairá ou mudará de filial e confirme essas mudanças.");
     }
     const actions = { EMPLOYEES: "IMPORT_FPRE136", ABSENCES: "IMPORT_FPHI105", DEMOGRAPHICS: "IMPORT_FPRE129" } as const;
-    return persistChange(tx, actor, current, next, actions[command.purpose], { rowCount: summary.rowCount });
+    const removedPeople = "removedPeople" in summary ? summary.removedPeople : undefined;
+    const final = removedPeople?.length ? dismissRemovedPeople(next, removedPeople, command.action === "IMPORT_APPLY" ? command.dismissals : undefined) : next;
+    return persistChange(tx, actor, current, final, actions[command.purpose], { rowCount: summary.rowCount });
   });
 }

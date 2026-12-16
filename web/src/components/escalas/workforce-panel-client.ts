@@ -68,6 +68,9 @@ const previewSchema = z.object({
       transferredOut: revision, replacedAbsences: revision,
     })).optional(),
     requiresRemovalConfirmation: z.boolean().optional(),
+    removedPeople: z.array(z.object({
+      branchCode: z.string().min(1), registration: z.string().min(1), name: z.string(), activeFrom: z.string(), suggestedLastDay: z.string(),
+    })).optional(),
     missingRegistrations: z.array(z.object({
       line: z.number().int().positive(), name: z.string().optional(), branchCode: z.string().optional(), resolved: z.boolean().optional(),
     })).optional(),
@@ -127,7 +130,9 @@ export type WorkforceChange =
   | { action: "SET_PERSON_SHIFT"; registration: string; catalogCode: number; expectedMarkings: TurnoClockMarks }
   | { action: "DISMISS_PERSON"; registration: string; dismissedFrom: string };
 
-type EmployeeImportSelection = { sourceCompanyCode?: string; employeeDetails?: WorkforceEmployeeDetails[] };
+type EmployeeImportSelection = { sourceCompanyCode?: string; employeeDetails?: WorkforceEmployeeDetails[];
+  /** Last day in the company for each person the new file no longer lists. Missing entries use the suggested day. */
+  dismissals?: { registration: string; lastDay: string }[] };
 type ImportCommand = EmployeeImportSelection & { purpose: WorkforceImportPurpose; registrationCorrections?: WorkforceRegistrationCorrection[] } & (
   | { action: "IMPORT_PREVIEW" }
   | { action: "IMPORT_APPLY"; expectedRevision: number; impactHash: string; confirmRemovals?: true }
@@ -209,5 +214,8 @@ export function applyWorkforceImport(file: File, purpose: WorkforceImportPurpose
     ...(purpose === "EMPLOYEES" && selection.sourceCompanyCode ? { sourceCompanyCode: selection.sourceCompanyCode } : {}),
     ...(purpose === "EMPLOYEES" && selection.employeeDetails?.length ? { employeeDetails: selection.employeeDetails } : {}),
     ...(preview.requiresRemovalConfirmation && selection.confirmRemovals ? { confirmRemovals: true } : {}),
+    ...(purpose === "EMPLOYEES" && preview.requiresRemovalConfirmation && selection.confirmRemovals && preview.removedPeople?.length
+      ? { dismissals: preview.removedPeople.map(person => ({ registration: person.registration,
+        lastDay: selection.dismissals?.find(item => item.registration === person.registration)?.lastDay || person.suggestedLastDay })) } : {}),
   }));
 }

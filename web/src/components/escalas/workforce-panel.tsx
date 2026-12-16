@@ -397,6 +397,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const [detailRows, setDetailRows] = useState<NonNullable<WorkforceImportPreview["missingEmployeeDetails"]>>([]);
   const [confirmed, setConfirmed] = useState(false);
   const [confirmedRemovals, setConfirmedRemovals] = useState(false);
+  const [dismissalDays, setDismissalDays] = useState<Record<string, string>>({});
   const [typedCompanyCode, setTypedCompanyCode] = useState("");
   const [needsReview, setNeedsReview] = useState(false);
   const [busy, setBusy] = useState("");
@@ -453,7 +454,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     if (review) (previewRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-import-blockers]") ?? previewRef.current)?.focus();
   }, [review]);
 
-  function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); }
+  function resetConfirmations() { setConfirmed(false); setConfirmedRemovals(false); setDismissalDays({}); }
   function resetDetails() { setEmployeeDetails({}); setDetailRows([]); }
   function reset() { setReview(undefined); setCorrections({}); resetDetails(); resetConfirmations(); setNeedsReview(false); setError(undefined); setNotice(""); }
   function cancelPreview() {
@@ -494,10 +495,12 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   async function apply() {
     if (disabled || !confirmed || !canApply || !currentReview || requiresRemovals && !confirmedRemovals) return;
     const { file, purpose, corrections, preview, sourceCompanyCode, employeeDetails } = currentReview;
+    const chosenDismissalDays = dismissalDays;
     resetConfirmations();
     setReview(undefined);
     const result = await run("Aplicando importação da empresa…", "Não foi possível confirmar se a importação foi salva. Atualize a base para conferir antes de tentar novamente.", signal => applyWorkforceImport(file, purpose, corrections, preview, signal,
-      { sourceCompanyCode, employeeDetails, confirmRemovals: confirmedRemovals }));
+      { sourceCompanyCode, employeeDetails, confirmRemovals: confirmedRemovals,
+        dismissals: Object.entries(chosenDismissalDays).map(([registration, lastDay]) => ({ registration, lastDay })) }));
     if (!result) return;
     resetDetails();
     setNotice(result.changed ? `Base de pessoal atualizada. Revisão ${result.revision}.` : "Nenhuma alteração na base de pessoal.");
@@ -606,6 +609,15 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
     </form>
     {canApply && <div className={styles.stackSmall}>
       <Check label="Conferi a prévia e confirmo as mudanças na base de pessoal." checked={confirmed} onChange={setConfirmed} disabled={disabled} />
+      {requiresRemovals && Boolean(currentReview?.preview.removedPeople?.length) && <div className={styles.stackSmall}>
+        <p>Estas pessoas não estão no arquivo novo. Elas serão desligadas e saem das próximas escalas; o histórico é mantido. Ajuste o último dia de cada uma, se precisar.</p>
+        <ul>{currentReview?.preview.removedPeople?.map(person => <li key={`${person.branchCode}:${person.registration}`}>
+          <label>{person.registration} - {person.name} (filial {person.branchCode}) · último dia{" "}
+            <input type="date" name="dismissal-last-day" min={person.activeFrom} disabled={disabled}
+              value={dismissalDays[person.registration] ?? person.suggestedLastDay}
+              onChange={event => setDismissalDays(days => ({ ...days, [person.registration]: event.target.value }))} /></label>
+        </li>)}</ul>
+      </div>}
       {requiresRemovals && <Check label="Confirmo também as saídas da equipe indicadas por filial." checked={confirmedRemovals} onChange={setConfirmedRemovals} disabled={disabled} />}
       <div className={styles.actions}><button type="button" className={primaryClass} disabled={disabled || !confirmed || requiresRemovals && !confirmedRemovals} onClick={() => void apply()}>{purpose === "EMPLOYEES" ? "Importar todas as filiais do arquivo" : "Confirmar importação"}</button></div>
     </div>}
