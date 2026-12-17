@@ -61,7 +61,7 @@ vi.mock("@/lib/prisma", () => {
   };
   const tables = { ...access, escalaWorkspace: workspace, escalaRevision: revision,
     escalaMunicipalHolidaySettings: { findUnique: async () => null },
-    auditLog: { create: db.audits, findFirst: db.deletion } };
+    escalaBranchProfile: { findUnique: vi.fn(async () => null) }, auditLog: { create: db.audits, findFirst: db.deletion } };
   const workforce = { escalaWorkforce: { findUnique: async () => null } };
   const tx = { ...tables, ...workforce, $executeRaw: vi.fn(async () => 1), $queryRaw: vi.fn(async () => []) };
   return { prisma: { ...tables, ...workforce, $transaction: async (callback: (connection: typeof tx) => unknown) => callback(tx) } };

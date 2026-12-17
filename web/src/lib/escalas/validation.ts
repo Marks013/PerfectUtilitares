@@ -1,3 +1,4 @@
+import { withoutCoverageAdvisories } from "./coverage-advisories";
 import type { EscalaInput, EscalaIssue, EscalaValidation } from "./types";
 import { applyBranchRestCalendar, variableRestIssues } from "./rest-configuration";
 import { isHoursReferenceOnly, validateHoursReferences } from "./hours-reference";
@@ -165,7 +166,7 @@ export function validateEscala(rawInput: EscalaInput, options: {
   const coverage = validateCoverage(input, undefined, input.scheduleWorkbookDates);
   issues.push(...coverage.issues);
   issues.push(...referenceExpiryNotice(input));
-  const reviewedIssues = referenceNotices(issues);
+  const reviewedIssues = withoutCoverageAdvisories(referenceNotices(issues));
   return {
     valid: !reviewedIssues.some((issue) => issue.severity === "ERROR"), readyToPublish: !reviewedIssues.some((issue) => issue.severity !== "WARNING"),
     issues: reviewedIssues, summaries: results.map((result) => result.summary), minimumCoverageMargin: coverage.minimumCoverageMargin, boundaryReservations,

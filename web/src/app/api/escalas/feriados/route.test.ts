@@ -16,6 +16,7 @@ vi.mock("@/lib/api/security", async original => ({
 }));
 vi.mock("@/lib/prisma", () => {
   const database = {
+    escalaBranchProfile: { findMany: vi.fn(async () => []) },
     escalaMunicipalHolidaySettings: { findUnique: mocks.find, createMany: mocks.createMany, updateMany: mocks.updateMany },
     escalaHolidayWorkDenial: { findMany: mocks.findDenials, createMany: mocks.createDenials, deleteMany: mocks.deleteDenials },
     escalaWorkspace: { groupBy: mocks.groupBranches, findMany: mocks.findPlans },

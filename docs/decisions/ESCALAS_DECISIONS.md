@@ -18,11 +18,15 @@ Alternativas para decisão: usuário nominal; conta de serviço com filial restr
 
 ## D03 · Filial 02 Icaraíma, domingo fechado (A05)
 
-**Estado:** regra operacional atual `branchCode === "02"`; risco de outra empresa também ter código 02.
+**Decisão (16/12/2026, Samuel):** trocar a regra fixa do código 02 por parâmetro administrativo de filial. **Implementado em PR contra o branch do #91:** tabela `EscalaBranchProfile` (tenant + filial → município e domingo fechado), carimbo `branchProfile` no cenário novo, rota `GET/PUT /api/escalas/filiais/perfil` só para administrador, com auditoria. Cenários salvos sem o campo mantêm a regra antiga do código 02 (nenhuma data muda). A migração cria o perfil de Icaraíma apenas para tenants que já têm escalas da filial 02. Sem linha cadastrada, vale a regra antiga até o administrador definir o perfil. O solver Python lê o mesmo campo.
+
+**Estado anterior:** regra operacional `branchCode === "02"`; risco de outra empresa também ter código 02.
 
 Definir identidade persistente inequívoca `tenantId + branchCode` ou chave de filial e versionar o calendário. Backfill de domingo fechado exclusivamente para a combinação verificada de Icaraíma, após confirmar fonte autorizada. Escalas salvas devem conservar snapshot/semântica, inclusive legado; não deslocar datas. Exigir casos de dois tenants com código 02 e jornadas noturnas de sábado.
 
 ## D04 · Cobertura estimada e mínimos obrigatórios (A04)
+
+**Decisão (16/12/2026, Samuel):** manter inativo. Avisos de cobertura estimada (`COVERAGE_REVIEW_PENDING`, `COVERAGE_PENDING`, `ESTIMATED_SECTOR_EMPTY`, `ESTIMATED_COVERAGE_GAP`) ficam ocultos por padrão e nada exige confirmação. Código e dados continuam; para voltar a exibir, definir `NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES=1` no build. Déficit de mínimo confirmado (`COVERAGE_DEFICIT`) não é filtrado.
 
 **Estado:** estimativa é `WARNING`, mínimo confirmado descumprido é `ERROR`; não converter um no outro.
 
