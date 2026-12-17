@@ -95,6 +95,8 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
   const closing = storeClosingMinutes(input);
   const shifts = new Map(input.shifts.map((shift) => [shift.id, shift]));
   const absentDaysByEmployee = new Map<string, Set<string>>();
+  // Closed holidays are not workdays: a person absent on every other day needs no compatible clock for the month.
+  const closedHolidayDaysByEmployee = new Map<string, Set<string>>();
   const fullyAbsentEmployees = new Set<string>();
   const savedWorkClocks = new Map<string, Set<string>>();
   const savedOrdinaryClocks = new Map<string, Set<string>>();
@@ -117,6 +119,11 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       const absentDays = absentDaysByEmployee.get(day.employeeId) ?? new Set<string>();
       absentDays.add(day.date);
       absentDaysByEmployee.set(day.employeeId, absentDays);
+    }
+    if (day.kind === "HOLIDAY") {
+      const holidays = closedHolidayDaysByEmployee.get(day.employeeId) ?? new Set<string>();
+      holidays.add(day.date);
+      closedHolidayDaysByEmployee.set(day.employeeId, holidays);
     }
     if (day.kind !== "WORK" || !day.shiftId) continue;
     if (day.locked) {
@@ -186,7 +193,7 @@ export function prepareGeneration(rawInput: EscalaInput, { officialFpre136Employ
       || (person.scheduleMode === "UNTIMED" || person.scheduleMode === "MISSING")) return person;
     const absentDays = absentDaysByEmployee.get(person.id);
     if (absentDays && restClockDates.every(date => date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
-      || absentDays.has(date))) {
+      || absentDays.has(date) || closedHolidayDaysByEmployee.get(person.id)?.has(date))) {
       fullyAbsentEmployees.add(person.id);
       return applyRestEligibility(original);
     }
