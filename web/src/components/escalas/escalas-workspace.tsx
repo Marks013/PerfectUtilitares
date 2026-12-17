@@ -44,7 +44,7 @@ import { VacationReportDownload } from "./vacation-report-download";
 import type { ReviewTarget } from "./validation-guidance";
 import { WorkspaceFeedback } from "./workspace-feedback";
 import { WORKFORCE_UPDATE_REQUIRES_ACCESS, reportSaveBlockReason, type EscalaProblem, type EscalaRecoveryAction } from "./workspace-feedback-model";
-import { changeBranchWeeklyHours, clock, displayDate, HOURS, pruneMixed42Sectors } from "./workspace-model";
+import { changeBranchWeeklyHours, clock, displayDate, pruneMixed42Sectors, weeklyHoursOptions } from "./workspace-model";
 import { canDisplayEscalaAction, canReadEscalaCoverage, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { escalaCatalogActions, type EscalaWorkspaceAccessMetadata } from "@/lib/escalas/access-contracts";
 import { ApprovedEmployeeForm } from "./approved-forms";
@@ -538,7 +538,7 @@ export function EscalasWorkspace() {
           onChange={model.update} onSelectImportedRest={() => { focusAfterModeSelection.current = true; }} />
         <div className={styles.contextBar}>
           {canConfigureGeneration && <fieldset disabled={!model.canEdit} className={styles.journeyField}>
-            <Field label="Jornada semanal">{(id) => <select id={id} value={input.defaultWeeklyHours} className={controlClass} onChange={(event) => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}>{HOURS.map((hours) => <option key={hours} value={hours}>{hours} horas</option>)}</select>}</Field>
+            <Field label="Jornada semanal">{(id) => <select id={id} value={input.defaultWeeklyHours} className={controlClass} onChange={(event) => model.update(changeBranchWeeklyHours(input, Number(event.target.value) as WeeklyHours))}>{weeklyHoursOptions(input.defaultWeeklyHours).map((hours) => <option key={hours} value={hours}>{hours} horas</option>)}</select>}</Field>
           </fieldset>}
           <p className={styles.muted}>{input.defaultWeeklyHours === 42 && input.mixed42Sectors?.length ? <>Distribuição de 42h: três dias de 8h e dois de 9h nas semanas completas elegíveis.<br />Setores: {input.mixed42Sectors.join(", ")}. Nos dias de 9h, intervalo não trabalhado de 3h. Sem grade, são apenas referências para conferir.</> : <><strong className="text-[color:var(--app-fg)]">{clock(input.defaultWeeklyHours * 12)}</strong> de trabalho por dia no modelo uniforme, em 5 dias.<br />O intervalo fica à parte.</>} Afastamentos, bloqueios e exceções individuais são preservados.</p>
           <div className={styles.mainActions}>

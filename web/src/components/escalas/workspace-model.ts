@@ -11,7 +11,11 @@ import { reconcileImport, type ImportChoices } from "./import-reconciliation";
 import { planningWeekStartsOn, planningWeeks } from "@/lib/escalas/planning-calendar";
 
 export const WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-export const HOURS: WeeklyHours[] = [40, 42, 44];
+/** 44h is no longer offered (Samuel, 2026-12-17); a record that already uses it keeps showing its value. */
+const HOURS: WeeklyHours[] = [40, 42];
+export function weeklyHoursOptions(current?: WeeklyHours): WeeklyHours[] {
+  return current !== undefined && !HOURS.includes(current) ? [...HOURS, current] : HOURS;
+}
 
 export function addDate(date: string, days: number) {
   const value = new Date(`${date}T12:00:00Z`);

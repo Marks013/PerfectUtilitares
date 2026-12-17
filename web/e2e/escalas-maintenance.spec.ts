@@ -280,7 +280,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
   await openEscalasArea(page, "generate");
   const journey = page.getByLabel("Jornada semanal", { exact: true });
   await expect(journey).toHaveCount(1);
-  await journey.selectOption("44");
+  await journey.selectOption("42");
   const rows: string[][] = [["0001", "-", "Empresa sintética", "Pág.:", "1"], ["Quadro de Horários"], ["", "Nome", "Cargo", "Horário"], [`${branch}.01 , ICARAIMA, LOJA`], ["Horário:", "0026", "-", "07:00 11:00 13:00 16:20"]];
   for (const [registration, name, role, zero, short] of [
     ["001", "Ana Sintética", "Repositor", false, false],
@@ -387,7 +387,7 @@ test("one journey controls a full FPRE136 simulation, stale outputs and actual P
     await expect(page.getByRole("article", { name: `Arquivo ${format}`, exact: true }).getByText("Pronto para baixar", { exact: true })).toBeVisible();
   }
   await openEscalasArea(page, "generate");
-  await journey.selectOption("44");
+  await journey.selectOption("42");
   await openEscalasArea(page, "roster");
   await expect(page.getByText("Proposta desatualizada.", { exact: true }).first()).toBeVisible();
   await openEscalasArea(page, "files");

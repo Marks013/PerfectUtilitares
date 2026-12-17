@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { changeBranchWeeklyHours, newInput } from "@/components/escalas/workspace-model";
+import { changeBranchWeeklyHours, newInput, weeklyHoursOptions } from "@/components/escalas/workspace-model";
 import { clockSuggestionDisabled } from "./clock-suggestion";
 import { assertGenerationRosterReady } from "./generation-readiness";
 import { carryMonthlyConfiguration } from "./monthly-creation";
@@ -45,5 +45,11 @@ describe("jornada de 42 horas sem sugestão de horários", () => {
       .toMatchObject({ defaultWeeklyHours: 42, generationMode: "REST_ONLY" });
     expect(carryMonthlyConfiguration(target, { ...draft(44, "DAYS_AND_HOURS"), visibleMonth: "2026-12" }).generationMode)
       .toBe("DAYS_AND_HOURS");
+  });
+
+  it("a jornada de 44h não é mais oferecida, mas um registro antigo de 44h continua visível", () => {
+    expect(weeklyHoursOptions()).toEqual([40, 42]);
+    expect(weeklyHoursOptions(42)).toEqual([40, 42]);
+    expect(weeklyHoursOptions(44)).toEqual([40, 42, 44]);
   });
 });

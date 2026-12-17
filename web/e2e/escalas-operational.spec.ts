@@ -140,8 +140,8 @@ test("exact operational clocks, excluded relation, responsive graph and all thre
 test("short-journey pause flexibility requires an explicit scenario choice, survives save and never changes another plan", async ({ page }) => {
   const origin=new URL(page.url()).origin,ids:string[]=[];
   try {
-    const input=newInput("PAUSA-"+Date.now().toString(36),"Simulação de pausa","2026-11",44);
-    input.employees=[{...newEmployee(44,"short"),id:"short-person",registration:"1",name:"Pessoa jornada curta",sector:"Loja",role:"Apoio",simulationDailyMinutes:300,activeFrom:""}];
+    const input=newInput("PAUSA-"+Date.now().toString(36),"Simulação de pausa","2026-11",40);
+    input.employees=[{...newEmployee(40,"short"),id:"short-person",registration:"1",name:"Pessoa jornada curta",sector:"Loja",role:"Apoio",simulationDailyMinutes:300,activeFrom:""}];
     input.shifts=[{id:"short",name:"Cinco horas sem pausa",segments:[{start:480,end:780,kind:"WORK"}]}];
     const create=await page.request.post("/api/escalas",{headers:{origin},data:{action:"CREATE",input}});expect(create.status()).toBe(201);let workspace:EscalaWorkspace=await create.json();ids.push(workspace.id);
     const generate=async()=>{const response=await page.request.post("/api/escalas",{headers:{origin},data:{action:"GENERATE",id:workspace.id,expectedRevision:workspace.revision}});expect(response.status()).toBe(200);return response;};

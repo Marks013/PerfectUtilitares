@@ -95,21 +95,21 @@ test("autosave serializes real writes and a delayed acknowledgement never replac
     await journey.selectOption("40");
     await committed.promise;
     await expect(journey).toBeEnabled();
-    await journey.selectOption("44");
+    await journey.selectOption("42");
     expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }]);
     release.release();
-    await expect(journey).toHaveValue("44");
-    await expect.poll(async () => (await read(page, workspace.id)).input.defaultWeeklyHours).toBe(44);
+    await expect(journey).toHaveValue("42");
+    await expect.poll(async () => (await read(page, workspace.id)).input.defaultWeeklyHours).toBe(42);
     const saved = await read(page, workspace.id);
     expect(saved.revision).toBe(workspace.revision + 2);
     expect(saved.status).toBe("DRAFT");
-    expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }, { revision: workspace.revision + 1, hours: 44 }]);
+    expect(writes).toEqual([{ revision: workspace.revision, hours: 40 }, { revision: workspace.revision + 1, hours: 42 }]);
     await expect(page.locator('[data-state="saved"]')).toBeVisible();
     await page.reload();
     await selectEscalasWorkspace(page, workspace);
     await discardOpeningPreview(page);
     await selectStep(page, "generate");
-    await expect(journey).toHaveValue("44");
+    await expect(journey).toHaveValue("42");
   } finally { release.release(); await page.unrouteAll({ behavior: "wait" }); await cleanup(page, workspace.id); }
 });
 

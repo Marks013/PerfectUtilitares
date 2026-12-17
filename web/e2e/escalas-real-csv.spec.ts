@@ -30,7 +30,7 @@ test("private real FPRE136 imports, generates 42h, preserves every employee and 
   const created: EscalaWorkspace = await createdResponse.json();
   const journey = page.getByLabel("Jornada semanal", { exact: true });
   await page.locator('button[aria-controls="escala-area-generate"]').click();
-  await journey.selectOption("44");
+  await journey.selectOption("40");
   await page.locator('button[aria-controls="escala-area-team"]').click();
   await expect(page.locator('[data-state="saved"]')).toBeVisible();
   const reviewed = await previewReplacement(page, "EMPLOYEES", { name: "FPRE136.CSV", mimeType: "text/csv", buffer: csv });
