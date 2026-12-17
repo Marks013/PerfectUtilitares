@@ -241,11 +241,12 @@ describe("/api/escalas", () => {
       const conflicts = [...workforce.snapshot.absences,
         { registration: timed.registration, startDate: preservedWork.date, endDate: preservedWork.date, source: "FPHI105" }];
       candidateDb.workforce.mockResolvedValue({ ...workforce, snapshot: { ...workforce.snapshot, absences: conflicts } });
-      const denied = await preview(1);
-      expect(denied.status).toBe(409);
-      expect(await denied.json()).toMatchObject({ error: { code: "ESCALA_WORKFORCE_DRAFT_CONFLICT", details: {
-        workforceConflict: { reason: "PROTECTED_ABSENCE", registration: timed.registration, date: preservedWork.date },
-      } } });
+      // The conflict names one person: that person stays as saved and is listed; the rest of the team is synchronized.
+      const isolated = await preview(1);
+      expect(isolated.status).toBe(200);
+      expect((await isolated.json()).preview).toMatchObject({ addedAbsences: 1, skippedPeople: [{
+        registration: timed.registration, date: preservedWork.date, action: expect.stringContaining("Compare o afastamento"),
+      }] });
       expect(candidateDb.appendRevision).not.toHaveBeenCalled();
       candidateDb.workforce.mockResolvedValue(workforce);
     }

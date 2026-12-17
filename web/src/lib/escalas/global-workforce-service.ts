@@ -9,7 +9,7 @@ import { addDays, isDate } from "./dates";
 import { knownSexKey, readKnownEmployeeSex } from "./global-workforce-known-sex";
 import { isEscalaPlanningParticipant } from "./eligibility";
 import { EscalaError } from "./errors";
-import { parseFphi105Report } from "./fphi105";
+import { fphi105IgnoredRows, parseFphi105Report } from "./fphi105";
 import { parseFpre129Report } from "./fpre129";
 import { reviewFpre136JourneyCodes } from "./fpre136-journey-codes";
 import { effectiveScheduleMode } from "./fpre136-schedule";
@@ -460,7 +460,8 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   if (sourceCompanyCode === undefined) throw companyRequired();
   const report = parseFphi105Report(file);
   const companies = report.companyCodes;
-  if (!report.records.length || report.issues.length || report.invalidRows || report.unrecognizedRows) {
+  // A bad row never blocks the others: a file with at least one valid absence is reviewed row by row.
+  if (!report.records.length) {
     const first = report.issues[0];
     if (first) throw new CsvImportDiagnosticsError("ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT",
       `Linha ${first.line}: ${first.message}`, report.issues);
@@ -479,6 +480,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const reportBranches = new Map<string, string>();
   const recordsByBranch = new Map<string, { branchCode: string; rowCount: number; openRowCount: number }>();
   const unknownRegistrationRows: { line: number; registration: string }[] = [];
+  const ignoredRows = fphi105IgnoredRows(report);
   const records = report.records.flatMap(({ line, registration, startDate, endDate, branchCode, employmentType }) => {
     const person = people.get(registration);
     // One registration missing from the Base Global is listed for review instead of blocking everyone else.
@@ -497,7 +499,8 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
     if ((sourceBranch !== undefined && sourceBranch !== person.branchCode && !historicalReturn) ||
         (sourceBranch !== undefined && previousBranch !== undefined && previousBranch !== sourceBranch) ||
         (previousType !== undefined && previousType !== employmentType)) {
-      throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION", `Linha ${line}: a filial ou o vínculo desta matrícula não confere. Compare o relatório com o cadastro.`);
+      ignoredRows.rows.push({ line, message: "A filial ou o vínculo desta matrícula não confere com o cadastro." });
+      return [];
     }
     if (sourceBranch !== undefined) reportBranches.set(key, sourceBranch);
     employmentTypes.set(registration, employmentType);
@@ -507,6 +510,8 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
     recordsByBranch.set(person.branchCode, branchCount);
     return [{ registration, startDate, endDate }];
   });
+  if (!records.length && !unknownRegistrationRows.length && ignoredRows.rows[0]) throw new EscalaError(422, "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION",
+    `Linha ${ignoredRows.rows[0].line}: ${ignoredRows.rows[0].message} Compare o relatório com o cadastro.`);
   if (!records.length) throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION",
     `Linha ${unknownRegistrationRows[0]?.line}: nenhuma matrícula do arquivo está na Base Global. Confira a empresa e o cadastro.`);
   const next = applyEscalaWorkforceFphi105(current.snapshot, records);
@@ -526,6 +531,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
       rowCount: records.length,
       ...(report.ignoredAttendanceRows ? { ignoredAttendanceRows: report.ignoredAttendanceRows } : {}),
       ...(unknownRegistrationRows.length ? { unknownRegistrationRows } : {}),
+      ...(ignoredRows.rows.length || ignoredRows.unrecognized ? { ignoredRows: ignoredRows.rows.slice(0, 50), ignoredRowCount: ignoredRows.rows.length + ignoredRows.unrecognized } : {}),
       openRowCount: records.filter((record) => record.endDate === null).length,
       recordsByBranch: [...recordsByBranch.values()].sort((a, b) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })),
       changed: next !== current.snapshot,

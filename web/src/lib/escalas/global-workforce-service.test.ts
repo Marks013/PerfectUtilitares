@@ -599,9 +599,14 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.audit).not.toHaveBeenCalled();
   });
 
-  it("recusa relatório incompleto ou conflitante com a filial da matrícula", async () => {
-    await expect(previewEscalaWorkforceFphi105(admin, Buffer.concat([report(), Buffer.from("\r\n0001,1,0008")])))
-      .rejects.toMatchObject({ status: 422, code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT" });
+  it("aplica as linhas válidas e lista a linha incompleta em vez de recusar o arquivo todo", async () => {
+    const preview = await previewEscalaWorkforceFphi105(admin, Buffer.concat([report(), Buffer.from("\r\n0001,1,0008")]));
+    expect(preview).toMatchObject({ rowCount: 1, canApply: true, ignoredRowCount: 1 });
+    expect("ignoredRows" in preview && preview.ignoredRows?.[0]).toMatchObject({ message: expect.stringContaining("Faltam colunas") });
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
+  it("recusa relatório inteiro conflitante com a filial da matrícula", async () => {
     await expect(previewEscalaWorkforceFphi105(admin, report("", "03")))
       .rejects.toMatchObject({ status: 422, code: "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION" });
     expect(db.update).not.toHaveBeenCalled();
@@ -747,9 +752,11 @@ describe("serviço interno da base global de Escalas", () => {
     const unknownEvent = Buffer.from(report().toString().replace("09/12/2026", "10/12/2026"));
     const [, , section, header, row] = report("11/12/2026", "03").toString().split("\r\n");
     const ambiguous = Buffer.concat([report(), Buffer.from(`\r\n${section}\r\n${header}\r\n${row}`)]);
-    for (const bad of [unknownEvent, report("11/12/2026", "04"), report(""), ambiguous]) {
+    for (const bad of [unknownEvent, report("11/12/2026", "04"), report("")]) {
       await expect(previewEscalaWorkforceFphi105(admin, bad)).rejects.toMatchObject({ status: 422, code: "ESCALA_WORKFORCE_AMBIGUOUS_REGISTRATION" });
     }
+    // Two branches for the same event only leave out the conflicting row; the valid one is still reviewed.
+    await expect(previewEscalaWorkforceFphi105(admin, ambiguous)).resolves.toMatchObject({ ignoredRowCount: 1, rowCount: 1, canApply: true });
     expect(db.update).not.toHaveBeenCalled();
   });
 

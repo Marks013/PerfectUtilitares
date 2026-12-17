@@ -6,6 +6,7 @@ const count = z.number().int().nonnegative();
 const previewResponse = z.object({ preview: z.object({
   proof: z.string().min(1), addedEmployees: count, removedEmployees: count, updatedEmployees: count,
   addedAbsences: count, removedAbsences: count, changedDays: count, pendingDays: count,
+  skippedPeople: z.array(z.object({ registration: z.string(), date: z.string().optional(), message: z.string(), action: z.string() })).max(40).optional(),
 }) });
 type WorkforceUpdatePreview = z.infer<typeof previewResponse>["preview"];
 type WorkspaceTarget = { id: string; revision: number };
@@ -61,6 +62,7 @@ export function workforceSyncActions({ eligibleTarget, preview, setPreview, post
         }
         acceptWorkspace(saved);
         setNotice(saved.revision === target.revision ? "A equipe já está atualizada nesta revisão."
+          : preview.skippedPeople?.length ? `Atualização salva. ${preview.skippedPeople.length} pessoa(s) ficaram como estavam e precisam de ajuste manual.`
           : preview.pendingDays ? "Atualização salva. Confira os dias pendentes na escala." : "Atualização salva no rascunho.");
       } catch (cause) {
         if (isCurrent() && sameWorkforceTarget(eligibleTarget(), target)) setProblem(workforceSyncProblem(cause, "apply"));

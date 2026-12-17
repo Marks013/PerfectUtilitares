@@ -33,8 +33,9 @@ export function readFpre113(text: string): PayrollReferenceSupplement[] {
     && (clockHeader.join("|") === "entrada 1|saida 1|entrada 2|saida 2" || clockHeader.join("|") === "entrada|saida|entrada|saida");
   if (!hasCombined && !hasMarks) throw invalidFormat();
 
-  return rows.map(row => {
-    if (row.length !== header.length) throw invalidFormat();
+  return rows.map((row, index) => {
+    if (row.length !== header.length) throw new EscalaError(422, "TURNO_FPRE113_FORMAT",
+      `A linha de dados ${index + 1} tem número de colunas diferente do cabeçalho. Confira essa linha no FPRE113 e exporte de novo.`);
     if (hasCombined) return { code: row[0], markings: row[1] };
     const marks = row.slice(row.length === 6 ? 2 : 1);
     // Keep partial pairs invalid instead of silently shifting the following field.

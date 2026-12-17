@@ -43,7 +43,7 @@ import { isAutosaveCandidate, replaceGroupedAutosave } from "./draft-revision-gr
 import { closedHolidayCompletionBaseline, completeClosedHolidaysForNewEmployees, missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { requireCurrentMunicipalHolidays, withMunicipalHolidays } from "./municipal-holiday-projection.server";
 import { isLegacyWorkbookDate } from "./labor-rules";
-import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, findMonthlyApproval } from "./monthly-creation.server";
+import { precedingSchedules, authorizeMonthlyConfiguration, inheritMonthlyDraft, findMonthlyApproval, auditMonthlyInheritance } from "./monthly-creation.server";
 import type { EscalaPeriodMode } from "./planning-calendar";
 import { carryMonthlyConfiguration } from "./monthly-creation";
 import { retainMonthlyCarry } from "./monthly-carry-guard";
@@ -214,7 +214,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
       metadata: { ...actorProvenance(actor), tenantId: actor.tenantId, revision: 1, employeeCount: input.employees.length,
         ...(importedFrom ? { importedTeamOrigin: importedFrom } : {}),
         ...(derived && prior ? { inheritedConfiguration: { workspaceId: prior.workspaceId, revision: prior.revision, policyId: derived.id } } : {}),
-        ...(inherited.monthlyInheritance && previous?.patternSource ? { monthlyInheritance: { ...inherited.monthlyInheritance,
+        ...(inherited.monthlyInheritance && previous?.patternSource ? { monthlyInheritance: { ...auditMonthlyInheritance(inherited.monthlyInheritance),
           workspaceId: previous.patternSource.workspaceId, revision: previous.patternSource.revision } } : {}) } } });
     return { kind: "created", row: created, monthlyInheritance: inherited.monthlyInheritance } as const;
   }).catch((error: unknown) => {

@@ -433,13 +433,13 @@ describe("base global de Escalas por HTTP", () => {
     const { preview } = await (await POST(upload(team))).json();
     expect((await POST(upload({ ...team, action: "IMPORT_APPLY", expectedRevision: 0, impactHash: preview.impactHash }))).status).toBe(200);
     const invalidRow = absenceCsv.split("\r\n").at(-1)?.replace("09/12/2026", "99/12/2026").replace("Pessoa A", "Nome privado");
-    const refused = await POST(upload(absence, [absenceCsv, invalidRow, invalidRow].join("\r\n")));
-    expect(refused.status).toBe(422);
-    const problem = await refused.json();
-    expect(problem.error).toMatchObject({ code: "ESCALA_WORKFORCE_UNREVIEWABLE_IMPORT", details: { issues: [
+    const partial = await POST(upload(absence, [absenceCsv, invalidRow, invalidRow].join("\r\n")));
+    expect(partial.status).toBe(200);
+    const problem = await partial.json();
+    expect(problem.preview).toMatchObject({ rowCount: 1, ignoredRowCount: 2, canApply: true, ignoredRows: [
       { line: 6, message: expect.stringContaining("Data de início inválida") },
       { line: 7, message: expect.stringContaining("Data de início inválida") },
-    ] } });
+    ] });
     expect(JSON.stringify(problem)).not.toContain("Nome privado");
     expect(calls.update).not.toHaveBeenCalled();
     const reportPreview = await POST(upload(absence, absenceCsv));
