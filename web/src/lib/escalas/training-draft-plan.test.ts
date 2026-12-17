@@ -43,6 +43,26 @@ describe("planejamento de realocação e virada do mês", () => {
     expect(plan.find(row => row.id === "06-2026-12")?.input.assignments.find(day => day.date === "2026-12-31")).toMatchObject({ locked: true });
   });
 
+  it("aceita a volta à origem quando o feriado fechado do rascunho vizinho ainda está com a célula vazia", () => {
+    const closeNewYear = (drafts: TrainingDraft[], closed: boolean) => {
+      const january = drafts.find(row => row.id === "06-2027-01");
+      if (!january) throw new Error("Rascunho sintético de janeiro ausente");
+      january.input.assignments = january.input.assignments.filter(day => day.date !== "2027-01-01");
+      if (closed) Object.assign(january.input.policy, { holidayDates: ["2027-01-01"], closedDates: ["2027-01-01"], paidHolidayDates: ["2027-01-01"] });
+      return drafts;
+    };
+    const decemberOnly = { ...command, startDate: "2026-12-28", endDate: "2026-12-31" };
+    const drafts = closeNewYear(boundaryFixture(), true), before = structuredClone(drafts);
+    const plan = buildTrainingDraftPlan("training-1", decemberOnly, drafts);
+    expect(drafts).toEqual(before);
+    expect(plan.map(row => row.id)).toEqual(["06-2026-12", "11-2026-12"]);
+    expect(plan[0].input.assignments.filter(day => day.kind === "HOLIDAY")).toEqual([]);
+    expect(plan[0].input.trainingTransfers?.[0]).toMatchObject({ startDate: "2026-12-28", endDate: "2026-12-31" });
+    // An ordinary working day left empty is still a real gap.
+    expect(() => buildTrainingDraftPlan("training-1", decemberOnly, closeNewYear(boundaryFixture(), false)))
+      .toThrow(/Complete a semana na virada/);
+  });
+
   it("recusa seis dias de 8h24 distribuídos entre competências e não inventa descanso", () => {
     expect(() => buildTrainingDraftPlan("training-1", { ...command, startDate: "2026-12-30" }, boundaryFixture(true)))
       .toThrow(/limite da semana|dias de trabalho|A semana soma/);
