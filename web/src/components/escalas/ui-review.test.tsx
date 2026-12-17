@@ -173,4 +173,14 @@ describe("Escalas readable operational review", () => {
     expect(groups[0].guidance.target).toBe("intervals");
     expect(groups[1].guidance.target).toBe("team");
   });
+
+  it("groups per-person repeats of the same cause into one collapsed card", () => {
+    const { input, date } = sample();
+    const issues = ["a", "b"].map(employeeId => ({ code: "WORK_STREAK", severity: "ERROR" as const, employeeId, date, message: `Sequência longa ${employeeId}` }));
+    const validation = { valid: false, readyToPublish: false, issues, summaries: [] } as unknown as EscalaValidation;
+    const html = renderToStaticMarkup(<ValidationResults input={input} validation={validation} />);
+    expect(html).toContain("2 ocorrências, 2 pessoa(s)");
+    expect(html).toContain("Ver as 2 ocorrências");
+    expect((html.match(/<h4/g) ?? []).length).toBe(3);
+  });
 });
