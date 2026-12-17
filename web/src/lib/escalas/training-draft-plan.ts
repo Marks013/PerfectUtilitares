@@ -1,4 +1,5 @@
 import { applyLocalHolidayCalendar } from "./calendar";
+import { missingClosedHolidayAssignments } from "./closed-holiday-assignments";
 import { publishedPlanningContext } from "./continuity";
 import { addDays, dateRange, dayOfWeek, escalaDuration, operationalDates } from "./dates";
 import { EscalaError } from "./errors";
@@ -30,6 +31,12 @@ const byDay = (input: EscalaInput, employeeId: string) =>
 
 type Edge = { origin: TrainingDraft; destination: TrainingDraft; link: EscalaTrainingTransfer };
 
+/** An empty cell on a store-closed holiday is a holiday, not a gap in the week. Read-only: never saved. */
+function withClosedHolidays(input: EscalaInput): EscalaInput {
+  const missing = missingClosedHolidayAssignments(input);
+  return missing.length ? { ...input, assignments: [...input.assignments, ...missing] } : input;
+}
+
 function reviewChronology(drafts: readonly TrainingDraft[], command: TrainingPreviewCommand, affected: ReadonlySet<string>) {
   const peers = drafts.filter(row => row.input.branchCode === command.branchCode);
   const first = addDays(command.startDate, -7), last = addDays(command.endDate, 7);
@@ -39,7 +46,8 @@ function reviewChronology(drafts: readonly TrainingDraft[], command: TrainingPre
     if (!affected.has(row.id)) continue;
     const person = row.input.employees.find(person => person.registration === command.registration);
     if (!person) failure("O colaborador não foi encontrado no rascunho de origem.");
-    const contextual = publishedPlanningContext(row.input, peers.filter(peer => peer !== row).map(peer => peer.input));
+    const contextual = publishedPlanningContext(withClosedHolidays(row.input),
+      peers.filter(peer => peer !== row).map(peer => withClosedHolidays(peer.input)));
     const issue = validateSavedEscala(contextual).issues.find(issue => issue.employeeId === person?.id
       && issue.severity === "ERROR" && ruleCodes.has(issue.code) && (!issue.date || issue.date >= first && issue.date <= last));
     if (issue) failure(issue.message, issue.date);
