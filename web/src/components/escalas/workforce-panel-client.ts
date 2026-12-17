@@ -59,6 +59,7 @@ const previewSchema = z.object({
     rowCount: z.number().int().nonnegative(),
     openRowCount: z.number().int().nonnegative().optional(),
     ignoredAttendanceRows: revision.optional(),
+    unknownRegistrationRows: z.array(z.object({ line: revision, registration: z.string().min(1) })).optional(),
     branchCodes: z.array(z.string().min(1)).optional(),
     recordsByBranch: z.array(z.object({
       branchCode: z.string().min(1), rowCount: revision, openRowCount: revision,

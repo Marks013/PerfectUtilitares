@@ -1482,6 +1482,8 @@ describe("round trip do XLSX de planejamento", () => {
     { modern: false, reference: "" },
     { modern: true, reference: "ENC" },
     { modern: true, reference: "" },
+    { modern: true, reference: "00:00 00:00 00:00 00:00" },
+    { modern: false, reference: "00:00-00:00/00:00-00:00" },
   ])("substitui folgas antigas por T sem horário na Hiper (formato moderno=$modern, referência='$reference')", async ({ modern, reference }) => {
     const target = fixture("07"), person = target.input.employees[0];
     target.input.employees = [{ ...person, shiftIds: [], scheduleMode: "UNTIMED" }];

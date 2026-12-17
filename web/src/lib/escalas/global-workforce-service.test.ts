@@ -538,6 +538,20 @@ describe("serviço interno da base global de Escalas", () => {
     } });
   });
 
+  it("pula matrícula fora da Base Global no FPHI105, lista a linha e aplica o restante", async () => {
+    const secondRow = report("", "03").toString().split("\r\n").slice(2).join("\r\n")
+      .replace('"0007"', '"0099"').replace('"09/12/2026"', '"21/12/2026"');
+    const file = Buffer.from(`${report().toString()}\r\n${secondRow}`);
+    const summary = await previewEscalaWorkforceFphi105(admin, file);
+    expect(summary).toMatchObject({ rowCount: 1, unknownRegistrationRows: [{ line: 8, registration: "0099" }],
+      recordsByBranch: [{ branchCode: "02", rowCount: 1, openRowCount: 0 }] });
+    await expect(confirmEscalaWorkforceFphi105(admin, file, { expectedRevision: summary.revision, impactHash: summary.impactHash }))
+      .resolves.toEqual({ revision: 4, changed: true });
+    expect(changes().snapshot.absences.map(item => item.registration)).toEqual(["0007", "0008"]);
+    await expect(previewEscalaWorkforceFphi105(admin, Buffer.from(report().toString().replace('"0007"', '"0099"'))))
+      .rejects.toMatchObject({ status: 422, code: "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION" });
+  });
+
   it("confere e aplica um único FPHI105 de várias filiais da empresa vinculada", async () => {
     const secondRow = report("", "03").toString().split("\r\n").slice(2).join("\r\n")
       .replace('"0007"', '"0008"').replace('"09/12/2026"', '"21/12/2026"');
