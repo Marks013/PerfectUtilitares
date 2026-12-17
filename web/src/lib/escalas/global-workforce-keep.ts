@@ -23,7 +23,7 @@ export async function keepEscalaWorkforceDraft(actor: EscalaActor, id: string, e
     if (!row) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Reabra a revisão atual.");
     const base = await readWorkforceForDraft(tx, actor.tenantId, branch);
     if (!base) throw new EscalaError(409, "ESCALA_WORKFORCE_SYNC_UNAVAILABLE", "A Base Global está indisponível para esta filial.");
-    let state;
+    let state: ReturnType<typeof parseWorkforceDraftState> = null;
     try { state = parseWorkforceDraftState(row.workforceState); } catch { state = null; }
     const next = { ...(state ?? emptyState(base.revision)), baseRevision: base.revision };
     const updated = await tx.escalaWorkspace.updateMany({ where, data: { workforceState: next } });
