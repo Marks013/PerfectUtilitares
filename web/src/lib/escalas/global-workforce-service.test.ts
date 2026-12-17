@@ -775,3 +775,12 @@ describe("serviço interno da base global de Escalas", () => {
     expect(db.audit).not.toHaveBeenCalled();
   });
 });
+
+describe("sugestão do último dia dos removidos", () => {
+  it("usa o mês de São Paulo, não o de UTC", async () => {
+    const { lastDayOfPreviousMonth } = await import("./global-workforce-service");
+    // 31/12/2026 23:00 em São Paulo já é 01/01/2027 02:00 em UTC.
+    expect(lastDayOfPreviousMonth(new Date("2027-01-01T02:00:00Z"))).toBe("2026-11-30");
+    expect(lastDayOfPreviousMonth(new Date("2027-01-01T04:00:00Z"))).toBe("2026-12-31");
+  });
+});

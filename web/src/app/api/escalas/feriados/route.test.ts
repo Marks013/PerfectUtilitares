@@ -207,7 +207,13 @@ describe("configuração compartilhada de feriados municipais", () => {
     expect(mocks.find.mock.calls.every(([query]) => query.where.tenantId === tenantId)).toBe(true);
   });
 
-  it.each([undefined, "0"])("keeps existing calendars readable and rejects updates before writes when the gate is %s", async flag => {
+  it("enables municipal calendar writes by default, like the other kill switches", async () => {
+    vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", undefined);
+    mocks.find.mockResolvedValue({ revision: 1, snapshot: emptyMunicipalHolidaySettings() });
+    expect((await (await GET()).json()).writesEnabled).toBe(true);
+  });
+
+  it.each(["0"])("keeps existing calendars readable and rejects updates before writes when the gate is %s", async flag => {
     vi.stubEnv("ESCALAS_MUNICIPAL_HOLIDAY_SETTINGS_WRITES", flag);
     const settings = emptyMunicipalHolidaySettings();
     settings.ICARAIMA.holidayDates.push("2027-07-25");

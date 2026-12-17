@@ -27,5 +27,8 @@ export function escalaFailure(error: unknown) {
     response.headers.set("Retry-After", "5");
     return response;
   }
+  // Only the error class and code are logged: messages can carry personal payload.
+  console.error(JSON.stringify({ event: "escalas_unexpected_failure", name: error instanceof Error ? error.name : typeof error,
+    code: error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined }));
   return jsonError(503, "ESCALA_ACCESS_UNAVAILABLE", "O planejamento está temporariamente indisponível. Seu rascunho foi preservado; tente novamente.");
 }

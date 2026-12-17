@@ -183,6 +183,31 @@ describe("aprovação individual da folga em feriado fechado", () => {
     expect(distribution(publishedPlanningContext(january, [december], [december]))).not.toContain("p1");
   });
 
+  it.each([
+    { offs: ["2026-12-27", "2026-12-30"], accepted: true },
+    { offs: ["2026-12-27", "2026-12-29", "2026-12-30"], accepted: false },
+  ])("aceita uma folga a mais só ao aprovar o feriado na semana entre meses (folgas=$offs)", ({ offs, accepted }) => {
+    const first = "2026-12-27", last = "2027-01-02", newYear = "2027-01-01";
+    const grade = scenario();
+    grade.policy = { ...grade.policy, holidayDates: [newYear], closedDates: [newYear], paidHolidayDates: [newYear] };
+    grade.assignments = dateRange(first, last).map(date => ({
+      employeeId: "p1", date, kind: offs.includes(date) ? "OFF" : date === newYear ? "HOLIDAY" : "WORK",
+      ...(date === newYear ? { holidayRestApproved: true } : offs.includes(date) ? {} : { shiftId: "day" }),
+    }));
+    const december: EscalaInput = { ...grade, startDate: "2026-12-01", endDate: "2026-12-31", visibleMonth: "2026-12",
+      policy: { ...grade.policy, holidayDates: [], closedDates: [], paidHolidayDates: [] },
+      assignments: grade.assignments.filter(day => day.date < newYear) };
+    const january: EscalaInput = { ...grade, startDate: newYear, endDate: "2027-01-31", visibleMonth: "2027-01",
+      assignments: grade.assignments.filter(day => day.date >= newYear) };
+    const checks = [publishedPlanningContext(december, [january], [january]), publishedPlanningContext(january, [december], [december])];
+    for (const draft of checks) {
+      expect(distribution(draft).includes("p1")).toBe(!accepted);
+      const notice = validateSavedEscala(draft).issues.filter(issue => issue.code === "HOLIDAY_WEEK" && issue.severity === "WARNING");
+      if (accepted) expect(notice.some(issue => issue.message.includes("folga a mais"))).toBe(true);
+      if (accepted) expect(validateSavedEscala(draft).issues.filter(issue => issue.code === "WEEKLY_MINUTES" && issue.date === first)).toEqual([]);
+    }
+  });
+
   it("mantém duas folgas previstas ao aprovar o feriado em uma abertura com excesso de folgas publicadas", () => {
     const input = scenario(), first = "2027-01-01", last = "2027-01-02";
     input.startDate = first;

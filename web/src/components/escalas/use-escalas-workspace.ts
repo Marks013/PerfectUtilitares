@@ -351,9 +351,9 @@ export function useEscalasWorkspace() {
   }
 
   const workforceActions = workforceSyncActions({
-    eligibleTarget: () => {
+    eligibleTarget: scope => {
       const saved = latestWorkspace.current;
-      return saved?.status === "DRAFT" && saved.workforce?.needsSync && saved.canEdit && !latestDirty.current
+      return saved?.status === "DRAFT" && (scope === "ABSENCES" || saved.workforce?.needsSync) && saved.canEdit && !latestDirty.current
         && !unresolvedRecovery.current && !generatedReference.current && !conflict && !pendingOpen && !accessLocked.current
         && canDisplayEscalaAction(latestAccess.current, "workspace.save", saved.input.branchCode) ? saved : null;
     },

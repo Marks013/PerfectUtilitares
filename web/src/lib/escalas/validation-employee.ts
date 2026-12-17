@@ -354,7 +354,12 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const totalWork = work + (completeBoundary ? boundaryWork.length : 0);
     // An approved holiday is already one of the weekly rests, never an optional third rest.
     const totalOff = offs.length + priorOff + approvedRests;
-    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff)
+    // An administrator-approved holiday rest may sit beside the regular rests of a week that crosses months
+    // (for example a December rest meeting the January 1 closure). The extra rest never
+    // breaks a legal limit, so it is accepted once per approval and reported as a notice.
+    const extraRest = completeBoundary && !fixedWeekend && !absence && approvedRests > 0 && totalOff > expectedOff
+      && totalOff - expectedOff <= approvedRests && totalWork === expectedWork - (totalOff - expectedOff);
+    const validDistribution = (totalWork === expectedWork && totalOff === expectedOff) || extraRest
       || (singleRestAllowed && work === 6 && offs.length === 1);
     const wrongDistribution = (!fixedWeekend || approvedRests > 0) && enforceRestCount && !validDistribution;
     if (work + savedWork + boundaryWork.length > workCeiling || wrongDistribution) {
@@ -371,8 +376,8 @@ export function validateEmployee(input: EscalaInput, person: EscalaEmployee, { c
     const fullWorkWeek = fixedWeekend
       ? (completeBoundary || active.length === 7) && !weeklyEntries.some(entry => entry?.kind === "ABSENCE" && dayOfWeek(entry.date) < 5)
       : !limitedAvailability;
-    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
-    if (closedWeekdays || approvedRests) issue("HOLIDAY_WEEK", "Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal. A ferramenta não calcula folha de pagamento.", start, "WARNING");
+    if (wholeActiveWeek && fullWorkWeek && !closedWeekdays && !extraRest && !untimed && !transitionExtraDay && weeklyMinutes !== target * 60) issue("WEEKLY_MINUTES", `A semana soma ${escalaDuration(weeklyMinutes)} de trabalho. A carga semanal cadastrada é ${escalaDuration(target * 60)}.`, start, "ERROR", weekPeriod);
+    if (closedWeekdays || approvedRests) issue("HOLIDAY_WEEK", `Semana com feriado fechado: o relatório soma apenas o trabalho planejado. O feriado não vira falta nem horas a repor e, sem exceção individual, não substitui a folga semanal.${extraRest ? " Há uma folga a mais, permitida porque a folga no feriado foi aprovada pelo administrador." : ""} A ferramenta não calcula folha de pagamento.`, start, "WARNING");
     if (fixedWeekend || person.offPattern !== "CONSECUTIVE") continue;
     const examinedDays = [...activeWeek, ...(completeBoundary ? boundaryDays : [])];
     const regularRests = examinedDays.filter(day => {
