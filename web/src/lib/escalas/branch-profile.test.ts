@@ -44,4 +44,13 @@ describe("branch profile", () => {
     prismaMock.escalaBranchProfile.findUnique.mockResolvedValueOnce(null);
     expect((await withBranchProfile("tenant-b", { branchCode: "02" } as never)).branchProfile).toEqual(icaraima);
   });
+
+  it("reads the parameter through the transaction client when one is given", async () => {
+    const { withBranchProfile } = await import("./branch-profile.server");
+    const tx = { escalaBranchProfile: { findUnique: vi.fn().mockResolvedValue({ municipality: "UMUARAMA", closesOnSunday: false }) } };
+    prismaMock.escalaBranchProfile.findUnique.mockClear();
+    expect((await withBranchProfile("tenant-a", { branchCode: "02" } as never, tx as never)).branchProfile).toEqual(umuarama);
+    expect(tx.escalaBranchProfile.findUnique).toHaveBeenCalledTimes(1);
+    expect(prismaMock.escalaBranchProfile.findUnique).not.toHaveBeenCalled();
+  });
 });

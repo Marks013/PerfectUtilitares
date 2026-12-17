@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import { assertHolidayLocks } from "./calendar";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import { escalaInputSchema } from "./schema";
@@ -37,6 +37,9 @@ function fixture(hours: WeeklyHours = 42, weeks = 1): EscalaInput {
 }
 
 function codes(input: EscalaInput) { return validateEscala(input).issues.map((issue) => issue.code); }
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("independent Escalas validation", () => {
   it.each(["2026-10-30", "2026-11-01"])("treats an additional closed holiday %s as neither work nor ordinary rest", date => {
@@ -355,6 +358,30 @@ describe("independent Escalas validation", () => {
     const result = validateEscala(input);
     expect(result.valid).toBe(false);
     expect(result.issues).toContainEqual(expect.objectContaining({ code: "DISABLED_ASSIGNMENT", employeeId: disabled.id, severity: "ERROR" }));
+  });
+
+  it("hides the estimated coverage advisories when the production default is off, keeping the margin and confirmed deficits", () => {
+    vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "0");
+    try {
+      const estimated = fixture(40);
+      estimated.policy.coverageReview = "SUGGESTED";
+      estimated.demands[0].minimum = 2;
+      estimated.demands[0].estimated = true;
+      const result = validateEscala(estimated);
+      expect(result.valid).toBe(true);
+      expect(result.readyToPublish).toBe(true);
+      expect(result.minimumCoverageMargin).toBe(-1);
+      expect(result.issues.map(item => item.code)).not.toEqual(expect.arrayContaining(["COVERAGE_REVIEW_PENDING"]));
+      expect(result.issues.some(item => ["ESTIMATED_COVERAGE_GAP", "ESTIMATED_SECTOR_EMPTY", "COVERAGE_PENDING"].includes(item.code))).toBe(false);
+      const confirmed = fixture(40);
+      confirmed.demands[0].minimum = 2;
+      confirmed.demands[0].estimated = false;
+      const blocked = validateEscala(confirmed);
+      expect(blocked.valid).toBe(false);
+      expect(blocked.issues).toContainEqual(expect.objectContaining({ severity: "ERROR", date: confirmed.startDate }));
+    } finally {
+      vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
+    }
   });
 
   it("keeps estimated gaps visible while allowing a valid draft to publish internally", () => {

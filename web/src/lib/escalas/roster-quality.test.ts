@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import { newEmployee } from "../../components/escalas/workspace-model";
 import { newLegacyInput as newInput } from "./legacy-calendar-test-fixture";
 import { alignPersistedCoverageTarget, selectVerifiedRoster, coverageQuality, compareRosterCoverage, frozenCoverageComparison, isOperationallyReusable, isReusableRoster } from "./roster-quality";
@@ -54,6 +54,9 @@ function sundayCoverageFixture(schedules: ReadonlyArray<readonly [boolean, boole
     start: 480, end: 540, minimum: schedules.length, estimated: true }));
   return input;
 }
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("authoritative frozen staffing target", () => {
   it("optimizes on the saved estimates even with an incomplete preparation, without changing its stale basis", () => {
