@@ -93,6 +93,10 @@ beforeEach(() => {
   db.versions.set(JSON.stringify([actor.tenantId, "source", 7]), { revision: 7, status: "DRAFT", input: source(), createdAt: new Date("2026-11-18T00:00:00Z") });
 });
 
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+// Assigned directly: the per-test vi.unstubAllEnvs() cleanup must not switch it off.
+process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
+
 describe("December origin ruler", () => {
   const versionKey = (id: string, revision: number) => JSON.stringify([actor.tenantId, id, revision]);
   async function convert(offs?: Set<number>) {

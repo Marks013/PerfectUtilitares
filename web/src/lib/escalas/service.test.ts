@@ -133,12 +133,16 @@ beforeEach(() => {
   const findPeers = (query: { where?: { branchCode?: string | { not?: string } } }) =>
     typeof query.where?.branchCode === "object" && query.where.branchCode.not
       ? mocks.interbranchPeers(query) : mocks.peers(query);
-  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
+  mocks.transaction.mockImplementation((callback: (tx: unknown) => unknown) => callback({ escalaBranchProfile: { findUnique: vi.fn() }, escalaWorkspace: { ...mocks.workspace, findMany: findPeers }, escalaRevision: mocks.revision, auditLog: mocks.audit, escalaImportedTeam: mocks.importedTeam, $executeRaw: mocks.advisory,
     escalaModuleAccessPolicy: { findUnique: mocks.policy }, escalaWorkforce: { findUnique: mocks.workforce }, escalaMunicipalHolidaySettings: { findUnique: mocks.municipalHolidays }, user: { findFirst: mocks.user }, escalaBranchAccess: mocks.grants,
     escalaModuleSession: { findFirst: mocks.session }, escalaBranchPolicyVersion: { findFirst: mocks.approval, create: mocks.createApproval }, $queryRaw: vi.fn() }));
   mocks.solve.mockResolvedValue({ status: "FEASIBLE", assignments: generatedInput().assignments, wallTimeSeconds: 0.1, message: "Proposta viável" });
 });
 afterEach(() => vi.unstubAllEnvs());
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+// Assigned directly: the per-test vi.unstubAllEnvs() cleanup must not switch it off.
+process.env.NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES = "1";
 
 describe("canonical scheduling branch service", () => {
   it("rechecks a signed split-week proposal when the adjacent month is published before application", async () => {

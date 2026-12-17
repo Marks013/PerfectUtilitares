@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import { addDays, dateRange, dayOfWeek } from "./dates";
 import type { EscalaAssignment, EscalaInput } from "./types";
 import { validateEscala, validateSavedEscala } from "./validation";
@@ -30,6 +30,9 @@ function proposedWeek(startDate = "2026-10-26", endDate = addDays(startDate, 6))
     assignments: dateRange(startDate, endDate).map(assignment),
   };
 }
+
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
 
 describe("estimated coverage and internal publication", () => {
   it("allows a valid proposal with suggested estimates while preserving all data and margins", () => {

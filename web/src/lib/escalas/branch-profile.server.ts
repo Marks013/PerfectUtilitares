@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { branchProfileSchema, legacyBranchProfile, type BranchProfile } from "./branch-profile";
 export { keepBranchProfile } from "./branch-profile";
@@ -7,9 +8,10 @@ import type { EscalaActor } from "./access";
 import type { EscalaInput } from "./types";
 
 /** Administrative parameter of one branch; absent rows keep the legacy rule so nothing changes silently. */
-export async function readBranchProfile(tenantId: string, branchCode: string): Promise<BranchProfile> {
+export async function readBranchProfile(tenantId: string, branchCode: string,
+  db: Pick<Prisma.TransactionClient, "escalaBranchProfile"> = prisma): Promise<BranchProfile> {
   const code = canonicalBranchCode(branchCode);
-  const row = await prisma.escalaBranchProfile.findUnique({ where: { tenantId_branchCode: { tenantId, branchCode: code } } });
+  const row = await db.escalaBranchProfile.findUnique({ where: { tenantId_branchCode: { tenantId, branchCode: code } } });
   return row ? branchProfileSchema.parse({ municipality: row.municipality, closesOnSunday: row.closesOnSunday }) : legacyBranchProfile(code);
 }
 
@@ -28,6 +30,7 @@ export async function saveBranchProfile(actor: EscalaActor, branchCode: string, 
 }
 
 /** Stamps the current parameter on a new workspace; saved revisions keep what they were created with. */
-export async function withBranchProfile(tenantId: string, input: EscalaInput): Promise<EscalaInput> {
-  return { ...input, branchProfile: await readBranchProfile(tenantId, input.branchCode) };
+export async function withBranchProfile(tenantId: string, input: EscalaInput,
+  db: Pick<Prisma.TransactionClient, "escalaBranchProfile"> = prisma): Promise<EscalaInput> {
+  return { ...input, branchProfile: await readBranchProfile(tenantId, input.branchCode, db) };
 }

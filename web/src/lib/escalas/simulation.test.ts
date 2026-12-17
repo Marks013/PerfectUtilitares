@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import { dateRange, dayOfWeek } from "./dates";
 import { prepareGeneration } from "./generation";
 import { effectiveWeeklyMinutes } from "./labor-rules";
@@ -18,6 +18,9 @@ function complete(value: EscalaInput): EscalaInput {
   const person = value.employees[0];
   return { ...value, assignments: dateRange(value.startDate, value.endDate).map(date => ({ employeeId: person.id, date, kind: [3, 6].includes(dayOfWeek(date)) ? "OFF" as const : "WORK" as const, ...(![3, 6].includes(dayOfWeek(date)) ? { shiftId: person.shiftIds[0] } : {}) })) };
 }
+// These cases exercise the optional coverage advisories, which production keeps off by default.
+vi.stubEnv("NEXT_PUBLIC_ESCALAS_COVERAGE_ADVISORIES", "1");
+
 describe("support simulation without administrative prerequisites", () => {
   it("prepares exact 42h/8h24 with documentary and estimated coverage warnings", () => {
     const original = reference(); const snapshot = structuredClone(original);
