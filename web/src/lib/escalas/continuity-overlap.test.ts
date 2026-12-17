@@ -147,6 +147,6 @@ describe("published overlap preservation", () => {
     expect(() => preservePublishedDays(input, [peer])).toThrow(/diverge/);
     const other = fixture(); other.assignments = input.assignments;
     input.assignments = [];
-    expect(() => preservePublishedDays(input, [peer, other])).toThrow(/divergentes/);
+    expect(() => preservePublishedDays(input, [peer, other])).toThrow(/divergem/);
   });
 });

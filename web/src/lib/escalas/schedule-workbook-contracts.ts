@@ -36,7 +36,7 @@ export type ScheduleWorkbookAbsenceRequest = z.infer<typeof scheduleWorkbookAbse
 export type ScheduleWorkbookAbsenceConfirmation = z.infer<typeof scheduleWorkbookAbsenceConfirmationSchema>;
 const absenceConfirmations = z.array(scheduleWorkbookAbsenceConfirmationSchema).max(5_250).optional();
 const replaceManualClockLines = z.array(workbookLine).max(250).optional();
-const clockOptions = { clockChangeFrom: workbookDate.optional(), removeSavedClocks: z.boolean().optional() };
+const clockOptions = { clockChangeFrom: workbookDate.optional(), removeSavedClocks: z.boolean().optional(), allowPartial: z.boolean().optional() };
 
 export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
   z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations, replaceManualClockLines, ...clockOptions }).strict(),
@@ -100,4 +100,6 @@ export type ScheduleWorkbookPreview = {
   holidayRestWarnings?: ScheduleWorkbookDiagnostics;
   absenceWarnings?: ScheduleWorkbookDiagnostics;
   missingPeopleWarnings?: ScheduleWorkbookDiagnostics;
+  /** Importação parcial: linhas com erro que ficam de fora, intactas no rascunho. */
+  ignoredRows?: ScheduleWorkbookDiagnostics;
 };

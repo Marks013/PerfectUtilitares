@@ -74,16 +74,16 @@ export function publishedPlanningContext(input: EscalaInput, published: EscalaIn
         if (!active(person, assignment.date)
           || (assignment.date >= input.startDate && assignment.date <= input.endDate)) continue;
         const sourceShift = assignment.kind === "WORK" && assignment.shiftId ? peer.shifts.get(assignment.shiftId) : undefined;
-        if (assignment.kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Um horário publicado não pôde ser conferido.");
+        if (assignment.kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, assignment.date)} não foi encontrado na escala publicada vizinha. Reabra e publique de novo a escala vizinha desse período.`);
         const segments = sourceShift ? shiftSignature(sourceShift) : "";
         const signature = JSON.stringify([assignment.kind, segments]);
-        if (signatures.has(assignment.date) && signatures.get(assignment.date) !== signature) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Há versões publicadas divergentes para a mesma matrícula em ${assignment.date}.`);
+        if (signatures.has(assignment.date) && signatures.get(assignment.date) !== signature) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Duas escalas publicadas desta filial divergem para ${whoAt(person, assignment.date)}. Compatibilize as publicações vizinhas desse período antes de continuar.`);
         signatures.set(assignment.date, signature);
         let shiftId: string | undefined;
         if (sourceShift) {
           shiftId = bySegments.get(segments) ?? `plan-${createHash("sha256").update(segments).digest("hex").slice(0, 32)}`;
           const existing = shifts.get(shiftId) ?? copied.get(shiftId);
-          if (existing && shiftSignature(existing) !== segments) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Identificador de horário de continuidade conflitante.");
+          if (existing && shiftSignature(existing) !== segments) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, assignment.date)} usa um identificador que já existe com outra jornada neste rascunho. Troque o horário desse dia no rascunho.`);
           if (!existing) copied.set(shiftId, { id: shiftId, name: "Horário de proposta publicada", segments: sourceShift.segments.map((segment) => ({ ...segment })) });
           bySegments.set(segments, shiftId);
         }
@@ -105,6 +105,9 @@ export function publishedPlanningContext(input: EscalaInput, published: EscalaIn
   return { ...input, employees, shifts: [...shifts.values(), ...copied.values()] };
 }
 
+const dayLabel = (date: string) => date.split("-").reverse().join("/");
+const whoAt = (person: EscalaInput["employees"][number], date: string) => `a matrícula ${person.registration} em ${dayLabel(date)}`;
+
 /** Shared technical days already published are commitments, not new opportunities to reschedule. */
 export function preservePublishedDays(input: EscalaInput, published: EscalaInput[], confirmedHolidaySources: readonly EscalaInput[] = published): EscalaInput {
   const trusted = new Set(confirmedHolidaySources);
@@ -123,33 +126,33 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
       for (const item of peer.byRegistration.get(person.registration) ?? []) {
         // The confirmed transition leaves this prefix outside the new draft's scope.
         if (optionalHistory.has(item.date)) continue;
-        if (!active(person, item.date)) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Há um dia já publicado para uma pessoa não incluída ou fora do vínculo nesta proposta. Confira a equipe e o período antes de gerar.");
+        if (!active(person, item.date)) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `Há dia publicado d${whoAt(person, item.date)}, mas a pessoa está fora do vínculo (admissão, desligamento ou afastamento) neste rascunho. Confira o vínculo e o período dela antes de continuar.`);
         const sourceShift = item.shiftId ? peer.shifts.get(item.shiftId) : undefined;
-        if (item.kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Um horário publicado não foi encontrado; a escala anterior foi preservada.");
+        if (item.kind === "WORK" && !sourceShift) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, item.date)} não foi encontrado na escala publicada vizinha; a escala anterior foi preservada. Reabra e publique de novo a escala vizinha.`);
         const approvedRest = peer.compareHolidayRest && item.holidayRestApproved === true;
         const signature = JSON.stringify([item.kind, sourceShift ? shiftSignature(sourceShift) : "", approvedRest]);
         const key = JSON.stringify([person.id, item.date]);
-        if (commitments.has(key) && commitments.get(key) !== signature) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", "Há propostas publicadas divergentes em um dia compartilhado. Compatibilize as revisões antes de gerar.");
+        if (commitments.has(key) && commitments.get(key) !== signature) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Duas escalas publicadas divergem para ${whoAt(person, item.date)}. Compatibilize as revisões vizinhas antes de continuar.`);
         commitments.set(key, signature);
         const existing = assignments.get(key);
         if (existing) {
           const existingShift = shifts.find(shift => shift.id === existing.shiftId);
           if (existing.kind !== item.kind || (existingShift ? shiftSignature(existingShift) : "") !== (sourceShift ? shiftSignature(sourceShift) : "")
             || peer.compareHolidayRest && Boolean(existing.holidayRestApproved) !== approvedRest)
-            throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", "Uma alteração nesta proposta diverge de um dia já publicado em " + item.date + ". Confira a continuidade; nenhum planejamento foi sobrescrito.");
+            throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `O dia d${whoAt(person, item.date)} diverge do que já foi publicado (${existing.kind === item.kind ? "outro horário" : "outro tipo de dia"}). Ajuste esse dia no rascunho ou reabra a publicação vizinha; nada foi sobrescrito.`);
           // An existing absence is already immutable during generation. Keep
           // its provenance and stored lock flag when it matches the publication.
           if (existing.kind === "ABSENCE") continue;
         }
         let shiftId: string | undefined;
         if (sourceShift) {
-          if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Há horários publicados para uma pessoa sem jornada definida nesta proposta. Confira a referência importada antes de gerar.");
+          if (person.scheduleMode === "MISSING" || person.scheduleMode === "UNTIMED") throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `A matrícula ${person.registration} tem horário publicado em ${dayLabel(item.date)}, mas está sem jornada definida neste rascunho. Defina a jornada dela ou confira a referência importada.`);
           const segments = shiftSignature(sourceShift);
           shiftId = existing?.shiftId ?? signatures.get(segments);
           if (!shiftId) {
             shiftId = "plan-" + createHash("sha256").update(segments).digest("hex").slice(0, 32);
             const collision = shifts.find(shift => shift.id === shiftId);
-            if (collision && shiftSignature(collision) !== segments) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Identificador de horário publicado conflitante.");
+            if (collision && shiftSignature(collision) !== segments) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `O horário publicado d${whoAt(person, item.date)} usa um identificador que já existe com outra jornada neste rascunho. Troque o horário desse dia no rascunho.`);
             if (!collision) shifts.push({ ...sourceShift, id: shiftId, segments: sourceShift.segments.map(segment => ({ ...segment })) });
             signatures.set(segments, shiftId);
           }
@@ -161,7 +164,7 @@ export function preservePublishedDays(input: EscalaInput, published: EscalaInput
           ...(existing?.holidayRestApproved || approvedRest ? { holidayRestApproved: true } : {}) });
       }
     }
-    if (allowed.size > 12) throw new EscalaError(422, "ESCALA_CONTINUITY_SHIFT_LIMIT", "Os dias já publicados excedem 12 horários por pessoa. Confira os períodos antes de gerar.");
+    if (allowed.size > 12) throw new EscalaError(422, "ESCALA_CONTINUITY_SHIFT_LIMIT", `A matrícula ${person.registration} passa de 12 horários diferentes somando os dias já publicados. Padronize os horários dela nos meses vizinhos antes de continuar.`);
     return { ...person, shiftIds: [...allowed] };
   });
   if (shifts.length > 120) throw new EscalaError(422, "ESCALA_CONTINUITY_SHIFT_LIMIT", "A continuidade excede 120 horários distintos.");

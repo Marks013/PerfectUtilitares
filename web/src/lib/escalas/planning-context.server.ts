@@ -4,6 +4,7 @@ import { type EscalaActor, EscalaError } from "./access";
 import { preserveCalendarSourceContext } from "./calendar-upgrade";
 import { preservePublishedDays, publishedPlanningContext } from "./continuity";
 import { addDays } from "./dates";
+import type { ZodError } from "zod";
 import { publishedDayIndex } from "./publication-day-index";
 import { escalaInputSchema } from "./schema";
 import type { EscalaInput } from "./types";
@@ -52,18 +53,29 @@ async function trainingContinuityPeers(db: Prisma.TransactionClient, tenantId: s
   });
 }
 
+const dateLabel = (date: string) => date.split("-").reverse().join("/");
+const periodLabel = (period: { startDate?: string; endDate?: string }) =>
+  period.startDate && period.endDate ? ` de ${dateLabel(period.startDate)} a ${dateLabel(period.endDate)} (${monthLabel(period.startDate)})` : "";
+const monthLabel = (date: string) => new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+
+/** Names the neighbor publication and the fields the current rules cannot read; never prints stored values. */
+function unreadablePublication(period: { startDate?: string; endDate?: string }, error: ZodError, code: "ESCALA_PUBLISHED_CONTINUITY" | "ESCALA_PUBLISHED_OVERLAP") {
+  const fields = [...new Set(error.issues.map(issue => `${issue.path.join(".") || "(raiz)"} (${issue.code})`))].slice(0, 5).join(", ");
+  return new EscalaError(409, code, `A escala publicada desta filial${periodLabel(period)} não pôde ser lida pelas regras atuais. Campos: ${fields}. Reabra essa publicação e publique-a de novo; depois repita esta ação. Se o problema continuar, envie ao suporte a filial, este período e os campos acima.`);
+}
+
 export async function readPublishedPlanningPeers(actor: EscalaActor, id: string, input: EscalaInput, db: Prisma.TransactionClient = prisma) {
   const rows = await db.escalaWorkspace.findMany({
     where: { tenantId: actor.tenantId, branchCode: input.branchCode, id: { not: id }, startDate: { lte: addDays(input.endDate, 21) }, endDate: { gte: addDays(input.startDate, -21) } },
     orderBy: [{ startDate: "asc" }, { id: "asc" }],
-    select: { revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
+    select: { startDate: true, endDate: true, revisions: { where: { tenantId: actor.tenantId, status: "PUBLISHED" }, orderBy: { revision: "desc" }, take: 1, select: { input: true } } },
   });
   const published: EscalaInput[] = [];
   for (const row of rows) {
     const revision = row.revisions?.[0];
     if (!revision) continue;
     const parsed = escalaInputSchema.safeParse(revision.input);
-    if (!parsed.success) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", "Uma proposta publicada da filial não pôde ser conferida.");
+    if (!parsed.success) throw unreadablePublication(row, parsed.error, "ESCALA_PUBLISHED_CONTINUITY");
     published.push(parsed.data);
   }
   return published;
@@ -87,8 +99,37 @@ export function assertPublishedBoundary(input: EscalaInput, baseline: EscalaInpu
     continuityCodes.has(entry.code) || weeklyContinuityCodes.has(entry.code)
       && (Boolean(entry.periodStart && entry.periodStart < input.startDate) || Boolean(entry.periodEnd && entry.periodEnd > input.endDate));
   const existing = new Set(validateEscala(baseline).issues.filter(affectsContinuity).map(key));
-  const issue = validateEscala(input).issues.find((entry) => affectsContinuity(entry) && !existing.has(key(entry)));
-  if (issue) throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", `A proposta rompe a continuidade de uma escala publicada${issue.date ? ` em ${issue.date}` : ""}: ${issue.message}`);
+  const added = validateEscala(input).issues.filter((entry) => affectsContinuity(entry) && !existing.has(key(entry)));
+  if (!added.length) return;
+  throw new EscalaError(409, "ESCALA_PUBLISHED_CONTINUITY", publishedBoundaryMessage(input, added));
+}
+
+/** Says which neighbor month, which people and which days break the join, and what to change. */
+function publishedBoundaryMessage(input: EscalaInput, added: ReturnType<typeof validateEscala>["issues"]) {
+  const people = new Map(input.employees.map(person => [person.id, person]));
+  const sides = new Set<string>();
+  const byPerson = new Map<string, { label: string; days: Set<string>; message: string }>();
+  for (const entry of added) {
+    const reference = entry.periodStart ?? entry.date;
+    if (reference && reference < input.startDate) sides.add(monthLabel(addDays(input.startDate, -1)));
+    else if ((entry.periodEnd ?? entry.date ?? "") > input.endDate) sides.add(monthLabel(addDays(input.endDate, 1)));
+    const person = entry.employeeId ? people.get(entry.employeeId) : undefined;
+    const label = person ? `Matrícula ${person.registration}` : "Equipe";
+    const group = byPerson.get(label) ?? { label, days: new Set<string>(), message: entry.message };
+    if (entry.date) group.days.add(dateLabel(entry.date));
+    // Week split across the months: name the days of this draft that can become a rest, so the fix is one click away.
+    if (entry.employeeId && entry.periodStart && entry.periodEnd && weeklyContinuityCodes.has(entry.code)) {
+      const from = entry.periodStart > input.startDate ? entry.periodStart : input.startDate;
+      const to = entry.periodEnd < input.endDate ? entry.periodEnd : input.endDate;
+      const options = input.assignments.filter(day => day.employeeId === entry.employeeId && day.kind === "WORK" && day.date >= from && day.date <= to && !day.locked).map(day => dateLabel(day.date));
+      if (options.length) group.message += ` Para resolver, troque por folga um destes dias de trabalho de ${monthLabel(from)}: ${options.slice(0, 4).join(", ")}.`;
+    }
+    byPerson.set(label, group);
+  }
+  const listed = [...byPerson.values()].slice(0, 5).map(group => `${group.label}${group.days.size ? ` em ${[...group.days].slice(0, 3).join(", ")}` : ""}: ${group.message}`);
+  const more = byPerson.size > 5 ? ` e mais ${byPerson.size - 5} pessoa(s)` : "";
+  const neighbor = sides.size ? [...sides].join(" e ") : "o mês vizinho";
+  return `Este planejamento não encaixa com ${neighbor} já publicado. ${listed.join(" | ")}${more}. Ajuste a folga ou o horário desses dias no rascunho, ou reabra e publique de novo o mês vizinho se ele mudou. A publicação vizinha não foi alterada.`;
 }
 
 /** Validate the publication against the official adjacent snapshots while holding the branch lock. */
@@ -109,7 +150,7 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
     const revision = peer.revisions[0];
     if (!revision) continue;
     const parsed = escalaInputSchema.safeParse(revision.input);
-    if (!parsed.success) throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `A publicação desta filial de ${peer.startDate} a ${peer.endDate} não pôde ser conferida. Revise os períodos e seus históricos e, se o planejamento não abrir, encaminhe a filial e o período ao suporte antes de publicar.`);
+    if (!parsed.success) throw unreadablePublication(peer, parsed.error, "ESCALA_PUBLISHED_OVERLAP");
     published.push(parsed.data);
     const previous = publishedDayIndex(parsed.data, firstDate, lastDate);
     for (const [key, day] of current) {
@@ -117,7 +158,7 @@ export async function preservePublishedContinuity(tx: Prisma.TransactionClient, 
       // Compare schedules to schedules and declared history to schedules. Never treat a plan as time-clock evidence.
       if (other && (day.scheduled || other.scheduled) && (day.signature !== other.signature
         || day.scheduled && other.scheduled && day.holidayRestApproved !== other.holidayRestApproved)) {
-        throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `Há divergência com uma escala já publicada desta filial em ${day.date}. Compatibilize as revisões e o histórico informado antes de publicar; o histórico não foi alterado.`);
+        throw new EscalaError(409, "ESCALA_PUBLISHED_OVERLAP", `A matrícula ${day.registration} diverge da escala publicada${periodLabel(peer)} em ${day.date.split("-").reverse().join("/")}${day.holidayRestApproved !== other.holidayRestApproved && day.signature === other.signature ? " (folga em feriado aprovada só de um lado)" : ""}. Compatibilize esse dia e o histórico informado antes de publicar; o histórico não foi alterado.`);
       }
     }
   }

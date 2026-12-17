@@ -149,6 +149,56 @@ describe("prévia automática antes de aplicar o XLSX", () => {
     expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(false);
   });
 
+  it("oferece importar só as linhas corretas ou cancelar, e mostra as linhas que ficam de fora", async () => {
+    const onApplied = vi.fn(() => true);
+    const failure = () => Response.json({ error: { code: "ESCALA_WORKBOOK_CONTENT", message: "Importação não concluída. Confira a linha 7 da planilha.",
+      details: { issues: [{ line: 7, message: "A marcação de 14/12 não corresponde ao horário proposto." }] } } }, { status: 422 });
+    const partialPreview = () => Response.json({ preview: {
+      previewId: "parcial", people: 3, restChanges: 1, clockChanges: 0, preserved: 0, fixed: [], newShifts: [],
+      dateRanges: [{ from: "2026-12-13", to: "2026-12-31" }],
+      ignoredRows: { issues: [{ line: 7, message: "A marcação de 14/12 não corresponde ao horário proposto." }] },
+    } });
+    const fetch = vi.fn<(endpoint: string, request: RequestInit) => Promise<Response>>()
+      .mockImplementationOnce(async () => failure()).mockImplementationOnce(async () => partialPreview()).mockImplementation(async () => failure());
+    const commands = () => fetch.mock.calls.map(([, request]) => JSON.parse(String((request.body as FormData).get("command"))));
+    vi.stubGlobal("fetch", fetch);
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    const blocked = render(onApplied);
+    expect(blocked).toContain("linha 7");
+    expect(blocked).toContain("1 linha tem erro");
+    expect(ui.controls.get("Cancelar importação")).toBeDefined();
+    click("Importar só as linhas corretas");
+    render(onApplied);
+    await advancePreview();
+    const html = render(onApplied);
+    expect(commands()).toEqual([expect.not.objectContaining({ allowPartial: true }), expect.objectContaining({ action: "PREVIEW", allowPartial: true })]);
+    expect(html).toContain("1 linha não será importada.");
+    expect(html).toContain("não corresponde ao horário proposto");
+    expect(html).not.toContain("Importar só as linhas corretas");
+    click("Aplicar ao rascunho");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands()[2]).toMatchObject({ action: "APPLY", previewId: "parcial", allowPartial: true });
+  });
+
+  it("cancela a importação com erro e limpa o arquivo e a escolha parcial", async () => {
+    const onApplied = vi.fn(() => true);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "ESCALA_WORKBOOK_CONTENT", message: "Linha 7: erro.",
+      details: { issues: [{ line: 7, message: "erro." }] } } }, { status: 422 })));
+    render(onApplied);
+    selectFile("escala.xlsx");
+    render(onApplied);
+    await advancePreview();
+    render(onApplied);
+    click("Cancelar importação");
+    const html = render(onApplied);
+    expect(html).not.toContain("Cancelar importação");
+    expect(html).not.toContain("escala.xlsx");
+    expect(ui.controls.get("Conferir mudanças")?.disabled).toBe(true);
+  });
+
   it("reconfere automaticamente os afastamentos válidos e aplica apenas o último conjunto confirmado", async () => {
     const onApplied = vi.fn(() => true);
     const commands: unknown[] = [];

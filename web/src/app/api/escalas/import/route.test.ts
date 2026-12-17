@@ -1736,6 +1736,43 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it("com allowPartial importa as linhas corretas, deixa a linha com erro de fora e a mostra na prévia", async () => {
+    const current = scheduleFixture();
+    const date = "2026-12-15";
+    const original = current.input.shifts[0];
+    original.segments = [
+      { kind: "WORK", start: 480, end: 780 },
+      { kind: "BREAK", start: 780, end: 840 },
+      { kind: "WORK", start: 840, end: 1044 },
+    ];
+    current.input.employees = ["0017", "0061"].map((registration, index) => ({
+      ...newEmployee(42, original.id), id: `p${index + 1}`, registration, name: `Pessoa sintética ${index + 1}`,
+      sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED",
+    }));
+    current.input.assignments = current.input.employees.map(person => ({
+      employeeId: person.id, date, kind: "WORK", shiftId: original.id, locked: false,
+    }));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.catalog.mockResolvedValue({ code: 1510, archivedAt: null });
+    const parts = unzipSync(Uint8Array.from(exportEscalaXlsx(current, "both")));
+    const sheet = "xl/worksheets/sheet1.xml";
+    parts[sheet] = strToU8(strFromU8(parts[sheet]).replace(/(<c r="[A-Z]+5"[^>]*><is><t[^>]*>)T(<\/t>)/, "$1INCORRETO$2"));
+    const file = Uint8Array.from(zipSync(parts));
+
+    const blocked = await POST(scheduleUpload(file, command));
+    expect(blocked.status).toBe(422);
+    expect(scheduleWorkbookDiagnosticsSchema.parse((await blocked.json()).error.details).issues.map(issue => issue.line)).toEqual([5]);
+
+    const partial = await POST(scheduleUpload(file, { ...command, allowPartial: true }));
+    expect(partial.status, await partial.clone().text()).toBe(200);
+    const { preview } = await partial.json();
+    expect(preview.people).toBe(1);
+    const ignored = scheduleWorkbookDiagnosticsSchema.parse(preview.ignoredRows);
+    expect(ignored.issues).toEqual([expect.objectContaining({ line: 5, message: expect.stringContaining("Marcação não reconhecida") })]);
+    expect(JSON.stringify(preview.ignoredRows)).not.toMatch(/0017|Pessoa sintética/);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it("identifica a linha e a semana que contêm seis dias de trabalho mesmo com horários válidos", async () => {
     const current = scheduleFixture(), shiftId = current.input.shifts[0].id;
     current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "7618", name: "Pessoa confidencial",
