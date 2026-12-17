@@ -14,7 +14,7 @@
 | A08 Benchmarks solver | **Parcial:** benchmark sintético independente (#49) integrado com baseline de regras compatíveis | Repetir cenários comparáveis, registrar p50/p95, RAM e cobertura; não presumir ganho de velocidade |
 | A09 Backup/off-site | **Exemplo ajustado em M1; runtime não verificado** | Restauração isolada recente, timers e remoto aprovados |
 | A10 Docs/índice/runbooks | **#42 integrado na main** | Manter links e procedimentos coerentes com a main após cada entrega |
-| A11 Assets MediaPipe | **Inventário estático; medição browser pendente** | Waterfall, cache e compatibilidade com fallback |
+| A11 Assets MediaPipe | **Medição de assets em Chromium isolado registrada (17/12/2026); rede real e rotina completa pendentes** | Waterfall, cache e compatibilidade com fallback |
 | A12 Node/npm | **Preflight #41 integrado, CI do conjunto aprovada** | Conferir runtime real do host no release; não pressupor versão instalada |
 
 ## Consolidação e evidência de referência (20/11/2026)
