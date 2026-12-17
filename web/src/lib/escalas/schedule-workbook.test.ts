@@ -6,6 +6,7 @@ import { dayOfWeek, operationalDates, visibleDates } from "./dates";
 import { exportEscalaXlsx } from "./export";
 import { bindWorkbookCatalog, planScheduleWorkbook, readScheduleWorkbook, workbookClockKeys } from "./schedule-workbook";
 import { SCHEDULE_WORKBOOK_CLOCK_METADATA, SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX, SCHEDULE_WORKBOOK_HOURS_HEADERS } from "./schedule-workbook-contracts";
+import { markingKey } from "./shift-catalog/domain";
 import { manualShiftAt, materializeManualShiftOverrides, withManualShiftOverride } from "./shift-catalog/manual-override";
 import { escalaInputSchema } from "./schema";
 import { validateEscala, validateSavedEscala } from "./validation";
@@ -880,8 +881,22 @@ describe("round trip do XLSX de planejamento", () => {
       status: 422, details: { issues: [expect.objectContaining({ line: row.line, message: expect.stringMatching(/00:15 de intervalo/) })] },
     }));
     const allowed = { ...source.input, simulation: true, policy: { ...source.input.policy, allowShortMealSimulation: true } };
-    const plan = planScheduleWorkbook(allowed, [reduced], new Map());
+    const coded = new Map([[markingKey(marks), { code: 1600, archived: false }]]);
+    const plan = planScheduleWorkbook(allowed, [reduced], coded);
     expect(plan.usedClocks.size).toBeGreaterThan(0);
+    expect(plan.missing).toEqual([]);
+  });
+
+  it("recusa já na prévia o horário novo sem intervalo, porque o catálogo global continua estrito na aplicação", async () => {
+    const source = fixture();
+    source.input.assignments = source.input.assignments.map(day => day.kind === "WORK" ? { ...day, locked: false } : day);
+    const [row] = await readScheduleWorkbook(Buffer.from(exportEscalaXlsx(source, "both")), source.input);
+    const marks = ["08:00", "13:00", "00:00", "00:00"] as const;
+    const reduced = { ...row, clocks: new Map(row.dates.map(date => [date, marks])) };
+    const allowed = { ...source.input, simulation: true, policy: { ...source.input.policy, allowShortMealSimulation: true } };
+    expect(() => planScheduleWorkbook(allowed, [reduced], new Map())).toThrow(expect.objectContaining({
+      status: 422, details: { issues: [expect.objectContaining({ line: row.line, message: expect.stringMatching(/catálogo global/) })] },
+    }));
   });
 
   it("inclui o diagnóstico de cada linha mesmo quando o resumo abrevia a lista", async () => {

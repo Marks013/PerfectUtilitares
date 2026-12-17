@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { branchProfileSchema, legacyBranchProfile, type BranchProfile } from "./branch-profile";
+import { branchProfileOf, branchProfileSchema, legacyBranchProfile, type BranchProfile } from "./branch-profile";
+import { applyLocalHolidayCalendar } from "./calendar";
 export { keepBranchProfile } from "./branch-profile";
 import { canonicalBranchCode } from "./branch-code";
 import { requireMunicipalHolidayAdministrator } from "./municipal-holiday-settings.server";
@@ -29,8 +30,14 @@ export async function saveBranchProfile(actor: EscalaActor, branchCode: string, 
   return value;
 }
 
-/** Stamps the current parameter on a new workspace; saved revisions keep what they were created with. */
+/**
+ * Stamps the current parameter on a new workspace; saved revisions keep what they were created with.
+ * A calendar computed earlier (carried month, approval) used the city before the stamp, so a city change
+ * recomputes the local calendar here. Call it before the municipal registry is applied.
+ */
 export async function withBranchProfile(tenantId: string, input: EscalaInput,
   db: Pick<Prisma.TransactionClient, "escalaBranchProfile"> = prisma): Promise<EscalaInput> {
-  return { ...input, branchProfile: await readBranchProfile(tenantId, input.branchCode, db) };
+  const branchProfile = await readBranchProfile(tenantId, input.branchCode, db);
+  const stamped = { ...input, branchProfile };
+  return branchProfileOf(input).municipality === branchProfile.municipality ? stamped : applyLocalHolidayCalendar(stamped);
 }

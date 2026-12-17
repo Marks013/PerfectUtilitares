@@ -27,7 +27,8 @@ export async function removeReplacedDraftApprovals(tx: Prisma.TransactionClient,
     select: { id: true },
   });
   const activeCalc = await tx.escalaSolveOperation.findFirst({
-    where: { tenantId, workspaceId: draft.id, state: { in: ["CREATED", "RUNNING", "CANCEL_REQUESTED"] }, expiresAt: { gt: new Date() } },
+    // Same rule as assertNoOperationalPlanData: a cancel-requested calculation is never applied.
+    where: { tenantId, workspaceId: draft.id, state: { in: ["CREATED", "RUNNING"] }, expiresAt: { gt: new Date() } },
     select: { id: true },
   });
   const reference = await tx.escalaRevision.findFirst({
