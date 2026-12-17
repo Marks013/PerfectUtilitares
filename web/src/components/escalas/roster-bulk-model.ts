@@ -8,7 +8,7 @@ import { applyRosterChanges, inspectRosterChanges, isFixedRosterRest, rosterWork
 export type RosterBulkMode = "WORK" | "ABSENCE";
 
 export function canSelectRosterBulkDay({
-  input, person, date, assignment, mode, visible, protectedDates,
+  input, person, date, assignment, mode, visible, protectedDates, managed = false,
 }: {
   input: EscalaInput;
   person: EscalaEmployee;
@@ -17,15 +17,25 @@ export function canSelectRosterBulkDay({
   mode: RosterBulkMode;
   visible: ReadonlySet<string>;
   protectedDates: ReadonlySet<string>;
+  /** Base Global absences cover a whole range, so folgas and official holidays inside it stay selectable. */
+  managed?: boolean;
 }): boolean {
   if (input.generationMode === "HOURS_ONLY" || !isEscalaPlanningParticipant(person)
-    || !visible.has(date) || protectedDates.has(date)
-    || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)
-    || isFixedRosterRest(input, person, date)) return false;
-  if (mode === "WORK") return !assignment;
+    || !visible.has(date) || date < person.activeFrom || (person.activeUntil && date > person.activeUntil)) return false;
+  if (mode === "WORK") {
+    if (protectedDates.has(date) || isFixedRosterRest(input, person, date)) return false;
+    // Imported grids come filled with folgas: an unlocked folga may be turned into a workday on request.
+    return !assignment || assignment.kind === "OFF" && assignment.locked === false;
+  }
   if (person.manualShiftByDate?.[date] || manualShiftAt(person, date)) return false;
+  if (managed) {
+    // The base keeps official holidays as they are and lets the absence win over folgas, locked or not.
+    return !assignment || assignment.kind === "OFF" || assignment.kind === "HOLIDAY"
+      || (assignment.locked === false && (assignment.kind === "WORK" || assignment.kind === "DUTY"));
+  }
+  if (protectedDates.has(date)) return false;
   return !assignment || (assignment.locked === false
-    && (assignment.kind === "WORK" || assignment.kind === "DUTY"));
+    && (assignment.kind === "WORK" || assignment.kind === "DUTY" || assignment.kind === "OFF"));
 }
 
 export function prepareRosterBulkWork(

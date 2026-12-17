@@ -98,6 +98,9 @@ describe("afastamentos na célula da escala", () => {
     expect(branchAbsenceChange(person.registration, { startDate: "2026-12-02", endDate: null }, initial)).toEqual({
       action: "SET_ABSENCE", registration: "0001", startDate: "2026-12-02", endDate: null, previousStartDate: "2026-12-03",
     });
+    expect(branchAbsenceChange(person.registration, { startDate: "2027-01-02", endDate: "2027-01-31", reason: "VACATION" })).toEqual({
+      action: "SET_ABSENCE", registration: "0001", startDate: "2027-01-02", endDate: "2027-01-31", reason: "VACATION",
+    });
   });
 });
 
@@ -122,7 +125,7 @@ describe("afastamento em lote", () => {
   it("nega outra filial, datas puladas e qualquer folga, afastamento ou bloqueio já salvo", () => {
     expect(render({}, { ...operator, branches: [{ ...operator.branches[0], code: "07" }] })).toBe("");
     expect(render({ dates: [dates[0], dates[2]] })).toContain("dias consecutivos");
-    for (const [kind, locked] of [["OFF", false], ["ABSENCE", false], ["HOLIDAY", false], ["WORK", true], ["WORK", undefined]] as const) {
+    for (const [kind, locked] of [["OFF", true], ["ABSENCE", false], ["HOLIDAY", false], ["WORK", true], ["WORK", undefined]] as const) {
       expect(render({ input: { ...input, employees: [person], assignments: [{ employeeId: person.id, date: dates[1], kind, locked }] } }))
         .not.toContain("Confirmar afastamento</button>");
     }
@@ -162,13 +165,21 @@ describe("afastamento em lote", () => {
     const props = { managed: true, onGlobalChange: vi.fn(), onDone: vi.fn(), onBusyChange: vi.fn() };
     render(props);
     await load(snapshot);
-    expect(render(props)).toContain("rascunhos vinculados");
+    expect(render(props)).toContain("Motivo do afastamento");
+    const withoutReason = hooks.submit;
+    if (!withoutReason) throw new Error("Confirmação indisponível");
+    await withoutReason();
+    expect(changeWorkforce).not.toHaveBeenCalled();
+    expect(render(props)).toContain("Escolha o motivo do afastamento.");
+    // O motivo é o primeiro estado do formulário de confirmação.
+    hooks.slots[hooks.slots.length - 5] = "VACATION";
+    render(props);
     const submit = hooks.submit;
     if (!submit) throw new Error("Confirmação indisponível");
     vi.mocked(changeWorkforce).mockRejectedValueOnce(new Error("A base foi alterada."));
     await submit();
     expect(changeWorkforce).toHaveBeenCalledExactlyOnceWith("06", 7,
-      { action: "SET_ABSENCE", registration: person.registration, startDate: dates[0], endDate: dates[2] }, expect.any(AbortSignal));
+      { action: "SET_ABSENCE", registration: person.registration, startDate: dates[0], endDate: dates[2], reason: "VACATION" }, expect.any(AbortSignal));
     expect(props.onGlobalChange).not.toHaveBeenCalled();
     expect(props.onDone).not.toHaveBeenCalled();
     expect(props.onBusyChange.mock.calls).toEqual([[true], [false]]);

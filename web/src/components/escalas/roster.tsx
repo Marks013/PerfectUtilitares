@@ -330,11 +330,20 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
   }
   function toggleBulkDay(person: EscalaEmployee, date: string, assignment?: EscalaAssignment) {
     if (!bulk || bulk.review || bulk.employeeId && bulk.employeeId !== person.id
-      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates })) return;
+      || !canSelectRosterBulkDay({ input, person, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam })) return;
     setBulkSelection(current => {
       if (!current || current.source !== input || current.mode !== bulk.mode || current.review
         || current.employeeId && current.employeeId !== person.id) return current;
       const dates = current.dates.includes(date) ? current.dates.filter(day => day !== date) : [...current.dates, date].sort();
+      if (current.mode === "ABSENCE" && !current.dates.includes(date) && current.dates.length) {
+        // An absence is one continuous period: a second click fills the days in between when all of them may be marked.
+        const [from, to] = [current.dates[0] < date ? current.dates[0] : date, current.dates.at(-1)! > date ? current.dates.at(-1)! : date];
+        const own = new Map(input.assignments.filter(day => day.employeeId === person.id).map(day => [day.date, day]));
+        const range = dateRange(from, to);
+        if (range.every(day => canSelectRosterBulkDay({ input, person, date: day, assignment: own.get(day), mode: "ABSENCE", visible, protectedDates, managed: managedTeam }))) {
+          return { ...current, employeeId: person.id, dates: range, error: undefined };
+        }
+      }
       return { ...current, employeeId: dates.length ? person.id : undefined, dates, error: undefined };
     });
   }
@@ -383,8 +392,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
         {canBulkAbsence && <button ref={bulkAbsenceToggle} type="button" className={buttonClass} disabled={bulkBusy} aria-pressed={bulk?.mode === "ABSENCE"} onClick={() => startBulk("ABSENCE")}>Selecionar dias de afastamento</button>}
       </div>
       {bulk && <>
-        <p className={styles.muted}>{bulk.mode === "WORK" ? "Escolha células ainda sem marcação para usar o horário vigente do colaborador."
-          : "Escolha datas consecutivas do mesmo colaborador. Nenhum dia fora da seleção será incluído."} Folgas e dias protegidos ficam fora da alteração.</p>
+        <p className={styles.muted}>{bulk.mode === "WORK" ? "Escolha dias sem marcação ou com folga ainda não fixada para usar o horário vigente do colaborador. Dias protegidos ficam fora da alteração."
+          : "Clique no primeiro e no último dia do afastamento do mesmo colaborador: os dias entre eles, inclusive folgas e feriados, entram no período."}</p>
         <p role="status" aria-atomic="true">{bulkPerson ? `${bulkPerson.name} · ${bulk.dates.length} ${bulk.dates.length === 1 ? "dia selecionado" : "dias selecionados"}: ${bulk.dates.map(displayDate).join(", ")}.`
           : "Selecione pelo menos dois dias para um colaborador na grade."}</p>
         {bulk.error && <p role="alert" className={styles.errorText}>{bulk.error}</p>}
@@ -532,7 +541,7 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
                 const inactive = (employee.activeFrom && date < employee.activeFrom) || (employee.activeUntil && date > employee.activeUntil);
                 const pressed = Boolean(bulk && bulk.employeeId === employee.id && bulk.dates.includes(date));
                 const unavailableInBulk = Boolean(bulk && (bulk.review || bulk.employeeId && bulk.employeeId !== employee.id
-                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates })));
+                  || !canSelectRosterBulkDay({ input, person: employee, date, assignment, mode: bulk.mode, visible, protectedDates, managed: managedTeam })));
                 const action = bulk ? unavailableInBulk ? "Indisponível nesta seleção" : "Selecionar para marcação em lote"
                   : holidayRest ? "Conferir feriado e exceção de folga"
                     : holiday ? holidayCellAction(holidayEligible.get(holidayWorkKey(employee.id, date)), date, holidayRecord)

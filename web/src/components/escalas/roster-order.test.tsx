@@ -202,11 +202,7 @@ describe("monthly roster presentation order", { timeout: 30_000 }, () => {
       view();
       cell("Bia Manhã", "05/12/2026")?.click?.();
       view();
-      click("Conferir dias selecionados");
-      expect(view()).toContain("Nenhuma data que você não selecionou será incluída.");
-      expect(state.buttons.has("Confirmar afastamento")).toBe(false);
-      cell("Bia Manhã", "04/12/2026")?.click?.();
-      view();
+      expect(view()).toContain("Bia Manhã · 3 dias selecionados: 03/12/2026, 04/12/2026, 05/12/2026");
       click("Conferir dias selecionados");
       expect(view()).toContain('aria-label="Confirmar afastamento em lote"');
       expect(changeAbsence).not.toHaveBeenCalled();
