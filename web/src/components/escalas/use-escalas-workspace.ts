@@ -489,7 +489,6 @@ export function useEscalasWorkspace() {
         if (!restored) setNotice(generationSuccessNotice(candidate.proposal, saved.canEdit && (["workspace.save", "schedule.apply"] as const).every(action =>
           canDisplayEscalaAction(latestAccess.current, action, saved.input.branchCode))));
       },
-      // The new month is already saved: one person without a compatible clock only postpones the automatic folga suggestion.
       onProblem: issue => { const shown = (automatic && issue && pendingAutomaticClock(issue)) || issue; setProblem(shown); setNotice(shown?.message ?? ""); },
     });
   }
