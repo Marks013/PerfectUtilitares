@@ -547,7 +547,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       if (!reuse) return;
       const { schedule, from } = reuse;
       let { until } = reuse;
-      if (final && lastImported > until && (!person.activeUntil || person.activeUntil > lastImported)
+      if (final && lastImported === planEnd && lastImported > until && (!person.activeUntil || person.activeUntil > lastImported)
         && row.dates.every(day => day <= until || !wantsClock(day) && rosterDay(day)?.kind !== "ABSENCE" && !manualAt(day))) {
         // The clock the person ends the imported period with keeps going into the next planning.
         until = lastImported;

@@ -337,7 +337,8 @@ export const Roster = memo(function Roster({ input: nextInput, openEndedAbsenceE
       const dates = current.dates.includes(date) ? current.dates.filter(day => day !== date) : [...current.dates, date].sort();
       if (current.mode === "ABSENCE" && !current.dates.includes(date) && current.dates.length) {
         // An absence is one continuous period: a second click fills the days in between when all of them may be marked.
-        const [from, to] = [current.dates[0] < date ? current.dates[0] : date, current.dates.at(-1)! > date ? current.dates.at(-1)! : date];
+        const last = current.dates[current.dates.length - 1];
+        const [from, to] = [current.dates[0] < date ? current.dates[0] : date, last > date ? last : date];
         const own = new Map(input.assignments.filter(day => day.employeeId === person.id).map(day => [day.date, day]));
         const range = dateRange(from, to);
         if (range.every(day => canSelectRosterBulkDay({ input, person, date: day, assignment: own.get(day), mode: "ABSENCE", visible, protectedDates, managed: managedTeam }))) {

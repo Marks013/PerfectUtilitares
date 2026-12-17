@@ -1,7 +1,7 @@
 import { escalaAbsenceReasonLabels, escalaAbsenceReasons, type EscalaAbsenceReason } from "@/lib/escalas/types";
 import { controlClass, Field } from "./controls";
 
-export const ABSENCE_REASON_LABEL = "Motivo do afastamento";
+const ABSENCE_REASON_LABEL = "Motivo do afastamento";
 
 /** O motivo é pedido em todo afastamento novo da Base Global. Ele define como o dia aparece na escala e nos relatórios. */
 export function AbsenceReasonField({ value, onChange, disabled }: {
