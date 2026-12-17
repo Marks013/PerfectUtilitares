@@ -437,7 +437,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   if (options.adminImport?.invalidatesApproval) approvalId = null;
   const rawInput = structuredClone(input);
   const recheckSunday = actor.admin && !publish && !Object.keys(options).length && onlyIndividualSundayExceptionsChanged(current.input, rawInput);
-  assertValidatorShiftIntent(current.input, rawInput, options.catalogIntent && !publish ? options.assignedValidatorClock : undefined);
+  if (!workbook) assertValidatorShiftIntent(current.input, rawInput, options.catalogIntent && !publish ? options.assignedValidatorClock : undefined);
   const directRosterEdit = !publish && (options.catalogIntent || !Object.keys(options).length);
   const editBaseline = directRosterEdit && !options.catalogIntent ? closedHolidayCompletionBaseline(current.input, rawInput) : current.input;
   const manualEdits = directRosterEdit ? draftManualRosterEdits(editBaseline, rawInput) : undefined;
