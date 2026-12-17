@@ -105,7 +105,7 @@ describe("/api/escalas", () => {
       vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", "0");
       const paused = await POST(command(edit));
       expect(paused.status, await paused.clone().text()).toBe(409);
-      vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", "1");
+      vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", undefined);
       candidateDb.holidayWork.mockResolvedValueOnce({ removed: false });
       const activeWork = await POST(command(edit));
       expect(activeWork.status, await activeWork.clone().text()).toBe(409);

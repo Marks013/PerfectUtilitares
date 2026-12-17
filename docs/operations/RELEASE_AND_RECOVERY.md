@@ -59,9 +59,7 @@ O migrador da publicação aplica o esquema. Execute a carga inicial somente na
 
 ### Corte de Escalas: folga individual em feriado fechado
 
-`ESCALAS_HOLIDAY_REST_WRITES=0` é o padrão. Primeiro promova uma revisão que leia `assignments[].holidayRestApproved` com novas aprovações pausadas. Antes de ativar, qualifique num banco isolado a aprovação, reabertura, exportação e publicação de um rascunho sintético com o campo; com a configuração em `0`, confirme que o alvo de retorno lê os dados, não concede novas exceções e permite retirar uma aprovação. Só então habilite `ESCALAS_HOLIDAY_REST_WRITES=1` na revisão já saudável. Não retorne para imagens que rejeitem o campo depois da primeira gravação.
-
-Para esse segundo passo, inclua `web/ops/escalas-holiday-rest.compose.yml` entre os arquivos Compose da configuração ativa, informe a flag explicitamente e reaplique somente o serviço App, sem reconstrução nem dependências, usando a imagem já validada. O mesmo override com valor `0` pausa novas aprovações sem remover as gravadas. Mantenha o Compose principal e a configuração do Office intactos na implantação emergencial.
+A liberação individual de folga em feriado fechado fica **sempre ligada**: `ESCALAS_HOLIDAY_REST_WRITES` assume `1` quando não definida, no código e no Compose principal. Só o valor `0` pausa novas aprovações (uso de contingência), sem remover as já gravadas, e a retirada de uma aprovação continua permitida. O deploy não exige prova isolada nem um segundo passo para essa chave. O override `web/ops/escalas-holiday-rest.compose.yml` continua aceito em configurações que já o incluem e também assume `1`. Não retorne para imagens que rejeitem `assignments[].holidayRestApproved` depois da primeira gravação.
 
 Na operação, `F` no feriado fechado solicita conferência; a cor da célula não autoriza nada. O administrador aprova ou retira na célula da Grade de folgas. A decisão vale apenas para aquela pessoa e data, não lança trabalho nem publica automaticamente. Se a data ainda estiver sem marcação, primeiro preencha os feriados da grade.
 

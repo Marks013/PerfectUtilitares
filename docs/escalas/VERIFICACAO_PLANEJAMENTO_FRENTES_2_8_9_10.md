@@ -29,5 +29,5 @@ Data: 16/12/2026. Escopo: continuação do PR #91, sem mexer nele.
 
 ## Não feito, e por quê
 
-- Decisão 4 (`ESCALAS_EXTENDED_SNAPSHOT_WRITES` agora é ligada por padrão, sem exigência de prova isolada; `ESCALAS_HOLIDAY_REST_WRITES` em produção): só dá para conferir no servidor; fica com a thread de implantação.
+- Decisão 4: `ESCALAS_EXTENDED_SNAPSHOT_WRITES` e `ESCALAS_HOLIDAY_REST_WRITES` agora são ligadas por padrão (só `0` pausa), sem exigência de prova isolada.
 - `npm run quality` completo, E2E isolado, build e deploy.

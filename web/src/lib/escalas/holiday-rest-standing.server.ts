@@ -16,7 +16,7 @@ export type StandingHolidayRestCommand = { employeeId: string; enabled: boolean 
 export async function setStandingHolidayRest(actor: EscalaActor, id: string, expectedRevision: number, command: StandingHolidayRestCommand) {
   if (!actor.admin || actor.moduleSessionId) throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Somente o administrador pode liberar ou retirar a folga permanente em feriado.");
   await requireEscalaCapability(actor, "settings.manage");
-  if (command.enabled && process.env.ESCALAS_HOLIDAY_REST_WRITES !== "1")
+  if (command.enabled && process.env.ESCALAS_HOLIDAY_REST_WRITES === "0")
     throw new EscalaError(409, "ESCALA_HOLIDAY_REST_WRITES_PAUSED", "A liberação da folga em feriado está temporariamente indisponível. O planejamento não foi alterado.");
   let workspace: EscalaWorkspace = await getEscala(actor, id);
   if (workspace.revision !== expectedRevision) throw new EscalaError(409, "ESCALA_STALE_REVISION", "O rascunho mudou. Recarregue a grade antes de continuar.");
