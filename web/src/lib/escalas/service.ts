@@ -187,7 +187,7 @@ export async function createEscala(actor: EscalaActor, input: EscalaInput, appro
         }
       }
     }
-    input = await withBranchProfile(actor.tenantId, await withMunicipalHolidays(actor.tenantId, input, tx), tx);
+    input = await withMunicipalHolidays(actor.tenantId, await withBranchProfile(actor.tenantId, input, tx), tx);
     const projection = base ? projectWorkforceForDraft(input, carryWorkforceState(input, originWorkforce), base) : null;
     if (projection) {
       if (applicableApproval) assertApprovedWorkforceClocks(input, projection.input, applicableApproval, base?.snapshot);

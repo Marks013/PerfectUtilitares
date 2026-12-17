@@ -227,6 +227,12 @@ describe("safe planning deletion", () => {
       expect(mocks.deleteWorkspace).toHaveBeenCalledExactlyOnceWith({ where: { tenantId: actor.tenantId, id: "w", revision: 2 } });
       expect(mocks.audit).toHaveBeenCalledOnce();
     });
+    it("deixa excluir com cálculo em cancelamento, como a exclusão comum", async () => {
+      await expect(deleteEscala(actor, "w", 2)).resolves.toEqual({ deletedId: "w" });
+      expect(mocks.solveOperation).toHaveBeenCalledTimes(2);
+      for (const [query] of mocks.solveOperation.mock.calls) expect(query).toEqual(expect.objectContaining({
+        where: expect.objectContaining({ state: { in: ["CREATED", "RUNNING"] } }) }));
+    });
     it.each(["published", "active", "external", "busy", "team"])("keeps approval history with the %s protection", async (reason) => {
       if (reason === "published") mocks.revisions.mockResolvedValueOnce({ revision: 1 });
       if (reason === "active") mocks.activePolicy.mockResolvedValueOnce({ id: "active" });
@@ -248,7 +254,7 @@ describe("safe planning deletion", () => {
     mocks.revisions.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "r", workspaceId: "derived", status: "DRAFT",
       input: { planningCalendarSource: { workspaceId: "w", revision: 2 } } });
     await expect(deleteEscala(actor, "w", 2)).rejects.toMatchObject({ code: "ESCALA_DELETE_DEPENDENCY",
-      message: expect.stringMatching(/origem do calendário de o planejamento rascunho da filial 08 \(Filial sintética\) de 01\/12\/2026 a 31\/12\/2026\. Exclua primeiro/) });
+      message: expect.stringMatching(/origem do calendário de outro planejamento: o planejamento rascunho da filial 08 \(Filial sintética\) de 01\/12\/2026 a 31\/12\/2026\. Exclua primeiro/) });
     expect(mocks.deleteVersions).not.toHaveBeenCalled();
   });
   it("diz em que data estão as horas de feriado e onde retirá-las", async () => {

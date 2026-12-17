@@ -517,8 +517,9 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
         continue;
       }
       if (!real?.code || changingWork) {
-        const mealIssue = turnoClockMealIssue(marks, planningMealContext(input));
-        if (mealIssue) { addIssue(rowError(row.line, mealIssue, marks)); continue; }
+        // A clock without a code is registered in the global catalog on apply, and the catalog stays strict.
+        const mealIssue = turnoClockMealIssue(marks, real?.code ? planningMealContext(input) : undefined);
+        if (mealIssue) { addIssue(rowError(row.line, real?.code ? mealIssue : `${mealIssue} Horário novo entra no catálogo global, que não dispensa o intervalo.`, marks)); continue; }
       }
       if (reduced !== undefined && changingWork) {
         const [first, second] = turnoClockWorkMinutes(marks);

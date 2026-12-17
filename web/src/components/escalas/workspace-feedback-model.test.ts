@@ -152,7 +152,7 @@ describe("plain language planning recovery", () => {
     expect(problem.action).not.toBe("reload");
   });
   it("mantém o planejamento e o caminho informados pelo servidor numa exclusão bloqueada", () => {
-    const message = "Este planejamento é a origem do calendário de o planejamento rascunho da filial 08 de 01/12/2026 a 31/12/2026. Exclua primeiro esse planejamento derivado.";
+    const message = "Este planejamento é a origem do calendário de outro planejamento: o planejamento rascunho da filial 08 de 01/12/2026 a 31/12/2026. Exclua primeiro esse planejamento derivado.";
     const problem = toEscalaProblem(new EscalaRequestError("ESCALA_DELETE_DEPENDENCY", 409, message));
     expect(problem.explanation).toContain("filial 08 de 01/12/2026 a 31/12/2026");
     expect(problem.explanation).toContain("Nenhum registro foi removido.");
