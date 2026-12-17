@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { EscalaError } from "../errors";
+import { FORTY_HOUR_DAY_MINUTES } from "../reduced-clock";
 import type { TurnoCatalogEntryDto, TurnoClockMarks } from "./contracts";
 import { isValidatorIntegrationCode, markingKey, readTurnoClockMarks, turnoClockWorkMinutes } from "./domain";
 import { requirePayrollReferenceCutoverComplete } from "./payroll-reference-cutover";
@@ -29,7 +30,7 @@ export async function getValidatorTurnoClock(code: number, db: Database = prisma
 }
 
 export async function listValidatorTurnoClocks(duration: number, db: Database = prisma): Promise<TurnoCatalogEntryDto[]> {
-  if (!Number.isInteger(duration) || duration < 1 || duration > 360) return [];
+  if (!Number.isInteger(duration) || duration < 1 || duration > 360 && duration !== FORTY_HOUR_DAY_MINUTES) return [];
   requirePayrollReferenceCutoverComplete();
   const rows = await db.escalaPayrollShiftReference.findMany({ where: { linkOnly: false }, select: columns, orderBy: { code: "desc" } });
   return rows.map(definition).filter(entry => turnoClockWorkMinutes(entry.markings).reduce((sum, minutes) => sum + minutes, 0) === duration);

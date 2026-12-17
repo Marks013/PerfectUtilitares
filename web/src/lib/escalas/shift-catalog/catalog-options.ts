@@ -11,7 +11,7 @@ import { turnoCatalogOptionsSchema, type TurnoCatalogOptionsRequest, type TurnoC
 import { manualCatalogShift, manualShiftIssues, resolveCatalogShiftWindow } from "./manual-override";
 import { payrollReferenceCutoverPaused } from "./payroll-reference-cutover";
 import { canAssignCatalogShift } from "./reference-choices";
-import { reducedClockMinutes } from "../reduced-clock";
+import { payrollCodeClockMinutes } from "../reduced-clock";
 import { listValidatorTurnoClocks, registeredValidatorClocks } from "./validator-registered-clocks";
 import { validatorShiftWritesEnabled } from "./validator-swap";
 
@@ -78,7 +78,7 @@ export async function listTurnoCatalogOptions(actor: EscalaActor, value: TurnoCa
   // Searching the catalog never exposes people, clocks inferred from a draft, or branch approvals.
   const page = await listTurnoCatalog(actor, request.search, request.cursor, request.limit, true);
   const shifts = new Map(workspace.input.shifts.map(shift => [shift.id, shift]));
-  const duration = reducedClockMinutes(employee, shifts);
+  const duration = payrollCodeClockMinutes(employee, shifts);
   const validatorSearchAvailable = duration === undefined ? undefined : validatorShiftWritesEnabled();
   const currentPayrollReference = duration === undefined ? undefined : await currentPayrollClock(workspace.input, employee, duration, window, shifts);
   const query = request.search.trim().replace(/\s*[/–—-]\s*|\s+/gu, " ");

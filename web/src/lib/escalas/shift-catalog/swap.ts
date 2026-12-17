@@ -7,7 +7,7 @@ import { validateEscala } from "../validation";
 import { findTurnoCatalogCode, getActiveTurnoCatalogEntry } from "./catalog";
 import type { TurnoSwapPreviewDto, TurnoSwapRequest, TurnoSwapPreviewRequest, TurnoSwapApplyRequest, TurnoSwapAffectedDayDto, TurnoSwapPreservedDayDto } from "./contracts";
 import { fitsTurnoWorkBlockLimit, isValidatorIntegrationCode, markingKey, markingsFromShift, planningMealContext, TURNO_WORK_BLOCK_LIMIT_CLOCK, turnoClockMealIssue, turnoClockWorkMinutes } from "./domain";
-import { reducedClockMinutes } from "../reduced-clock";
+import { payrollCodeClockMinutes } from "../reduced-clock";
 import { getValidatorTurnoClock } from "./validator-registered-clocks";
 import { requireValidatorShiftWrites } from "./validator-swap";
 
@@ -68,9 +68,9 @@ async function assignedShift(actor: EscalaActor, request: TurnoSwapRequest, empl
   }
   const fromValidator = isValidatorIntegrationCode(request.catalogCode);
   if (fromValidator) requireValidatorShiftWrites();
-  const duration = fromValidator ? reducedClockMinutes(employee, currentShiftMap) : undefined;
+  const duration = fromValidator ? payrollCodeClockMinutes(employee, currentShiftMap) : undefined;
   if (fromValidator && duration === undefined) {
-    throw new EscalaError(422, "TURNO_VALIDATOR_REDUCED_ONLY", "Códigos da folha só podem ser escolhidos para jornadas reduzidas confirmadas.");
+    throw new EscalaError(422, "TURNO_VALIDATOR_REDUCED_ONLY", "Códigos da folha só podem ser escolhidos para jornadas reduzidas confirmadas (até 6h por dia ou 8h por dia na semana de 40h).");
   }
   const target = fromValidator ? await getValidatorTurnoClock(request.catalogCode) : await getActiveTurnoCatalogEntry(actor, request.catalogCode);
   if (!target) throw new EscalaError(409, "TURNO_VALIDATOR_UNAVAILABLE", "O código selecionado não está disponível em Escalas. Consulte a lista novamente.");

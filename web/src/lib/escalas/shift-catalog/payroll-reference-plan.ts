@@ -3,7 +3,8 @@ import { isValidatorIntegrationCode, readTurnoClockMarks } from "./domain";
 import type { PayrollReferencePreview, PayrollReferenceRow, PayrollReferenceSupplement } from "./payroll-reference-contracts";
 
 function readPayrollReferenceMarks(value: string): TurnoClockMarks | null {
-  const normalized = value.trim().replace(/\s+/g, " ");
+  // The payroll list writes some early hours with one digit ("7:00 09:00" in code 0528).
+  const normalized = value.trim().replace(/\s+/g, " ").replace(/(^| )(\d):(\d{2})(?= |$)/g, "$10$2:$3");
   return readTurnoClockMarks(normalized.split(" ").length === 2 ? normalized + " 00:00 00:00" : normalized);
 }
 

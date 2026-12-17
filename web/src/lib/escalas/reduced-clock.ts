@@ -1,7 +1,10 @@
 import { shortFpre136Minutes } from "./eligibility";
+import { hasFpre136FortyHourWeek } from "./fpre136-schedule";
 import { clockMinutes, MAX_TURNO_WORK_BLOCK_MINUTES } from "./shift-catalog/domain";
 import type { EscalaEmployee, EscalaShift } from "./types";
 import { workforceClock } from "./workforce-clock";
+
+export const FORTY_HOUR_DAY_MINUTES = 480;
 
 export function paidMinutes(shift: EscalaShift): number {
   return shift.segments.reduce((total, segment) => total + (segment.kind === "BREAK" ? 0 : segment.end - segment.start), 0);
@@ -58,4 +61,10 @@ export function reducedClockMinutes(person: EscalaEmployee, shifts: ReadonlyMap<
   if (!person.sourceSchedule && hasPreparedReducedClock(person) && prepared !== undefined
     && clocks.includes(prepared) && (!fixed || paidMinutes(fixed) === prepared)) return prepared;
   return undefined;
+}
+
+/** Daily length for choosing a payroll code (1-1499): a reduced clock, or the 8h day of a documented 40h week
+ * (Matriz 0001 08:00-12:00 / 14:00-18:00 and 0995 08:00-12:00 / 13:00-17:00). */
+export function payrollCodeClockMinutes(person: EscalaEmployee, shifts: ReadonlyMap<string, EscalaShift>): number | undefined {
+  return reducedClockMinutes(person, shifts) ?? (hasFpre136FortyHourWeek(person) ? FORTY_HOUR_DAY_MINUTES : undefined);
 }
