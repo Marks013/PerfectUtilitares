@@ -176,6 +176,51 @@ describe("projeção da base global no rascunho", () => {
     expect(workspace.input.assignments).toEqual([off(23), off(24), holiday]);
   });
 
+  it("só afastamentos: aplica e retira dias de afastamento sem mexer em pessoa, horário, turno nem trabalho", () => {
+    const { workspace, snapshot } = fixture([work(21), off(23), work(24), absence(29)]);
+    const base = snapshot.people[0].employee;
+    Object.assign(base, { name: "Nome novo na base", weeklyHours: 36, role: "Gerente" });
+    const other = { ...shift, id: "turno-da-base", segments: [{ start: 600, end: 900, kind: "WORK" as const }] };
+    snapshot.catalogs = [{ branchCode: "01", shifts: [shift, other] }, { branchCode: "02", shifts: [] }];
+    base.shiftIds = [other.id];
+    addAbsence(snapshot, 23, 24);
+    const options = { preserveSavedWorkClocks: true, absencesOnly: true };
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, new Set([key(29)]), undefined, options);
+    expect(projected.input.employees).toEqual(workspace.input.employees);
+    expect(projected.input.shifts).toEqual(workspace.input.shifts);
+    expect(projected.input.assignments).toContainEqual(work(21));
+    expect(projected.input.assignments).toContainEqual(absence(23));
+    expect(projected.input.assignments).not.toContainEqual(absence(29));
+    expect(projected.managedAbsenceKeys).toEqual(new Set([key(23), key(24)]));
+    expect(projected.changed).toBe(true);
+    // The same data in full mode would have rewritten the person.
+    const full = materializeEscalaWorkforceDraft(workspace, snapshot, new Set([key(29)]), undefined, { preserveSavedWorkClocks: true });
+    expect(full.input.employees).not.toEqual(workspace.input.employees);
+  });
+
+  it("só afastamentos: retira o afastamento do rascunho que não está na Base Global, inclusive o manual, e mantém o travado", () => {
+    const manual = { ...absence(10), absenceSource: "MANUAL" as const, absenceReason: "ABSENCE" as const };
+    const locked = { ...absence(12), locked: true };
+    const { workspace, snapshot } = fixture([manual, locked, absence(14), work(15)]);
+    addAbsence(snapshot, 14, 14);
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { preserveSavedWorkClocks: true, absencesOnly: true });
+    expect(projected.input.assignments).not.toContainEqual(expect.objectContaining({ date: day(10) }));
+    expect(projected.input.assignments).toContainEqual(locked);
+    expect(projected.input.assignments).toContainEqual(absence(14));
+    expect(projected.input.assignments).toContainEqual(work(15));
+    // The full update keeps the manual absence it did not create.
+    const full = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { preserveSavedWorkClocks: true });
+    expect(full.input.assignments).toContainEqual(manual);
+  });
+
+  it("só afastamentos: não inclui pessoa nova da base e não muda nada sem afastamento novo", () => {
+    const { workspace, snapshot } = fixture([work(21)]);
+    snapshot.people.push({ branchCode: "01", dismissedFrom: null, employee: { ...snapshot.people[0].employee, id: "global-2", registration: "0008" } });
+    const projected = materializeEscalaWorkforceDraft(workspace, snapshot, undefined, undefined, { absencesOnly: true });
+    expect(projected.changed).toBe(false);
+    expect(projected.input.employees.map(person => person.registration)).toEqual(["0007"]);
+  });
+
   it("aplica afastamento da Base numa folga editável ou dia vazio dentro da vigência de horário manual", () => {
     const { workspace, snapshot } = fixture([off(19)]);
     const manual = { shiftId: "manual", catalogCode: 1500, markings: ["08:30", "12:30", "00:00", "00:00"] as const,

@@ -412,8 +412,10 @@ async function requireWorkforceImporter(tx: Prisma.TransactionClient, actor: Esc
 }
 
 /** Default last day for people the new file no longer lists: the final day of the month before the import. */
-function lastDayOfPreviousMonth(now: Date) {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
+/** The month is read in São Paulo time: after 21:00 on the last day the UTC date is already next month. */
+export function lastDayOfPreviousMonth(now: Date) {
+  const part = (type: string) => Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).formatToParts(now).find(item => item.type === type)?.value);
+  return new Date(Date.UTC(part("year"), part("month") - 1, 0)).toISOString().slice(0, 10);
 }
 
 /** Lists leave the roster dismissed, with the history kept. Dates default to the suggestion and can be adjusted per person. */
@@ -718,5 +720,5 @@ export async function importEscalaWorkforce(actor: EscalaActor, rawCommand: unkn
     const removedPeople = "removedPeople" in summary ? summary.removedPeople : undefined;
     const final = removedPeople?.length ? dismissRemovedPeople(next, removedPeople, command.action === "IMPORT_APPLY" ? command.dismissals : undefined) : next;
     return persistChange(tx, actor, current, final, actions[command.purpose], { rowCount: summary.rowCount });
-  });
+  }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 30000 });
 }

@@ -14,7 +14,7 @@ vi.mock("./use-escalas-workspace", () => ({ useEscalasWorkspace: vi.fn() }));
 function state(workspace: EscalaWorkspace | null = null) {
   const action = vi.fn();
   return {
-    workforcePreview: null, previewWorkforceUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action,
+    workforcePreview: null, previewWorkforceUpdate: action, previewAbsencesUpdate: action, keepWorkforceDraft: action, applyWorkforceUpdate: action, dismissWorkforceUpdate: action,
     saveState: "saved" as const, conflict: null, compareLatest: action, useServerRevision: action,
     rebaseDraft: action, closeConflict: action, localBackup: true, saveAndOpen: action,
     indexFailed: false, retryIndex: action, deferredRecovery: false,

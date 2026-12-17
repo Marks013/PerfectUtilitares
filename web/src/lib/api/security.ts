@@ -256,7 +256,7 @@ export function requireMaxContentLength(
     return jsonError(
       413,
       "PAYLOAD_TOO_LARGE",
-      `Os dados enviados ultrapassam o limite de ${Math.floor(maxBytes / 1024 / 1024)}MB.`,
+      `Os dados enviados ultrapassam o limite de ${maxBytes >= 1024 * 1024 ? `${Math.floor(maxBytes / 1024 / 1024)}MB` : `${Math.max(1, Math.ceil(maxBytes / 1024))}KB`}.`,
     );
   }
 

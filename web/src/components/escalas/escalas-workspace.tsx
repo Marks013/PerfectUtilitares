@@ -12,6 +12,7 @@ import { isCivilMonthPeriod, isDecember2026Cutover, planningWeekStartsOn } from 
 import { usesFixedWeekendProfile } from "@/lib/escalas/rest-configuration";
 import type { WeeklyHours } from "@/lib/escalas/types";
 import { AbsenceImport } from "./absence-import";
+import { AbsencesSyncPanel } from "./absences-sync-panel";
 import { ManualAbsences } from "./manual-absences";
 import { Rules, Shifts } from "./configuration";
 import { buttonClass, controlClass, Field, panelClass, primaryClass } from "./controls";
@@ -504,11 +505,10 @@ export function EscalasWorkspace() {
         <h2 id="escala-workforce-sync-title" className={styles.sectionTitle}>Atualização da equipe</h2>
         {canSaveDraft ? <><p className={styles.muted}>A Base Global mudou. Confira o impacto neste rascunho antes de calcular, publicar ou gerar arquivos.</p>
           <div className={styles.actions}><button ref={workforceUpdateButton} type="button" className={buttonClass}
-            disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview)}
-            onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button>
+            disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.workforcePreview)} onClick={model.previewWorkforceUpdate}>Atualizar somente o necessário</button>
             <button type="button" className={buttonClass} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen)}
               onClick={model.keepWorkforceDraft}>Manter equipe do rascunho como está</button></div>
-          {model.workforcePreview && <div className={styles.stackSmall}>
+          {model.workforcePreview && model.workforcePreview.scope !== "ABSENCES" && <div className={styles.stackSmall}>
             <h3 ref={workforceReviewHeading} tabIndex={-1} className={styles.sectionTitle}>Confira antes de aplicar</h3>
             <p className={styles.muted}>Um novo horário padrão pode atualizar os dias de trabalho editáveis. Dias protegidos, seleções manuais e datas fora do recorte da planilha mantêm suas marcações.</p>
             <ul>
@@ -591,6 +591,7 @@ export function EscalasWorkspace() {
           <ImportEmployees workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
           <AbsenceImport workspace={workspace} disabled={workspace.status !== "DRAFT" || !workspace.canEdit || Boolean(model.recovery || model.generated || model.conflict)} operationPending={Boolean(model.busy)} pendingSave={model.dirty} onSave={model.save} replaceImport={model.replaceImport} />
         </div></details>}
+        {globalTeam && !needsWorkforceSync && workspace.canEdit && workspace.status === "DRAFT" && can("workspace.save") && can("employee.manage") && <AbsencesSyncPanel preview={model.workforcePreview} disabled={Boolean(model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.pendingOpen || model.saveState !== "saved")} onPreview={model.previewAbsencesUpdate} onApply={model.applyWorkforceUpdate} onCancel={model.dismissWorkforceUpdate} />}
         {(!globalTeam || Boolean(workspace.workforce?.legacyAbsenceDays?.length)) && workspace.canEdit && workspace.status === "DRAFT" && can("workspace.save") && can("employee.manage") && <ManualAbsences key={workspace.id + ":" + workspace.revision}
           workspace={workspace} administrator={unrestricted} legacyOnly={globalTeam}
           disabled={Boolean(!model.canEdit || model.dirty || model.saveState !== "saved" || model.generated || model.conflict)}

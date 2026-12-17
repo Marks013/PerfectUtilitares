@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { requireEscalaAccess } from "@/lib/escalas/access.server";
 import { requireEscalaCapability } from "@/lib/escalas/access";
-import { enforcePersistentRateLimit, jsonError, methodNotAllowed } from "@/lib/api/security";
+import { enforcePersistentRateLimit, jsonError, methodNotAllowed, requireSameOrigin } from "@/lib/api/security";
 import { escalaFailure } from "../../http";
 import { downloadTurnoExport } from "@/lib/escalas/shift-catalog/export";
 import { TURNO_EXPORT_FORMATS } from "@/lib/escalas/shift-catalog/domain";
@@ -17,6 +17,11 @@ const querySchema = z.object({
 export async function GET(request: Request) {
   const guard = await requireEscalaAccess();
   if (!guard.ok) return guard.response;
+  // The download issues the payroll sheet, so a cross-site navigation or prefetch must not trigger it.
+  if (request.headers.has("origin") || request.headers.has("referer") || request.headers.get("sec-fetch-site") === "cross-site") {
+    const originError = requireSameOrigin(request);
+    if (originError) return originError;
+  }
   const params = new URL(request.url).searchParams;
   const parsed = querySchema.safeParse({
     manifestId: params.get("manifestId"),

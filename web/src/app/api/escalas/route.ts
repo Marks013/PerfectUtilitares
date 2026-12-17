@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { requireEscalaAccess } from "@/lib/escalas/access.server";
 import { z } from "zod";
 import { enforcePersistentRateLimit, jsonError, methodNotAllowed, readJsonBody, requireContentType, requireMaxContentLength, requireSameOrigin } from "@/lib/api/security";
@@ -49,9 +50,9 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("GENERATION_STATUS"), operationId: z.uuid() }).strict(),
   z.object({ action: z.literal("PUBLISH"), ...version }).strict(),
   z.strictObject({ action: z.literal("REOPEN_PUBLICATION"), ...version }),
-  z.strictObject({ action: z.literal("PREVIEW_WORKFORCE_SYNC"), ...version }),
+  z.strictObject({ action: z.literal("PREVIEW_WORKFORCE_SYNC"), ...version, scope: z.enum(["ALL", "ABSENCES"]).optional() }),
   z.strictObject({ action: z.literal("KEEP_WORKFORCE_DRAFT"), ...version }),
-  z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version, previewProof: z.string().min(1).max(4096) }),
+  z.strictObject({ action: z.literal("SYNC_WORKFORCE"), ...version, previewProof: z.string().min(1).max(4096), scope: z.enum(["ALL", "ABSENCES"]).optional() }),
 ]);
 
 export async function GET(request: Request) {
@@ -86,7 +87,9 @@ export async function POST(request: Request) {
     const data = parsed.data;
     const expensive = data.action === "GENERATE";
     const control = data.action === "CANCEL_GENERATION" || data.action === "GENERATION_STATUS";
-    const limited = await enforcePersistentRateLimit(request, { keyPrefix: control ? "escalas-control" : expensive ? "escalas-solver" : "escalas-write", limit: control ? 90 : expensive ? 6 : 30, windowMs: expensive ? 120_000 : 60_000 });
+    // One user must not exhaust the quota of colleagues behind the same address.
+    const owner = createHash("sha256").update(JSON.stringify([actor.tenantId, actor.userId, actor.moduleSessionId, actor.accountSessionId])).digest("hex").slice(0, 24);
+    const limited = await enforcePersistentRateLimit(request, { keyPrefix: `${control ? "escalas-control" : expensive ? "escalas-solver" : "escalas-write"}:${owner}`, limit: control ? 90 : expensive ? 6 : 30, windowMs: expensive ? 120_000 : 60_000 });
     if (limited) return limited;
     switch (data.action) {
       case "CREATE": return escalaJson(await createEscala(actor, parseEscalaInput(defaultNewEscalaWorkBlocks(data.input))), 201);
@@ -128,9 +131,9 @@ export async function POST(request: Request) {
         return escalaJson(await saveEscala(actor, data.id, data.expectedRevision, current.input, true));
       }
       case "REOPEN_PUBLICATION": return escalaJson(await reopenEscalaPublication(actor, data.id, data.expectedRevision));
-      case "PREVIEW_WORKFORCE_SYNC": return escalaJson({ preview: await previewEscalaWorkforceDraft(actor, data.id, data.expectedRevision) });
+      case "PREVIEW_WORKFORCE_SYNC": return escalaJson({ preview: await previewEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.scope) });
       case "KEEP_WORKFORCE_DRAFT": return escalaJson(await keepEscalaWorkforceDraft(actor, data.id, data.expectedRevision));
-      case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof));
+      case "SYNC_WORKFORCE": return escalaJson(await syncEscalaWorkforceDraft(actor, data.id, data.expectedRevision, data.previewProof, data.scope));
     }
   } catch (error) {
     if (error instanceof RestOnlyClockRequired) {

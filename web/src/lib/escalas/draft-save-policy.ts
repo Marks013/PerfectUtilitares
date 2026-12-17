@@ -18,7 +18,13 @@ export type AdminImportSaveIntent = {
 };
 
 export function updateSavedScenario(input: EscalaInput, previous: EscalaInput, removedEmployee: boolean, recheckSunday: boolean): EscalaInput {
-  if (removedEmployee) return { ...input, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined };
+  if (removedEmployee) {
+    // Taking one person out must not invalidate everyone else's rests: a prepared proposal stays prepared for the smaller team.
+    // Coverage is recomputed from the saved days, so a real shortfall still shows up as a coverage error.
+    const prepared = !previous.needsRegeneration && matchesGenerationScenarioBasis(previous);
+    return prepared ? { ...input, generationBasis: generationScenarioBasis(input), coverageBasis: undefined }
+      : { ...input, needsRegeneration: true, generationBasis: undefined, coverageBasis: undefined };
+  }
   const scenarioChanged = generationScenarioBasis(previous) !== generationScenarioBasis(input);
   const preparedProposal = !input.needsRegeneration && matchesGenerationScenarioBasis(input);
   if (recheckSunday && previous.generationBasis && matchesGenerationScenarioBasis(previous)) {
