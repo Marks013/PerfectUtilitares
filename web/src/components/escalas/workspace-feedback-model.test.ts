@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GeneratedProposal } from "./mass-generation";
-import { EscalaRequestError, generationSuccessNotice, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
+import { EscalaRequestError, generationSuccessNotice, pendingAutomaticClock, reportSaveBlockReason, responseCode, solverProblem, toEscalaProblem, workforceSyncProblem } from "./workspace-feedback-model";
 import { newInput } from "./workspace-model";
 
 it("explains the actionable conflict with a saved imported clock", () => {
@@ -237,5 +237,19 @@ describe("plain language planning recovery", () => {
     const limited = toEscalaProblem(new EscalaRequestError("RATE_LIMITED", 429, "raw"));
     expect(limited.message).toContain("tentativas");
     expect(limited.explanation).not.toMatch(/\d+ segundos/);
+  });
+});
+
+describe("sugestão automática de folgas de um mês novo", () => {
+  it("vira um aviso da pessoa sem horário compatível, sem tratar o mês criado como erro", () => {
+    const clock = { employeeId: "p1", registration: "5545", requiredMinutes: [504], availableMinutes: [440], fixedWeekend: false };
+    const blocking = toEscalaProblem(new EscalaRequestError("ESCALA_REST_ONLY_CLOCK_REQUIRED", 422, "x", undefined, undefined, clock), "Abrindo o planejamento da filial…");
+    expect(blocking.tone).toBe("error");
+    const pending = pendingAutomaticClock(blocking);
+    expect(pending).toMatchObject({ tone: "warning", message: "O planejamento foi criado, mas as folgas ainda não foram sugeridas." });
+    expect(pending?.explanation).toContain("matrícula 5545");
+    expect(pending?.explanation).toContain("08:24");
+    expect(pending?.explanation).toContain("07:20");
+    expect(pendingAutomaticClock(toEscalaProblem(new EscalaRequestError("SOLVER_TIMED_OUT", 504, "x")))).toBeUndefined();
   });
 });
