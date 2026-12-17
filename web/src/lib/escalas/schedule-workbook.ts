@@ -15,7 +15,7 @@ import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configu
 import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";
-import { clockValues, readWeeklyApplications } from "./schedule-workbook-clocks";
+import { clockValues, isZeroMarksReference, readWeeklyApplications } from "./schedule-workbook-clocks";
 import { SCHEDULE_WORKBOOK_FORMAT, SCHEDULE_WORKBOOK_HOURS_APPENDIX_TITLES, SCHEDULE_WORKBOOK_HOURS_HEADERS, WORKBOOK_PAID_BREAK_MARKER } from "./schedule-workbook-contracts";
 import { collectRowError, paidBreakError, rowError, ScheduleWorkbookContentError, workBlockIssue, workbookError, workbookIssuesError, type WorkbookIssue } from "./schedule-workbook-errors";
 import { fitsTurnoWorkBlockLimit, markingKey, markingsFromShift, minutesClock, planningMealContext, turnoClockMealIssue, turnoClockWorkMinutes } from "./shift-catalog/domain";
@@ -178,7 +178,7 @@ export async function readScheduleWorkbook(bytes: Buffer, input: EscalaInput, co
     const savedReference = technical?.references.get(registration);
     const reference = savedReference?.display === entered ? savedReference.reference : entered;
     const paidBreak = reference.endsWith(WORKBOOK_PAID_BREAK_MARKER);
-    const untimedReference = /^ENC(?:\s|$)/i.test(reference);
+    const untimedReference = /^ENC(?:\s|$)/i.test(reference) || isZeroMarksReference(reference);
     const rests = new Set<string>(), duties = new Set<string>(), works = new Set<string>(), held = new Set<string>(), workDates = new Set<string>();
     const heldMarks = new Map<string, WorkbookHeldMark>();
     const absenceMarks = new Set<string>(), blankDates = new Set<string>();

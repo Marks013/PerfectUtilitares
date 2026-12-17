@@ -351,6 +351,13 @@ describe("closed inventory of the current route files and literal action schemas
     expect(classifyEscalaRoute({ ...request, branchCode: "06" })).toEqual({ kind: "denied", reason: "INVALID_SELECTOR" });
   });
 
+  it("keeps the revision history and restoration administrative and revision-bound", () => {
+    expect(policy({ route: `${root}/revisoes`, method: "GET" })).toMatchObject({ allOf: ["workspace.reopen"], requiredChecks: expect.arrayContaining(["administrator"]) });
+    expect(policy({ route: `${root}/revisoes`, method: "POST", action: "RESTORE" })).toMatchObject({ allOf: ["workspace.reopen"],
+      requiredChecks: expect.arrayContaining(["administrator", "current-revision", "atomic-transaction"]) });
+    expect(classifyEscalaRoute({ route: `${root}/revisoes`, method: "POST", action: "DELETE" })).toEqual({ kind: "denied", reason: "UNKNOWN_ACTION" });
+  });
+
   it("detects changes in exported methods and keeps the currently refused methods denied", () => {
     const methods: [string, string[], string[]][] = [
       ["", ["GET", "POST", "DELETE"], ["PATCH"]],
@@ -360,6 +367,7 @@ describe("closed inventory of the current route files and literal action schemas
       ["workforce/training-preview", ["POST"], ["GET"]],
       ["holiday-work-hours", ["GET", "POST"], ["HEAD", "PUT", "PATCH", "DELETE"]],
       ["fixed-rest-changes", ["GET"], ["POST", "HEAD", "PUT", "PATCH", "DELETE"]],
+      ["revisoes", ["GET", "POST"], ["PUT", "PATCH", "DELETE"]],
       ["turnos", ["GET", "POST"], ["PATCH", "DELETE"]],
       ["turnos/opcoes", ["GET"], ["POST", "PATCH", "DELETE"]],
       ["export", ["GET"], ["POST"]],

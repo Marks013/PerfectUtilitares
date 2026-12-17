@@ -33,6 +33,7 @@ import { manualCatalogShift } from "./shift-catalog/manual-override";
 import type { EscalaShift } from "./types";
 import { assertNoTrainingAbsenceOverlap } from "./training-absence-guard.server";
 import { partialFileBranches } from "./global-workforce-coverage";
+import { protectedWorkforceChange } from "./global-workforce-protected";
 
 const branch = z.string().trim().min(1).max(160).transform(canonicalBranchCode);
 const registration = z.string().trim().min(1).max(160);
@@ -390,8 +391,9 @@ export async function editEscalaWorkforce(actor: EscalaActor, rawCommand: unknow
     const person = current.snapshot.people.find((item) =>
       item.branchCode === command.branchCode && item.employee.registration === command.registration);
     if (!person) throw new EscalaError(404, "ESCALA_WORKFORCE_PERSON_NOT_FOUND", "Não foi encontrada uma matrícula correspondente nesta filial.");
-    if (command.action === "UPDATE_PERSON" && command.sex !== undefined && command.sex !== person.employee.sex) {
-      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", "Somente administradores podem alterar o sexo cadastral.");
+    const protectedChange = protectedWorkforceChange(current.snapshot, person, command);
+    if (protectedChange) {
+      if (!actor.admin) throw new EscalaError(403, "ESCALA_ACTION_FORBIDDEN", protectedChange);
       await requireEscalaCapability(actor, "settings.manage", undefined, tx);
     }
     const next = command.action === "SET_PERSON_SHIFT"
@@ -474,10 +476,13 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
   const existing = new Map(current.snapshot.absences.map(event => [eventKey(event.registration, event.startDate), event]));
   const reportBranches = new Map<string, string>();
   const recordsByBranch = new Map<string, { branchCode: string; rowCount: number; openRowCount: number }>();
-  const records = report.records.map(({ line, registration, startDate, endDate, branchCode, employmentType }) => {
+  const unknownRegistrationRows: { line: number; registration: string }[] = [];
+  const records = report.records.flatMap(({ line, registration, startDate, endDate, branchCode, employmentType }) => {
     const person = people.get(registration);
+    // One registration missing from the Base Global is listed for review instead of blocking everyone else.
     if (!person) {
-      throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION", `Linha ${line}: matrícula não encontrada na Base Global. Confira o cadastro da pessoa.`);
+      unknownRegistrationRows.push({ line, registration });
+      return [];
     }
     const previousType = employmentTypes.get(registration);
     const sourceBranch = branchCode ? canonicalBranchCode(branchCode) : undefined;
@@ -498,8 +503,10 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
     branchCount.rowCount++;
     if (endDate === null) branchCount.openRowCount++;
     recordsByBranch.set(person.branchCode, branchCount);
-    return { registration, startDate, endDate };
+    return [{ registration, startDate, endDate }];
   });
+  if (!records.length) throw new EscalaError(422, "ESCALA_WORKFORCE_UNKNOWN_REGISTRATION",
+    `Linha ${unknownRegistrationRows[0]?.line}: nenhuma matrícula do arquivo está na Base Global. Confira a empresa e o cadastro.`);
   const next = applyEscalaWorkforceFphi105(current.snapshot, records);
   const impact = impactCounter();
   for (const event of next.absences) {
@@ -516,6 +523,7 @@ function prepareFphi105(tenantId: string, current: Awaited<ReturnType<typeof loa
       impactHash,
       rowCount: records.length,
       ...(report.ignoredAttendanceRows ? { ignoredAttendanceRows: report.ignoredAttendanceRows } : {}),
+      ...(unknownRegistrationRows.length ? { unknownRegistrationRows } : {}),
       openRowCount: records.filter((record) => record.endDate === null).length,
       recordsByBranch: [...recordsByBranch.values()].sort((a, b) => a.branchCode.localeCompare(b.branchCode, "pt-BR", { numeric: true })),
       changed: next !== current.snapshot,

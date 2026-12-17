@@ -21,6 +21,15 @@ const clockAnnotation = new RegExp(String.raw` — (?:Aplicado: ${datedRanges}(?
 
 const canonicalClock = (value: string) => value.replace(/h$/i, ":00").replace(/[h：∶-]/i, ":").padStart(5, "0");
 
+const zeroMarks = new RegExp(String.raw`^(?:${workbookClock}(?:\s*[-‐‑‒–—−/／]\s*|\s+|$)){4}$`);
+const clockToken = new RegExp(workbookClock, "g");
+
+/** Four zero marks are the payroll spelling of ENC (work without a fixed clock). */
+export function isZeroMarksReference(value: string): boolean {
+  const schedule = value.replace(clockAnnotation, "").trim().replace(/^T\d+\s+/, "");
+  return zeroMarks.test(schedule) && (schedule.match(clockToken) ?? []).every(clock => canonicalClock(clock) === "00:00");
+}
+
 function parseMarks(value: string): TurnoClockMarks | null {
   const schedule = value.replace(clockAnnotation, "").trim().replace(/^T\d+\s+/, "");
   const legacy = legacyClockPairs.exec(schedule);
@@ -61,7 +70,7 @@ export async function clockValues(value: string, dates: string[], line: number, 
     if (application !== undefined) clockRanges(application, dates, line, simple);
     return { clocks: new Map(dates.map(date => [date, simple])), paidBreakDates };
   }
-  if (!value || /^(?:(?:ENC|NP|AF|FV)(?:\s+—\s+.+)?|Sem trabalho com horário(?: neste período)?)$/i.test(value)) return { clocks, paidBreakDates };
+  if (!value || isZeroMarksReference(value) || /^(?:(?:ENC|NP|AF|FV)(?:\s+—\s+.+)?|Sem trabalho com horário(?: neste período)?)$/i.test(value)) return { clocks, paidBreakDates };
   if (!value.startsWith("Varia no mês: ")) throw rowError(line, "Corrija o “Horário proposto”. Informe entrada e saída em ordem, por exemplo 08:00 12:00/14:00 18:24.");
   const variants = value.slice("Varia no mês: ".length).split(/\s+\|\s+(?=T\d+\s)/).map(variant => {
     const paidBreak = variant.includes(WORKBOOK_PAID_BREAK_MARKER);

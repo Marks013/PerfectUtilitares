@@ -21,7 +21,8 @@ function workspace(extra: Partial<EscalaInput["employees"][number]> = {}, approv
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", "1");
+  // Unset means on: only 0 pauses new approvals.
+  vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", undefined);
   mocks.capability.mockResolvedValue({});
 });
 
@@ -65,7 +66,7 @@ describe("folga permanente em feriado: liberar e retirar no rascunho", () => {
     await expect(setStandingHolidayRest({ ...admin, admin: false }, "w", 4, { employeeId: "p", enabled: true })).rejects.toMatchObject({ code: "ESCALA_HOLIDAY_REST_ADMIN_ONLY" });
     vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", "0");
     await expect(setStandingHolidayRest(admin, "w", 4, { employeeId: "p", enabled: true })).rejects.toMatchObject({ code: "ESCALA_HOLIDAY_REST_WRITES_PAUSED" });
-    vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", "1");
+    vi.stubEnv("ESCALAS_HOLIDAY_REST_WRITES", undefined);
     await expect(setStandingHolidayRest(admin, "w", 3, { employeeId: "p", enabled: true })).rejects.toMatchObject({ code: "ESCALA_STALE_REVISION" });
     expect(mocks.save).not.toHaveBeenCalled();
     expect(mocks.change).not.toHaveBeenCalled();

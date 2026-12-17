@@ -52,6 +52,7 @@ import { ApprovalAdministration } from "./approval-administration";
 import { OperatorAdministration } from "./operator-administration";
 import { MUNICIPAL_HOLIDAYS_ID, MunicipalHolidaySettingsPanel } from "./municipal-holiday-settings";
 import { COMPANY_IMPORTS_ID, EscalaCompanyImports, EscalaWorkforcePanel } from "./workforce-panel";
+import { RevisionHistory } from "./revision-history";
 import type { EscalaDisplayOrder } from "@/lib/escalas/order";
 
 type Area = "team" | "generate" | "roster" | "hours" | "files" | "coverage" | "review" | "adjustments" | "company";
@@ -675,6 +676,9 @@ export function EscalasWorkspace() {
           <ValidationResults active={reviewActive} section={reviewSection} onSectionChange={setReviewSection} input={input} validation={model.validation} onResolve={model.canEdit ? resolve : undefined} />
           {(hasRoster || referencesOnly && hasHourReferences(input) || workspace.status === "PUBLISHED") && !approvalRevoked
             && <Publication view="review" key={`${workspace.id}:${generationMode}`} workspace={workspace} order={order} validation={model.validation} dirty={model.dirty} outdated={model.outdated} busy={Boolean(model.busy || model.recovery || exportInProgress)} onPublish={model.publish} onReopen={() => model.publish("REOPEN_PUBLICATION")} onRegenerate={generate ? () => setArea("generate") : undefined} candidatePending={Boolean(model.generated)} />}
+          {isEscalaAdministrator(access) && can("workspace.reopen") && <RevisionHistory workspace={workspace} onRestore={model.restoreRevision}
+            disabledReason={model.busy || model.dirty || model.recovery || model.generated || model.conflict || model.saveState !== "saved"
+              ? "Conclua ou salve as alterações em andamento antes de restaurar uma revisão." : undefined} />}
           {canReadReports && !referencesOnly && <details className={panelClass} id="escala-coverage" open={area === "coverage" || undefined}
             onToggle={event => { if (event.currentTarget.open) setCoverageVisited(true); }}>
             <summary className={styles.disclosureTrigger}>Pessoas por horário</summary>

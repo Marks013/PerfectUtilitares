@@ -385,7 +385,7 @@ export async function saveEscala(actor: EscalaActor, id: string, expectedRevisio
   if (holidayRest) {
     if (!actor.admin || actor.moduleSessionId || publish || Object.keys(options).length !== 1)
       throw new EscalaError(403, "ESCALA_HOLIDAY_REST_ADMIN_ONLY", "Somente o administrador pode confirmar ou retirar esta exceção no rascunho.");
-    if (holidayRest.approved && process.env.ESCALAS_HOLIDAY_REST_WRITES !== "1")
+    if (holidayRest.approved && process.env.ESCALAS_HOLIDAY_REST_WRITES === "0")
       throw new EscalaError(409, "ESCALA_HOLIDAY_REST_WRITES_PAUSED", "A confirmação individual está temporariamente indisponível. O planejamento não foi alterado.");
     if (stableEscalaJson(editClosedHolidayRest(current.input, holidayRest)) !== stableEscalaJson(input))
       throw new EscalaError(422, "ESCALA_HOLIDAY_REST_INELIGIBLE", "A confirmação só pode alterar a data e a pessoa selecionadas.");

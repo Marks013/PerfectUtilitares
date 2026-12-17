@@ -3,6 +3,7 @@ import type { EscalaPeriodMode } from "@/lib/escalas/planning-calendar";
 import type { EscalaWorkspace } from "@/lib/escalas/types";
 import type { ClosedHolidayRestCommand } from "@/lib/escalas/holiday-rest-approval";
 import { operationalCommand } from "./operational-client";
+import { requestWorkspaceJson } from "./workspace-client";
 
 function inheritedDraftNotice({ reviewReason, retryAfterSeconds }: EscalaMonthlyInheritance) {
   switch (reviewReason) {
@@ -126,6 +127,20 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     });
   }
 
+  /** Administrator only: an earlier revision becomes the new draft revision; the replaced one stays in the history. */
+  function restoreRevision(revision: number) {
+    const target = rebaseTarget?.();
+    if (!target) return;
+    void run(`Restaurando a revisão ${revision}…`, async (signal, isCurrent) => {
+      const result = await requestWorkspaceJson<EscalaWorkspace>("/api/escalas/revisoes", { method: "POST", signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "RESTORE", id: target.id, expectedRevision: target.revision, revision }) });
+      if (!isCurrent()) return;
+      acceptWorkspace(result);
+      setNotice(`Revisão ${revision} restaurada como revisão ${result.revision}. A revisão anterior continua no histórico; confira a grade e gere ou publique de novo.`);
+    });
+  }
+
   function changeClosedHolidayRest(command: ClosedHolidayRestCommand) {
     const target = holidayRestTarget?.();
     if (!target || !post) return;
@@ -165,6 +180,7 @@ export function workspaceTeamActions({ workspaceId, canCreate, canChangeTeam, ab
     createMonth,
     changeAbsence,
     rebaseApproved,
+    restoreRevision,
     changeClosedHolidayRest,
     acceptShiftSwap: (before: EscalaWorkspace, saved: EscalaWorkspace) => acceptSavedEdit(before, saved,
       "Horário salvo nesta revisão. A grade mostra o horário de cada dia conforme a vigência."),

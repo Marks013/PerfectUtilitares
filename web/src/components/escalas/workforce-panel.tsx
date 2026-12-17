@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { canonicalBranchCode } from "@/lib/escalas/branch-code";
+import { addDays } from "@/lib/escalas/dates";
 import { escalaAbsenceReasonLabels } from "@/lib/escalas/types";
 import { canDisplayEscalaAction, isEscalaAdministrator, useEscalaClientAccess } from "./access-context";
 import { ABSENCE_OPEN_ENDED_LABEL, AbsenceDateFields } from "./absence-date-fields";
@@ -366,7 +367,7 @@ function ReturnForm({ absence, disabled, mutate }: { absence: WorkforceAbsence; 
     if (!disabled && returnDate) void mutate({ action: "SET_RETURN_DATE", registration: absence.registration, startDate: absence.startDate, returnDate });
   }}>
     <Field label={`Data de retorno · afastamento de ${labelDate(absence.startDate)}`} hint="Informe o primeiro dia disponível para trabalhar.">
-      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={absence.startDate} required disabled={disabled} />}
+      {id => <input id={id} name="returnDate" type="date" className={controlClass} min={addDays(absence.startDate, 1)} required disabled={disabled} />}
     </Field>
     <button type="submit" className={buttonClass} disabled={disabled}>Registrar retorno</button>
   </form>;
@@ -443,6 +444,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
   const missingJourneyCodes = matchedReview?.preview.missingJourneyCodes ?? [];
   const detailsForReview = matchedReview ? detailRows : [];
   const ignoredAttendanceRows = review?.purpose === "ABSENCES" ? review.preview.ignoredAttendanceRows ?? 0 : 0;
+  const unknownRows = review?.purpose === "ABSENCES" ? review.preview.unknownRegistrationRows ?? [] : [];
   const demographicsWithoutMatch = review?.purpose === "DEMOGRAPHICS" && review.preview.matchedCount === 0;
   const requiresRemovals = Boolean(currentReview?.preview.requiresRemovalConfirmation);
   const hasRemovalImpact = !requiresRemovals || Boolean(currentReview?.preview.impactByBranch?.length);
@@ -549,6 +551,7 @@ function CompanyImportForm({ onChanged }: { onChanged: () => void | Promise<void
           { message: "Nenhuma matrícula do relatório foi encontrada na mesma filial. Confira as filiais e matrículas na base de pessoal e exporte o FPRE129 novamente." },
         ]} />}
         <ImportDiagnostics diagnostics={[
+          ...(unknownRows.length ? [{ message: `${unknownRows.length} ${unknownRows.length === 1 ? "linha ficou" : "linhas ficaram"} fora da importação porque a matrícula não está na Base Global: ${unknownRows.slice(0, 20).map(row => `linha ${row.line} (matrícula ${row.registration})`).join(", ")}${unknownRows.length > 20 ? "…" : ""}. Cadastre a pessoa e importe o arquivo de novo se esses afastamentos forem necessários.` }] : []),
           ...(ignoredAttendanceRows ? [{ message: `${ignoredAttendanceRows} ${ignoredAttendanceRows === 1 ? "apontamento de falta ficou" : "apontamentos de falta ficaram"} fora da importação. O relatório não indica afastamento de dia inteiro nessas linhas.` }] : []),
           ...(review.purpose === "DEMOGRAPHICS" && !demographicsWithoutMatch && review.preview.unmatchedCount ? [{ message: `${review.preview.unmatchedCount} ${review.preview.unmatchedCount === 1 ? "registro não encontrou" : "registros não encontraram"} matrícula na mesma filial. Confira o cadastro se esperava atualizar essas pessoas.` }] : []),
         ]} />
