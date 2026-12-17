@@ -4,7 +4,30 @@ import { allowsSingleRestDecemberTransition, isLegacyWorkbookDate } from "./labo
 import { usesFixedWeekendProfile } from "./rest-configuration";
 import type { TurnoClockMarks } from "./shift-catalog/contracts";
 import { markingKey, markingsFromShift } from "./shift-catalog/domain";
-import type { EscalaAssignment, EscalaInput, EscalaShift } from "./types";
+import type { EscalaAssignment, EscalaEmployee, EscalaInput, EscalaShift } from "./types";
+
+/** Choices made before the import: where a changed clock starts and whether the saved clocks are cleared first. */
+export type WorkbookClockOptions = { clockChangeFrom?: string; removeSavedClocks?: boolean };
+
+/** Remove the dated clock choices that touch the imported days, keeping what lies outside them. */
+export function withoutSavedClocks(person: EscalaEmployee, importedDates: readonly string[]): EscalaEmployee {
+  const first = importedDates[0], last = importedDates.at(-1);
+  if (!first || !last) return person;
+  const kept = (person.manualShiftOverrides ?? []).flatMap(choice => {
+    if (choice.effectiveUntil < first || choice.effectiveFrom > last) return [choice];
+    const parts: NonNullable<EscalaEmployee["manualShiftOverrides"]> = [];
+    if (choice.effectiveFrom < first) {
+      const { continues: _continues, ...bounded } = choice;
+      parts.push({ ...bounded, effectiveUntil: addDays(first, -1) });
+    }
+    if (choice.effectiveUntil > last) parts.push({ ...choice, effectiveFrom: addDays(last, 1) });
+    return parts;
+  });
+  const byDate = Object.entries(person.manualShiftByDate ?? {}).filter(([date]) => date < first || date > last);
+  if (kept.length === (person.manualShiftOverrides ?? []).length && byDate.length === Object.keys(person.manualShiftByDate ?? {}).length
+    && kept.every((choice, index) => choice === person.manualShiftOverrides?.[index])) return person;
+  return { ...person, manualShiftOverrides: kept.length ? kept : undefined, manualShiftByDate: byDate.length ? Object.fromEntries(byDate) : undefined };
+}
 
 export function explicitWorkbookWork(row: { rests: ReadonlySet<string>; duties: ReadonlySet<string>; works: ReadonlySet<string>;
   clocks: ReadonlyMap<string, TurnoClockMarks> }, date: string, untimed: boolean) {

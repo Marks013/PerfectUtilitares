@@ -12,7 +12,7 @@ import { isLegacyWorkbookDate, usesMixed42Week } from "./labor-rules";
 import { isDecember2026Cutover, isPayrollPeriod, planningWeeks } from "./planning-calendar";
 import { reducedClockMinutes } from "./reduced-clock";
 import { applyBranchRestCalendar, usesFixedWeekendProfile } from "./rest-configuration";
-import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest } from "./schedule-workbook-planning-rules";
+import { changesProtectedSchedule, clearImportedLegacyPrefix, clockRangeCanContinue, explicitWorkbookWork, inferWorkbookFixedRest, withoutSavedClocks, type WorkbookClockOptions } from "./schedule-workbook-planning-rules";
 import { scheduleWorksheetLayout, workbookTechnicalReferences } from "./schedule-workbook-columns";
 import type { WorkbookHolidayRestRemoval } from "./schedule-workbook-holiday-rest";
 import { clockValues, isZeroMarksReference, readWeeklyApplications } from "./schedule-workbook-clocks";
@@ -271,7 +271,7 @@ type ScheduleWorkbookStats = {
   legacyPrefix?: { cleared: number; protected: number; untouched?: number };
 };
 
-export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[], _replaceManualClockLines: ReadonlySet<number> = new Set()) {
+export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], catalog: ReadonlyMap<string, CatalogClock>, preserveImplicitLocks = false, collected?: WorkbookIssue[], _replaceManualClockLines: ReadonlySet<number> = new Set(), clockOptions: WorkbookClockOptions = {}) {
   const effectiveCalendar = applyBranchRestCalendar(input);
   const dates = visibleDates(input), visible = new Set(dates);
   const fullWeeks = planningWeeks(input).filter(week => week.dates.length === 7 && week.dates.every(day => visible.has(day)));
@@ -333,7 +333,9 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
     if (!isEscalaPlanningParticipant(registered)) {
       throw rowError(row.line, "A matrícula está no rascunho, mas a pessoa não está incluída na escala. Retire esta linha do arquivo ou confira a inclusão em Equipe.", undefined, "DRAFT");
     }
-    const original = registered.planningEnabled === false ? applyRestEligibility(registered) : registered;
+    const eligible = registered.planningEnabled === false ? applyRestEligibility(registered) : registered;
+    // Optional clean start: drop the clocks already saved for the imported days so none is duplicated.
+    const original = clockOptions.removeSavedClocks ? withoutSavedClocks(eligible, row.dates) : eligible;
     const untimed = effectiveScheduleMode(original) === "UNTIMED";
     const reduced = reducedClockMinutes(original, shiftsById);
     const partial = row.dates.length < dates.length;
@@ -538,12 +540,34 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       person = { ...person, scheduleMode: "TIMED" };
     }
     let reuse: { schedule: NonNullable<ReturnType<typeof schedules.get>>; from: string; until: string } | undefined;
-    const flush = () => {
+    let lastRunEnd = "";
+    const lastImported = row.dates.at(-1) ?? "";
+    const flush = (final = false) => {
       if (!reuse) return;
-      const { schedule, from, until } = reuse;
+      const { schedule, from } = reuse;
+      let { until } = reuse;
+      if (final && lastImported > until && (!person.activeUntil || person.activeUntil > lastImported)
+        && row.dates.every(day => day <= until || !wantsClock(day) && rosterDay(day)?.kind !== "ABSENCE" && !manualAt(day))) {
+        // The clock the person ends the imported period with keeps going into the next planning.
+        until = lastImported;
+      }
+      const reachesEnd = until === lastImported && (!person.activeUntil || person.activeUntil > until);
       person = withManualShiftOverride(person, { catalogCode: schedule.code, shiftId: schedule.shiftId, markings: schedule.marks,
-        effectiveFrom: from, effectiveUntil: until });
+        effectiveFrom: from, effectiveUntil: until, ...(reachesEnd && schedule.code !== null ? { continues: true as const } : {}) });
+      lastRunEnd = until;
       reuse = undefined;
+    };
+    const clockChangeStart = (date: string, schedule: { shiftId: string; marks: TurnoClockMarks }) => {
+      const wanted = clockOptions.clockChangeFrom;
+      if (!wanted || wanted >= date) return date;
+      const start = row.dates.find(day => day >= wanted && active(person, day)) ?? date;
+      if (start >= date) return date;
+      const key = markingKey(schedule.marks);
+      // The new clock starts on the chosen day, folga or holiday included, unless another clock was asked for before this date.
+      const blocked = row.dates.some(day => day >= start && day < date && (lastRunEnd >= day
+        || wantsClock(day) && markingKey(row.clocks.get(day) ?? ["", "", "", ""]) !== key
+        || (manualAt(day) && manualAt(day)?.shiftId !== schedule.shiftId)));
+      return blocked ? date : start;
     };
     for (const date of activeDates) {
       const id = assignmentKey({ employeeId: person.id, date });
@@ -565,7 +589,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       } else if (schedule && ((datedShift ?? original.fixedImportedShiftId) !== schedule.shiftId
         || old?.kind === "WORK" && old.shiftId !== schedule.shiftId)) {
         if (reuse?.schedule !== schedule || !clockRangeCanContinue(reuse.until, date, neutralClockDay, manualAt, schedule.shiftId)) flush();
-        if (!reuse) reuse = { schedule, from: date, until: date };
+        if (!reuse) reuse = { schedule, from: clockChangeStart(date, schedule), until: date };
         else reuse.until = date;
       } else if (!neutralClockDay(date)) flush();
       const off = row.rests.has(date);
@@ -585,7 +609,7 @@ export function planScheduleWorkbook(input: EscalaInput, rows: WorkbookRow[], ca
       assignmentChanges.set(id, { employeeId: person.id, date, kind, ...(shiftId ? { shiftId } : {}), locked: false });
     }
     if (issues.length > issueStart) return;
-    flush();
+    flush(true);
     if (JSON.stringify(fixed) !== JSON.stringify(person.fixedOffDays)) {
       stats.fixed.push({ registration: person.registration, days: fixed.map(day => weekdays[day]) });
       person = withFixedRestSlots({ ...person, preferredOffDays: person.preferredOffDays.filter(day => !fixed.includes(day)) }, [

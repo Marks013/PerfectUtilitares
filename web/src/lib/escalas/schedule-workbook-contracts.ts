@@ -36,11 +36,12 @@ export type ScheduleWorkbookAbsenceRequest = z.infer<typeof scheduleWorkbookAbse
 export type ScheduleWorkbookAbsenceConfirmation = z.infer<typeof scheduleWorkbookAbsenceConfirmationSchema>;
 const absenceConfirmations = z.array(scheduleWorkbookAbsenceConfirmationSchema).max(5_250).optional();
 const replaceManualClockLines = z.array(workbookLine).max(250).optional();
+const clockOptions = { clockChangeFrom: workbookDate.optional(), removeSavedClocks: z.boolean().optional() };
 
 export const scheduleWorkbookCommandSchema = z.discriminatedUnion("action", [
-  z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations, replaceManualClockLines }).strict(),
+  z.object({ ...target, action: z.literal("PREVIEW"), absenceConfirmations, replaceManualClockLines, ...clockOptions }).strict(),
   z.object({ ...target, action: z.literal("APPLY"), previewId: z.string().regex(/^[a-f0-9]{64}$/),
-    confirmNewShifts: z.boolean(), confirmIdentityChanges: z.boolean().optional(), absenceConfirmations, replaceManualClockLines }).strict(),
+    confirmNewShifts: z.boolean(), confirmIdentityChanges: z.boolean().optional(), absenceConfirmations, replaceManualClockLines, ...clockOptions }).strict(),
 ]);
 
 export type ScheduleWorkbookCommand = z.infer<typeof scheduleWorkbookCommandSchema>;
