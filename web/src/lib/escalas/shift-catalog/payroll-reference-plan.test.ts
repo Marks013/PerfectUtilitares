@@ -33,3 +33,24 @@ it("preserva um identificador já usado na folha só para vínculo, sem criar um
     existing: 0, rejected: [], additions: [{ code: 7, markings: marks, source: "VALIDATOR_COPY", linkOnly: true }],
   });
 });
+
+it("aproveita a lista da folha abaixo de 1500 e deixa de fora só o que o formato não comporta ou é ambíguo", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { readFpre113 } = await import("./payroll-reference-fpre113");
+  const { planFpre113References } = await import("./payroll-reference-plan");
+  const rows = readFpre113(readFileSync(new URL("./__fixtures__/horarios-folha-abaixo-1500.txt", import.meta.url), "utf8"));
+  const result = planFpre113References(rows, [], new Map());
+  expect(rows).toHaveLength(1212);
+  expect(result.additions).toHaveLength(1202);
+  expect(result.additions).toEqual(expect.arrayContaining([
+    { code: 1, markings: "08:00 12:00 14:00 18:00", source: "FPRE113", linkOnly: false },
+    { code: 341, markings: "14:00 17:00 17:15 20:05", source: "FPRE113", linkOnly: false },
+    { code: 468, markings: "09:00 13:00 00:00 00:00", source: "FPRE113", linkOnly: false },
+    { code: 528, markings: "07:00 09:00 00:00 00:00", source: "FPRE113", linkOnly: false },
+    { code: 995, markings: "08:00 12:00 13:00 17:00", source: "FPRE113", linkOnly: false },
+  ]));
+  expect(result.rejected.map(row => `${row.code}:${row.reason}`)).toEqual([
+    "0004:CLOCK_CONFLICT", "0011:INVALID_CLOCK", "0334:CLOCK_CONFLICT", "0404:CLOCK_CONFLICT", "0455:CLOCK_CONFLICT",
+    "1047:INVALID_CLOCK", "1148:CLOCK_CONFLICT", "1166:CLOCK_CONFLICT", "1173:INVALID_CLOCK", "1178:INVALID_CLOCK",
+  ]);
+});

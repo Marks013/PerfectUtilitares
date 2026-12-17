@@ -192,6 +192,23 @@ describe("validator reuse for a reduced journey", () => {
     expect(state.save.mock.lastCall?.[5]).toEqual({ catalogIntent: true, assignedValidatorClock: { employeeId: "e1", code: 1200, markings: entry.markings } });
   });
 
+  it("aceita o código da folha de 8h para a semana de 40h da Matriz (0001 no lugar de 0995)", async () => {
+    const forty = { report: "FPRE136", code: "0995", description: "Matriz", weekday: "08:00-12:00 / 13:00-17:00", saturday: "00:00-00:00 / 00:00-00:00" };
+    const matriz = { code: 1, markings: ["08:00", "12:00", "14:00", "18:00"], name: "08:00 12:00 14:00 18:00", fromValidator: true };
+    const day = { employeeId: "e1", date: "2026-12-01", kind: "WORK", shiftId: "old" } satisfies EscalaAssignment;
+    state.get.mockResolvedValue(current(forty, [day]));
+    state.validator.mockResolvedValue(matriz);
+    state.parse.mockImplementation(input => escalaInputSchema.parse(input));
+    const preview = await previewTurnoSwap(actor, { ...command, catalogCode: 1 });
+    expect(preview).toMatchObject({ canApply: true, target: matriz, affected: [{ date: day.date, nextCatalogCode: 1 }] });
+    await applyTurnoSwap(actor, { ...command, catalogCode: 1, previewId: preview.previewId, confirm: true });
+    expect(state.save.mock.lastCall?.[3]).toMatchObject({ assignments: [{ ...day, shiftId: "validator-1" }],
+      employees: [{ sourceSchedule: forty, manualShiftOverrides: [{ catalogCode: 1, shiftId: "validator-1", markings: matriz.markings }] }] });
+    // A 6h clock is not offered as the 8h day of the 40h week.
+    state.validator.mockResolvedValue({ ...matriz, markings: ["08:00", "14:00", "00:00", "00:00"] });
+    await expect(previewTurnoSwap(actor, { ...command, catalogCode: 1 })).rejects.toMatchObject({ code: "TURNO_VALIDATOR_DURATION" });
+  });
+
   it("rejects a forged code for a normal journey, wrong duration, and changed marks after the preview", async () => {
     await expect(previewTurnoSwap(actor, command)).rejects.toMatchObject({ code: "TURNO_VALIDATOR_REDUCED_ONLY" });
     expect(state.validator).not.toHaveBeenCalled();

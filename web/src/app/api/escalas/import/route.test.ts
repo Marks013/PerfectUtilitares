@@ -13,7 +13,7 @@ import type { EscalaAssignment, EscalaInput, EscalaWorkspace } from "@/lib/escal
 import { validateEscala } from "@/lib/escalas/validation";
 import { DELETE, GET, POST } from "./route";
 
-const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn(), catalogBatch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null as AppSession | null, rate: vi.fn(), grant: vi.fn(), workspace: vi.fn(), save: vi.fn(), catalog: vi.fn(), catalogBatch: vi.fn(), payrollBatch: vi.fn() }));
 const workbookDb = vi.hoisted(() => ({
   escalaWorkspace: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   escalaRevision: { findUnique: vi.fn(), create: vi.fn() },
@@ -43,7 +43,8 @@ vi.mock("next/headers", async (original) => ({
 vi.mock("@/lib/api/security", async (original) => ({ ...await original<typeof import("@/lib/api/security")>(), enforcePersistentRateLimit: mocks.rate }));
 vi.mock("@/lib/prisma", () => {
   const db = { ...workbookDb, escalaBranchAccess: { findUnique: mocks.grant },
-    globalShiftCatalogEntry: { findUnique: mocks.catalog, findMany: mocks.catalogBatch } };
+    globalShiftCatalogEntry: { findUnique: mocks.catalog, findMany: mocks.catalogBatch },
+    escalaPayrollShiftReference: { findMany: mocks.payrollBatch } };
   return { prisma: { ...db, $transaction: async (callback: (tx: typeof db) => unknown) => callback(db) } };
 });
 vi.mock("@/lib/escalas/service", async original => ({
@@ -60,6 +61,7 @@ beforeEach(() => {
   workbookDb.escalaWorkspace.findMany.mockResolvedValue([]);
   mocks.session = { user: { id: "u1", tenantId: "t1", role: "ADMIN", status: "ACTIVE" }, expires: "2099" };
   mocks.rate.mockResolvedValue(null);
+  mocks.payrollBatch.mockResolvedValue([]);
   mocks.catalogBatch.mockImplementation(async ({ where: { OR } }: { where: { OR: Record<string, number>[] } }) =>
     (await Promise.all(OR.map(async geometry => {
       const row = await mocks.catalog({ where: { firstIn_firstOut_secondIn_secondOut: geometry } });
@@ -1594,6 +1596,7 @@ describe("multipart SCHEDULE_XLSX", () => {
     mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
       ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
         $executeRaw: lock, globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
+        escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
         escalaWorkspace: workbookDb.escalaWorkspace,
         escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
       }, input),
@@ -1605,6 +1608,43 @@ describe("multipart SCHEDULE_XLSX", () => {
     expect(workspace.input.employees[0].manualShiftOverrides).toEqual([
       expect.objectContaining({ catalogCode: 1501, markings: ["09:00", "13:00", "14:00", "18:24"] }),
     ]);
+    expect(lock).toHaveBeenCalledOnce();
+  });
+
+  it("aplica no XLSX do operador um horário que já tem código da folha, sem pedir cadastro no catálogo", async () => {
+    if (mocks.session) mocks.session.user.role = "OPERATOR";
+    const current = scheduleFixture(), date = "2026-12-15", shiftId = current.input.shifts[0].id;
+    current.input.employees = [{ ...newEmployee(42, shiftId), id: "p1", registration: "0001", name: "Pessoa sintética",
+      sector: "Caixa", role: "Operador", activeFrom: date, activeUntil: date, scheduleMode: "TIMED", weeklyHours: 40 }];
+    current.input.assignments = [{ employeeId: "p1", date, kind: "WORK", shiftId, locked: false }];
+    const source = structuredClone(current);
+    source.input.shifts[0].segments = [{ kind: "WORK", start: 480, end: 720 },
+      { kind: "BREAK", start: 720, end: 840 }, { kind: "WORK", start: 840, end: 1080 }];
+    const file = Uint8Array.from(exportEscalaXlsx(source, "both"));
+    mocks.workspace.mockResolvedValue(current);
+    mocks.payrollBatch.mockImplementation(async ({ where: { markings: { in: markings } } }: { where: { markings: { in: string[] } } }) =>
+      markings.includes("08:00 12:00 14:00 18:00") ? [{ code: 1, markings: "08:00 12:00 14:00 18:00" }] : []);
+    const preview = await POST(scheduleUpload(file, command));
+    expect(preview.status, JSON.stringify(await preview.clone().json())).toBe(200);
+    const { preview: ready } = await preview.json();
+    expect(ready).toMatchObject({ newShifts: [], clockChanges: 1 });
+    const lock = vi.fn();
+    mocks.save.mockImplementation(async (_actor, _id, revision: number, input: EscalaInput, _publish, options) => ({
+      ...current, revision: revision + 1, input: await options.scheduleWorkbook.bind({
+        $executeRaw: lock, globalShiftCatalogEntry: { findMany: mocks.catalogBatch },
+        escalaPayrollShiftReference: { findMany: mocks.payrollBatch },
+        escalaWorkspace: workbookDb.escalaWorkspace,
+        escalaMunicipalHolidaySettings: workbookDb.escalaMunicipalHolidaySettings,
+      }, input),
+    }));
+    const response = await POST(scheduleUpload(file, { ...command, action: "APPLY", previewId: ready.previewId, confirmNewShifts: false }));
+    expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
+    const { workspace } = await response.json();
+    expect(workspace.input.employees[0].manualShiftOverrides).toEqual([
+      expect.objectContaining({ catalogCode: 1, markings: ["08:00", "12:00", "14:00", "18:00"] }),
+    ]);
+    // Preview, apply and the recheck under the catalog lock all read the payroll code.
+    expect(mocks.payrollBatch).toHaveBeenCalledTimes(3);
     expect(lock).toHaveBeenCalledOnce();
   });
 
